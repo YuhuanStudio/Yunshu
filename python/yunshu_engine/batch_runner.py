@@ -33,7 +33,7 @@ from typing import Any
 
 import mlx.core as mx
 
-from . import engagement, fallbacks, hit_stages, settings, token_prefix
+from . import engagement, fallbacks, hit_stages, media_keys, settings, token_prefix
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
 from .sampling_defaults import effective_temperature
@@ -417,6 +417,11 @@ class BatchRunner(SliceHost):
     """The AR runner: owns the APC manager, the drafter and the admission of requests into the round driver. The slice
     loop it runs on is ``SliceHost``'s."""
 
+    feature_store: Any = None
+    # Traits.media_span_keys of the checkpoint's family (runner_build reads the checkpoint's own config: the loaded
+    # model's config can name another model_type, qwen4_exp for a qwen4_moe checkpoint)
+    media_span_keys: bool = False
+
     singleflight = True
 
     def __init__(
@@ -453,6 +458,9 @@ class BatchRunner(SliceHost):
         self._apc_budget_recheck: Any = None
         self._last_shed = 0.0
         self.apc_manager = apc_manager
+        self.feature_store = (
+            None  # encoded images by content (runner_build, feature_cache)
+        )
         self.apc_semantic_hash = apc_semantic_hash
         self.drafter = drafter
         self.head_drafter = (
@@ -570,6 +578,86 @@ class BatchRunner(SliceHost):
                 return int(digest)
         return int(_apc.hash_image_payload(pixel_values=pixel_values))
 
+    def _stored_feature_steps(
+        self, vt, pixel_values, grid_thw, digests: list | None, slice_s: float
+    ):
+        """The features of every image of the prompt, in order: stored ones as they are, the rest encoded one image
+        at a time and stored. ``digests``: of the image files the pixels were read from; None (a file that cannot be
+        read or changed while it was): encode every image, store none."""
+        from .vision_steps import image_tower_steps
+
+        store = self.feature_store
+        assert store is not None
+        grids = grid_thw.tolist()
+        features: list = []
+        start = 0
+        for i, grid in enumerate(grids):
+            end = start + grid[0] * grid[1] * grid[2]
+            key = None if digests is None else (digests[i], tuple(grid))
+            found = None if key is None else store.get(key)
+            if found is None:
+                found = yield from image_tower_steps(
+                    vt,
+                    pixel_values[start:end],
+                    grid_thw[i : i + 1],
+                    slice_s=slice_s,
+                )
+                if key is not None:
+                    store.put(key, found)
+                yield  # a decode round between images, however small each is
+            features.append(found)
+            start = end
+        out = mx.concatenate(features) if len(features) > 1 else features[0]
+        mx.eval(out)
+        return out
+
+    def _image_digests(self, image_paths: list) -> list | None:
+        """The content digest of each image file, or None when one cannot be read."""
+        try:
+            return [media_keys.file_digest(p) for p in image_paths]
+        except OSError:
+            return None
+
+    def _media_key_ids(
+        self, input_ids, image_paths: list, raw: dict, digests: list | None
+    ) -> list | None:
+        """Content keys for this image prompt, or None when its family or layer keeps the whole-media salt.
+        ``digests``: of the files before the processor read them; a file that changed meanwhile gets no key."""
+        config = getattr(self.model, "config", None)
+        layer = getattr(getattr(self, "driver", None), "layer", None)
+        grid = raw.get("image_grid_thw")
+        if (
+            self.apc_manager is None
+            or grid is None
+            or not self.media_span_keys
+            # the generic layer hands the model its prompt inputs as they are
+            or getattr(getattr(layer, "caps", None), "identity_logits", False)
+        ):
+            return None
+        processor = self._processor_fingerprint()
+        if processor is None or digests is None:
+            return None
+        if self._image_digests(image_paths) != digests:
+            fallbacks.record(
+                "media_keys_file_changed",
+                "an image file changed while it was read: whole-media salt",
+            )
+            return None
+        keys = media_keys.image_key_ids(
+            input_ids[0].tolist(),
+            set(self._media_token_ids),
+            digests,
+            grid.tolist(),
+            config.vision_config.spatial_merge_size,
+            processor.encode(),
+        )
+        if keys is None:
+            fallbacks.record(
+                "media_keys_unaligned",
+                "image placeholders do not line up with the images: whole-media salt",
+            )
+        return keys
+
     def prepare_media(
         self,
         prompt: str,
@@ -581,7 +669,7 @@ class BatchRunner(SliceHost):
     ):
         """Preprocess + encode images / audio / videos for one prompt on the MLX thread.
 
-        ``staged``: ``(raw, image_features)`` from ``vision_feature_steps`` (the same preprocessing and vision tower,
+        ``staged``: ``(raw, image_features, digests)`` from ``vision_feature_steps`` (the same preprocessing and vision tower,
         run as several engine tasks): the tower is not run again.
 
         ``audio`` is the preloaded waveform list from ``Engine._audio_arg``;
@@ -604,11 +692,18 @@ class BatchRunner(SliceHost):
         # CPU thread while the main thread preprocesses; hashing the processed
         # pixel tensor costs a device sync and a ~2.6 ms host copy per request.
         image_token_index = getattr(self.model.config, "image_token_index", None)
+        # staged pixels were read earlier: a file rewritten since would name old pixels, so their salt hashes the
+        # pixels and their keys use the digests taken before that read
         source_key = (
             self._source_image_key_async(image_paths, image_token_index)
-            if image_paths
+            if image_paths and staged is None
             else None
         )
+        digests = None
+        if image_paths and not audio and not videos:
+            digests = (
+                staged[2] if staged is not None else self._image_digests(image_paths)
+            )
         raw = (
             staged[0]
             if staged is not None
@@ -629,6 +724,9 @@ class BatchRunner(SliceHost):
         )
         input_ids = raw["input_ids"]
         pixel_values = raw.get("pixel_values")
+        keys = None
+        if image_paths and not audio and not videos:
+            keys = self._media_key_ids(input_ids, image_paths, raw, digests)
         if image_paths and pixel_values is None and staged is None:
             # fail closed: a processor without an image processor drops the images, and the model would answer
             # as if none were sent (12-16: GLM-OCR loaded with a tokenizer-only AutoProcessor backend)
@@ -653,7 +751,11 @@ class BatchRunner(SliceHost):
         )
         kwargs = {**data, **{k: v for k, v in embed.to_dict().items() if v is not None}}
         salt = None
-        if self.apc_manager is not None:
+        if keys is not None:
+            kwargs["yunshu_key_ids"] = (
+                keys  # the text namespace: the keys name the images
+            )
+        elif self.apc_manager is not None:
             salt = _apc.semantic_extra_hash(
                 image_hash=self._image_hash(_apc, pixel_values, source_key),
                 media={
@@ -696,11 +798,14 @@ class BatchRunner(SliceHost):
 
     def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
         """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
-        ``(raw, image_features)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``."""
+        ``(raw, image_features, digests)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``,
+        or one with a feature store (then only the images not stored are encoded). ``digests``: of the image files,
+        taken before the processor read them and only if they did not change while it did (else None)."""
         from mlx_vlm.utils import prepare_inputs
 
         from .vision_steps import glm_ocr_vision_steps
 
+        digests = self._image_digests(image_paths)
         raw = prepare_inputs(
             self.processor,
             images=image_paths,
@@ -708,13 +813,20 @@ class BatchRunner(SliceHost):
             image_token_index=getattr(self.model.config, "image_token_index", None),
             add_special_tokens=True,
         )
+        if digests != self._image_digests(image_paths):
+            digests = None
         yield
         vt = self.model.vision_tower
         pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
+        if self.feature_store is not None:
+            features = yield from self._stored_feature_steps(
+                vt, pixel_values, raw["image_grid_thw"], digests, slice_s
+            )
+            return raw, features, digests
         features = yield from glm_ocr_vision_steps(
             vt, pixel_values, raw["image_grid_thw"], slice_s=slice_s
         )
-        return raw, features
+        return raw, features, digests
 
     # ── Scheduling ──────────────────────────────────────────────────────
     #
@@ -775,7 +887,12 @@ class BatchRunner(SliceHost):
             from .context_budget import require_non_empty_prompt
 
             require_non_empty_prompt(ids)
-        if prompt_kwargs and apc_semantic_hash is None and self.apc_manager is not None:
+        if (
+            prompt_kwargs
+            and apc_semantic_hash is None
+            and media_keys.prompt_keys(prompt_kwargs) is None
+            and self.apc_manager is not None
+        ):
             # Prepared prompt inputs carry media that the token ids do not identify; without their own salt the
             # prefix cache would hand one clip's or image's checkpoint to another. Refuse, never serve it.
             raise ValueError(
@@ -1155,6 +1272,7 @@ class BatchRunner(SliceHost):
         pos = pkw.get("position_ids")
         rd = pkw.get("rope_deltas")
         return {
+            "key_ids": media_keys.prompt_keys(pkw),
             "embeds": embeds[0],
             "position_ids": None if pos is None else pos[:, 0, :],
             "rope_delta": 0
@@ -1284,7 +1402,7 @@ class BatchRunner(SliceHost):
         request_id = job.stats.request_id
         linked = use_apc and driver.apc is not None and self.apc_manager is not None
         if linked:
-            self.apc_manager.register_console_request(job.ids, request_id)
+            self.apc_manager.register_console_request(_keys(job), request_id)
         if linked:
             self.apc_manager.adopted_tokens = 0
         try:
@@ -1319,7 +1437,7 @@ class BatchRunner(SliceHost):
             )
         finally:
             if linked:
-                self.apc_manager.release_console_request(job.ids, request_id)
+                self.apc_manager.release_console_request(_keys(job), request_id)
         hit_stages.add("add", time.perf_counter() - t_add)
         hit_stages.mark("add_end")
         job.stats.latency_marks["apc_start"] = t_add
@@ -1492,7 +1610,7 @@ class BatchRunner(SliceHost):
             return False
 
         offsets = {n for n in (_held_rows(c) for c in caches) if n is not None}
-        tokens = list(job.ids) + list(job.generated)
+        tokens = list(_keys(job)) + list(job.generated)
         if len(offsets) != 1:
             logger.info(
                 "decode cache not stored: attention caches hold %s rows",
@@ -1921,8 +2039,8 @@ class BatchRunner(SliceHost):
         if pending is None:
             return False
         prev = pending[1]
-        head = list(prev.ids) + list(prev.generated[:1])
-        return len(job.ids) > len(head) and list(job.ids[: len(head)]) == head
+        head = list(_keys(prev)) + list(prev.generated[:1])
+        return len(_keys(job)) > len(head) and list(_keys(job)[: len(head)]) == head
 
     @staticmethod
     def _stopped(job: _Job) -> bool:
@@ -2033,7 +2151,7 @@ class BatchRunner(SliceHost):
         if probe is None or not getattr(job, "use_apc", True):
             return
         try:
-            tokens, kv = probe(job.ids)
+            tokens, kv = probe(_keys(job))
         except Exception as exc:
             logger.debug("shared-prefix probe failed", exc_info=True)
             fallbacks.record("shared_prefix_probe_failed", repr(exc))
@@ -2071,7 +2189,7 @@ class BatchRunner(SliceHost):
         state = getattr(self.apc_manager, "adoption_state", None)
         now = state() if state is not None else None
         if now is None or getattr(job, "adopt_state", None) != now:
-            job.adopt_probe = probe(job.ids)
+            job.adopt_probe = probe(_keys(job))
             job.adopt_state = now
         tn, tbytes = job.adopt_probe
         if not (tn and tbytes):
@@ -2335,7 +2453,7 @@ class BatchRunner(SliceHost):
                 )
                 if apc_diag is not None:
                     apc_diag(
-                        job.ids,
+                        _keys(job),
                         mem_est=job.mem_est,
                         shared_tokens=getattr(job, "shared_tokens", 0),
                         detail=decision.detail,
@@ -2348,12 +2466,15 @@ class BatchRunner(SliceHost):
         return True
 
     def _shed_under_pressure(self) -> None:
-        """Host memory is short: give APC RAM entries back (to SSD where configured) before
-        the kernel starts swapping."""
+        """Host memory is short: give encoded image features back (cheap to make again), then APC RAM entries (to SSD
+        where configured), before the kernel starts swapping."""
         gate = self.memory_gate
         shed = getattr(self.apc_manager, "shed_ram", None)
+        store = self.feature_store
         now = time.monotonic()
-        if gate is None or shed is None or now - self._last_shed < 1.0:
+        if gate is None or (shed is None and store is None):
+            return
+        if now - self._last_shed < 1.0:
             return
         self._last_shed = now
         # Track the disk state: the APC RAM budget is sized once at load, so a volume that
@@ -2368,6 +2489,10 @@ class BatchRunner(SliceHost):
                 logger.warning("APC budget recheck failed (%s)", type(exc).__name__)
         want = gate.pressure_shortfall()
         if want <= 0:
+            return
+        if store is not None:
+            want -= store.reclaim(want)
+        if want <= 0 or shed is None:
             return
         freed = int(shed(want))
         if freed:
@@ -2442,7 +2567,7 @@ class BatchRunner(SliceHost):
                 for n in ((False, True) if job.ngram else (False,))
                 for d in (True, False)
             ]
-            ready = manager.prefetch_ready(job.ids, salts)
+            ready = manager.prefetch_ready(_keys(job), salts)
             if "_prefetch_logged" not in job.__dict__:
                 job.__dict__["_prefetch_logged"] = True
                 logger.info(
@@ -2494,7 +2619,7 @@ class BatchRunner(SliceHost):
                 for n in ((False, True) if job.ngram else (False,))
                 for d in (True, False)
             ]
-            ticket = manager.restore_begin(job.ids, salts)
+            ticket = manager.restore_begin(_keys(job), salts)
         except Exception as exc:
             logger.warning(
                 "APC restore begin failed (%s); admitting",
@@ -2585,7 +2710,7 @@ class BatchRunner(SliceHost):
             if hit is None or hit[0] is not producer:
                 hit = memo[id(producer)] = (
                     producer,
-                    token_prefix.common_prefix_len(job.ids, producer.ids),
+                    token_prefix.common_prefix_len(_keys(job), _keys(producer)),
                 )
             shared = hit[1]
             for n in reversed(eligible):
@@ -2601,7 +2726,7 @@ class BatchRunner(SliceHost):
                     if prior(producer.cache_plan) != prior(job.cache_plan):
                         continue
                 ready = getattr(self.apc_manager, "checkpoint_ready", None)
-                if ready is not None and ready(producer.ids[:n], producer.apc_salt):
+                if ready is not None and ready(_keys(producer)[:n], producer.apc_salt):
                     return False
                 # Prefill progress alone is insufficient when publication is
                 # deferred. Completion/error/cancel above bounds this wait;
@@ -2946,7 +3071,7 @@ def _stage_standing(group: Any, job: Any, caches: list, *, copy: bool = False) -
         return False
     salt = getattr(group, "driver_salt", None)
     salt = int(job.apc_salt or 0) if salt is None else int(salt)
-    offer((list(job.ids) + list(job.generated))[:n], rows, extra_hash=salt)
+    offer((list(_keys(job)) + list(job.generated))[:n], rows, extra_hash=salt)
     logger.info("decode cache standing after its store: %d tokens", n)
     return True
 
@@ -3008,3 +3133,8 @@ class _Job:
     generated: list = field(
         default_factory=list
     )  # emitted token ids (the decode cache's tail)
+
+
+def _keys(job: Any) -> list[int]:
+    """The ids the prefix cache stores and looks up: ``ids``, or a media prompt's content keys (``media_keys``)."""
+    return media_keys.prompt_keys(getattr(job, "prompt_kwargs", None)) or job.ids

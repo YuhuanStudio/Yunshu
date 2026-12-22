@@ -119,3 +119,51 @@ def glm_ocr_vision_steps(
     out = vt.merger(hidden_states)
     mx.eval(out)
     return out
+
+
+def tower_supported(model: Any) -> bool:
+    """True for a model whose vision tower ``image_tower_steps`` reproduces (patch embedding, interpolated positions,
+    rotary blocks, merger) and that has no deepstack features. That each image then encodes on its own is the
+    family's declaration (``Traits.media_span_keys``)."""
+    vt = getattr(model, "vision_tower", None)
+    if vt is None or getattr(vt, "deepstack_visual_indexes", None):
+        return False
+    return all(
+        hasattr(vt, name)
+        for name in (
+            "patch_embed",
+            "fast_pos_embed_interpolate",
+            "rot_pos_emb",
+            "blocks",
+            "merger",
+        )
+    )
+
+
+def image_tower_steps(
+    vt: Any, pixel_values: Any, grid_thw: Any, *, slice_s: float
+) -> Generator[None, None, Any]:
+    """``vt(pixel_values, grid_thw)[0]`` for one image (``grid_thw``: one row), evaluated in slices (``slice_s`` <= 0:
+    no yields)."""
+    import mlx.core as mx
+
+    hidden = vt.patch_embed(pixel_values) + vt.fast_pos_embed_interpolate(grid_thw)
+    rotary = vt.rot_pos_emb(grid_thw)
+    n = hidden.shape[0]
+    hidden = hidden.reshape(n, -1)
+    rotary = rotary.reshape(n, -1)
+    per_frame = grid_thw[0, 1] * grid_thw[0, 2]
+    cu_seqlens = mx.cumsum(
+        mx.repeat(per_frame, int(grid_thw[0, 0])).astype(mx.int32), axis=0
+    )
+    cu_seqlens = mx.pad(cu_seqlens, (1, 0), mode="constant", constant_values=0)
+    last = time.perf_counter()
+    for blk in vt.blocks:
+        hidden = blk(hidden, cu_seqlens=cu_seqlens, rotary_pos_emb=rotary)
+        mx.eval(hidden)
+        if slice_s > 0 and time.perf_counter() - last >= slice_s:
+            yield
+            last = time.perf_counter()
+    out = vt.merger(hidden)
+    mx.eval(out)
+    return out

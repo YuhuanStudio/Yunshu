@@ -514,6 +514,31 @@ def build_batch_runner(eng: Any, model_path: str):
     )
     runner.register_committed_source(f"llm:{owner}")
     runner.weights_lease = lambda: getattr(eng, "weights_lease", None)
+    from . import vision_steps
+
+    runner.media_span_keys = traits.media_span_keys
+    cache_gb = settings.get("YUNSHU_VISION_CACHE_GB")
+    if (
+        (cache_gb is None or cache_gb > 0)
+        and runner.media_span_keys
+        and vision_steps.tower_supported(eng._model)
+    ):
+        from .apc_manager import total_memory_bytes
+        from .feature_cache import FeatureStore, default_bytes
+
+        limit = (
+            int(cache_gb * 2**30)
+            if cache_gb is not None
+            else default_bytes(
+                eng._model.config.vision_config.out_hidden_size, total_memory_bytes()
+            )
+        )
+        store = runner.feature_store = FeatureStore(limit)
+        logger.info("Image feature cache: %.0f MiB", limit / 2**20)
+        # given back first: an image costs one tower pass to encode again
+        runner.register_ledger_source(
+            f"image_features:{owner}", store.nbytes, store.reclaim, order=0
+        )
     if apc is not None:
         runner.register_ledger_source(
             f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1
