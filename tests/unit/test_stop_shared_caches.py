@@ -156,3 +156,20 @@ def test_a_closed_runner_holds_nothing_of_its_engine():
     runner.inflight = lambda: holder is None
     runner.close()
     assert runner._apc_admit is None and runner.inflight() == 0
+
+
+def test_a_failed_wired_hold_logs_text_only(monkeypatch, caplog):
+    """A record that keeps the exception keeps the slice's frames, and with them the engine."""
+    from yunshu_engine import idle_memory
+    from yunshu_engine.slice_host import SliceHost
+
+    def boom(reason):
+        raise KeyError("max_recommended_working_set_size")
+
+    monkeypatch.setattr(idle_memory, "hold_wired_for_generation", boom)
+    host = SliceHost.__new__(SliceHost)
+    host.model, host._wired_sized = None, True
+    with caplog.at_level("WARNING"):
+        host._hold_wired_limit()
+    record = next(r for r in caplog.records if "wired limit hold" in r.getMessage())
+    assert not record.exc_info and all(isinstance(a, str) for a in record.args)
