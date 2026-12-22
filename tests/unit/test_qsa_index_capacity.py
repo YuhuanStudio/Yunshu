@@ -443,11 +443,11 @@ def test_a_capped_gpu_never_hands_out_a_two_part_kv(
         metallib_nax=True,
     )
     monkeypatch.setattr(gpu_probe, "caps", lambda: caps)
-    c = _kv(32, 0)
+    c = _cache()
     _fill(c, 32)  # past the (patched) segment threshold
     got = cap.update_segments(c, _kv(1, 32), _kv(1, 1032))
     assert (got is not None) is two_part
-    flagged = cap.flag_head_segments([_kv(32, 0)])[0]
+    flagged = cap.flag_head_segments([_cache()])[0]
     _fill(flagged, 32)
     k, _ = flagged.update_and_fetch(_kv(1, 32), _kv(1, 1032))
     assert isinstance(k, mx.array) is not two_part
