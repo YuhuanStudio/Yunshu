@@ -1,12 +1,13 @@
 """Fail closed on cross-device comparisons and M3 performance verdicts.
 
-Unlabelled historical receipts predate M3 offload and are M5. New queue outputs
-are stamped at collection, so this fallback never promotes new M3 evidence.
+Unlabelled results are rejected; a queue receipt can authenticate a result by hash.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import socket
 from pathlib import Path
 
 
@@ -29,7 +30,13 @@ def devices(rows):
 
 
 def require_same_device(*arms, performance=False):
-    per_arm = [devices(rows) or {"m5"} for rows in arms]
+    per_arm = [devices(rows) for rows in arms]
+    if any(not arm for arm in per_arm):
+        raise ValueError("evidence has no device stamp or verified receipt")
+    if performance:
+        for rows in arms:
+            if any(isinstance(row, dict) and not devices([row]) for row in rows):
+                raise ValueError("evidence has no device stamp or verified receipt")
     all_devices = set().union(*per_arm)
     if len(all_devices) != 1:
         raise ValueError(
@@ -43,27 +50,83 @@ def require_same_device(*arms, performance=False):
     return device
 
 
+def evidence_device(path):
+    """Get a result's device from a stamp or a hash-matched queue receipt."""
+    p = Path(path)
+    text = p.read_text()
+    try:
+        payload = json.loads(text)
+        rows = payload if isinstance(payload, list) else [payload]
+    except ValueError:
+        rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+    found = devices(rows)
+    if found:
+        if len(found) != 1:
+            raise ValueError(f"mixed-device evidence in {p}")
+        return next(iter(found))
+    candidates = [(p.with_name(p.name + ".device.json"), p.parent)]
+    candidates.extend(
+        (parent / "gpuq_device.json", parent)
+        for parent in (p.parent, *p.parent.parents)
+    )
+    digest = hashlib.sha256(p.read_bytes()).hexdigest()
+    for receipt, root in candidates:
+        if not receipt.is_file():
+            continue
+        record = json.loads(receipt.read_text())
+        relative = str(p.relative_to(root))
+        if any(
+            item.get("path") == relative and item.get("sha256") == digest
+            for item in record.get("files", [])
+        ):
+            device = record.get("device")
+            if device not in {"m3", "m5"}:
+                raise ValueError(f"invalid device receipt for {p}")
+            return device
+    raise ValueError(f"no device stamp or matching receipt for {p}")
+
+
 CHECKPOINT_WEIGHTS = (".safetensors", ".gguf", ".npz")
 
 
-def in_checkpoint(path) -> bool:
-    """A file inside a model checkpoint directory (one holding weight files): never evidence, never stamped.
-
-    12-18: a conversion / tiny-build job's --out is a model directory, and stamping wrote device keys into its
-    config.json, model.safetensors.index.json and tokenizer files (the 4-bit ATD then failed to load)."""
+def in_checkpoint(path, root=None) -> bool:
+    """Only inspect checkpoint ancestors within the declared output."""
     parent = Path(path).parent
-    try:
-        return any(c.name.endswith(CHECKPOINT_WEIGHTS) for c in parent.iterdir())
-    except OSError:
-        return False
+    root = Path(root) if root is not None else parent
+    for ancestor in (parent, *parent.parents):
+        try:
+            if any(c.name.endswith(CHECKPOINT_WEIGHTS) for c in ancestor.iterdir()):
+                return True
+        except OSError:
+            pass
+        if ancestor == root:
+            break
+    return False
 
 
-def _json_files(p):
+def _json_files(root):
     return [
         c
-        for c in p.rglob("*")
-        if c.is_file() and c.suffix in {".json", ".jsonl"} and not in_checkpoint(c)
+        for c in root.rglob("*")
+        if c.is_file()
+        and not c.is_symlink()
+        and c.suffix in {".json", ".jsonl"}
+        and c.name != "gpuq_device.json"
+        and not c.name.endswith(".device.json")
+        and not _protected(c, root)
+        and not in_checkpoint(c, root)
     ]
+
+
+def _protected(path, root):
+    """Only protect paths below the output root; never follow symlinks."""
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return True
+    return any(
+        part.lower() in {"home", "cache", ".cache", "model", "models"} for part in parts
+    )
 
 
 def _sig(child):
@@ -72,36 +135,69 @@ def _sig(child):
 
 
 def snapshot_outputs(paths):
-    """{path: [mtime_ns, size]} of every .json/.jsonl under each output directory, taken before a job."""
+    """Snapshot candidate result files before a job starts."""
     snap = {}
     for path in paths:
         p = Path(path)
-        if p.is_dir():
-            for child in _json_files(p):
-                snap[str(child)] = _sig(child)
+        if p.is_symlink():
+            continue
+        files = (
+            _json_files(p)
+            if p.is_dir()
+            else [p]
+            if p.is_file() and p.suffix in {".json", ".jsonl"}
+            else []
+        )
+        for child in files:
+            snap[str(child)] = _sig(child)
     return snap
 
 
-def stamp_output(path, device, host=None, before=None):
-    """Stamp every JSON/JSONL row, including failure artifacts, before publication.
-
-    For a directory, ``before`` (from snapshot_outputs) limits stamping to the files the job
-    wrote: new, or changed since the snapshot. A single file is always stamped.
-    """
+def stamp_output(path, device, host=None, before=None, job_id=None):
+    """Stamp changed results and record their hashes in an output receipt."""
     p = Path(path)
+    host = host or socket.gethostname()
     if p.is_symlink():
-        # a link points at a file this job did not write (a model variant's symlinked base files): stamping it writes
-        # through the link into the source (12-14: a PLE variant build stamped the production checkpoint's config)
         return
-    if p.is_dir():
-        for child in _json_files(p):
-            if before is not None and _sig(child) == before.get(str(child)):
-                continue
-            stamp_output(child, device, host)
+    # an output nobody wrote stays missing; in an empty folder the digest does not count the receipt
+    if not p.exists():
         return
-    if not p.exists() or p.suffix not in {".json", ".jsonl"} or in_checkpoint(p):
-        return
+    is_dir = p.is_dir()
+    if is_dir:
+        files = _json_files(p)
+        receipt = p / "gpuq_device.json"
+        root = p
+    else:
+        files = (
+            [p]
+            if p.is_file()
+            and p.suffix in {".json", ".jsonl"}
+            and not in_checkpoint(p, p.parent)
+            else []
+        )
+        receipt = p.with_name(p.name + ".device.json")
+        root = p.parent
+    written = []
+    for child in files:
+        if before is not None and _sig(child) == before.get(str(child)):
+            continue
+        _stamp_file(child, device, host)
+        written.append(
+            {
+                "path": str(child.relative_to(root)),
+                "sha256": hashlib.sha256(child.read_bytes()).hexdigest(),
+            }
+        )
+    receipt.write_text(
+        json.dumps(
+            {"device": device, "host": host, "job_id": job_id, "files": written},
+            indent=2,
+        )
+        + "\n"
+    )
 
+
+def _stamp_file(p, device, host):
     def stamp(value):
         if isinstance(value, dict):
             # Preserve source evidence when a local analysis consumes remote rows.

@@ -2636,14 +2636,13 @@ class BatchRunner(SliceHost):
     def _fits_beside(self, job: _Job, blocker: _Job, running: list) -> bool:
         """Whether admitting ``job`` cannot delay ``blocker``: both fit what is free once the rows running now have ended."""
         gate = getattr(self, "memory_gate", None)
-        room = None if gate is None else gate.available()
-        if room is None:
+        if gate is None or (room := gate.available()) is None:
             return False
         mine = job.mem_est or gate.estimate(len(job.ids), job.max_tokens)
         need = int((blocker.mem_est + mine) * (1 + ESTIMATE_MARGIN))
         # they give back what they hold now; what they have not allocated yet is still part of the room
         given_back = sum(j.mem_est for j in running) - self._committed_bytes(running)
-        return need <= room + given_back - gate.reserve
+        return bool(need <= room + given_back - gate.reserve)
 
     def _promised_bytes(self, running: list) -> int:
         """What is admitted but not yet allocated: our rows, and every other host of this process."""
@@ -3148,8 +3147,9 @@ class BatchRunner(SliceHost):
                 if not j.terminal and not j.stats.t_first
             ]
             admitted: list[_Job] = []
-            blocked = False  # an earlier request has waited for memory long enough that nothing may delay it
-            blocker = None
+            blocker: _Job | None = (
+                None  # held for memory long enough that nothing may delay it
+            )
             for job in list(pending):
                 # A job leaves ``pending`` once it is admitted, parked in ``waiting`` or
                 # terminal, so the failure handler below only reaches jobs not yet handled.
@@ -3162,7 +3162,7 @@ class BatchRunner(SliceHost):
                     self._emit(job, _DONE)
                     pending.remove(job)
                     continue
-                if blocked and not BatchRunner._fits_beside(
+                if blocker is not None and not BatchRunner._fits_beside(
                     self, job, blocker, [*active, *admitted]
                 ):
                     # its restore arrays are memory the blocker is waiting for
@@ -3186,12 +3186,12 @@ class BatchRunner(SliceHost):
                     continue
                 if memory_hold:
                     self._keep_restore_source(job)
-                    if not blocked and POLICY.blocks_later(
+                    if blocker is None and POLICY.blocks_later(
                         job.priority,
                         time.perf_counter()
                         - (getattr(job, "mem_held_at", 0.0) or time.perf_counter()),
                     ):
-                        blocked, blocker = True, job
+                        blocker = job
                     waiting.append(job)
                     pending.remove(job)
                     continue

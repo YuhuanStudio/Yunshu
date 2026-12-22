@@ -171,14 +171,10 @@ class RealtimeSession:
         # the flat schema (OpenAI-Beta: realtime=v1, and the legacy /realtime path).
         self.dialect = dialect
         self.session = SessionConfig()
-        # GA's default output_modalities is ["audio"]; without a voice the session replies in text
-        # and says why with its first reply.
-        self._no_voice = False
+        # Advertise the available output modality in session.created and session.updated.
         if dialect == "ga":
             if self._voice_available():
                 self.session.modalities = ["audio"]
-            else:
-                self._no_voice = True
         self.conversation = Conversation(f"conv_{uuid.uuid4().hex[:16]}")
         self._active_response: asyncio.Task | None = None
         self._cancel_event: asyncio.Event | None = None
@@ -803,13 +799,17 @@ class RealtimeSession:
         """
         session_data = event.get("session", {})
         previous = self.session.voice
-        if "modalities" in self.session.update(session_data):
-            self._no_voice = False  # the client chose
+        self.session.update(session_data)
         if self.session.voice != previous and voices.is_saved(self.session.voice):
             problem = self._saved_voice_problem(self.session.voice)
             if problem:
                 self.session.voice = previous
                 self.session.last_errors.append(("voice", problem))
+        voice_unavailable = (
+            "audio" in self.session.modalities and not self._voice_available()
+        )
+        if voice_unavailable:
+            self.session.modalities = ["text"]
         for field, reason in self.session.last_errors:
             await self._client_error(
                 f"Invalid session.{field}: {reason}",
@@ -820,6 +820,13 @@ class RealtimeSession:
             events._event(
                 updated_type,
                 session=self.session.to_dict(),
+                **(
+                    {
+                        "x_yunshu_notice": "Audio output unavailable: no speech model is loaded."
+                    }
+                    if voice_unavailable
+                    else {}
+                ),
             )
         )
         return not self.session.last_errors
@@ -1141,26 +1148,15 @@ class RealtimeSession:
         self._cancel_idle_timer()
 
         modalities = response_config.get("modalities", self.session.modalities)
-        if self._no_voice and "modalities" not in response_config:
-            self._no_voice = False  # once
-            await self.send_event(
-                events._event(
-                    RealtimeEvent.ERROR,
-                    error={
-                        "type": "invalid_request_error",
-                        "code": "voice_unavailable",
-                        "message": "No speech model is loaded, so replies are text; load a TTS "
-                        "model for audio output.",
-                    },
-                )
-            )
-
         # Validate modalities
         valid_modalities = {"text", "audio"}
         if not isinstance(modalities, list):
             modalities = self.session.modalities
         modalities = [m for m in modalities if m in valid_modalities]
         if not modalities:
+            modalities = ["text"]
+        voice_unavailable = "audio" in modalities and not self._voice_available()
+        if voice_unavailable:
             modalities = ["text"]
 
         # before the try: the failure path settles the slot with this response's usage (none yet),
@@ -1176,6 +1172,13 @@ class RealtimeSession:
                         "status": "in_progress",
                         "modalities": modalities,
                     },
+                    **(
+                        {
+                            "x_yunshu_notice": "Audio output unavailable: no speech model is loaded."
+                        }
+                        if voice_unavailable
+                        else {}
+                    ),
                 )
             )
         except BaseException:

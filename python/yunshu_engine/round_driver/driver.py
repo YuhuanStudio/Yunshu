@@ -68,6 +68,7 @@ from .. import (
     hit_stages,
     keyed_sampling,
     media_keys,
+    module_cache,
     settings,
     stall_reporter,
 )
@@ -2621,7 +2622,11 @@ class RoundDriver:
                 row.ngram is not None,
             )
         )
-        return (id(self.lm), self.dflash is not None, win.key_for(salt, ids))
+        return (
+            module_cache.token(self.lm),
+            self.dflash is not None,
+            win.key_for(salt, ids),
+        )
 
     def _head_lazy(self, row: _Row, advanced: dict, hidden, items: list) -> bool:
         """Keep ``row``'s head prefill queued past this step's first token (packed and Flash-Next

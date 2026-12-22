@@ -23,18 +23,18 @@ from typing import Any
 import mlx.core as mx
 import mlx.nn as nn
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, module_cache
 from yunshu_engine.kernels import prefill_window
 
 MIN_ROWS = 65  # MLX's quantized matmul is the unsplit NAX kernel only above 64 rows (hc_prefill_nax.plain_qmm_nax)
 _BITS = (4, 5, 6, 8)
 logger = logging.getLogger(__name__)
 
+# where each module keeps what is computed once for it (``module_cache``)
+_OK, _EPS, _MODEL_OK = "_yunshu_hc_ok", "_yunshu_hc_eps", "_yunshu_hc_model_ok"
 _STATE: dict[str, Any] = {
     "original": None,
     "installed": False,
-    "ok": {},
-    "eps": {},
     "validated": set(),
     "broken": False,
 }
@@ -53,8 +53,7 @@ def _module_ok(module: Any, dtype: Any) -> bool:
     """Whether one HyperConnection module (with inject weights) has the layout the kernels read."""
     from yunshu_engine.kernels.omlx_q4 import hc_prefill_nax as nax
 
-    key = id(module)
-    found = _STATE["ok"].get(key)
+    found = module_cache.get(module, _OK)
     if found is not None:
         return bool(found)
     ok = False
@@ -84,17 +83,16 @@ def _module_ok(module: Any, dtype: Any) -> bool:
         )
     except Exception:  # noqa: BLE001 - an odd pack keeps upstream's loop
         ok = False
-    _STATE["ok"][key] = ok
+    module_cache.put(module, _OK, ok)
     return ok
 
 
 def _eps(module: Any) -> mx.array:
-    key = id(module)
-    eps: mx.array | None = _STATE["eps"].get(key)
+    eps: mx.array | None = module_cache.get(module, _EPS)
     if eps is None:
         eps = mx.array([float(module.hc_norm.eps)], dtype=mx.float32)
         mx.eval(eps)
-        _STATE["eps"][key] = eps
+        module_cache.put(module, _EPS, eps)
     return eps
 
 
@@ -191,15 +189,14 @@ def _eligible(model: Any, hidden: mx.array) -> bool:
     caps = gpu_probe.caps()
     if not (nax_prefill.mlx_supported() and caps.nax and caps.m5_fragments):
         return False
-    key = ("model", id(model))
-    found = _STATE["ok"].get(key)
+    found = module_cache.get(model, _MODEL_OK)
     if found is None:
         found = all(
             _module_ok(getattr(layer, name), hidden.dtype)
             for layer in model.layers
             for name in ("attn_hyper_connection", "mlp_hyper_connection")
         )
-        _STATE["ok"][key] = found
+        module_cache.put(model, _MODEL_OK, found)
     return bool(found)
 
 
@@ -334,6 +331,11 @@ def install() -> bool:
     return True
 
 
+def forget(model) -> None:
+    """Drop one model's verdicts and arrays when its engine stops."""
+    module_cache.drop(model, _OK, _EPS, _MODEL_OK)
+
+
 def uninstall() -> None:
     if not _STATE["installed"]:
         return
@@ -343,8 +345,6 @@ def uninstall() -> None:
     assert language is not None
     language.Qwen4ExpModel.__call__ = _STATE["original"]
     _STATE["installed"] = False
-    _STATE["ok"].clear()
-    _STATE["eps"].clear()
     _STATE["validated"].clear()
     _STATE.pop("worst_rel", None)
     _STATE["broken"] = False

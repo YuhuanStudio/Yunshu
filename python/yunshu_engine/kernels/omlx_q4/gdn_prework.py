@@ -1262,9 +1262,11 @@ def _one_row_fused_projections(linears):
             offset += linear.weight.shape[0]
             split_indices.append(offset)
         mx.eval(weights, scales, biases)
-        cached = (cache_key, weights, scales, biases, split_indices)
+        # the source arrays are held beside their ids: a replaced weight (a fused adapter) cannot be given an old id
+        sources = [(x.weight, x.scales, x.biases) for x in linears]
+        cached = (cache_key, weights, scales, biases, split_indices, sources)
         first._fused_decode_linears = cached
-    _, weights, scales, biases, split_indices = cached
+    _, weights, scales, biases, split_indices = cached[:5]
     return (
         weights,
         scales,

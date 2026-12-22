@@ -8,7 +8,9 @@ at 510 phonemes without a word, and only the English one splits long text by its
 
 from __future__ import annotations
 
+import logging
 import re
+from functools import cache
 from typing import Any
 
 # ISO code, English name, Kokoro letter
@@ -35,8 +37,8 @@ _LATIN_WORD = re.compile(r"[A-Za-zÀ-ɏ]+")
 # characters of one segment, below the 510 phonemes a segment may have (a Chinese character is about 3.5 of them)
 _SEGMENT = {"z": 80, "j": 80}
 _SEGMENT_ESPEAK = 250
-_SENTENCE = re.compile(r"[^。！？；!?;.\n]*[。！？；!?;.\n]*")
-_CLAUSE = re.compile(r"[^，、：,:\s]*[，、：,:\s]*")
+_SENTENCE = re.compile(r"(?:\d[.,](?=\d)|[^。！？；!?;.\n])*[。！？；!?;.\n]*")
+_CLAUSE = re.compile(r"(?:\d,(?=\d)|[^，、：,:\s])*[，、：,:\s]*")
 
 
 def _name(language: str) -> str:
@@ -87,6 +89,13 @@ def _kokoro(voice: str | None, text: str, language: str | None) -> str:
     return letter
 
 
+@cache
+def _log_ignored(language: str) -> None:
+    logging.getLogger(__name__).warning(
+        "TTS language %r ignored by this model", language
+    )
+
+
 def lang_code(
     default: Any, voice: str | None, text: str, language: str | None
 ) -> str | None:
@@ -95,17 +104,23 @@ def lang_code(
         return _kokoro(voice, text, language)
     row = _known(language) if language else None
     if row is None:
+        if language and _name(language) not in ("", "auto"):
+            _log_ignored(language)
         return None
     if default == "auto":  # Qwen3-TTS takes English names
         return row[1]
     if default == "en":  # ISO codes without a region
         return row[0]
+    if language:
+        _log_ignored(language)
     return None  # a vocabulary of its own (en_us, EN-US ...): the model still gets ``language``
 
 
 def _pieces(text: str, limit: int) -> list[str]:
     out: list[str] = []
     for sentence in _SENTENCE.findall(text):
+        if not sentence:
+            continue
         if len(sentence) <= limit:
             out.append(sentence)
             continue
@@ -117,6 +132,16 @@ def _pieces(text: str, limit: int) -> list[str]:
 def segments(text: str, code: str) -> str:
     """``text`` with a line break (where Kokoro starts a new segment) before each segment would grow too long."""
     limit = _SEGMENT.get(code, _SEGMENT_ESPEAK)
+    if code in "efhip":
+        text = re.sub(
+            r"\d{61,}",
+            lambda m: (
+                "\n"
+                + "\n".join(m[0][i : i + 60] for i in range(0, len(m[0]), 60))
+                + "\n"
+            ),
+            text,
+        )
     lines, line = [], ""
     for piece in _pieces(text, limit):
         if line and len(line) + len(piece) > limit:

@@ -146,3 +146,39 @@ def test_a_missing_package_is_named_at_the_end_of_a_stream():
         ]
 
     assert asyncio.run(go())[-1]["missing_package"] == "install misaki[ja]"
+
+
+def test_numbers_keep_decimal_and_thousands_separators():
+    from yunshu_engine.tts_language import _pieces
+
+    assert _pieces("Value 3.14 and 1,000. Next.", 250) == [
+        "Value 3.14 and 1,000.",
+        " Next.",
+    ]
+
+
+def test_long_digit_runs_split_before_espeak_limit():
+    for code in "efhip":
+        parts = segments("1234567890" * 20, code).split("\n")
+        assert "".join(parts) == "1234567890" * 20
+        assert max(map(len, parts)) <= 60
+
+
+def test_ignored_language_is_logged_once(caplog):
+    from yunshu_engine.tts_language import _log_ignored
+
+    _log_ignored.cache_clear()
+    lang_code("en", None, "hello", "klingon")
+    lang_code("en", None, "hello", "klingon")
+    assert caplog.text.count("ignored by this model") == 1
+
+
+def test_thousands_separator_is_not_a_clause_boundary():
+    from yunshu_engine.tts_language import _pieces
+
+    assert _pieces("x" * 240 + " 1,000", 245) == ["x" * 240 + " ", "1,000"]
+
+
+def test_long_digit_run_is_separated_from_surrounding_speech():
+    parts = segments("hello " + "1" * 120 + " goodbye", "e").split("\n")
+    assert parts == ["hello", "1" * 60, "1" * 60, "goodbye"]
