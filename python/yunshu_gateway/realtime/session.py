@@ -2868,7 +2868,14 @@ class RealtimeSession:
                     )
                     # Auto-commit and trigger response (OpenAI behavior with server_vad);
                     # in the lane so the ASR does not stall the receive loop.
-                    if self._active_response is None or self._active_response.done():
+                    # While a reply runs, a real utterance (interrupt_response off) is taken
+                    # too and answered next; only a blip stays buffered for the next turn.
+                    if (
+                        self._active_response is None
+                        or self._active_response.done()
+                        or self._vad_speech_bytes / _bytes_per_ms
+                        >= turn_detection.get("barge_in_min_ms", 120)
+                    ):
                         snap = self._take_commit_snapshot(vad_trim=True)
                         self._lane_run(
                             self._auto_commit_and_respond(
@@ -3230,6 +3237,9 @@ class RealtimeSession:
             self._active_response is not None and not self._active_response.done()
         ):
             return
+        # A turn taken while a reply runs is committed after it: the reply's item comes first.
+        while self._active_response is not None and not self._active_response.done():
+            await asyncio.wait({self._active_response})
         # only fire the auto-response when the commit actually produced a user
         # item. A VAD false-trigger (noise/breath → empty transcript) or a missing ASR engine
         # creates no item; responding anyway would re-answer the PREVIOUS user turn (the new
