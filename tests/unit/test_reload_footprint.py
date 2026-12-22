@@ -10,7 +10,6 @@ is skipped where absent.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import json
 import os
 from pathlib import Path
@@ -43,31 +42,37 @@ def _dflash_drafter(target: Path, out: Path) -> Path:
 
     text = json.loads((target / "config.json").read_text())["text_config"]
     layers = text["num_hidden_layers"]
-    cfg = DFlash2Config(
-        hidden_size=text["hidden_size"],
-        intermediate_size=256,
-        num_hidden_layers=2,
-        num_attention_heads=2,
-        num_key_value_heads=1,
-        head_dim=128,
-        vocab_size=text["vocab_size"],
-        mask_token_id=7,
-        max_position_embeddings=4096,
-        block_size=8,
-        num_target_layers=layers,
-        target_layer_ids=[0, layers - 1],
-        conv_kernel_size=2,
-        conv_group_size=16,
-        selector_rank=8,
-        selector_top_k=4,
-        layer_types=["sliding_attention"] * 2,
-        sliding_window=32,
-    )
+    # the released drafters' config.json shape: the backbone's fields plus a dflash_config block
+    config = {
+        "architectures": ["DFlash2DraftModel"],
+        "model_type": "qwen3",
+        "hidden_size": text["hidden_size"],
+        "intermediate_size": 256,
+        "num_hidden_layers": 2,
+        "num_attention_heads": 2,
+        "num_key_value_heads": 1,
+        "head_dim": 128,
+        "vocab_size": text["vocab_size"],
+        "max_position_embeddings": 4096,
+        "layer_types": ["sliding_attention"] * 2,
+        "sliding_window": 32,
+        "num_target_layers": layers,
+        "dflash_config": {
+            "block_size": 8,
+            "mask_token_id": 7,
+            "target_layer_ids": [0, layers - 1],
+            "conv_kernel_size": 2,
+            "conv_group_size": 16,
+            "selector_rank": 8,
+            "selector_top_k": 4,
+        },
+    }
+    cfg = DFlash2Config.from_dict(config)
     model = DFlash2DraftModel(cfg)
     model.set_dtype(mx.bfloat16)
     mx.eval(model.parameters())
     out.mkdir(parents=True)
-    (out / "config.json").write_text(json.dumps(dataclasses.asdict(cfg)))
+    (out / "config.json").write_text(json.dumps(config))
     mx.save_safetensors(
         str(out / "model.safetensors"), dict(tree_flatten(model.parameters()))
     )
@@ -109,4 +114,15 @@ def test_qwen35_reload_cycles(draft, tmp_path, monkeypatch):
     if draft == "dflash":
         drafter = str(_dflash_drafter(model, tmp_path / "drafter"))
     monkeypatch.setenv("YUNSHU_DRAFT", drafter)
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    kinds: set[bool] = set()
+    step = RoundDriver.step
+
+    def seen(self, *a, **kw):
+        kinds.add(self.dflash is not None)
+        return step(self, *a, **kw)
+
+    monkeypatch.setattr(RoundDriver, "step", seen)
     _run(model)
+    assert kinds == {draft == "dflash"}, "the run did not use the drafter it is about"
