@@ -109,3 +109,14 @@ def test_guard_refuses_inference_but_keeps_models_route():
 def test_guard_passes_inference_when_not_paused():
     c = _app(None)
     assert c.post("/v1/chat/completions", json={}).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/v1/messages", "/v1/chat/completions"])
+def test_wire_retry_after_never_exceeds_60(path):
+    """Clients stop retrying and show the error when asked to wait longer than a minute."""
+    from yunshu_gateway.guards import paused_response
+
+    r = paused_response(path, "benchmark", 600)
+    assert r.status_code == 503 and r.headers["retry-after"] == "60"
+    assert b"benchmark" in r.body
+    assert paused_response(path, "benchmark", 20).headers["retry-after"] == "20"
