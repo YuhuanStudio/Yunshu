@@ -35,6 +35,8 @@ def cpu_arrays():
     mx.set_default_device(device)
 
 
+from mlx_vlm.models.cache import _BaseCache  # noqa: E402
+
 from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
 
@@ -42,7 +44,7 @@ N = 5_000  # the prompt length in these tests
 GIB = 1 << 30
 
 
-class _FakeKVCell:
+class _FakeKVCell(_BaseCache):
     """A HyV4-shaped cell: capacity-padded keys/values (shape[2] = capacity), an offset, and
     the nbytes contract cache_nbytes reads."""
 
@@ -56,7 +58,7 @@ class _FakeKVCell:
         return int(self.keys.nbytes + self.values.nbytes)
 
 
-class _NoCapacityCell:
+class _NoCapacityCell(_BaseCache):
     """A recurrent/state cell: no capacity dimension, no nbytes — skipped by both guards."""
 
     @property
@@ -145,9 +147,12 @@ def test_adoption_aliases_the_cells_and_retires_the_entry():
     assert got is not None
     cache, adopt_key = got
     assert adopt_key == key
-    assert [id(c) for c in cache] == [
-        id(c) for c in entry.prompt_cache
+    assert [id(c.keys) for c in cache] == [
+        id(c.keys) for c in entry.prompt_cache
     ]  # aliased, not cloned
+    assert all(
+        a is not b for a, b in zip(cache, entry.prompt_cache, strict=True)
+    )  # the row's own cells
     assert cache[0].offset == N
     assert key not in mgr._exact_cache  # retired: the buffers moved to the row
     assert mgr.stats.hits >= 1 and mgr.stats.matched_tokens >= N
@@ -186,7 +191,7 @@ def test_the_canonical_lookup_adopts_in_place_instead_of_cloning(caplog):
         _CANONICAL_LOOKUP.reset(token)
     assert n == N - 100
     assert key not in mgr._exact_cache  # adopted and retired
-    assert [id(c) for c in cache] == [id(c) for c in entry.prompt_cache]
+    assert [id(c.keys) for c in cache] == [id(c.keys) for c in entry.prompt_cache]
     assert "adopted the resident" in caplog.text
     assert adopted == 1
 
@@ -267,6 +272,7 @@ def _fake_runner(probe_result, *, shared_tokens=0):
         driver=SimpleNamespace(reference_supported=lambda: False),
         _decode_follows=lambda job: True,
         _committed_bytes=lambda running: 0,
+        _reference_pad_bytes=lambda job, gate: 0,
         _bill_shared_prefix=lambda job, gate: setattr(
             job, "shared_tokens", shared_tokens
         ),
@@ -283,17 +289,53 @@ def _fake_runner(probe_result, *, shared_tokens=0):
         terminal=False,
         stats=SimpleNamespace(extra={}, queue_reason=None, queue_detail=None),
     )
+    runner_self._bill_adoption = BatchRunner._bill_adoption.__get__(runner_self)
     return runner_self, job
 
 
 def test_admission_bills_off_the_adoptable_tip():
     runner_self, job = _fake_runner((N - 100, 7 * GIB))
+    for _ in range(3):  # re-probed on every check: one discount, never stacked
+        assert BatchRunner._memory_wait(runner_self, job, []) is False
+    assert job.mem_est == 40 * GIB - 7 * GIB
+    assert (job.adopted_tokens, job.adopt_saved) == (N - 100, 7 * GIB)
+
+
+def test_a_discount_the_tip_no_longer_backs_is_billed_again():
+    """The tip was evicted, another request took it, or its write is pending: the probe finds nothing and the whole estimate
+    stands again (R2-MEMORY M5)."""
+    probe = [(N - 100, 7 * GIB)]
+    runner_self, job = _fake_runner((0, 0))
+    runner_self.apc_manager.adoptable_protected_prefix = lambda ids: probe[0]
+    BatchRunner._memory_wait(runner_self, job, [])
+    assert job.mem_est == 33 * GIB
+    probe[0] = (0, 0)
+    BatchRunner._memory_wait(runner_self, job, [])
+    assert (job.mem_est, job.adopted_tokens, job.adopt_saved) == (40 * GIB, 0, 0)
+
+
+def test_the_lookup_that_did_not_adopt_bills_the_discount_back_and_the_one_that_did_counts_once():
+    runner_self, job = _fake_runner((N - 100, 7 * GIB))
+    BatchRunner._memory_wait(runner_self, job, [])
+    runner_self.apc_manager.adopted_tokens = 0
+    BatchRunner._settle_adoption(runner_self, job)
+    assert (job.mem_est, job.adopted_tokens) == (40 * GIB, 0)
+    BatchRunner._memory_wait(runner_self, job, [])
+    runner_self.apc_manager.adopted_tokens = N - 100
     with engagement.untraced():
         before = engagement._counts.get("memory_admission_adopted", 0)
-        held = BatchRunner._memory_wait(runner_self, job, [])
+        BatchRunner._settle_adoption(runner_self, job)
         assert engagement._counts.get("memory_admission_adopted", 0) == before + 1
-    assert held is False  # admitted (the fake headroom is generous)
-    assert job.mem_est == 40 * GIB - 7 * GIB
+    assert job.mem_est == 33 * GIB
+
+
+def test_adopted_tokens_are_subtracted_once_from_what_a_running_job_still_grows():
+    gate = SimpleNamespace(kv_per_token=1)
+    job = SimpleNamespace(
+        mem_est=100, shared_tokens=0, adopted_tokens=60,
+        stats=SimpleNamespace(cached_tokens=60, prefill_done=10, generated=0),
+    )  # fmt: skip
+    assert BatchRunner._committed_bytes(SimpleNamespace(memory_gate=gate), [job]) == 90
 
 
 def test_the_shared_prefix_discount_and_adoption_are_mutually_exclusive():
@@ -310,3 +352,33 @@ def test_a_zero_probe_leaves_the_estimate_alone():
     held = BatchRunner._memory_wait(runner_self, job, [])
     assert held is False
     assert job.mem_est == 40 * GIB
+
+
+def test_the_prompt_is_probed_once_until_the_cache_changes():
+    """The probe converts and compares the whole prompt: not on every slice of a held job."""
+    runner_self, job = _fake_runner((N - 100, 7 * GIB))
+    calls = []
+    state = [1]
+    runner_self.apc_manager.adoptable_protected_prefix = lambda ids: (
+        calls.append(1) or (N - 100, 7 * GIB)
+    )
+    runner_self.apc_manager.adoption_state = lambda: state[0]
+    for _ in range(5):
+        BatchRunner._memory_wait(runner_self, job, [])
+    assert len(calls) == 1 and job.mem_est == 33 * GIB
+    state[0] = 2
+    BatchRunner._memory_wait(runner_self, job, [])
+    assert len(calls) == 2 and job.mem_est == 33 * GIB
+
+
+def test_the_adoption_state_changes_with_the_cache():
+    m = _mgr()
+    before = m.adoption_state()
+    assert before == m.adoption_state()
+    key, entry = 5, _entry(PROMPT[:64], cap=64)
+    with m.lock:
+        m._exact_cache[key] = entry
+    stored = m.adoption_state()
+    assert stored != before
+    m._unpersisted[key] = None
+    assert m.adoption_state() != stored

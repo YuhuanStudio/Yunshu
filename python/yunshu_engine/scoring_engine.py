@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 from typing import Any, cast
 
+from . import remote_code
 from .active_tracking import tracks_active
 from .modality_engine import ModalityEngine
 
@@ -181,7 +182,9 @@ class TextScoringEngine(ModalityEngine):
             # no MLX here: the native ANE programs of this checkpoint are compiled on the dedicated ANE worker
             from .ane.small_models import load_scoring
 
-            self._tokenizer = AutoTokenizer.from_pretrained(self._model_path)
+            self._tokenizer = AutoTokenizer.from_pretrained(
+                self._model_path, trust_remote_code=remote_code.trusted()
+            )
             self._ane = load_scoring(self._model_path, self._config, self.kind)
             return
         if self.kind == "qwen3":
@@ -192,7 +195,9 @@ class TextScoringEngine(ModalityEngine):
             model = load_sequence_classifier(self._model_path, self._config)
         else:
             raise ValueError("Not a supported scoring checkpoint")
-        self._tokenizer = AutoTokenizer.from_pretrained(self._model_path)
+        self._tokenizer = AutoTokenizer.from_pretrained(
+            self._model_path, trust_remote_code=remote_code.trusted()
+        )
         self._model = model
 
     def _release(self):

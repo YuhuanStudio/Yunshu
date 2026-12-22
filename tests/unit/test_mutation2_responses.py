@@ -21,7 +21,7 @@ def _enc(cancelled=lambda: False):
     return ResponsesEncoder(
         response_id="resp-1",
         model="m",
-        resolve_calls=lambda text, fin: (None, text),
+        resolve_calls=lambda text, fin, stop: (None, text),
         format_logprobs=lambda ev: None,
         seal=lambda text: {},
         cancelled=cancelled,

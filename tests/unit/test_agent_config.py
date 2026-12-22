@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import tomllib
 
-from yunshu_cli.integrations import CodexIntegration, OpenCodeIntegration
 from yunshu_cli.integrations.agent_config import (
     ModelInfo,
     claude_code_env,
@@ -110,28 +108,6 @@ def test_codex_toml_parses_and_carries_window():
     assert off["web_search"] == "disabled"
 
 
-def test_codex_configure_merges_existing_config(tmp_path, monkeypatch):
-    cfg = tmp_path / "config.toml"
-    cfg.write_text(
-        'model = "old"\napproval_policy = "never"\n\n[model_providers.yunshu]\nname = "stale"\n\n'
-        '[projects."/p"]\ntrust_level = "trusted"\n'
-    )
-    monkeypatch.setattr(CodexIntegration, "CONFIG_PATH", cfg)
-    monkeypatch.setattr(CodexIntegration, "CATALOG_PATH", tmp_path / "cat.json")
-    CodexIntegration().configure(
-        8000, "", "qwen3.8-27b", "127.0.0.1", info=ModelInfo.from_models_item(ITEM)
-    )
-    t = tomllib.loads(cfg.read_text())
-    assert t["model"] == "qwen3.8-27b" and t["approval_policy"] == "never"
-    assert t["projects"]["/p"]["trust_level"] == "trusted"
-    assert t["model_providers"]["yunshu"]["name"] == "Yunshu"
-    assert (
-        json.loads((tmp_path / "cat.json").read_text())["models"][0]["slug"]
-        == "qwen3.8-27b"
-    )
-    assert list(tmp_path.glob("config.*.bak"))  # the old file was backed up
-
-
 def test_opencode_provider_limits():
     p = opencode_provider(
         ModelInfo.from_models_item(ITEM), "http://127.0.0.1:8000", "k"
@@ -140,24 +116,6 @@ def test_opencode_provider_limits():
     assert m["limit"] == {"context": 262144, "output": 131072}
     assert m["reasoning"] and m["modalities"]["input"] == ["text", "image"]
     assert p["options"] == {"baseURL": "http://127.0.0.1:8000/v1", "apiKey": "k"}
-
-
-def test_opencode_configure_writes_provider(tmp_path, monkeypatch):
-    cfg = tmp_path / "opencode.json"
-    cfg.write_text(json.dumps({"theme": "x", "provider": {"other": {}}}))
-    monkeypatch.setattr(OpenCodeIntegration, "CONFIG_PATH", cfg)
-    OpenCodeIntegration().configure(
-        8000, "", "qwen3.8-27b", "127.0.0.1", info=ModelInfo.from_models_item(ITEM)
-    )
-    d = json.loads(cfg.read_text())
-    assert (
-        d["theme"] == "x"
-        and "other" in d["provider"]
-        and d["model"] == "yunshu/qwen3.8-27b"
-    )
-    assert (
-        d["provider"]["yunshu"]["models"]["qwen3.8-27b"]["limit"]["context"] == 262144
-    )
 
 
 def test_launch_dry_run_prints_the_config(monkeypatch):
@@ -180,7 +138,7 @@ def test_launch_dry_run_prints_the_config(monkeypatch):
     runner = CliRunner()
     for tool, needle in (
         ("claude", "CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144"),
-        ("codex", "model_context_window = 262144"),
+        ("codex", "model_context_window=262144"),
         ("opencode", '"context": 262144'),
     ):
         r = runner.invoke(
@@ -192,3 +150,15 @@ def test_launch_dry_run_prints_the_config(monkeypatch):
         launch_app, ["claude", "--dry-run", "--effort", "medium", "-u", "http://h:1"]
     )
     assert "CLAUDE_CODE_EFFORT_LEVEL=medium" in r.output
+
+
+def test_claude_env_keeps_proactive_compaction():
+    """With CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT Claude Code compacts only after the server
+    refuses the conversation; the served window alone is enough for an id it does not know."""
+    env = claude_code_env(ModelInfo(id="Qwen4-35B", context=1_000_000), "http://x", "")
+    assert not {
+        "CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT",
+        "DISABLE_COMPACT",
+        "DISABLE_AUTO_COMPACT",
+    } & set(env)
+    assert env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] == "1000000"

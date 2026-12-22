@@ -3,6 +3,7 @@ generation loop (scripted generation handler, fake provider, fake MCP server).""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 
@@ -849,3 +850,24 @@ def test_web_fetch_wrong_key_is_recovered_and_missing_url_is_actionable(
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_running_server_tool_sends_pings(make, monkeypatch):
+    monkeypatch.setattr(anthropic_loop, "KEEPALIVE_SECONDS", 0.05)
+
+    class SlowSearch(FakeSearch):
+        async def search(self, *a, **kw):
+            await asyncio.sleep(0.2)
+            return await super().search(*a, **kw)
+
+    search.set_provider_for_tests(SlowSearch())
+    rounds = [
+        ([call("web_search", {"query": "yunshu"})], "tool_use"),
+        ([text("done [1].")], "end_turn"),
+    ]
+    c, _ = make(list(rounds))
+    raw = c.post("/v1/messages", json=body([WS], stream=True)).text
+    assert raw.count("event: ping") >= 2
+    assert raw.index("event: ping") < raw.index("web_search_tool_result")
+    c, _ = make(list(rounds))
+    assert c.post("/v1/messages", json=body([WS])).json()["stop_reason"] == "end_turn"

@@ -84,17 +84,39 @@ class KeyRecord:
         )
 
 
-def read_key_file(path: Path) -> dict[str, KeyRecord] | None:
-    """The records of the key file by id; ``{}`` when it does not exist; None when it exists but cannot be read right
-    now (mid-write, bad edit): the caller keeps what it had."""
+def marker_path(path: Path) -> Path:
+    """Exists while the key file holds keys: tells "keys were set up and the file is gone" from "never set up"."""
+    return path.with_name(path.stem + ".configured")
+
+
+def _present(path: Path) -> bool:
+    try:
+        path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def load_key_file(path: Path) -> tuple[dict[str, KeyRecord], str | None]:
+    """``(records by id, problem)``. ``problem`` is None for a good file or for keys that were never set up,
+    else ``"unreadable"`` / ``"missing"``: the records are then unknown and nobody may take that as "no keys"."""
     try:
         data = json.loads(path.read_text())
-        return {
-            rec.id: rec
-            for rec in (KeyRecord.from_dict(d) for d in data.get("keys", []))
-        }
-    except (OSError, ValueError, KeyError, TypeError):
-        return None if _mtime(path) is not None else {}
+        records = (KeyRecord.from_dict(d) for d in data["keys"])
+        return {rec.id: rec for rec in records}, None
+    except (FileNotFoundError, NotADirectoryError):
+        return {}, "missing" if _present(marker_path(path)) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}, "unreadable"
+
+
+def read_key_file(path: Path) -> dict[str, KeyRecord] | None:
+    """The records of the key file by id; ``{}`` when keys were never set up; None when they cannot be known
+    right now (see ``load_key_file``): the caller keeps what it had."""
+    keys, problem = load_key_file(path)
+    return None if problem else keys
 
 
 def _mtime(path: Path) -> float | None:
@@ -122,12 +144,13 @@ class KeyFileReader:
         self._mtime: float | None = None
         self._next_check = 0.0
         self._by_hash: dict[str, KeyRecord] = {}
+        self.problem: str | None = None
         self._reload()
 
     def _reload(self) -> None:
         self._mtime = _mtime(self.path)
-        keys = read_key_file(self.path)
-        if keys is not None:
+        keys, self.problem = load_key_file(self.path)
+        if self.problem is None:
             self._by_hash = {k.hash: k for k in keys.values()}
 
     def _refresh(self) -> None:
@@ -135,12 +158,20 @@ class KeyFileReader:
         if now < self._next_check:
             return
         self._next_check = now + RELOAD_CHECK_S
-        if _mtime(self.path) != self._mtime:
+        # a problem can be repaired without a new mtime (permissions), so keep looking
+        if self.problem or _mtime(self.path) != self._mtime:
             self._reload()
 
     def has_keys(self) -> bool:
+        """True when keys switch auth on, including keys that cannot be read right now."""
         self._refresh()
-        return bool(self._by_hash)
+        return bool(self._by_hash) or self.problem is not None
+
+    @property
+    def locked(self) -> bool:
+        """Keys were set up but none is known: every key is refused until the file is repaired."""
+        self._refresh()
+        return self.problem is not None and not self._by_hash
 
     def has_scope(self, secret: str, scope: str, now: float | None = None) -> bool:
         """True when ``secret`` is a usable stored key that carries ``scope``."""

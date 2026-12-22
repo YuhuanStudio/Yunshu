@@ -101,6 +101,17 @@ class ObservedCache(collections.OrderedDict):
         if last:
             self.last_access_key = key
 
+    def protected_to_back(self) -> None:
+        """Move the protected entries behind the others (their order kept), so the front entry is the one eviction takes:
+        a caller that sizes the front before popping it then counts what it frees."""
+        if self.protect is None:
+            return
+        try:
+            for key in [k for k in self if self.protect(k)]:
+                self.move_to_end(key)
+        except Exception:
+            pass  # the guard is advisory: never break eviction over it
+
     def popitem(self, last=True):
         if not last and self.protect is not None and len(self) > 1:
             try:

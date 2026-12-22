@@ -8,7 +8,7 @@ def _enc(calls=None):
     return ResponsesEncoder(
         response_id="resp-1",
         model="m",
-        resolve_calls=lambda text, fin: (calls, text),
+        resolve_calls=lambda text, fin, stop: (calls, text),
         format_logprobs=lambda ev: None,
         seal=lambda text: {},
         cancelled=lambda: False,
