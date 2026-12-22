@@ -593,7 +593,8 @@ def build_batch_runner(eng: Any, model_path: str):
         and eng._processor is not None
     ):
         runner._audio_scope()
-        runner._audio_cache_scope()
+        if runner.audio_store is not None:
+            runner._audio_cache_scope()
     if apc is not None:
         runner.register_ledger_source(
             f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1
