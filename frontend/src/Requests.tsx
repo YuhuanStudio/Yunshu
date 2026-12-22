@@ -258,6 +258,10 @@ export function Requests({
     [cancel, setCancel] = useState<Row | null>(null),
     opener = useRef<HTMLButtonElement | null>(null),
     detailOpener = useRef<HTMLButtonElement | null>(null);
+  // Requests whose end the detail poll found: the last sample of their phase is no longer true.
+  const [over, setOver] = useState<ReadonlyMap<string, "ended" | "unknown">>(
+    new Map(),
+  );
   const [detailError, setDetailError] = useState<string | null>(null),
     [detailUpdated, setDetailUpdated] = useState<number | null>(null);
   useEffect(() => {
@@ -282,6 +286,7 @@ export function Requests({
         ended = value.phase === "done";
         setDetailUpdated(Date.now());
         if (ended) {
+          setOver((m) => new Map(m).set(id, "ended"));
           setDetailError(t("requests.detail.ended"));
           return;
         }
@@ -294,6 +299,8 @@ export function Requests({
         // Gone (404) and refused (401 / 403) do not change by asking again.
         ended =
           e instanceof ApiError && [401, 403, 404].includes(e.status ?? 0);
+        // gone or refused: the end was not seen, so the phase is unknown
+        if (ended) setOver((m) => new Map(m).set(id, "unknown"));
         setDetailError(
           e instanceof ApiError && e.status === 404
             ? t("requests.detail.ended")
@@ -363,8 +370,12 @@ export function Requests({
         id: row.request_id,
         t0_wall: (engine.updatedAt ?? Date.now()) / 1000 - (row.elapsed_s ?? 0),
       } as Row);
+    for (const [id, phase] of over) {
+      const row = observed.get(id);
+      if (row && row.phase !== "complete") observed.set(id, { ...row, phase });
+    }
     return [...observed.values()].reverse();
-  }, [finished, engine.status, engine.updatedAt]);
+  }, [finished, engine.status, engine.updatedAt, over]);
   const scoped = rows.filter(
     (row) =>
       (filter === "all" ||
@@ -555,7 +566,7 @@ export function Requests({
       ),
     [finished],
   );
-  const view =
+  const sample =
     (detail &&
       finished.find(
         (r) =>
@@ -567,6 +578,8 @@ export function Requests({
     detail ||
     // Nothing chosen on a wide screen: the details column shows the newest finished request, not a blank card.
     (inline && !busyNow ? newestFinished : null);
+  const gone = sample && sample.phase !== "complete" && over.get(sample.id);
+  const view = sample && gone ? { ...sample, phase: gone } : sample;
   const done = view?.phase === "complete";
   const copyId = (id: string) => {
     void copyText(id).then(() => {
@@ -685,7 +698,7 @@ export function Requests({
         className="space-y-3"
         aria-label={t("requests.detail.stagesLabel")}
       >
-        {!done && <StageRail phase={view.phase} />}
+        {!done && !gone && <StageRail phase={view.phase} />}
         {view.phase === "queued" && (
           <div className="grid grid-cols-2 gap-5">
             <Readout
