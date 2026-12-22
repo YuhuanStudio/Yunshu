@@ -92,3 +92,13 @@ def test_git_that_runs_something_is_still_blocked():
         "git add scripts/research/memory_ab.py; python scripts/research/memory_ab.py",
     ):
         assert guard.verdict(cmd), cmd
+
+
+def test_git_with_a_heredoc_or_process_substitution_is_not_exempt():
+    run = "python scripts/research/memory_ab.py"
+    for cmd in (
+        f"git commit -F - <<'EOF'\nmsg\nEOF\n{run}",
+        f"git add a && cat <<EOF\nx\nEOF\n{run}",
+        f"git log > >({run})",
+    ):
+        assert guard.verdict(cmd), cmd

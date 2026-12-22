@@ -52,7 +52,8 @@ SPLIT = re.compile(r"&&|\|\||[;|\n]")
 # A plain git command only reads its arguments as paths and text ("git commit -- python scripts/research/x.py" runs
 # nothing), unless it is told to run something or the shell runs something inside it.
 PLAIN_GIT = re.compile(r"^\s*git(?:\s+-C\s+\S+)*\s+(?:add|commit|diff|log|show|status|checkout|restore|rm|mv|grep|blame)\b")
-SHELL_RUNS = re.compile(r"\$\(|`|<\(|(?<![>&<])&(?![>&\d])")
+# ">(" and "<(" run a command; with a heredoc ("<<") the whole command is one segment, so a later line could run one
+SHELL_RUNS = re.compile(r"\$\(|`|[<>]\(|<<|(?<![>&<])&(?![>&\d])")
 
 
 def _segment_blocked(segment: str) -> bool:
