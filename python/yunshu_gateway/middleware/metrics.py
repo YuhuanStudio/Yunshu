@@ -288,6 +288,13 @@ def _check_metrics_auth(request: Request) -> None:
     if not static_token and not store.has_keys():
         return
 
+    from yunshu_gateway.local_operator import local_console_route
+
+    if not (
+        request.headers.get("Authorization") or request.headers.get("x-api-key")
+    ) and local_console_route(request, static_token):
+        return  # the console on this Mac (stored keys only), as for its other pages
+
     # Auth IS configured but the per-request state was never set (see docstring) —
     # validate the credential ourselves.
     auth_header = request.headers.get("Authorization", "")

@@ -41,14 +41,29 @@ def local_operator(request: Request) -> bool:
     return True
 
 
-_CONSOLE_PREFIXES = ("/v1/yunshu/", "/v1/models/load", "/v1/models/unload/")
+# what the console's pages call: its own routes, model loading and management, request cancel, diagnostics
+_CONSOLE_PREFIXES = (
+    "/v1/yunshu/",
+    "/v1/models/load",
+    "/v1/models/unload/",
+    "/v1/requests/",
+    "/debug/",
+    "/metrics",
+    "/api/copy",
+    "/api/delete",
+    "/api/pull",
+)
+
+
+def is_console_path(path: str) -> bool:
+    return path.startswith(_CONSOLE_PREFIXES)
 
 
 def local_console_route(request: Request, auth_token: str) -> bool:
     """Stored keys alone switch auth on, but must not lock the person at this machine out of the
     console (which has no key until they type one): a credential-less loopback caller reaches the
     console's own routes. Inference stays key-gated, and a static token gates everything."""
-    if auth_token or not request.url.path.startswith(_CONSOLE_PREFIXES):
+    if auth_token or not is_console_path(request.url.path):
         return False
     return local_operator(request)
 
