@@ -475,6 +475,14 @@ class BatchRunner(SliceHost):
         self._ledger_owners: list[str] = []
         self._idle_owner = f"llm-runner:{id(self):x}"
         self.ledger.register_idle_releaser(self._idle_owner, release_idle_holders)
+        # the slice loop sheds under memory pressure only while it runs; an idle runner needs its own look
+        self._pressure_stop = threading.Event()
+        threading.Thread(
+            target=_watch_idle_pressure,
+            args=(weakref.ref(self), self._pressure_stop),
+            name="yunshu-apc-pressure",
+            daemon=True,
+        ).start()
         self.gc_guard: Any = None  # gc_policy.TtftGcGuard when YUNSHU_GC_POLICY=defer
         # Requests the engine has accepted, including ones still being
         # prepared (templating, image encoding) — the runner alone cannot see
@@ -1710,6 +1718,8 @@ class BatchRunner(SliceHost):
 
     def close(self) -> None:
         """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
+        if (stop := self.__dict__.get("_pressure_stop")) is not None:
+            stop.set()
         self.ledger.remove_busy_source(self._busy_token)
         self.ledger.unregister_idle_releaser(self._idle_owner)
         for owner in self._ledger_owners:
@@ -2270,6 +2280,18 @@ class BatchRunner(SliceHost):
                 want / (1 << 30),
             )
 
+    def _idle_pressure_check(self) -> None:
+        """On the watch thread: hand a shed to the MLX thread when the runner is idle and the host is short (R2-MEMORY M14:
+        a conversation ends, a heavy app opens, and the RAM tier stayed although it was already on the SSD)."""
+        gate = self.memory_gate
+        if gate is None or self.apc_manager is None or self._executor is None:
+            return
+        with self._lock:
+            busy = bool(self._pending or self._driver_jobs)
+        if busy or gate.pressure_shortfall() <= 0:
+            return  # a running slice loop sheds by itself
+        self._executor.submit(self._shed_under_pressure)
+
     #: longest a job waits for its SSD checkpoint to be read into memory before it is admitted anyway
     PREFETCH_HOLD_S = 60.0
 
@@ -2639,6 +2661,22 @@ class BatchRunner(SliceHost):
                         fallbacks.record("driver_remove_failed", repr(exc2))
             self._driver_jobs.clear()
         self._after_slice(resubmit)
+
+
+PRESSURE_WATCH_S = 2.0
+
+
+def _watch_idle_pressure(ref: weakref.ref, stop: threading.Event) -> None:
+    """The idle runner's pressure watch; holds the runner weakly, so it never keeps a dropped engine alive."""
+    while not stop.wait(PRESSURE_WATCH_S):
+        runner = ref()
+        if runner is None:
+            return
+        try:
+            runner._idle_pressure_check()
+        except Exception as exc:  # noqa: BLE001
+            fallbacks.record("idle_pressure_check_failed", repr(exc))
+        del runner
 
 
 def release_idle_holders() -> int:
