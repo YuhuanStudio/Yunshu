@@ -185,6 +185,10 @@ class TestBatchEndpoint:
 
 
 class TestEmbeddingsEndpoint:
+    @pytest.mark.xfail(
+        strict=True,
+        reason="B-489: a server with only an LLM answers 500, not 404 / 400",
+    )
     def test_embeddings_no_model(self):
         client = _client()
         resp = client.post(

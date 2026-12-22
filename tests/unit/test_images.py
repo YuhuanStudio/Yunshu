@@ -143,7 +143,12 @@ def painter(monkeypatch):
             "is_final": True,
         }
 
+    async def generate_image(*args, **kwargs):
+        calls.append(kwargs)
+        return b"png"
+
     monkeypatch.setattr(engine, "generate", generate)
+    monkeypatch.setattr(engine, "generate_image", generate_image)
     monkeypatch.setattr(engine, "generate_image_stream", stream)
     monkeypatch.setattr(registry(), "engine", engine)
     monkeypatch.setattr(registry(), "model_manager", None)
