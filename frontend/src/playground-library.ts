@@ -20,6 +20,8 @@ export interface HistoryMessage {
   id?: string;
   role: "user" | "assistant";
   content: string;
+  /** A reply that was stopped or failed part way: kept, shown as such and sent on as it is. */
+  incomplete?: boolean;
   /** Images and documents sent with a prompt (data URLs). */
   files?: HistoryFile[];
 }
@@ -180,6 +182,7 @@ function parseMessages(list: unknown): HistoryMessage[] {
             ...(typeof m.id === "string" ? { id: str(m.id, 40) } : {}),
             role: m.role,
             content: m.content,
+            ...(m.incomplete === true ? { incomplete: true } : {}),
             ...parseFiles(m.files),
           },
         ]
@@ -273,6 +276,20 @@ export function savePreset(presets: Preset[], preset: Preset): Preset[] {
 }
 export const deletePreset = (presets: Preset[], id: string) =>
   presets.filter((p) => p.id !== id);
+
+/**
+ * What the next request says happened: every message that has text (a partial reply included, or the
+ * model would not know what "continue" means). A prompt that never got any answer is left out, so
+ * the request does not carry two user turns in a row.
+ */
+export function sentHistory<M extends { role: string; content: string }>(
+  messages: readonly M[],
+): M[] {
+  const said = messages.filter((m) => m.content.trim());
+  return said.filter(
+    (m, i) => !(m.role === "user" && said[i + 1]?.role === "user"),
+  );
+}
 
 /** The first user line, one line, as the entry's title. */
 export function titleOf(messages: readonly HistoryMessage[]): string {

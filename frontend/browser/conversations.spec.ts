@@ -68,3 +68,35 @@ test("a resumed conversation still has its long answer and its attachment (FE-03
   await expect(page.getByTestId("playground")).toContainText("ENDMARK");
   await expect(page.getByTestId("playground")).toContainText("notes.txt");
 });
+
+test("a stopped answer stays in the chat, in history and in the next request (FE-24)", async ({
+  page,
+}) => {
+  const plan = { current: { words: 400, every: 30 } };
+  await installEngine(page, plan);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __sent: string[] };
+    w.__sent = [];
+    const inner = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (String(input).includes("/chat/completions"))
+        w.__sent.push(String(init?.body));
+      return inner(input, init);
+    };
+  });
+  await page.goto(PLAYGROUND);
+  await composer(page).fill("tell me a story");
+  await composer(page).press("Enter");
+  await expect(page.getByTestId("playground")).toContainText("word5");
+  await page.getByRole("button", { name: "停止" }).click();
+  await setPlan(page, { words: 3, every: 5 });
+  await send(page, "continue", "word2");
+  const second = await page.evaluate(
+    () => (window as unknown as { __sent: string[] }).__sent[1],
+  );
+  expect(second).toContain("word5");
+  await page.reload();
+  const list = await history(page);
+  await list.getByRole("button", { name: "繼續" }).click();
+  await expect(page.getByTestId("playground")).toContainText("word5");
+});

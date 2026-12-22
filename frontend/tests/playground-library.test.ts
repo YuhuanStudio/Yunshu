@@ -10,6 +10,7 @@ import {
   libraryKey,
   parseLibrary,
   savePreset,
+  sentHistory,
   titleOf,
   upsertHistory,
   type HistoryEntry,
@@ -306,5 +307,22 @@ test("a tab's changes name only what it touched; undoing an import keeps later w
       ["new", 9],
       ["a", 1],
     ],
+  );
+});
+
+test("a stopped reply is sent on; a prompt that got nothing is not sent twice", () => {
+  const m = (role: string, content: string, incomplete = false) => ({
+    role,
+    content,
+    incomplete,
+  });
+  const partial = [m("user", "a"), m("assistant", "half", true)];
+  assert.deepEqual(sentHistory([...partial, m("user", "go on")]), [
+    ...partial,
+    m("user", "go on"),
+  ]);
+  assert.deepEqual(
+    sentHistory([m("user", "a"), m("assistant", "", true), m("user", "a")]),
+    [m("user", "a")],
   );
 });

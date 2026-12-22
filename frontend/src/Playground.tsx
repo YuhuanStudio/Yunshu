@@ -149,6 +149,7 @@ import {
   newId,
   saveLibrary,
   savePreset,
+  sentHistory,
   upsertHistory,
   renameHistory,
   conversationMarkdown,
@@ -1080,7 +1081,7 @@ export function Playground({
     const at = messages.map((m) => m.role).lastIndexOf("user");
     if (at < 0) return;
     // The reply being replaced stays reachable as an earlier version.
-    if (messages[at + 1]) openBranch(at + 1);
+    if (messages[at + 1]?.content) openBranch(at + 1);
     await start({ ...messages[at], model, temperature }, messages.slice(0, at));
   }
   /** A place's versions are keyed by the message before it, so they survive switching an earlier place and back. */
@@ -1146,7 +1147,7 @@ export function Playground({
         }
       } else {
         const id = randomId(),
-          history = [...base.filter((m) => !m.incomplete), user];
+          history = sentHistory([...base, user]);
         setMessages([
           ...base,
           user,
@@ -1225,7 +1226,7 @@ export function Playground({
   );
   const codeRequest = (() => {
     const text = draft.trim() || "Hello";
-    const past = messages.filter((m) => !m.incomplete);
+    const past = sentHistory(messages);
     const pending: Message = {
       id: "code",
       role: "user",
@@ -1296,18 +1297,19 @@ export function Playground({
   useEffect(() => {
     // Keep a finished, non-empty chat in the history list (compare runs and partial replies are not kept).
     if (loading || compare) return;
-    const done = messages.filter((m) => !m.incomplete && m.content.trim());
+    const done = messages.filter((m) => m.content.trim());
     if (done.length < 2) return;
     const current = libraryRef.current;
     const kept = current.history.find((h) => h.id === conversationId.current);
     // Versions: the one on screen is read from the live messages; the others were stored when switched away from.
     const toStored = (list: Message[]): HistoryMessage[] =>
       list
-        .filter((m) => !m.incomplete && m.content.trim())
+        .filter((m) => m.content.trim())
         .map((m) => ({
           id: m.id,
           role: m.role,
           content: m.content,
+          ...(m.incomplete ? { incomplete: true } : {}),
           ...(m.files?.length ? { files: m.files } : {}),
         }));
     const stored: Record<string, HistoryBranch> = {};
@@ -1389,6 +1391,7 @@ export function Playground({
       content: m.content,
       model: entry.model || model,
       temperature: kept?.temperature ?? temperature,
+      ...(m.incomplete ? { incomplete: true } : {}),
       ...(m.files ? { files: m.files } : {}),
     });
     setBranches(
@@ -1940,18 +1943,22 @@ export function Playground({
   );
   /** One row under the answer, as in YunUI's streaming text: copy and retry, then the "N sources" control. */
   const replyActions = (m: Message) => {
-    if (!m.content || (loading && lastId === m.id)) return undefined;
+    const retry = !m.content && m.incomplete && lastId === m.id;
+    if ((!m.content && !retry) || (loading && lastId === m.id))
+      return undefined;
     const buttons = (
       <>
-        <IconButton
-          icon={<Copy size={14} />}
-          label={t("playground.reply.copy")}
-          onClick={() =>
-            void copyText(m.content)
-              .then(() => toast.success(t("playground.reply.copied")))
-              .catch(() => {})
-          }
-        />
+        {!retry && (
+          <IconButton
+            icon={<Copy size={14} />}
+            label={t("playground.reply.copy")}
+            onClick={() =>
+              void copyText(m.content)
+                .then(() => toast.success(t("playground.reply.copied")))
+                .catch(() => {})
+            }
+          />
+        )}
         {lastId === m.id && (
           <IconButton
             icon={<RefreshCw size={14} />}
