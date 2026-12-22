@@ -1471,6 +1471,7 @@ class RealtimeSession:
             _usage_pt = 0  # prompt tokens
             _usage_ct = 0  # completion tokens
 
+            messages = self._fit_to_window(messages, creq.max_tokens, engine)
             stream = engine.generate_stream(
                 prompt=messages,
                 **to_engine_kwargs(creq, cancel_event=self._engine_cancel()),
@@ -3321,6 +3322,39 @@ class RealtimeSession:
                 )
             )
         return items
+
+    def _fit_to_window(
+        self, messages: list[dict], max_output: int, engine
+    ) -> list[dict]:
+        """``truncation``: once the prompt would not fit the context window, the oldest turns are
+        left out of it (the conversation keeps them), down to ``retention_ratio`` of the room."""
+        from yunshu_engine.tokens import count_message_tokens
+
+        from ..streaming import get_max_context_window
+
+        setting = self.session.truncation
+        if setting == "disabled":
+            return messages
+        window = get_max_context_window(self.session.model, engine)
+        if not window:
+            return messages
+        room = window - min(max_output, window // 4)
+        tok = getattr(engine, "_tokenizer", None) or getattr(engine, "tokenizer", None)
+        if count_message_tokens(messages, tok) <= room:
+            return messages
+        if isinstance(setting, dict):
+            room = int(room * setting["retention_ratio"])
+        head = 1 if messages[0].get("role") == "system" else 0
+        # a turn starts at a user message, so a call is never parted from its result
+        turns = [
+            i for i in range(head + 1, len(messages)) if messages[i]["role"] == "user"
+        ]
+        kept = messages
+        for start in turns:
+            kept = messages[:head] + messages[start:]
+            if count_message_tokens(kept, tok) <= room:
+                break
+        return kept
 
     def _build_messages(
         self,
