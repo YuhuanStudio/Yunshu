@@ -236,6 +236,8 @@ def test_a_dead_namespace_with_span_plans_is_removed(tmp_path):
 
 def test_old_temp_files_are_swept_from_a_live_namespace(tmp_path):
     ns = tmp_path / "live"
+    ns.mkdir()
+    (ns / "namespace.json").write_text("{}")
     old = [
         _file(ns / n, age=3600)
         for n in (
@@ -265,3 +267,16 @@ def test_cache_gc_removes_a_dead_namespace_with_no_checkpoint(tmp_path):
     assert cache_gc.scan(tmp_path).stale_namespaces == [ns.name]
     cache_gc.scan(tmp_path, apply=True)
     assert not ns.exists()
+
+
+def test_the_sweep_and_gc_leave_folders_that_are_not_the_cache_alone(tmp_path):
+    root, outside = tmp_path / "cache", tmp_path / "outside"
+    model = _file(root / "my-model" / "model.safetensors.tmp1", age=3600)
+    target = _file(outside / "exact_a.safetensors.tmp1", age=3600)
+    (outside / "namespace.json").write_text("{}")
+    (root / "link").symlink_to(outside)
+    ns = _dead_ns(root)
+    (ns / "linked").symlink_to(outside)
+    _budget(root).prune_stale(keep={ns.name})
+    cache_gc.scan(root, apply=True)
+    assert model.exists() and target.exists()

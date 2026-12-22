@@ -26,6 +26,7 @@ import datetime
 import heapq
 import json
 import logging
+import os
 import re
 import shutil
 import stat
@@ -97,18 +98,34 @@ def is_tmp(name: str) -> bool:
     )
 
 
-def sweep_old_tmp(root: Path, now: float) -> int:
-    """Remove the temp files killed writers left under ``root`` (older than TMP_GRACE_S); returns the bytes."""
-    freed = 0
+def cache_dirs(root: Path) -> list[Path]:
+    """The folders under ``root`` this cache owns: a namespace with its marker, or a text-tier bucket. Never
+    through a link, and nothing else (a model folder under the root is not ours)."""
+    out: list[Path] = []
     with contextlib.suppress(OSError):
-        for p in root.rglob("*"):
-            if not (is_tmp(p.name) and _OWN_TMP.search(p.name)):
+        for d in root.iterdir():
+            if d.is_symlink() or not d.is_dir():
                 continue
-            with contextlib.suppress(OSError):
-                st = p.lstat()
-                if stat.S_ISREG(st.st_mode) and now - st.st_mtime >= TMP_GRACE_S:
-                    p.unlink()
-                    freed += st.st_size
+            if _BUCKET.match(d.name) or (d / MARKER).is_file():
+                out.append(d)
+    return out
+
+
+def sweep_old_tmp(root: Path, now: float) -> int:
+    """Remove the temp files killed writers left in this cache's folders (older than TMP_GRACE_S); returns the
+    bytes."""
+    freed = 0
+    for d in cache_dirs(root):
+        for parent, _dirs, files in os.walk(d, followlinks=False):
+            for name in files:
+                if not (is_tmp(name) and _OWN_TMP.search(name)):
+                    continue
+                p = Path(parent, name)
+                with contextlib.suppress(OSError):
+                    st = p.lstat()
+                    if stat.S_ISREG(st.st_mode) and now - st.st_mtime >= TMP_GRACE_S:
+                        p.unlink()
+                        freed += st.st_size
     return freed
 
 

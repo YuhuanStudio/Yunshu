@@ -123,9 +123,9 @@ def scan(
     # a namespace without a single checkpoint left is in no entry: list the directories too
     names = set(rep.namespaces)
     names.update(
-        p.name
-        for p in root.iterdir()
-        if p.is_dir() and not disk_budget._BUCKET.match(p.name)
+        d.name
+        for d in disk_budget.cache_dirs(root)
+        if not disk_budget._BUCKET.match(d.name)
     )
     for ns in names:
         if ns == disk_budget.ROOT_NS or not disk_budget.removable_namespace(root / ns):
