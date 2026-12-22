@@ -841,12 +841,12 @@ def test_large_batch_file_work_leaves_the_event_loop_free(env, monkeypatch):
         monkeypatch.setattr(owner, name, wrapped)
 
     watch(batches_router, "_validate_openai_input")
-    watch(batches_router, "_write_input")
+    watch(batches_router, "_link_input")
     watch(batches_router.runner, "_finalize")
     _openai_batch_of_one(client)
     drain()
     assert on_loop == dict.fromkeys(
-        ("_validate_openai_input", "_write_input", "_finalize"), False
+        ("_validate_openai_input", "_link_input", "_finalize"), False
     )
 
 
@@ -914,3 +914,40 @@ def test_cancel_when_record_disappears_after_lookup(env, monkeypatch, api):
     )
     response = client.post(path, headers=ANTH if api == "anthropic" else {})
     assert response.status_code == 404
+
+
+def test_openai_input_is_shared_and_survives_file_deletion(env):
+    client, _, _ = env
+    raw = jsonl(chat_line("a"))
+    fid = upload_batch_file(client, raw)
+    store = files_store.get_store()
+    store.max_total_bytes = len(raw)
+    result = create(client, fid)
+    assert result.status_code == 200
+    bid = result.json()["id"]
+    assert store.held_bytes() == len(raw)
+    assert (
+        store.batch_file(bid, "in").stat().st_ino == store.blob_path(fid).stat().st_ino
+    )
+    store.delete(fid)
+    assert store.held_bytes() == len(raw)
+    assert store.read_lines(bid, "in")[0]["custom_id"] == "a"
+
+
+@pytest.mark.asyncio
+async def test_cleanup_runs_while_runner_is_busy(monkeypatch):
+    runner = batches_router.BatchJobRunner()
+    collected = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    store = files_store.get_store()
+    monkeypatch.setattr(store, "gc", lambda: loop.call_soon_threadsafe(collected.set))
+
+    async def busy():
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(runner, "_run", busy)
+    runner.ensure_started()
+    try:
+        await asyncio.wait_for(collected.wait(), 2)
+    finally:
+        await runner.stop()
