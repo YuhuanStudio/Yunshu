@@ -95,6 +95,7 @@ def test_written_bytes_are_counted_per_day(tmp_path):
 
 
 def test_the_engine_turns_the_threshold_on():
+    # source-scan: guard that the engine wires the persistence threshold
     import inspect
 
     from yunshu_engine import runner_build

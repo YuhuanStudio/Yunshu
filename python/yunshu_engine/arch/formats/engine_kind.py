@@ -370,3 +370,6 @@ def image_layout_blocker(model_path: Any) -> str | None:
         "checkpoint); the image engine loads only the Z-Image pipeline layout (transformer/, text_encoder/, "
         "vae/), so it cannot be served yet."
     )
+
+# Aliases accepted by mlx-vlm encoder loading.
+ENCODER_MODEL_REMAP = {"roberta": "xlm_roberta", "xlm-roberta": "xlm_roberta"}

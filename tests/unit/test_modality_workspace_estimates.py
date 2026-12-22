@@ -11,6 +11,7 @@ ENGINE = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
 
 # class -> why it declares no workspace_bytes
 EXEMPT = {
+    "EncoderEmbeddingEngine": "one encoder forward per text; no measured working-set formula yet",
     "OCREngine": "decodes through an Engine: its generations are rows of the LLM runner, admitted by its MemoryGate",
     "DecisionEngine": "one encoder forward over a short prompt (Clef): counted as GPU-busy, no measured working-set formula yet",
 }

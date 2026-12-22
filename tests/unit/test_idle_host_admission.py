@@ -146,6 +146,7 @@ def test_another_hosts_work_is_neither_idle_nor_free_memory():
 
 
 def test_the_slice_does_not_sleep_while_a_restore_is_stepping():
+    # source-scan: guard the slice scheduling condition
     import inspect
 
     body = "".join(inspect.getsource(BatchRunner._drive_slice_body).split())

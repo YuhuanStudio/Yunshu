@@ -36,9 +36,11 @@ class EncoderEmbeddingEngine(ModalityEngine):
         from mlx_vlm.encoder_loader import load_encoder_model
         from transformers import AutoTokenizer
 
+        from .arch.formats.engine_kind import ENCODER_MODEL_REMAP
+
         model = load_encoder_model(
             Path(self._model_path),
-            model_remapping={"roberta": "xlm_roberta", "xlm-roberta": "xlm_roberta"},
+            model_remapping=ENCODER_MODEL_REMAP,
             config=self._config,
             strict=True,
         )

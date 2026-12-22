@@ -2701,6 +2701,7 @@ class BatchRunner(SliceHost):
                             os.utime(f, None)
                         return
         except Exception as exc:
+            fallbacks.record("apc_restore_touch_failed", repr(exc))
             logger.debug("APC: could not refresh a waiting restore (%r)", exc)
 
     def _idle_pressure_check(self) -> None:
