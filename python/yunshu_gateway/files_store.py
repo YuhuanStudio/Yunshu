@@ -32,7 +32,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 from .ownership import may_access, valid_handle
 from .stores._jsonstore import StoreError, atomic_write, cut_torn_line
@@ -570,7 +570,7 @@ _store: FileStore | None = None
 def get_store() -> FileStore:
     """Process-wide store; rebuilt when the configured directory changes."""
     global _store
-    root = settings.get("YUNSHU_FILES_DIR") or str(Path.home() / ".yunshu" / "files")
+    root = settings.get("YUNSHU_FILES_DIR") or str(paths.home() / "files")
     root = str(Path(str(root)).expanduser())
     with _lock:
         if _store is None or str(_store.root) != root:

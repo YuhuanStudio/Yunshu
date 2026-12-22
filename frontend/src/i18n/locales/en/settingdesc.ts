@@ -417,6 +417,8 @@ const settingdesc = {
     "Bind host of the console process. Unset: the engine's host for the sibling, 127.0.0.1 standalone (0.0.0.0 also serves the local network).",
   YUNSHU_CONSOLE_ENGINE:
     "Engine URL the console process watches and proxies to. Unset: the engine that started it, else http://127.0.0.1:8000.",
+  YUNSHU_HOME:
+    "State directory: API keys, console tokens, stored objects, logs and config. A second instance with its own value leaves the first one's alone. Unset: ~/.yunshu.",
   YUNSHU_OPEN_LAN_TOOLS:
     "With no token and no API key: let callers from other machines use paid web search, code execution and MCP servers. Off (default): this Mac only.",
   YUNSHU_AGENT_FROM_LAN:

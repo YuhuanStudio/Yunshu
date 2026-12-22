@@ -22,7 +22,9 @@ CONSOLE_SERVICE_LABEL = "com.yuhuanstudio.yunshu.console"
 
 
 def home() -> Path:
-    return Path.home() / ".yunshu"
+    """The state directory: ``YUNSHU_HOME``, else ``~/.yunshu``."""
+    configured = settings.get("YUNSHU_HOME")
+    return Path(configured).expanduser() if configured else Path.home() / ".yunshu"
 
 
 def models_dir() -> Path:

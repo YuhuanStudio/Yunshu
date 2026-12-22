@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 from .ownership import may_access
 from .stores._jsonstore import (
@@ -327,7 +327,7 @@ _store: ChatCompletionStore | None = None
 def get_store() -> ChatCompletionStore:
     global _store
     root = settings.get("YUNSHU_CHAT_COMPLETIONS_DIR") or str(
-        Path.home() / ".yunshu" / "chat_completions"
+        paths.home() / "chat_completions"
     )
     root = str(Path(str(root)).expanduser())
     with _lock:
