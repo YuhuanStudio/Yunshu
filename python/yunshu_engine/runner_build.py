@@ -537,21 +537,46 @@ def build_batch_runner(eng: Any, model_path: str):
         enable_thinking=False,
         max_images=len(images),
     )
+    runner.probe_render_audio = lambda clips: eng._apply_vlm_template_with_cache(
+        [
+            {
+                "role": "user",
+                "content": [
+                    part
+                    for i in range(clips)
+                    for part in (
+                        {"type": "text", "text": f"Clip {i}."},
+                        {"type": "input_audio", "input_audio": {"data": ""}},
+                    )
+                ],
+            }
+        ],
+        enable_thinking=False,
+        num_audios=clips,
+    )
     cache_gb = settings.get("YUNSHU_VISION_CACHE_GB")
-    if (cache_gb is None or cache_gb > 0) and vision_steps.tower_supported(eng._model):
+    images = vision_steps.tower_supported(eng._model)
+    hears = getattr(eng, "_has_audio", False) is True
+    if (cache_gb is None or cache_gb > 0) and (images or hears):
         from .apc_manager import total_memory_bytes
         from .feature_cache import FeatureStore, default_bytes
 
+        config = eng._model.config
+        width = (
+            config.vision_config.out_hidden_size
+            if images
+            else getattr(getattr(config, "text_config", None), "hidden_size", 4096)
+        )
         limit = (
             int(cache_gb * 2**30)
             if cache_gb is not None
-            else default_bytes(
-                eng._model.config.vision_config.out_hidden_size, total_memory_bytes()
-            )
+            else default_bytes(width, total_memory_bytes())
         )
-        store = runner.feature_store = FeatureStore(limit)
-        logger.info("Image feature cache: %.0f MiB", limit / 2**20)
-        # given back first: an image costs one tower pass to encode again
+        store = FeatureStore(limit)
+        runner.feature_store = store if images else None
+        runner.audio_store = store if hears else None
+        logger.info("Media feature cache: %.0f MiB", limit / 2**20)
+        # given back first: a medium costs one tower pass to encode again
         runner.register_ledger_source(
             f"image_features:{owner}", store.nbytes, store.reclaim, order=0
         )
@@ -562,6 +587,14 @@ def build_batch_runner(eng: Any, model_path: str):
         and eng._processor is not None
     ):
         runner._media_scope()  # here, not in the first image request (logs what it found and how long it took)
+    if (
+        runner.apc_manager is not None
+        and getattr(eng, "_has_audio", False) is True
+        and eng._processor is not None
+    ):
+        runner._audio_scope()
+        if runner.audio_store is not None:
+            runner._audio_cache_scope()
     if apc is not None:
         runner.register_ledger_source(
             f"apc_ram:{owner}", apc.evictable_bytes, apc.shed_ram, order=1

@@ -512,6 +512,15 @@ def qsa_sparse_attention(
     )
 
 
+def reads_segments(dispatch: Any) -> bool:
+    """``dispatch`` is this module's dispatcher, or wraps it (a wrapper names what it wraps in ``_yunshu_inner``)."""
+    while dispatch is not None:
+        if dispatch is dispatch_qsa_attention:
+            return True
+        dispatch = getattr(dispatch, "_yunshu_inner", None)
+    return False
+
+
 def install() -> None:
     """Replace ``qsa_kernel.qsa_sparse_attention`` (the one ``dispatch_qsa_attention`` calls); raises if upstream's
     signature is not the one this was written against."""

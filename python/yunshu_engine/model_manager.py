@@ -341,7 +341,11 @@ def _detect_model_type(model_path: str) -> ModelType:
     if engine_kind.is_vision_type(remapped):
         has_vision = True
 
-    if has_vision or (mlx_vlm_supported and not mlx_lm_supported):
+    # an audio tower needs the processor and the media path as much as a vision one does
+    hears = isinstance(config.get("audio_config"), dict) and (
+        config.get("audio_token_id") is not None
+    )
+    if has_vision or hears or (mlx_vlm_supported and not mlx_lm_supported):
         return ModelType.VLM
 
     if not mlx_lm_supported and not mlx_vlm_supported:

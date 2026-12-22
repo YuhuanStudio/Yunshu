@@ -1,9 +1,11 @@
 """Single-session streaming ATD coordinator; called on the MLX thread."""
 
 from dataclasses import dataclass
+from typing import Any, cast
 
 import mlx.core as mx
 import numpy as np
+from mlx.utils import tree_flatten
 
 from .audio_mel import MelCalibration
 from .backbone import TurnBackbone
@@ -66,6 +68,15 @@ class TurnDetector:
                 strict=True,
             )
         )
+
+    def state_bytes(self) -> int:
+        """What this session's attention and GDN caches hold."""
+        held = 0
+        for cache in self.backbone.cache:
+            # mlx types tree_flatten as a list or a dict; here it is (path, array) pairs
+            leaves = cast("list[tuple[str, Any]]", tree_flatten(cache.state))
+            held += sum(int(getattr(leaf, "nbytes", 0)) for _, leaf in leaves)
+        return held
 
     def append(self, samples: np.ndarray, playing: bool) -> list[TurnChunk]:
         result = []

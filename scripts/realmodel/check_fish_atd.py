@@ -31,11 +31,34 @@ def read_pcm(path):
         )
 
 
+def decoding(path):
+    """One greedy decode step of a text model, to run between chunks as the engine's one MLX thread does."""
+    from mlx_lm import load
+    from mlx_lm.models.cache import make_prompt_cache
+
+    model, tokenizer = load(str(path))
+    cache = make_prompt_cache(model)
+    prompt = mx.array(tokenizer.encode("Write a long story about a lighthouse keeper."))
+    state = {"token": mx.argmax(model(prompt[None], cache=cache)[:, -1], axis=-1)}
+
+    def step():
+        out = model(state["token"][:, None], cache=cache)
+        state["token"] = mx.argmax(out[:, -1], axis=-1)
+        mx.eval(state["token"])
+
+    step()
+    return step
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("fixtures", type=Path)
+    parser.add_argument(
+        "--beside", type=Path, help="decode a token of this model before every chunk"
+    )
     args = parser.parse_args()
+    between = decoding(args.beside) if args.beside else lambda: None
     weights, metadata = load_checkpoint(args.checkpoint)
     calibration = MelCalibration.load(args.checkpoint / "mel_calibration.json")
     total = matches = decode_mismatches = 0
@@ -63,6 +86,7 @@ def main():
         fed = 0
         for row in fixture:
             end = (row["chunk"] + 1) * 5120 + 240
+            between()
             start = time.perf_counter()
             chunks = detector.append(pcm[fed:end], row["state"] == "<|asst_playing|>")
             durations.append((time.perf_counter() - start) * 1000)

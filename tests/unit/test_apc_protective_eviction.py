@@ -108,3 +108,61 @@ def test_an_anchor_without_a_disk_copy_is_not_dropped_protectively(tmp_path):
     m, key = _anchored(tmp_path, with_disk=False)
     assert m._drop_anchor(forget=False, require_disk=True) is False
     assert key in m._exact_cache  # nothing is lost everywhere
+
+
+ENTRY = 1 << 30  # what one checkpoint really gives back, far above its own rows
+
+
+def _pinned(monkeypatch, n: int):
+    """``n`` checkpoints that each hold ``ENTRY`` bytes of buffer, and a system short of one of them."""
+    m = _mgr()
+    for i in range(n):
+        m._exact_cache[i] = SimpleNamespace(
+            prompt_cache=_cache(64), token_ids=tuple(TOKENS[:64]), extra_hash=0
+        )
+    monkeypatch.setattr(
+        YunshuAPCManager,
+        "_resident_bytes_locked",
+        lambda self: ENTRY * len(self._exact_cache),
+    )
+    m.memory_max_bytes = 100 * ENTRY
+    m.memory_reserve_bytes = m._prefill_reserve_bytes = 0
+    m._memory_headroom = lambda: ENTRY * (n - len(m._exact_cache))
+    return m
+
+
+def test_eviction_counts_again_after_each_checkpoint(monkeypatch):
+    # H51: upstream lowers its sum by each entry's own rows only, so a bill per buffer emptied the cache
+    m = _pinned(monkeypatch, 3)
+    assert m._make_room(ENTRY) is True
+    assert list(m._exact_cache) == [1, 2]
+
+
+def test_the_anchor_pass_stops_once_the_shortfall_is_covered(monkeypatch):
+    m = _pinned(monkeypatch, 3)
+    m._anchors = dict.fromkeys(range(3), 64)
+
+    def drop(self, forget=True, require_disk=False):
+        if not self._exact_cache:
+            return False
+        self._exact_cache.popitem(last=False)
+        return True
+
+    monkeypatch.setattr(YunshuAPCManager, "_drop_anchor", drop)
+    assert m._make_room(ENTRY) is True
+    assert list(m._exact_cache) == [1, 2]
+
+
+def test_bytes_a_running_request_holds_are_evicted_for_once(monkeypatch):
+    # H54: the anchors' buffers belong to a row, so a new reading of the free memory does not show them
+    m = _pinned(monkeypatch, 3)
+    m._anchors = dict.fromkeys(range(3), 64)
+    m._memory_headroom = lambda: 0
+
+    def drop(self, forget=True, require_disk=False):
+        self._exact_cache.popitem(last=False)
+        return True
+
+    monkeypatch.setattr(YunshuAPCManager, "_drop_anchor", drop)
+    m._make_room(ENTRY)
+    assert list(m._exact_cache) == [1, 2]

@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import WebSocket, WebSocketDisconnect
+from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
 from yunshu_engine.tool_format import TRUNCATED_REASONS, output_was_cut
@@ -30,6 +30,7 @@ from . import (
     audio_codec,
     events,
     executor,
+    heard_audio,
     response_omni,
     response_text,
     semantic_turn,
@@ -37,6 +38,7 @@ from . import (
     vad,
     wire_ga,
 )
+from . import voice as voices
 from .conversation import Conversation, ConversationItem
 from .events import RealtimeEvent, _ResponseCancel
 from .session_config import SessionConfig
@@ -61,6 +63,7 @@ class RealtimeSession:
     # semantic_vad (Fish ATD) state; sessions built without __init__ (tests) read the class defaults.
     _semantic: semantic_turn.SemanticTurn | None = None
     _atd_lin_state: tuple | None = None
+    _access: tuple[str, bool] = ("", False)  # whose stored files it may use
 
     # Engine/model preloaded at connect time (lazy-load handoff).
     _initial_engine: Any = None
@@ -644,6 +647,10 @@ class RealtimeSession:
             self._audio_buffer = bytearray()
             self.conversation.items.clear()
             self.session.tools = []
+            if semantic := self.__dict__.get("_semantic"):
+                semantic.close()
+            if kept := self.__dict__.get("_kept_voice"):
+                kept.close()
             self._active_response = None
             self._active_modalities = []
             self._cancel_event = None
@@ -791,12 +798,19 @@ class RealtimeSession:
           - silence_duration_ms: int — silence duration before speech_stopped
         """
         session_data = event.get("session", {})
+        previous = self.session.voice
         self.session.update(session_data)
+        if self.session.voice != previous and voices.is_saved(self.session.voice):
+            problem = self._saved_voice_problem(self.session.voice)
+            if problem:
+                self.session.voice = previous
+                self.session.last_errors.append(("voice", problem))
         voice_unavailable = (
             "audio" in self.session.modalities and not self._voice_available()
         )
         if voice_unavailable:
             self.session.modalities = ["text"]
+        self._leave_turn_model()
         for field, reason in self.session.last_errors:
             await self._client_error(
                 f"Invalid session.{field}: {reason}",
@@ -817,6 +831,28 @@ class RealtimeSession:
             )
         )
         return not self.session.last_errors
+
+    def _leave_turn_model(self) -> None:
+        """A session that no longer asks for semantic_vad gives its place on the turn model back."""
+        turn = self.__dict__.get("_semantic")
+        detection = self.session.turn_detection or {}
+        if turn is not None and detection.get("type") != "semantic_vad":
+            turn.reset()
+            turn.close()
+            self._semantic = None
+
+    async def _energy_vad_notice(self, limit: int) -> None:
+        await self.send_event(
+            events._event(
+                RealtimeEvent.SESSION_UPDATED,
+                session=self.session.to_dict(),
+                x_yunshu_notice=(
+                    f"semantic_vad runs on the energy VAD for now: all {limit} places on the turn model "
+                    "are in use (YUNSHU_REALTIME_TURN_SESSIONS); barge-in, backchannels and held drafts "
+                    "are missing until one is free."
+                ),
+            )
+        )
 
     async def _handle_conversation_item_create(self, event: dict) -> None:
         """Handle conversation.item.create — add a message to conversation."""
@@ -866,6 +902,17 @@ class RealtimeSession:
                         "type": "invalid_request_error",
                     },
                 )
+            )
+            return
+        sent = heard_audio.client_audio_bytes(_content)
+        if sent and heard_audio.held_bytes(self.conversation.items) + sent > (
+            self._audio_history_budget()
+        ):
+            await self._client_error(
+                "The conversation's audio history is full: delete audio items or send this turn "
+                "through input_audio_buffer",
+                code="audio_history_full",
+                param="item.content",
             )
             return
         item = ConversationItem(
@@ -1367,7 +1414,9 @@ class RealtimeSession:
             # were used, so a turn-specific instruction/voice/tool set was ignored.
             _instr_override = config.get("instructions")
             messages = self._build_messages(
-                instructions_override=_instr_override, input_items=config.get("input")
+                instructions_override=_instr_override,
+                input_items=config.get("input"),
+                audio=self._hears(self._resolve_engine()),
             )
             if not messages:
                 await self.send_event(
@@ -1479,7 +1528,9 @@ class RealtimeSession:
             # writes + the conversation.item.created signal are suppressed.
             _oob = config.get("conversation") == "none"
             _snap_model = self.session.model
-            _snap_voice = config.get("voice") or self.session.voice
+            _snap_voice = cast(
+                str, voices.voice_id(config.get("voice") or self.session.voice)
+            )
             # per-response output_audio_format override (a documented OpenAI Realtime
             # per-response field), snapshotted like voice. _encode_output_audio used to read
             # self.session.output_audio_format LIVE, so a per-response override (e.g. session
@@ -2557,6 +2608,23 @@ class RealtimeSession:
             except Exception:
                 logger.debug("Failed to send audio.done", exc_info=True)
 
+        said_failed = False
+
+        async def _say_failed(reason: str | None = None) -> None:
+            """One ``speech_failed`` per reply, without internal text; none for a reply being cancelled."""
+            nonlocal said_failed
+            if said_failed or (
+                self._cancel_event is not None and self._cancel_event.is_set()
+            ):
+                return
+            said_failed = True
+            with contextlib.suppress(Exception):
+                await self._client_error(
+                    reason or "Speech synthesis failed for this reply",
+                    kind="server_error",
+                    code="speech_failed",
+                )
+
         try:
             manager = self.registry.model_manager
             if manager is None:
@@ -2586,7 +2654,21 @@ class RealtimeSession:
                         # The response's cancel event (set by a barge-in or response.cancel
                         # before the task is cancelled) reaches the engine so its thread
                         # stops at the next chunk.
-                        _tts_kw: dict = {"voice": voice}
+                        try:
+                            name, reference = self._reference_for(engine, voice)
+                        except HTTPException as exc:
+                            # a saved voice deleted meanwhile, or not this key's: say so and go on speaking
+                            await self._voice_unavailable(voice, str(exc.detail))
+                            voice = "alloy"
+                            name, reference = self._reference_for(engine, voice)
+                        _tts_kw: dict = {"voice": name, **reference}
+                        # the first reply of a model without voices becomes the session's
+                        _spoken: list[bytes] | None = (
+                            []
+                            if not reference
+                            and voices.SessionVoice.wanted(engine, voice)
+                            else None
+                        )
                         if self.session.speed != 1.0:
                             _tts_kw["speed"] = self.session.speed
                         if (
@@ -2596,6 +2678,11 @@ class RealtimeSession:
                         ):
                             _tts_kw["cancel_event"] = self._cancel_event
                         async for chunk in engine.synthesize_stream(text, **_tts_kw):
+                            if chunk.get("error"):
+                                _spoken = None
+                                # without this the reply ends with no sound and no reason
+                                # a missing language package says which, as /v1/audio/speech does
+                                await _say_failed(chunk.get("missing_package"))
                             if chunk.get("is_final"):
                                 continue
                             audio = chunk.get("audio", b"")
@@ -2605,6 +2692,8 @@ class RealtimeSession:
                             if not _hdr_stripped:
                                 audio = audio_codec._strip_wav_header(audio)
                                 _hdr_stripped = True
+                            if _spoken is not None:
+                                _spoken.append(audio)
                             # Convert to the negotiated output format (g711 → 8 kHz μ/A-law).
                             audio, _csz = self._encode_output_audio(
                                 audio, _in_rate, fmt=out_fmt
@@ -2625,6 +2714,13 @@ class RealtimeSession:
                                     )
                                 )
                                 offset += _csz
+                        if _spoken is not None and not (
+                            self._cancel_event is not None
+                            and self._cancel_event.is_set()
+                        ):
+                            self._session_voice().keep(
+                                b"".join(_spoken), _in_rate, text
+                            )
                     else:
                         _raw_rate = getattr(engine, "sample_rate", 24000)
                         _in_rate = (
@@ -2651,6 +2747,8 @@ class RealtimeSession:
                             audio_data = cast(Any, getattr(result, "audio", None))
                             if audio_data is None and isinstance(result, dict):
                                 audio_data = result.get("audio")
+                        if audio_data is None:
+                            await _say_failed()
                         if audio_data is not None:
                             raw_audio = (
                                 audio_data
@@ -2683,6 +2781,8 @@ class RealtimeSession:
                     break
         except Exception as e:
             logger.error(f"TTS error in realtime session: {e}", exc_info=True)
+            # before the first chunk, or an engine without streaming: no error chunk says it
+            await _say_failed(str(e) if isinstance(e, ImportError) else None)
             # Always send audio.done on error so the client is not stuck waiting
             # for a terminal audio event that will never arrive.
             await _send_audio_done()
@@ -2761,7 +2861,18 @@ class RealtimeSession:
             if turn_detection.get("type") == "semantic_vad":
                 if self._semantic is None:
                     self._semantic = semantic_turn.SemanticTurn(self)
-                if await self._semantic.ensure():
+                busy = self._vad_speaking or (
+                    self._active_response is not None
+                    and not self._active_response.done()
+                )
+                rate = (
+                    8000
+                    if "g711" in str(self.session.input_audio_format).lower()
+                    else 24000
+                )
+                if self._semantic.sleeps(raw_chunk, rate, busy=busy):
+                    pass  # minutes of silence: nothing to detect
+                elif await self._semantic.ensure():
                     await self._semantic.feed(raw_chunk)
                 else:
                     await self._run_vad(chunk)
@@ -2949,6 +3060,7 @@ class RealtimeSession:
                 and not self._active_response.done()
             ):
                 self._barge_in_fired = True
+                await self._cut_playback()
                 await self._handle_response_cancel({})
             elif (
                 turn_detection.get("interrupt_response", True)
@@ -3118,6 +3230,17 @@ class RealtimeSession:
                 8000 if "g711" in _omni_in_fmt else 24000,
             )
 
+        engine = self._resolve_engine()
+        if (
+            self._secret_kind != "transcription"
+            and not response_omni._omni_realtime_active(self.registry)
+            and self._hears(engine)
+        ):
+            if not await self._check_key():
+                return False
+            await self._hear_committed(audio_data, _user_item_id, _prev_item_id)
+            return True
+
         # A transcription session never creates a response, so each turn is its request
         # against the key's quotas; a voice turn is admitted with its response (if it gets one),
         # so before its transcription the key is only checked.
@@ -3133,6 +3256,103 @@ class RealtimeSession:
                 from ..security import key_store
 
                 key_store.get_store().release(self._key_id)
+
+    async def _hear_committed(
+        self, pcm: bytes, item_id: str, previous_item_id: str | None
+    ) -> None:
+        """The committed turn as an audio item the chat model will hear; its transcript, when the session asks
+        for one and an ASR model is loaded, follows the reply."""
+        fmt = str(getattr(self.session, "input_audio_format", "pcm16")).lower()
+        item = ConversationItem(
+            item_id=item_id,
+            item_type="message",
+            role="user",
+            content=[{"type": "input_audio", "transcript": None}],
+        )
+        item.status = "completed"
+        item.wav = heard_audio.wav_of(bytes(pcm), 8000 if "g711" in fmt else 24000)
+        item.heard = True
+        self.conversation.add_item(item)
+        self._bound_heard_audio()
+        await self.send_event(
+            events._event(
+                "conversation.item.created",
+                previous_item_id=previous_item_id,
+                item=item.to_dict(),
+            )
+        )
+        if self.session.input_audio_transcription is not None:
+            task = asyncio.create_task(self._transcribe_beside(item, item.wav))
+            tasks = self.__dict__.setdefault("_lane_tasks", set())
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
+    def _audio_history_budget(self) -> int:
+        # six full input buffers: about 20 minutes of 24 kHz audio
+        return 6 * session_config._max_input_audio_bytes()
+
+    def _bound_heard_audio(self) -> None:
+        heard_audio.keep_within(self.conversation.items, self._audio_history_budget())
+
+    async def _transcribe_beside(self, item: ConversationItem, wav: bytes) -> None:
+        """The ASR model's transcript of a turn the chat model hears itself. It shares the GPU with the reply,
+        so it starts when no reply is being made."""
+        import os
+        import tempfile
+
+        await asyncio.sleep(0.1)  # a response.create right behind the commit
+        while self._active_response is not None and not self._active_response.done():
+            await asyncio.wait({self._active_response})
+        manager = self.registry.model_manager
+        tr = self.session.input_audio_transcription or {}
+        entries = sorted(
+            manager.list_entries() if manager is not None else [],
+            key=lambda e: (
+                bool(tr.get("model"))
+                and getattr(e, "model_id", None) != tr.get("model")
+            ),
+        )
+        asr = next(
+            (
+                e.engine
+                for e in entries
+                if e.is_loaded and hasattr(e.engine, "transcribe")
+            ),
+            None,
+        )
+        if asr is None or not self.conversation.has_item(item.item_id):
+            return
+        fd, path = tempfile.mkstemp(suffix=".wav")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(wav)
+            kw = {}
+            if tr.get("language") and executor.accepts_language(asr.transcribe):
+                kw["language"] = tr["language"]
+            out = await asr.transcribe(path, **kw)
+            text = out.get("text", "") if isinstance(out, dict) else str(out)
+            if text:
+                item.content[0]["transcript"] = text
+                await self._send_transcription(item.item_id, text)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - a failed transcript must not end the session
+            logger.warning("input transcription failed: %s", e, exc_info=True)
+            await self.send_event(
+                events._event(
+                    "conversation.item.input_audio_transcription.failed",
+                    item_id=item.item_id,
+                    content_index=0,
+                    error={
+                        "type": "server_error",
+                        "code": "transcription_failed",
+                        "message": str(e)[:200],
+                    },
+                )
+            )
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
 
     async def _transcribe_committed(
         self, audio_data: bytes, _user_item_id: str, _prev_item_id: str | None
@@ -3314,10 +3534,10 @@ class RealtimeSession:
     async def _handle_output_audio_buffer_clear(self, event: dict) -> None:
         """``output_audio_buffer.clear``: cut the audio of the response being spoken (the
         response is cancelled, as on a barge-in); a no-op when nothing is playing."""
+        # also the earlier reply still playing while the next one has no sound yet
+        await self._cut_playback()
         if self._active_response is not None and not self._active_response.done():
             await self._handle_response_cancel({})
-        else:
-            await self._cut_playback()
 
     def _denoise(self, chunk: bytes) -> bytes:
         """Apply the session's ``noise_reduction`` to a decoded PCM16 input chunk."""
@@ -3433,7 +3653,7 @@ class RealtimeSession:
     ) -> list[dict]:
         """``truncation``: once the prompt would not fit the context window, the oldest turns are
         left out of it (the conversation keeps them), down to ``retention_ratio`` of the room."""
-        from yunshu_engine.tokens import count_message_tokens
+        from yunshu_engine.tokens import IMAGE_TOKEN_ESTIMATE, count_message_tokens
 
         from ..streaming import get_max_context_window
 
@@ -3445,7 +3665,18 @@ class RealtimeSession:
             return messages
         room = window - min(max_output, window // 4)
         tok = getattr(engine, "_tokenizer", None) or getattr(engine, "tokenizer", None)
-        if count_message_tokens(messages, tok) <= room:
+        hears = getattr(engine, "audio_tokens", None)
+
+        def clip_tokens(part: dict) -> int:
+            seconds = heard_audio.part_seconds(part)
+            if not callable(hears) or seconds is None:
+                return IMAGE_TOKEN_ESTIMATE
+            return int(hears(seconds))
+
+        def count(msgs: list[dict]) -> int:
+            return count_message_tokens(msgs, tok, audio_counter=clip_tokens)
+
+        if count(messages) <= room:
             return messages
         if isinstance(setting, dict):
             room = int(room * setting["retention_ratio"])
@@ -3460,7 +3691,7 @@ class RealtimeSession:
                 continue
             notes = [m for m in messages[head:start] if m.get("role") == "system"]
             kept = messages[:head] + notes + messages[start:]
-            if count_message_tokens(kept, tok) <= room:
+            if count(kept) <= room:
                 break
         return kept
 
@@ -3468,8 +3699,10 @@ class RealtimeSession:
         self,
         instructions_override: str | None = None,
         input_items: list | None = None,
+        audio: str | None = None,
     ) -> list[dict]:
-        """Build messages list from conversation items.
+        """Build messages list from conversation items. ``audio`` (``heard_audio.audio_mode``): a model that
+        hears gets the turns' audio instead of their transcripts.
 
         ``input_items`` (``response.create.input``) replaces the conversation as this
         response's context; an empty list clears it.
@@ -3492,6 +3725,13 @@ class RealtimeSession:
             if input_items is not None
             else self.conversation.items
         )
+        source = list(source)
+        hearable = [
+            i
+            for i in source
+            if audio and i.role == "user" and self._item_wav(i) is not None
+        ]
+        heard = {id(i) for i in (hearable[-1:] if audio == "last" else hearable)}
         for item in source:
             # feed function calls + tool RESULTS back to the model (they were
             # dropped, so tool calling over realtime never saw its results). Map the
@@ -3541,6 +3781,18 @@ class RealtimeSession:
                             text_parts.append(content["transcript"])
                 elif isinstance(content, str):
                     text_parts.append(content)
+            if id(item) in heard:
+                parts = [heard_audio.audio_part(cast(bytes, self._item_wav(item)))]
+                typed = [
+                    c.get("text", "")
+                    for c in item.content
+                    if isinstance(c, dict) and c.get("type") in ("text", "input_text")
+                ]
+                parts += [{"type": "text", "text": t} for t in typed]
+                messages.append({"role": item.role, "content": parts})
+                continue
+            if not text_parts and getattr(item, "heard", False):
+                text_parts = [heard_audio.GONE]  # the turn still happened
             if text_parts:
                 messages.append(
                     {
@@ -3549,6 +3801,76 @@ class RealtimeSession:
                     }
                 )
         return messages
+
+    def _hears(self, engine) -> str | None:
+        """``heard_audio.audio_mode`` of ``engine`` when this session sends it the audio itself, else None."""
+        choice = heard_audio.chosen(
+            getattr(self.session, "input_audio_mode", None),
+            settings.get("YUNSHU_REALTIME_AUDIO_INPUT"),
+        )
+        return heard_audio.audio_mode(engine) if choice == "direct" else None
+
+    def _item_wav(self, item: ConversationItem) -> bytes | None:
+        """The audio a user item carries: a committed turn's, or a client item's base64 ``audio`` part."""
+        if item.wav is None and not item.heard:
+            for part in item.content:
+                if (
+                    isinstance(part, dict)
+                    and part.get("type") == "input_audio"
+                    and isinstance(part.get("audio"), str)
+                ):
+                    fmt = str(getattr(self.session, "input_audio_format", "pcm16"))
+                    try:
+                        item.wav = heard_audio.client_wav(part["audio"], fmt)
+                    except ValueError:
+                        return None
+                    del part["audio"]  # held once, under the history limit
+                    item.heard = True
+                    self._bound_heard_audio()
+                    break
+        return item.wav
+
+    def _saved_voice_problem(self, identifier: str) -> str | None:
+        """Why this session may not speak with the saved voice ``identifier``, else None."""
+        from ..files_store import file_access
+        from ..routers.voices import get_record
+
+        try:
+            with file_access(*self._access):
+                get_record(get_record(identifier, "voice_")["_consent"], "cons_")
+        except HTTPException as exc:
+            return str(exc.detail)
+        return None
+
+    async def _voice_unavailable(self, voice: str | None, reason: str) -> None:
+        """One error per saved voice the session cannot speak with."""
+        told = self.__dict__.setdefault("_voices_told", set())
+        if voice not in told:
+            told.add(voice)
+            await self._client_error(
+                f"Voice {voice!r} is unavailable ({reason}); speaking with the default voice",
+                code="voice_unavailable",
+                param="session.voice",
+            )
+
+    def _reference_for(self, engine, voice: str | None) -> tuple[str | None, dict]:
+        """``(voice name, reference arguments)`` for one synthesis."""
+        if voices.is_saved(voice):
+            from ..files_store import file_access
+            from ..routers.voices import reference_of
+
+            with file_access(*self._access):
+                path, text = reference_of(voice, engine)
+            return "alloy", {"ref_audio": path, "ref_text": text}
+        if voices.SessionVoice.wanted(engine, voice):
+            return voice, self._session_voice().arguments()
+        return voice, {}
+
+    def _session_voice(self) -> voices.SessionVoice:
+        kept = self.__dict__.get("_kept_voice")
+        if kept is None:
+            kept = self._kept_voice = voices.SessionVoice()
+        return kept
 
     def _resolve_engine(self):
         """Resolve the inference engine for this session."""

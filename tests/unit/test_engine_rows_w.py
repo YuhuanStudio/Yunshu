@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import queue
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,10 +13,12 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("llguidance")
 
 from yunshu_engine import constrained_spec
+from yunshu_engine.batch_runner import BatchRunner, RunStats
 from yunshu_engine.constraint_eos import GrammarDeadEndError
 from yunshu_engine.exceptions import EngineStoppedError
 from yunshu_engine.round_driver.contracts import Item
 from yunshu_engine.round_driver.driver import RoundDriver
+from yunshu_engine.text_utils import StopHoldbackBuffer
 from yunshu_engine.tool_call_grammar import BODY, ToolCallGuide
 
 
@@ -164,3 +168,137 @@ def test_a_request_after_close_is_told_to_retry():
     runner._emit = lambda job, item: emitted.append(item)
     runner._submit(SimpleNamespace(cancel_event=None))
     assert len(emitted) == 1 and isinstance(emitted[0], EngineStoppedError)
+
+
+@pytest.mark.parametrize("tree", [False, True])
+def test_the_token_drawn_behind_an_accepted_dead_end_is_not_sent_as_text(tree):
+    # H46 F2: every draft up to the dead end was accepted, so the bonus token came from a mask
+    # that forbids everything; the request fails on it instead of one step later
+    for committed, fails in ((([2, 7]), True), (([9]), False)):
+        guide = _Guide(1)
+        if tree:
+            constrained_spec.plan_tree(guide, [1, 2, 3], [-1, 0, 1])
+        else:
+            constrained_spec.ConstraintGuide.plan(guide, [2, 3], 3)
+        row = SimpleNamespace(
+            req=SimpleNamespace(guide=guide, handle="h", max_tokens=2, budget=None),
+            pending=1,
+            generated=0,
+            context=[],
+            penalty=None,
+            drafting=False,
+            prompt_scores=None,
+            finished=False,
+        )
+        row.req.prompt_logprobs = None
+        driver = RoundDriver.__new__(RoundDriver)
+        driver.stop_tokens, driver.head, driver.rows = set(), None, [row]
+        out: list = []
+        driver._emit(row, committed, None, out)
+        assert guide.fault is None  # it would fail the tokens in front as well
+        assert [e.token for e in out] == committed
+        assert [isinstance(e.fault, GrammarDeadEndError) for e in out] == [False] * (
+            len(out) - 1
+        ) + [fails]
+        assert not guide.dead_paths  # a later window starts clean
+
+
+class _Rejecting(_Guide):
+    """A forced call's guide whose ``feed`` rejects the third token and records the fault, as ``ToolCallGuide`` does."""
+
+    def feed(self, token):
+        if token == 13:
+            self.fault = GrammarDeadEndError("forced tool call rejected")
+            return False
+        return super().feed(token)
+
+
+def _dead_end_runner(guide=None):
+    """A runner whose next step emits two accepted tokens and then the token drawn behind a dead end."""
+    if guide is None:
+        guide = _Guide(2)
+        constrained_spec.ConstraintGuide.plan(guide, [11, 12], 3)
+    req = SimpleNamespace(
+        guide=guide, max_tokens=8, budget=None, prompt_logprobs=None, handle=None
+    )
+    row = SimpleNamespace(
+        req=req,
+        pending=1,
+        generated=0,
+        context=[],
+        penalty=None,
+        drafting=False,
+        prompt_scores=None,
+        finished=False,
+    )
+    driver = RoundDriver.__new__(RoundDriver)
+    driver.stop_tokens, driver.head, driver.rows = set(), None, [row]
+    r = BatchRunner.__new__(BatchRunner)
+    job = SimpleNamespace(
+        ids=[1],
+        stats=RunStats(),
+        start=0.0,
+        abandoned=False,
+        cancel_event=None,
+        processors=[],
+        guide=guide,
+        driver=None,
+        terminal=False,
+        out=queue.Queue(),
+    )
+    req.handle = job
+
+    def step():
+        out: list = []
+        driver._emit(row, [11, 12, 13], None, out)
+        return out
+
+    stub = SimpleNamespace(
+        step=step,
+        rows=[],
+        can_draft=False,
+        remove=lambda handle, **kw: None,
+        flush_checkpoints=lambda: None,
+    )
+    r.driver, r._aux_driver, r.drafter, r.apc_manager = stub, None, None, None
+    r.driver_busy_meter = SimpleNamespace(span=contextlib.nullcontext)
+    r._driver_jobs, r._vocab_owner = {id(job): job}, None
+    r._fail_rows = r._note_driver_prefill = lambda driver: None
+    r._cleanup_step = lambda job, step, fn: True
+    r._emit = lambda j, item: j.out.put(item)
+    return r, job
+
+
+@pytest.mark.parametrize("stops", [[], ["ab"]], ids=["no-stop", "stop-on-the-second"])
+def test_a_dead_end_fails_the_request_after_the_tokens_in_front_of_it(stops):
+    # the streaming and the non-streaming reply both read this queue in order and leave it at a stop string
+    r, job = _dead_end_runner()
+    r._step_driver(primary=True)
+    holdback = StopHoldbackBuffer(stops)
+    text, error = "", None
+    while not job.out.empty():
+        item = job.out.get()
+        if isinstance(item, BaseException):
+            error = item
+            break
+        text += holdback.feed({11: "a", 12: "b"}[item[0]])
+        if holdback.contains_stop():  # the engine's own check
+            break
+    if stops:
+        assert holdback.contains_stop() and error is None and text == ""
+    else:
+        assert text == "ab" and isinstance(error, GrammarDeadEndError)
+    assert not r._driver_jobs
+
+
+@pytest.mark.parametrize("combined", [False, True])
+def test_a_rejected_forced_call_keeps_the_tokens_in_front_of_it(combined):
+    guide = _Rejecting(9)
+    if combined:
+        guide = constrained_spec.CombinedGuide(_Guide(9), guide)
+    r, job = _dead_end_runner(guide)
+    r._step_driver(primary=True)
+    items = [job.out.get() for _ in range(job.out.qsize())]
+    assert [i[0] for i in items[:2]] == [11, 12]
+    assert len(items) == 3 and isinstance(items[2], GrammarDeadEndError)
+    assert guide.fault is None and not r._driver_jobs

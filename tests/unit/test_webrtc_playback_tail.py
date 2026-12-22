@@ -84,3 +84,27 @@ async def test_speaking_over_the_tail_cuts_it():
     s._audio_buffer.extend(loud)
     await s._run_vad(loud)
     assert not track.buffer and "output_audio_buffer.cleared" in types()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("how", ["clear", "speech"])
+async def test_cutting_while_the_next_reply_is_silent_stops_the_earlier_one(how):
+    s, track, types = _session()
+    await _speak(s)
+    running = asyncio.create_task(asyncio.sleep(30))  # the next reply, no audio yet
+    s._active_response = running
+
+    async def cancel(event):
+        running.cancel()
+
+    s._handle_response_cancel = cancel
+    if how == "clear":
+        await s._handle_output_audio_buffer_clear({})
+    else:
+        s.session.turn_detection = {"type": "server_vad", "threshold": 0.5}
+        loud = b"\xff\x3f" * 4800
+        s._audio_buffer.extend(loud)
+        await s._run_vad(loud)
+    await asyncio.sleep(0)
+    assert not track.buffer and "output_audio_buffer.cleared" in types()
+    assert running.cancelled()

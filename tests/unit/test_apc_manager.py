@@ -667,9 +667,9 @@ def test_make_room_reads_free_memory_a_fixed_number_of_times(monkeypatch):
 
     monkeypatch.setattr(APCManager, "_memory_headroom", headroom)
     m._make_room(1 << 20)
-    # the anchor pass, upstream's target and upstream's two final checks (which must see what was just evicted), however
-    # many anchors there are
-    assert len(reads) == 4
+    # one for the eviction (the anchor pass hands it on) and upstream's two final checks (which must see what was just
+    # evicted), however many anchors there are
+    assert len(reads) == 3
 
 
 def test_anchor_budget_on_a_big_machine_is_one_gib():

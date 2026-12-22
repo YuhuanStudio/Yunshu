@@ -1,4 +1,7 @@
-"""Encoded image features kept by content, so a turn encodes only its new images (SPEC-90).
+"""Encoded media features kept by content, so a turn encodes only its new images and audio clips (SPEC-90).
+
+Audio clips (``audio_features``) share the store and its byte budget: an entry is a clip's rows of the prompt's
+embeddings.
 
 One entry is the vision tower's output for one image (merged tokens x out_hidden_size, evaluated). The store is
 bounded in bytes (``default_bytes``, or ``YUNSHU_VISION_CACHE_GB``), least recently used first out, listed in the memory
@@ -43,13 +46,11 @@ class FeatureStore:
     def nbytes(self) -> int:
         return self._bytes
 
-    def get(self, key: tuple) -> Any:
+    def get(self, key: tuple, kind: str = "vision") -> Any:
         value = self._entries.get(key)
         if value is not None:
             self._entries.move_to_end(key)
-        engagement.count(
-            "vision_feature_hit" if value is not None else "vision_feature_miss"
-        )
+        engagement.count(f"{kind}_feature_{'hit' if value is not None else 'miss'}")
         return None if value is None else _own(value)
 
     def put(self, key: tuple, value: Any) -> None:

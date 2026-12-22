@@ -179,6 +179,20 @@ def test_short_prompts_are_never_diagnosed(info_logs):
     assert _diag_lines(info_logs) == []
 
 
+def test_a_short_prompt_is_explained_at_debug_against_its_own_turn(caplog):
+    caplog.set_level(logging.DEBUG, logger="yunshu_engine.apc_manager")
+    manager = _mgr()
+    manager._exact_cache[1000] = SimpleNamespace(
+        token_ids=(*range(90), 7, 7), extra_hash=0, prompt_cache=[]
+    )
+    manager._diagnose_prefix_miss([*range(90), 8, 8, 8], 0, hit_len=0)
+    assert "tip_mismatch=90" in _diag_lines(caplog)[0]
+    caplog.clear()
+    # another conversation's entry shares a head only: nothing to say
+    manager._diagnose_prefix_miss([*range(20), *range(500, 600)], 0, hit_len=0)
+    assert _diag_lines(caplog) == []
+
+
 def test_the_diagnosis_never_raises_on_a_hostile_cache(info_logs):
     manager = _mgr()
 
