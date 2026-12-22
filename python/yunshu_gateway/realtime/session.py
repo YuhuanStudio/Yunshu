@@ -815,6 +815,8 @@ class RealtimeSession:
         # previous_item_id may be on the event or inside the item object.
         _prev_id = event.get("previous_item_id") or item_data.get("previous_item_id")
         self.conversation.add_item(item, previous_item_id=_prev_id)
+        if self._semantic is not None:
+            self._semantic.keep(item.item_id)
         await self.send_event(
             events._event(
                 "conversation.item.created",

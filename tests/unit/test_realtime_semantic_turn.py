@@ -250,3 +250,43 @@ def test_playing_clock_follows_audio_deltas_and_cancel():
     assert sem.playing()
     sem.observe({"type": "response.done", "response": {"status": "cancelled"}})
     assert not sem.playing()
+
+
+@pytest.mark.asyncio
+async def test_dropping_a_draft_keeps_what_the_client_added():
+    gate = asyncio.Event()
+    s = _session([EV_TAKEN, EV_EAGER, EV_RESUMED])
+    _fake_generation(s, hold_open=gate)
+    await _feed(s)
+    await _feed(s)
+    await _settle(s)
+    await s._handle_conversation_item_create(
+        {
+            "item": {
+                "id": "item_mine",
+                "type": "message",
+                "role": "system",
+                "content": [{"type": "input_text", "text": "note"}],
+            }
+        }
+    )
+    await _feed(s)  # resumed: the draft goes
+    await _settle(s)
+    assert [it.item_id for it in s.conversation.items] == ["item_mine"]
+
+
+@pytest.mark.asyncio
+async def test_releasing_a_draft_keeps_the_audio_after_the_turn_end():
+    s = _session([EV_TAKEN, EV_EAGER, EV_TURN_END])
+    _fake_generation(s)
+    await _feed(s)
+    await _feed(s)
+    await _settle(s)
+    blocker = asyncio.Event()
+    s._lane_run(blocker.wait())  # the lane is busy when the turn ends
+    await _feed(s)
+    later = _pcm(40)
+    s._audio_buffer.extend(later)  # the user goes on before the draft is released
+    blocker.set()
+    await _settle(s)
+    assert bytes(s._audio_buffer) == later

@@ -148,6 +148,11 @@ class SemanticTurn:
             self.s._lane_run(self._drop(self.draft))
             self.draft = None
 
+    def keep(self, item_id: str) -> None:
+        """An item the client added: dropping a held draft must not take it along."""
+        if self.draft is not None:
+            self.draft.saved_ids.add(item_id)
+
     # ── playback clock (the ATD ``playing`` bit) ──
 
     def observe(self, event: dict) -> None:
@@ -273,7 +278,8 @@ class SemanticTurn:
             elif act == "release_draft":
                 done, self.draft = self.draft, None
                 if done is not None:
-                    s._lane_run(self._release(done))
+                    end = s._audio_origin + len(s._audio_buffer)  # of the turn
+                    s._lane_run(self._release(done, end))
             elif act == "generate":
                 resp = s._active_response
                 if resp is None or resp.done():
@@ -364,10 +370,10 @@ class SemanticTurn:
         s._active_response = None
         s._active_modalities = []
 
-    async def _release(self, draft: Draft) -> None:
+    async def _release(self, draft: Draft, end: int) -> None:
         """The turn really ended: the held events go out in order, the draft's audio is consumed."""
         s = self.s
-        s._drop_audio()
+        s._drop_audio(max(0, end - s._audio_origin))  # later audio is the next turn's
         s._vad_silence_bytes = 0
         s._vad_speech_start_offset = 0
         s._pending_user_item_id = None
