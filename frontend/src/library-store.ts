@@ -1,5 +1,6 @@
 import {
   diffLibrary,
+  newId,
   parseLibraryData,
   type HistoryEntry,
   type Library,
@@ -25,11 +26,16 @@ const open = () =>
     req.onblocked = () => reject(new Error("blocked"));
   });
 
-/** Records of one service address are `<address>\n<h|p>\n<id>`. Before 12-22 one record (the address) held everything. */
+/**
+ * Records of one service address are `<address>\n<h|p>\n<id>`. Before 12-22 one record under the address
+ * held everything; a tab still running that console keeps writing it, so it is read once (`<address>\nv`
+ * marks that) and never again.
+ */
 const recordKey = (baseUrl: string, kind: "h" | "p", id: string) =>
   `${baseUrl}\n${kind}\n${id}`;
+const migratedKey = (baseUrl: string) => `${baseUrl}\nv`;
 const recordsOf = (baseUrl: string, kind: "h" | "p") =>
-  IDBKeyRange.bound(`${baseUrl}\n${kind}\n`, `${baseUrl}\n${kind}\n\uffff`);
+  IDBKeyRange.bound(`${baseUrl}\n${kind}\n`, `${baseUrl}\n${kind}\n￿`);
 
 const result = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -58,14 +64,31 @@ async function transaction<T>(
 }
 
 type PresetRecord = { order?: number };
+/** A conversation this tab had open or wrote: the `at` of the version its copy is built on. */
+export type Seen = ReadonlyMap<string, number>;
+/** The other side changed a conversation too: ours was stored under a new id. */
+export type Fork = { from: string; entry: HistoryEntry };
 
 async function apply(
   store: IDBObjectStore,
   baseUrl: string,
   changes: LibraryChanges,
-): Promise<void> {
-  for (const h of changes.putHistory)
-    store.put(h, recordKey(baseUrl, "h", h.id));
+  seen: Seen,
+): Promise<Fork[]> {
+  const forks: Fork[] = [];
+  for (const h of changes.putHistory) {
+    let entry = h;
+    const known = seen.get(h.id);
+    if (known !== undefined) {
+      const there = (await result(store.get(recordKey(baseUrl, "h", h.id)))) as
+        HistoryEntry | undefined;
+      if (there && there.at !== known && there.at !== h.at) {
+        entry = { ...h, id: newId() };
+        forks.push({ from: h.id, entry });
+      }
+    }
+    store.put(entry, recordKey(baseUrl, "h", entry.id));
+  }
   for (const id of changes.deleteHistory)
     store.delete(recordKey(baseUrl, "h", id));
   for (const id of changes.deletePresets)
@@ -78,6 +101,20 @@ async function apply(
     const previous = (await result(store.get(key))) as PresetRecord | undefined;
     store.put({ ...p, order: previous?.order ?? mine }, key);
   }
+  return forks;
+}
+
+async function migrate(store: IDBObjectStore, baseUrl: string) {
+  if ((await result(store.get(migratedKey(baseUrl)))) !== undefined) return;
+  const legacy: unknown = await result(store.get(baseUrl));
+  if (legacy !== undefined)
+    await apply(
+      store,
+      baseUrl,
+      diffLibrary({ presets: [], history: [] }, parseLibraryData(legacy)),
+      new Map(),
+    );
+  store.put(true, migratedKey(baseUrl));
 }
 
 export async function readStoredLibrary(
@@ -85,16 +122,9 @@ export async function readStoredLibrary(
 ): Promise<Library | undefined> {
   try {
     if (typeof indexedDB === "undefined") return undefined;
+    // one transaction: two tabs cannot both move the old record
     const [history, presets] = await transaction(async (s) => {
-      const legacy: unknown = await result(s.get(baseUrl));
-      if (legacy !== undefined) {
-        await apply(
-          s,
-          baseUrl,
-          diffLibrary({ presets: [], history: [] }, parseLibraryData(legacy)),
-        );
-        s.delete(baseUrl);
-      }
+      await migrate(s, baseUrl);
       return Promise.all([
         result(s.getAll(recordsOf(baseUrl, "h"))) as Promise<HistoryEntry[]>,
         result(s.getAll(recordsOf(baseUrl, "p"))) as Promise<PresetRecord[]>,
@@ -108,16 +138,16 @@ export async function readStoredLibrary(
   }
 }
 
-/** Write one tab's changes in one transaction; false when nothing was written. */
+/** Write one tab's changes in one transaction; `null` when nothing was written. */
 export async function writeLibraryChanges(
   baseUrl: string,
   changes: LibraryChanges,
-): Promise<boolean> {
+  seen: Seen,
+): Promise<Fork[] | null> {
   try {
-    if (typeof indexedDB === "undefined") return false;
-    await transaction((s) => apply(s, baseUrl, changes));
-    return true;
+    if (typeof indexedDB === "undefined") return null;
+    return await transaction((s) => apply(s, baseUrl, changes, seen));
   } catch {
-    return false;
+    return null;
   }
 }

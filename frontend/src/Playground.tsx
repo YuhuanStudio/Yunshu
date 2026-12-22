@@ -1282,10 +1282,10 @@ function PlaygroundPage({
     libraryRef.current = next;
     setLibrary(next);
   }
-  function updateLibrary(next: Library) {
+  function updateLibrary(next: Library, chat?: string) {
     const before = libraryRef.current;
     showLibrary(next);
-    void sync.current?.then((s) => s.save(before, next));
+    void sync.current?.then((s) => s.save(before, next, chat));
   }
   useEffect(() => {
     const base = connection.baseUrl;
@@ -1301,6 +1301,12 @@ function PlaygroundPage({
           restored = true;
         },
         stored: setLibraryStored,
+        forked: ({ from, entry }) => {
+          if (conversationId.current !== from) return;
+          conversationId.current = entry.id;
+          openConversation(base, entry.id);
+          toast.info(t("playground.library.history.forked"));
+        },
       }),
     );
     sync.current = made;
@@ -1343,6 +1349,9 @@ function PlaygroundPage({
         stored[key] = { at: slot.at, list };
     }
     const chat = toStored(done);
+    // Opening a conversation is not a change: writing it again would look like one to the other tabs.
+    if (kept && !loading && JSON.stringify(kept.messages) === JSON.stringify(chat))
+      return;
     const next = {
       ...current,
       history: upsertHistory(current.history, {
@@ -1367,7 +1376,7 @@ function PlaygroundPage({
     ).length;
     if (dropped)
       toast.info(t("playground.library.history.trimmed", { count: dropped }));
-    updateLibrary(next);
+    updateLibrary(next, conversationId.current);
     openConversation(connection.baseUrl, conversationId.current);
     // The list is read, not watched: only a changed conversation writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1404,6 +1413,7 @@ function PlaygroundPage({
     toast.dismiss(UNDO_TOAST_ID);
     conversationId.current = entry.id;
     openConversation(connection.baseUrl, entry.id);
+    void sync.current?.then((s) => s.open(entry.id, entry.at));
     setMode("chat");
     setPair([null, null]);
     setPairPrompt(null);

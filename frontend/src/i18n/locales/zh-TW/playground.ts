@@ -307,6 +307,7 @@ const playground = {
   "message.editCancel": "取消",
   "composer.drop": "拖放圖片或文件以附加",
   "library.history.trimmed": "紀錄已滿：已移除最舊的 {count} 段對話",
+  "library.history.forked": "這段對話在別處也被修改；你的版本已另存一份。",
   "library.history.search": "搜尋對話",
   "library.history.noMatch": "沒有符合的對話。",
   "library.history.rename": "重新命名 {title}",

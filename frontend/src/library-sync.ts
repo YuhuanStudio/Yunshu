@@ -6,6 +6,7 @@
 import {
   readStoredLibrary,
   writeLibraryChanges,
+  type Fork,
 } from "./library-store.ts";
 import {
   diffLibrary,
@@ -21,6 +22,8 @@ export interface SyncEvents {
   show: (library: Library) => void;
   /** False while a change is not stored. */
   stored: (ok: boolean) => void;
+  /** The conversation `from` was changed elsewhere too; this tab's version now lives in `entry`. */
+  forked: (fork: Fork) => void;
 }
 const RETRY_MS = 5000;
 
@@ -52,6 +55,9 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     del = new Set<string>(),
     putPreset = new Map<string, Preset>(),
     delPreset = new Set<string>();
+  // the stored version each open conversation is built on, and the ones this tab is writing
+  const seen = new Map<string, number>(),
+    chats = new Set<string>();
   let closed = false,
     retry: ReturnType<typeof setTimeout> | undefined,
     mine: Library = { presets: [], history: [] };
@@ -97,7 +103,8 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
       putPresets: [...putPreset.values()],
       deletePresets: [...delPreset],
     };
-    if (!(await writeLibraryChanges(baseUrl, batch))) {
+    const forks = await writeLibraryChanges(baseUrl, batch, seen);
+    if (!forks) {
       try {
         localStorage.setItem(backupKey, JSON.stringify(mine));
       } catch {
@@ -110,11 +117,22 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     // only what went out is done; anything changed meanwhile is still pending
     for (const h of batch.putHistory) {
       if (put.get(h.id) === h) put.delete(h.id);
+      if (chats.has(h.id)) seen.set(h.id, h.at);
     }
     for (const id of batch.deleteHistory) del.delete(id);
     for (const p of batch.putPresets)
       if (putPreset.get(p.id) === p) putPreset.delete(p.id);
     for (const id of batch.deletePresets) delPreset.delete(id);
+    for (const { from, entry } of forks) {
+      const later = put.get(from);
+      put.delete(from);
+      if (later) put.set(entry.id, { ...later, id: entry.id });
+      seen.delete(from);
+      chats.delete(from);
+      chats.add(entry.id);
+      seen.set(entry.id, entry.at);
+      if (!closed) events.forked({ from, entry });
+    }
     try {
       localStorage.removeItem(backupKey);
       localStorage.removeItem(libraryKey(baseUrl));
@@ -123,6 +141,7 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
     }
     events.stored(!dirty());
     channel?.postMessage("changed");
+    if (forks.length) await refresh();
   }
 
   function add(changes: ReturnType<typeof diffLibrary>) {
@@ -160,11 +179,18 @@ export function librarySync(baseUrl: string, events: SyncEvents) {
   if (channel) channel.onmessage = () => void enqueue(refresh);
 
   return {
-    /** The tab changed its library from `before` to `after`. */
-    save(before: Library, after: Library) {
+    /** The tab changed its library from `before` to `after`; `chat` is the conversation on screen. */
+    save(before: Library, after: Library, chat?: string) {
+      if (chat) chats.add(chat);
       mine = after;
       add(diffLibrary(before, after));
       void enqueue(flush);
+    },
+    /** This tab's chat is now built on this version of a conversation. */
+    open(id: string, at: number) {
+      chats.add(id);
+      // a version still waiting to be written is not the stored one
+      if (!put.has(id)) seen.set(id, at);
     },
     close() {
       closed = true;

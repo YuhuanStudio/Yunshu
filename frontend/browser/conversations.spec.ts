@@ -210,3 +210,58 @@ for (const after of ["a reload", "the next save"] as const)
     await expect.poll(() => dump(page)).toContain("during full");
   });
 
+test("two tabs continuing one conversation both keep their turns (H33 B)", async ({
+  context,
+}) => {
+  const a = await context.newPage(),
+    b = await context.newPage();
+  for (const page of [a, b])
+    await installEngine(page, { current: { words: 3, every: 5 } });
+  await a.goto(PLAYGROUND);
+  await send(a, "shared start", "word2");
+  await finished(a);
+  await b.goto(PLAYGROUND);
+  await (await history(b)).getByRole("button", { name: "繼續" }).click();
+  await send(a, "added by the first tab", "word2");
+  await finished(a);
+  await send(b, "added by the second tab", "word2");
+  await finished(b);
+  await expect.poll(() => dump(a)).toContain("added by the second tab");
+  await expect.poll(() => dump(a)).toContain("added by the first tab");
+});
+
+test("an old console tab's whole-library record does not roll the new one back (H33 B)", async ({
+  page,
+}) => {
+  await installEngine(page, { current: { words: 3, every: 5 } });
+  await page.goto(PLAYGROUND);
+  await send(page, "turn one", "word2");
+  await finished(page);
+  await send(page, "turn two", "word2");
+  await finished(page);
+  // what the old bundle writes: the whole library, shorter, under the address
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const open = indexedDB.open("yunshu-playground", 1);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("library", "readwrite");
+          const store = tx.objectStore("library");
+          const all = store.getAll();
+          all.onsuccess = () => {
+            const chat = all.result.find((r) => r?.messages);
+            store.put(
+              {
+                presets: [],
+                history: [{ ...chat, messages: chat.messages.slice(0, 2) }],
+              },
+              location.origin,
+            );
+          };
+          tx.oncomplete = () => resolve();
+        };
+      }),
+  );
+  await page.reload();
+  await expect(page.getByTestId("playground")).toContainText("turn two");
+});

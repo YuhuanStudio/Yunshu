@@ -334,6 +334,7 @@ const playground: Shape<typeof zh> = {
   "message.editCancel": "Cancel",
   "composer.drop": "Drop an image or document to attach",
   "library.history.trimmed": "Storage is full: {count, plural, one {# oldest conversation was removed} other {# oldest conversations were removed}}",
+  "library.history.forked": "This chat was also changed elsewhere; yours is kept as a copy.",
   "library.history.search": "Search conversations",
   "library.history.noMatch": "No conversation matches.",
   "library.history.rename": "Rename {title}",
