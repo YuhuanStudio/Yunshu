@@ -12,6 +12,7 @@ from tests.support.apc_write_behind_support import (  # noqa: E402
     _files,
     _ids,
 )
+from yunshu_engine.apc.disk_budget import DiskBudget  # noqa: E402
 
 GAIN = 64
 
@@ -71,7 +72,7 @@ def test_after_a_kill_the_disk_copy_serves_and_its_bytes_are_the_stored_ones(tmp
     cache, n = fresh.lookup_exact_cache(ids + [9, 9])
     assert n == 96 and cache is not None
     want = _cache(96)
-    got, exp = cache[1].keys[..., :96, :], want[1].keys
+    got, exp = cache[1].keys[..., :96, :], want[1].keys[..., :96, :]
     assert bool(mx.array_equal(got, exp).item())
     fresh.close()
 
@@ -85,6 +86,9 @@ def test_the_default_manager_still_writes_every_store(tmp_path):
 
 def test_written_bytes_are_counted_per_day(tmp_path):
     m = _mgr(tmp_path)
+    m.disk.attach_budget(
+        DiskBudget(tmp_path, cap_bytes=0, reserve_pct=0.0, reserve_min_bytes=0)
+    )
     _store(m, 96, 96)
     (path,) = list(tmp_path.rglob("*.safetensors"))
     assert m.disk.budget.written_today() == path.stat().st_size

@@ -153,6 +153,12 @@ def scan(
         except OSError:
             continue
         if disk_budget.is_tmp(p.name):
+            top = p.relative_to(root).parts
+            if len(top) > 1 and not (
+                disk_budget._BUCKET.match(top[0])
+                or disk_budget.removable_namespace(root / top[0])
+            ):
+                continue  # a folder holding other things (a model): not ours
             if now - st.st_mtime >= tmp_grace_s:
                 rep.findings.append(Finding(str(p), "tmp-orphan", st.st_size))
             continue

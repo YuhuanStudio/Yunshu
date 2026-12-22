@@ -94,6 +94,7 @@ def test_a_memory_held_request_keeps_its_checkpoint_recent(tmp_path):
         apc_manager=types.SimpleNamespace(disk_hit_files=lambda ids, salt: [path]),
         driver=types.SimpleNamespace(apc_salt=lambda extra, d, n: (extra, d, n)),
         _driver_extra_hash=lambda job: 0,
+        KEEP_RESTORE_S=30.0,
     )
     job = types.SimpleNamespace(ids=[1, 2, 3], ngram=False, priority=0)
     BatchRunner._keep_restore_source(runner, job)
@@ -181,6 +182,7 @@ def test_a_chunk_with_changed_bytes_of_the_right_size_is_not_usable(tmp_path):
     raw = bytearray(path.read_bytes())
     raw[-1] ^= 0xFF
     path.write_bytes(bytes(raw))
+    apc_chunks._VERIFIED.clear()  # a later process: this one trusts what it wrote
     assert not apc_chunks.chunk_usable(path, cid)
 
 
@@ -197,8 +199,14 @@ def test_the_next_turn_rewrites_a_damaged_chunk_and_restores(tmp_path, monkeypat
     got = store.load_exact_cache(key)
     assert got is not None
     want = _cache(300)
-    assert bool(mx.array_equal(got[1].keys[..., :300, :], want[1].keys).item())
-    assert bool(mx.array_equal(got[1].values[..., :300, :], want[1].values).item())
+    assert bool(
+        mx.array_equal(got[2][1].keys[..., :300, :], want[1].keys[..., :300, :]).item()
+    )
+    assert bool(
+        mx.array_equal(
+            got[2][1].values[..., :300, :], want[1].values[..., :300, :]
+        ).item()
+    )
 
 
 def test_a_damaged_chunk_is_rewritten_after_a_restart(tmp_path, monkeypatch):
@@ -208,6 +216,7 @@ def test_a_damaged_chunk_is_rewritten_after_a_restart(tmp_path, monkeypatch):
     raw = bytearray(chunk.read_bytes())
     raw[-1] ^= 0xFF  # right size, wrong bytes
     chunk.write_bytes(bytes(raw))
+    apc_chunks._VERIFIED.clear()
     again = _store(tmp_path, monkeypatch)  # no lineage in memory
     for n in (300, 320, 340, 360):
         _put(again, n)
@@ -275,6 +284,7 @@ def test_cache_gc_removes_a_dead_namespace_with_no_checkpoint(tmp_path):
 def test_the_sweep_and_gc_leave_folders_that_are_not_the_cache_alone(tmp_path):
     root, outside = tmp_path / "cache", tmp_path / "outside"
     model = _file(root / "my-model" / "model.safetensors.tmp1", age=3600)
+    (root / "my-model" / "config.json").write_text("{}")
     target = _file(outside / "exact_a.safetensors.tmp1", age=3600)
     (outside / "namespace.json").write_text("{}")
     (root / "link").symlink_to(outside)

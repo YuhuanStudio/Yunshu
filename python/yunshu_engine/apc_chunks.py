@@ -267,6 +267,10 @@ def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:
         return False
     if ok:
         _VERIFIED.add(key)
+    elif reads is not None:
+        reads[0] += (
+            1  # damage found: the write path must find it again, not pass it on its header
+        )
     return ok
 
 
