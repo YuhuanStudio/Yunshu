@@ -66,6 +66,38 @@ def holders(limit: int = 15) -> list[tuple[int, str]]:
     return [(n, root) for root, n in totals.most_common(limit)]
 
 
+def chain_to_root(target: Any, depth: int = 25) -> list[str]:
+    """Referrers of ``target`` up to a module's globals (breadth first): who keeps it alive."""
+    roots = {
+        id(m.__dict__): name for name, m in list(sys.modules.items()) if m is not None
+    }
+    seen = {id(target)}
+    queue: list[tuple[Any, list[str]]] = [(target, [type(target).__name__])]
+    own = {id(seen), id(queue)}
+    best: list[str] = []
+    while queue:
+        obj, path = queue.pop(0)
+        if len(path) > depth:
+            continue
+        referrers = gc.get_referrers(obj)
+        own.add(id(referrers))
+        for ref in referrers:
+            if id(ref) in roots:
+                key = next((k for k, v in ref.items() if v is obj), "?")
+                return [*path, f"{roots[id(ref)]}.{key}"]
+            if id(ref) in seen or id(ref) in own or isinstance(ref, types.FrameType):
+                continue
+            seen.add(id(ref))
+            label = type(ref).__name__
+            if isinstance(ref, dict):
+                label += f"[{next((k for k, v in ref.items() if v is obj), '?')!r}]"
+            elif isinstance(ref, types.FunctionType):
+                label += f" {ref.__module__}.{ref.__qualname__}"
+            queue.append((ref, [*path, label]))
+            best = max(best, [*path, label], key=len)
+    return ["no module root; longest chain:", *best]
+
+
 def footprint_categories() -> str:
     """The system's own split of the footprint (malloc zones, GPU buffers ...)."""
     import os
@@ -143,6 +175,12 @@ async def measure(
         grown = type_counts() - first_types
         print("object types grown since cycle 1:", grown.most_common(25))
         print(footprint_categories())
+        for wanted in ("Tokenizer", "Qwen3_5Tokenizer", "SwitchGLU"):
+            found = [o for o in gc.get_objects() if type(o).__name__ == wanted]
+            print(f"{len(found)} x {wanted}; the two oldest are held by:", flush=True)
+            for obj in found[:2]:
+                print("  ", " <- ".join(chain_to_root(obj)), flush=True)
+            del found, obj
     return rows
 
 
