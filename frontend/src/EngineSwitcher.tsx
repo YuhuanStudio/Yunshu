@@ -9,6 +9,7 @@ import {
 } from "./api";
 import { t } from "./i18n/index.ts";
 import { shortModelName } from "./status-island";
+import { restartPushStream } from "./push";
 import { uptimeText } from "./footer-status";
 
 /**
@@ -64,6 +65,8 @@ export function useEngineList(connection: Connection): {
   );
   return { list, pause, pin };
 }
+        // the open change feed still belongs to the engine we were following
+        restartPushStream(connection);
 
 /** Compact engine switcher: the engine being followed, the others discovered, pin / follow newest. */
 export function EngineSwitcher({
