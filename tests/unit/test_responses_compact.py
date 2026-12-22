@@ -805,3 +805,108 @@ def test_compaction_keeps_unanswered_call_when_result_arrives_later(env):
     assert not any(
         x.get("type") == "function_call" for x in ctx._items_to_keep([call, result])
     )
+
+
+# ── a call whose result is still coming survives compaction on every surface ──
+def _pending(kind):
+    if kind == "function_call":
+        return {"type": kind, "call_id": "c9", "name": "read", "arguments": "{}"}
+    return {"type": kind, "call_id": "c9", "name": "apply_patch", "input": "x"}
+
+
+def _call_ids(items):
+    msgs = convert_to_messages(
+        resp_mod.ResponsesRequest(model="m", input=items)
+        if isinstance(items, list)
+        else items
+    )
+    return [c["id"] for m in msgs for c in m.get("tool_calls") or []]
+
+
+@pytest.mark.parametrize("kind", ["function_call", "custom_tool_call"])
+def test_compact_endpoint_keeps_a_pending_call(env, kind):
+    client, _, _ = env
+    r = client.post(
+        "/v1/responses/compact",
+        json={"model": "m", "input": [_u("go"), _pending(kind)]},
+    )
+    assert r.status_code == 200, r.text
+    assert "c9" in _call_ids(ctx.expand_compaction_items(r.json()["output"]))
+
+
+def _chain():
+    stored_responses.store_response(
+        "resp_pending",
+        {
+            "id": "resp_pending",
+            "output": [_pending("function_call")],
+            "_input_messages": [{"role": "user", "content": "go"}],
+            "_owner": "",
+        },
+    )
+
+
+def test_compact_endpoint_over_a_chain_keeps_a_pending_call(env):
+    client, _, _ = env
+    _chain()
+    r = client.post(
+        "/v1/responses/compact",
+        json={
+            "model": "m",
+            "input": [_u("hurry")],
+            "previous_response_id": "resp_pending",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert "c9" in _call_ids(ctx.expand_compaction_items(r.json()["output"]))
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("surface", ["input", "conversation", "chain"])
+def test_auto_compaction_keeps_a_pending_call(env, monkeypatch, surface, stream):
+    client, inner, summaries = env
+    inner.stream = stream
+    monkeypatch.setattr(
+        ctx, "_count_tokens", lambda _r, msgs, model=None: 5000 if len(msgs) > 1 else 10
+    )
+    body = {"model": "m", "stream": stream, "context_management": _threshold(1000)}
+    if surface == "input":
+        body["input"] = [_u("go"), _pending("function_call"), _u("hurry")]
+    elif surface == "conversation":
+        items = [_u("go"), _pending("function_call")]
+        body["conversation"] = client.post(
+            "/v1/conversations", json={"items": items}
+        ).json()["id"]
+        body["input"] = "hurry"
+    else:
+        _chain()
+        body.update(input="hurry", previous_response_id="resp_pending")
+    r = client.post("/v1/responses", json=body)
+    assert r.status_code == 200, r.text
+    assert len(summaries) == 1
+    assert "c9" in _call_ids(inner.calls[-1])
+    result = {"type": "function_call_output", "call_id": "c9", "output": "ok"}
+    if surface == "conversation":  # the result arrives on the next turn
+        cid = body["conversation"]
+        inner.stream = False
+        monkeypatch.setattr(ctx, "_count_tokens", lambda _r, m, model=None: 10)
+        client.post(
+            "/v1/responses",
+            json={"model": "m", "input": [result], "conversation": cid},
+        )
+        assert "c9" in _call_ids(inner.calls[-1])
+
+
+def test_a_call_answered_in_the_same_request_is_not_kept(env):
+    client, _, _ = env
+    _chain()
+    result = {"type": "function_call_output", "call_id": "c9", "output": "ok"}
+    r = client.post(
+        "/v1/responses/compact",
+        json={
+            "model": "m",
+            "input": [result, _u("next")],
+            "previous_response_id": "resp_pending",
+        },
+    )
+    assert not any(i["type"] == "function_call" for i in r.json()["output"])

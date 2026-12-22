@@ -247,16 +247,31 @@ def _kept_item(item: dict) -> bool:
     )
 
 
+# Calls the client runs: their result arrives as a later input item.
+_CLIENT_CALLS = (
+    "function_call",
+    "custom_tool_call",
+    "local_shell_call",
+    "computer_call",
+    "tool_search_call",
+    "shell_call",
+)
+
+
+def _call_id(item: dict) -> str | None:
+    return item.get("call_id") or item.get("id")
+
+
 def _items_to_keep(items: list[dict]) -> list[dict]:
     """Keep unanswered calls alongside the messages that survive compaction."""
     answered = {
-        x.get("call_id") for x in items if x.get("type") == "function_call_output"
+        x.get("call_id") for x in items if str(x.get("type") or "").endswith("_output")
     }
     return [
         x
         for x in items
         if _kept_item(x)
-        or (x.get("type") == "function_call" and x.get("call_id") not in answered)
+        or (x.get("type") in _CLIENT_CALLS and _call_id(x) not in answered)
     ]
 
 
@@ -379,7 +394,20 @@ def entries_from_items(items: list[dict]) -> list[tuple[dict | None, list[dict]]
 def entries_from_messages(
     msgs: list[dict],
 ) -> list[tuple[dict | None, list[dict]]]:
-    return [(_msg_to_item(m), [m]) for m in msgs]
+    out: list[tuple[dict | None, list[dict]]] = []
+    for m in msgs:
+        out.append((_msg_to_item(m), [m]))
+        # the chain's calls, kept by compact_entries while nothing answers them
+        for c in m.get("tool_calls") or []:
+            fn = c.get("function") or {}
+            call = {
+                "type": "function_call",
+                "call_id": c.get("id") or "",
+                "name": fn.get("name") or "",
+                "arguments": fn.get("arguments") or "{}",
+            }
+            out.append((call, []))
+    return out
 
 
 SUMMARY_INSTRUCTION = (
@@ -602,10 +630,22 @@ async def compact_entries(
     progress: Callable[[int, int], None] | None = None,
     threshold: int | None = None,
 ) -> tuple[list[dict], dict]:
-    """Kept user/developer messages verbatim, then one ``compaction`` item; plus the usage."""
+    """Kept user/developer messages and still-unanswered calls verbatim, then one ``compaction``
+    item; plus the usage."""
+    answered = {
+        m.get("tool_call_id")
+        for _, msgs in entries
+        for m in msgs
+        if m.get("role") == "tool"
+    }
     kept = _kept_within(
         request.app.state.registry,
-        [it for it, _ in entries if it is not None],
+        [
+            it
+            for it, _ in entries
+            if it is not None
+            and not (it.get("type") in _CLIENT_CALLS and _call_id(it) in answered)
+        ],
         threshold,
         model,
     )
