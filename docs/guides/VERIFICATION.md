@@ -598,9 +598,9 @@ The release gate’s long A/B does not gate on spec-on/off bit identity. Run `yu
 `yunshu-verify gate [--stages S1,S2,...] [--fresh] [--priority P] [--root DIR]` is the release gate (`scripts/release/gate.sh`
 through gpuq). Each stage is one gpuq job; a stage passes when its check rows (prefix per stage) are all PASS (a FAIL, a non-optional
 SKIP, CONTENDED, a missing row, or a job that did not finish fails it, `judge_rows`). The stages are `install`, `serve-27b`,
-`families`, `agent-sessions`, `soak-mmlu`, `soak-realistic` and `long` (`long` is not a gate.sh stage: it runs
-`yunshu-verify ab --suite long-gate` and is judged by `judge_long` on its verdict.json, fail closed on a missing verdict or a
-missing or non-PASS planned stage). A rerun on the same commit skips a stage that passed with the same evidence fingerprint
+`families`, `agent-sessions`, `soak-mmlu`, `soak-realistic` and `long` (`long` is not a gate.sh stage: it runs the quality gate
+`yunshu-verify quality <M> --base <newest release tag> --cand <commit>` and passes only on its PASS; token identity is not
+judged). A rerun on the same commit skips a stage that passed with the same evidence fingerprint
 (`stage_fingerprint`: the env the gate reads, the checkpoint identity of each model path, the long reference and the uncommitted
 diff). The gate's check functions in `scripts/release/gate_checks.py` (`sdk`, `cancel`, `long`, `family`) run inside the
 `serve-27b` and `families` stages; `tests/unit/test_verify_gate_checks.py` asserts the judges fail closed and that gate.sh runs each

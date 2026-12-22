@@ -7,8 +7,10 @@ have no FAIL / CONTENDED, at least one PASS, and the job exited 0.
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import hashlib
+import io
 import json
 import math
 import os
@@ -16,7 +18,6 @@ import socket
 import subprocess
 import time
 import tomllib
-import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -109,10 +110,8 @@ def _load_stage_table() -> tuple[dict[str, tuple[str, float, int, int]], list[st
 
 
 # prefix of a stage's check rows, timeout (min), memory (GB), stall (min): python/yunshu_verify/gate_stages.toml, the one
-# stage table gate.sh reads too. "long" is not a gate.sh stage: `yunshu-verify ab --suite long-gate` (its own gpuq jobs).
+# stage table gate.sh reads too. "long" is not a gate.sh stage: `yunshu-verify quality` (its own gpuq jobs).
 GATE_STAGES, DEFAULT_STAGES = _load_stage_table()
-# identity + APC + concurrent sub-agents at 32K-128K; speed is per line, not a release blocker
-LONG_SUITE = "long-gate"
 
 
 def _free_port(first: int = 18990, last: int = 18998) -> int:
@@ -229,66 +228,44 @@ def _after_mlx_pin(repo: Path, ref: str) -> str:
     return ref
 
 
-def judge_long(verdict: dict | None, planned: list) -> tuple[bool, list]:
-    """Fail closed: the long verdict must exist, be PASS / exit 0, and every planned stage PASS
-    (a missing, NOT_RUN or skipped cell is a failure, never a pass). Pure; unit-tested."""
-    if not verdict:
-        return False, ["no verdict.json from yunshu-verify ab --suite long-gate"]
-    bad = []
-    if verdict.get("overall") != "PASS" or verdict.get("exit_code") != 0:
-        bad.append(
-            f"ab verdict {verdict.get('overall')} exit {verdict.get('exit_code')}"
-            + (
-                f": {verdict['infra_error'][:120]}"
-                if verdict.get("infra_error")
-                else ""
-            )
-        )
-    got = {s.get("name"): s for s in verdict.get("stages", [])}
-    for name in planned:
-        s = got.get(name)
-        if s is None:
-            bad.append(f"{name}: missing from verdict")
-        elif s.get("status") != "PASS":
-            bad.append(
-                f"{name}: {s.get('status')} {'; '.join(map(str, s.get('reasons', [])[:2]))[:160]}"
-            )
-    return not bad, bad
+def run_long_stage(a, log, runs, priority) -> tuple[bool, list, str]:
+    """The quality gate (user decision 2026-12-05; token identity is not a gate): candidate = the commit under test, base = long_base.
+    Its own gpuq capture jobs, waited for; only exit 0 (PASS) passes: FAIL, INCONCLUSIVE (a missing calibration, a failed job, a path
+    that did not engage) and an infra error all fail the stage."""
+    from . import quality
 
-
-def run_long_stage(
-    a, gq, log, runs, repo, priority, label_prefix="infra"
-) -> tuple[bool, list, str]:
-    """Run the long suite (candidate = the commit under test, base = long_base) and judge it."""
-    from . import ab, abrun
-
-    commit = git("rev-parse", "HEAD", cwd=repo)
-    ns = abrun.ab_args(
-        base=git("rev-parse", a["base"] + "^{commit}", cwd=repo),
-        cand=commit,
-        suite=LONG_SUITE,
-        label=f"{label_prefix}-gate-long-{commit[:8]}-{uuid.uuid4().hex[:12]}",
-        no_base_reuse=True,
-        no_spec_off=True,
+    ns = argparse.Namespace(  # the `yunshu-verify quality` defaults
         model=a["model"],
+        base=a["base"],
+        cand=a["cand"],
+        cand_mode="base",
+        cand_env=[],
+        calibrate=False,
+        controls=False,
+        paths="",
+        no_wait=False,
+        boot=1000,
+        mem_gb=0.0,
+        timeout=20.0,
         priority=priority,
-        # the release documents the turn-2 drift against the previous release
-        followup_drift_ok=True,
-        results=str(runs) if runs else None,
     )
-    rn = abrun.Runner(
-        ns, gq=gq, log=log, results=Path(ns.results) if ns.results else None
-    )
-    rc = rn.run()
-    vp = getattr(rn, "dir", Path("/nonexistent")) / "verdict.json"
+    out = io.StringIO()
     try:
-        v = json.loads(vp.read_text())
-    except (OSError, ValueError):
-        v = None
-    ok, why = judge_long(v, ab.parse_suite(LONG_SUITE)[1])
-    if rc != 0 and ok:
-        ok, why = False, [f"ab exit {rc}"]
-    return ok, why, str(vp.parent)
+        with contextlib.redirect_stdout(out):
+            rc = quality.run(ns)
+    except InfraError as exc:
+        out.write(f"infra error: {exc}\n")
+        rc = quality.EXIT["INCONCLUSIVE"]
+    text = out.getvalue()
+    report = Path(runs or RUNS) / f"quality-long-{a['cand'][:12]}.txt"
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_text(text)
+    log(text.rstrip())
+    if rc == 0:
+        return True, [], str(report)
+    verdict = {v: k for k, v in quality.EXIT.items()}.get(rc, f"exit {rc}")
+    tail = [x for x in text.splitlines() if x.strip()][-1:]
+    return False, [f"quality {verdict}", *tail], str(report)
 
 
 def read_stage_rows(out_dir: Path) -> list:
@@ -426,9 +403,7 @@ def run_gate(
         if name == "long":
             model = env.get("M", "")
             base = env.get("GATE_LONG_BASE") or long_base(repo)
-            log(
-                f"gate long: ab --suite {LONG_SUITE} base {base} cand HEAD {commit[:12]}"
-            )
+            log(f"gate long: yunshu-verify quality base {base} cand HEAD {commit[:12]}")
             if not model or not Path(model).is_dir():
                 ok, reasons, where = (
                     False,
@@ -437,13 +412,10 @@ def run_gate(
                 )
             else:
                 ok, reasons, where = run_long_stage(
-                    {"base": base, "model": model},
-                    gq,
+                    {"base": base, "model": model, "cand": commit},
                     log,
                     runs,
-                    repo,
                     priority,
-                    label_prefix,
                 )
             rd.append(
                 name,

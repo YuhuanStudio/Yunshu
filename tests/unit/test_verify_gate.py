@@ -84,25 +84,6 @@ def test_judge_rows():
 
 
 # -- long suite -------------------------------------------------------------------------------------------------------------
-def test_judge_long_fails_closed():
-    stg = ["identity", "longqa"]
-    good = {
-        "overall": "PASS",
-        "exit_code": 0,
-        "stages": [{"name": n, "status": "PASS"} for n in stg],
-    }
-    assert gate.judge_long(good, stg)[0]
-    assert not gate.judge_long(None, stg)[0]
-    missing = dict(good, stages=good["stages"][:1])
-    assert not gate.judge_long(missing, stg)[0]
-    notrun = dict(
-        good, stages=[good["stages"][0], {"name": "longqa", "status": "NOT_RUN"}]
-    )
-    assert not gate.judge_long(notrun, stg)[0]
-    assert not gate.judge_long(dict(good, overall="INCOMPLETE", exit_code=2), stg)[0]
-    assert not gate.judge_long(dict(good, exit_code=1), stg)[0]
-
-
 def test_long_base_is_the_newest_release_tag_before_head(tmp_path):
     repo = _repo(tmp_path)
     assert gate.long_base(repo) == "origin/main"  # no tag reachable
@@ -358,27 +339,50 @@ def test_stock_speed_record_then_replay(tmp_path, monkeypatch):
     assert len(started) == 1  # the replay phase started no stock server
 
 
-def test_long_gate_uses_new_ab_run_and_quality_not_bit_identity(monkeypatch, tmp_path):
-    from yunshu_verify import abrun, gate
+@pytest.mark.parametrize(
+    "rc,passed,verdict",
+    [
+        (0, True, ""),
+        (1, False, "FAIL"),
+        (2, False, "INCONCLUSIVE"),
+        (3, False, "PENDING"),
+    ],
+)
+def test_long_stage_is_the_quality_gate_and_only_pass_passes(
+    monkeypatch, tmp_path, rc, passed, verdict
+):
+    from yunshu_verify import gate, quality
 
-    args = []
+    seen = []
 
-    class FakeRunner:
-        def __init__(self, ns, **kwargs):
-            args.append(ns)
-            self.dir = tmp_path
+    def run(ns):
+        seen.append(ns)
+        print("the quality table")
+        return rc
 
-        def run(self):
-            return 1
+    monkeypatch.setattr(quality, "run", run)
+    ok, why, where = gate.run_long_stage(
+        {"base": "v1", "model": "m", "cand": "c" * 40}, lambda _: None, tmp_path, 3
+    )
+    assert ok is passed
+    assert (seen[0].base, seen[0].cand, seen[0].priority) == ("v1", "c" * 40, 3)
+    assert not (seen[0].no_wait or seen[0].calibrate or seen[0].paths)
+    assert (why == []) if passed else why[0] == f"quality {verdict}"
+    assert "the quality table" in Path(where).read_text()
 
-    monkeypatch.setattr(gate, "git", lambda *a, **k: "a" * 40)
-    monkeypatch.setattr(abrun, "Runner", FakeRunner)
-    for _ in range(2):
-        gate.run_long_stage(
-            {"base": "base", "model": "m"}, None, print, tmp_path, tmp_path, 0
-        )
-    assert args[0].label != args[1].label
-    assert args[0].no_base_reuse and args[0].no_spec_off
+
+def test_long_stage_infra_error_fails(monkeypatch, tmp_path):
+    from yunshu_verify import gate, quality
+    from yunshu_verify.gpuq import InfraError
+
+    def run(ns):
+        raise InfraError("queue gone")
+
+    monkeypatch.setattr(quality, "run", run)
+    ok, why, _ = gate.run_long_stage(
+        {"base": "v1", "model": "m", "cand": "c" * 40}, lambda _: None, tmp_path, 0
+    )
+    assert not ok and "queue gone" in why[-1]
 
 
 def test_long_gate_fresh_and_failed_stage_rerun(monkeypatch, tmp_path):
