@@ -36,7 +36,13 @@ import mlx.core as mx
 from . import engagement, fallbacks, hit_stages, settings, token_prefix
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
-from .memory_admission import HELD_MAX_S, MemoryBusyError
+from .memory_admission import (
+    ESTIMATE_MARGIN,
+    HELD_MAX_S,
+    LEVEL_CRITICAL,
+    MemoryBusyError,
+    PromptTooLongError,
+)
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -1392,6 +1398,8 @@ class BatchRunner(SliceHost):
             ):
                 vocab.set_context([t for row in driver.rows for t in row.req.ids])
                 self._vocab_owner = driver
+            if self.memory_gate is not None:
+                driver.chunk_gate = self._chunk_refusal
             with self.driver_busy_meter.span():
                 events.extend(driver.step())
             self._fail_rows(driver)
@@ -2252,7 +2260,7 @@ class BatchRunner(SliceHost):
             fallbacks.record("memory_gate_failed", repr(exc))
             return False
         if decision.refuse:
-            from .memory_admission import MemoryAdmissionError, PromptTooLongError
+            from .memory_admission import MemoryAdmissionError
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
             if getattr(decision, "busy", False):
@@ -2377,6 +2385,46 @@ class BatchRunner(SliceHost):
         elif not getattr(job, "idle_held_at", 0.0):
             job.idle_held_at = time.perf_counter()
         return decision
+
+    def _chunk_refusal(self, row: Any, tokens: int) -> Exception | None:
+        """Why ``row``'s next prefill chunk must not run (None: run it). Admission is a prediction and the host can
+        shrink: the chunk's workspace (the K/V was reserved at the first span) has to fit what is free now, own caches
+        given back first; critical pressure counts on the second reading in a row."""
+        gate = self.memory_gate
+        if gate is None:
+            return None
+        host = gate.host()
+        critical = host is not None and host.level >= LEVEL_CRITICAL
+        twice = critical and self.__dict__.get("_critical_seen") is True
+        self.__dict__["_critical_seen"] = critical
+        need = int(
+            gate.chunk_workspace(tokens, len(row.req.ids)) * (1 + ESTIMATE_MARGIN)
+        )
+
+        def short() -> bool:
+            room = gate.available()
+            return twice or (room is not None and need > room)
+
+        if not short():
+            return None
+        freed = self.release_held_decode() if gate.held_bytes() else 0
+        shed = getattr(getattr(self, "apc_manager", None), "shed_ram", None)
+        if shed is not None:
+            freed += int(shed(need))
+        if freed:
+            gate.forget()
+            if not short():
+                return None
+        hard = gate.hard_free()
+        detail = (
+            f"memory ran short after {row.done} of {len(row.req.ids)} prompt tokens "
+            f"(the next part needs {need / (1 << 30):.2f} GiB)"
+        )
+        logger.warning("Memory: ending one request, the others continue: %s", detail)
+        engagement.count("prefill_chunk_refused")
+        if hard is not None and need > hard:
+            return PromptTooLongError(len(row.req.ids), row.done, detail)
+        return MemoryBusyError(detail, self.ledger.RETRY_AFTER_S)
 
     def _shed_under_pressure(self) -> None:
         """Host memory is short: give APC RAM entries back (to SSD where configured) before

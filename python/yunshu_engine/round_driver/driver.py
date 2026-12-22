@@ -689,6 +689,8 @@ class RoundDriver:
         self._prefill_open: list | None = (
             None  # the items of a prefill that has not evaluated yet
         )
+        # ``(row, tokens) -> exception | None``, set by the runner: asked before a row's next prefill chunk
+        self.chunk_gate: Callable | None = None
         # step cost by packed rows: a lone row's wide window and several rows' narrow windows pack the same rows but cost
         # differently (the mixers run per row), so a lone row keeps its own curve and the rest share one.
         # The shared curve is per verify dispatch path: a family whose kernels gate the fused verify
@@ -2717,7 +2719,19 @@ class RoundDriver:
         """``_prefill_step`` whose failure ends only the rows in it (``failed``). Until its first eval a prefill step writes
         only its own rows' caches, so rows already decoding are intact -- provided their state was evaluated before it
         began (a queued command that fails late would otherwise surface in here) and still evaluates afterwards; else
-        everyone fails, as for any other step."""
+        everyone fails, as for any other step. A row ``chunk_gate`` refuses ends the same way before the step."""
+        gate = getattr(self, "chunk_gate", None)
+        if gate is not None:
+            budget = self._prefill_budget(decoding)
+            for r in list(waiting):
+                if r.done == 0:
+                    continue  # admission has just judged this prompt
+                exc = gate(r, min(budget, len(r.req.ids) - r.done))
+                if exc is None:
+                    continue
+                waiting.remove(r)
+                self.remove(r.req.handle)  # its cache is healthy: kept as far as it got
+                self.failed.append((r.req.handle, exc))
         if self.batch.rows:
             mx.eval(*self.live_kv_arrays())
         self._prefill_open = None
