@@ -73,6 +73,11 @@ A version that reached PyPI cannot be re-uploaded. Fix forward with the next pat
 
 ## Pinned upstream wheels (every release that moves a `[tool.uv.sources]` pin, and the first after a long gap)
 
+**Not wired into the release workflow (checked 2026-12-22):** `release.yml` runs a plain `uv build`, so the published
+metadata carries the `pyproject.toml` ranges (`mlx>=0.32.5.dev0`, `mlx-vlm>=...`), and none of the steps below runs
+unless a maintainer runs them by hand. A `pip` / `uv tool` / Homebrew install therefore gets the newest MLX stack on
+PyPI, not the tested one.
+
 PyPI has no wheel for a pinned upstream commit and refuses direct-URL requirements, so the release ships its own
 (user decision 2026-11-22, design in `scripts/release/pinned_wheels.py`):
 
