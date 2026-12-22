@@ -418,6 +418,8 @@ class BatchRunner(SliceHost):
     """The AR runner: owns the APC manager, the drafter and the admission of requests into the round driver. The slice
     loop it runs on is ``SliceHost``'s."""
 
+    feature_store: Any = None
+
     singleflight = True
 
     def __init__(
@@ -454,6 +456,9 @@ class BatchRunner(SliceHost):
         self._apc_budget_recheck: Any = None
         self._last_shed = 0.0
         self.apc_manager = apc_manager
+        self.feature_store = (
+            None  # encoded images by content (runner_build, feature_cache)
+        )
         self.apc_semantic_hash = apc_semantic_hash
         self.drafter = drafter
         self.head_drafter = (
@@ -563,6 +568,39 @@ class BatchRunner(SliceHost):
                 return int(digest)
         return int(_apc.hash_image_payload(pixel_values=pixel_values))
 
+    def _stored_feature_steps(
+        self, vt, pixel_values, grid_thw, digests: list | None, slice_s: float
+    ):
+        """The features of every image of the prompt, in order: stored ones as they are, the rest encoded one image
+        at a time and stored. ``digests``: of the image files the pixels were read from; None (a file that cannot be
+        read or changed while it was): encode every image, store none."""
+        from .vision_steps import image_tower_steps
+
+        store = self.feature_store
+        assert store is not None
+        grids = grid_thw.tolist()
+        features: list = []
+        start = 0
+        for i, grid in enumerate(grids):
+            end = start + grid[0] * grid[1] * grid[2]
+            key = None if digests is None else (digests[i], tuple(grid))
+            found = None if key is None else store.get(key)
+            if found is None:
+                found = yield from image_tower_steps(
+                    vt,
+                    pixel_values[start:end],
+                    grid_thw[i : i + 1],
+                    slice_s=slice_s,
+                )
+                if key is not None:
+                    store.put(key, found)
+                yield  # a decode round between images, however small each is
+            features.append(found)
+            start = end
+        out = mx.concatenate(features) if len(features) > 1 else features[0]
+        mx.eval(out)
+        return out
+
     def _image_digests(self, image_paths: list) -> list | None:
         """The content digest of each image file, or None when one cannot be read."""
         try:
@@ -621,7 +659,7 @@ class BatchRunner(SliceHost):
     ):
         """Preprocess + encode images / audio / videos for one prompt on the MLX thread.
 
-        ``staged``: ``(raw, image_features)`` from ``vision_feature_steps`` (the same preprocessing and vision tower,
+        ``staged``: ``(raw, image_features, digests)`` from ``vision_feature_steps`` (the same preprocessing and vision tower,
         run as several engine tasks): the tower is not run again.
 
         ``audio`` is the preloaded waveform list from ``Engine._audio_arg``;
@@ -644,16 +682,18 @@ class BatchRunner(SliceHost):
         # CPU thread while the main thread preprocesses; hashing the processed
         # pixel tensor costs a device sync and a ~2.6 ms host copy per request.
         image_token_index = getattr(self.model.config, "image_token_index", None)
+        # staged pixels were read earlier: a file rewritten since would name old pixels, so their salt hashes the
+        # pixels and their keys use the digests taken before that read
         source_key = (
             self._source_image_key_async(image_paths, image_token_index)
-            if image_paths
+            if image_paths and staged is None
             else None
         )
-        digests = (
-            self._image_digests(image_paths)
-            if image_paths and not audio and not videos
-            else None
-        )
+        digests = None
+        if image_paths and not audio and not videos:
+            digests = (
+                staged[2] if staged is not None else self._image_digests(image_paths)
+            )
         raw = (
             staged[0]
             if staged is not None
@@ -748,11 +788,14 @@ class BatchRunner(SliceHost):
 
     def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
         """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
-        ``(raw, image_features)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``."""
+        ``(raw, image_features, digests)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``,
+        or one with a feature store (then only the images not stored are encoded). ``digests``: of the image files,
+        taken before the processor read them and only if they did not change while it did (else None)."""
         from mlx_vlm.utils import prepare_inputs
 
         from .vision_steps import glm_ocr_vision_steps
 
+        digests = self._image_digests(image_paths)
         raw = prepare_inputs(
             self.processor,
             images=image_paths,
@@ -760,13 +803,20 @@ class BatchRunner(SliceHost):
             image_token_index=getattr(self.model.config, "image_token_index", None),
             add_special_tokens=True,
         )
+        if digests != self._image_digests(image_paths):
+            digests = None
         yield
         vt = self.model.vision_tower
         pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
+        if self.feature_store is not None:
+            features = yield from self._stored_feature_steps(
+                vt, pixel_values, raw["image_grid_thw"], digests, slice_s
+            )
+            return raw, features, digests
         features = yield from glm_ocr_vision_steps(
             vt, pixel_values, raw["image_grid_thw"], slice_s=slice_s
         )
-        return raw, features
+        return raw, features, digests
 
     # ── Scheduling ──────────────────────────────────────────────────────
     #
@@ -2367,12 +2417,15 @@ class BatchRunner(SliceHost):
         return True
 
     def _shed_under_pressure(self) -> None:
-        """Host memory is short: give APC RAM entries back (to SSD where configured) before
-        the kernel starts swapping."""
+        """Host memory is short: give encoded image features back (cheap to make again), then APC RAM entries (to SSD
+        where configured), before the kernel starts swapping."""
         gate = self.memory_gate
         shed = getattr(self.apc_manager, "shed_ram", None)
+        store = self.feature_store
         now = time.monotonic()
-        if gate is None or shed is None or now - self._last_shed < 1.0:
+        if gate is None or (shed is None and store is None):
+            return
+        if now - self._last_shed < 1.0:
             return
         self._last_shed = now
         # Track the disk state: the APC RAM budget is sized once at load, so a volume that
@@ -2387,6 +2440,10 @@ class BatchRunner(SliceHost):
                 logger.warning("APC budget recheck failed (%s)", type(exc).__name__)
         want = gate.pressure_shortfall()
         if want <= 0:
+            return
+        if store is not None:
+            want -= store.reclaim(want)
+        if want <= 0 or shed is None:
             return
         freed = int(shed(want))
         if freed:

@@ -20,6 +20,7 @@ import asyncio
 import base64
 import io
 import json
+import os
 import sys
 import time
 
@@ -263,17 +264,64 @@ async def run_turn(engine, messages: list[dict], cache_control: bool) -> dict:
         "wall": time.perf_counter() - t0,
         "cached": out["cached_tokens"] or 0,
         "prompt": out["prompt_tokens"],
-        "tokens": [x["token"] for x in lps],
+        "tokens": [x["token_id"] for x in lps],
         "logprobs": [x["logprob"] for x in lps],
     }
 
 
+async def on_mlx(engine, fn, *args):
+    return await asyncio.get_running_loop().run_in_executor(engine._executor, fn, *args)
+
+
+def forget(engine, store) -> None:
+    """Empty the prefix cache and the image features: the cold pass prefills and encodes everything again."""
+    engine._apc_backend.clear()
+    if store is not None:
+        store.reclaim(store.nbytes())
+
+
+def tower_check(engine) -> float | None:
+    """Largest difference between two screenshots' features as the runner makes them (one image at a time, in slices)
+    and as the model's tower makes them in one batch; None for a model that keeps no features."""
+    import tempfile
+    from pathlib import Path
+
+    runner = engine._batch_runner
+    if getattr(runner, "feature_store", None) is None:
+        return None
+
+    def run():
+        where = Path(tempfile.mkdtemp())
+        paths = []
+        for turn in (1, 2):
+            path = where / f"{turn}.png"
+            path.write_bytes(base64.b64decode(screenshot(turn).split(",", 1)[1]))
+            paths.append(str(path))
+        prompt = "<|vision_start|><|image_pad|><|vision_end|>" * 2
+        steps = runner.vision_feature_steps(prompt, paths, 0.04)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as done:
+                raw, features, _ = done.value
+                break
+        vt = engine._model.vision_tower
+        pixels = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
+        batch = vt(pixels, raw["image_grid_thw"])[0]
+        return float(abs(batch.astype(features.dtype) - features).max().item())
+
+    return engine._executor.submit(run).result()
+
+
 async def main(args) -> int:
+    # RAM tier only: an SSD tier keeps checkpoints of earlier runs, which the cold pass would restore
+    os.environ["YUNSHU_APC_DISK"] = "0"
     import yunshu_engine
     from yunshu_engine.engine import Engine
 
     engine = Engine(args.model)
-    engine.load()
+    # start(), not load(): the weights and the streams must be made on the engine's own thread
+    await engine.start()
     prompts = conversation(args.turns, args.text_first)
     warm = [await run_turn(engine, p, args.cache_control) for p in prompts]
     store = getattr(engine._batch_runner, "feature_store", None)
@@ -282,9 +330,7 @@ async def main(args) -> int:
         print(f"image features held: {len(store)} images, {mib:.1f} MiB")
     cold = []
     for p in prompts:
-        engine._apc_backend.clear()
-        if store is not None:
-            store.reclaim(store.nbytes())  # the cold pass encodes every image again
+        await on_mlx(engine, forget, engine, store)
         cold.append(await run_turn(engine, p, args.cache_control))
     print("CODE", yunshu_engine.__file__)
     for i, (w, c) in enumerate(zip(warm, cold, strict=True)):
@@ -292,6 +338,11 @@ async def main(args) -> int:
             f"turn {i:2d} prompt {w['prompt']} warm cached {w['cached']} {w['wall']:.2f}s | cold {c['wall']:.2f}s"
         )
     bad = compare(warm, cold, args.tol, args.expect_reuse, args.text_first)
+    diff = tower_check(engine)
+    if diff is not None:
+        print(f"features one at a time against one batch: max abs diff {diff:.2e}")
+        if not diff <= args.tol:
+            bad.append(f"image features differ from the batched tower by {diff:.2e}")
     for b in bad:
         print("FAIL", b)
     print("RESULT", "FAIL" if bad else "PASS")

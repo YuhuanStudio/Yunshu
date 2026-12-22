@@ -2426,19 +2426,17 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     ):
         """Run the vision tower of an image-only request as one engine task per slice (``vision_steps``), so the
         other engines' decode rounds run between them; None when the model's tower is not one the slicer
-        reproduces, the call carries other media, or ``YUNSHU_AUX_SLICE_MS`` is 0."""
+        reproduces, the call carries other media, or (without a feature store) ``YUNSHU_AUX_SLICE_MS`` is 0. With a
+        feature store only the images it does not hold are encoded."""
         from . import settings, vision_steps
         from .engine_work import run_stepped
 
         slice_ms = float(settings.get("YUNSHU_AUX_SLICE_MS") or 0.0)
         runner = self._batch_runner
-        if (
-            slice_ms <= 0
-            or runner is None
-            or not image_paths
-            or audio_paths
-            or videos
-            or not vision_steps.supported(self._model)
+        if runner is None or not image_paths or audio_paths or videos:
+            return None
+        if getattr(runner, "feature_store", None) is None and (
+            slice_ms <= 0 or not vision_steps.supported(self._model)
         ):
             return None
         loop = asyncio.get_running_loop()
