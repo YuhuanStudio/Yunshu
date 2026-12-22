@@ -11,7 +11,7 @@ arithmetic the current path computes:
 - the grouped GEMM equals ``mx.gather_qmm(..., sorted_indices=True)`` bit for bit (the upstream
   probe, re-measured at the served geometry per pair), and the full block path against the stock
   ``Qwen3_5MoeSparseMoeBlock.__call__`` — the served prefill's own arithmetic, which sorts at
-  every admitted size — is asserted bit-identical on admitted hardware above ``MIN_FUSED_ROUTES``.
+  every admitted size — is asserted bit-identical on admitted hardware above ``MIN_ROUTES``.
   The floor is measured, not guessed: at m <= 768 routes gather_qmm's sorted kernel changes
   reduction strategy and the two diverge by a few ulps (real checkpoint weights, two activation
   scales, 2026-12-15), so a prompt's small tail segment declines (``few_routes``) and keeps the
@@ -34,9 +34,9 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 
 from yunshu_engine import engagement
-from yunshu_engine.arch.qwen4.kernels import qwen4_moe_grouped_gemm as grouped
 from yunshu_engine.arch.qwen4.kernels import qwen4_moe_prefill as pf
-from yunshu_engine.kernels import gpu_probe
+from yunshu_engine.kernels import gpu_probe, moe_prefill
+from yunshu_engine.kernels import moe_grouped_gemm as grouped
 
 metal = pytest.mark.skipif(not mx.metal.is_available(), reason="Metal required")
 
@@ -57,7 +57,7 @@ def _proj(e=2, n=64, k=64):
 
 
 def _block(e=8, k=4, hidden=64, inter=64):
-    return SimpleNamespace(
+    block = SimpleNamespace(
         training=False,
         top_k=k,
         num_experts=e,
@@ -69,6 +69,8 @@ def _block(e=8, k=4, hidden=64, inter=64):
             activation=lambda up, gate: up * gate,
         ),
     )
+    block.switch_mlp._yunshu_grouped_prefill = True  # passed the load self-test
+    return block
 
 
 @pytest.fixture
@@ -117,7 +119,7 @@ def test_prefill_decline_matrix(monkeypatch, case, reason):
     )
     monkeypatch.setitem(grouped._PROBED, "affine", case != "probe")
     block = _block()
-    # the default clears every count rule: m = 1*512*4 = 2048 = MIN_FUSED_ROUTES
+    # the default clears every count rule: m = 1*512*4 = 2048 = MIN_ROUTES
     x = mx.zeros((1, 512, 64), mx.bfloat16)
     if case == "training":
         block.training = True
@@ -227,7 +229,7 @@ def test_counting_sort_groups_like_argsort(length, e, k, dtype, hotspot):
     if hotspot:
         idx = mx.full(idx.shape, e - 1, dtype)
     flat = idx.flatten().astype(mx.uint32)
-    tok, ids, inv, offsets = pf._counting_sort_perm(idx, e)
+    tok, ids, inv, offsets = moe_prefill._counting_sort_perm(idx, e)
     assert ids.shape == (flat.size,) and inv.shape == (flat.size,)
     assert mx.array_equal(ids, mx.sort(flat)).item()
     assert mx.array_equal(mx.sort(inv), mx.arange(flat.size, dtype=mx.uint32)).item()
@@ -249,7 +251,7 @@ def test_counting_sort_groups_like_argsort(length, e, k, dtype, hotspot):
 def test_fused_combine_matches_the_elementwise_form_bit_for_bit(dtype, h, zero_shared):
     x = mx.random.normal((2, 63, h)).astype(dtype)
     idx = mx.zeros((2, 63, 8), mx.uint32)  # all routes duplicate the same expert
-    _, _, inv, _ = pf._counting_sort_perm(idx, 256)
+    _, _, inv, _ = moe_prefill._counting_sort_perm(idx, 256)
     y = mx.random.normal((idx.size, 1, h)).astype(dtype)
     scores = mx.random.uniform(shape=idx.shape).astype(dtype)
     scores[:, ::3] = 0
@@ -384,7 +386,7 @@ def test_gather_identities_at_the_served_geometry(e, n, k, tokens, top_k):
         f"(max_abs {abs_diff:.6g}, rel_to_signal {rel:.3g})"
     )
     # the port's identity, per pair: counting-sort row map + grouped GEMM == sorted gather
-    tok_c, _ids_c, inv_c, offsets = pf._counting_sort_perm(idx, e)
+    tok_c, _ids_c, inv_c, offsets = moe_prefill._counting_sort_perm(idx, e)
     g_out = grouped.moe_grouped_gemm(x, proj, offsets, pairs, tok_idx=tok_c)
     assert g_out is not None
     assert mx.array_equal(g_out[inv_c], sorted_out[inv]).item(), (
@@ -406,7 +408,6 @@ def installed():
 
     saved_call = Qwen4ExpSparseMoeBlock.__dict__.get("__call__", _MISSING)
     saved_state = dict(pf._STATE)
-    saved_dbs = pf._DECODE_BLOCK_SIZE
     assert pf.install()
     yield Qwen4ExpSparseMoeBlock
     if saved_call is _MISSING:
@@ -416,7 +417,6 @@ def installed():
         Qwen4ExpSparseMoeBlock.__call__ = saved_call
     pf._STATE.clear()
     pf._STATE.update(saved_state)
-    pf._DECODE_BLOCK_SIZE = saved_dbs
 
 
 def test_install_is_idempotent_and_restores(installed):
@@ -459,22 +459,26 @@ def test_full_block_path_is_bit_identical_to_the_stock_call(installed):
     switch projections, bf16) called through the installed class — the same ``self.mlp(mixed)``
     the raw model loop makes — against the stock block's own ``__call__`` (the parent class,
     unbound, so the patch cannot taint the reference). The stock sorts at every admitted size
-    and the grouped GEMM is bit-identical to the sorted gather above ``MIN_FUSED_ROUTES``, so
+    and the grouped GEMM is bit-identical to the sorted gather above ``MIN_ROUTES``, so
     the fused path must reproduce the stock output bit for bit; any diff fails closed with the
     measured magnitude. x clears the route floor: m = 2*256*4 = 2048."""
     from mlx_vlm.models.qwen3_5_moe.language import Qwen3_5MoeSparseMoeBlock
 
     block = _real_block()
     x = (mx.random.normal((2, 256, 64)) * 0.1).astype(mx.bfloat16)
-    reason = pf.prefill_decline_reason(block, x)
+    refused = moe_prefill.certify(block.switch_mlp)
+    assert (
+        refused != "self_test_differs"
+    )  # on admitted hardware a difference is a failure, not a skip
+    reason = refused or pf.prefill_decline_reason(block, x)
     if reason is not None:
         pytest.skip(reason)
     ref = Qwen3_5MoeSparseMoeBlock.__call__(block, x)
     mx.eval(ref)
-    before = engagement.snapshot().get("qwen4_moe_prefill_fused", {}).get("count", 0)
+    before = engagement.snapshot().get("moe_prefill_grouped", {}).get("count", 0)
     got = block(x)
     mx.eval(got)
-    after = engagement.snapshot().get("qwen4_moe_prefill_fused", {}).get("count", 0)
+    after = engagement.snapshot().get("moe_prefill_grouped", {}).get("count", 0)
     assert (
         after == before + 1
     )  # the patched call engaged the fused path, not the stock fallback

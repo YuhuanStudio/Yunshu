@@ -346,9 +346,19 @@ def install(
     # (invariant kernels), so spec on == spec off token-for-token.
     ROUTES[plan](setup)
     # the generic layer; the packed Qwen3.5 stack and Flash-Next's own forward keep their expert paths
-    if plan is ServingPlan.NONE:
-        from .blocks import mlp_experts
+    # routed MoE prefill: every routed module is compared with its own call on its own weights before it may take
+    # the grouped GEMM, whatever the family
+    from .blocks import mlp_experts
+    from .kernels import moe_prefill
 
+    grouped = moe_prefill.certify_model(lm)
+    if grouped["certified"] or grouped["refused"]:
+        logger.info(
+            "Grouped MoE prefill: %d routed modules certified, refused %s",
+            grouped["certified"],
+            grouped["refused"],
+        )
+    if plan is ServingPlan.NONE:
         found = mlp_experts.install(lm)
         if found["fused_experts"] or found["refused"]:
             logger.info(
@@ -356,6 +366,8 @@ def install(
                 found["fused_experts"],
                 found["refused"],
             )
+    else:
+        mlp_experts.install(lm, short=False)
     kernels, block = setup.kernels, setup.block
     hooks.split_label = setup.split_label
 

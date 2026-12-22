@@ -2115,9 +2115,9 @@
         "generic": "excluded: Flash-Next only"
       }
     },
-    "qwen4_moe_prefill_fused": {
-      "module": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py",
-      "what": "Rapid-MLX-derived fused MoE prefill installed on the served block itself: install() wraps Qwen4ExpSparseMoeBlock.__call__ (the raw model layer loop's self.mlp(mixed)), and admitted spans replace the stock sorted-gather SwitchGLU call with a 256-bin counting sort, M5 grouped affine q4 g64 GEMMs (probed bit-identical to the sorted gather_qmm) and one fused combine launch; above a measured route floor (MIN_FUSED_ROUTES=2048 — below it the sorted gather changes reduction strategy and the two diverge by a few ulps, so a prompt's tail segment stays stock); engages only on NAX-qualified M5-class hardware, every other shape and device falls through to the stock block call byte for byte (the GEMM is qwen4_moe_grouped_gemm.py)",
+    "moe_prefill_grouped": {
+      "module": "python/yunshu_engine/kernels/moe_prefill.py",
+      "what": "routed-expert prefill on the grouped affine q4 g64 GEMM (kernels/moe_prefill + moe_grouped_gemm), by structure: a resident SwitchGLU the kernel reads, NAX-qualified hardware, a span past the decode block with at least route_floor(experts) routes, and only after the module equalled its own call bit for bit on its own weights at load (certify_model, installed by serving_kernels for every plan). Flash-Next wraps its block (arch/qwen4, own combine kernel); every other routed module takes it at the switch call (blocks/mlp_experts)",
       "cells": {
         "batch": {
           "s": "engaged",
@@ -2143,10 +2143,10 @@
         }
       },
       "layers": {
-        "qwen35": "excluded: Qwen4 Flash-Next kernels (arch/qwen4)",
+        "qwen35": "engaged",
         "qwen4": "engaged",
-        "dense": "excluded: Qwen4 Flash-Next kernels",
-        "generic": "excluded: Qwen4 Flash-Next kernels"
+        "dense": "engaged",
+        "generic": "engaged"
       }
     },
     "ngram_spec": {
@@ -2889,7 +2889,7 @@
     "python/yunshu_engine/spec_tune.py": "measures the speculation modes (off, MTP head, DFlash2 drafter) on the user's own model through served runs and names the fastest (yunshu tune spec); no arithmetic, every mode is token-identical to spec off.",
     "python/yunshu_engine/arch/qwen4/kernels/omlx_counters.py": "engagement counters of the oMLX decode path (counts and logs; no arithmetic)",
     "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "the oMLX decode kernels themselves (setting YUNSHU_QWEN4_OMLX_DECODE, feature qwen4_fused_hc)",
-    "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_grouped_gemm.py": "the M5 grouped GEMM of the qwen4_moe_prefill_fused feature (ported kernels + their admission; the feature row owns the decision)"
+    "python/yunshu_engine/kernels/moe_grouped_gemm.py": "the M5 grouped GEMM of the moe_prefill_grouped feature (ported kernels + their admission; the feature row owns the decision)"
   },
   "settings": {
     "YUNSHU_MTP": "draft_family_coverage",
@@ -3001,7 +3001,7 @@
         ],
         "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_kernels PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'qwen4_gdn_fused' on the real checkpoint)"
       },
-      "qwen4_moe_prefill_fused": {
+      "moe_prefill_grouped": {
         "s": "engaged",
         "ev": [
           [
@@ -4100,7 +4100,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "qwen4_moe_prefill_fused": {
+      "moe_prefill_grouped": {
         "s": "na",
         "why": "Flash-Next (qwen4_exp) only"
       },
@@ -4751,7 +4751,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "qwen4_moe_prefill_fused": {
+      "moe_prefill_grouped": {
         "s": "na",
         "why": "Flash-Next (qwen4_exp) only"
       },
@@ -5049,7 +5049,7 @@
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
-      "qwen4_moe_prefill_fused": {
+      "moe_prefill_grouped": {
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
@@ -5420,7 +5420,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "qwen4_moe_prefill_fused": {
+      "moe_prefill_grouped": {
         "s": "na",
         "why": "Flash-Next (qwen4_exp) only"
       },
@@ -5816,7 +5816,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "qwen4_moe_prefill_fused": {
+      "moe_prefill_grouped": {
         "s": "na",
         "why": "Flash-Next (qwen4_exp) only"
       },
