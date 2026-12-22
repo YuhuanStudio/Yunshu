@@ -21,7 +21,7 @@ def wired(monkeypatch):
     monkeypatch.setattr(
         mx,
         "device_info",
-        lambda: {"max_recommended_working_set_size": 100},
+        lambda device=None: {"max_recommended_working_set_size": 100},
         raising=False,
     )
     monkeypatch.setattr(mx, "set_wired_limit", lambda v: calls.append(v) or 7)
@@ -54,7 +54,7 @@ def test_a_small_model_also_holds_the_limit(wired, monkeypatch):
     monkeypatch.setattr(
         mx,
         "device_info",
-        lambda: {"max_recommended_working_set_size": 10**12},
+        lambda device=None: {"max_recommended_working_set_size": 10**12},
         raising=False,
     )
     monkeypatch.setattr(

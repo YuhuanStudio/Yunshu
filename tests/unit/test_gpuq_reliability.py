@@ -37,6 +37,8 @@ def q(tmp_path, monkeypatch):
         monkeypatch.setattr(module.paths, name.lower(), path)
         path.mkdir(exist_ok=True)
     monkeypatch.setattr(module, "_ensure_daemon", lambda: None)
+    # fake pids below stand for the job's own process (identity: test_gpuq_process_identity.py)
+    monkeypatch.setattr(module.gpuq_process, "job_owned", lambda job: True)
     return module
 
 
@@ -343,7 +345,7 @@ def test_running_p0_job_is_never_paused_for_priority(q, monkeypatch):
 
 
 def test_exited_jobs_are_adopted_before_live_ones(q, monkeypatch):
-    monkeypatch.setattr(q, "_alive", lambda pid: pid == 1)
+    monkeypatch.setattr(q, "job_alive", lambda job: job["pid"] == 1)
     jobs = [
         dict(id="live", state="running", pid=1),
         dict(id="gone", state="running", pid=2),
@@ -610,7 +612,7 @@ def test_drain_flag_needs_a_live_restarter(q):
     import os
 
     assert not q._draining()
-    (q.paths.root / "drain").write_text(f"{os.getpid()} 1")
+    (q.paths.root / "drain").write_text(f"{os.getpid()} {time.time()}")
     assert q._draining()
     (q.paths.root / "drain").write_text("999999 1")  # restarter gone: queue keeps going
     assert not q._draining()

@@ -20,6 +20,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from gpuq_process import proc_start  # noqa: E402
+
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 from yunshu_verify.psrun import ps_run  # noqa: E402
 
@@ -427,6 +429,7 @@ def leftover_pids(rc_path: str, exclude: set[int] | None = None) -> list[int]:
 def reap(rc_path: str, grace_s: float = 10.0) -> list[int]:
     """SIGTERM (then SIGKILL) every process left behind by a finished job."""
     pids = leftover_pids(rc_path)
+    started = {p: proc_start(p) for p in pids}
     for p in pids:
         for sig in (signal.SIGCONT, signal.SIGTERM):
             with contextlib.suppress(OSError):
@@ -437,6 +440,8 @@ def reap(rc_path: str, grace_s: float = 10.0) -> list[int]:
         time.sleep(0.2)
         alive = [p for p in alive if _alive(p)]
     for p in alive:
+        if proc_start(p) != started[p]:
+            continue  # it ended meanwhile and the pid is somebody else's
         with contextlib.suppress(OSError):
             os.kill(p, signal.SIGKILL)
     return pids
