@@ -90,9 +90,10 @@ def _plan(module: Any) -> Any:
             else None
         )
         for lin in linears + ([inject] if inject is not None else []):
+            # a float Linear has neither: it is not affine
             if (
                 getattr(lin, "mode", "affine") != "affine"
-                or lin.bits not in AFFINE_BITS
+                or getattr(lin, "bits", None) not in AFFINE_BITS
             ):
                 raise ValueError("not affine")
         down = QWeights.of(
