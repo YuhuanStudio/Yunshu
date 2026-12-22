@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+import sqlite3
 import time as _time
 from pathlib import Path
 from typing import Any
@@ -636,6 +637,11 @@ async def _proxy_websocket(
             await task
 
 
+def _damaged(exc: Exception) -> bool:
+    text = str(exc)
+    return "not a database" in text or "malformed" in text
+
+
 def open_store(path: Path | None = None) -> HistoryStore | None:
     """The history store from settings, or None when ``YUNSHU_CONSOLE_HISTORY`` is off or the disk
     refuses (the console still serves and proxies)."""
@@ -645,16 +651,36 @@ def open_store(path: Path | None = None) -> HistoryStore | None:
         return None
     try:
         configured = settings.get("YUNSHU_CONSOLE_DB")
-        return HistoryStore(
+        db = Path(
             path
             or (Path(str(configured)).expanduser() if configured else None)
-            or paths.home() / "console-history.sqlite",
-            FIELDS,
-            retention_days=float(settings.get("YUNSHU_CONSOLE_RETENTION_DAYS") or 30),
-            max_bytes=int(
+            or paths.home() / "console-history.sqlite"
+        )
+        kw: dict[str, Any] = {
+            "retention_days": float(
+                settings.get("YUNSHU_CONSOLE_RETENTION_DAYS") or 30
+            ),
+            "max_bytes": int(
                 float(settings.get("YUNSHU_CONSOLE_DB_MAX_MB") or 64) * 1048576
             ),
-        )
+        }
+        try:
+            return HistoryStore(db, FIELDS, **kw)
+        except sqlite3.DatabaseError as exc:
+            if not _damaged(exc):
+                raise  # locked, full or unwritable: the file may be fine
+            aside = f"{db.name}.damaged-{int(_time.time())}"
+            logger.error(
+                "console history %s is damaged (%s): kept as %s, starting a new one",
+                db,
+                exc,
+                aside,
+            )
+            for suffix in ("", "-wal", "-shm"):
+                part = db.with_name(db.name + suffix)
+                if part.exists():
+                    part.rename(db.with_name(aside + suffix))
+            return HistoryStore(db, FIELDS, **kw)
     except Exception:
         logger.warning("console history store unavailable", exc_info=True)
         return None
