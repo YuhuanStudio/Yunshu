@@ -22,6 +22,7 @@ from __future__ import annotations
 import collections
 import hashlib
 import logging
+import uuid
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -43,7 +44,8 @@ _STATS = {
 }
 
 
-def key_for(extra_hash: int, token_ids) -> tuple:
+def key_for(extra_hash: int, token_ids, target: str | None = None) -> tuple:
+    """``target`` (with ``extra_hash`` from ``target_salt``) lets an unload drop only that model's windows."""
     import numpy as np
 
     from yunshu_engine import hit_stages
@@ -59,7 +61,23 @@ def key_for(extra_hash: int, token_ids) -> tuple:
             int(extra_hash),
             len(arr),
             hashlib.blake2b(arr.tobytes(), digest_size=16).digest(),
+            target,
         )
+
+
+def target_salt(lm, capture_ids, extra_hash: int) -> int:
+    """``extra_hash`` bound to the target model and the layers its drafter captures: a window is that model's hidden
+    states, and the store is shared by every loaded engine. The engine names the target by its checkpoint
+    fingerprint (stable across restarts, for the disk windows); a model nobody named gets a random name once
+    (never ``id()``, which a later model can be given)."""
+    target = getattr(lm, "_yunshu_window_target", None)
+    if not isinstance(target, str):
+        target = lm._yunshu_window_target = uuid.uuid4().hex
+    mix = f"{int(extra_hash)}:{target}:{tuple(capture_ids)}"
+    return (
+        int.from_bytes(hashlib.blake2b(mix.encode(), digest_size=8).digest(), "big")
+        >> 1
+    )
 
 
 def resident_bytes() -> int:
@@ -72,6 +90,13 @@ def stats() -> dict:
 
 def clear() -> None:
     _STORE.clear()
+    _STATE.pop("decode_tail", None)
+
+
+def drop(targets: set[str]) -> None:
+    """Forget the windows of these target models and the pending decode tail (call it on the MLX thread)."""
+    for key in [k for k in _STORE if k[3] in targets]:
+        del _STORE[key]
     _STATE.pop("decode_tail", None)
 
 
@@ -134,9 +159,8 @@ def _disk_path(key: tuple):
     directory, tag = _DISK["dir"], _DISK["tag"]
     if directory is None or tag is None:
         return None
-    name = hashlib.blake2b(
-        repr((tag, key[0], key[1])).encode() + key[2], digest_size=16
-    )
+    # the key names the target and its captured layers (``target_salt``); ``tag`` is whichever drafter loaded last
+    name = hashlib.blake2b(repr((key[0], key[1])).encode() + key[2], digest_size=16)
     return directory / f"{name.hexdigest()}.bf16.npy"
 
 
@@ -284,7 +308,9 @@ def take_decode_tail():
     return _STATE.pop("decode_tail", None)
 
 
-def store_decode_window(token_ids, extra_hash: int, tail=None) -> bool:
+def store_decode_window(
+    token_ids, extra_hash: int, tail=None, target: str | None = None
+) -> bool:
     """Store the finished reply's window under its decode cache's key; its end must be
     exactly the cache's length. ``tail``: one taken earlier with ``take_decode_tail``."""
     if tail is None:
@@ -299,5 +325,7 @@ def store_decode_window(token_ids, extra_hash: int, tail=None) -> bool:
     layers = list(mx.split(combined, tail.layers, axis=-1))
     mx.async_eval(layers)
     return put(
-        key_for(extra_hash, token_ids), layers, sum(int(x.nbytes) for x in layers)
+        key_for(extra_hash, token_ids, target),
+        layers,
+        sum(int(x.nbytes) for x in layers),
     )

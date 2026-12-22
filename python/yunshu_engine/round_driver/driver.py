@@ -1449,6 +1449,19 @@ class RoundDriver:
         always did (SPEC-65; the engagement counter is ``prefill_span_bounded``)."""
         return min(self.chunk, CHUNK) if decoding else self.idle_budget
 
+    def window_salt(self, salt: int) -> tuple[int, str]:
+        """(key salt, target name) of a row's drafter windows, from its cache ``salt``."""
+        from yunshu_engine.blocks import window_store as win
+
+        mixed = win.target_salt(self.lm, self.dflash.capture_ids, salt)
+        return mixed, self.lm._yunshu_window_target
+
+    def _window_key(self, salt: int, ids) -> tuple:
+        from yunshu_engine.blocks import window_store as win
+
+        mixed, target = self.window_salt(salt)
+        return win.key_for(mixed, ids, target)
+
     def _store_window(self, row: _Row, end: int) -> None:
         if self.dflash is None or not self.dflash.can_draft:
             return
@@ -1459,7 +1472,7 @@ class RoundDriver:
             if layers is None:
                 return
             win.put(
-                win.key_for(row.salt, _prefix(row.req.ids, end)),
+                self._window_key(row.salt, _prefix(row.req.ids, end)),
                 layers,
                 sum(int(x.nbytes) for x in layers),
             )
@@ -1474,7 +1487,7 @@ class RoundDriver:
             return
         from yunshu_engine.blocks import window_store as win
 
-        layers = win.get(win.key_for(row.salt, _prefix(row.req.ids, row.hit)))
+        layers = win.get(self._window_key(row.salt, _prefix(row.req.ids, row.hit)))
         if layers is None:
             return
         self.dflash.seed(row, layers)

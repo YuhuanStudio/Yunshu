@@ -551,8 +551,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         ]
         # prompt-end blocks of this model (up to 768 MiB); other engines keep theirs
         replay.drop({id(m) for m in lms if m is not None})
-        # drafter windows are not told apart by model; another engine rebuilds its own from disk or a forward
-        window_store.clear()
+        targets = {getattr(m, "_yunshu_window_target", None) for m in lms} - {None}
+        window_store.drop(targets)
 
     async def stop(self) -> None:
         """Stop and release resources.
