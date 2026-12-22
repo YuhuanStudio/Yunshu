@@ -126,6 +126,26 @@ def write_marker(ns_dir: Path, model_path: str | None, signature: str | None) ->
         )
 
 
+def is_namespace(ns_dir: Path) -> bool:
+    """True when ``ns_dir`` is a cache namespace of ours: a real directory (not a link) holding our marker. The
+    cache directory is user-chosen and may hold other things (models); only what lies in such a directory is counted,
+    evicted or removed."""
+    marker = ns_dir / MARKER
+    try:
+        if ns_dir.is_symlink() or marker.is_symlink():
+            return False
+        raw = json.loads(marker.read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(raw, dict) and {"model_path", "signature"} <= raw.keys()
+
+
+def ensure_marker(ns_dir: Path) -> None:
+    """Mark a directory a store writes into as ours; an existing marker (which names the checkpoint) stays."""
+    if not is_namespace(ns_dir):
+        write_marker(ns_dir, None, None)
+
+
 def namespace_orphaned(ns_dir: Path) -> str | None:
     """Why this namespace can no longer match a local checkpoint, or None when it can
     (or when that cannot be told: no marker, a hub id)."""
@@ -161,18 +181,26 @@ def _ns_of(root: Path, p: Path) -> str:
     return parts[0]
 
 
+def namespaces(root: Path) -> list[Path]:
+    """The cache namespaces directly under ``root`` (``is_namespace``)."""
+    try:
+        return [p for p in root.iterdir() if p.is_dir() and is_namespace(p)]
+    except OSError:
+        return []
+
+
 def scan_root(root: Path) -> list[_Entry]:
+    """Every cache file of every namespace under ``root``. Nothing else is listed, and no link is followed."""
     out: list[_Entry] = []
-    if not root.is_dir():
-        return out
-    for p in (q for suffix in SUFFIXES for q in root.rglob(f"*{suffix}")):
-        try:
-            if p.is_symlink() or not p.is_file() or is_tmp(p.name):
+    for ns in namespaces(root):
+        for p in (q for suffix in SUFFIXES for q in ns.rglob(f"*{suffix}")):
+            try:
+                if p.is_symlink() or not p.is_file() or is_tmp(p.name):
+                    continue
+                st = p.stat()
+            except OSError:
                 continue
-            st = p.stat()
-        except OSError:
-            continue
-        out.append(_Entry(p, st.st_size, st.st_mtime, _ns_of(root, p)))
+            out.append(_Entry(p, st.st_size, st.st_mtime, ns.name))
     return out
 
 
@@ -184,7 +212,9 @@ def namespace_last_used(root: Path, ns: str, entries: list[_Entry]) -> float:
 
 
 def removable_namespace(ns_dir: Path) -> bool:
-    """True when the directory holds only things a cache namespace creates."""
+    """True when the directory is a namespace of ours and holds only things a cache namespace creates."""
+    if not is_namespace(ns_dir):
+        return False
     try:
         for p in ns_dir.rglob("*"):
             if p.is_dir():

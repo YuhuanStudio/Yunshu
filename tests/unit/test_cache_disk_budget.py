@@ -366,3 +366,47 @@ def test_no_second_eviction_while_the_deleted_space_has_not_shown_up(
     budget.allow_write(1)
     assert len(_files(tmp_path)) == kept
     store.close()
+
+
+# ── the cache directory is user-chosen: only our marked folders are touched ────
+def test_a_full_volume_never_takes_files_that_are_not_the_caches(tmp_path, monkeypatch):
+    """A model kept under the cache root was deleted by the eviction for the reserve: every *.safetensors below the
+    root counted as cache. Only folders with our marker are listed, and nothing is reached through a link."""
+    root = tmp_path / "cache"
+    outside = tmp_path / "outside"
+    mine = [
+        root / "my-model" / "model.safetensors",  # a foreign folder
+        root / "loose.safetensors",  # a foreign file
+        root
+        / "shards"
+        / "model-00001.safetensors",  # a folder a sweep could take whole
+        outside / "linked.safetensors",
+    ]
+    for p in mine:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"w" * 4096)
+        _age(p, 30)
+        _age(p.parent, 30)
+    disk_budget.write_marker(outside, None, None)
+    (root / "link").symlink_to(outside, target_is_directory=True)
+    ours = root / "ns"
+    disk_budget.write_marker(ours, None, None)
+    (ours / "shard_a.safetensors").write_bytes(b"c" * 4096)
+    (ours / "in").symlink_to(outside, target_is_directory=True)
+
+    _free(monkeypatch, 0)  # under the reserve: everything of the cache's own must go
+    budget = _budget(root, cap=1, stale_days=7, reserve_min_bytes=GIB)
+    assert [e.path for e in disk_budget.scan_root(root)] == [
+        ours / "shard_a.safetensors"
+    ]
+    budget.enforce()
+    budget.prune_stale(now=time.time() + 90 * 86400)
+    cache_gc.scan(root, max_bytes=1, apply=True, stale_days=7)
+    assert [p for p in mine if not p.exists()] == []
+    assert not (ours / "shard_a.safetensors").exists()
+
+
+def test_an_attached_store_marks_its_namespace(tmp_path):
+    store = _apc_store(tmp_path, "ns", _budget(tmp_path))
+    assert disk_budget.is_namespace(tmp_path / "ns")
+    store.close()
