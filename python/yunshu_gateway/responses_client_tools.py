@@ -430,9 +430,9 @@ async def create_client_tools(req, request, inner):
                 ),
             }
         ]
-        body["_input_messages"] = [
-            m for m in convert_to_messages(req) if m.get("role") != "system"
-        ]
+        body["_input_messages"] = convert_to_messages(
+            req.model_copy(update={"instructions": None})
+        )
     else:
         tools = [t for d in defs.values() if (t := as_function(d)) is not None]
         choice = {"type": "function", "name": forced} if forced else req.tool_choice
@@ -514,9 +514,9 @@ def finish_body(body, req, request):
     from .wire import responses_dialect as rd
 
     body["_loaded_tools"] = getattr(req, "_loaded_client_tools", {})
-    body["_input_messages"] = [
-        m for m in convert_to_messages(req) if m.get("role") != "system"
-    ]
+    body["_input_messages"] = convert_to_messages(
+        req.model_copy(update={"instructions": None})
+    )
     if isinstance(req.input, list):
         raw_items = []
         for idx, item in enumerate(req.input):

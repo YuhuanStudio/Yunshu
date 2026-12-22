@@ -419,7 +419,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         # The engine sees named functions; the outward custom schema is preserved.
         req = req.model_copy(update={"tools": _fn_tools})
     messages = convert_to_messages(req)
-    _own_input_messages = rd.own_input_messages(messages)
+    _own_input_messages = rd.own_input_messages(messages, req.instructions)
 
     # previous_response_id chaining: replay prior turns when store=true on
     # the predecessor. The Responses API contract says the chain provides

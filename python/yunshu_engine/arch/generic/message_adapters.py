@@ -8,9 +8,9 @@ from yunshu_engine.message_adapter import (
     GenericMessageAdapter,
     MessageAdapter,
     _has_media,
-    _hoist_system,
     _join_content,
     _prepend_text,
+    place_instructions,
 )
 
 
@@ -245,9 +245,7 @@ class QwenMessageAdapter(MessageAdapter):
 
             adapted.append(new_msg)
 
-        # System/developer content remains instruction-level even when supplied
-        # after a turn. System-first templates need one canonical leading block.
-        return _hoist_system(adapted)
+        return place_instructions(adapted)
 
     def family_name(self) -> str:
         return "qwen"
