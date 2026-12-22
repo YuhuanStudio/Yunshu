@@ -2889,6 +2889,7 @@
     "python/yunshu_engine/spec_tune.py": "measures the speculation modes (off, MTP head, DFlash2 drafter) on the user's own model through served runs and names the fastest (yunshu tune spec); no arithmetic, every mode is token-identical to spec off.",
     "python/yunshu_engine/arch/qwen4/kernels/omlx_counters.py": "engagement counters of the oMLX decode path (counts and logs; no arithmetic)",
     "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "the oMLX decode kernels themselves (setting YUNSHU_QWEN4_OMLX_DECODE, feature qwen4_fused_hc)",
+    "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py": "Flash-Next's block seam of the moe_prefill_grouped feature (its router, shared expert and one combine kernel around the shared path); the feature row owns the decision",
     "python/yunshu_engine/kernels/moe_grouped_gemm.py": "the M5 grouped GEMM of the moe_prefill_grouped feature (ported kernels + their admission; the feature row owns the decision)"
   },
   "settings": {
