@@ -40,7 +40,7 @@ def _app() -> FastAPI:
 
 def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=_app()), base_url="http://test"
+        transport=httpx.ASGITransport(app=_app()), base_url="http://127.0.0.1"
     )
 
 

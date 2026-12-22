@@ -20,6 +20,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- **Keys without the admin scope no longer read the machine.** An `infer` key still lists models, sends requests, reads its own requests and `/v1/yunshu/status` (without process id, bind address, engine internals or error texts). Memory, host, history, downloads, the local model inventory, cache tiers and tuning state answer 403, and the event stream offers only `status` and `requests`. Use an admin key for those (the console on the Mac itself needs none).
 - **Coding agent: this Mac only.** A caller on another machine can no longer drive the console's coding agent, not even with the admin token or an admin key (it edits files and runs commands on the Mac). A browser on the Mac, by `localhost` or by the Mac's own address, works as before. To allow other machines set `YUNSHU_AGENT_FROM_LAN=1` on the Mac.
 - A list setting saved as JSON text by the old console (for example `["a","b"]`) is now read as that list. This includes `["*"]` in `YUNSHU_ALLOWED_HOSTS`: it had no effect before and now allows every Host, as it was typed. Check with `yunshu config`.
 - Non-streaming Chat Completions no longer executes a tool call whose name a server-configured MCP server also has

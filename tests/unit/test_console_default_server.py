@@ -9,6 +9,7 @@ console shows as its token prompt. Both sets are pinned here against the real ap
 from __future__ import annotations
 
 import pytest
+from fastapi.testclient import TestClient
 
 OPEN_READS = (
     "/v1/yunshu/status",
@@ -34,7 +35,10 @@ NEEDS_TOKEN = (
 def default_server(client, monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "false")
-    return client
+    # the person at this Mac: with no key these are theirs alone
+    return TestClient(
+        client.app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1"
+    )
 
 
 @pytest.mark.parametrize("path", OPEN_READS)

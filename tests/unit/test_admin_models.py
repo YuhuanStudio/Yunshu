@@ -290,10 +290,12 @@ def test_mutations_need_admin_reads_do_not(tmp_path, monkeypatch):
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(am.router, prefix="/v1")
-    c = TestClient(app)
+    c = TestClient(app, client=("192.0.2.9", 50000))
     assert c.post("/v1/yunshu/downloads", json={"repo": "org/x"}).status_code == 401
     assert c.delete("/v1/yunshu/downloads/dl_x").status_code == 401
-    assert c.get("/v1/yunshu/downloads").status_code == 200
+    assert c.get("/v1/yunshu/downloads").status_code == 401
+    here = TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1")
+    assert here.get("/v1/yunshu/downloads").status_code == 200
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "tok")
     assert c.get("/v1/yunshu/downloads").status_code == 401
     ok = c.post(

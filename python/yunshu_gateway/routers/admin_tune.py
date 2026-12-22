@@ -63,7 +63,7 @@ def _view(path: Path) -> dict[str, Any]:
 
 @router.get("/yunshu/models/{model_id:path}/tune/spec")
 async def tune_spec_status(model_id: str, request: Request) -> dict[str, Any]:
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     path = resolve_model_path(request.app.state.registry, model_id)
     return await asyncio.to_thread(_view, path)
 
