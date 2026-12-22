@@ -15,6 +15,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from yunshu_engine import module_cache
 from yunshu_engine.blocks import mlp_experts, owned
 from yunshu_engine.kernels import gpu_probe, moe_prefill
 from yunshu_engine.kernels import moe_grouped_gemm as grouped
@@ -119,12 +120,12 @@ def test_only_a_certified_module_takes_the_long_path_and_rows_come_back_in_route
     try:
         # a layer with its own decode paths: nothing to own while the module is not certified
         assert mlp_experts.install(lm, short=False)["fused_experts"] == 0
-        sw._yunshu_grouped_prefill = True
+        module_cache.put(sw, "_yunshu_grouped_prefill", True)
         assert mlp_experts.install(lm, short=False)["fused_experts"] == 1
         got = sw(x, inds)
         mx.eval(got)
         assert used and mx.array_equal(got, want).item()
-        sw._yunshu_grouped_prefill = False
+        module_cache.put(sw, "_yunshu_grouped_prefill", False)
         used.clear()
         assert mx.array_equal(sw(x, inds), want).item() and not used
     finally:
@@ -138,7 +139,7 @@ def test_a_block_that_owns_its_routed_span_keeps_its_switch_module():
 
     block = Block()
     block.switch_mlp = _switch()
-    block.switch_mlp._yunshu_grouped_prefill = True
+    module_cache.put(block.switch_mlp, "_yunshu_grouped_prefill", True)
     lm = SimpleNamespace(named_modules=lambda: [("m", block)])
     assert mlp_experts.install(lm)["fused_experts"] == 0
     assert not owned.is_owned(block.switch_mlp)
@@ -262,3 +263,28 @@ def test_what_cannot_enter_is_counted_with_its_reason(monkeypatch, admitted):
     }
     assert engagement.snapshot()["moe_prefill_grouped.refused.own_call"]["count"] == 1
     assert not moe_prefill.certified(raising)
+
+
+def test_a_copied_modules_marks_do_not_count_and_a_new_self_test_clears_an_old_pass():
+    original = SimpleNamespace()
+    module_cache.put(original, "_yunshu_grouped_prefill", True)
+    copy = SimpleNamespace(
+        **vars(original)
+    )  # as dflash_fast._copy_with copies __dict__
+    assert moe_prefill.certified(original) and not moe_prefill.certified(copy)
+    assert moe_prefill.certify(original) == "switch_layout"
+    assert not moe_prefill.certified(original)
+
+
+@metal
+def test_installing_again_updates_the_short_kernel_mark_of_an_owned_module():
+    sw = _switch()
+    module_cache.put(sw, "_yunshu_grouped_prefill", True)
+    lm = SimpleNamespace(named_modules=lambda: [("m", SimpleNamespace(switch_mlp=sw))])
+    try:
+        mlp_experts.install(lm)
+        assert module_cache.get(sw, "_yunshu_short_kernels") is True
+        mlp_experts.install(lm, short=False)
+        assert module_cache.get(sw, "_yunshu_short_kernels") is False
+    finally:
+        owned.disown(sw)

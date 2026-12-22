@@ -33,7 +33,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, module_cache
 from yunshu_engine.arch.qwen4.kernels import qwen4_moe_prefill as pf
 from yunshu_engine.kernels import gpu_probe, moe_prefill
 from yunshu_engine.kernels import moe_grouped_gemm as grouped
@@ -69,7 +69,9 @@ def _block(e=8, k=4, hidden=64, inter=64):
             activation=lambda up, gate: up * gate,
         ),
     )
-    block.switch_mlp._yunshu_grouped_prefill = True  # passed the load self-test
+    module_cache.put(
+        block.switch_mlp, "_yunshu_grouped_prefill", True
+    )  # passed the load self-test
     return block
 
 

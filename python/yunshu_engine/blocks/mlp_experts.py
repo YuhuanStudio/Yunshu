@@ -25,12 +25,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import mlx.core as mx
 
-from .. import engagement
+from .. import engagement, module_cache
 from ..kernels import moe_prefill
 from ..kernels.omlx import moe_verify_gather as gather
 from .owned import base_class, own, release
 
 GROUPS = (32, 64, 128)
+_SHORT = "_yunshu_short_kernels"  # False: the owner keeps its own short calls
 
 
 class Tune:
@@ -361,7 +362,7 @@ class FusedSwitch:
                     )  # type: ignore[no-any-return]
             STATS["stock_routes"] += 1
             return self._own_call(x, indices, weights, shared, residual)
-        if not getattr(self, "_yunshu_short_kernels", True):
+        if module_cache.get(self, _SHORT) is False:
             return self._own_call(x, indices, weights, shared, residual)
         windowed = x.ndim == 3 and int(x.shape[1]) > 1
         if (
@@ -397,9 +398,9 @@ def install(language_model: Any, short: bool = True) -> dict[str, Any]:
         if why is not None:
             refused[why] = refused.get(why, 0) + 1
         fused = short and why is None  # ``rule`` limits the short kernels only
-        if (fused or grouped) and own(sw, FusedSwitch):
-            sw._yunshu_short_kernels = fused
-            n += fused
+        if fused or grouped:
+            n += own(sw, FusedSwitch) and fused
+            module_cache.put(sw, _SHORT, fused)  # also on a module owned before
     return {"fused_experts": n, "refused": refused}
 
 

@@ -25,7 +25,7 @@ from typing import Any
 import mlx.core as mx
 from mlx_vlm.models.linear import DECODE_BLOCK_SIZE
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, module_cache
 from yunshu_engine.blocks.owned import base_class
 from yunshu_engine.kernels import moe_grouped_gemm as grouped
 
@@ -248,7 +248,7 @@ def switch_outputs(mlp: Any, x: mx.array, inds: mx.array) -> mx.array | None:
 
 
 def certified(mlp: Any) -> bool:
-    return getattr(mlp, _CERTIFIED, False) is True
+    return module_cache.get(mlp, _CERTIFIED) is True
 
 
 def _self_test_inputs(
@@ -274,7 +274,9 @@ def _self_test_inputs(
 def certify(mlp: Any) -> str | None:
     """Mark ``mlp`` for the grouped prefill path if it equals the module's own call bit for bit on this machine with
     the module's own weights, at the route floor, just above it and at twice it; else the reason it is not."""
-    setattr(mlp, _CERTIFIED, False)  # an earlier pass never outlives a later refusal
+    module_cache.put(
+        mlp, _CERTIFIED, False
+    )  # an earlier pass never outlives a later refusal
     reason = layout_reason(mlp)
     if reason is not None:
         return reason
@@ -285,7 +287,7 @@ def certify(mlp: Any) -> str | None:
     except Exception as e:  # a path nobody asked for never ends a load
         return f"self_test_error:{type(e).__name__}"
     if reason is None:
-        setattr(mlp, _CERTIFIED, True)
+        module_cache.put(mlp, _CERTIFIED, True)
     return reason
 
 
@@ -340,7 +342,7 @@ def certify_model(language_model: Any) -> dict[str, Any]:
             if shape not in verdicts:
                 verdicts[shape] = certify(mlp)
             reason = verdicts[shape]
-        setattr(mlp, _CERTIFIED, reason is None)
+        module_cache.put(mlp, _CERTIFIED, reason is None)
         if reason is None:
             passed += 1
         else:
