@@ -53,6 +53,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `yunshu config set` no longer prints a secret value.
+
 - `yunshu chat` keeps the conversation when the connection drops mid-answer or `/save` cannot write, and `chat` / `complete` say when the answer stopped at the token limit. Thinking off is now sent to the server, so a model whose template thinks by default stops thinking.
 
 - `yunshu status` reads `/v1/yunshu/status` (the debug routes it used are off by default), says when serving is paused instead of "Healthy", and says when the server refuses the key; `top` and the status line show the pause too.
