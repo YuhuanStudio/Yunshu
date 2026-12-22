@@ -956,6 +956,7 @@ class LoadMixin:
 
         # The processor prepares image/audio/video inputs and renders media
         # chat templates; every mlx_vlm model needs it for media requests.
+        self._media_refusal = None
         if not self._text_only:
             try:
                 from mlx_vlm.utils import load_processor
@@ -970,8 +971,10 @@ class LoadMixin:
                     self._processor = load_processor(
                         source, trust_remote_code=remote_code.trusted()
                     )
-            except remote_code.RemoteCodeRefusedError:
-                raise
+            except remote_code.RemoteCodeRefusedError as e:
+                # text does not need the processor: serve it, and refuse media with this reason
+                self._media_refusal = str(e)
+                logger.warning("Image, audio and video input is off: %s", e)
             except Exception as e:
                 logger.warning(f"Could not load VLM processor: {e}")
 
