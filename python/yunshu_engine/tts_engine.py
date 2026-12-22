@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib
 import logging
 import os as _os
+import re
 import threading
 import time
 from collections.abc import Iterable
@@ -85,6 +87,73 @@ def _resample_for_speed(audio: np.ndarray, speed: float) -> np.ndarray:
     import scipy.signal
 
     return np.asarray(scipy.signal.resample(audio, max(1, round(len(audio) / speed))))
+
+
+_LANGUAGE_NAMES = {
+    "en": "english",
+    "zh": "chinese",
+    "ja": "japanese",
+    "ko": "korean",
+    "de": "german",
+    "fr": "french",
+    "es": "spanish",
+    "it": "italian",
+    "pt": "portuguese",
+    "ru": "russian",
+}
+# Kokoro's one-letter pipelines; the first letter of a voice pack name is its language
+_KOKORO_CODES = {
+    "a": ("en", "en-us", "english", "american english"),
+    "b": ("en-gb", "british english"),
+    "e": ("es", "spanish"),
+    "f": ("fr", "fr-fr", "french"),
+    "h": ("hi", "hindi"),
+    "i": ("it", "italian"),
+    "j": ("ja", "japanese"),
+    "p": ("pt", "pt-br", "portuguese"),
+    "z": ("zh", "zh-cn", "zh-tw", "chinese", "mandarin chinese"),
+}
+_KOKORO_VOICE = re.compile(r"^([abefhijpz])[fm]_")
+
+
+def _kokoro_code(language: str | None, voice: str | None) -> str | None:
+    if language:
+        key = language.strip().lower().replace("_", "-")
+        for code, names in _KOKORO_CODES.items():
+            if key == code or key in names:
+                return code
+        raise ValueError(
+            f"Kokoro does not speak {language!r}; use one of "
+            + ", ".join(names[0] for names in _KOKORO_CODES.values())
+        )
+    m = _KOKORO_VOICE.match(voice or "")
+    return m.group(1) if m else None
+
+
+def _route_language(model: Any, gen_params: Any, gen_kwargs: dict) -> None:
+    """The API's ``language`` as the model's own ``lang_code``: mlx-audio takes ``language`` into ``**kwargs`` and
+    ignores it, so Kokoro read every voice with American English phonemes. Unset, Kokoro's comes from the voice."""
+    if "lang_code" not in gen_params:
+        return
+    language = gen_kwargs.pop("language", None)
+    family = type(model).__module__.lower()
+    if "kokoro" in family:
+        code = _kokoro_code(language, gen_kwargs.get("voice"))
+        if code in ("j", "z"):  # their phonemizers are optional packages
+            name = "misaki.ja" if code == "j" else "misaki.zh"
+            try:
+                importlib.import_module(name)
+            except ImportError as exc:
+                raise ValueError(
+                    f"this voice needs the {name} phonemizer, which is not installed ({exc})"
+                ) from None
+    elif language and "qwen3_tts" in family:
+        key = language.strip().lower()
+        code = _LANGUAGE_NAMES.get(key.split("-")[0], key)
+    else:
+        code = language
+    if code:
+        gen_kwargs["lang_code"] = code
 
 
 class TTSEngine(ModalityEngine):
@@ -282,6 +351,7 @@ class TTSEngine(ModalityEngine):
         if _max_tokens is not None and not is_drama:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
+        _route_language(model, gen_params, gen_kwargs)
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was
@@ -444,6 +514,7 @@ class TTSEngine(ModalityEngine):
         if _max_tokens is not None and not is_drama:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
+        _route_language(model, gen_params, gen_kwargs)
         if is_drama:
             gen_kwargs["stream"] = True
 

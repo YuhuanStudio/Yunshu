@@ -6,6 +6,7 @@ Supports GLM-OCR and compatible models via mlx-vlm.
 import asyncio
 import contextlib
 import logging
+import re
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,14 @@ def _resolve_task_prompt(task: str | None) -> str:
 
 from .active_tracking import tracks_active
 from .modality_engine import ModalityEngine
+
+_LEADING_THINK = re.compile(r"\A\s*<think>.*?(?:</think>|\Z)", re.DOTALL)
+
+
+def page_text(text: str) -> str:
+    """The page's text without a leading reasoning block (also one cut off by the token cap): a thinking model must
+    not answer OCR with its thoughts."""
+    return _LEADING_THINK.sub("", text).strip()
 
 
 class OCREngine(ModalityEngine):
@@ -250,7 +259,8 @@ class OCREngine(ModalityEngine):
         completion_tokens = int(result.get("completion_tokens", 0) or 0)
         image_tokens = self._estimate_image_tokens(image_path)
         out = {
-            "text": result.get("text", "") or "",
+            "text": page_text(result.get("text", "") or ""),
+            "finish_reason": result.get("finish_reason"),
             # (honesty): the VLM-OCR model emits no confidence score, so
             # the old hardcoded 1.0 was a fabricated "measurement". Report None —
             # confidence is genuinely unknown, not perfect.

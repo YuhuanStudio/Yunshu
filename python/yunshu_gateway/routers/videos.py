@@ -35,6 +35,7 @@ from ..ownership import may_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -265,12 +266,11 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
         )
     engine = _select_video_engine(registry, registry.model_manager, req.model)
     if engine is None and registry.model_manager is not None:
-        with contextlib.suppress(Exception):
-            from yunshu_engine.h3.engine import H3VideoEngine
+        from yunshu_engine.h3.engine import H3VideoEngine
 
-            loaded = await registry.model_manager.get_engine(req.model)
-            if isinstance(loaded, H3VideoEngine):
-                engine = loaded
+        loaded = await load_media_engine(registry.model_manager, req.model)
+        if isinstance(loaded, H3VideoEngine):
+            engine = loaded
     if engine is None:
         raise HTTPException(
             404,
