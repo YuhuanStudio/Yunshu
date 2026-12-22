@@ -4,20 +4,22 @@ import {
   branchEntry,
   conversationExport,
   conversationMarkdown,
+  deleteHistory,
+  deletePreset,
   exportLibrary,
   mergeLibraries,
   parseExport,
+  renameHistory,
+  savePreset,
   undoImport,
+  updatePreset,
 } from "../src/playground-transfer.ts";
 import {
   MAX_HISTORY,
-  deleteHistory,
-  deletePreset,
   diffLibrary,
   parseLibraryData,
   libraryKey,
   parseLibrary,
-  savePreset,
   sentHistory,
   titleOf,
   upsertHistory,
@@ -121,10 +123,6 @@ test("the title is the first user line, one line, shortened", () => {
   assert.equal(titleOf([]), "");
 });
 
-import {
-  reconcile,
-  updatePreset,
-} from "../src/playground-library.ts";
 
 test("export round-trips through a schema check; another schema or kind is refused", () => {
   const lib = { presets: [preset("p")], history: [entry("h", 5)] };
@@ -179,20 +177,8 @@ test("renaming a preset trims, caps and never blanks the name", () => {
   );
 });
 
-test("after upgrading, the synchronous copy is migrated once; the store wins when it has data", () => {
-  const empty = { presets: [], history: [] };
-  const sync = { presets: [preset("a")], history: [] };
-  assert.deepEqual(reconcile(sync, empty), { library: sync, migrate: true });
-  assert.equal(reconcile(sync, undefined).migrate, false);
-  const stored = { presets: [preset("z")], history: [] };
-  assert.deepEqual(reconcile(sync, stored), {
-    library: stored,
-    migrate: false,
-  });
-});
 
 import {
-  renameHistory,
   searchHistory,
 } from "../src/playground-library.ts";
 
@@ -309,7 +295,6 @@ test("a tab's changes name only what it touched; undoing an import keeps later w
       ["new", 9],
       ["a", 1],
     ],
-  // a question that got no reply is kept, with its attachment, in one user turn
   );
 });
 
@@ -319,6 +304,21 @@ test("a stopped reply is sent on; a prompt that got nothing is not sent twice", 
     content,
     incomplete,
   });
+  const partial = [m("user", "a"), m("assistant", "half", true)];
+  assert.deepEqual(sentHistory([...partial, m("user", "go on")]), [
+    ...partial,
+    m("user", "go on"),
+  ]);
+  // a question that got no reply is kept, with its attachment, in one user turn
+  assert.deepEqual(
+    sentHistory([
+      { ...m("user", "read this"), files: ["doc"] },
+      m("assistant", "", true),
+      m("user", "try again"),
+    ]),
+    [{ ...m("user", "read this\n\ntry again"), files: ["doc"] }],
+  );
+});
 
 test("undoing an import keeps turns added after it, and an older copy is not imported over a newer one", () => {
   const entry = (at: number, content: string) => ({
@@ -340,19 +340,5 @@ test("undoing an import keeps turns added after it, and an older copy is not imp
     mergeLibraries(lib(entry(5, "newer")), lib(entry(2, "imported")))
       .history[0].messages[0].content,
     "newer",
-  );
-});
-  const partial = [m("user", "a"), m("assistant", "half", true)];
-  assert.deepEqual(sentHistory([...partial, m("user", "go on")]), [
-    ...partial,
-    m("user", "go on"),
-  ]);
-  assert.deepEqual(
-    sentHistory([
-      { ...m("user", "read this"), files: ["doc"] },
-      m("assistant", "", true),
-      m("user", "try again"),
-    ]),
-    [{ ...m("user", "read this\n\ntry again"), files: ["doc"] }],
   );
 });

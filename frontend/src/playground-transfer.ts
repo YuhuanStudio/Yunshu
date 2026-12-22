@@ -11,8 +11,10 @@ import {
   newId,
   parseLibraryData,
   trimHistory,
+  upsertHistory,
   type HistoryEntry,
   type Library,
+  type Preset,
 } from "./playground-library.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -30,7 +32,7 @@ export function undoImport(
   const undo = <T extends { id: string }>(
     current: T[],
     old: T[],
-    added: T[],
+    after: T[],
   ) => {
     const was = new Map(old.map((x) => [x.id, x]));
     const imported = new Map(
@@ -43,8 +45,6 @@ export function undoImport(
     return current.flatMap((x) =>
       untouched(x) ? (was.has(x.id) ? [was.get(x.id)!] : []) : [x],
     );
-    const have = new Set(out.map((x) => x.id));
-    return [...out, ...old.filter((x) => !have.has(x.id))];
   };
   return {
     presets: undo(now.presets, before.presets, merged.presets),
@@ -145,6 +145,57 @@ export function branchEntry(
     title: entry.title,
     messages: entry.messages.slice(0, n).map((m) => ({ ...m })),
   };
+}
+
+export function savePreset(presets: Preset[], preset: Preset): Preset[] {
+  const without = presets.filter((p) => p.id !== preset.id);
+  return [preset, ...without].slice(0, MAX_PRESETS);
+}
+
+export const deletePreset = (presets: Preset[], id: string) =>
+  presets.filter((p) => p.id !== id);
+
+export const renameHistory = (
+  history: HistoryEntry[],
+  id: string,
+  title: string,
+): HistoryEntry[] =>
+  history.map((h) =>
+    h.id === id ? { ...h, title: title.slice(0, 120), custom: true } : h,
+  );
+
+export const deleteHistory = (history: HistoryEntry[], id: string) =>
+  history.filter((h) => h.id !== id);
+
+/** Rename a preset or overwrite its parameters with the current ones, keeping id and name. */
+export function updatePreset(
+  presets: Preset[],
+  id: string,
+  change: Partial<Omit<Preset, "id">>,
+): Preset[] {
+  return presets.map((p) =>
+    p.id === id
+      ? {
+          ...p,
+          ...change,
+          name: (change.name ?? p.name).trim().slice(0, 80) || p.name,
+        }
+      : p,
+  );
+}
+
+/** The library with a new conversation branched off `entry` after `keep` messages. */
+export function branchInto(
+  now: Library,
+  entry: HistoryEntry,
+  keep: number,
+): Library {
+  const history = upsertHistory(now.history, {
+    ...branchEntry(entry, keep),
+    title: t("playground.library.history.branchTitle", { title: entry.title }),
+  });
+  toast.success(t("playground.library.history.branched"));
+  return { ...now, history };
 }
 
 // ── what the dialog's buttons do ────────────────────────────────────────

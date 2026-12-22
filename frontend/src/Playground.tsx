@@ -134,25 +134,11 @@ import {
 import { isCalm } from "./outage-view.ts";
 import { compareOutputs, runStats, type RunTiming } from "./playground-metrics";
 import { ocrCapable } from "./ocr-capable";
+import type { LibrarySync } from "./library-sync";
 import {
-  libraryChannel,
-  readStoredLibrary,
-  writeLibraryChanges,
-} from "./library-store";
-import {
-  deleteHistory,
-  deletePreset,
-  loadLibrary,
-  reconcile,
-  diffLibrary,
-  updatePreset,
-  removeLocalLibrary,
   newId,
-  saveLibrary,
-  savePreset,
   sentHistory,
   upsertHistory,
-  renameHistory,
   MAX_BRANCHES,
   BUILTIN_PRESETS,
   type HistoryBranch,
@@ -711,9 +697,7 @@ function PlaygroundPage({
     [readingImage, setReadingImage] = useState(false),
     [libraryOpen, setLibraryOpen] = useState(false),
     [toolsOpen, setToolsOpen] = useState(false),
-    [library, setLibrary] = useState<Library>(() =>
-      loadLibrary(connection.baseUrl),
-    ),
+    [library, setLibrary] = useState<Library>({ presets: [], history: [] }),
     [libraryStored, setLibraryStored] = useState(true);
   // Compare columns: column 0 is `model`, the others are `extraModels` (column 1 is the old "B").
   const colModels = [model, ...extraModels];
@@ -1292,52 +1276,37 @@ function PlaygroundPage({
   // Presets and history: browser-local, per service address, never required.
   /** The newest library this tab holds: changes are written as the difference from it. */
   const libraryRef = useRef(library);
-  const channel = useRef<BroadcastChannel | null>(null);
+  /** The stored side of it (IndexedDB, loaded after the page). */
+  const sync = useRef<Promise<LibrarySync> | null>(null);
   function showLibrary(next: Library) {
     libraryRef.current = next;
     setLibrary(next);
   }
   function updateLibrary(next: Library) {
-    const changes = diffLibrary(libraryRef.current, next);
+    const before = libraryRef.current;
     showLibrary(next);
-    const base = connection.baseUrl;
-    // IndexedDB first (no 5 MB cap); the localStorage copy is only the fallback when it refuses.
-    void writeLibraryChanges(base, changes).then((ok) => {
-      if (ok) {
-        removeLocalLibrary(base);
-        setLibraryStored(true);
-        channel.current?.postMessage("changed");
-      } else setLibraryStored(saveLibrary(base, next));
-    });
+    void sync.current?.then((s) => s.save(before, next));
   }
   useEffect(() => {
-    // After upgrading, the localStorage copy moves to IndexedDB once; afterwards the store wins.
-    let live = true;
     const base = connection.baseUrl;
-    const none: Library = { presets: [], history: [] };
-    const refresh = () =>
-      readStoredLibrary(base).then((stored) => {
-        if (live && stored) showLibrary(stored);
-      });
-    void readStoredLibrary(base).then((stored) => {
-      if (!live) return;
-      const { library: next, migrate } = reconcile(loadLibrary(base), stored);
-      showLibrary(next);
-      const wanted = openConversation(base);
-      const open = next.history.find((h) => h.id === wanted);
-      if (open && !untouched.current.messages) restore.current(open);
-      if (migrate)
-        void writeLibraryChanges(base, diffLibrary(none, next)).then(
-          (ok) => ok && removeLocalLibrary(base),
-        );
-    });
-    // Another tab saved or deleted something: show what is stored now.
-    channel.current = libraryChannel(base);
-    if (channel.current) channel.current.onmessage = () => void refresh();
+    let restored = false;
+    const made = import("./library-sync").then(({ librarySync }) =>
+      librarySync(base, {
+        show: (next) => {
+          showLibrary(next);
+          const wanted = openConversation(base);
+          const open = next.history.find((h) => h.id === wanted);
+          if (!restored && open && !untouched.current.messages)
+            restore.current(open);
+          restored = true;
+        },
+        stored: setLibraryStored,
+      }),
+    );
+    sync.current = made;
     return () => {
-      live = false;
-      channel.current?.close();
-      channel.current = null;
+      void made.then((s) => s.close());
+      sync.current = null;
     };
   }, [connection.baseUrl]);
   const savedAt = useRef(0);
@@ -1373,13 +1342,14 @@ function PlaygroundPage({
       if (list.length > 1 && list[slot.at]?.length)
         stored[key] = { at: slot.at, list };
     }
+    const chat = toStored(done);
     const next = {
       ...current,
       history: upsertHistory(current.history, {
         id: conversationId.current,
         at: Date.now(),
         model,
-        messages: toStored(done),
+        messages: chat,
         settings: {
           system,
           temperature,
@@ -1402,6 +1372,14 @@ function PlaygroundPage({
     // The list is read, not watched: only a changed conversation writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, loading]);
+  /** A change the library dialog asks for, made with the helpers it loads. */
+  const edit = (
+    change: (
+      x: Awaited<ReturnType<typeof transfer>>,
+      now: Library,
+    ) => Library,
+  ) =>
+    void transfer().then((x) => updateLibrary(change(x, libraryRef.current)));
   const currentPreset = (): Omit<Preset, "id" | "name"> => ({
     system,
     temperature,
@@ -1432,6 +1410,8 @@ function PlaygroundPage({
     setError("");
     setEditingId(null);
     const kept = entry.settings;
+    // a chat saved before settings were stored must not inherit the previous chat's system prompt
+    if (!kept) setSystem("");
     if (kept) {
       setSystem(kept.system);
       setTemperature(kept.temperature);
@@ -2593,8 +2573,13 @@ function PlaygroundPage({
     </>
   );
   const dockFootnote = (
-    <p className="mt-1.5 truncate text-center text-[11px] text-muted-foreground">
-      {t("playground.composer.note")}
+    <p
+      role={libraryStored ? undefined : "alert"}
+      className={`mt-1.5 text-center text-[11px] ${libraryStored ? "truncate text-muted-foreground" : "text-error"}`}
+    >
+      {libraryStored
+        ? t("playground.composer.note")
+        : t("playground.composer.unstored")}
     </p>
   );
   return (
@@ -2747,55 +2732,44 @@ function PlaygroundPage({
             }}
             onApply={(p) => applyPreset(p, p.name)}
             onSave={(p) => {
-              updateLibrary({
-                ...library,
-                presets: savePreset(library.presets, p),
-              });
+              edit((x, now) => ({
+                ...now,
+                presets: x.savePreset(now.presets, p),
+              }));
               toast.success(
                 t("playground.library.preset.saved", { name: p.name }),
               );
             }}
             onDeletePreset={(id) =>
-              updateLibrary({
-                ...library,
-                presets: deletePreset(library.presets, id),
-              })
+              edit((x, now) => ({
+                ...now,
+                presets: x.deletePreset(now.presets, id),
+              }))
             }
             onRename={(id, name) => {
-              updateLibrary({
-                ...library,
-                presets: updatePreset(library.presets, id, { name }),
-              });
+              edit((x, now) => ({
+                ...now,
+                presets: x.updatePreset(now.presets, id, { name }),
+              }));
               toast.success(t("playground.library.preset.updated", { name }));
             }}
             onOverwrite={(id) => {
               const name = library.presets.find((p) => p.id === id)?.name ?? "";
-              updateLibrary({
-                ...library,
-                presets: updatePreset(library.presets, id, currentPreset()),
-              });
+              const values = currentPreset();
+              edit((x, now) => ({
+                ...now,
+                presets: x.updatePreset(now.presets, id, values),
+              }));
               toast.success(t("playground.library.preset.updated", { name }));
             }}
-            onBranch={(entry, keep) => {
-              void transfer().then(({ branchEntry }) => {
-                const now = libraryRef.current;
-                updateLibrary({
-                  ...now,
-                  history: upsertHistory(now.history, {
-                    ...branchEntry(entry, keep),
-                    title: t("playground.library.history.branchTitle", {
-                      title: entry.title,
-                    }),
-                  }),
-                });
-                toast.success(t("playground.library.history.branched"));
-              });
-            }}
+            onBranch={(entry, keep) =>
+              edit((x, now) => x.branchInto(now, entry, keep))
+            }
             onRenameHistory={(id, title) =>
-              updateLibrary({
-                ...library,
-                history: renameHistory(library.history, id, title),
-              })
+              edit((x, now) => ({
+                ...now,
+                history: x.renameHistory(now.history, id, title),
+              }))
             }
             onExportConversation={(entry, format) =>
               void transfer().then((x) =>
@@ -2812,10 +2786,10 @@ function PlaygroundPage({
             }
             onResume={resume}
             onDeleteHistory={(id) =>
-              updateLibrary({
-                ...library,
-                history: deleteHistory(library.history, id),
-              })
+              edit((x, now) => ({
+                ...now,
+                history: x.deleteHistory(now.history, id),
+              }))
             }
             onClearHistory={() => updateLibrary({ ...library, history: [] })}
           />

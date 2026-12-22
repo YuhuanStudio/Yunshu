@@ -217,37 +217,6 @@ export function parseLibraryData(data: unknown): Library {
   }
 }
 
-export function loadLibrary(baseUrl: string): Library {
-  try {
-    return parseLibrary(localStorage.getItem(libraryKey(baseUrl)));
-  } catch {
-    return emptyLibrary();
-  }
-}
-export function removeLocalLibrary(baseUrl: string) {
-  try {
-    localStorage.removeItem(libraryKey(baseUrl));
-  } catch {
-    /* nothing to remove */
-  }
-}
-/** false when the browser refused (private window, quota): the caller keeps working in memory. */
-export function saveLibrary(baseUrl: string, library: Library): boolean {
-  try {
-    localStorage.setItem(libraryKey(baseUrl), JSON.stringify(library));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function savePreset(presets: Preset[], preset: Preset): Preset[] {
-  const without = presets.filter((p) => p.id !== preset.id);
-  return [preset, ...without].slice(0, MAX_PRESETS);
-}
-export const deletePreset = (presets: Preset[], id: string) =>
-  presets.filter((p) => p.id !== id);
-
 /**
  * What the next request says happened: every message that has text (a partial reply included, or the
  * model would not know what "continue" means). A question that got no reply is kept and joined with the
@@ -319,15 +288,6 @@ export function trimHistory(history: HistoryEntry[]): HistoryEntry[] {
   }
   return out;
 }
-export const renameHistory = (
-  history: HistoryEntry[],
-  id: string,
-  title: string,
-): HistoryEntry[] =>
-  history.map((h) =>
-    h.id === id ? { ...h, title: title.slice(0, 120), custom: true } : h,
-  );
-
 /** Entries whose title or any message contains every word of the query (case-insensitive). */
 export function searchHistory(
   history: readonly HistoryEntry[],
@@ -341,41 +301,8 @@ export function searchHistory(
   });
 }
 
-export const deleteHistory = (history: HistoryEntry[], id: string) =>
-  history.filter((h) => h.id !== id);
-
 export const newId = () =>
   `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
-
-/** Rename a preset or overwrite its parameters with the current ones, keeping id and name. */
-export function updatePreset(
-  presets: Preset[],
-  id: string,
-  change: Partial<Omit<Preset, "id">>,
-): Preset[] {
-  return presets.map((p) =>
-    p.id === id
-      ? {
-          ...p,
-          ...change,
-          name: (change.name ?? p.name).trim().slice(0, 80) || p.name,
-        }
-      : p,
-  );
-}
-
-/**
- * Which copy to trust after the async store answers: the store when it has anything,
- * else the synchronous one (a first run after upgrading), which then gets migrated.
- */
-export function reconcile(
-  sync: Library,
-  stored: Library | null | undefined,
-): { library: Library; migrate: boolean } {
-  const has = (l: Library) => l.presets.length + l.history.length > 0;
-  if (stored && has(stored)) return { library: stored, migrate: false };
-  return { library: sync, migrate: stored !== undefined && has(sync) };
-}
 
 /** The built-in presets: parameters only, the names come from the dictionary. */
 export const BUILTIN_PRESETS: readonly {

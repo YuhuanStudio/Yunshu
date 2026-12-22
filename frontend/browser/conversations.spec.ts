@@ -117,6 +117,7 @@ test("leaving the Playground keeps the answer running and the chat on screen (FE
   await expect(page.getByTestId("overview")).toBeVisible();
   await page.evaluate(() => (location.hash = "#/playground"));
   await expect(page.getByTestId("playground")).toContainText("hello there");
+  await expect(page.getByRole("button", { name: "停止" })).toBeVisible();
   await expect(page.getByTestId("playground")).toContainText("word149");
   expect(deleted).toEqual([]);
   await expect(page.getByTestId("playground")).not.toContainText(
@@ -152,3 +153,60 @@ test("New test leaves the old chat's versions behind (FE-06)", async ({
   await send(page, "unrelated chat", "word2");
   await expect(chat.getByRole("group", { name: "提示版本" })).toHaveCount(0);
 });
+
+/** Everything the library store holds, as one string. */
+const dump = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const open = indexedDB.open("yunshu-playground", 1);
+        open.onsuccess = () => {
+          const all = open.result
+            .transaction("library")
+            .objectStore("library")
+            .getAll();
+          all.onsuccess = () => resolve(JSON.stringify(all.result));
+        };
+      }),
+  );
+const finished = (page: Page) =>
+  expect(page.getByRole("button", { name: "停止" })).toHaveCount(0);
+const full = (page: Page, on: boolean) =>
+  page.evaluate((v) => {
+    const w = window as unknown as { __full: boolean; __patched?: boolean };
+    if (!w.__patched) {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...a) {
+        if (w.__full) throw new DOMException("full", "QuotaExceededError");
+        return put.apply(this, a as Parameters<typeof put>);
+      };
+      w.__patched = true;
+    }
+    w.__full = v;
+  }, on);
+
+for (const after of ["a reload", "the next save"] as const)
+  test(`a change the full store refused survives ${after} (H33 A)`, async ({
+    page,
+  }) => {
+    await installEngine(page, { current: { words: 3, every: 5 } });
+    await page.goto(PLAYGROUND);
+    await send(page, "stored first", "word2");
+    await finished(page);
+    await full(page, true);
+    await send(page, "during full", "word2");
+    await finished(page);
+    await expect(page.getByTestId("playground")).toContainText("尚未儲存");
+    if (after === "the next save") {
+      await full(page, false);
+      await send(page, "after space", "word2");
+      await finished(page);
+      await expect(page.getByTestId("playground")).not.toContainText(
+        "尚未儲存",
+      );
+    }
+    await page.reload();
+    await expect(page.getByTestId("playground")).toContainText("during full");
+    await expect.poll(() => dump(page)).toContain("during full");
+  });
+

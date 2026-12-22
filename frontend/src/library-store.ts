@@ -1,6 +1,7 @@
 import {
   diffLibrary,
   parseLibraryData,
+  type HistoryEntry,
   type Library,
   type LibraryChanges,
 } from "./playground-library.ts";
@@ -9,8 +10,8 @@ import {
  * IndexedDB home of the Playground library: one record per conversation and per preset, so a tab only
  * writes what it changed and cannot overwrite or delete what another tab saved. localStorage caps near
  * 5 MB, which a few long saved conversations exceed; IndexedDB does not. Every call is guarded:
- * `undefined` / `false` means the browser has no usable store (private mode, blocked site data), and the
- * caller keeps its other copy.
+ * `undefined` / `null` means the browser has no usable store (private mode, blocked site data, full
+ * disk), and the caller keeps its own copy.
  */
 const DB = "yunshu-playground";
 const STORE = "library";
@@ -27,8 +28,8 @@ const open = () =>
 /** Records of one service address are `<address>\n<h|p>\n<id>`. Before 12-22 one record (the address) held everything. */
 const recordKey = (baseUrl: string, kind: "h" | "p", id: string) =>
   `${baseUrl}\n${kind}\n${id}`;
-const recordsOf = (baseUrl: string) =>
-  IDBKeyRange.bound(`${baseUrl}\n`, `${baseUrl}\n￿`);
+const recordsOf = (baseUrl: string, kind: "h" | "p") =>
+  IDBKeyRange.bound(`${baseUrl}\n${kind}\n`, `${baseUrl}\n${kind}\n\uffff`);
 
 const result = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -37,12 +38,11 @@ const result = <T>(request: IDBRequest<T>) =>
   });
 
 async function transaction<T>(
-  mode: IDBTransactionMode,
-  run: (store: IDBObjectStore) => Promise<T> | T,
+  run: (store: IDBObjectStore) => Promise<T>,
 ): Promise<T> {
   const db = await open();
   try {
-    const tx = db.transaction(STORE, mode);
+    const tx = db.transaction(STORE, "readwrite");
     const done = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -59,11 +59,11 @@ async function transaction<T>(
 
 type PresetRecord = { order?: number };
 
-function apply(
+async function apply(
   store: IDBObjectStore,
   baseUrl: string,
   changes: LibraryChanges,
-) {
+): Promise<void> {
   for (const h of changes.putHistory)
     store.put(h, recordKey(baseUrl, "h", h.id));
   for (const id of changes.deleteHistory)
@@ -75,12 +75,8 @@ function apply(
   for (const p of changes.putPresets) {
     const key = recordKey(baseUrl, "p", p.id),
       mine = order--;
-    const previous = store.get(key);
-    previous.onsuccess = () =>
-      store.put(
-        { ...p, order: (previous.result as PresetRecord)?.order ?? mine },
-        key,
-      );
+    const previous = (await result(store.get(key))) as PresetRecord | undefined;
+    store.put({ ...p, order: previous?.order ?? mine }, key);
   }
 }
 
@@ -89,27 +85,22 @@ export async function readStoredLibrary(
 ): Promise<Library | undefined> {
   try {
     if (typeof indexedDB === "undefined") return undefined;
-    const legacy = await transaction("readonly", (s) => result(s.get(baseUrl)));
-    if (legacy !== undefined) {
-      const empty = { presets: [], history: [] };
-      await transaction("readwrite", (s) => {
-        apply(s, baseUrl, diffLibrary(empty, parseLibraryData(legacy)));
+    const [history, presets] = await transaction(async (s) => {
+      const legacy: unknown = await result(s.get(baseUrl));
+      if (legacy !== undefined) {
+        await apply(
+          s,
+          baseUrl,
+          diffLibrary({ presets: [], history: [] }, parseLibraryData(legacy)),
+        );
         s.delete(baseUrl);
-      });
-    }
-    const [keys, values] = await transaction("readonly", (s) =>
-      Promise.all([
-        result(s.getAllKeys(recordsOf(baseUrl))),
-        result(s.getAll(recordsOf(baseUrl))),
-      ]),
-    );
-    const history: { at?: number }[] = [],
-      presets: PresetRecord[] = [];
-    keys.forEach((key, i) => {
-      if (String(key).startsWith(`${baseUrl}\nh\n`)) history.push(values[i]);
-      else presets.push(values[i]);
+      }
+      return Promise.all([
+        result(s.getAll(recordsOf(baseUrl, "h"))) as Promise<HistoryEntry[]>,
+        result(s.getAll(recordsOf(baseUrl, "p"))) as Promise<PresetRecord[]>,
+      ]);
     });
-    history.sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+    history.sort((a, b) => b.at - a.at);
     presets.sort((a, b) => (b.order ?? 0) - (a.order ?? 0));
     return parseLibraryData({ history, presets });
   } catch {
@@ -117,23 +108,16 @@ export async function readStoredLibrary(
   }
 }
 
-/** Write one tab's changes; records it did not touch are left alone. */
+/** Write one tab's changes in one transaction; false when nothing was written. */
 export async function writeLibraryChanges(
   baseUrl: string,
   changes: LibraryChanges,
 ): Promise<boolean> {
   try {
     if (typeof indexedDB === "undefined") return false;
-    await transaction("readwrite", (s) => apply(s, baseUrl, changes));
+    await transaction((s) => apply(s, baseUrl, changes));
     return true;
   } catch {
     return false;
   }
-}
-
-/** Tells the other tabs of this browser that the stored library of an address changed. */
-export function libraryChannel(baseUrl: string): BroadcastChannel | null {
-  return typeof BroadcastChannel === "undefined"
-    ? null
-    : new BroadcastChannel(`yunshu-playground:${baseUrl}`);
 }

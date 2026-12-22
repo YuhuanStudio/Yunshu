@@ -93,6 +93,7 @@ const playground = {
   "doc.hint":
     "PDF、TXT、MD、CSV、JSON，最多 20 MB。PDF 會取出文字；視覺模型另外收到頁面圖片。",
   "error.docType": "請選擇 20 MB 以下的 PDF、TXT、MD、CSV 或 JSON 檔案。",
+  "composer.unstored": "最後的變更尚未儲存：瀏覽器拒絕寫入，稍後會再試。",
   "composer.note": "對話保存在這個瀏覽器。離開此頁時，回覆會繼續生成。",
   "params.close": "關閉生成參數",
   "panel.toggle": "設定面板",
