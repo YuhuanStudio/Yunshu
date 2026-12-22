@@ -491,6 +491,10 @@ def serve(
     from yunshu_gateway import pause_file
 
     pause_file.use(uds_path or port)
+    if not uds_path:
+        from yunshu_common import engine_record
+
+        engine_record.write(port)
     uvicorn.run(
         "yunshu_gateway.main:app",
         **({"uds": uds_path} if uds_path else {"host": host, "port": port}),

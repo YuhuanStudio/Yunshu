@@ -62,8 +62,12 @@ def test_console_reads_the_credential_when_no_token_is_configured(
         console_app, "Poller", lambda *a, **kw: seen.update(kw) or object()
     )
     monkeypatch.setattr(console_app, "open_store", lambda: None)
+    from yunshu_common import engine_record
+
+    engine_record.write(8000)
     monkeypatch.setattr(console_app, "create_app", lambda *a, **kw: None)
     console_app.build_from_settings("http://127.0.0.1:8000")
     # the recorder reads with an admin key of its own, not the one a browser is lent
-    assert seen["token"] != read_console_token(keys)
-    assert KeyFileReader(keys).has_scope(seen["token"], "admin")
+    collector = seen["token"]("http://127.0.0.1:8000")
+    assert collector != read_console_token(keys)
+    assert KeyFileReader(keys).has_scope(collector, "admin")

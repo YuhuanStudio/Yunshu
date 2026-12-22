@@ -247,7 +247,7 @@ def create_app(
     poll: bool = True,
     client: httpx.AsyncClient | None = None,
     discovery: Discovery | None = None,
-    engine_token: str | None = None,
+    engine_token: Any = None,
     bind_host: str = "127.0.0.1",
 ) -> FastAPI:
     """Build the app. ``poll=False`` serves and proxies without the recorder (tests).
@@ -526,7 +526,7 @@ def create_app(
     async def forward(path: str, request: Request) -> Response:
         headers = proxy_headers(request)
         if _lend_token(request, engine_token):
-            headers.append(("authorization", f"Bearer {engine_token}"))
+            headers.append(("authorization", f"Bearer {_value(engine_token)}"))
         base = discovery.current_url if discovery is not None else engine_url
         url = proxy_url(base, path, request.url.query.encode())
         has_body = (
@@ -570,23 +570,32 @@ def create_app(
             websocket,
             discovery.current_url if discovery is not None else engine_url,
             path,
-            lend=engine_token if _lend_token(websocket, engine_token) else None,
+            lend=_value(engine_token) if _lend_token(websocket, engine_token) else None,
         )
 
     return app
 
 
-def _lend_token(conn, engine_token: str | None) -> bool:
+def _value(token: Any) -> str | None:
+    """A credential given as a string, or looked up on each use."""
+    return token() if callable(token) else token
+
+
+def _lend_token(conn, engine_token: Any) -> bool:
     """The console's engine credential goes only to a caller with none of its own who is this Mac's operator."""
-    if not engine_token or _presented(conn.headers) is not None:
+    if not _value(engine_token) or _presented(conn.headers) is not None:
         return False
     from yunshu_engine import settings
     from yunshu_gateway.local_operator import is_console_path, local_operator
 
+    path = conn.url.path
+    if path.startswith(("/api/copy", "/api/delete", "/api/pull", "/metrics")):
+        return False  # managing model files takes the caller's own admin key
+
     # On a keyed engine the console's own pages need no credential from this Mac, and an infer
     # key would shut them: lend nothing there.
     if (
-        is_console_path(conn.url.path)
+        is_console_path(path, getattr(conn, "method", "GET"))
         and not settings.get("YUNSHU_AUTH_TOKEN")
         and _key_reader().has_keys()
     ):
@@ -740,9 +749,15 @@ def build_from_settings(
         or (settings.get("YUNSHU_AUTH_TOKEN") if is_this_machine(url) else None)
         or (read_console_token() if is_this_machine(url) else None)
     )
-    lent, collector = token, token
+    lent: Any = token
+    collector: Any = token
     if is_this_machine(url):
-        lent, collector = credentials.resolve(token, settings.get("YUNSHU_AUTH_TOKEN"))
+        creds = credentials.Credentials(token, settings.get("YUNSHU_AUTH_TOKEN"))
+        collector = creds.collector
+
+        def lent() -> str | None:
+            return creds.lent(url)
+
     store = open_store()
     pause = Pause(settings.get("YUNSHU_CONSOLE_PAUSE_FILE"))
     poller = Poller(

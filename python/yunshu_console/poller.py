@@ -173,7 +173,7 @@ class Poller:
         engine_url: str,
         store: HistoryStore | None,
         *,
-        token: str | None = None,
+        token: Any = None,  # a string, or callable(engine url)
         interval_s: float = 1.0,
         client: httpx.AsyncClient | None = None,
         clock=time.time,
@@ -243,7 +243,8 @@ class Poller:
 
     # ── http ────────────────────────────────────────────────────────────
     def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        token = self.token(self.engine_url) if callable(self.token) else self.token
+        return {"Authorization": f"Bearer {token}"} if token else {}
 
     async def _get(self, path: str, **params: Any) -> Any:
         response = await self._client.get(

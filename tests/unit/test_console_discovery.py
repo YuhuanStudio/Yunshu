@@ -517,7 +517,7 @@ def test_build_scopes_implicit_engine_credentials(monkeypatch):
     monkeypatch.setattr(console_app, "create_app", lambda url, **kw: kw)
     local = console_app.build_from_settings("http://127.0.0.1:1234")
     remote = console_app.build_from_settings("http://192.0.2.1:1234")
-    assert local["engine_token"] == "local-secret"
+    assert local["engine_token"]() == "local-secret"
     assert remote["engine_token"] is None
     assert remote["poller"].token is None
     values["YUNSHU_CONSOLE_ENGINE_TOKEN"] = "explicit"

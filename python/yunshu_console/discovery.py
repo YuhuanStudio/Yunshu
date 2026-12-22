@@ -160,7 +160,7 @@ class Discovery:
         candidates: list[str],
         *,
         default_url: str = "http://127.0.0.1:8000",
-        token: str | None = None,
+        token: Any = None,  # a string, or callable(engine url)
         interval_s: float = 2.0,
         timeout_s: float = 0.8,
         client: httpx.AsyncClient | None = None,
@@ -225,7 +225,8 @@ class Discovery:
         url = info["url"]
         at, model, models = self._models.get(url, (0.0, None, []))
         if self._clock() - at >= 10.0 or (not models and self._clock() - at >= 2.0):
-            headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+            token = self.token(url) if callable(self.token) else self.token
+            headers = {"Authorization": f"Bearer {token}"} if token else {}
             try:
                 r = await self._client.get(url + "/v1/models", headers=headers)
                 ids = (
