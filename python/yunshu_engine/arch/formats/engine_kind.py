@@ -7,6 +7,8 @@ check compares the raw config value), and nothing here changes that.
 
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
 from typing import Any
 
 # mlx-lm's MODEL_REMAPPING (subset we need to replicate for probing): model_type -> the name mlx-lm / mlx-vlm import.
@@ -281,17 +283,28 @@ def speech_kind_from_architectures(architectures: Any) -> str | None:
     return None
 
 
-# names mlx-audio shares with chat models: the config's architectures decide those, not the model_type
-CHAT_AND_AUDIO_TYPES: frozenset[str] = frozenset(
-    {"glm", "mimo", "llama", "qwen3", "dense"}
-)
 _AUDIO_KINDS = {"tts": "TTS", "stt": "ASR", "sts": "STS"}
+
+
+def chat_library_loads(model_type: str) -> bool:
+    """True when mlx-lm or mlx-vlm has a model class for ``model_type`` (read from their directories, nothing is
+    imported)."""
+    name = remap(model_type)
+    for library in ("mlx_vlm", "mlx_lm"):
+        spec = importlib.util.find_spec(library)
+        if spec is None or not spec.origin:
+            continue
+        models = Path(spec.origin).parent / "models"
+        if (models / name).is_dir() or (models / f"{name}.py").is_file():
+            return True
+    return False
 
 
 def audio_library_kind(model_type: str) -> str | None:
     """What the installed mlx-audio serves ``model_type`` as (its registry is import-free), so a new family needs no
-    list here. None for names it shares with chat models, and for codecs, VAD and the other helper kinds."""
-    if not model_type or model_type in CHAT_AND_AUDIO_TYPES:
+    list here. None for a type the chat libraries load (the config's architectures decide those: glm, mimo,
+    lfm3_audio), and for codecs, VAD and the other helper kinds."""
+    if not model_type or chat_library_loads(model_type):
         return None
     try:
         from mlx_audio.registry import classify_model

@@ -19,7 +19,7 @@ def test_every_speech_type_of_the_library_has_its_kind():
     for library_kind in ("tts", "stt", "sts"):
         for name in sorted(registry.supported_model_types(library_kind)):
             model_type = name.lower().replace("-", "_")
-            if model_type in engine_kind.CHAT_AND_AUDIO_TYPES:
+            if engine_kind.chat_library_loads(model_type):
                 continue
             expected = KINDS.get(registry.classify_model(model_type))
             got = engine_kind.kind_from_model_type(model_type)
@@ -44,6 +44,6 @@ def test_the_folder_name_is_not_needed(tmp_path, model_type, kind):
     assert _detect_model_type(str(model)) is ModelType[kind]
 
 
-@pytest.mark.parametrize("model_type", ["glm", "mimo", "llama", "qwen3"])
+@pytest.mark.parametrize("model_type", ["glm", "mimo", "llama", "qwen3", "lfm3_audio"])
 def test_chat_families_sharing_a_name_stay_chat(model_type):
     assert engine_kind.kind_from_model_type(model_type) is None
