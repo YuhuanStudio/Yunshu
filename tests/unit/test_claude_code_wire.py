@@ -53,7 +53,9 @@ def test_real_system_note_is_still_kept(_engine, monkeypatch):
     msgs = _captured_messages(
         engine, set_engine, monkeypatch, "Qwen3.8-27B", _body("be terse")
     )
-    assert "be terse" in msgs[0]["content"]
+    # kept where the client put it, not lifted into the leading system message
+    assert "be terse" not in str(msgs[0]["content"])
+    assert any("be terse" in str(m["content"]) for m in msgs[1:])
 
 
 def _tools(kind):

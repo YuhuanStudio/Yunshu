@@ -446,6 +446,8 @@ def cmd_gate(a) -> int:
             label_prefix=a.label_prefix,
             extra_env={"GATE_ROOT": a.root} if a.root else None,
             cell_timeout_min=a.cell_timeout_min,
+            waive=dict(w.partition("=")[::2] for w in a.waive),
+            waived_by=a.waived_by,
             log=lambda m: print(f"[gate] {m}", flush=True),
         )
     # the tool or the queue broke: exit 2 like `ab`, never a traceback with exit 1

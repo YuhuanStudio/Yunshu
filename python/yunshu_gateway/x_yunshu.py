@@ -234,6 +234,9 @@ class RequestInfo:
     # The engines of the app serving it (None for a record built outside the middleware).
     registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
+    # Prompt tokens of a server-tool loop's rounds before the last one (see count_earlier_rounds).
+    earlier_prompt_tokens: int = 0
+    earlier_cached_tokens: int = 0
     # Tokens of the key's daily quota held for this request (its max_tokens) until it ends; see reserve_quota.
     quota_reserved: int = 0
     # The request's ASGI state dict: the auth layer stamps ``actor`` into it after this record exists.
@@ -893,6 +896,16 @@ def account_tokens(prompt: int = 0, completion: int = 0) -> None:
         get_store().account(key_id, int(prompt), int(completion))
 
 
+def count_earlier_rounds(prompt: int, cached: int = 0) -> None:
+    """A server-tool loop generates several times in one request, and the request's own prompt count
+    is the last round's: these earlier rounds are charged to the key with it."""
+    from yunshu_engine.request_tracker import current_request_info
+
+    info = current_request_info.get()
+    if isinstance(info, RequestInfo):
+        info.earlier_prompt_tokens, info.earlier_cached_tokens = prompt, cached
+
+
 def stats_headers(stats: dict, info: RequestInfo) -> list[tuple[bytes, bytes]]:
     """Compact ``X-Yunshu-*`` headers for a non-streaming response."""
     pairs: list[tuple[str, Any]] = [
@@ -1006,9 +1019,9 @@ def record_done(info: RequestInfo, stats: dict) -> None:
 
             get_store().account(
                 info.api_key_id,
-                int(stats.get("prompt_tokens") or 0),
+                int(stats.get("prompt_tokens") or 0) + info.earlier_prompt_tokens,
                 int(stats.get("completion_tokens") or 0),
-                int(stats.get("cached_tokens") or 0),
+                int(stats.get("cached_tokens") or 0) + info.earlier_cached_tokens,
             )
     with contextlib.suppress(Exception):
         from . import serve_log

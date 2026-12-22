@@ -73,3 +73,29 @@ def test_flatten_ids_accepts_list_nested_and_array():
     assert flatten_ids([1, 2, 3]) == [1, 2, 3]
     assert flatten_ids([[1, 2, 3]]) == [1, 2, 3]
     assert flatten_ids(np.array([[1, 2], [3, 4]])) == [1, 2, 3, 4]
+
+
+def test_capture_file_is_bounded(tmp_path):
+    from yunshu_engine.roundtrip_capture import append_capture
+
+    path = tmp_path / "logs" / "c.jsonl"
+    for i in range(40):
+        append_capture(str(path), {"i": i, "text": "x" * 100}, max_bytes=1000)
+    files = sorted(path.parent.iterdir())
+    assert [f.name for f in files] == ["c.jsonl", "c.jsonl.1"]
+    assert all(f.stat().st_size <= 1000 for f in files)
+    assert all(f.stat().st_mode & 0o777 == 0o600 for f in files)
+    assert '"i": 39' in path.read_text()
+    # a reply larger than the cap leaves its counts, not its text
+    append_capture(
+        str(path),
+        {"i": 40, "text": "y" * 5000, "token_ids": [1] * 5000},
+        max_bytes=1000,
+    )
+    assert path.stat().st_size <= 1000 and "yyyy" not in path.read_text()
+
+
+def test_tracker_holds_token_ids_compactly():
+    t = RoundTripTracker()
+    t.add(list(range(100_000)), [1, 2])
+    assert sum(seq.nbytes for _, seq, _ in t._seqs) <= 4 * 100_002

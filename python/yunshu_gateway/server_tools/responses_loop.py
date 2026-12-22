@@ -35,7 +35,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
-from ..x_yunshu import stamp_event
+from ..x_yunshu import count_earlier_rounds, stamp_event
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -937,7 +937,14 @@ class _Run:
         }
         self.sources: list[SearchResult] = []
         self.tool_texts: dict[str, str] = {}
-        self.stats: dict = {"rounds": 0, "tools": [], "round_usage": []}
+        self.stats: dict = {
+            "rounds": 0,
+            "tools": [],
+            "round_usage": [],
+            "input_tokens": 0,
+            "cached_tokens": 0,
+            "output_tokens": 0,
+        }
         self.final: dict | None = None
         self.error: tuple[int, dict] | None = None
         self.status = "completed"
@@ -965,16 +972,27 @@ class _Run:
                 "output_tokens": u.get("output_tokens"),
             }
         )
-        for k in ("input_tokens", "output_tokens", "total_tokens"):
-            if isinstance(u.get(k), int):
-                self.usage[k] += u[k]
-        for grp, key in (
-            ("input_tokens_details", "cached_tokens"),
-            ("output_tokens_details", "reasoning_tokens"),
-        ):
-            v = (u.get(grp) or {}).get(key)
-            if isinstance(v, int):
-                self.usage[grp][key] += v
+        # A client reads input + output as the context size it now holds (Codex compacts on it),
+        # so the input side is the last round's; output is everything generated. The sums over the
+        # rounds are in x_yunshu.server_tools, and the key is charged for every round.
+        out, details = self.usage, self.usage["input_tokens_details"]
+        cached = (u.get("input_tokens_details") or {}).get("cached_tokens")
+        if isinstance(u.get("input_tokens"), int):
+            out["input_tokens"] = u["input_tokens"]
+            details["cached_tokens"] = cached if isinstance(cached, int) else 0
+            self.stats["input_tokens"] += out["input_tokens"]
+            self.stats["cached_tokens"] += details["cached_tokens"]
+        if isinstance(u.get("output_tokens"), int):
+            out["output_tokens"] += u["output_tokens"]
+            self.stats["output_tokens"] += u["output_tokens"]
+        out["total_tokens"] = out["input_tokens"] + out["output_tokens"]
+        v = (u.get("output_tokens_details") or {}).get("reasoning_tokens")
+        if isinstance(v, int):
+            out["output_tokens_details"]["reasoning_tokens"] += v
+        count_earlier_rounds(
+            self.stats["input_tokens"] - out["input_tokens"],
+            self.stats["cached_tokens"] - details["cached_tokens"],
+        )
 
     def echo_tools(self) -> list[dict]:
         out = []
@@ -1944,12 +1962,47 @@ def _persist(req, request, run: _Run):
     from ..wire.parsers.responses_messages import convert_to_messages
 
     payload = dict(run.final)
-    payload["_input_messages"] = [
-        m for m in convert_to_messages(req) if m.get("role") != "system"
-    ]
+    payload["_input_messages"] = convert_to_messages(
+        req.model_copy(update={"instructions": None})
+    )
     payload["_owner"] = _resolve_owner(request)
     payload["_server_tool_texts"] = dict(run.tool_texts)
     stored_responses.store_response(run.id, payload)
+
+
+# A client's idle timer counts parsed events, not SSE comments (Codex gives up after 300 s),
+# and a round can queue, prefill or run a tool for longer than that.
+KEEPALIVE_SECONDS = 10.0
+
+
+async def _with_live_events(gen, request, run: _Run):
+    """``gen`` with a real ``response.in_progress`` whenever it has sent no event for a while
+    (engine queue and prefill, running tools, rounds whose own status events are folded away)."""
+    from ..streaming import with_sse_keepalive
+
+    async def events_only():
+        try:
+            async for frame in gen:
+                if not frame.startswith(b":"):
+                    yield frame
+        finally:
+            await gen.aclose()
+
+    def alive():
+        if run.seq < 0:  # response.created is not out yet
+            return b": keep-alive\n\n"
+        return run.ev(
+            "response.in_progress",
+            response=run.envelope("in_progress", [], False),
+        )
+
+    async for chunk in with_sse_keepalive(
+        events_only(),
+        http_request=request,
+        interval=KEEPALIVE_SECONDS,
+        keepalive=alive,
+    ):
+        yield chunk.encode() if isinstance(chunk, str) else chunk
 
 
 async def create_with_server_tools_responses(req, request):
@@ -1961,7 +2014,9 @@ async def create_with_server_tools_responses(req, request):
     gen = run_stream(req, request, setup, run)
     if req.stream:
         return StreamingResponse(
-            gen, media_type="text/event-stream", headers={"Cache-Control": "no-cache"}
+            _with_live_events(gen, request, run),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
         )
     async for _ in gen:
         pass

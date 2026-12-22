@@ -349,6 +349,8 @@ def launchctl(monkeypatch):
         return subprocess.CompletedProcess(args, 1 if args[0] == "print" else 0, "", "")
 
     monkeypatch.setattr(service, "_launchctl", fake)
+    monkeypatch.setattr(service, "_healthy", lambda url: True)
+    monkeypatch.setattr("yunshu_cli.serve._check_bind_address", lambda host, port: None)
     return calls
 
 

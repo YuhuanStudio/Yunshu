@@ -4,7 +4,7 @@ Yunshu is a local LLM and VLM inference server for Apple Silicon, compatible wit
 It also serves Gemini and Ollama clients, speech, embeddings and images, and has a local web console.
 Start at the top-level [README](../README.md).
 
-The latest release is 0.1.8 (2026-12-07; see the [CHANGELOG](../CHANGELOG.md)). `main` holds the next development cycle.
+The latest release is 0.1.9 (2026-12-17; see the [CHANGELOG](../CHANGELOG.md)). `main` holds the next development cycle.
 Benchmark pages state which source they were measured on, independent of the release.
 Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B are the tuned first-tier models; every other model runs on the generic path ([model support](guides/MODEL_SUPPORT.md)).
 

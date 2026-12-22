@@ -525,7 +525,7 @@ class TestApplyVLMTemplateWithCache:
         assert stats["misses"] == 1
         assert stats["template_entries"] == 1
 
-    def test_vision_path_hoists_mid_conversation_system_messages(self):
+    def test_vision_path_adapts_mid_conversation_system_messages(self):
         """Claude Code sends per-turn system notes mid-conversation; Qwen's template raises on
         them, so the vision path must run the same family adapter as the text path."""
         engine = Engine("/models/Qwen3.5-9B-MLX-4bit")

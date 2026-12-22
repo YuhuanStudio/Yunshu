@@ -194,10 +194,10 @@ _add("YUNSHU_HOST", "str", "127.0.0.1", "Bind host of `yunshu serve` (`--host` w
 _add("YUNSHU_AUTH_TOKEN", "str", None, "Bearer token. When set, every request except health/version/docs needs it; unset: inference is open and operational endpoints are denied.", "auth", secret=True, default_source="off: unset = inference open, operational endpoints denied")
 _add("YUNSHU_ADMIN_WRITE_EXEC_SETTINGS", "bool", False, "Let `PATCH /v1/yunshu/config` (the console settings editor) change settings that run host code or touch arbitrary host paths: every path setting, YUNSHU_MCP_SERVERS (stdio commands), YUNSHU_TRUST_REMOTE_CODE, YUNSHU_CODE_EXECUTION, YUNSHU_ALLOW_LOCAL_FILES. Off (default): they are read-only over HTTP (403 `exec_setting_read_only`); edit the config file or `yunshu config set` on the host instead. Not writable over HTTP itself.", "auth", default_source="off: off by default (host-code settings read-only over HTTP)")
 _add("YUNSHU_AUTH_DISABLED", "bool", False, "Disable auth entirely (operational endpoints open too). Local development only.", "auth", default_source="off: off by default (auth enforced)")
-_add("YUNSHU_OBSERVE", "bool", False, "Observe mode (`yunshu serve --observe`): turn on every observability feature you did not set yourself: /debug/* routes, host telemetry, the serve log, the audit log file (~/.yunshu/logs/audit.log), exact token ids in logprobs, and the generation capture file (~/.yunshu/logs/stream_capture.jsonl). A value you set explicitly (flag, env, config file) always wins and shows its own source; the others show source 'observe'. Costs: telemetry adds about +1.8% follow-up TTFT at 1K (27B A/B), the logs and capture write small files; keep it off for speed benchmarks. Without a token, /debug/* answers loopback clients only.", "observability", default_source="off: off by default; +1.8% follow-up TTFT at 1K (27B A/B) in description")
+_add("YUNSHU_OBSERVE", "bool", False, "Observe mode (`yunshu serve --observe`): turn on every observability feature you did not set yourself: /debug/* routes, host telemetry, the serve log, the audit log file (~/.yunshu/logs/audit.log), and exact token ids in logprobs. It never records prompt or reply text (the reply capture, YUNSHU_DEBUG_STREAM_CAPTURE, is separate). A value you set explicitly (flag, env, config file) always wins and shows its own source; the others show source 'observe'. Costs: telemetry adds about +1.8% follow-up TTFT at 1K (27B A/B), the logs write small files; keep it off for speed benchmarks. Without a token, /debug/* answers loopback clients only.", "observability", default_source="off: off by default; +1.8% follow-up TTFT at 1K (27B A/B) in description")
 _add("YUNSHU_DEBUG_ROUTES", "bool", False, "Mount the /debug/* diagnostic routes (engine, system, kv-cache, spec-decode, ...). They need the auth token or YUNSHU_AUTH_DISABLED. /metrics is always mounted.", "observability", default_source="off: off by default")
 _add("YUNSHU_DEBUG_TREE_PROFILE", "bool", False, "Debugging aid: time every stage of the DFlash tree verify (GDN mixer, attention, MLP, residual norms, commit) by evaluating after each one, and log the per-round means when a request ends. The sync after each stage lengthens the round; the split is for finding the dominant stage, not for speed.", "observability", default_source="off: off by default (debug aid)")
-_add("YUNSHU_DEBUG_STREAM_CAPTURE", "path", None, "Debugging aid: append one JSON line per VLM-runner generation to this file with the generated token ids, the text pieces the engine handed to the gateway and their joined text, so a delivered answer can be compared with what was generated (soak invariant check). Off when unset.", "observability", stability="internal", default_source="off: unset = off")
+_add("YUNSHU_DEBUG_STREAM_CAPTURE", "path", None, "Debugging aid: append one JSON line per VLM-runner generation to this file with the generated token ids, the text pieces the engine handed to the gateway and their joined text, so a delivered answer can be compared with what was generated (soak invariant check). The file holds every reply's full text (0600); at 64 MiB it is renamed to <name>.1, replacing the previous one. Observe mode does not set it. Off when unset.", "observability", stability="internal", default_source="off: unset = off")
 _add("YUNSHU_ACTOR_IDENTITY", "str", "owner", "Identity recorded for authenticated requests in the audit log.", "auth", default_source="design: 'owner' = single-user audit label for authenticated requests")
 _add("YUNSHU_RATE_LIMIT_RPM", "int", 0, "Per-client request rate limit in requests per minute; 0 (default) turns rate limiting off. A local single-user engine has no need for it; set it when the server is exposed to other machines.", "auth", minimum=0, default_source="off: off by default (0 = no rate limit)")
 _add("YUNSHU_TRUSTED_PROXIES", "list", (), "Comma-separated proxy IPs whose X-Forwarded-For header is trusted.", "auth", default_source="off: off by default (empty = trust no proxy)")
@@ -866,7 +866,6 @@ def _observe_values() -> dict[str, str]:
         "YUNSHU_SERVE_LOG": "1",
         "YUNSHU_AUDIT_LOG_FILE": os.path.join(base, "audit.log"),
         "YUNSHU_REPLAY_TOKEN_IDS": "1",
-        "YUNSHU_DEBUG_STREAM_CAPTURE": os.path.join(base, "stream_capture.jsonl"),
     }
 
 
@@ -876,7 +875,6 @@ OBSERVE_SETTINGS = (
     "YUNSHU_SERVE_LOG",
     "YUNSHU_AUDIT_LOG_FILE",
     "YUNSHU_REPLAY_TOKEN_IDS",
-    "YUNSHU_DEBUG_STREAM_CAPTURE",
 )
 
 

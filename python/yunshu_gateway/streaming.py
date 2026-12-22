@@ -142,7 +142,7 @@ async def with_sse_keepalive(
             while True:
                 # Use shorter poll interval for disconnect detection,
                 # accumulate time for keepalive emission
-                wait_time = disconnect_poll if http_request else interval
+                wait_time = min(disconnect_poll, interval) if http_request else interval
                 try:
                     kind, value = await asyncio.wait_for(results.get(), wait_time)
                     break

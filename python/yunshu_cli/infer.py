@@ -159,7 +159,7 @@ def complete(
             "finish_reason": choice.get("finish_reason"),
             "usage": d.get("usage"),
         },
-        human=lambda: console.print(text),
+        human=lambda: typer.echo(text),
     )
 
 
@@ -175,7 +175,7 @@ def tokenize(
     resp = _post(url, "/v1/tokenize", json={"model": model, "prompt": text})
     d = _body(resp)
     if ids:
-        emit(d, human=lambda: console.print(str(d.get("tokens"))))
+        emit(d, human=lambda: typer.echo(str(d.get("tokens"))))
         return
     count = d.get("count")
     emit(d, human=lambda: console.print(f"tokens: [bold]{count}[/]"))
@@ -189,7 +189,7 @@ def detokenize(
     """Decode token IDs back to text (POST /v1/detokenize)."""
     resp = _post(url, "/v1/detokenize", json={"model": model, "tokens": list(tokens)})
     d = _body(resp)
-    emit(d, human=lambda: console.print(d.get("prompt", "")))
+    emit(d, human=lambda: typer.echo(d.get("prompt", "")))
 
 
 def embed(
@@ -231,7 +231,8 @@ def rerank(
     def _human():
         for r in d.get("results", []):
             console.print(
-                f"  {r['relevance_score']:.4f}  [{r['index']}] {documents[r['index']][:70]}"
+                f"  {r['relevance_score']:.4f}  [{r['index']}] {documents[r['index']][:70]}",
+                markup=False,
             )
 
     emit(d, human=_human)
@@ -262,7 +263,7 @@ def transcribe(
             data=data,
         )
     d = _body(resp)
-    emit(d, human=lambda: console.print(d.get("prompt", "")))
+    emit(d, human=lambda: typer.echo(d.get("text", "")))
 
 
 def speak(
@@ -310,7 +311,7 @@ def ocr(
             data={"model": model},
         )
     d = _body(resp)
-    emit(d, human=lambda: console.print(d.get("prompt", "")))
+    emit(d, human=lambda: typer.echo(d.get("text", "")))
 
 
 def image(
@@ -363,7 +364,7 @@ def classify(
 
     def _human():
         for r in sorted(results, key=lambda x: -x.get("score", 0)):
-            console.print(f"  {r.get('score', 0):.4f}  {r.get('label')}")
+            typer.echo(f"  {r.get('score', 0):.4f}  {r.get('label')}")
 
     emit(d, human=_human)
 
@@ -410,7 +411,7 @@ def cancel(
         fail("Provide a request id, or --all to cancel everything.", code=1)
     resp = _post(url, "/v1/cancel", json={"request_id": request_id, "cancel_all": all_})
     d = _body(resp)
-    emit(d, human=lambda: console.print(str(d)))
+    emit(d, human=lambda: typer.echo(str(d)))
 
 
 def image_edit(
@@ -484,7 +485,7 @@ def voices(url: str = _URL):
     resp = _get(url, "/v1/audio/voices")
     d = _body(resp)
     ids = [v.get("id") for v in d.get("data", [])]
-    emit({"voices": ids}, human=lambda: console.print(", ".join(ids) or "(none)"))
+    emit({"voices": ids}, human=lambda: typer.echo(", ".join(ids) or "(none)"))
 
 
 def register(app: typer.Typer) -> None:

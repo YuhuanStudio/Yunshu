@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from .. import log_ring
+from .. import event_hub, log_ring
 from ..auth_guard import check_permission as _check_permission
 
 router = APIRouter(tags=["yunshu"])
@@ -84,7 +84,7 @@ async def logs_stream(
 
     async def _tail(request, ring, level, q, wake, last_send):
         nonlocal cursor
-        while not await request.is_disconnected():
+        while not event_hub.closing() and not await request.is_disconnected():
             res = ring.query(level=level, since_id=cursor, q=q, limit=500)
             cursor = res["next_id"]
             for rec in res["records"]:

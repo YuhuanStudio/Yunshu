@@ -299,6 +299,13 @@ class DownloadRegistry:
                 self._finish(job, "cancelled")
         return job
 
+    def shutdown(self) -> None:
+        """Cancel every job and stop the worker: Python joins pool threads at exit, so a running download
+        would keep a stopping server alive."""
+        for job in self.jobs():
+            self.cancel(job.id)
+        self._pool.shutdown(wait=False, cancel_futures=True)
+
     def _trim(self) -> None:
         done = [k for k, j in self._jobs.items() if j.state not in ACTIVE]
         for k in done[: max(0, len(self._jobs) - MAX_JOBS)]:
@@ -419,6 +426,15 @@ def get_registry() -> DownloadRegistry:
         if _registry is None:
             _registry = DownloadRegistry()
         return _registry
+
+
+def shutdown() -> None:
+    """End the downloads of this process, if it started any; the next app builds a new queue."""
+    global _registry
+    with _registry_lock:
+        reg, _registry = _registry, None
+    if reg is not None:
+        reg.shutdown()
 
 
 def set_registry(reg: DownloadRegistry | None) -> None:

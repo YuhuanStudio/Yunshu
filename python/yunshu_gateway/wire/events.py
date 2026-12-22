@@ -44,3 +44,5 @@ class OutputState:
     stream_tokens: int = 0
     stream_reasoning: int = 0
     matched_stop: str | None = None
+    # an unfinished tool call was dropped from a cut output: the response did not end normally
+    call_cut: bool = False
