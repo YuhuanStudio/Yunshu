@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from yunshu_engine import settings
 from yunshu_engine.sse_frames import SSEFramer
 
 from ..anthropic_context_edit import (
@@ -406,6 +407,72 @@ def _guidance(instructions: str | None, messages: list) -> str | None:
     return f"{instructions}\n{note}" if instructions else note
 
 
+def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
+    """The summary as the conversation's next turn: the same route, system, tools and messages, the summarize
+    instruction last (the Responses form is ``responses_context.as_next_turn``)."""
+
+    async def ask(guidance: str | None):
+        from ..responses_context import SUMMARY_PREFILL, summary_ask
+        from ..routers.anthropic import create_message
+        from ..server_tools.anthropic_loop import has_server_tools
+
+        if has_server_tools(req):
+            return None
+        choice = req.tool_choice
+        if choice is not None and choice.get("type") not in ("auto", "none"):
+            choice = {"type": "auto"}
+        budget = (req.thinking or {}).get("budget_tokens") or 0
+        try:
+            sub = req.model_copy(
+                update={
+                    "messages": [
+                        *req.messages,
+                        AnthropicMessage(role="user", content=summary_ask(guidance)),
+                    ],
+                    "tool_choice": choice,
+                    "context_management": None,
+                    "stream": False,
+                    "stop_sequences": None,
+                    "temperature": 0.2,
+                    "max_tokens": int(settings.get("YUNSHU_COMPACT_MAX_TOKENS"))
+                    + int(budget),
+                }
+            )
+            sub._answer_only = SUMMARY_PREFILL
+            resp = await create_message(sub, request)
+            body = json.loads(resp.body) if resp.status_code == 200 else {}
+        except Exception:
+            logger.warning("compaction: the summary as a turn failed", exc_info=True)
+            return None
+        text = "".join(
+            b.get("text", "")
+            for b in body.get("content") or []
+            if b.get("type") == "text"
+        ).strip()
+        if not text:
+            logger.warning(
+                "compaction: the summary as a turn gave no text (%s)", resp.status_code
+            )
+            return None
+        u = body.get("usage") or {}
+        cached = int(u.get("cache_read_input_tokens") or 0)
+        prompt = (
+            int(u.get("input_tokens") or 0)
+            + cached
+            + int(u.get("cache_creation_input_tokens") or 0)
+        )
+        out = int(u.get("output_tokens") or 0)
+        return text, {
+            "input_tokens": prompt,
+            "output_tokens": out,
+            "total_tokens": prompt + out,
+            "input_tokens_details": {"cached_tokens": cached, "cache_write_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 0},
+        }
+
+    return ask
+
+
 async def compact_context(
     req: AnthropicMessagesRequest, request: Request, edit: dict, count, media=None
 ) -> dict | None:
@@ -452,6 +519,7 @@ async def compact_context(
             entries_from_messages(converted),
             None,
             _guidance(edit.get("instructions"), covered),
+            as_turn=_as_next_turn(req, request),
         )
     except (
         ContextError

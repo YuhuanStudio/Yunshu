@@ -19,7 +19,7 @@ from yunshu_engine.output_limits import (
     fold_effort,
 )
 
-from ...request_common import RequestCommon
+from ...request_common import RequestCommon, answer_only_extra
 from ..request import (
     CanonicalRequest,
     cache_kwargs,
@@ -78,6 +78,7 @@ def parse(
                 prompt_cache_options=req.prompt_cache_options,
             ),
             "logits_processors": req.logits_processors,
+            **answer_only_extra(req),
         },
     )
 

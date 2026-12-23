@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from yunshu_engine.output_limits import check_effort
 
-from ...request_common import RequestCommon
+from ...request_common import RequestCommon, answer_only_extra
 from ..request import (
     CanonicalRequest,
     cache_kwargs,
@@ -158,6 +158,7 @@ def parse(
             **cache_kwargs(
                 engine, prompt_cache_plan=getattr(req, "_prompt_cache_plan", None)
             ),
+            **answer_only_extra(req),
         },
     )
 

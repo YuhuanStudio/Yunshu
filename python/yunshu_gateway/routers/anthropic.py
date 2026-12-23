@@ -529,7 +529,7 @@ def _open_stream(
         ),
         tool_streamer=_tool_streamer if has_tools else None,
         want_logprobs=bool(req.logprobs),
-        drop_tool_calls=suppress,
+        drop_tool_calls=suppress or bool(req._answer_only),
     )
 
     def _close() -> None:
