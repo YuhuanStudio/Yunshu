@@ -45,7 +45,6 @@ from . import (
     settings,
     token_prefix,
 )
-from .apc_manager import COMING_MAX_S
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
 from .memory_admission import (
@@ -473,6 +472,9 @@ class BatchRunner(SliceHost):
         # tier is sized once at load, so a disk that frees afterwards leaves a stale no-SSD tier.
         self._apc_budget_recheck: Any = None
         self._last_shed = 0.0
+        # (bytes, active memory before, when) of a shed not yet judged; no shedding before this time
+        self._shed_check: tuple[int, int, float] | None = None
+        self._shed_stalled_until = 0.0
         self.apc_manager = apc_manager
         self.feature_store = (
             None  # encoded images by content (runner_build, feature_cache)
@@ -2809,6 +2811,8 @@ class BatchRunner(SliceHost):
         """Once, at the first tick after the last shed when nothing of it is still with the SSD writer: did memory come
         back? If none did (a running request owns those buffers), the pressure path leaves the cache alone for a while.
         A shed older than the writer's age limit is not judged: other things have moved the reading by then."""
+        from .apc_manager import COMING_MAX_S
+
         check = getattr(self, "_shed_check", None)
         if check is None:
             return
