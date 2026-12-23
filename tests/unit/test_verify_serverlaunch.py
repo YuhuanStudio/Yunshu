@@ -72,3 +72,15 @@ def test_wait_until_swallows_probe_errors_then_succeeds():
 
     serverlaunch.wait_until(check, timeout=5, poll=0.01)
     assert len(calls) == 3
+
+
+def test_readiness_probe_marks_internal_request(monkeypatch):
+    seen = {}
+
+    def get(url, timeout, headers):
+        seen.update(headers)
+        return 200, b'{"ready": true}'
+
+    monkeypatch.setattr(serverlaunch, "http_get", get)
+    assert serverlaunch._ready_check("http://127.0.0.1/health/ready")()
+    assert seen == {"X-Yunshu-Internal": "1"}

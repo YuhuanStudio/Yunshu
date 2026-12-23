@@ -377,6 +377,8 @@ class MetricsMiddleware:
             and scope["path"]
             in {
                 "/health",
+                "/health/live",
+                "/health/ready",
                 "/v1/models",
                 "/v1/yunshu/status",
                 "/v1/yunshu/requests/recent",
