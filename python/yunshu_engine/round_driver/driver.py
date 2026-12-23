@@ -603,7 +603,7 @@ def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
             drawn = static_rows(row.req.processors, row.penalty, row.generated, drawn)
     except Exception as exc:  # noqa: BLE001 - the request's own processor
         _row_broke(row, exc)
-    return keyed_sampling.tree_target_rows(
+    drawn_targets: tuple = keyed_sampling.tree_target_rows(
         drawn,
         shape,
         row.generated,
@@ -612,6 +612,7 @@ def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
         None if row.generic else row.penalty,
         window,
     )
+    return drawn_targets
 
 
 class RoundDriver:
