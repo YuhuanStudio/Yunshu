@@ -38,6 +38,8 @@ from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, check_rows, window
 from yunshu_engine.round_driver import contracts
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
+_C_QSA_PLANNED_ALL_DENSE = engagement.cheap("select.decline.qsa.planned.all dense")
+
 logger = logging.getLogger(__name__)
 
 # Per-call telemetry of the Qwen4 decode path: engagement's unlocked cell pattern (engagement.cheap
@@ -488,15 +490,12 @@ def _rows_selection(
         plan_rows_selection,
     )
 
-    dense_before = engagement.value("select.decline.qsa.planned.all dense")
+    dense_before = _C_QSA_PLANNED_ALL_DENSE[0]
     plan = plan_rows_selection(
         attention, packed_index, caches, positions, masks, width, current
     )
     (_SEL_ON if plan is not None else _SEL_OFF)[0] += 1
-    if (
-        plan is None
-        and engagement.value("select.decline.qsa.planned.all dense") == dense_before
-    ):
+    if plan is None and _C_QSA_PLANNED_ALL_DENSE[0] == dense_before:
         fallbacks.record("qwen4_qsa_unplanned", f"{len(caches)} rows, width {width}")
     return plan
 
@@ -1196,6 +1195,35 @@ def chain_forward(
     ]
 
 
+def forward_packs(
+    batch: Any, lens: list[int], tokens: mx.array, capture_ids=()
+) -> list:
+    """Every row's window (``lens[b]`` tokens back to back in ``tokens``) through the target in packs of at most
+    ``PACK_ROWS`` positions: ``chain_forward``'s result per row. A pack that fails rolls back every window the
+    earlier packs opened."""
+    if len(lens) != len(batch.rows) or max(lens) > PACK_ROWS:
+        raise ValueError("Flash-Next decode window is at most PACK_ROWS positions")
+    starts = [s for s, _ in window_spans(lens)]
+    results: list = [None] * len(lens)
+    try:
+        for pack in FlashNextBatch.packs(batch, lens):
+            out = chain_forward(
+                batch.lm,
+                [tokens[starts[b] : starts[b] + lens[b]][None] for b in pack],
+                [batch.rows[b].cache for b in pack],
+                [media_of(batch.rows[b]) for b in pack],
+                capture_ids,
+            )
+            for b, got in zip(pack, out, strict=True):
+                results[b] = got
+    except BaseException:
+        for got in results:
+            if got is not None:
+                got[2].abort()
+        raise
+    return results
+
+
 class FlashNextBatch(DecodeSet):
     """The decoding rows of one Flash-Next target: every row on its own caches (``join`` / ``leave`` /
     ``arrays`` / ``cut_out`` are the decode set's; the caches stay on the row)."""
@@ -1208,7 +1236,6 @@ class FlashNextBatch(DecodeSet):
         self.lm = language_model
         self.kv_format = kv_format
         self.rows: list = []
-        self._last: list | None = None
 
     def _row_arrays(self, row: Any) -> list:
         return cache_arrays(row.cache)
@@ -1230,77 +1257,27 @@ class FlashNextBatch(DecodeSet):
         a lazy graph) through the target; returns the HC states ``[N, hc * D]`` in the same order. KV, QSA
         indexer, PLE history and GDN state advance optimistically; ``commit`` keeps ``used[b]`` positions."""
         lens = [int(n) for n in lens]
-        if len(lens) != len(self.rows) or max(lens) > PACK_ROWS:
-            raise ValueError("Flash-Next decode window is at most PACK_ROWS positions")
-        starts = [s for s, _ in window_spans(lens)]
-        results: list = [None] * len(lens)
-        try:
-            for pack in self.packs(lens):
-                out = chain_forward(
-                    self.lm,
-                    [tokens[starts[b] : starts[b] + lens[b]][None] for b in pack],
-                    [self.rows[b].cache for b in pack],
-                    [media_of(self.rows[b]) for b in pack],
-                )
-                for b, got in zip(pack, out, strict=True):
-                    results[b] = got
-        except BaseException:
-            for got in results:
-                if got is not None:
-                    got[2].abort()
-            raise
-        self._last = [got[2] for got in results]
+        results = forward_packs(self, lens, tokens)
+        for row, got in zip(self.rows, results, strict=True):
+            self.hold(row, got[2])
         parts = [got[0][0] for got in results]
         return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
 
     def drop_open(self) -> None:
         """Roll the forward back: every row's caches are as before it (a normal finish's layout)."""
-        last, self._last = self._last, None
-        for transaction in last or ():
-            if transaction is not None:
-                transaction.abort()
+        for row in self.rows:
+            self.abort_window(row)
 
-    # -- WindowTransaction (blocks/speculative.py): the forward opens each row's speculative cache
-    # transaction (``chain_forward``), so ``begin_window`` has nothing left to do ---------------------
+    # -- the open window of a row (DecodeSet): the speculative cache transaction ``chain_forward`` opened --------
 
-    def begin_window(self, row: Any, n: int) -> None:
-        return None
-
-    def leave(self, gone: list) -> None:
-        last = getattr(self, "_last", None)
-        if last is not None:
-            # a row that leaves with its window open (a failed step) takes the transaction, which holds its whole
-            # cache, with it; the others keep theirs, still in row order
-            ids = {id(r) for r in gone}
-            self._last = [
-                t for r, t in zip(self.rows, last, strict=True) if id(r) not in ids
-            ] or None
-        super().leave(gone)
-
-    def _open_for(self, row: Any) -> tuple[int, Any]:
-        assert self._last is not None
-        b = next(i for i, r in enumerate(self.rows) if r is row)
-        return b, self._last[b]
-
-    def commit_window(self, row: Any, path: Any) -> None:
+    def _commit_window(self, row: Any, handle: Any, path: Any) -> None:
         """Keep the first ``len(path)`` window positions of the row (the other caches advance optimistically)."""
-        b, transaction = self._open_for(row)
-        if len(path) != transaction.length or not commit_whole_window(transaction):
-            transaction.commit(len(path))
-        self._last[b] = None  # type: ignore[index]
+        if len(path) != handle.length or not commit_whole_window(handle):
+            handle.commit(len(path))
         row.n += len(path)
 
-    def abort_window(self, row: Any) -> None:
-        if self._last is None:
-            return  # the forward raised before it opened anything: keep that error
-        b, transaction = self._open_for(row)
-        if transaction is None:
-            return
-        transaction.abort()
-        self._last[b] = None  # type: ignore[index]
-
-    def end_window(self) -> None:
-        self._last = None
+    def _abort_window(self, row: Any, handle: Any) -> None:
+        handle.abort()
 
 
 # ── the native MTP head ──────────────────────────────────────────────────

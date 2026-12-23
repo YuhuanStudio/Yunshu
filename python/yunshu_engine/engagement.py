@@ -121,4 +121,4 @@ def untraced():
             _ms.clear()
             _ms.update(saved[2])
             for k, cell in _cheap.items():
-                cell[0] = saved[3].get(k, cell[0])
+                cell[0] = saved[3].get(k, 0)

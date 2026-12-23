@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
+from yunshu_engine.request_tracker import whole_reply
 
 from ..wire import responses_dialect as rd
 from ..wire.errors import openai_error, public_failure, retry_headers
@@ -375,6 +376,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     set_request_echo(chat_echoes_reasoning(convert_to_messages(req)))
 
     resolve_sampling(registry, req)
+    whole_reply.set(not req.stream)
     _check_permission(request, "can_infer")
     from ..x_yunshu import reserve_quota
 

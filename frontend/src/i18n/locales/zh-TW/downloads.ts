@@ -34,6 +34,10 @@ const downloads = {
   "col.speed": "速度",
   "col.files": "檔案",
   "col.actions": "動作",
+  "pause": "暫停",
+  "first": "下一個下載",
+  "state.paused": "已暫停",
+  "state.queuedAt": "排隊中，第 {n} 個",
   "state.queued": "排隊中",
   "state.running": "下載中",
   "state.done": "已完成",
@@ -53,6 +57,17 @@ const downloads = {
   loadingTitle: "讀取中",
   dir: "模型目錄",
   pollError: "暫時讀不到下載狀態，保留最後一次的資料。",
+  "fit.size": "下載量 {size} · 磁碟可用 {free}",
+  "fit.noDisk": "下載 {size} 需要 {needed} 磁碟空間，目前只有 {free}",
+  "fit.fits": "這台 Mac 跑得動",
+  "fit.tight": "這台 Mac 很勉強：長提示詞可用的記憶體很少",
+  "fit.wont_fit": "超出這台 Mac 的容量",
+  "fit.weights": "權重 {weights}，記憶體 {memory}",
+  "fit.close": "關閉",
+  "fit.confirmTitle": "這台 Mac 放不下這個模型",
+  "fit.confirmBody": "可以下載 {repo}，但預期在這台 Mac 上無法載入。",
+  "fit.keep": "不下載",
+  "fit.anyway": "仍要下載",
 };
 
 export default downloads;

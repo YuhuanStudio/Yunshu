@@ -170,6 +170,8 @@ class Job:
         self.registered = False
         self.already_present = False
         self.cancel = threading.Event()
+        # Stop the transfer and keep the job: its partial files stay and it can be resumed.
+        self.hold = threading.Event()
         self.finished_event = threading.Event()
         self._lock = threading.Lock()
         self._samples: collections.deque[tuple[float, int]] = collections.deque()
@@ -195,7 +197,7 @@ class Job:
             self._check_cancel()
 
     def _check_cancel(self) -> None:
-        if self.cancel.is_set():
+        if self.cancel.is_set() or self.hold.is_set():
             raise DownloadCancelledError()
 
     # ── views ──────────────────────────────────────────────────────────
@@ -253,6 +255,8 @@ class DownloadRegistry:
         self._jobs: collections.OrderedDict[str, Job] = collections.OrderedDict()
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="yunshu-download")
+        # Waiting job ids, next first. The pool only says "run one"; which one is read from here.
+        self._queue: list[str] = []
 
     # ── API ────────────────────────────────────────────────────────────
     def submit(
@@ -268,18 +272,84 @@ class DownloadRegistry:
         patterns = list(allow_patterns) if allow_patterns else None
         with self._lock:
             for j in self._jobs.values():
-                if j.state in ACTIVE and (
+                if j.state in (*ACTIVE, "paused") and (
                     j.repo,
                     j.revision,
                     j.patterns,
                     j.local_dir,
                 ) == (repo, revision, patterns, local_dir):
+                    if j.state == "paused":
+                        self._enqueue(j)
                     return j
             job = Job(repo, revision, patterns, local_dir, on_complete)
             self._jobs[job.id] = job
             self._trim()
-        self._pool.submit(self._run, job)
+            self._enqueue(job)
         return job
+
+    def _enqueue(self, job: Job) -> None:
+        """Put a new or paused job at the end of the queue (the caller holds the lock)."""
+        with job._lock:
+            job.cancel.clear()
+            job.hold.clear()
+            job.state, job.error, job.finished = "queued", None, None
+            # the hub reports what is already on disk again when the transfer restarts
+            job.files, job.done = {}, 0
+            job._samples.clear()
+        job.finished_event.clear()
+        self._queue.append(job.id)
+        self._pool.submit(self._next)
+
+    def _next(self) -> None:
+        with self._lock:
+            job = None
+            while self._queue and job is None:
+                candidate = self._jobs.get(self._queue.pop(0))
+                if candidate is not None and candidate.state == "queued":
+                    job = candidate
+        if job is not None:
+            self._run(job)
+
+    def pause(self, job_id: str) -> Job | None:
+        job = self.get(job_id)
+        if job is None:
+            return None
+        if job.state == "queued":
+            self._finish(job, "paused")
+        elif job.state == "running":
+            job.hold.set()
+        return job
+
+    def resume(self, job_id: str) -> Job | None:
+        job = self.get(job_id)
+        if job is None:
+            return None
+        with self._lock:
+            if job.state == "paused":
+                self._enqueue(job)
+            elif job.state == "running":
+                job.hold.clear()  # not stopped yet: carry on
+        return job
+
+    def first(self, job_id: str) -> Job | None:
+        """Make a waiting job the next one to run."""
+        job = self.get(job_id)
+        if job is not None:
+            with self._lock:
+                if job_id in self._queue:
+                    self._queue.remove(job_id)
+                    self._queue.insert(0, job_id)
+        return job
+
+    def position(self, job_id: str) -> int | None:
+        """Place in the queue (0 = next), or None when not waiting."""
+        with self._lock:
+            waiting = [
+                i
+                for i in self._queue
+                if i in self._jobs and self._jobs[i].state == "queued"
+            ]
+        return waiting.index(job_id) if job_id in waiting else None
 
     def get(self, job_id: str) -> Job | None:
         with self._lock:
@@ -297,6 +367,9 @@ class DownloadRegistry:
             job.cancel.set()
             if job.state == "queued":
                 self._finish(job, "cancelled")
+        elif job.state == "paused":
+            with job._lock:
+                job.state = "cancelled"
         return job
 
     def shutdown(self) -> None:
@@ -307,7 +380,7 @@ class DownloadRegistry:
         self._pool.shutdown(wait=False, cancel_futures=True)
 
     def _trim(self) -> None:
-        done = [k for k, j in self._jobs.items() if j.state not in ACTIVE]
+        done = [k for k, j in self._jobs.items() if j.state not in (*ACTIVE, "paused")]
         for k in done[: max(0, len(self._jobs) - MAX_JOBS)]:
             del self._jobs[k]
 
@@ -361,7 +434,7 @@ class DownloadRegistry:
                 job.done = max(job.done, job.total)
             self._finish(job, "done")
         except DownloadCancelledError:
-            self._finish(job, "cancelled")
+            self._finish(job, "cancelled" if job.cancel.is_set() else "paused")
         except InsufficientDiskError as exc:
             self._finish(job, "failed", str(exc))
         except Exception as exc:  # noqa: BLE001 - every failure is a job state, not a crash

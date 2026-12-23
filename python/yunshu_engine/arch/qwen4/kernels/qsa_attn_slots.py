@@ -37,6 +37,9 @@ import mlx.core as mx
 from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe, select
 
+_C_QSA_ATTN_SLOTS_CALLS = engagement.cheap("qsa.attn_slots.calls")
+_C_QSA_ATTN_SLOTS_CHUNKS = engagement.cheap("qsa.attn_slots.chunks")
+
 logger = logging.getLogger(__name__)
 
 CHUNK = 3  # slots per launch: 4 non-contiguous pointers x 2 buffers each + 5 inputs + out = 30, under Metal's 31
@@ -348,9 +351,9 @@ def attend_slots(
                 output_dtypes=[queries.dtype],
             )[0]
         )
-    engagement.bump("qsa.attn_slots.calls")
-    engagement.bump("qsa.attn_slots.chunks", len(outs))
-    if engagement.value("qsa.attn_slots.calls") == 1:
+    _C_QSA_ATTN_SLOTS_CALLS[0] += 1
+    _C_QSA_ATTN_SLOTS_CHUNKS[0] += len(outs)
+    if _C_QSA_ATTN_SLOTS_CALLS[0] == 1:
         logger.info(
             "QSA sparse attention attends %d rows' selected blocks in one launch per %d slots",
             c,

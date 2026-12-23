@@ -52,6 +52,8 @@ from .memory_admission import (
     read_host,
     working_set_bytes,
 )
+from .request_tracker import current_priority
+from .serving.work_scheduler import POLICY, PRESENCE
 
 logger = logging.getLogger(__name__)
 
@@ -186,6 +188,7 @@ class MemoryLedger:
         self._sources: dict[str, _Source] = {}
         self._busy_sources: dict[int, Callable[[], bool]] = {}
         self._running_sources: dict = {}
+        self._grants: list[tuple[float, int]] = []  # (when, bytes), falling in bytes
         self._admitting = (
             0  # non-LLM requests between their admit verdict and their workspace lease
         )
@@ -476,6 +479,7 @@ class MemoryLedger:
         ``MemoryAdmissionError``; the algorithm never changes with memory (a diffusion decode stays tiled or
         untiled by its shape alone)."""
         lease = None
+        wanting = None
         held_logged = False
         held_at = 0.0
         idle_at = None  # first hold with nothing else running
@@ -503,6 +507,8 @@ class MemoryLedger:
                     continue
                 if not held_logged:
                     held_logged = True
+                    if not POLICY.is_background(current_priority.get()):
+                        wanting = PRESENCE.hold()  # background rows give memory up
                     held_at = self._clock()
                     self.holds += 1
                     logger.warning(
@@ -518,6 +524,8 @@ class MemoryLedger:
                     self.last_busy_reason, self.last_busy_t = str(busy), time.time()
                     raise busy
                 await asyncio.sleep(self.HOLD_POLL_S)
+            if wanting is not None:
+                wanting.leave()
             with self._lock:
                 self._admitting += 1
             try:
@@ -533,6 +541,8 @@ class MemoryLedger:
                     # before the scope closes: the idle schedule arms only when no workspace lease is left
                     lease.release()
         finally:
+            if wanting is not None:
+                wanting.leave()
             if lease is not None:
                 lease.release()
 
@@ -550,6 +560,51 @@ class MemoryLedger:
 
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(get_mlx_executor(), self.reclaim, want)
+
+    def note_interactive_grant(self, nbytes: int) -> None:
+        """An interactive request was admitted with ``nbytes``: its conversation's next turn will need about as much."""
+        now = self._clock()
+        with self._lock:
+            self._grants = [g for g in self._grants if g[1] > nbytes]
+            self._grants.append((now, nbytes))
+
+    def standing_reserve(self) -> int:
+        """The largest interactive grant of a conversation that may still go on (``YUNSHU_APC_CONVERSATION_IDLE_S``):
+        background work leaves room for its next turn."""
+        since = self._clock() - float(settings.get("YUNSHU_APC_CONVERSATION_IDLE_S"))
+        with self._lock:
+            self._grants = [g for g in self._grants if g[0] > since]
+            largest = max((n for _, n in self._grants), default=0)
+        return int(largest * (1 + ESTIMATE_MARGIN))
+
+    def background_room(self) -> int:
+        """Bytes a job outside the server may be granted now; 0 when the host cannot be read. Our caches are not counted
+        as room: they belong to the user's conversations."""
+        gate = self.admission()
+        host = gate.host()
+        if host is None:
+            return 0
+        taken = (
+            gate.reserve
+            + self.committed_bytes()
+            + self.standing_reserve()
+            + gate.external_promise()
+        )
+        return max(0, host.available + self.reclaimable_bytes() - taken)
+
+    def load_shortfall(self, nbytes: int) -> int:
+        """Bytes missing now for ``nbytes`` of weights: what is free (this Mac's memory, our freed buffers, the working
+        set), minus what is promised to other requests, minus the reserve while anything of ours works. 0: it fits, or
+        the host cannot be read."""
+        if not settings.get("YUNSHU_MEMORY_ADMISSION"):
+            return 0
+        host = self.admission()
+        host.forget()
+        free = host.available()
+        if free is None:
+            return 0
+        keep = host.reserve if self.working() else 0
+        return max(0, int(nbytes) + keep + self.committed_bytes() - free)
 
     def coming_bytes(self) -> int:
         """Bytes the caches have given back that are still on their way."""

@@ -46,7 +46,7 @@ def _runner(tokens):
     )
     r = BatchRunner.__new__(BatchRunner)
     r.driver = _Driver([[_token(job, t)] for t in tokens])
-    r._aux_driver = None
+    r._background_driver = None
     r.drafter = None
     r.driver_busy_meter = _Meter()
     r._driver_jobs = {id(job): job}

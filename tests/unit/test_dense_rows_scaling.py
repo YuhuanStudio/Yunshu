@@ -37,7 +37,8 @@ def batch(R):
     rows = [SimpleNamespace(n=10, slot=i, cache=None) for i in range(R)]
     b.rows = CountingRows(rows)
     b._len = {id(r): 12 for r in rows}
-    b._window = {id(r): 3 for r in rows}
+    for r in rows:
+        b.hold(r, 3)
     b._lens = [3] * R
     b.slots = Slots()
     b.layers = []

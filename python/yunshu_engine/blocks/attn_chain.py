@@ -31,6 +31,10 @@ import mlx.core as mx
 
 from yunshu_engine import engagement, fallbacks
 
+_C_ATTN_CHAIN_EPILOGUE = engagement.cheap("attn_chain.epilogue")
+_C_ATTN_CHAIN_PROLOGUE = engagement.cheap("attn_chain.prologue")
+_C_ATTN_CHAIN_SUMS = engagement.cheap("attn_chain.sums")
+
 logger = logging.getLogger(__name__)
 
 _HALF_SPLIT = "half_split"
@@ -261,14 +265,14 @@ def prepare_qkv(at: Any, q_proj_output, keys, values, cache, position_ids):
         )
     b, length, _ = q_proj_output.shape
     heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
-    if not engagement.value("attn_chain.prologue"):
+    if not _C_ATTN_CHAIN_PROLOGUE[0]:
         logger.info(
             "attention prologue fused (q/k norm + MRoPE, one launch): %d heads, %d kv heads, head dim %d",
             heads,
             kv,
             int(keys.shape[-1]) // kv,
         )
-    engagement.bump("attn_chain.prologue")
+    _C_ATTN_CHAIN_PROLOGUE[0] += 1
     queries, k_out = qk_norm_rope(at, q_proj_output, keys, position_ids)
     values = values.reshape(b, length, kv, -1).transpose(0, 2, 1, 3)
     if cache is not None:
@@ -454,18 +458,18 @@ def gated_output(out: mx.array, gate: Any, *, consumer: Any = None) -> mx.array:
         assert arith is not None
         b, heads, length, dim = (int(s) for s in out.shape)
         want = _sums_wanted(consumer, b * length, heads * dim)
-        if not engagement.value("attn_chain.epilogue"):
+        if not _C_ATTN_CHAIN_EPILOGUE[0]:
             logger.info(
                 "attention epilogue fused (transpose + sigmoid gate%s, one launch)",
                 " + o_proj group sums" if want else "",
             )
-        engagement.bump("attn_chain.epilogue")
+        _C_ATTN_CHAIN_EPILOGUE[0] += 1
         act, xs = _run_epilogue(*arith, out, gate.source, want)
         if want:
             from ..kernels import swiglu_xsum
 
             swiglu_xsum.register(act, xs)
-            engagement.bump("attn_chain.sums")
+            _C_ATTN_CHAIN_SUMS[0] += 1
         return cast(mx.array, act)
     gate_array = gate.array() if isinstance(gate, GateRef) else gate
     b, _, length, _ = out.shape

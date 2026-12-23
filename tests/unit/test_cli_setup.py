@@ -286,9 +286,11 @@ def test_doctor_model_checks(tmp_path):
     assert check_model(str(m), {"memory_size": 64 * gib})[1].status == "ok"
     # Weights larger than memory cannot load.
     assert check_model(str(m), {"memory_size": 8})[1].status == "fail"
-    # Weights near the working set leave no room for the KV cache.
+    # Little left after the weights and the OS reserve: it loads, tightly.
+    assert check_model(str(m), {"memory_size": int(5.2 * gib)})[1].status == "warn"
+    # Past the GPU working set the admission gate would refuse the first prompt.
     info = {"memory_size": 64 * gib, "max_recommended_working_set_size": 17}
-    assert check_model(str(m), info)[1].status == "warn"
+    assert check_model(str(m), info)[1].status == "fail"
     # A models directory passed as a model is named as such.
     c = check_model(str(tmp_path), {})[0]
     assert c.status == "warn" and "subfolders are models" in c.detail

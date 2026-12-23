@@ -22,6 +22,7 @@ FAMILIES = {
     "Anthropic",
     "Gemini",
     "Ollama",
+    "LM Studio",
     "MCP",
     "Tavily",
     "vLLM / llama.cpp",

@@ -22,6 +22,9 @@ FREE = [
     ("GET", "/v1/yunshu/keys"),
     ("POST", "/v1/yunshu/warmup"),
     ("DELETE", "/v1/yunshu/downloads/j"),
+    ("POST", "/v1/yunshu/downloads/j/pause"),
+    ("POST", "/v1/yunshu/downloads/j/resume"),
+    ("POST", "/v1/yunshu/downloads/j/first"),
 ]
 
 
