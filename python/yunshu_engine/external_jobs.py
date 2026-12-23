@@ -22,8 +22,9 @@ import subprocess
 import threading
 import time
 import uuid
+import zlib
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,8 @@ logger = logging.getLogger(__name__)
 QUEUED, GRANTED, REVOKING, ENDED = "queued", "granted", "revoking", "ended"
 # reading a process's swapped bytes runs a tool (about 30 ms): only where it can matter
 SWAP_PROBE_MIN_BYTES = 1 << 30
+# a job that holds less is not worth ending for its memory
+REVOKE_MIN_BYTES = 256 << 20
 
 
 # ── processes ───────────────────────────────────────────────────────────
@@ -143,9 +146,14 @@ class Lease:
         """What a waiting client reacts to."""
         return self.state, self.reason, self.stopped, self.contended_at
 
+    def mark(self) -> str:
+        """Names the state a client has seen, for its next long poll; the same after a restart of the server."""
+        return f"{zlib.crc32(repr(self.key()).encode()):08x}"
+
     def public(self) -> dict[str, Any]:
         return {
             "id": self.id,
+            "mark": self.mark(),
             "label": self.label,
             "state": self.state,
             "reason": self.reason,
@@ -169,6 +177,24 @@ class Host:
     room: int  # bytes a background job may take now: every promise, the reserve and the standing reserve taken off
     interactive: bool  # an interactive request is being served
     any_request: bool = False  # a request of any class is being served
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """What one look at a job's processes found."""
+
+    members: dict[int, int]
+    footprint: int
+    swapped: int
+
+
+@dataclass(frozen=True)
+class _Facts:
+    """What request threads and the event loop ask, as plain values: they never wait for a look at the processes."""
+
+    promised: int = 0
+    active: bool = False
+    holding: bool = False
 
 
 @dataclass
@@ -198,7 +224,17 @@ class ExternalJobs:
         self._term_at: dict[str, float] = {}
         self._came_back = False  # a job was revoked: the user is at work, so grants wait ``regrant_s``
         self.version = 0  # grows with every change a waiting client may care about
+        self._facts = _Facts()
         self._load()
+        if self._leases:
+            # before the server loads its model: a job that already uses its grant would count twice
+            try:
+                self._take(self._look())
+            except (OSError, subprocess.SubprocessError):
+                logger.warning(
+                    "jobs of the last server not measured yet", exc_info=True
+                )
+        self._publish()
 
     # -- the client's calls ----------------------------------------------------------------------------
 
@@ -222,8 +258,13 @@ class ExternalJobs:
             members={pid: started},
             asked_at=time.time(),
         )
+        tree = self._tree(lease.members, table)
         with self._lock:
-            if any(pid in x.members for x in self._active()):
+            # a child with its own lease would be counted in both
+            if any(
+                pid in self._tree(x.members, table) or tree.keys() & x.members.keys()
+                for x in self._active()
+            ):
                 raise ValueError(f"process {pid} already belongs to a lease")
             self._leases[lease.id] = lease
             self._changed()
@@ -265,13 +306,11 @@ class ExternalJobs:
         return [x for x in self._leases.values() if x.state != ENDED]
 
     def active(self) -> bool:
-        with self._lock:
-            return bool(self._active())
+        return self._facts.active
 
     def holding(self) -> bool:
         """A job holds memory it was granted, or is being ended for it."""
-        with self._lock:
-            return any(x.state in (GRANTED, REVOKING) for x in self._active())
+        return self._facts.holding
 
     def revoking(self) -> bool:
         with self._lock:
@@ -280,13 +319,25 @@ class ExternalJobs:
     # -- the ledger's questions --------------------------------------------------------------------------
 
     def promised_bytes(self) -> int:
-        with self._lock:
-            return sum(x.promise for x in self._active())
+        return self._facts.promised
+
+    def _publish(self) -> None:
+        active = self._active()
+        self._facts = _Facts(
+            promised=sum(x.promise for x in active),
+            active=bool(active),
+            holding=any(x.state in (GRANTED, REVOKING) for x in active),
+        )
 
     def revoke_newest(self, reason: str) -> Lease | None:
-        """End the newest granted job for its memory; None when there is none. Its memory is back when it is ``ended``."""
+        """End the newest granted job for its memory; None when there is none that holds enough to help. Its memory is
+        back when it is ``ended``."""
         with self._lock:
-            granted = [x for x in self._active() if x.state == GRANTED]
+            granted = [
+                x
+                for x in self._active()
+                if x.state == GRANTED and max(x.grant, x.used) >= REVOKE_MIN_BYTES
+            ]
             if not granted:
                 return None
             lease = max(granted, key=lambda x: x.granted_at or 0.0)
@@ -306,31 +357,50 @@ class ExternalJobs:
 
     def tick(self, host: Host) -> None:
         """Measure every job, then stop, continue, end and grant as ``host`` demands."""
+        seen = self._look()  # runs ``ps`` and ``footprint``: without the lock
         with self._lock:
             now = self.clock()
             if host.interactive:
                 self._seen.interactive_at = now
             if host.interactive or host.any_request:
                 self._seen.request_at = now
-            table = self.processes.table() if self._active() else {}
-            for lease in self._active():
-                self._measure(lease, table)
+            self._take(seen)
             self._finish_revokes(now)
             self._share_gpu(host, now)
             self._grant(host, now)
+            self._publish()
 
-    def _measure(self, lease: Lease, table: dict[int, Row]) -> None:
-        self._refresh_members(lease, table)
+    def _look(self) -> dict[str, _Seen]:
+        with self._lock:
+            asked = {x.id: dict(x.members) for x in self._active()}
+        table = self.processes.table() if asked else {}
+        out = {}
+        for lease_id, known in asked.items():
+            members = self._tree(known, table)
+            footprint = swapped = 0
+            for pid in members:
+                size = self.processes.footprint(pid)
+                footprint += size
+                if size >= SWAP_PROBE_MIN_BYTES:
+                    swapped += min(size, self.processes.swapped(pid))
+            out[lease_id] = _Seen(members, footprint, swapped)
+        return out
+
+    def _take(self, seen: dict[str, _Seen]) -> None:
+        """What the look found, for the leases that are still there; one asked for meanwhile is measured next time."""
+        for lease in self._active():
+            if (found := seen.get(lease.id)) is not None:
+                self._measured(lease, found)
+
+    def _measured(self, lease: Lease, found: _Seen) -> None:
+        if found.members != lease.members:
+            lease.members = found.members
+            self._save()
         if not lease.members:
             self._end(lease, "revoked" if lease.state == REVOKING else "exited")
             return
-        footprint = swapped = 0
-        for pid in lease.members:
-            size = self.processes.footprint(pid)
-            footprint += size
-            if size >= SWAP_PROBE_MIN_BYTES:
-                swapped += min(size, self.processes.swapped(pid))
-        lease.used = footprint - swapped
+        footprint = found.footprint
+        lease.used = footprint - found.swapped
         lease.peak = max(lease.peak, footprint)
         if lease.state == GRANTED and footprint > lease.grant:
             if lease.grant == lease.bytes:
@@ -344,11 +414,11 @@ class ExternalJobs:
             lease.grant = footprint
             self._changed()
 
-    def _refresh_members(self, lease: Lease, table: dict[int, Row]) -> None:
+    def _tree(self, members: dict[int, int], table: dict[int, Row]) -> dict[int, int]:
         """The job is everything it started: children, and what shares a process group only it uses."""
         alive = {
             pid: start
-            for pid, start in lease.members.items()
+            for pid, start in members.items()
             if pid in table and self.processes.started(pid) == start
         }
         while True:
@@ -367,17 +437,14 @@ class ExternalJobs:
                 if (start := self.processes.started(pid)) is not None
             }
             if not found:
-                break
+                return alive
             alive |= found
-        if alive != lease.members:
-            lease.members = alive
-            self._save()
 
     def _signal(self, lease: Lease, sig: int) -> None:
         """Signal the job's processes: a whole group at once where the group is only the job's (a process it forks
         meanwhile is reached too), else one by one. A pid that now names another process is never signalled."""
         table = self.processes.table()
-        self._refresh_members(lease, table)
+        lease.members = self._tree(lease.members, table)
         by_group: dict[int, set[int]] = {}
         for pid, row in table.items():
             by_group.setdefault(row.pgid, set()).add(pid)
@@ -482,6 +549,7 @@ class ExternalJobs:
 
     def _changed(self) -> None:
         self.version += 1
+        self._publish()
         self._save()
 
     def _save(self) -> None:
@@ -513,12 +581,33 @@ class ExternalJobs:
                 "lease file unreadable; running jobs are unknown", exc_info=True
             )
             return
-        for row in rows:
-            row["members"] = {int(k): int(v) for k, v in row["members"].items()}
-            lease = Lease(**row)
+        known = {f.name for f in fields(Lease)}
+        for row in rows if isinstance(rows, list) else []:
+            try:
+                row["members"] = {int(k): int(v) for k, v in row["members"].items()}
+                # a field this version does not know is no reason to forget a running job
+                lease = Lease(**{k: v for k, v in row.items() if k in known})
+                if lease.state not in (QUEUED, GRANTED, REVOKING):
+                    raise ValueError(f"state {lease.state!r}")
+                lease.promise + len(lease.id) + len(lease.label)  # types
+            except (TypeError, KeyError, ValueError, AttributeError):
+                # another version of the server wrote it; its job goes on without a lease
+                logger.warning("a lease of the last server was not read", exc_info=True)
+                self._let_go(row)
+                continue
             self._leases[lease.id] = lease
         # a job stopped by the last server goes on by the usual rule, counted from now
         self._seen.interactive_at = self.clock()
+
+    def _let_go(self, row: Any) -> None:
+        """No job may stay stopped with nobody left to continue it, also when its lease cannot be read."""
+        members = (
+            row.get("members") if isinstance(row, dict) and row.get("stopped") else None
+        )
+        for pid, start in (members if isinstance(members, dict) else {}).items():
+            with contextlib.suppress(TypeError, ValueError):
+                if self.processes.started(int(pid)) == int(start):
+                    self.processes.signal(int(pid), signal.SIGCONT)
 
     def close(self) -> None:
         """The server stops: no job may stay stopped with nobody left to continue it."""

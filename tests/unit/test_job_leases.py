@@ -250,3 +250,29 @@ def test_only_this_mac_with_an_admin_key_may_ask(client):
     assert status(None) == 401  # any program on this Mac reaches the port
     assert status(infer) == 403
     assert status(admin) == 200
+
+
+def test_a_change_between_two_polls_is_seen_at_once(client, running, sleeper):
+    jobs, step = running.jobs, running.step
+    asked = (
+        local(client)
+        .post(
+            "/v1/yunshu/leases",
+            json={"label": "job", "bytes": GB, "pid": sleeper().pid},
+        )
+        .json()
+    )
+    step()  # granted while the client was not looking
+    began = time.monotonic()
+    url = f"/v1/yunshu/leases/{asked['id']}"
+    now = local(client).get(url, params={"wait": 20, "seen": asked["mark"]}).json()
+    assert now["state"] == "granted" and time.monotonic() - began < 5
+    assert now["mark"] == jobs.get(asked["id"]).mark() != asked["mark"]
+
+
+def test_a_job_larger_than_the_mac_is_refused_at_once(client, sleeper):
+    r = local(client).post(
+        "/v1/yunshu/leases",
+        json={"label": "huge", "bytes": 10_000 * GB, "pid": sleeper().pid},
+    )
+    assert r.status_code == 400 and "never fits" in r.json()["detail"]

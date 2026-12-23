@@ -1,7 +1,8 @@
 """Leases of jobs outside the server (internal: gpuq is the first client; the interface may still change).
 
 ``POST /v1/yunshu/leases {"label", "bytes", "pid", "gpu", "quiet"}`` asks for memory for the process tree of ``pid``; the
-job allocates once the answer is ``granted``. ``GET /v1/yunshu/leases/{id}?wait=25`` answers when the lease changes.
+job allocates once the answer is ``granted``. ``GET /v1/yunshu/leases/{id}?wait=25&seen=<mark>`` answers when the lease is
+no longer what the ``mark`` of an earlier answer names.
 ``DELETE`` gives it back. The server signals these processes, so only this Mac may ask, with an admin key when the server
 has keys.
 """
@@ -67,6 +68,12 @@ async def list_leases(request: Request) -> dict:
 @router.post("/yunshu/leases", status_code=201)
 async def ask_lease(body: LeaseRequest, request: Request) -> dict:
     jobs = _jobs(request)
+    most = request.app.state.job_leases.most_bytes()
+    if most is not None and body.bytes > most:
+        raise HTTPException(
+            400,
+            f"A job of {body.bytes / 2**30:.1f} GiB never fits: this Mac can give at most {most / 2**30:.1f} GiB",
+        )
     try:
         lease = await asyncio.to_thread(
             lambda: jobs.ask(
@@ -80,11 +87,13 @@ async def ask_lease(body: LeaseRequest, request: Request) -> dict:
 
 
 @router.get("/yunshu/leases/{lease_id}")
-async def get_lease(lease_id: str, request: Request, wait: float = 0.0) -> dict:
+async def get_lease(
+    lease_id: str, request: Request, wait: float = 0.0, seen: str | None = None
+) -> dict:
     lease = _get(_jobs(request), lease_id)
     end = time.monotonic() + min(max(wait, 0.0), 60.0)
-    before = lease.key()
-    while lease.key() == before and time.monotonic() < end:
+    before = seen or lease.mark()
+    while lease.mark() == before and time.monotonic() < end:
         await asyncio.sleep(POLL_S)
     return lease.public()
 

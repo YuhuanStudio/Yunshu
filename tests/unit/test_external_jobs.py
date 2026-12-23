@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 import psutil
@@ -284,7 +286,7 @@ def test_a_restarted_server_keeps_the_running_job_and_its_grant(
     until(lambda: stopped(p.pid))
 
     after = ExternalJobs(tmp_path / "leases.json", clock=clock)  # no close(): a crash
-    assert after.promised_bytes() == 1 * GB  # before the first measurement
+    assert 0 < after.promised_bytes() < 1 * GB  # measured before the first tick
     after.tick(IDLE)
     kept = after.get(lease.id)
     assert kept.state == GRANTED and kept.stopped and kept.used >= 64 * MB
@@ -360,3 +362,92 @@ def test_an_unreadable_lease_file_starts_empty(tmp_path, clock):
     path = tmp_path / "leases.json"
     path.write_text("{")
     assert ExternalJobs(path, clock=clock).leases() == []
+
+
+@pytest.mark.parametrize("change", ["added", "missing", "wrong type", "no row"])
+def test_a_lease_file_of_another_version_never_stops_the_start(
+    tmp_path, clock, start, book, change
+):
+    """One field more or less and the server did not come up (review H68 C1)."""
+    held, _ = start(SLEEP)
+    kept, _ = start(SLEEP)
+    lease = book.ask("held", 1 * GB, held.pid, gpu=True)
+    other = book.ask("kept", 1 * GB, kept.pid, gpu=False)
+    book.tick(IDLE)
+    book.tick(CHAT)
+    until(lambda: stopped(held.pid))
+    saved = json.loads(book.path.read_text())
+    row = next(r for r in saved["leases"] if r["id"] == lease.id)
+    if change == "added":
+        row["colour"] = "red"
+    elif change == "missing":
+        del row["label"]
+    elif change == "wrong type":
+        row["grant"] = "much"
+    else:
+        saved["leases"][saved["leases"].index(row)] = 7
+    book.path.write_text(json.dumps(saved))
+    again = ExternalJobs(book.path, clock=clock)
+    found = {x.id for x in again.leases()}
+    assert found == ({lease.id, other.id} if change == "added" else {other.id})
+    if change in ("missing", "wrong type"):  # nobody else would continue it
+        until(lambda: not stopped(held.pid))
+    os.kill(held.pid, signal.SIGCONT)
+
+
+def test_readers_do_not_wait_for_a_look_at_the_processes(tmp_path, clock, start):
+    """Every admission and the event loop stood still while ``ps`` ran (review H68 C2)."""
+
+    class Slow(Processes):
+        gate, looking = threading.Event(), threading.Event()
+
+        def table(self):
+            if threading.current_thread() is not threading.main_thread():
+                self.looking.set()
+                assert self.gate.wait(10)
+            return super().table()
+
+    jobs = ExternalJobs(tmp_path / "l.json", processes=Slow(), clock=clock)
+    lease = jobs.ask("job", 1 * GB, start(SLEEP)[0].pid, gpu=False)
+    assert jobs.active() and not jobs.holding()
+    tick = threading.Thread(target=jobs.tick, args=(IDLE,))
+    tick.start()
+    assert jobs.processes.looking.wait(5)
+    began = time.monotonic()
+    jobs.promised_bytes(), jobs.holding(), jobs.active(), jobs.leases()
+    jobs.release(lease.id)
+    assert time.monotonic() - began < 1
+    jobs.processes.gate.set()
+    tick.join(10)
+    assert lease.state == ENDED and not jobs.holding() and jobs.promised_bytes() == 0
+
+
+def test_a_restarted_server_knows_what_its_jobs_use_before_the_first_tick(
+    book, start, clock
+):
+    lease = book.ask("job", 1 * GB, start(HOLD)[0].pid, gpu=False)
+    book.tick(IDLE)
+    again = ExternalJobs(book.path, clock=clock)
+    assert again.holding()
+    assert abs(again.promised_bytes() - lease.promise) < 32 * MB
+    assert again.promised_bytes() < 1 * GB - 60 * MB
+
+
+def test_a_small_job_is_not_ended_for_memory_it_does_not_hold(book, start):
+    (a, _), (b, _) = start(SLEEP), start(SLEEP)
+    big = book.ask("big", 60 * GB, a.pid, gpu=False)
+    book.tick(IDLE)
+    book.ask("small", 1 * MB, b.pid, gpu=False)
+    book.tick(IDLE)
+    assert book.revoke_newest("memory") is big
+    assert alive(b)
+
+
+@pytest.mark.parametrize("first", ["parent", "child"])
+def test_parent_and_child_do_not_get_two_leases(book, start, first):
+    p, child = start(PARENT % True)
+    pids = [p.pid, int(child)]
+    one, two = pids if first == "parent" else reversed(pids)
+    book.ask("one", 1, one, gpu=False)
+    with pytest.raises(ValueError, match="already belongs"):
+        book.ask("two", 1, two, gpu=False)

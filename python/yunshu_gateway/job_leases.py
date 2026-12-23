@@ -62,6 +62,12 @@ class LeaseLoop:
             ):  # the loop has closed: the server stops
                 self._loop.call_soon_threadsafe(self._wake.set)
 
+    def most_bytes(self) -> int | None:
+        """The largest job this Mac could ever hold beside nothing else; None when the host cannot be read."""
+        gate = self.ledger.admission()
+        host = gate.host()
+        return None if host is None else max(0, host.total - gate.reserve)
+
     def step(self) -> None:
         """One look at the host and what follows from it (worker thread: it runs ``ps``)."""
         self.jobs.tick(look(self.ledger))
