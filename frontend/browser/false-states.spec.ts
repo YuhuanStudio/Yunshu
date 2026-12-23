@@ -241,3 +241,13 @@ test("a refused change asks for an admin key and is sent again (B-521)", async (
   await expect(dialog).toHaveCount(0);
   expect(sent).toEqual([undefined, "Bearer admin-key"]);
 });
+
+test("the server address can be read whole", async ({ page }) => {
+  await engine(page, ok);
+  await page.goto("/console/#/api");
+  const box = page.getByTestId("api").locator("input[readonly]").first();
+  await expect(box).toBeVisible();
+  expect(
+    await box.evaluate((i: HTMLInputElement) => i.scrollWidth - i.clientWidth),
+  ).toBeLessThanOrEqual(0);
+});
