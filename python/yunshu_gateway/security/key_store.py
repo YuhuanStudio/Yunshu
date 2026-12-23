@@ -15,12 +15,14 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import fcntl
 import logging
 import os
 import secrets
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +52,13 @@ locked_message = (
 )
 
 
+class KeyFileBusyError(OSError):
+    """Another process has held the key file's lock for too long."""
+
+
 class KeyStore:
+    lock_wait_s = 2.0
+
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path else default_path()
         self._lock = threading.Lock()
@@ -105,6 +113,38 @@ class KeyStore:
             k.hash: k for k in keys.values()
         }  # replaced whole: lock-free reads
         self.ledger.ensure(keys)
+
+    @staticmethod
+    def _lock_file(fd: int) -> None:
+        """Take the cross-process lock, or raise ``KeyFileBusyError`` after ``lock_wait_s``: a hung holder must not
+        hang the caller."""
+        deadline = time.monotonic() + KeyStore.lock_wait_s
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise KeyFileBusyError(
+                        "another process is changing the keys; nothing was changed, try again"
+                    ) from None
+                time.sleep(0.02)
+
+    @contextlib.contextmanager
+    def _changing(self) -> Iterator[None]:
+        """One change at a time, across processes (the server and ``yunshu keys``), made on what the file holds
+        now rather than on a table read a while ago."""
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        lock = self.path.with_name(self.path.name + ".lock")
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            # waited for outside ``_lock``: a request that re-reads the file must not queue behind this
+            self._lock_file(fd)
+            with self._lock:
+                self._load()
+                yield
+        finally:
+            os.close(fd)
 
     def _commit(self, keys: dict[str, KeyRecord]) -> None:
         """Save ``keys``, then make them live: a failed write raises and leaves the table as it was."""
@@ -274,14 +314,14 @@ class KeyStore:
             expires=ex,
             quotas={k: (qu or {}).get(k) for k in QUOTA_FIELDS},
         )
-        with self._lock:
+        with self._changing():
             keys = dict(self._keys)
             keys[rec.id] = rec
             self._commit(keys)
         return rec, secret
 
     def update(self, key_id: str, patch: dict) -> KeyRecord:
-        with self._lock:
+        with self._changing():
             rec = self._keys.get(key_id)
             if rec is None:
                 raise KeyError(key_id)
@@ -309,7 +349,7 @@ class KeyStore:
             return new
 
     def rotate(self, key_id: str) -> tuple[KeyRecord, str]:
-        with self._lock:
+        with self._changing():
             rec = self._keys.get(key_id)
             if rec is None:
                 raise KeyError(key_id)
@@ -323,7 +363,7 @@ class KeyStore:
             return new, secret
 
     def delete(self, key_id: str) -> None:
-        with self._lock:
+        with self._changing():
             if key_id not in self._keys:
                 raise KeyError(key_id)
             keys = {k: v for k, v in self._keys.items() if k != key_id}

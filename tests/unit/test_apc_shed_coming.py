@@ -13,6 +13,8 @@ from yunshu_engine import batch_runner  # noqa: E402
 from yunshu_engine.apc_manager import SpillDiskStore  # noqa: E402
 from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
 from yunshu_engine.memory_admission import LEVEL_NORMAL  # noqa: E402
+from yunshu_engine.round_driver.contracts import CHUNK_WAIT  # noqa: E402
+from yunshu_engine.runner_build import reclaim_apc  # noqa: E402
 
 N = 512
 
@@ -110,29 +112,74 @@ class _Gate:
         pass
 
 
-def _chunk(m):
-    r = _runner(m, _Gate(m))
+def _chunk(m, row=None, runner=None):
+    r = runner or _runner(m, _Gate(m))
     r.yield_background = lambda: False
     r.ledger = SimpleNamespace(RETRY_AFTER_S=1)
-    row = SimpleNamespace(done=0, req=SimpleNamespace(ids=[0] * N))
+    row = row or SimpleNamespace(
+        done=0, req=SimpleNamespace(ids=[0] * N), memory_wait_until=0.0
+    )
     return r._chunk_refusal(row, N)
 
 
-def test_a_chunk_waits_for_the_writer_before_it_refuses(slow):
-    m, disk, gate = slow
-    timer = threading.Timer(0.3, gate.set)
-    timer.start()
-    try:
-        assert _chunk(m) is None
-    finally:
-        timer.cancel()
-    assert len(m._exact_cache) == 2  # one checkpoint was enough
+def _row():
+    return SimpleNamespace(
+        done=0, req=SimpleNamespace(ids=[0] * N), memory_wait_until=0.0
+    )
 
 
-def test_the_wait_is_bounded(slow, monkeypatch):
+def test_a_chunk_waits_without_holding_the_thread_and_runs_when_room_is_there(slow):
     m, disk, gate = slow
-    monkeypatch.setattr(batch_runner, "CHUNK_WAIT_S", 0.2)
+    row, r = _row(), _runner(m, _Gate(m))
     t0 = time.monotonic()
-    assert _chunk(m) is not None
-    assert 0.2 <= time.monotonic() - t0 < 5
-    assert len(m._exact_cache) == 2
+    for _ in range(3):  # three steps: asked again, nothing more is shed
+        assert _chunk(m, row, r) is CHUNK_WAIT
+    assert time.monotonic() - t0 < 1 and len(m._exact_cache) == 2
+    gate.set()
+    disk.flush()
+    assert _chunk(m, row, r) is None
+    assert row.memory_wait_until == 0.0 and len(m._exact_cache) == 2
+
+
+def test_past_the_wait_idle_checkpoints_go_before_the_request_does(slow):
+    # H63: the writer is slow and the tier still has idle entries: the request ran before and still runs
+    m, disk, gate = slow
+    row, r = _row(), _runner(m, _Gate(m))
+    assert _chunk(m, row, r) is CHUNK_WAIT
+    row.memory_wait_until = time.monotonic() - 1
+    r.memory_gate.available = lambda: (
+        0 if len(m._exact_cache) > 1 else _bytes()
+    )  # room only once another idle entry is gone
+    assert _chunk(m, row, r) is None
+    assert len(m._exact_cache) <= 1
+
+
+def test_a_hopeless_chunk_is_refused_after_the_wait(slow):
+    m, disk, gate = slow
+    row, r = _row(), _runner(m, _Gate(m))
+    r.memory_gate.available = lambda: 0
+    assert _chunk(m, row, r) is CHUNK_WAIT
+    row.memory_wait_until = time.monotonic() - 1
+    assert isinstance(_chunk(m, row, r), Exception)
+
+
+def test_a_shed_that_frees_nothing_is_not_repeated(slow, monkeypatch):
+    m, disk, gate = slow
+    gate.set()
+    monkeypatch.setattr(batch_runner.mx, "get_active_memory", lambda: 1 << 40)
+    mem = SimpleNamespace(pressure_shortfall=lambda: _bytes(), sheds=0, shed_bytes=0)
+    r = _runner(m, mem)
+    for _ in range(4):
+        r._last_shed = 0.0
+        r._shed_under_pressure()
+        disk.flush()
+    assert mem.sheds == 1 and len(m._exact_cache) == 2
+
+
+def test_the_ledger_is_not_told_that_coming_bytes_need_another_shed(slow):
+    m, disk, gate = slow
+    assert reclaim_apc(m, _bytes()) == _bytes()
+    assert reclaim_apc(m, _bytes()) == 0 and len(m._exact_cache) == 2
+    gate.set()
+    disk.flush()
+    assert reclaim_apc(m, _bytes()) == _bytes()

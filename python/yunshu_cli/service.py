@@ -71,7 +71,13 @@ def _plist() -> Path:
 
 # Passed through to the service when set in the installing shell, so the
 # service finds the same Hugging Face cache and endpoint.
-_PASSTHROUGH_ENV = ("HF_HOME", "HF_HUB_CACHE", "HF_ENDPOINT", "HF_HUB_OFFLINE")
+_PASSTHROUGH_ENV = (
+    "HF_HOME",
+    "HF_HUB_CACHE",
+    "HF_ENDPOINT",
+    "HF_HUB_OFFLINE",
+    "YUNSHU_HOME",  # read from the environment only: the job must get it too
+)
 _PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
@@ -190,7 +196,8 @@ def write_private(path: Path, data: bytes) -> None:
 def ensure_console_token() -> Path | None:
     """Give the console a credential for a keyed engine, without the user copying a secret.
 
-    The key file holds only hashes, so a new admin-scope key named ``console`` is created and its secret is written
+    The key file holds only hashes, so a new infer-scope key named ``console`` (what this Mac's browser and the
+    console's agent are lent; the collector makes its own admin key) is created and its secret is written
     to a 0600 file beside the key file (never into a plist), which the console reads at start. Returns the file when
     one was written; None when the engine has no keys or the file's key still works."""
     from yunshu_common.keys import (
@@ -205,11 +212,11 @@ def ensure_console_token() -> Path | None:
     if not reader.has_keys() or reader.locked:  # never write over a damaged key file
         return None
     existing = read_console_token(path)
-    if existing and reader.has_scope(existing, "admin"):
+    if existing and reader.is_valid(existing):
         return None
     from yunshu_gateway.security.key_store import KeyStore
 
-    _, secret = KeyStore(path).create("console", scopes=["admin"])
+    _, secret = KeyStore(path).create("console", scopes=["infer"])
     dest = console_token_path(path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     write_private(dest, (secret + "\n").encode())

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import cast
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 from .conversations_store import ConversationError, check_metadata
 from .stores._jsonstore import atomic_write, atomic_write_json
@@ -188,7 +188,7 @@ class EvalStore:
 
 
 def get_store() -> EvalStore:
-    root = settings.get("YUNSHU_EVALS_DIR") or str(Path.home() / ".yunshu" / "evals")
+    root = settings.get("YUNSHU_EVALS_DIR") or str(paths.home() / "evals")
     return EvalStore(Path(root).expanduser())
 
 

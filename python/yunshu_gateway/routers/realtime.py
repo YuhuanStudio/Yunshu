@@ -14,6 +14,7 @@ from .. import auth_guard
 from ..audit import resolve_actor
 from ..realtime import client_secrets, events, wire_ga
 from ..realtime.session import RealtimeSession
+from ..security import outward
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -46,7 +47,10 @@ class SessionBinding:
     def apply(self, session: RealtimeSession) -> None:
         session._key_id = self.key_id
         # whose stored files (saved voices) this session may use, as an HTTP request of the same key would
-        owner = f"key:{self.key_id}" if self.key_id else resolve_actor(None)
+        if self.key_id:
+            owner = f"key:{self.key_id}"
+        else:
+            owner = outward.ACTOR if outward.is_lan() else resolve_actor(None)
         session._access = (owner, self.admin)
         if self.kind is not None:
             session._secret_kind = self.kind
@@ -130,6 +134,7 @@ async def realtime_endpoint(ws: WebSocket):
     rejected client sees an HTTP 403 handshake failure like on api.openai.com.
     """
     registry = ws.app.state.registry
+    outward.mark(outward.lan_in_open_mode(ws))  # the auth layer does not see sockets
     if not auth_guard.ws_origin_allowed(ws):
         await ws.close(code=1008)
         return

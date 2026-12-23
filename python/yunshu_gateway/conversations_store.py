@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 from .stores._jsonstore import (
     StoreError,
@@ -419,7 +419,7 @@ def get_store() -> ConversationStore:
     """Process-wide store; rebuilt when the configured directory changes."""
     global _store
     root = settings.get("YUNSHU_CONVERSATIONS_DIR") or str(
-        Path.home() / ".yunshu" / "conversations"
+        paths.home() / "conversations"
     )
     root = str(Path(str(root)).expanduser())
     with _lock:

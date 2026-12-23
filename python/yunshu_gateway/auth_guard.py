@@ -14,7 +14,13 @@ import logging
 from fastapi import HTTPException, Request
 
 from yunshu_engine import settings
-from yunshu_gateway.local_operator import local_console_route, local_operator
+from yunshu_gateway.local_operator import (
+    CROSS_ORIGIN_MESSAGE,
+    cross_origin_write,
+    local_console_route,
+    local_operator,
+    this_machine,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +117,9 @@ def check_permission(request: Request, permission: str) -> None:
             and local_console_route(request, auth_token or "")
         ):
             return  # the console on this machine (stored keys only, no static token)
+        if principal is None and cross_origin_write(request) and this_machine(request):
+            if not request.headers.get("Authorization"):
+                raise HTTPException(status_code=403, detail=CROSS_ORIGIN_MESSAGE)
         if principal is None:
             raise HTTPException(
                 status_code=401,
@@ -133,6 +142,8 @@ def check_permission(request: Request, permission: str) -> None:
     # privileged ops fall through to deny-by-default.
     if permission == "can_infer" or local_operator(request):
         return
+    if cross_origin_write(request) and this_machine(request):
+        raise HTTPException(status_code=403, detail=CROSS_ORIGIN_MESSAGE)
     logger.warning(
         "Privileged endpoint (%s) access denied: no auth configured. "
         "Set YUNSHU_AUTH_TOKEN or YUNSHU_AUTH_DISABLED=true to control access.",

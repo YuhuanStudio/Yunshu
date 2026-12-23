@@ -53,6 +53,7 @@ from .memory_admission import (
     LEVEL_CRITICAL,
     MemoryBusyError,
 )
+from .round_driver.contracts import CHUNK_WAIT
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -2727,10 +2728,11 @@ class BatchRunner(SliceHost):
             job.idle_held_at = time.perf_counter()
         return decision
 
-    def _chunk_refusal(self, row: Any, tokens: int) -> Exception | None:
+    def _chunk_refusal(self, row: Any, tokens: int) -> Any:
         """Why ``row``'s next prefill chunk must not run (None: run it). Admission is a prediction and the host can
         shrink: the chunk's workspace (the K/V was reserved at the first span) has to fit what is free now, own caches
-        given back first; critical pressure counts on the second reading in a row."""
+        given back first; critical pressure counts on the second reading in a row. ``CHUNK_WAIT``: evicted checkpoints are
+        still with the SSD writer; ask again next step, for ``CHUNK_WAIT_S`` at most."""
         gate = self.memory_gate
         if gate is None:
             return None
@@ -2752,22 +2754,30 @@ class BatchRunner(SliceHost):
 
         # critical pressure gives caches back; only a chunk that does not fit ends a row
         if not short() and not twice:
+            row.memory_wait_until = 0.0
             return None
         freed = self.release_held_decode() if gate.held_bytes() else 0
         manager = getattr(self, "apc_manager", None)
         shed = getattr(manager, "shed_ram", None)
         coming = getattr(manager, "coming_bytes", lambda: 0)
-        if shed is not None and need > coming():
+        until = getattr(row, "memory_wait_until", 0.0)
+        # what is already with the writer is not asked for again; a row that is waiting has asked
+        if shed is not None and not until and need > coming():
             freed += int(shed(need - coming()))
-        if coming():
-            # evicted checkpoints the SSD writer still holds: a request is not ended while they are on their way
-            gate.forget()
-            if short():
-                manager.wait_coming(CHUNK_WAIT_S)  # type: ignore[union-attr]
-                mx.clear_cache()
-                freed += 1
         if freed:
             gate.forget()
+        if coming():
+            mx.clear_cache()
+            gate.forget()
+            now = time.monotonic()
+            if short() and (not until or now < until):
+                row.memory_wait_until = until or now + CHUNK_WAIT_S
+                return CHUNK_WAIT
+        # what was on its way did not come (too slow, or a running row holds it): what is still idle goes before a refusal
+        if short() and shed is not None and shed(need):
+            mx.clear_cache()
+            gate.forget()
+        row.memory_wait_until = 0.0
         if not short():
             return None
         if getattr(self, "yield_background", bool)():
@@ -2807,6 +2817,20 @@ class BatchRunner(SliceHost):
         want = gate.pressure_shortfall()
         if want <= 0:
             return
+        if now < getattr(self, "_shed_stalled_until", 0.0):
+            return
+        check = getattr(self, "_shed_check", None)
+        if (
+            check is not None
+            and not getattr(self.apc_manager, "coming_bytes", lambda: 0)()
+        ):
+            self._shed_check = None
+            shed_bytes, active = check
+            if active - mx.get_active_memory() < shed_bytes // 10:
+                # a running request owns those buffers: dropping more entries would only empty the tier
+                self._shed_stalled_until = now + SHED_STALL_S
+                engagement.count("apc_shed_freed_nothing")
+                return
         if store is not None:
             want -= store.reclaim(want)
         # what the writer still holds from the last shed is coming: ask only for the rest
@@ -2815,6 +2839,7 @@ class BatchRunner(SliceHost):
             return
         freed = int(shed(want))
         if freed:
+            self._shed_check = (freed, mx.get_active_memory())
             gate.sheds += 1
             gate.shed_bytes += freed
             logger.warning(
@@ -3356,8 +3381,10 @@ _STOPPED = "the engine is unloading; the request was stopped"
 # pause between two looks at the host while a request waits with nothing else to run
 IDLE_HOLD_POLL_S = 0.05
 # Undelivered tokens a job may hold before it is cancelled (slow / stuck client).
-# the longest a prefill step waits for the SSD writer before it ends a request for memory
+# the longest a row waits for the SSD writer before it ends for memory
 CHUNK_WAIT_S = 5.0
+# after a shed that gave no memory back, the pressure path leaves the cache alone this long
+SHED_STALL_S = 10.0
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
 # long (or at once when its follow-up arrives): a request sent right away does not wait on it

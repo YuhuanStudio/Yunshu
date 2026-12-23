@@ -132,6 +132,8 @@ def _flag_overrides(
             close = settings.close_matches(name)
             hint = f" (did you mean {', '.join(close)}?)" if close else ""
             fail(f"--set {item!r}: unknown setting{hint}", code=2)
+        if name in settings.ENV_ONLY:
+            fail(f"--set {item!r}: {settings.ENV_ONLY[name]}", code=2)
         overrides[name] = value
     return overrides
 

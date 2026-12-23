@@ -502,7 +502,11 @@ def uninstall() -> None:
 
     language = qwen4_first_module("language")
     assert language is not None
-    language.Qwen4ExpBatchInvariantForward._model = _STATE["original"]
+    cls = language.Qwen4ExpBatchInvariantForward
+    if (
+        cls.__dict__.get("_model") is _tf_model
+    ):  # else someone already put their own back
+        cls._model = _STATE["original"]
     saved = _STATE["gdn_original"]
     if "_gated_delta_rows" in language.Qwen4ExpBatchInvariantForward.__dict__:
         del language.Qwen4ExpBatchInvariantForward._gated_delta_rows

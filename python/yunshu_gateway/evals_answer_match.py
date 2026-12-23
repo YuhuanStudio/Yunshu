@@ -27,6 +27,7 @@ from typing import cast
 
 from .conversations_store import ConversationError
 from .evals_grading import render
+from .security import outward
 
 EXTRACTS = ("choice_letter", "last_number", "contains_any", "python_tests")
 _PY_TIMEOUT_S = 20.0
@@ -175,6 +176,8 @@ async def answer_match(
             r.lower().strip() in text for r in _as_list(g["references"]) if r.strip()
         )
     elif extract == "python_tests":
+        if not outward.outward_allowed():
+            raise ConversationError(403, outward.REFUSED, "lan_tools_disabled")
         passed = await run_python(
             program(code_of(reply), g.get("prompt", ""), g["tests"], g["entry_point"]),
             event,
@@ -191,6 +194,8 @@ def validate(g: dict, invalid) -> None:
         invalid(f"yunshu.answer_match extract must be one of {', '.join(EXTRACTS)}")
     if not isinstance(g.get("input"), str):
         invalid("yunshu.answer_match requires a string input")
+    if extract == "python_tests" and not outward.outward_allowed():
+        raise ConversationError(403, outward.REFUSED, "lan_tools_disabled")
     need = {
         "choice_letter": ("reference",),
         "last_number": ("reference",),

@@ -29,6 +29,7 @@ from ..anthropic_version import is_strict, validate_request_body
 from ..auth_guard import actor as _actor
 from ..files_store import FileStore, FileStoreError, get_store, new_id
 from ..ownership import may_access
+from ..security import outward
 from ._api_common import auth, error_response, iso, paginate_ids
 
 logger = logging.getLogger(__name__)
@@ -90,7 +91,7 @@ def _default_client(base_url: str, headers: dict[str, str]) -> httpx.AsyncClient
     if runner.app is None:
         raise RuntimeError("batch runner has no app bound")
     return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=runner.app),
+        transport=httpx.ASGITransport(app=runner.app, client=outward.IN_PROCESS),
         base_url=base_url,
         headers=headers,
         timeout=settings.get("YUNSHU_BATCH_TIMEOUT") or None,
@@ -300,6 +301,8 @@ class BatchJobRunner:
             # A batch recorded before submitters were (or with auth off).
             h["Authorization"] = f"Bearer {token}"
             h["x-api-key"] = str(token)
+        if rec.get("lan"):
+            h[outward.HEADER] = "1"
         if rec["api"] == "anthropic":
             h["anthropic-version"] = "2023-06-01"
         return h
@@ -563,6 +566,7 @@ def _new_record(api: str, prefix: str, request: Request, total: int) -> dict[str
         "output_file_id": None,
         "error_file_id": None,
         "owner": _owner(request),
+        **({"lan": True} if outward.forward_headers() else {}),
         "metadata": None,
         "total": total,
         "counts": {"succeeded": 0, "errored": 0, "canceled": 0, "expired": 0},

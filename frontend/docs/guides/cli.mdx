@@ -29,7 +29,7 @@ Commands that call a server send `Authorization: Bearer <token>` when `YUNSHU_AU
 | Group | Commands |
 |---|---|
 | Get started | `setup`, `doctor`, `pull`, `serve`, `service`, `chat`, `completion` |
-| Server and models | `model` (alias `models`), `config`, `status`, `top`, `launch`, `cache`, `prepare`, `tune` |
+| Server and models | `model` (alias `models`), `config`, `keys`, `status`, `top`, `launch`, `cache`, `prepare`, `tune` |
 | Evaluate and diagnose | `statusline`, `eval`, `bench`, `diagnose` |
 | Inference (calls a running server) | `complete`, `embed`, `tokenize`, `detokenize`, `rerank`, `classify`, `score`, `transcribe`, `speak`, `ocr`, `image`, `image-edit`, `image-variations`, `voices`, `cancel` |
 
@@ -157,6 +157,16 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 | `benchmark MODEL` | Run a local generation benchmark in-process (loads the model with mlx-lm, so it is for text models; it uses the GPU). Options: `--prompt-tokens` (128), `--max-tokens` (256), `--runs`/`-n` (3), `--warmup` (1). |
 
 `load` and `unload` accept `--url`/`-u`.
+
+### `yunshu keys`
+
+API keys from a terminal on the Mac: the way back when a key is lost. It writes the key file the server uses, under the same lock, and a running server picks the change up within a second.
+
+| Subcommand | Purpose |
+|---|---|
+| `list` | Id, name and scopes of every key, never the secret. |
+| `create NAME [--scope infer\|admin]` | A new key; the secret is shown once. |
+| `revoke ID_OR_NAME` | Delete a key. |
 
 ### `yunshu config`
 

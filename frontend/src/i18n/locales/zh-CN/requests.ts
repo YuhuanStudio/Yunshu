@@ -400,5 +400,6 @@ const requests: Shape<typeof zh> = {
   "tile.calmPaused": "暂停中",
   "tile.calmRestarting": "引擎重启中",
   "footer.calm": "{state}，结束后自动更新。",
+  "history.limited": "历史不完整：这个控制台只能读到引擎上自己的请求。要记录全部，请给它管理员密钥（YUNSHU_CONSOLE_ENGINE_TOKEN）。",
 };
 export default requests;

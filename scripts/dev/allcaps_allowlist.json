@@ -1,4 +1,9 @@
 {
+  "yunshu_gateway/local_operator.py:CROSS_ORIGIN_MESSAGE": "error text; not an engine tunable",
+  "yunshu_console/credentials.py:BROWSER_FILE": "file name beside the key file; not an engine tunable",
+  "yunshu_gateway/security/outward.py:HEADER": "protocol header name of a call made for a LAN caller; not an engine tunable",
+  "yunshu_gateway/security/outward.py:ACTOR": "the owner name of a LAN caller in open mode; not an engine tunable",
+  "yunshu_gateway/security/outward.py:REFUSED": "error text; not an engine tunable",
   "yunshu_gateway/realtime/heard_audio.py:GONE": "the text a released audio turn leaves in the prompt; not a tunable",
   "yunshu_gateway/realtime/voice.py:SAVED_PREFIX": "the id prefix of the voices API; not a tunable",
   "yunshu_engine/arch/fish_omni/audio_layout.py:SAMPLE_RATE": "fixed by the Fish Thinker checkpoint's frontend and encoder format; not a tunable",
@@ -28,6 +33,7 @@
   "yunshu_cli/tune.py:READY_TIMEOUT_S": "the longest a measuring server may take to load a model before the tune run gives up (a wait bound, not a tuning knob)",
   "yunshu_common/keys.py:RELOAD_CHECK_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_common/keys.py:SECRET_PREFIX": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_console/store.py:CLOCK_SETTLE_S": "how long an implausibly late clock at start is given to be set right before the console history expires anything; not an engine tunable",
   "yunshu_console/cli.py:DEFAULT_ENGINE": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/discovery.py:DEFAULT_PORTS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_console/discovery.py:GPUQ_JOB_ENV": "name of the environment variable gpuq exports to its jobs; discovery skips engines that carry it (not a tuning knob)",
