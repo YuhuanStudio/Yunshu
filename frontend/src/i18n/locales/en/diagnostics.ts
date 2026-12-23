@@ -290,6 +290,10 @@ const diagnostics: Shape<typeof zh> = {
   "lease.granted": "running",
   "lease.waiting": "waiting for memory",
   "lease.revoking": "giving memory back",
+  "fix.load": "Load a model",
+  "fix.models": "Manage models",
+  "fix.cache": "Clear the prefix cache",
+  "fix.requests": "See the requests",
   "bundle.done": "Downloaded {name}. It holds no prompts and no keys.",
   "bundle.missing":
     "This engine has no bundle endpoint yet; use Copy diagnostics instead.",

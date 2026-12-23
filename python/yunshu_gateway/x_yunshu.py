@@ -650,6 +650,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
             ("prefill_start", "t_prefill_start"),
             ("prefill_end", "t_prefill_end"),
             ("first_decode", "t_first"),
+            ("decode_end", "t_last"),
         ):
             value = getattr(st, attr, 0)
             if value:
@@ -666,6 +667,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
         },
         "durations_ms": {
             "model_lease": duration("model_lease_start", "model_lease"),
+            "media_prepare": duration("media_start", "media_end"),
             "gateway_admit": duration("gateway_receive", "gateway_admit"),
             "engine_queue": duration("engine_submit", "engine_admit"),
             "template_tokenize": duration("template_start", "template_end"),
@@ -674,6 +676,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
             else (getattr(st, "cache_reload_ms", None) if st is not None else None),
             "prefill": duration("prefill_start", "prefill_end"),
             "first_decode": duration("prefill_end", "first_decode"),
+            "decode": duration("first_decode", "decode_end"),
             "sse_first_flush": duration("first_decode", "sse_first_flush"),
         },
         "clock": "perf_counter",

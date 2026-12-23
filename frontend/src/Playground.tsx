@@ -2902,11 +2902,18 @@ function PlaygroundPage({
               void transfer().then((x) => x.downloadConversation(entry, format))
             }
             onExport={() =>
-              void transfer().then((x) => x.downloadLibrary(library))
+              void transfer().then((x) =>
+                x.downloadLibrary(library, connection.baseUrl),
+              )
             }
             onImport={(file) =>
               void transfer().then((x) =>
-                x.importLibrary(file, () => libraryRef.current, updateLibrary),
+                x.importLibrary(
+                  file,
+                  () => libraryRef.current,
+                  updateLibrary,
+                  connection.baseUrl,
+                ),
               )
             }
             onResume={resume}

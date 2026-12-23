@@ -46,6 +46,7 @@ export interface EngineHistoryPoint {
 
 export interface UseEngineResult {
   newConsoleBuild: boolean;
+  staleConsoleBuild: boolean;
   status: EngineStatus | null;
   phase: EngineConnectionPhase;
   error: string | null;
@@ -187,6 +188,7 @@ export function useEngine(connection: Connection): UseEngineResult {
   /** The engine's answers came through the console process (it can say when the engine went away). */
   const consoleSeenRef = useRef(false);
   const [newConsoleBuild, setNewConsoleBuild] = useState(false);
+  const [staleConsoleBuild, setStaleConsoleBuild] = useState(false);
   const [nextRetryAt, setNextRetryAt] = useState<number | null>(null);
   /** The connection whose engine-side history was already requested. */
   const historyAskedRef = useRef<symbol | null>(null);
@@ -288,6 +290,7 @@ export function useEngine(connection: Connection): UseEngineResult {
               !force && cached && Date.now() - cached.at < alertsMaxAgeMs()
                 ? cached.value
                 : await fetchConsoleState(apiConnection, controller.signal);
+            if (recorder) setStaleConsoleBuild(recorder.buildStale);
             if (recorder?.buildId) {
               const pageBuild = document.querySelector<HTMLMetaElement>(
                 'meta[name="yunshu-build"]',
@@ -702,6 +705,7 @@ export function useEngine(connection: Connection): UseEngineResult {
   return {
     outage,
     newConsoleBuild,
+    staleConsoleBuild,
     status,
     phase: stateForConnection.phase,
     error: stateForConnection.error,

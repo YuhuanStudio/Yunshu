@@ -21,6 +21,7 @@ const keys: Shape<typeof zh> = {
   "secret.label": "完整密钥",
   "secret.use":
     "客户端通过 Authorization: Bearer 发送，或设置为环境变量 {env}。",
+  "secret.useHere": "在这个控制台使用此密钥",
   "secret.done": "我已保存",
   "list.title": "密钥",
   "list.description":
