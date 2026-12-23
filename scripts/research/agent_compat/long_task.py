@@ -342,6 +342,11 @@ def run_turn(cmd, env, cwd, cancel: bool):
     return proc.returncode, so, se, note
 
 
+def run_name(agent: str, out: Path) -> str:
+    """One directory per job and phase: the sessions of an earlier job must not be continued."""
+    return f"long_{agent}_{out.parent.name}_{out.name}"
+
+
 def run_agent(
     agent, srv, info, out: Path, deadline: float, proxy_port: int, limit: int
 ) -> dict:
@@ -350,8 +355,8 @@ def run_agent(
     from capture_proxy import CaptureProxy
     from e2e_agents import apply_launch_config, final_text
 
-    run = census.BUILD / "runs" / f"long_{agent}_{out.name}"
-    work = census.BUILD / "work" / f"long_{agent}_{out.name}"
+    run = census.BUILD / "runs" / run_name(agent, out)
+    work = census.BUILD / "work" / run_name(agent, out)
     run.mkdir(parents=True, exist_ok=False)
     work.mkdir(parents=True, exist_ok=False)
     make_repo(work)
@@ -459,6 +464,10 @@ def dry_problems(results: list[dict]) -> list[str]:
     ]
 
 
+def dry_passed(results: list[dict]) -> list[str]:
+    return [r["agent"] for r in results if r["turns"] and not dry_problems([r])]
+
+
 def main(argv=None) -> int:
     sys.path.insert(0, str(HERE.parents[2] / "python"))
     sys.path.insert(0, str(HERE))
@@ -525,9 +534,12 @@ def main(argv=None) -> int:
             )
     finally:
         srv.kill()
-    if a.dry:
-        broken += dry_problems(results)
-        print("dry problems:", broken, flush=True)
+    if a.dry:  # a client that fails here is left out of the real run; the others go on
+        problems = dry_problems(results)
+        print("dry problems:", broken + problems, flush=True)
+        ok = dry_passed(results)
+        (out / "agents_ok").write_text(",".join(ok))
+        return 0 if ok else 1
     return 1 if broken or not results else 0
 
 

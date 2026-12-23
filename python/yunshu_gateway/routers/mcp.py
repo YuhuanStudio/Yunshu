@@ -280,6 +280,7 @@ async def _tool_generate(
     from ..wire.parsers.sampled import SAMPLING_KEYS
     from ..wire.parsers.sampled import parse as parse_sampled
     from ..wire.request import to_engine_kwargs
+    from ..x_yunshu import account_tokens, reserve_quota
 
     _smp: dict[str, Any] = {f: args.get(f) for f in SAMPLING_KEYS}
     fill_sampling(_smp, model_path_for(registry, model))
@@ -323,9 +324,13 @@ async def _tool_generate(
                 JSONRPCError.INTERNAL_ERROR, "No engine available", req_id
             )
 
+        reserve_quota(max_tokens)  # the key's daily tokens, as on the chat route
         state = await engine.generate(
             prompt=messages,
             **to_engine_kwargs(creq, cancel_event=_cancel_event.get()),
+        )
+        account_tokens(
+            state.get("prompt_tokens") or 0, state.get("completion_tokens") or 0
         )
         text = state.get("text", "")
 
@@ -339,6 +344,11 @@ async def _tool_generate(
             req_id,
         )
 
+    except HTTPException as e:  # the key has no room: say so
+        return _rpc_response(
+            {"content": [{"type": "text", "text": str(e.detail)}], "isError": True},
+            req_id,
+        )
     except Exception as e:
         logger.error(f"MCP generate error: {e}", exc_info=True)
         return _rpc_response(
