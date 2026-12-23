@@ -151,16 +151,18 @@ Each part is separate; use any subset. You supply the checkpoints. `scripts/` me
 | Drama-3 (voice) | Text to speech | `python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4` (needs PyTorch) | 21 GiB |
 | Thinker (experimental: prefix reuse is not finished) | Answers from audio or text in `/v1/chat/completions` | `python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4` (`--bits 8` is an option, below) | 21 GiB (4-bit), 37 GiB (8-bit) |
 
-**Thinker: 4-bit or 8-bit.** Measured teacher-forced against the original bf16 weights computed exactly in fp32, on
-4,096 tokens of English and Chinese text:
+**Thinker: 4-bit or 8-bit.** Quality is measured teacher-forced against the original weights computed exactly, on
+4,096 tokens of English and Chinese text; speed and memory on an M5 Max with the MTP head.
 
-| Build | Weights | KL divergence (mean) | Same next token | Perplexity (original: 9.85) |
-| --- | --- | --- | --- | --- |
-| 4-bit (default) | 21 GiB | 0.096 | 84.7 % | 10.52 |
-| 8-bit | 37 GiB | 0.0084 | 95.7 % | 9.88 |
+| Build | Weights | Memory while serving | Decode | First token (8 s clip) | KL divergence | Same next token | Perplexity (original 9.85) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 4-bit (default) | 21 GiB | 27 GB | 79 tok/s | 120-210 ms | 0.096 | 84.7 % | 10.52 |
+| 8-bit | 37 GiB | 44 GB | 65 tok/s | 140-250 ms | 0.0084 | 95.7 % | 9.88 |
+| original bf16, for comparison | 67 GiB | not served | | | 0.0096 | 95.4 % | |
 
-8-bit is much closer to the original and needs 16 GiB more memory. These are text-only numbers; how audio answers
-differ between the two has not been measured.
+4-bit stays the default because a voice conversation needs the speed. Choose 8-bit (`--bits 8`) when answers matter
+more than latency, for example long or factual replies, and 17 GB of extra memory is free: it is as close to the
+original as running the original in bf16 would be. These are text-only measurements.
 
 Serve and switch on (one `--models-dir` holding the chat model, an ASR model and the voice):
 
