@@ -102,10 +102,11 @@ def run_cases(client, model: str, max_tokens: int) -> dict:
 def serve(pydir: str, py: str, model_dir: str, port: int, log: str):
     env = dict(os.environ, PYTHONPATH=pydir, YUNSHU_MODEL=model_dir)
     env.pop("YUNSHU_MULTI_MODEL", None)
-    p = subprocess.Popen(
-        [py, "-m", "uvicorn", "--app-dir", pydir, "yunshu_gateway.main:app", "--host", "127.0.0.1", "--port", str(port)],
-        env=env, stdout=open(log, "w"), stderr=subprocess.STDOUT, start_new_session=True,
-    )  # fmt: skip
+    with open(log, "w") as out:
+        p = subprocess.Popen(
+            [py, "-m", "uvicorn", "--app-dir", pydir, "yunshu_gateway.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True,
+        )  # fmt: skip
     for _ in range(900):
         try:
             urllib.request.urlopen(f"http://127.0.0.1:{port}/health/ready", timeout=2).read()
@@ -119,7 +120,8 @@ def serve(pydir: str, py: str, model_dir: str, port: int, log: str):
 
 
 def compare(a: str, b: str) -> int:
-    ra, rb = json.load(open(a))["cases"], json.load(open(b))["cases"]
+    with open(a) as fa, open(b) as fb:
+        ra, rb = json.load(fa)["cases"], json.load(fb)["cases"]
     bad = 0
     for name in sorted(set(ra) | set(rb)):
         same = json.dumps(ra.get(name), sort_keys=True) == json.dumps(rb.get(name), sort_keys=True)
@@ -155,8 +157,11 @@ def main() -> int:
     finally:
         proc.terminate()
         proc.wait(timeout=60)
-    lines = [l for l in open(log).read().splitlines() if any(k in l for k in ("Load probe ok", "Reasoning tokens", "Turn end", "Framed-message", "Tool-call format", "no Yunshu family"))]
-    json.dump({"model": model, "pydir": a.pydir, "cases": cases, "profile_log": lines}, open(a.out, "w"), indent=1, ensure_ascii=False)
+    with open(log) as log_file:
+        text = log_file.read()
+    lines = [l for l in text.splitlines() if any(k in l for k in ("Load probe ok", "Reasoning tokens", "Turn end", "Framed-message", "Tool-call format", "no Yunshu family"))]
+    with open(a.out, "w") as out:
+        json.dump({"model": model, "pydir": a.pydir, "cases": cases, "profile_log": lines}, out, indent=1, ensure_ascii=False)
     print(json.dumps({k: ("error" if "error" in v else "ok") for k, v in cases.items()}))
     return 0
 

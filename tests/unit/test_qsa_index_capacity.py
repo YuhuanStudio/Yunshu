@@ -4,6 +4,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.qsa_segments import install_reader  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity as cap  # noqa: E402
 
 
@@ -241,6 +242,7 @@ def small_segments(monkeypatch):
     monkeypatch.setattr(cap, "seg_min", 16)
     monkeypatch.setattr(cap, "seg_tail", 8)
     monkeypatch.setattr(cap, "seg_rows_max", 2)
+    install_reader(monkeypatch)
 
 
 def test_short_cache_does_not_segment(small_segments):

@@ -23,6 +23,14 @@ from yunshu_gateway.realtime import session as rt
 from yunshu_gateway.realtime.conversation import ConversationItem
 
 
+@pytest.fixture(autouse=True)
+def _free_turn_model(monkeypatch):
+    """Sessions of these tests are never closed: each test starts with the turn model unused."""
+    from yunshu_gateway.realtime import semantic_turn
+
+    monkeypatch.setattr(semantic_turn, "_users", set())
+
+
 class FakeDetector:
     def __init__(self, script):
         self.script = list(script)
@@ -320,3 +328,84 @@ async def test_an_eager_end_while_a_reply_runs_is_answered_too():
     await _settle(s)
     assert "input_audio_buffer.committed" in s.wire()
     assert "response.created" in s.wire()
+
+
+@pytest.mark.asyncio
+async def test_a_place_on_the_turn_model_is_given_back_and_asked_for_again(
+    monkeypatch,
+):
+    from yunshu_gateway.realtime import executor, semantic_turn
+    from yunshu_gateway.realtime.session import RealtimeSession
+
+    async def run(fn):
+        return fn()
+
+    monkeypatch.setattr(executor, "run_on_mlx", run)
+    monkeypatch.setattr(semantic_turn, "_users", set())
+
+    def session():
+        s = RealtimeSession.__new__(RealtimeSession)
+        s.session = SimpleNamespace(
+            turn_detection={"type": "semantic_vad"}, to_dict=dict
+        )
+        s.sent = []
+
+        async def send(event):
+            s.sent.append(event)
+
+        s.send_event = send
+        s._vad_speaking = False
+        s._semantic = semantic_turn.SemanticTurn(s, detector_factory=object)
+        return s
+
+    # no limit unless one is set
+    free = [session() for _ in range(4)]
+    assert all([await s._semantic.ensure() for s in free])
+    for s in free:
+        s._semantic.close()
+    monkeypatch.setenv("YUNSHU_REALTIME_TURN_SESSIONS", "1")
+    first, second = session(), session()
+    assert await first._semantic.ensure()
+    assert not await second._semantic.ensure()
+    assert not await second._semantic.ensure()
+    notices = [e for e in second.sent if "x_yunshu_notice" in e]
+    assert len(notices) == 1 and "energy VAD" in notices[0]["x_yunshu_notice"]
+    # the first one turns detection over to the energy VAD: its place is free
+    first.session.turn_detection = {"type": "server_vad"}
+    first._leave_turn_model()
+    assert first._semantic is None
+    second._vad_speaking = True
+    assert not await second._semantic.ensure()  # not within a turn
+    second._vad_speaking = False
+    assert await second._semantic.ensure()
+
+
+@pytest.mark.asyncio
+async def test_minutes_of_silence_drop_the_detector_and_sound_wakes_it(monkeypatch):
+    from yunshu_engine.memory_ledger import get_ledger
+    from yunshu_gateway.realtime import executor, semantic_turn
+
+    async def run(fn):
+        return fn()
+
+    class Detector:
+        def state_bytes(self):
+            return 7
+
+    monkeypatch.setattr(executor, "run_on_mlx", run)
+    monkeypatch.setattr(semantic_turn, "_users", set())
+    session = SimpleNamespace(_vad_speaking=False)
+    turn = semantic_turn.SemanticTurn(session, detector_factory=Detector)
+    silence, speech = b"\0\0" * 24000, (2000).to_bytes(2, "little") * 24000
+    assert not turn.sleeps(silence, 24000, busy=False)
+    assert await turn.ensure()
+    rows = {r["owner"]: r for r in get_ledger().snapshot()}
+    assert rows["realtime:turn_model"]["bytes"] >= 7
+    assert not any(turn.sleeps(silence, 24000, busy=False) for _ in range(178))
+    assert turn.sleeps(silence, 24000, busy=False) and turn.detector is None
+    assert not semantic_turn._users
+    assert not turn.sleeps(speech, 24000, busy=False)
+    assert await turn.ensure() and turn.detector is not None
+    for _ in range(200):  # a reply or a turn in progress keeps it awake
+        assert not turn.sleeps(silence, 24000, busy=True)
+    turn.close()

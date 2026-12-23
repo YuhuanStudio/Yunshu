@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import os
 import re
@@ -1131,13 +1132,11 @@ def _learn(now: float) -> dict:
             k: round(v[1] * gpuq_overrun.OVERRUN_MARGIN, 1) for k, v in last.items()
         }
         _LEARNED.update(t=now, peaks=peaks, floors=floors)
-        try:
+        with contextlib.suppress(OSError):
             _write(
                 paths.root / "learned.json",
                 {"t": now, "peaks": peaks, "floors": floors},
             )
-        except OSError:
-            pass
     return _LEARNED
 
 

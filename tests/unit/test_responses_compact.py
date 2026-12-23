@@ -136,7 +136,8 @@ def test_compact_endpoint_shape(env):
     cmp_ = out[-1]
     assert cmp_["id"].startswith("cmp_")
     assert cmp_["encrypted_content"].startswith("yunshu1c:")
-    assert unseal_compaction(cmp_["encrypted_content"]) == SUMMARY
+    sealed = unseal_compaction(cmp_["encrypted_content"])
+    assert sealed.startswith(SUMMARY) and "> print(1)" in sealed
     (call,) = summaries
     assert call["instr"] == "keep file names" and call["model"] == "m"
     t = call["transcript"]
@@ -945,3 +946,83 @@ def test_the_task_and_results_survive_the_turn_after_a_compaction(env, monkeypat
     )
     sent = json.dumps(convert_to_messages(inner.calls[-1]))
     assert "THETASK" in sent and "FIRSTRESULT" in sent and "SECOND" in sent
+
+
+def test_responses_keeps_the_newest_results_word_for_word_across_compactions(
+    env, monkeypatch
+):
+    client, inner, summaries = env
+    monkeypatch.setattr(
+        ctx,
+        "_count_tokens",
+        lambda _r, msgs, model=None: 5000 if len(msgs) > 2 else 1,
+    )
+    history = [_u("THETASK")]
+    for n in range(3):
+        history += [
+            {
+                "type": "function_call",
+                "call_id": f"c{n}",
+                "name": "f",
+                "arguments": "{}",
+            },
+            {"type": "function_call_output", "call_id": f"c{n}", "output": f"OUT{n}"},
+        ]
+        r = client.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "input": history,
+                "context_management": _threshold(1000),
+            },
+        )
+        block = r.json()["output"][0]
+        assert block["type"] == "compaction", n
+        sent = json.dumps(convert_to_messages(inner.calls[-1]))
+        assert "THETASK" in sent and f"> OUT{n}" in sent
+        history.append(block)
+    assert len(summaries) == 3
+
+
+@pytest.mark.parametrize("path", ["/v1/responses/compact", "/v1/responses"])
+def test_a_picture_given_by_file_id_reaches_the_summary(
+    env, monkeypatch, tmp_path, path
+):
+    """B-515: the summary is made before the response resolves file ids."""
+    from yunshu_gateway.files_store import get_store
+
+    monkeypatch.setenv("YUNSHU_FILES_DIR", str(tmp_path / "files"))
+    client, summaries = env[0], env[2]
+    png = b"\x89PNG\r\n\x1a\n" + b"0" * 32
+    meta = get_store().put(
+        png, "a.png", purpose="vision", mime_type="image/png", owner="owner"
+    )
+    content = [
+        {"type": "input_text", "text": "look " * 200},
+        {"type": "input_image", "file_id": meta["id"]},
+    ]
+    body = {
+        "model": "m",
+        "input": [
+            {"type": "message", "role": "user", "content": content},
+            {"type": "message", "role": "assistant", "content": "seen"},
+            {"type": "message", "role": "user", "content": "again"},
+        ],
+    }
+    if path == "/v1/responses":
+        body["context_management"] = _threshold(10)
+    reply = client.post(path, json=body)
+    assert reply.status_code == 200, reply.text
+    sent = json.dumps([s["messages"] for s in summaries])
+    assert "data:image/png;base64," in sent and '"url": null' not in sent
+    missing = dict(
+        body,
+        input=[
+            {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_image", "file_id": "file-nothing"}],
+            }
+        ],
+    )
+    assert client.post(path, json=missing).status_code == 404

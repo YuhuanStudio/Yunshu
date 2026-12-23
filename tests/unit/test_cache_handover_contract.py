@@ -39,6 +39,7 @@ from tests.support.cache_cells import (
     isolated,
     make,
 )  # noqa: E402
+from tests.support.qsa_segments import install_reader  # noqa: E402
 from yunshu_engine import apc_manager as apm  # noqa: E402
 from yunshu_engine import apc_reference, settings  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity as cap  # noqa: E402
@@ -112,6 +113,7 @@ def env(tmp_path, monkeypatch):
         ("seg_rows_max", 2),
     ):
         monkeypatch.setattr(cap, name, value)
+    install_reader(monkeypatch)
     installed = getattr(
         cap._language().QSAKVCache.__dict__.get("update_indexer"),
         "_yunshu_index_capacity",

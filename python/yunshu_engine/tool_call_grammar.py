@@ -1055,6 +1055,8 @@ class ToolCallGuide:
         walked along the draft path and the guide rewound; positions after a draft
         the grammar rejects, or that arms a constraint, are left unconstrained
         (the round discards them)."""
+        # draft prefixes after which nothing is valid: the token drawn there is meaningless
+        self.dead_paths = set()
         if not self.constrained:
             return None
         out = np.full((n_pos, self.grammar.words), -1, dtype=np.int32)
@@ -1068,6 +1070,7 @@ class ToolCallGuide:
                     if not i:
                         raise
                     out[i] = 0
+                    self.dead_paths.add(tuple(int(d) for d in drafts[:i]))
                     break
                 if i >= len(drafts):
                     break

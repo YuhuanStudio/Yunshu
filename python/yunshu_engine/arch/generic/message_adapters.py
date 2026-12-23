@@ -59,13 +59,15 @@ class HarmonyMessageAdapter(MessageAdapter):
 
 
 class Gemma4MessageAdapter(MessageAdapter):
-    """Gemma4: Special system message handling + turn structure.
+    """Gemma 4: the leading system message keeps its own turn (its template writes ``<|turn>system``) and
+    consecutive messages of one role become one turn. A conversation may start with the assistant: the template
+    renders it as it is.
 
-    Gemma4 models expect:
-    - System message merged into first user turn as context
-    - Strict alternation (no consecutive same-role messages)
-    - Tool calls as function_call blocks in assistant messages
-    """
+    A served request never brings a system message in the middle here: ``message_adapter.place_instructions``
+    runs first, for every family, and moves it (into the user turn before it as a ``<system-reminder>``, into a
+    ``[System note]`` user turn, or into the leading system message around tool calls).
+
+    Up to 12-23 the system message was put in front of the first user message, as Gemma 1 to 3 need it."""
 
     @staticmethod
     def _extract_text(content) -> str:
@@ -86,7 +88,6 @@ class Gemma4MessageAdapter(MessageAdapter):
 
     def adapt(self, messages: list[dict]) -> list[dict]:
         adapted: list[dict] = []
-        system_prefix = ""
         prev_role = None
 
         for msg in messages:
@@ -98,25 +99,12 @@ class Gemma4MessageAdapter(MessageAdapter):
 
             if role == "system":
                 content = self._extract_text(raw)
-                # ACCUMULATE multiple system messages — the old
-                # `system_prefix = content` overwrote, so with ≥2 system msgs (e.g. a
-                # cached_content context doc prepended ahead of the request's own system
-                # message) all but the LAST were silently dropped. Gemma-4 is the flagship
-                # model + the cached_content→Gemma path is exactly explicit_cache's purpose.
-                system_prefix = (
-                    f"{system_prefix}\n\n{content}" if system_prefix else content
-                )
-                # A system message is a TURN BOUNDARY — reset prev_role so a
-                # following user/assistant isn't merged into the one BEFORE the system msg.
-                # The old code left prev_role unchanged, so [user, system, user] collapsed
-                # the two user turns into one merged turn (silent structure loss on the
-                # flagship Gemma-4 path; mid-conversation system messages are common).
+                if adapted and prev_role == "system":
+                    adapted[-1]["content"] += f"\n\n{content}"
+                else:  # called without place_instructions: a turn of its own
+                    adapted.append({"role": "system", "content": content})
                 prev_role = "system"
                 continue
-
-            if role == "user" and system_prefix and not adapted:
-                content = _prepend_text(content, system_prefix)
-                system_prefix = ""
 
             # Merge consecutive same-role messages (but only plain text;
             # if the current or previous message carries structured fields
@@ -148,23 +136,9 @@ class Gemma4MessageAdapter(MessageAdapter):
             adapted.append(new_msg)
             prev_role = role
 
-        # Ensure starts with user
-        if adapted and adapted[0]["role"] != "user":
-            adapted.insert(0, {"role": "user", "content": ""})
-
-        # If system_prefix was never consumed (no user messages), surface it.
-        # With turns present, prepend to the first; with NO turns at all (a
-        # system-only "begin in this persona" request), INJECT a user turn carrying it —
-        # the old `system_prefix and adapted` guard dropped the orphan system_prefix when
-        # adapted was [], so adapt() returned [], the Gemma template raised on the empty
-        # message list → plaintext fallback → the system prompt was 100% lost.
-        if system_prefix:
-            if adapted:
-                adapted[0]["content"] = _prepend_text(
-                    adapted[0]["content"], system_prefix
-                )
-            else:
-                adapted.append({"role": "user", "content": system_prefix})
+        # a system-only request ("begin in this persona") is sent as the user's
+        if len(adapted) == 1 and adapted[0]["role"] == "system":
+            adapted[0]["role"] = "user"
 
         return adapted
 

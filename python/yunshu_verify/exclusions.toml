@@ -5600,3 +5600,27 @@ reason = "zero keeps no features: the store is bounded in bytes and gives back t
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_vision_feature_cache.py::test_the_store_is_bounded_in_bytes_and_gives_back_oldest_first"]
+
+[[exclude]]
+id = "kernel:moe_prefill"
+kind = "unit-tested"
+reason = "the route floor, the load self-test's verdicts and which module takes the path; the engaged kernels run on NAX hardware (scripts/research/moe_grouped_probe.py, job 1223-014226)"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_moe_prefill_shared.py::test_certify_passes_only_a_bit_identical_path", "tests/unit/test_moe_prefill_shared.py::test_only_a_certified_module_takes_the_long_path_and_rows_come_back_in_route_order"]
+
+[[exclude]]
+id = "kernel:moe_grouped_gemm"
+kind = "unit-tested"
+reason = "the grouped GEMM against mlx's sorted gather, bit for bit, where the hardware admits it"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_qwen4_moe_prefill.py::test_grouped_gemm_is_bit_exact_vs_sorted_gather", "tests/unit/test_qwen4_moe_prefill.py::test_grouped_decline_matrix"]
+
+[[exclude]]
+id = "feature:moe_prefill_grouped@omni_speech"
+kind = "unit-tested"
+reason = "Qwen3-Omni's thinker takes the path by structure through the same install; served with identical output through Engine (job 1223-013214), no speech request made"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_moe_prefill_shared.py::test_a_module_is_found_by_its_shape_and_another_activation_takes_the_grouped_path"]

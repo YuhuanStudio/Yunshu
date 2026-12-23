@@ -114,7 +114,7 @@ def _rows(d, Request, tag: int):
 @pytest.mark.parametrize("draft", [True, False])
 def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
     """Warm-up request first (one-time allocations belong to no row), then two identical rounds of two rows: each round's
-    held bytes equal the allocator's delta for it (the prompt-end replay blocks are not KV)."""
+    held bytes equal the allocator's delta for it (the prompt-end replay blocks are not KV and are dropped first)."""
     from yunshu_engine.kernels import buffer_cache
     from yunshu_engine.kernels.tensorfold import lane_qmm
     from yunshu_engine.round_driver import replay
@@ -147,10 +147,19 @@ def test_live_kv_matches_the_allocator_delta_of_the_rows(tiny, draft):
         lane_qmm._xs_cache.clear()
         base = _active()
         before = set(_arrays())
-        _rows(d, Request, tag)
+        # no reuse inside the window: a freed buffer handed out again is larger than the array that takes it, and the
+        # allocator counts the buffer (what it holds then depends on the sizes earlier tests left behind)
+        limit = mx.set_cache_limit(0)
+        try:
+            _rows(d, Request, tag)
+        finally:
+            mx.set_cache_limit(limit)
         held, idle = d.live_kv_bytes()
         lane_qmm._xs_cache.clear()
-        delta = _active() - base - replay.resident_bytes()
+        # dropped, not subtracted: its bytes are the arrays' sizes, the allocator holds their rounded-up buffers, and how many
+        # blocks it keeps depends on the tests before this one (265804 B in the full suite, over the 256 KiB limit)
+        replay.clear()
+        delta = _active() - base
         assert held > 0 and idle >= 0
         # the rows' arrays are what the allocator holds for them, up to small per-row scratch (token buffers, logits)
         assert delta >= held * 0.98, (held, delta)

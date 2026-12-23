@@ -76,7 +76,7 @@ from ..blocks.head import draw_logits, row_logprobs, top_logprobs_device
 from ..blocks.linear import ONE_ROW_HITS
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
-from ..constrained_spec import PENALTY_CONTEXT, forced_tokens
+from ..constrained_spec import PENALTY_CONTEXT, forced_tokens, take_fault
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
 from ..prompt_ids import ids_array
@@ -3794,14 +3794,29 @@ class RoundDriver:
         row.drafts, row.draft_dev, row.nd = [], None, 0
         before = row.pending
         used = 0
+        dead = getattr(row.req.guide, "dead_paths", None)
         for t in committed:
             used += 1
             row.generated += 1
             row.context.append(t)
             guide_cut = False
+            if dead and tuple(committed[: used - 1]) in dead:
+                # every draft up to a dead end was accepted: this token was drawn from a mask that
+                # forbids everything. The request fails at this event, after the tokens in front of it (a stop
+                # string they complete ends the reply first). Not on ``guide.fault``: that fails the whole step.
+                error = GrammarDeadEndError(
+                    "Grammar constraint has no valid next token"
+                )
+                out.append(Event(row.req.handle, t, fault=error))
+                break
             if row.req.guide is not None:
                 guide_cut = row.req.guide.arms(t)
                 row.req.guide.feed(t)
+                # a forced call the grammar rejects records its fault in ``feed``: it fails at this event too
+                rejected = take_fault(row.req.guide)
+                if rejected is not None:
+                    out.append(Event(row.req.handle, t, fault=rejected))
+                    break
             finish = None
             if t in self.stop_tokens:
                 finish = "stop"
@@ -3836,6 +3851,10 @@ class RoundDriver:
                     break
             if guide_cut:
                 break
+        if dead:
+            row.req.guide.dead_paths = (
+                set()
+            )  # that window is consumed: its dead ends say nothing later
         row.pending = committed[used - 1]
         if row.penalty is not None:
             # count what a serial run would have fed: the old pending token and every kept token
