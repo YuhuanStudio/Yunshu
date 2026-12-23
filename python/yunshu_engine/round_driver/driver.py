@@ -3915,9 +3915,10 @@ class RoundDriver:
                 ]
             return lp
 
-        if getattr(row, "code_fault", None) is not None:
+        fault = getattr(row, "code_fault", None)
+        if fault is not None:
             row.generated += 1
-            self._fault_row(row, committed[0], row.code_fault, out)
+            self._fault_row(row, committed[0], fault, out)
             return 1
         per_row = isinstance(extra, PerRow)
         lp = report(committed[0], extra[0] if per_row else extra)
