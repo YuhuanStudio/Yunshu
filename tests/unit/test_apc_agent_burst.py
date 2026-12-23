@@ -98,3 +98,12 @@ def test_emptying_the_tier_hands_the_longest_new_tip_to_the_writer_first(tmp_pat
     m.shed_ram(1)  # a part of the tier: the shortest goes
     assert order[-1] == 100
     m.close()
+
+
+def test_the_checkpoint_just_stored_is_not_the_one_evicted(tmp_path):
+    m = _manager(tmp_path)
+    m._exact_cache_max = 1
+    _store(m, 0, 300)
+    _store(m, 1, 100)  # shorter than the only other, protected, entry
+    assert _in_ram(m, 1, 100)
+    m.close()

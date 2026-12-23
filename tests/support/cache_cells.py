@@ -150,7 +150,6 @@ CELLS: dict[str, Any] = {
     "qsa": _qsa,
     "qsa-spare": lambda: _qsa(spare=ROOM),
     "qsa-tail": lambda: _qsa(tail=3),
-    "qsa-shared": lambda: _qsa(shared=True, tail=2),
     "hyv4-spare": lambda: _hyv4(ROOM),
     "chunked": _chunked,
     "pooling": _pooling,

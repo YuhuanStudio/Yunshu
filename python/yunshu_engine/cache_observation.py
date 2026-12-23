@@ -91,7 +91,7 @@ class ObservedCache(collections.OrderedDict):
         # SPEC-66: an advisory guard (callable key -> bool). Eviction (popitem(last=False))
         # takes the first UNPROTECTED key instead of the front, so the newest checkpoint of an
         # active conversation is the last thing budget eviction takes, not the first. When
-        # every entry is protected the SHORTEST goes (the oldest of equals): the eviction loop
+        # every entry is protected the SHORTEST goes (the oldest of equals, never the newest): the eviction loop
         # always makes progress, and a long conversation waiting on its sub-agents is not the
         # one thrown out for being the oldest (B-143).
         self.protect = protect
@@ -123,7 +123,8 @@ class ObservedCache(collections.OrderedDict):
         try:
             victim = next((k for k in self if not self.protect(k)), None)
             if victim is None:
-                victim = min(self, key=lambda k: len(self[k].token_ids))
+                # never the newest: under a count cap it is already in the table when eviction runs
+                victim = min(list(self)[:-1], key=lambda k: len(self[k].token_ids))
             if victim != next(iter(self)):
                 super().move_to_end(victim, last=False)
         except Exception:
