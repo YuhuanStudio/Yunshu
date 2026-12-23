@@ -442,10 +442,9 @@ class DFlashBatch(DecodeSet):
                     )[0]
                     draws.append((targets, None, extra))
                 else:
-                    drawn = row_logits[None]
-                    from yunshu_engine.round_driver.driver import tree_targets
-
-                    targets, lp = tree_targets(r, drawn, w.shape, w.tokens)
+                    targets, lp = driver.tree_targets(
+                        r, row_logits[None], w.shape, w.tokens
+                    )
                     draws.append((targets, lp, None))
             mx.async_eval(*[d[0] for d in draws])
             prof.mark("verify", *[d[0] for d in draws])
