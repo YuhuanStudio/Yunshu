@@ -4227,33 +4227,104 @@ class YunshuAPCManager(APCManager):
     prefill_grid: Any = (
         None  # the atom grid of a layer that is not split-invariant (set at init)
     )
-    # the prefix caches of all loaded models share one RAM budget: (what this one may take now, about to hold so much)
-    shared_limit: Any = None
-    shared_claim: Any = None
+    # its part in the RAM budget the caches of all loaded models share (``apc/shared_budget.py``); None: on its own
+    share: Any = None
     _own_max_bytes: int = 0
-    held_bytes: int = 0  # the resident bytes as last counted; read without the lock
+    _held: tuple[int, tuple[int, ...]] = (0, ())
 
     @property
     def memory_max_bytes(self) -> int:
+        limit = (
+            None
+            if self.share is None
+            else self.share.limit(background=_BACKGROUND.get())
+        )
         own = self._own_max_bytes
-        limit = None if self.shared_limit is None else self.shared_limit()
         return own if limit is None else min(own, limit)
 
     @memory_max_bytes.setter
     def memory_max_bytes(self, value: int) -> None:
         self._own_max_bytes = int(value)
 
-    def _count_held(self) -> None:
-        """What this cache holds now, for the caches it shares the budget with."""
-        if self.shared_limit is not None:
-            self.resident_bytes()
+    def own_max_bytes(self) -> int:
+        return self._own_max_bytes
 
-    def shed_to(self, nbytes: int) -> int:
-        """Keep at most ``nbytes`` in RAM; the rest goes as in ``shed_ram``."""
-        over = self.resident_bytes() - nbytes
-        freed = self.shed_ram(over) if over > 0 else 0
-        self.resident_bytes()  # counts ``held_bytes`` again
+    def held(self) -> tuple[int, tuple[int, ...]]:
+        return self._held
+
+    def count_held(self) -> None:
+        with self.lock:
+            self._held = self._whole_sizes_locked()
+
+    def _whole_sizes_locked(self) -> tuple[int, tuple[int, ...]]:
+        """(resident bytes, the bytes each checkpoint owns in the order eviction takes them)."""
+        from mlx_vlm.apc import _cache_nbytes
+
+        table = self._exact_cache
+        guard = getattr(table, "protect", None) or (lambda key: False)
+        keys = [k for k in table if not guard(k)]
+        keys += sorted(
+            (k for k in table if guard(k)), key=lambda k: len(table[k].token_ids)
+        )
+        own = tuple(
+            max(
+                0,
+                _cache_nbytes(table[k].prompt_cache) - self._kv_share.get(k, (0, 0))[1],
+            )
+            for k in keys
+        )
+        return self._resident_bytes_locked(), own
+
+    def give(self, want: int, keep: int) -> int:
+        """Drop whole checkpoints for another model's cache (``shared_budget.Cache``); they leave as in ``shed_ram``."""
+        import mlx.core as mx
+
+        from .apc.shared_budget import whole
+
+        with self.lock:
+            before, sizes = self._whole_sizes_locked()
+            n, _ = whole(before, sizes, want, keep)
+            if n and n == len(sizes):
+                self._newest_first()
+            try:
+                for _ in range(n):
+                    self._exact_cache.popitem(last=False)
+                    self.stats.evictions += 1
+                    self.stats.memory_evictions += 1
+            finally:
+                self._exact_cache.draining = False
+            self._held = self._whole_sizes_locked()
+            freed = before - self._held[0]
+        if n:
+            mx.clear_cache()
         return freed
+
+    def _note_shared(self, *, used: bool) -> None:
+        """After a store, a hit or a shed: what this cache holds now, and that a person used it."""
+        if self.share is None:
+            return
+        if used and not _BACKGROUND.get():
+            self.share.note_use()
+        if len(self.share.budget.shares()) > 1:
+            self.count_held()
+
+    def _shared_room(self, nbytes: int, required: int) -> bool:
+        """Before a checkpoint of ``nbytes`` is kept: whether the shared budget has room for it, taken from the others where
+        they leave it. ``required``: the free memory it needs besides."""
+        if self.share is None:
+            return True
+        limit = self.share.limit(background=_BACKGROUND.get())
+        if limit is None:
+            return True
+        resident = self.resident_bytes()
+        if _BACKGROUND.get() and self.share.in_use() and resident + nbytes > limit:
+            return False  # its own older entries would go, and they are a person's
+        self.share.claim(
+            min(resident + nbytes, limit),
+            background=_BACKGROUND.get(),
+            worth=lambda given: self._memory_headroom() + resident + given >= required,
+        )
+        return True
 
     @property
     def memory_reserve_bytes(self) -> int:
@@ -4479,6 +4550,7 @@ class YunshuAPCManager(APCManager):
                 self.stats.evictions += 1
                 self.stats.memory_evictions += 1
         if freed:
+            self._note_shared(used=False)
             mx.clear_cache()
         return freed
 
@@ -5467,7 +5539,7 @@ class YunshuAPCManager(APCManager):
             if not kwargs.get("_owned"):
                 with _phase("enforce"):
                     self.enforce_anchor_budget()
-            self._count_held()
+            self._note_shared(used=True)
             _LOOKUP_PHASES.reset(phase_token)
             total = time.perf_counter() - t_all
             if total >= 0.05:
@@ -5503,8 +5575,9 @@ class YunshuAPCManager(APCManager):
             # an interior fork point only ever takes free room: it never evicts a tip, an anchor or another prompt's checkpoint to fit
             from mlx_vlm.apc import _cache_nbytes
 
-            with self.lock:
-                free = int(self.memory_max_bytes) - self._resident_bytes_locked()
+            free = self._own_max_bytes - self.resident_bytes()
+            if self.share is not None and (room := self.share.free_room()) is not None:
+                free = min(free, room)
             if _cache_nbytes(prompt_cache) > free:
                 return False
         _engagement.count(
@@ -5573,7 +5646,8 @@ class YunshuAPCManager(APCManager):
         from mlx_vlm.apc import _cache_nbytes
 
         size = int(_cache_nbytes(prompt_cache))
-        if size > self.memory_max_bytes and self._tier_unreliable(size):
+        # its own ceiling, not what the caches of the other models leave of it
+        if size > self._own_max_bytes and self._tier_unreliable(size):
             self._raise_ram_ceiling(size)
         token = _OWNED_SNAPSHOT.set(bool(_owned))
         adm = _ADMISSION.set(True)
@@ -5853,10 +5927,7 @@ class YunshuAPCManager(APCManager):
         held = _pinned_beyond_views(
             self._exact_cache, self._kv_share, self._pinned_roots()
         )
-        self.held_bytes = int(
-            max(0, super()._resident_bytes_locked() - saved + pinned + held)
-        )
-        return self.held_bytes
+        return int(max(0, super()._resident_bytes_locked() - saved + pinned + held))
 
     def evictable_bytes(self) -> int:
         """The entries' own rows, a shared buffer once: what admission counts on the cache to give back. It is not a
@@ -6049,8 +6120,12 @@ class YunshuAPCManager(APCManager):
         """
         self.observation.reason = "memory_pressure"
         self._storing = retain_bytes > 0
-        if retain_bytes > 0 and self.shared_claim is not None:
-            self.shared_claim(self.resident_bytes() + retain_bytes)
+        if retain_bytes > 0 and not self._shared_room(
+            retain_bytes,
+            self.memory_reserve_bytes + self._prefill_reserve_bytes + allocation_bytes,
+        ):
+            self._storing = False
+            return False
         restore = _DISK_RESTORE.get()
         if restore is not None and retain_bytes == 0 and allocation_bytes > 0:
             # upstream's restore checks ask for twice the bytes (see _DISK_RESTORE). The reserve copy runs one cache entry
@@ -6552,12 +6627,12 @@ class YunshuAPCManager(APCManager):
             result = self._lookup_exact_cache(token_ids, *args, **kwargs)
         finally:
             _RESTORE_STORAGE.reset(reuse)
-        self._count_held()  # a restore from the SSD is kept in RAM
         # the (cache, n) contract; a stubbed _lookup_exact_cache (the _RESTORE_STORAGE wiring
         # test returns a bool) is not subscriptable and gets no diagnosis
         if isinstance(result, tuple) and len(result) == 2:
             served = int(result[1] or 0)
             if served > 0:
+                self._note_shared(used=True)
                 # SPEC-67 B2: a served entry is a live conversation — refresh its activity so
                 # the guard's idle bound counts from the last TURN, not the last store (SGLang's
                 # lock_ref liveness). Only an exactly-matching resident key refreshes: a
@@ -8199,6 +8274,7 @@ class YunshuAPCManager(APCManager):
                 super().clear()  # block pool + exact cache; it resets stats, restored below
                 self.stats = stats
                 collections.OrderedDict.clear(self._exact_cache)
+            self._note_shared(used=False)
             self._forget_adoptions()
             # never nest the two locks: other paths take them in the opposite order
             with self._plock:

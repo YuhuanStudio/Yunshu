@@ -37,6 +37,7 @@ from enum import StrEnum
 from typing import Any, Protocol, cast
 
 from . import settings
+from .apc.shared_budget import SharedBudget
 from .idle_memory import IdleMemory, gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -110,16 +111,6 @@ class _Source:
 # How long a model counts as expected back after a reply that called tools. 4,889 such replies served 12-17 to 12-23:
 # the next turn came within 541 s in 90 % of them, and 1,800 s would cover 1 % more.
 AGENT_TURN_S = 600.0
-
-
-@dataclass
-class _CacheShare:
-    """One model's prefix cache in the shared RAM budget."""
-
-    ceiling: Callable[[], int]  # what it would take if it were the only one
-    held: Callable[[], int]
-    shed_to: Callable[[int], object]  # give back what is above so many bytes
-    used: float  # when it last stored something
 
 
 # How long an eviction after a load waits for bytes the SSD writer still holds.
@@ -208,8 +199,8 @@ class MemoryLedger:
         self._admitting = (
             0  # non-LLM requests between their admit verdict and their workspace lease
         )
-        self._shares: dict[str, _CacheShare] = {}
-        self._claiming = threading.Lock()
+        # the RAM budget the prefix caches of all loaded models share
+        self.caches = SharedBudget(clock, lambda: self.total(Kind.WEIGHTS))
         # owner -> (when, prompt tokens) of each reply whose tool calls an agent is running now
         self._agent_turns: dict[str, list[tuple[float, int]]] = {}
         self._yieldable: dict = {}  # owner -> bytes background rows hold and would give up
@@ -297,86 +288,7 @@ class MemoryLedger:
     def unregister_source(self, owner: str) -> None:
         with self._lock:
             self._sources.pop(owner, None)
-            self._shares.pop(owner, None)
-
-    def share_cache_budget(
-        self,
-        owner: str,
-        ceiling: Callable[[], int],
-        held: Callable[[], int],
-        shed_to: Callable[[int], object],
-    ) -> None:
-        """The prefix cache registered as ``owner`` shares one RAM budget with those of the other loaded models. ``held``
-        takes no lock: any thread asks. Dropped with the source."""
-        with self._lock:
-            self._shares[owner] = _CacheShare(ceiling, held, shed_to, self._clock())
-
-    def _cache_pool(self, shares: list[_CacheShare]) -> int:
-        """The budget of all prefix caches together. Never less than the largest would have alone, nor than the 1 GiB each
-        has with an SSD behind it; beyond that ``YUNSHU_APC_MEMORY_GB``, or what the machine has left beside the weights of
-        all loaded models."""
-        from .apc_manager import auto_memory_gb, total_memory_bytes
-
-        ceilings = [s.ceiling() for s in shares]
-        asked = settings.get("YUNSHU_APC_MEMORY_GB")
-        if asked is not None:
-            room = int(float(asked) * GIB)
-        else:
-            beside = auto_memory_gb(
-                total_memory_bytes(), self.total(Kind.WEIGHTS), ssd_tier=False
-            )
-            room = max(int(beside * GIB), sum(min(c, GIB) for c in ceilings))
-        return min(sum(ceilings), max(*ceilings, room))
-
-    def _cache_keeps(self, share: _CacheShare, fair: int) -> int:
-        """What the other caches leave to this one: its part, as far as it uses it; nothing once no conversation has
-        stored anything in it for ``YUNSHU_APC_CONVERSATION_IDLE_S``."""
-        idle = self._clock() - share.used
-        if idle > float(settings.get("YUNSHU_APC_CONVERSATION_IDLE_S")):
-            return 0
-        return min(share.held(), fair)
-
-    def cache_limit(self, owner: str) -> int | None:
-        """The RAM ``owner``'s prefix cache may take now: the shared budget without what the others keep. None: it shares
-        with nobody."""
-        with self._lock:
-            mine = self._shares.get(owner)
-            if mine is None or len(self._shares) < 2:
-                return None
-            shares = list(self._shares.values())
-        pool = self._cache_pool(shares)
-        fair = pool // len(shares)
-        others = sum(self._cache_keeps(s, fair) for s in shares if s is not mine)
-        return max(0, pool - others)
-
-    def claim_cache(self, owner: str, nbytes: int) -> None:
-        """``owner``'s prefix cache is about to hold ``nbytes``. What the budget lacks for it the others give back down to
-        what they keep, the one unused longest first. MLX thread."""
-        with self._lock:
-            mine = self._shares.get(owner)
-            if mine is None:
-                return
-            mine.used = self._clock()
-            shares = list(self._shares.values())
-        # the caller may hold its cache's lock and this takes the others': one claim at a time, the next one goes without
-        if len(shares) < 2 or not self._claiming.acquire(blocking=False):
-            return
-        try:
-            pool = self._cache_pool(shares)
-            fair = pool // len(shares)
-            others = sorted((s for s in shares if s is not mine), key=lambda s: s.used)
-            over = min(int(nbytes), mine.ceiling()) - pool
-            over += sum(s.held() for s in others)
-            for s in others:
-                if over <= 0:
-                    break
-                held = s.held()
-                target = max(held - over, self._cache_keeps(s, fair))
-                if target < held:
-                    s.shed_to(target)
-                    over -= max(0, held - s.held())
-        finally:
-            self._claiming.release()
+        self.caches.leave(owner)
 
     def evictable_bytes(self) -> int:
         with self._lock:
