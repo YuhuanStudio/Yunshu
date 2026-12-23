@@ -732,12 +732,93 @@ async def compact_entries(
 # ---------------------------------------------------------------------------
 
 
+# Codex remote compaction v2: an input item asking this turn to answer with the compaction item only
+COMPACTION_TRIGGER = "compaction_trigger"
+
+
+async def _triggered_compaction(req, request: Request, items: list[dict]) -> Any:
+    """The response to a ``compaction_trigger``: its output is one ``compaction`` item of everything
+    before it (and of the ``previous_response_id`` chain); no reply is generated."""
+    items = [it for it in items if it.get("type") != COMPACTION_TRIGGER]
+    prev_id = req.previous_response_id
+    chain = stored_chain_messages(prev_id, request) if prev_id else []
+    entries = entries_from_messages(chain) + entries_from_items(
+        await _with_files(request, items)
+    )
+    if not entries:
+        raise ContextError(400, "nothing to compact", "invalid_value", "input")
+
+    def compact():
+        return compact_entries(
+            request,
+            req.model,
+            entries,
+            req.instructions,
+            tools=_tool_dicts(req),
+        )
+
+    head = {
+        "id": f"resp_{secrets.token_hex(12)}",
+        "object": "response",
+        "created_at": int(time.time()),
+        "model": req.model,
+        "status": "in_progress",
+        "output": [],
+        "parallel_tool_calls": bool(req.parallel_tool_calls),
+        "tool_choice": "auto",
+        "tools": [],
+        "error": None,
+    }
+    if not req.stream:
+        out, usage = await compact()
+        return JSONResponse(
+            {**head, "status": "completed", "output": [out[-1]], "usage": usage}
+        )
+
+    async def gen() -> AsyncIterator[bytes]:
+        import asyncio
+
+        seq = 0
+
+        def ev(kind: str, **fields) -> bytes:
+            nonlocal seq
+            data = {"type": kind, "sequence_number": seq, **fields}
+            seq += 1
+            return f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode()
+
+        yield ev("response.created", response=head)
+        yield ev("response.in_progress", response=head)
+        task = asyncio.ensure_future(compact())
+        try:
+            while not task.done():  # a long summary: keep the connection from idling
+                await asyncio.wait({task}, timeout=_PROGRESS_SECONDS)
+                if not task.done():
+                    yield b": compacting\n\n"
+            out, usage = task.result()
+        except (ContextError, ConversationError) as exc:
+            yield _sse_failed(req, bytes(error_json(exc).body))
+            return
+        except BaseException:
+            task.cancel()
+            raise
+        item = out[-1]
+        yield ev("response.output_item.added", output_index=0, item=item)
+        yield ev("response.output_item.done", output_index=0, item=item)
+        yield ev(
+            "response.completed",
+            response={**head, "status": "completed", "output": [item], "usage": usage},
+        )
+        yield b"data: [DONE]\n\n"
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
 def needs_state(req) -> bool:
     if getattr(req, "conversation", None) or getattr(req, "context_management", None):
         return True
     return isinstance(req.input, list) and any(
         (i.get("type") if isinstance(i, dict) else getattr(i, "type", None))
-        == "compaction"
+        in ("compaction", COMPACTION_TRIGGER)
         for i in req.input
     )
 
@@ -966,6 +1047,8 @@ async def run_stateful_response(req, request: Request, inner):
         items = _drop_covered(
             registry, conv_items + own_items, _threshold(req), req.model
         )
+        if any(it.get("type") == COMPACTION_TRIGGER for it in own_items):
+            return await _triggered_compaction(req, request, items)
         from .wire.parsers.responses_messages import extract_input_files
 
         await extract_input_files(items)  # before anything converts them on the loop

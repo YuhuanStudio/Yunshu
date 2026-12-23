@@ -1,6 +1,6 @@
 const errors = {
   "adminKey.title": "這項變更需要管理員金鑰",
-  "adminKey.body": "伺服器拒絕了目前連線的權限。請在執行伺服器的 Mac 上建立金鑰，再貼到這裡。這個瀏覽器分頁會保留它，直到被拒絕或連線變更為止。",
+  "adminKey.body": "伺服器拒絕了目前連線的權限。請在執行伺服器的 Mac 上建立金鑰，或取用伺服器的存取權杖，再貼到這裡。這個瀏覽器分頁會保留它，直到被拒絕或連線變更為止。",
   "adminKey.field": "管理員金鑰",
   "adminKey.submit": "重新送出",
   "adminKey.cancel": "取消",

@@ -234,5 +234,6 @@ const shell = {
   "engine.live.seconds": "{n} 秒",
   "footer.engine.pausedHelp": "服務已暫停（{reason}）：推論請求一律拒絕。",
   "engines.denied": "此金鑰無法列出引擎，需要 admin 權限。",
+  "engines.unread": "讀取不到引擎清單。",
 };
 export default shell;
