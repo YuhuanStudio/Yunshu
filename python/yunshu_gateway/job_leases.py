@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 from yunshu_engine import paths
@@ -38,20 +39,6 @@ def any_request() -> bool:
         registry.active()
         or modality_metrics.ledger.active_calls()
         or get_request_tracker().all_active()
-    )
-
-
-def look(ledger: MemoryLedger) -> Host:
-    """The host as background work may use it now."""
-
-    def room() -> int:
-        ledger.admission().forget()
-        return ledger.background_room()
-
-    return Host(
-        room=room,
-        interactive=PRESENCE.interactive_present(),
-        any_request=any_request(),
     )
 
 
@@ -84,8 +71,14 @@ def long_waits(jobs: ExternalJobs) -> list[dict[str, Any]]:
 
 
 class LeaseLoop:
-    def __init__(self, jobs: ExternalJobs, ledger: MemoryLedger) -> None:
+    def __init__(
+        self,
+        jobs: ExternalJobs,
+        ledger: MemoryLedger,
+        off: Callable[[], bool] = lambda: False,
+    ) -> None:
         self.jobs, self.ledger = jobs, ledger
+        self._off = off
         self._reported: set[str] = set()
         self._report_at = 0.0
         self._wake: asyncio.Event | None = None
@@ -106,8 +99,23 @@ class LeaseLoop:
             ):  # the loop has closed: the server stops
                 self._loop.call_soon_threadsafe(self._wake.set)
 
+    def served(self) -> tuple[bool, bool]:
+        """Whether an interactive request, and any request, is being served now."""
+        if self._off():
+            # what arrives is refused (503); counted as served it would stop the job it was refused for
+            return False, False
+        return PRESENCE.interactive_present(), any_request()
+
     def look(self) -> Host:
-        return look(self.ledger)
+        """The host as background work may use it now."""
+
+        def room() -> int:
+            self.ledger.admission().forget()
+            # with serving off there is no next turn to keep room for
+            return self.ledger.background_room(standing=not self._off())
+
+        interactive, any_one = self.served()
+        return Host(room=room, interactive=interactive, any_request=any_one)
 
     def most_bytes(self) -> int | None:
         """The largest job this Mac could ever hold beside nothing else; None when the host cannot be read."""
@@ -117,7 +125,7 @@ class LeaseLoop:
 
     def step(self) -> None:
         """One look at the host and what follows from it (worker thread: it runs ``ps``)."""
-        self.jobs.tick(look(self.ledger))
+        self.jobs.tick(self.look())
         if (
             PRESENCE.memory_wanted()
             and self.jobs.holding()
@@ -159,7 +167,7 @@ class LeaseLoop:
             except Exception:  # noqa: BLE001 - the report must not end the loop
                 logger.warning("long waits not reported", exc_info=True)
             if not self.jobs.active():
-                self.jobs.note(PRESENCE.interactive_present(), any_request())
+                self.jobs.note(*self.served())
                 continue
             try:
                 await asyncio.to_thread(self.step)
@@ -175,5 +183,15 @@ class LeaseLoop:
         HostAdmission.external_promise = staticmethod(lambda: 0)
 
 
-def build() -> LeaseLoop:
-    return LeaseLoop(ExternalJobs(paths.home() / "job-leases.json"), get_ledger())
+def build(manager: Any = None) -> LeaseLoop:
+    """``manager``: the model manager, whose maintenance pause gives the machine to the jobs once every model is out."""
+
+    def off() -> bool:
+        return (
+            manager is not None
+            and manager.paused is not None
+            and manager.loaded_count == 0
+        )
+
+    jobs = ExternalJobs(paths.home() / "job-leases.json")
+    return LeaseLoop(jobs, get_ledger(), off)

@@ -51,7 +51,7 @@ class Server:
         self.requests, self.room = [], 100 * GB
         monkeypatch.setattr(job_leases, "any_request", lambda: bool(self.requests))
         ledger = SimpleNamespace(
-            background_room=lambda: self.room,
+            background_room=lambda standing=True: self.room,
             register_running_source=lambda *a: None,
             unregister_running_source=lambda *a: None,
             admission=lambda: SimpleNamespace(
