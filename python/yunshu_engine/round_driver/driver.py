@@ -710,6 +710,8 @@ class RoundDriver:
                     depth,
                     min_match=HEAD_MIN_MATCH,
                     needs_head=self.head is not None,
+                    # a head row verifies a sampled window through its keyed sampler, so a sampled row may copy
+                    sampled=self.head is not None,
                     label="head" if self.head is not None else "n-gram",
                 )
         # the drafter batch (DFlash rows own their step) replaces the layer decode set when there is one

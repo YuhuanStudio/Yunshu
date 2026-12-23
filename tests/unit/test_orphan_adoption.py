@@ -296,3 +296,34 @@ def test_the_generation_inherits_the_request_s_cache_store_opt_out():
         assert getattr(eng2.cancels[0], "cache_store", True) is True
 
     _run(main())
+
+
+def test_a_dropped_non_stream_request_is_parked_too():
+    """The gateway's disconnect guard sets the event, then cancels the task that folds (B-075)."""
+    from yunshu_gateway import streaming
+
+    async def main():
+        reg = oa.OrphanRegistry()
+        eng = FakeEngine(n=30)
+        cancel = threading.Event()
+
+        async def fold():
+            return [o async for o in oa.run("k", eng.start, cancel, 5.0, 2, reg)]
+
+        async def gone(request):
+            return eng.produced >= 3
+
+        streaming.client_disconnected, real = gone, streaming.client_disconnected
+        try:
+            done = await streaming.run_with_disconnect_guard(
+                object(), fold(), poll_interval=0.01, cancel_event=cancel
+            )
+        finally:
+            streaming.client_disconnected = real
+        assert done is None and len(reg.snapshot()) == 1
+        again = [
+            o async for o in oa.run("k", eng.start, threading.Event(), 5.0, 2, reg)
+        ]
+        assert eng.starts == 1 and again[-1].finish_reason == "stop"
+
+    _run(main())

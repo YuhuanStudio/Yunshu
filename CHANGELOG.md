@@ -68,6 +68,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 ### Added
 
 - Request classes: mark an API key as background on the Keys page, or send `X-Yunshu-Class: background`, and its requests run only while nobody interactive is being served, on any model. If a conversation needs their memory, they give it up and start again. When requests wait at the same time, Claude Code's main conversation starts before its subagents.
+- An alarm for a drafter that stops being accepted: when the share of accepted draft tokens falls to half of what it usually is for that model (the baseline is kept across restarts), `/v1/yunshu/status` lists it under `drafter_alarms`, the console records an alert and `yunshu status` says it.
+
 - A guide for HTTPS on the home network (`/docs/guides/https`): Tailscale serve or Caddy in front of the console, the forwarded headers that are trusted, and what a remote browser needs.
 
 - The SSD prefix cache writes less: a conversation is rewritten only after it grew by 8192 tokens, or when it leaves RAM or the server stops (estimated from a replay of logged writes: about half the bytes; a kill re-prefills at most 8191 tokens, under 3 s at 3000 tokens/s). A conversation too large for the RAM tier follows the same rule, so its turns in between prefill those tokens again instead of rewriting gigabytes. `yunshu cache status` and `/metrics` report the bytes written per day.
@@ -87,6 +89,10 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
+
+- Messages with server tools: a citation is sent as soon as its mark closes, not at the end of the block. Responses: a stored thought that preceded a function call is replayed with that call.
+- A chat request with only system messages is answered; `size: "auto"`, transcription stream events and replies on the old MCP SSE transport behave like the reference API, and stream or format fields a route cannot honour are refused with an error.
+- A MiniMax-M3 tool call whose value contains the format's own element mark is dropped instead of running shortened or reshaped.
 
 - Long conversations with pictures are compacted again (the compaction was skipped): the summary request carries the picture, the newest one stays in the prompt after a compaction, and pictures and PDFs count towards the trigger at what they cost the model.
 
