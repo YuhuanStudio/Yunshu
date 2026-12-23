@@ -80,6 +80,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `yunshu tune spec` no longer waits half an hour when an auth token is configured, and refuses to load a second copy of the model into memory that cannot hold it (`--force` to try anyway).
+
 - `yunshu bench latency` / `throughput` send a new prompt each time (they repeated one, so they measured the prefix cache) after an unmeasured warm-up, and pick a model the server has. `bench memory` shows the server's memory, not the command's own; `diagnose gpu` no longer prints it.
 
 - `yunshu service restart` restarts the console as well as the engine (`--engine-only` for the old behaviour), so an upgrade reaches both; a Homebrew install's agents name the interpreter by its `opt` link, which survives `brew upgrade`.
