@@ -251,6 +251,8 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         try:
             request.state._forced_response_id = response_id
             req2 = req.model_copy(update={"background": False, "store": True})
+            # generated with background off, but the object says what was asked for (every later copy keeps it)
+            object.__setattr__(req2, "background_run", True)
             res = await create_response(req2, detached)
             if isinstance(res, StreamingResponse):
                 try:

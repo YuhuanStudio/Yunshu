@@ -121,7 +121,7 @@ def config_echo(req: ResponsesRequest) -> dict:
         else {"effort": None, "summary": None},
         "truncation": req.truncation or "disabled",
         "store": bool(req.store),
-        "background": bool(req.background),
+        "background": bool(req.background or getattr(req, "background_run", False)),
         "previous_response_id": req.previous_response_id,
         "service_tier": req.service_tier or "default",
         "user": req.user,

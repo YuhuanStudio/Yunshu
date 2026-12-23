@@ -4545,8 +4545,9 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:conversation_object/responses/background"
-kind = "unimplemented-gap"
-reason = "a background response with conversation set is not appended to the conversation items (only the user input is stored), found by the wire check of VERIFY2 C1c"
+kind = "unit-tested"
+reason = "the reply of a background response is appended once, and a failed or cancelled one is not"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe", "tests/unit/test_background_conversation.py::test_a_completed_reply_is_in_the_conversation_once"]
 owner = "line-verify2"
 expires = 2027-01-31
 

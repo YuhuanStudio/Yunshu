@@ -3928,17 +3928,14 @@
      "probe": "conversation"
     },
     "responses/background": {
-     "s": "partial",
-     "why": "conversation with background=true is not driven by a test",
-     "kind": "untested",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/routers/responses.py",
        "conversation"
       ]
-     ]
+     ],
+     "probe": "conversation"
     }
    }
   },
@@ -7384,5 +7381,5 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 52
+ "gap_budget": 51
 }

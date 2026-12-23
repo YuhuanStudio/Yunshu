@@ -688,16 +688,17 @@ def _conversation(mp, cell):
         if cv.status_code != 200:
             return f"conversations HTTP {cv.status_code}"
         cid = cv.json()["id"]
-        r = c.post(
-            "/v1/responses",
-            json={
-                **BASE["responses"][1],
-                "conversation": cid,
-                "stream": mode == "stream",
-            },
-        )
-        if r.status_code != 200:
-            return f"HTTP {r.status_code}"
+        body = {**BASE["responses"][1], "conversation": cid}
+        if col == "background":
+            got, why = _bg_run(c, {"conversation": cid})
+            if why:
+                return why
+            if got.get("status") != "completed":
+                return f"ended {got.get('status')}"
+        else:
+            r = c.post("/v1/responses", json={**body, "stream": mode == "stream"})
+            if r.status_code != 200:
+                return f"HTTP {r.status_code}"
         items = c.get(f"/v1/conversations/{cid}/items").json().get("data", [])
     return None if len(items) >= 2 else f"{len(items)} items stored"
 
@@ -1077,7 +1078,7 @@ CHECKS.update(
             )
         },
         "previous_response_id": {k: _prev for k in _R},
-        "conversation": {k: _conversation for k in _R[:2]},
+        "conversation": {k: _conversation for k in _R},
         "n_choices": {
             k: _n_choices
             for k in (
