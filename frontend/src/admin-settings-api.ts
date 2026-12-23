@@ -1,5 +1,6 @@
 import type { Connection } from "./api.ts";
 import { t } from "./i18n/index.ts";
+import { isAdminWrite, withAdminKey } from "./admin-key.ts";
 
 /** Typed client for the admin routes under /v1/yunshu (config writes, service, CORS). */
 export class AdminError extends Error {
@@ -58,7 +59,19 @@ function publicMessage(status: number): string {
   return t("settings.admin.error.server", { status });
 }
 
-export async function adminRequest<T>(
+export function adminRequest<T>(
+  connection: Connection,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  return withAdminKey(connection, isAdminWrite(method, path), (c) =>
+    adminOnce<T>(c, method, path, body, signal),
+  );
+}
+
+async function adminOnce<T>(
   connection: Connection,
   method: "GET" | "POST" | "PATCH" | "DELETE",
   path: string,

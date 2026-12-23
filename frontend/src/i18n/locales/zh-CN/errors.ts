@@ -2,6 +2,12 @@ import type zh from "../zh-TW/errors.ts";
 import type { Shape } from "../../types.ts";
 
 const errors: Shape<typeof zh> = {
+  "adminKey.title": "这项更改需要管理员密钥",
+  "adminKey.body": "服务器拒绝了当前连接的权限。请在运行服务器的 Mac 上创建密钥，再粘贴到这里。",
+  "adminKey.field": "管理员密钥",
+  "adminKey.submit": "重新发送",
+  "adminKey.cancel": "取消",
+  "adminKey.refused": "这把密钥被拒绝：可能贴错了，或没有 admin 权限。",
   "status.401": "验证失败，请检查访问令牌。",
   "status.403": "没有执行此操作的权限。",
   "status.404": "找不到资源，此引擎版本可能尚未提供这个接口。",

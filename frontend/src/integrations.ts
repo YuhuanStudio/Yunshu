@@ -25,6 +25,28 @@ export const LAUNCH_COMMAND: Record<string, string> = {
 };
 
 /**
+ * Where clients should connect: the engine itself, not the console page in front of it (clients would die
+ * with the console). A browser on another machine gets the engine's port on the host it reached.
+ */
+export function engineRoot(
+  baseUrl: string,
+  engineUrl: string | null | undefined,
+): string {
+  if (!engineUrl) return serviceRoot(baseUrl);
+  try {
+    const engine = new URL(engineUrl),
+      here = new URL(baseUrl);
+    const loopback = (h: string) =>
+      h === "127.0.0.1" || h === "localhost" || h === "[::1]";
+    if (loopback(engine.hostname) && !loopback(here.hostname))
+      engine.hostname = here.hostname;
+    return serviceRoot(engine.toString());
+  } catch {
+    return serviceRoot(baseUrl);
+  }
+}
+
+/**
  * First run: no address was ever saved and the console still points at its own origin. An address the
  * user typed counts as configured even where it could not be saved (private window, blocked storage).
  */
@@ -42,6 +64,8 @@ export const serviceRoot = (baseUrl: string) =>
 export function buildIntegrations(
   baseUrl: string,
   model: string,
+  /** The model's real window; Claude Code assumes 200K for a name it does not know. */
+  context?: number | null,
 ): Integration[] {
   const root = serviceRoot(baseUrl);
   const v1 = `${root}/v1`;
@@ -60,6 +84,9 @@ export function buildIntegrations(
         `export ANTHROPIC_DEFAULT_HAIKU_MODEL=${m}`,
         `export ANTHROPIC_DEFAULT_SONNET_MODEL=${m}`,
         `export ANTHROPIC_DEFAULT_OPUS_MODEL=${m}`,
+        ...(context
+          ? [`export CLAUDE_CODE_MAX_CONTEXT_TOKENS=${context}`]
+          : []),
         "claude",
       ].join("\n"),
     },

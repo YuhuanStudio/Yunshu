@@ -343,12 +343,15 @@ export function CopyField({
       <label className="block text-xs text-muted-foreground">
         {label}
         <div className="mt-1.5 flex items-center gap-2">
-          <Input
-            readOnly
-            className="min-w-0 flex-1 font-mono text-sm"
-            value={value}
-            onFocus={(e) => e.currentTarget.select()}
-          />
+          {/* the input's own wrapper is what the row sizes: without this the value is cut with room to spare */}
+          <div className="min-w-0 flex-1">
+            <Input
+              readOnly
+              className="w-full font-mono text-sm"
+              value={value}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </div>
           <Button
             size="sm"
             variant="secondary"
