@@ -750,6 +750,8 @@ def _to_text(value: Any) -> str:
 def set_override(name: str, value: Any) -> None:
     """Highest-precedence value (CLI flags, ``--set``)."""
     _setting(name)
+    if name in ENV_ONLY:
+        raise SettingError(ENV_ONLY[name])
     _overrides[name] = _to_text(value)
     _invalidate_file_cache()
 
