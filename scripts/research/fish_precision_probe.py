@@ -374,19 +374,27 @@ def child(args):
             }
             del dense
             mx.clear_cache()
-        # the router of the served checkpoint: bf16 logits out of a quantized gate
-        prefix = next(k for k in weights.map if k.endswith(".layers.1.mlp.gate.scales"))
-        prefix = prefix.removesuffix(".scales")
-        w, s, b = (weights.get(f"{prefix}.{n}") for n in ("weight", "scales", "biases"))
+        # the router of the served checkpoint: bf16 logits out of its gate (quantized, or dense as stored)
+        key = next(k for k in weights.map if k.endswith(".layers.1.mlp.gate.weight"))
+        prefix = key.removesuffix(".weight")
         x = z[0, :256]
-        bits, group = quantization_of(x.shape[-1], w.shape[-1], s.shape[-1])
-        quantized, apply = quantized_forms(mx, w, s, b, None, group, bits)
-        mx.set_default_device(mx.cpu)
-        want = host(
-            apply(mx.dequantize(w, s, b, group_size=group, bits=bits, dtype=f32), x)
-        )
-        mx.set_default_device(mx.gpu)
-        got = host(quantized(x.astype(b16)))
+        w = weights.get(key)
+        if f"{prefix}.scales" in weights.map:
+            s, b = weights.get(f"{prefix}.scales"), weights.get(f"{prefix}.biases")
+            bits, group = quantization_of(x.shape[-1], w.shape[-1], s.shape[-1])
+            quantized, apply = quantized_forms(mx, w, s, b, None, group, bits)
+            mx.set_default_device(mx.cpu)
+            want = host(
+                apply(mx.dequantize(w, s, b, group_size=group, bits=bits, dtype=f32), x)
+            )
+            mx.set_default_device(mx.gpu)
+            got = host(quantized(x.astype(b16)))
+        else:
+            bits, w = 16, w.astype(b16)
+            mx.set_default_device(mx.cpu)
+            want = host(mx.matmul(x, w.astype(f32).T))
+            mx.set_default_device(mx.gpu)
+            got = host(mx.matmul(x.astype(b16), w.T))
         row["router"] = {
             "bits": bits,
             "logits": round(quality.relative_error(got, want), 6),
