@@ -257,7 +257,7 @@ def _get_omni_engine(registry: EngineRegistry):
         if served is not None:
             lease = None
             if model_id is not None:
-                manager = registry.model_manager
+                manager: Any = registry.model_manager
                 lease = functools.partial(manager.lease, model_id)
                 _omni_source = (manager, model_id)
             _omni_engine = OmniEngine(

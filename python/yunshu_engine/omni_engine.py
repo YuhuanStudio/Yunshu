@@ -21,7 +21,7 @@ import asyncio
 import contextlib
 import logging
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -410,7 +410,7 @@ class OmniEngine:
         cache_store: bool = True,
         history: list[dict] | None = None,
         sampling: dict | None = None,
-    ) -> AsyncIterator[OmniChunk]:
+    ) -> AsyncGenerator[OmniChunk]:
         """Stream Thinker text + Talker audio for one turn (concurrent turns are concurrent driver rows).
         Setting ``cancel`` stops the generation before its next step. ``cache_store=False`` (the
         ``X-Yunshu-Cache-Store: off`` header): the Thinker row looks its prefix up and stores nothing.
