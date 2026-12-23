@@ -53,6 +53,29 @@ logger = logging.getLogger(__name__)
 _URGENT_EVENTS = frozenset({"response.cancel", "output_audio_buffer.clear"})
 
 
+def _asr_call(transcribe, path: str, kwargs: dict):
+    """``call(on_text)`` for ``_transcribe_with_deltas``; a transcriber that takes no ``on_text`` gives one piece."""
+    try:
+        streams = "on_text" in inspect.signature(transcribe).parameters
+    except (TypeError, ValueError):
+        streams = False
+
+    def call(on_text):
+        return transcribe(path, **kwargs, **({"on_text": on_text} if streams else {}))
+
+    return call
+
+
+def _wav_seconds(path: str) -> float:
+    import wave
+
+    try:
+        with wave.open(path, "rb") as w:
+            return w.getnframes() / w.getframerate()
+    except Exception:  # noqa: BLE001 - usage is informative only
+        return 0.0
+
+
 def _image_parts(item: Any) -> list[dict]:
     """The pictures of a conversation item, as chat content parts."""
     out: list[dict] = []
@@ -963,30 +986,81 @@ class RealtimeSession:
             )
         )
 
-    async def _send_transcription(self, item_id: str, text: str) -> None:
-        """A finished input transcription: one ``.delta`` with the whole text (the ASR models here
-        transcribe a committed buffer in one pass, like OpenAI's whisper-1), then ``.completed``."""
-        if self._key_id:
-            from ..security import key_store
-            from ..x_yunshu import approx_tokens
-
-            key_store.get_store().account(self._key_id, completion=approx_tokens(text))
+    async def _send_delta(self, item_id: str, delta: str) -> None:
         await self.send_event(
             events._event(
                 "conversation.item.input_audio_transcription.delta",
                 item_id=item_id,
                 content_index=0,
-                delta=text,
+                delta=delta,
             )
         )
+
+    async def _transcribe_with_deltas(
+        self, item_id: str, call, wav_seconds: float, first=None
+    ) -> str:
+        """``call(on_text)`` (or ``call()`` for a transcriber without ``on_text``) with every piece it decodes sent
+        as a ``.delta`` at once; then the rest and ``.completed``. ``first`` runs before the first delta (to announce
+        the item). Returns the transcript ("" sends nothing)."""
+        loop = asyncio.get_running_loop()
+        pieces: asyncio.Queue[str] = asyncio.Queue()
+        task = asyncio.ensure_future(
+            call(lambda p: loop.call_soon_threadsafe(pieces.put_nowait, p))
+        )
+        sent = ""
+        try:
+            while not (task.done() and pieces.empty()):
+                getter = asyncio.ensure_future(pieces.get())
+                await asyncio.wait({getter, task}, return_when=asyncio.FIRST_COMPLETED)
+                if not getter.done():
+                    getter.cancel()
+                    continue
+                piece = getter.result() if sent else getter.result().lstrip()
+                if not piece:
+                    continue
+                if not sent and first is not None:
+                    await first()
+                await self._send_delta(item_id, piece)
+                sent += piece
+        finally:
+            if not task.done():
+                task.cancel()
+        out = await task
+        text = out.get("text", "") if isinstance(out, dict) else str(out or "")
+        if not text:
+            return ""
+        if not sent and first is not None:
+            await first()
+        await self._finish_transcription(item_id, text, sent, wav_seconds)
+        return text
+
+    async def _finish_transcription(
+        self, item_id: str, text: str, sent: str, seconds: float
+    ) -> None:
+        """The text no delta carried, then ``.completed`` (the authoritative transcript) with its usage."""
+        if self._key_id:
+            from ..security import key_store
+            from ..x_yunshu import approx_tokens
+
+            key_store.get_store().account(self._key_id, completion=approx_tokens(text))
+        said = sent.rstrip()
+        if not said:
+            await self._send_delta(item_id, text)
+        elif text.lstrip().startswith(said) and text.lstrip()[len(said) :]:
+            await self._send_delta(item_id, text.lstrip()[len(said) :])
         await self.send_event(
             events._event(
                 RealtimeEvent.CONVERSATION_ITEM_INPUT_AUDIO_TRANSCRIPTION_COMPLETED,
                 item_id=item_id,
                 content_index=0,
                 transcript=text,
+                usage={"type": "duration", "seconds": round(seconds, 2)},
             )
         )
+
+    async def _send_transcription(self, item_id: str, text: str) -> None:
+        """A transcription that arrived in one piece."""
+        await self._finish_transcription(item_id, text, "", 0.0)
 
     async def _handle_conversation_item_retrieve(self, event: dict) -> None:
         """conversation.item.retrieve: the stored item as ``conversation.item.retrieved``."""
@@ -3532,11 +3606,11 @@ class RealtimeSession:
             kw = {}
             if tr.get("language") and executor.accepts_language(asr.transcribe):
                 kw["language"] = tr["language"]
-            out = await asr.transcribe(path, **kw)
-            text = out.get("text", "") if isinstance(out, dict) else str(out)
+            text = await self._transcribe_with_deltas(
+                item.item_id, _asr_call(asr.transcribe, path, kw), _wav_seconds(path)
+            )
             if text:
                 item.content[0]["transcript"] = text
-                await self._send_transcription(item.item_id, text)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - a failed transcript must not end the session
@@ -3606,28 +3680,31 @@ class RealtimeSession:
                             entry.engine.transcribe
                         ):
                             _kw["language"] = _tr["language"]
-                        transcript = await entry.engine.transcribe(tmp_path, **_kw)
-                        text = (
-                            transcript.get("text", "")
-                            if isinstance(transcript, dict)
-                            else str(transcript)
+                        item = ConversationItem(
+                            item_id=_user_item_id,
+                            item_type="message",
+                            role="user",
+                            content=[{"type": "text", "text": ""}],
                         )
-                        if text:
-                            item = ConversationItem(
-                                item_id=_user_item_id,
-                                item_type="message",
-                                role="user",
-                                content=[{"type": "text", "text": text}],
-                            )
+
+                        async def _announce(item=item):
+                            nonlocal _item_created
                             self.conversation.add_item(item)
                             _item_created = True
                             await self.send_event(
                                 events._event(
-                                    "conversation.item.created",
-                                    item=item.to_dict(),
+                                    "conversation.item.created", item=item.to_dict()
                                 )
                             )
-                            await self._send_transcription(item.item_id, text)
+
+                        text = await self._transcribe_with_deltas(
+                            _user_item_id,
+                            _asr_call(entry.engine.transcribe, tmp_path, _kw),
+                            _wav_seconds(tmp_path),
+                            first=_announce,
+                        )
+                        if text:
+                            item.content[0]["text"] = text
                         break
             if not asr_found and not response_omni._omni_realtime_active(self.registry):
                 # No transcribe-capable engine loaded — emit an error event so
@@ -3704,13 +3781,16 @@ class RealtimeSession:
             from ..routers.omni import _get_omni_engine
 
             path = audio_codec._write_pcm16_wav(pcm, rate)
-            text = await _get_omni_engine(self.registry).transcribe(path)
+            text = await self._transcribe_with_deltas(
+                item.item_id,
+                _asr_call(_get_omni_engine(self.registry).transcribe, path, {}),
+                _wav_seconds(path),
+            )
             if not text:
                 return
             for part in item.content:
                 if isinstance(part, dict) and part.get("type") == "input_audio":
                     part["transcript"] = text
-            await self._send_transcription(item.item_id, text)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - a failed transcript must not end the session

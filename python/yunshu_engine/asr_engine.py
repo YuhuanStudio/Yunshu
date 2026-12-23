@@ -7,6 +7,7 @@ import io
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from yunshu_common.extras import install_hint
@@ -168,10 +169,12 @@ class ASREngine(ModalityEngine):
         audio_path: str,
         language: str | None = None,
         cancel_event=None,
+        on_text: Callable[[str], None] | None = None,
         **kwargs,
     ) -> dict[str, Any]:
-        """Transcribe audio file. Returns {text, language, segments, duration}. ``cancel_event`` (a client
-        disconnect) or cancelling the awaiting task drops the transcription while it is still queued
+        """Transcribe audio file. Returns {text, language, segments, duration}. ``on_text`` gets the transcript in
+        pieces as the model decodes it (from the MLX thread; a model without steps gives none). ``cancel_event`` (a
+        client disconnect) or cancelling the awaiting task drops the transcription while it is still queued
         behind other GPU work (one model call cannot be interrupted once it runs)."""
         if self._model is None:
             raise RuntimeError("Engine not started")
@@ -260,7 +263,7 @@ class ASREngine(ModalityEngine):
 
                 steps = stt_steps.plan(model, audio_path, gen_kwargs, slice_s)
                 if steps is not None:
-                    result = yield from steps
+                    result = yield from stt_steps.tee_text(steps, on_text)
                 else:
                     result = model.generate(audio_path, **gen_kwargs)
             except ValueError:
