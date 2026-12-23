@@ -66,6 +66,7 @@ export function buildIntegrations(
   model: string,
   /** The model's real window; Claude Code assumes 200K for a name it does not know. */
   context?: number | null,
+  output?: number | null,
 ): Integration[] {
   const root = serviceRoot(baseUrl);
   const v1 = `${root}/v1`;
@@ -122,7 +123,17 @@ export function buildIntegrations(
               npm: "@ai-sdk/openai-compatible",
               name: "Yunshu",
               options: { baseURL: v1, apiKey: "{env:YUNSHU_AUTH_TOKEN}" },
-              models: { [m]: { name: m, tool_call: true, reasoning: true } },
+              models: {
+                [m]: {
+                  name: m,
+                  tool_call: true,
+                  reasoning: true,
+                  limit: {
+                    context: context || 131072,
+                    output: output || 32768,
+                  },
+                },
+              },
             },
           },
         },

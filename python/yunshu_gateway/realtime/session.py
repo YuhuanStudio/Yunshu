@@ -799,6 +799,11 @@ class RealtimeSession:
           - silence_duration_ms: int — silence duration before speech_stopped
         """
         session_data = event.get("session", {})
+        if isinstance(session_data, dict) and session_data.get("type") in (
+            "realtime",
+            "transcription",
+        ):
+            session_data = {k: v for k, v in session_data.items() if k != "type"}
         previous = self.session.voice
         self.session.update(session_data)
         if self.session.voice != previous and voices.is_saved(self.session.voice):
