@@ -5117,6 +5117,12 @@ all = [
 ]
 audio = [
     { name = "av" },
+    { name = "misaki", extra = ["en", "zh"] },
+    { name = "mlx-audio" },
+    { name = "soundfile" },
+]
+audio-ja = [
+    { name = "av" },
     { name = "fugashi" },
     { name = "jaconv" },
     { name = "misaki", extra = ["en", "zh"] },
@@ -5179,11 +5185,11 @@ requires-dist = [
     { name = "av", marker = "extra == 'audio'", specifier = ">=14" },
     { name = "datasets", marker = "extra == 'bench'", specifier = ">=3.0.0" },
     { name = "fastapi", specifier = ">=0.168.0" },
-    { name = "fugashi", marker = "extra == 'audio'", specifier = ">=1.4" },
+    { name = "fugashi", marker = "extra == 'audio-ja'", specifier = ">=1.4" },
     { name = "greenlet", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.28.0" },
     { name = "huggingface-hub", specifier = ">=1.33.0" },
-    { name = "jaconv", marker = "extra == 'audio'", specifier = ">=0.4" },
+    { name = "jaconv", marker = "extra == 'audio-ja'", specifier = ">=0.4" },
     { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "langdetect", specifier = ">=1.0.9" },
     { name = "llguidance", specifier = ">=1.9.1" },
@@ -5226,11 +5232,12 @@ requires-dist = [
     { name = "trafilatura", specifier = "==2.1.0" },
     { name = "transformers", specifier = ">=5.24.1" },
     { name = "typer", specifier = ">=0.15.0" },
-    { name = "unidic-lite", marker = "extra == 'audio'", specifier = ">=1.0.8" },
+    { name = "unidic-lite", marker = "extra == 'audio-ja'", specifier = ">=1.0.8" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34.0" },
     { name = "websockets", specifier = ">=15.0.0" },
     { name = "xxhash", specifier = ">=3.4.0" },
-    { name = "yunshu", extras = ["audio"], marker = "extra == 'all'" },
+    { name = "yunshu", extras = ["audio"], marker = "extra == 'audio-ja'" },
+    { name = "yunshu", extras = ["audio-ja"], marker = "extra == 'all'" },
     { name = "yunshu", extras = ["compression"], marker = "extra == 'all'" },
     { name = "yunshu", extras = ["embeddings"], marker = "extra == 'all'" },
     { name = "yunshu", extras = ["generation"], marker = "extra == 'all'" },
@@ -5238,7 +5245,7 @@ requires-dist = [
     { name = "yunshu", extras = ["vision"], marker = "extra == 'all'" },
     { name = "zstandard", marker = "extra == 'compression'", specifier = ">=0.22.0" },
 ]
-provides-extras = ["webrtc", "web-render", "vision", "imagegen", "audio", "omni", "embeddings", "generation", "compression", "all", "bench"]
+provides-extras = ["webrtc", "web-render", "vision", "imagegen", "audio", "audio-ja", "omni", "embeddings", "generation", "compression", "all", "bench"]
 
 [package.metadata.requires-dev]
 dev = [

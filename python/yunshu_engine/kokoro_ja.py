@@ -25,8 +25,8 @@ def ensure_japanese_reader() -> None:
         missing.append("unidic-lite")
     if missing:
         raise ImportError(
-            f"Japanese speech needs {', '.join(missing)}: install the audio extra "
-            f"(uv pip install {' '.join(missing)})"
+            f"Japanese speech needs {', '.join(missing)}: install the audio-ja extra "
+            f"(uv pip install 'yunshu[audio-ja]')"
         )
     if _absent("pyopenjtalk"):
         sys.modules["pyopenjtalk"] = types.ModuleType("pyopenjtalk")
