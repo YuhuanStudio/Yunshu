@@ -2071,6 +2071,78 @@ expires = 2027-01-31
 tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 
 [[exclude]]
+id = "apicell:cache_salt/chat/nonstream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/chat/stream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/responses/nonstream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/responses/stream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/responses/background"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_a_background_response_keeps_the_salt"]
+
+[[exclude]]
+id = "apicell:cache_salt/messages/nonstream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/messages/stream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/completions/nonstream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/completions/stream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
 id = "apicell:cached_tokens/chat/nonstream"
 kind = "unit-tested"
 reason = "the scripted-engine wire test asserts probe cached_tokens on this route and mode and the matrix cell is engaged"
