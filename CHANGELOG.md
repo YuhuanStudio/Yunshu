@@ -113,6 +113,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `yunshu service install --force`, `stop` and `uninstall` wait until launchd has let the old job go. An upgrade over a busy service could end with no service, because the new job was loaded while the old one was still draining.
 - `speed` now works on Qwen3-TTS (the audio is resampled).
 - Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
 
