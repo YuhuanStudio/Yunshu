@@ -169,7 +169,7 @@ export default function StoredChats({
       </ul>
       {!loading && !error && !rows.length && (
         <p className="text-xs text-muted-foreground">
-          {t("playground.server.empty")}
+          {t("playground.library.history.noMatch")}
         </p>
       )}
     </div>

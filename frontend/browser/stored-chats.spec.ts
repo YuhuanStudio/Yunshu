@@ -73,7 +73,7 @@ test("server history opens, continues, and confirms deletion", async ({
   await page.getByRole("menuitem", { name: "刪除" }).click();
   expect(actions).toEqual([]);
   await page
-    .getByLabel("刪除已存聊天？")
+    .getByLabel("刪除這個對話？")
     .getByRole("button", { name: "刪除" })
     .click();
   await expect.poll(() => actions.length).toBe(1);

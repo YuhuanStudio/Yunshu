@@ -4,11 +4,10 @@ import type { Shape } from "../../types.ts";
 const playground: Shape<typeof zh> = {
   "server.local": "This browser",
   "server.title": "Stored on the server",
-  "server.scope": "An admin key can see chats from all keys.",
+  "server.scope": "An admin key sees the chats of every key.",
   "server.delete": "Delete",
-  "server.confirm": "Delete stored chat?",
-  "server.confirmDelete": "This permanently deletes the stored chat.",
-  "server.empty": "No stored chats.",
+  "server.confirm": "Delete this chat?",
+  "server.confirmDelete": "It is deleted from the server for good.",
 
   "stat.ttft": "Time to first token",
   "stat.cached": "Prefix hit",

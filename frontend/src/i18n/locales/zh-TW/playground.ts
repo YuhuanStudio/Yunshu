@@ -1,11 +1,10 @@
 const playground = {
   "server.local": "此瀏覽器",
   "server.title": "伺服器上儲存",
-  "server.scope": "管理員金鑰可查看所有金鑰的聊天。",
+  "server.scope": "管理金鑰可看到所有金鑰的對話。",
   "server.delete": "刪除",
-  "server.confirm": "刪除已存聊天？",
-  "server.confirmDelete": "此操作會永久刪除伺服器上的聊天。",
-  "server.empty": "沒有已存聊天。",
+  "server.confirm": "刪除這個對話？",
+  "server.confirmDelete": "會從伺服器永久刪除，無法復原。",
 
   "stat.ttft": "首 token 延遲",
   "stat.cached": "前綴命中",

@@ -4,11 +4,10 @@ import type { Shape } from "../../types.ts";
 const playground: Shape<typeof zh> = {
   "server.local": "此浏览器",
   "server.title": "服务器上存储",
-  "server.scope": "管理员密钥可查看所有密钥的聊天。",
+  "server.scope": "管理密钥可看到所有密钥的对话。",
   "server.delete": "删除",
-  "server.confirm": "删除已存聊天？",
-  "server.confirmDelete": "此操作会永久删除服务器上的聊天。",
-  "server.empty": "没有已存聊天。",
+  "server.confirm": "删除这个对话？",
+  "server.confirmDelete": "会从服务器永久删除，无法恢复。",
 
   "stat.ttft": "首 token 延迟",
   "stat.cached": "前缀命中",
