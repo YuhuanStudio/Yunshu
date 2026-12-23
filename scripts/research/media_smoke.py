@@ -181,7 +181,12 @@ def main(argv: list[str]) -> int:
                     "-p",
                     str(port),
                 ],
-                env=dict(os.environ, YUNSHU_AUTH_DISABLED="1", HOME=tmp),
+                env=dict(
+                    os.environ,
+                    YUNSHU_AUTH_DISABLED="1",
+                    YUNSHU_DEBUG_ROUTES="1",
+                    HOME=tmp,
+                ),
                 stdout=out,
                 stderr=subprocess.STDOUT,
             )
