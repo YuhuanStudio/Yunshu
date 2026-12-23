@@ -53,3 +53,31 @@ test("a memory_busy refusal is waited out once", async ({ page }) => {
     ),
   ).toBe(2);
 });
+
+test("Anthropic memory refusal waits and retries once", async ({ page }) => {
+  await installEngine(page);
+  let calls = 0;
+  await page.route("**/v1/messages", async (route) => {
+    calls++;
+    const event =
+      calls === 1
+        ? 'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"busy","x_yunshu":{"reason":"memory_busy","retry_after_s":1}}}\n\n'
+        : 'event: message_start\ndata: {"type":"message_start","message":{"id":"m1","usage":{"input_tokens":1,"output_tokens":0}}}\n\nevent: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\nevent: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Recovered"}}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n';
+    await route.fulfill({
+      status: 200,
+      headers: { "Content-Type": "text/event-stream" },
+      body: event,
+    });
+  });
+  await page.goto("/console/#/playground");
+  await page
+    .getByRole("group", { name: "API 格式" })
+    .getByRole("button")
+    .click();
+  await page.getByRole("option", { name: "Anthropic Messages" }).click();
+  await composer(page).fill("hello");
+  await composer(page).press("Enter");
+  await expect(page.getByTestId("memory-wait")).toBeVisible();
+  await expect(page.getByTestId("playground")).toContainText("Recovered");
+  expect(calls).toBe(2);
+});

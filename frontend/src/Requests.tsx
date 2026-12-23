@@ -563,9 +563,9 @@ export function Requests({
     },
   ];
   const xl = useMinWidth(1280);
-  // The inspector is inline (beside the list from 1440 px, under it from 1024 px) and a Sheet below 1024 px.
+  // The inspector is inline (beside the list from 1600 px, under it from 1024 px) and a Sheet below 1024 px.
   const inline = useMinWidth(1024);
-  const beside = useMinWidth(1440);
+  const beside = useMinWidth(1600);
   // The inspector column is not a dialog, so it handles Escape itself and gives
   // focus back to the button that opened it.
   useEffect(() => {
@@ -1228,7 +1228,9 @@ export function Requests({
                                 ) : (
                                   <Tooltip>
                                     <TooltipTrigger asChild>
-                                      <span tabIndex={0}>{requestTime(when, now)}</span>
+                                      <span tabIndex={0}>
+                                        {requestTime(when, now)}
+                                      </span>
                                     </TooltipTrigger>
                                     <TooltipContent>
                                       {t("requests.list.clockTitle", {

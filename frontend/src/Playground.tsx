@@ -2835,6 +2835,7 @@ function PlaygroundPage({
       {libraryEverOpened.current && (
         <Suspense fallback={null}>
           <PlaygroundLibrary
+            connection={connection}
             open={libraryOpen}
             onClose={() => setLibraryOpen(false)}
             presets={library.presets}

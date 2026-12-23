@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { Connection } from "./api.ts";
+import StoredChats from "./StoredChats.tsx";
 import {
   Button,
   FileDropzone,
@@ -35,6 +37,7 @@ type Tab = "presets" | "history";
  */
 export function PlaygroundLibrary({
   open,
+  connection,
   onClose,
   presets,
   history,
@@ -56,6 +59,7 @@ export function PlaygroundLibrary({
   onImport,
 }: {
   open: boolean;
+  connection: Connection;
   onClose: () => void;
   presets: readonly Preset[];
   history: readonly HistoryEntry[];
@@ -79,6 +83,7 @@ export function PlaygroundLibrary({
 }) {
   useLocale();
   const [tab, setTab] = useState<Tab>("presets");
+  const [serverHistory, setServerHistory] = useState(false);
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
@@ -256,192 +261,211 @@ export function PlaygroundLibrary({
           </>
         ) : (
           <>
-            {history.length > 1 && (
-              <Input
-                type="search"
-                aria-label={t("playground.library.history.search")}
-                placeholder={t("playground.library.history.search")}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            )}
-            {history.length && !shown.length ? (
-              <p
-                role="status"
-                className="text-xs text-muted-foreground"
-                data-testid="history-no-match"
-              >
-                {t("playground.library.history.noMatch")}
-              </p>
-            ) : history.length ? (
-              <ul className="space-y-1" data-testid="history-list">
-                {shown.map((h) => (
-                  <li
-                    key={h.id}
-                    className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-2"
-                  >
-                    {/* while searching, the text takes the row so the match can be read */}
-                    <span
-                      className={`min-w-0 ${query.trim() ? "basis-full" : "flex-1"}`}
-                    >
-                      <span className="block truncate text-sm">
-                        {h.title || t("playground.library.history.untitled")}
-                      </span>
-                      <Snippet
-                        parts={searchSnippet(h.title, h.messages, query)}
-                      />
-                      <span className="block truncate text-xs tabular-nums text-muted-foreground">
-                        {t("playground.library.history.messages", {
-                          count: h.messages.length,
-                        })}
-                        {" · "}
-                        {relative((Date.now() - h.at) / 1000)}
-                      </span>
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onResume(h)}
-                    >
-                      {t("playground.library.history.resume")}
-                    </Button>
-                    <IconButton
-                      icon={<Pencil size={14} />}
-                      label={t("playground.library.history.rename", {
-                        title: h.title,
-                      })}
-                      onClick={() => {
-                        setRenaming(renaming === h.id ? null : h.id);
-                        setRenameTitle(h.title);
-                      }}
-                    />
-                    <IconButton
-                      icon={<GitBranch size={14} />}
-                      label={t("playground.library.history.branch", {
-                        title: h.title,
-                      })}
-                      onClick={() => {
-                        setBranching(branching === h.id ? null : h.id);
-                        setBranchKeep(String(h.messages.length));
-                      }}
-                    />
-                    <IconButton
-                      icon={<Trash2 size={14} />}
-                      label={t("playground.library.history.delete", {
-                        title: h.title,
-                      })}
-                      onClick={() => onDeleteHistory(h.id)}
-                    />
-                    {renaming === h.id && (
-                      <form
-                        className="flex w-full basis-full flex-wrap items-center gap-2"
-                        data-testid="history-editor"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!renameTitle.trim()) return;
-                          onRenameHistory(h.id, renameTitle.trim());
-                          setRenaming(null);
-                        }}
-                      >
-                        <Input
-                          className="min-w-0 flex-1"
-                          aria-label={t(
-                            "playground.library.history.renameField",
-                          )}
-                          value={renameTitle}
-                          maxLength={120}
-                          onChange={(e) => setRenameTitle(e.target.value)}
-                        />
-                        <Button
-                          type="submit"
-                          size="sm"
-                          variant="ghost"
-                          disabled={
-                            !renameTitle.trim() ||
-                            renameTitle.trim() === h.title
-                          }
-                        >
-                          {t("playground.library.preset.renameSave")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onExportConversation(h, "md")}
-                        >
-                          <Download size={13} />
-                          {t("playground.library.history.exportMd")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onExportConversation(h, "json")}
-                        >
-                          <Download size={13} />
-                          {t("playground.library.history.exportJson")}
-                        </Button>
-                      </form>
-                    )}
-                    {branching === h.id && (
-                      <div
-                        className="flex w-full basis-full flex-wrap items-center gap-2"
-                        data-testid="branch-editor"
-                      >
-                        <Select
-                          value={branchKeep}
-                          onValueChange={setBranchKeep}
-                        >
-                          <SelectTrigger
-                            aria-label={t(
-                              "playground.library.history.branchAt",
-                              { n: "" },
-                            )}
-                            className="w-44"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {h.messages.flatMap((m, i) =>
-                              m.role === "assistant"
-                                ? [
-                                    <SelectItem key={i} value={String(i + 1)}>
-                                      {t(
-                                        "playground.library.history.branchAt",
-                                        {
-                                          n: (i + 1) / 2,
-                                        },
-                                      )}
-                                    </SelectItem>,
-                                  ]
-                                : [],
-                            )}
-                          </SelectContent>
-                        </Select>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            onBranch(h, Number(branchKeep));
-                            setBranching(null);
-                          }}
-                        >
-                          {t("playground.library.history.branchCreate")}
-                        </Button>
-                      </div>
-                    )}
-                  </li>
-                ))}
-              </ul>
+            <SegmentedTray
+              aria-label={t("playground.library.tab.history")}
+              value={serverHistory ? "server" : "local"}
+              onChange={(v) => setServerHistory(v === "server")}
+              options={[
+                { value: "local", label: t("playground.server.local") },
+                { value: "server", label: t("playground.server.title") },
+              ]}
+            />
+            {serverHistory ? (
+              <StoredChats connection={connection} onResume={onResume} />
             ) : (
-              <p className="text-xs text-muted-foreground">
-                {t("playground.library.history.empty")}
-              </p>
-            )}
-            {history.length > 0 && (
-              <Button size="sm" variant="ghost" onClick={onClearHistory}>
-                {t("playground.library.history.clear")}
-              </Button>
+              <>
+                {history.length > 1 && (
+                  <Input
+                    type="search"
+                    aria-label={t("playground.library.history.search")}
+                    placeholder={t("playground.library.history.search")}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                )}
+                {history.length && !shown.length ? (
+                  <p
+                    role="status"
+                    className="text-xs text-muted-foreground"
+                    data-testid="history-no-match"
+                  >
+                    {t("playground.library.history.noMatch")}
+                  </p>
+                ) : history.length ? (
+                  <ul className="space-y-1" data-testid="history-list">
+                    {shown.map((h) => (
+                      <li
+                        key={h.id}
+                        className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-2"
+                      >
+                        {/* while searching, the text takes the row so the match can be read */}
+                        <span
+                          className={`min-w-0 ${query.trim() ? "basis-full" : "flex-1"}`}
+                        >
+                          <span className="block truncate text-sm">
+                            {h.title ||
+                              t("playground.library.history.untitled")}
+                          </span>
+                          <Snippet
+                            parts={searchSnippet(h.title, h.messages, query)}
+                          />
+                          <span className="block truncate text-xs tabular-nums text-muted-foreground">
+                            {t("playground.library.history.messages", {
+                              count: h.messages.length,
+                            })}
+                            {" · "}
+                            {relative((Date.now() - h.at) / 1000)}
+                          </span>
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onResume(h)}
+                        >
+                          {t("playground.library.history.resume")}
+                        </Button>
+                        <IconButton
+                          icon={<Pencil size={14} />}
+                          label={t("playground.library.history.rename", {
+                            title: h.title,
+                          })}
+                          onClick={() => {
+                            setRenaming(renaming === h.id ? null : h.id);
+                            setRenameTitle(h.title);
+                          }}
+                        />
+                        <IconButton
+                          icon={<GitBranch size={14} />}
+                          label={t("playground.library.history.branch", {
+                            title: h.title,
+                          })}
+                          onClick={() => {
+                            setBranching(branching === h.id ? null : h.id);
+                            setBranchKeep(String(h.messages.length));
+                          }}
+                        />
+                        <IconButton
+                          icon={<Trash2 size={14} />}
+                          label={t("playground.library.history.delete", {
+                            title: h.title,
+                          })}
+                          onClick={() => onDeleteHistory(h.id)}
+                        />
+                        {renaming === h.id && (
+                          <form
+                            className="flex w-full basis-full flex-wrap items-center gap-2"
+                            data-testid="history-editor"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!renameTitle.trim()) return;
+                              onRenameHistory(h.id, renameTitle.trim());
+                              setRenaming(null);
+                            }}
+                          >
+                            <Input
+                              className="min-w-0 flex-1"
+                              aria-label={t(
+                                "playground.library.history.renameField",
+                              )}
+                              value={renameTitle}
+                              maxLength={120}
+                              onChange={(e) => setRenameTitle(e.target.value)}
+                            />
+                            <Button
+                              type="submit"
+                              size="sm"
+                              variant="ghost"
+                              disabled={
+                                !renameTitle.trim() ||
+                                renameTitle.trim() === h.title
+                              }
+                            >
+                              {t("playground.library.preset.renameSave")}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => onExportConversation(h, "md")}
+                            >
+                              <Download size={13} />
+                              {t("playground.library.history.exportMd")}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => onExportConversation(h, "json")}
+                            >
+                              <Download size={13} />
+                              {t("playground.library.history.exportJson")}
+                            </Button>
+                          </form>
+                        )}
+                        {branching === h.id && (
+                          <div
+                            className="flex w-full basis-full flex-wrap items-center gap-2"
+                            data-testid="branch-editor"
+                          >
+                            <Select
+                              value={branchKeep}
+                              onValueChange={setBranchKeep}
+                            >
+                              <SelectTrigger
+                                aria-label={t(
+                                  "playground.library.history.branchAt",
+                                  { n: "" },
+                                )}
+                                className="w-44"
+                              >
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {h.messages.flatMap((m, i) =>
+                                  m.role === "assistant"
+                                    ? [
+                                        <SelectItem
+                                          key={i}
+                                          value={String(i + 1)}
+                                        >
+                                          {t(
+                                            "playground.library.history.branchAt",
+                                            {
+                                              n: (i + 1) / 2,
+                                            },
+                                          )}
+                                        </SelectItem>,
+                                      ]
+                                    : [],
+                                )}
+                              </SelectContent>
+                            </Select>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                onBranch(h, Number(branchKeep));
+                                setBranching(null);
+                              }}
+                            >
+                              {t("playground.library.history.branchCreate")}
+                            </Button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    {t("playground.library.history.empty")}
+                  </p>
+                )}
+                {history.length > 0 && (
+                  <Button size="sm" variant="ghost" onClick={onClearHistory}>
+                    {t("playground.library.history.clear")}
+                  </Button>
+                )}
+              </>
             )}
           </>
         )}
