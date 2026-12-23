@@ -61,12 +61,12 @@ def test_status_for_a_client_key_is_redacted_and_still_complete(client):
     from yunshu_engine import fallbacks
 
     fallbacks.reset()
-    fallbacks.record("probe_kind", "one")
+    fallbacks.record("probe_kind", "/Users/someone/secret.txt")
     full = client.get("/v1/yunshu/status", headers=client.keys["admin"]).json()
     mine = client.get("/v1/yunshu/status", headers=client.keys["infer"]).json()
     assert set(mine) == set(full) and full["pid"] and mine["pid"] is None
     assert mine["orphans"] == {} and mine["optimizations"] == {}
-    assert mine["fallbacks"] == {} and full["fallbacks"]["probe_kind"]["count"] == 1
+    assert mine["fallbacks"] == {} and full["fallbacks"] == {"probe_kind": 1}
     assert mine["models"] == full["models"] and "memory" in mine
 
 

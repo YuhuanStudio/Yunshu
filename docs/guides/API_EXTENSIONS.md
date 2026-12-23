@@ -192,7 +192,7 @@ that prefilled a few hundred tokens after a restore is excluded, because its pre
 `ttft_ms` for the warm cost). Each model's `activity` rates (`prefill_tps`, `decode_tps`) use the same rule.
 
 With the admin scope the reply also has `optimizations` (how often each faster path ran) and `fallbacks` (how often
-a step down to a slower one happened, with the first cause); a key without it sees both empty.
+a step down to a slower one happened, by kind); a key without it sees both empty.
 
 ### keep_alive and warmup
 

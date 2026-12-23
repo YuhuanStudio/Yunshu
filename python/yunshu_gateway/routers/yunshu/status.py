@@ -117,8 +117,9 @@ async def status(request: Request) -> dict:
         "gpu": _gpu_busy(engine_registry),
         # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
         "optimizations": engagement.snapshot(),
-        # {kind: {count, first}}: every step down to a slower path (yunshu_engine/fallbacks.py), admin only
-        "fallbacks": fallbacks.counts(),
+        # {kind: count} of every step down to a slower path, admin only. The first cause stays out: an exception text can
+        # hold a schema, a file name or a path of the user (it is in the log and /monitoring/kernel-fallbacks)
+        "fallbacks": {k: v["count"] for k, v in fallbacks.counts().items()},
         "throughput": {
             "window_s": 60,
             "requests": len(window),
