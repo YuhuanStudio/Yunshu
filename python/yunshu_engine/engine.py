@@ -956,6 +956,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 str(mode),
                 state,
                 prompt_tokens,
+                # the rehearsal stores the conversation: under the request's own salt and adapter
+                {k: kwargs[k] for k in ("cache_salt", "lora_adapter") if kwargs.get(k)},
             )
         )
         self._rehearsal_task = task
@@ -969,6 +971,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         mode: str = "stride",
         state: next_turn.RehearsalState | None = None,
         prompt_tokens: int = 0,
+        request_kwargs: dict | None = None,
     ) -> None:
         loop = asyncio.get_running_loop()
         if state is None:
@@ -1030,7 +1033,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 enable_thinking=enable_thinking,
                 thinking_budget=None,
                 cancel_event=ev,
-                kwargs={},
+                kwargs=request_kwargs or {},
             )
             state.set_ids(ids)
             if manager is not None:
