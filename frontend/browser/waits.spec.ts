@@ -18,9 +18,8 @@ test("diagnostics reports long waits, slower paths and lent memory", async ({
 }) => {
   await waitingEngine(page);
   await page.goto("/console/#/diagnostics");
-  await expect(page.getByTestId("engine-waits")).toContainText(
-    "apc_full_restore",
-  );
+  await expect(page.getByTestId("engine-waits")).toContainText("完整還原前綴快取");
+  await expect(page.getByTitle("apc_full_restore")).toBeVisible();
   await expect(page.getByTestId("lease-rows")).toContainText("quantize-qwen");
 });
 

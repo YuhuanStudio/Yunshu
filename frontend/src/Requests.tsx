@@ -559,9 +559,9 @@ export function Requests({
     },
   ];
   const xl = useMinWidth(1280);
-  // The inspector is inline (beside the list from 1440 px, under it from 1024 px) and a Sheet below 1024 px.
+  // The inspector is inline (beside the list from 1600 px, under it from 1024 px) and a Sheet below 1024 px.
   const inline = useMinWidth(1024);
-  const beside = useMinWidth(1440);
+  const beside = useMinWidth(1600);
   // The inspector column is not a dialog, so it handles Escape itself and gives
   // focus back to the button that opened it.
   useEffect(() => {
@@ -1276,8 +1276,8 @@ export function Requests({
                                       </>
                                     }
                                     id={
-                                      <span className="flex w-[calc(8ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
-                                        {/* Only the head shows (req_c7e…): the chip is 8ch wide; a click still copies the full id. */}
+                                      <span className="flex w-[calc(10ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
+                                        {/* The chip shows at least 10 characters; a click still copies the full id. */}
                                         <IDBadge text={row.id} truncate />
                                       </span>
                                     }
