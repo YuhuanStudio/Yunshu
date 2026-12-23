@@ -1,4 +1,5 @@
 import { IconConnection } from "./icon-connection";
+import { ScrollTabs } from "./ScrollTabs";
 import {
   Fragment,
   Suspense,
@@ -22,7 +23,6 @@ import {
   CommandPalette,
   IconButton,
   Kbd,
-  NavTabs,
   Spinner,
   Toaster,
   useCommandPaletteShortcut,
@@ -341,7 +341,7 @@ function PageTabs({
       : "connection";
     return (
       <div className="mb-4" data-testid="page-tabs">
-        <NavTabs
+        <ScrollTabs
           ariaLabel={t("shell.nav.tabs")}
           activeKey={page === "settings" ? section : page}
           onChange={(key) =>
@@ -371,7 +371,7 @@ function PageTabs({
   }
   return (
     <div className="mb-4" data-testid="page-tabs">
-      <NavTabs
+      <ScrollTabs
         ariaLabel={t("shell.nav.tabs")}
         activeKey={page}
         onChange={navigate}

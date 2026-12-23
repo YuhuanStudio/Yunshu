@@ -543,6 +543,9 @@ def _console_events(c: Ctx):
     "GET /v1/yunshu/downloads/fit",
     "GET /v1/yunshu/starters",
     "DELETE /v1/yunshu/downloads/{job_id}",
+    "POST /v1/yunshu/downloads/{job_id}/pause",
+    "POST /v1/yunshu/downloads/{job_id}/resume",
+    "POST /v1/yunshu/downloads/{job_id}/first",
     served=True,
 )
 def _console_downloads(c: Ctx):
@@ -594,6 +597,13 @@ def _console_downloads(c: Ctx):
     )
     picks = c.req("GET", "/v1/yunshu/starters")
     expect(picks.status_code == 200 and picks.json()["data"], "starters: none")
+    # a finished job ignores pause, resume and first: each answers it unchanged
+    for action in ("pause", "resume", "first"):
+        a = c.req("POST", f"/v1/yunshu/downloads/{job['id']}/{action}")
+        expect(
+            a.status_code == 200 and a.json()["state"] == "done",
+            f"{action}: {a.status_code} {a.text[:120]}",
+        )
     found = c.req("GET", "/v1/yunshu/downloads/search", params={"q": "qwen3 4b"})
     expect(
         found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}"

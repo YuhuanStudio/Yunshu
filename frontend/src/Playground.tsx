@@ -104,11 +104,7 @@ import {
   documentMime,
   withMime,
 } from "./playground-files";
-import {
-  mergeSearch,
-  mergeSources,
-  sourceHost,
-} from "./web-search";
+import { mergeSearch, mergeSources, sourceHost } from "./web-search";
 import { ModelSelect } from "@yuhuanowo/yunui/pickers";
 import { composerModelItems, selectModelOptions } from "./chat/model-items";
 import { ErrorNote } from "./error-note";
@@ -147,6 +143,8 @@ import {
   type Library,
   type Preset,
 } from "./playground-library.ts";
+import PlaygroundSampling from "./PlaygroundSampling";
+import { wireSampling, type Sampling } from "./playground-sampling.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
@@ -684,6 +682,7 @@ function PlaygroundPage({
     [branches, setBranches] = useState<Record<string, Branch>>({}),
     [editingId, setEditingId] = useState<string | null>(null),
     [maxTokens, setMaxTokens] = useState<number | null>(null),
+    [sampling, setSampling] = useState<Sampling>({}),
     [thinking, setThinking] = useState("auto"),
     [jsonMode, setJsonMode] = useState("text"),
     [logprobs, setLogprobs] = useState(false),
@@ -881,7 +880,11 @@ function PlaygroundPage({
               problem ||= t("playground.error.imageType");
               continue;
             }
-            added.push({ kind: "image", name: file.name, url: await readDataUrl(file) });
+            added.push({
+              kind: "image",
+              name: file.name,
+              url: await readDataUrl(file),
+            });
           } else {
             const mime = documentMime(file);
             if (!mime || file.size > DOCUMENT_MAX_BYTES) {
@@ -890,7 +893,11 @@ function PlaygroundPage({
                 : t("playground.error.docType");
               continue;
             }
-            added.push({ kind: "doc", name: file.name, url: await readDataUrl(file, mime) });
+            added.push({
+              kind: "doc",
+              name: file.name,
+              url: await readDataUrl(file, mime),
+            });
           }
         } catch (e) {
           problem ||=
@@ -948,24 +955,28 @@ function PlaygroundPage({
         ...(system ? [{ role: "system", content: system }] : []),
         ...history.map((m) => ({
           role: m.role,
-          content:
-            m.files?.length
-              ? [
-                  { type: "text" as const, text: m.content },
-                  ...m.files.filter((f) => f.kind === "doc").map((f) => ({
+          content: m.files?.length
+            ? [
+                { type: "text" as const, text: m.content },
+                ...m.files
+                  .filter((f) => f.kind === "doc")
+                  .map((f) => ({
                     type: "file" as const,
                     file: { filename: f.name, file_data: f.url },
                   })),
-                  ...m.files.filter((f) => f.kind === "image").map((f) => ({
+                ...m.files
+                  .filter((f) => f.kind === "image")
+                  .map((f) => ({
                     type: "image_url" as const,
                     image_url: { url: f.url },
                   })),
-                ]
-              : m.content,
+              ]
+            : m.content,
         })),
       ],
       temperature: cfg.temperature,
       ...(maxTokens != null ? { max_tokens: maxTokens } : {}),
+      ...wireSampling(sampling),
       stream_options: { include_usage: true },
       ...(thinking !== "auto" ? { enable_thinking: thinking === "on" } : {}),
       ...(jsonMode === "json"
@@ -1127,13 +1138,20 @@ function PlaygroundPage({
     const key = branchKey(i),
       slot = branches[key];
     if (!slot || !slot.list[to]) return;
-    const list = slot.list.map((v, j) => (j === slot.at ? messages.slice(i) : v));
+    const list = slot.list.map((v, j) =>
+      j === slot.at ? messages.slice(i) : v,
+    );
     setBranches({ ...branches, [key]: { list, at: to } });
     setMessages([...messages.slice(0, i), ...list[to]]);
   }
   /** Resend the prompt at `i` with new text; the old prompt and its replies stay as a version. */
   async function editResend(i: number, text: string) {
-    if (!canSend || controller.current || compare || messages[i]?.role !== "user")
+    if (
+      !canSend ||
+      controller.current ||
+      compare ||
+      messages[i]?.role !== "user"
+    )
       return;
     openBranch(i);
     await start(
@@ -1347,7 +1365,8 @@ function PlaygroundPage({
         }));
     const stored: Record<string, HistoryBranch> = {};
     for (const [key, slot] of Object.entries(branches).slice(0, MAX_BRANCHES)) {
-      const i = key === "root" ? 0 : messages.findIndex((m) => m.id === key) + 1;
+      const i =
+        key === "root" ? 0 : messages.findIndex((m) => m.id === key) + 1;
       const list = slot.list.map((v, j) =>
         j === slot.at && (key === "root" || i > 0)
           ? toStored(messages.slice(i))
@@ -1358,7 +1377,11 @@ function PlaygroundPage({
     }
     const chat = toStored(done);
     // Opening a conversation is not a change: writing it again would look like one to the other tabs.
-    if (kept && !loading && JSON.stringify(kept.messages) === JSON.stringify(chat))
+    if (
+      kept &&
+      !loading &&
+      JSON.stringify(kept.messages) === JSON.stringify(chat)
+    )
       return;
     const next = {
       ...current,
@@ -1371,8 +1394,8 @@ function PlaygroundPage({
           system,
           temperature,
           maxTokens,
-          thinking:
-            thinking === "on" || thinking === "off" ? thinking : "auto",
+          sampling,
+          thinking: thinking === "on" || thinking === "off" ? thinking : "auto",
           format: jsonMode === "json" ? "json" : "text",
         },
         ...(kept?.custom ? { title: kept.title, custom: true } : {}),
@@ -1391,16 +1414,14 @@ function PlaygroundPage({
   }, [messages, loading]);
   /** A change the library dialog asks for, made with the helpers it loads. */
   const edit = (
-    change: (
-      x: Awaited<ReturnType<typeof transfer>>,
-      now: Library,
-    ) => Library,
+    change: (x: Awaited<ReturnType<typeof transfer>>, now: Library) => Library,
   ) =>
     void transfer().then((x) => updateLibrary(change(x, libraryRef.current)));
   const currentPreset = (): Omit<Preset, "id" | "name"> => ({
     system,
     temperature,
     maxTokens,
+    sampling,
     thinking: thinking === "on" || thinking === "off" ? thinking : "auto",
     format: jsonMode === "json" ? "json" : "text",
     model,
@@ -1409,6 +1430,7 @@ function PlaygroundPage({
     setSystem(p.system);
     setTemperature(p.temperature);
     setMaxTokens(p.maxTokens);
+    setSampling(p.sampling ?? {});
     setThinking(p.thinking);
     setJsonMode(p.format);
     if (p.model && models.some((m) => m.id === p.model)) setModel(p.model);
@@ -1437,6 +1459,7 @@ function PlaygroundPage({
       setSystem(kept.system);
       setTemperature(kept.temperature);
       setMaxTokens(kept.maxTokens);
+      setSampling(kept.sampling ?? {});
       setThinking(kept.thinking);
       setJsonMode(kept.format);
     }
@@ -1926,6 +1949,7 @@ function PlaygroundPage({
               }
             />
           </div>
+          <PlaygroundSampling value={sampling} onChange={setSampling} />
           <div className="space-y-1.5">
             <p className="text-xs">{t("playground.params.thinking")}</p>
             <SegmentedTray
@@ -2088,7 +2112,9 @@ function PlaygroundPage({
             })()}
         </>
       ),
-      reply: run ? replyProps(run, loading && !run.timing?.endAt, siteIcon) : undefined,
+      reply: run
+        ? replyProps(run, loading && !run.timing?.endAt, siteIcon)
+        : undefined,
       placeholder: loading
         ? t("playground.compare.queued")
         : t("playground.compare.notRun"),
@@ -2474,7 +2500,9 @@ function PlaygroundPage({
               : {
                   meta: t("playground.composer.documentMeta"),
                   icon: <FileText size={16} />,
-                  status: readingImage ? ("loading" as const) : ("idle" as const),
+                  status: readingImage
+                    ? ("loading" as const)
+                    : ("idle" as const),
                 })}
             actions={
               <IconButton
@@ -2747,6 +2775,7 @@ function PlaygroundPage({
                   system: "",
                   temperature: b.temperature,
                   maxTokens,
+                  sampling,
                   thinking: "auto",
                   format: b.format,
                   model: "",
@@ -2796,9 +2825,7 @@ function PlaygroundPage({
               }))
             }
             onExportConversation={(entry, format) =>
-              void transfer().then((x) =>
-                x.downloadConversation(entry, format),
-              )
+              void transfer().then((x) => x.downloadConversation(entry, format))
             }
             onExport={() =>
               void transfer().then((x) => x.downloadLibrary(library))
