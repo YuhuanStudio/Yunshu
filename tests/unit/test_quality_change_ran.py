@@ -528,3 +528,24 @@ def test_a_trace_reads_back_after_gpuq_has_stamped_it(tmp_path):
         tmp_path, tree, "cache.serve([1])\n"
     )  # a second server adds to a stamped file
     assert diffrun.Ran.read(arm).counters == {"served_inflight": 2}
+
+
+def test_every_function_of_the_engine_that_counts_is_known():
+    """``engagement.bump`` was missing: a change whose only new counter used it was not asked to move it."""
+    import ast
+    from pathlib import Path
+
+    from yunshu_verify import diffrun
+
+    root = Path(__file__).resolve().parents[2]
+    tree = ast.parse((root / "python/yunshu_engine/engagement.py").read_text())
+    named = {
+        f.name
+        for f in tree.body
+        if isinstance(f, ast.FunctionDef)
+        and f.args.args
+        and f.args.args[0].arg == "name"
+    }
+    assert named - {"value"} <= set(diffrun.COUNTING), named
+    src = 'engagement.bump("qsa.window_sparse")\nengagement.value("other")\n'
+    assert diffrun.counters(src) == {"qsa.window_sparse"}

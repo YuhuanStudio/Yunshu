@@ -31,7 +31,7 @@ from pathlib import Path
 
 ENGINE = ("yunshu_engine", "yunshu_kv")
 OTHER = ("yunshu_gateway", "yunshu_cli", "yunshu_control")
-COUNTING = ("count", "timed", "cheap")
+COUNTING = ("count", "timed", "cheap", "bump")
 REPORTING = {"debug", "info", "warning", "error", "exception", "record", "log"}
 FN = (ast.FunctionDef, ast.AsyncFunctionDef)
 
