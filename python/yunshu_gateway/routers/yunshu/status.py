@@ -8,7 +8,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from yunshu_engine import engagement, settings
+from yunshu_engine import engagement, fallbacks, settings
 from yunshu_engine.version import yunshu_version
 
 from ...auth_guard import actor as _caller
@@ -117,6 +117,9 @@ async def status(request: Request) -> dict:
         "gpu": _gpu_busy(engine_registry),
         # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
         "optimizations": engagement.snapshot(),
+        # {kind: count} of every step down to a slower path, admin only. The first cause stays out: an exception text can
+        # hold a schema, a file name or a path of the user (it is in the log and /monitoring/kernel-fallbacks)
+        "fallbacks": {k: v["count"] for k, v in fallbacks.counts().items()},
         "throughput": {
             "window_s": 60,
             "requests": len(window),
@@ -141,6 +144,7 @@ def _for_client(view: dict) -> dict:
         "orphans": {},
         "gpu": {},
         "optimizations": {},
+        "fallbacks": {},
         "long_waits": [],
         "load_error": failed if view["load_error"] else None,
         "models": [

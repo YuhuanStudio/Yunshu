@@ -191,6 +191,9 @@ a real prefill (at least 512 uncached tokens, and at least as many uncached as r
 that prefilled a few hundred tokens after a restore is excluded, because its prefill time is mostly restore (see
 `ttft_ms` for the warm cost). Each model's `activity` rates (`prefill_tps`, `decode_tps`) use the same rule.
 
+With the admin scope the reply also has `optimizations` (how often each faster path ran) and `fallbacks` (how often
+a step down to a slower one happened, by kind); a key without it sees both empty.
+
 ### keep_alive and warmup
 
 `keep_alive` on `/v1/chat/completions` and `/v1/completions` (and on the warmup call) follows Ollama:

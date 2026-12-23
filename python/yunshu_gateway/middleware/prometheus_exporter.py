@@ -515,7 +515,7 @@ class PrometheusMetrics:
         )
         self._counters["requests_finished"] = _Counter(
             "yunshu_requests_finished_total",
-            "Generations ended, by finish reason (none: abandoned)",
+            "Generations ended, by finish reason (error: failed; none: abandoned)",
         )
         self._counters["kv_prefix_cache_misses"] = _Counter(
             "yunshu_kv_prefix_cache_misses_total",

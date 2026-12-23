@@ -46,3 +46,24 @@ def test_the_exporter_knows_the_counters():
         "yunshu_kv_cached_prompt_tokens_total" in text
         and 'finish_reason="stop"' in text
     )
+
+
+def test_a_failed_reply_is_counted_as_error(monkeypatch):
+    totals = server_metrics.ServerMetrics()
+    counted = []
+    monkeypatch.setattr(server_metrics, "get_server_metrics", lambda: totals)
+    monkeypatch.setattr(
+        gateway_link,
+        "metrics",
+        lambda: type(
+            "S",
+            (),
+            {
+                "inc_counter": lambda self, n, labels=None, amount=1: counted.append(
+                    labels.get("finish_reason")
+                )
+            },
+        )(),
+    )
+    engine_generate._record_completion("m", 5, 0, 0, "error")
+    assert counted == ["error"]

@@ -443,17 +443,6 @@ class DFlashBatch(DecodeSet):
                     draws.append((targets, None, extra))
                 else:
                     drawn = row_logits[None]
-                    if r.req.guide is not None and masks_every_row(r.req.guide):
-                        from yunshu_engine.constrained_spec import plan_tree
-                        from yunshu_engine.tool_call_grammar import apply_bitmask
-
-                        # every position's mask depends on the tokens before it on its path
-                        masks = plan_tree(
-                            r.req.guide,
-                            w.tokens.reshape(-1).tolist(),
-                            w.shape.parents_array().tolist(),
-                        )
-                        drawn = apply_bitmask(drawn[0], masks)[None]
                     from yunshu_engine.round_driver.driver import tree_targets
 
                     targets, lp = tree_targets(r, drawn, w.shape, w.tokens)

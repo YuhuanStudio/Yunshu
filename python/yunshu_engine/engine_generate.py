@@ -138,7 +138,7 @@ def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> 
 def _record_completion(
     model_id: str, prompt: int, completion: int, cached: int, finish: str | None
 ) -> None:
-    """One finished (or abandoned: ``finish`` None) generation in the totals behind the console and ``/metrics``."""
+    """One finished (``finish`` "error" for a failed one, None when abandoned) generation in the totals behind the console and ``/metrics``."""
     try:
         from .server_metrics import get_server_metrics
 
@@ -645,6 +645,7 @@ class GenerateMixin:
         _ended_normally = False
         _reply_parts: list[tuple[str, str]] = []
         _finish_seen: str | None = None
+        _errored = False
 
         try:
             while True:
@@ -658,6 +659,7 @@ class GenerateMixin:
                     )
                     # Stop the runner row; it only stops when it sees the event.
                     cancel_event.set()
+                    _errored = True
                     yield RequestOutput(
                         request_id=req_id,
                         new_text="",
@@ -669,6 +671,8 @@ class GenerateMixin:
                 if output is None:
                     _ended_normally = True
                     break
+                if output.finish_reason == "error":
+                    _errored = True
                 if output.finished and output.finish_reason != "error":
                     _ended_normally = True
                     _finish_seen = output.finish_reason
@@ -708,7 +712,7 @@ class GenerateMixin:
                 _prompt_tokens_count,
                 _completion_tokens_count,
                 _cached_tokens_count,
-                _finish_seen,
+                "error" if _errored else _finish_seen,
             )
             if not stream_task.done():
                 # Only an abnormal exit (client gone, error, timeout) cancels. The

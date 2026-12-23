@@ -77,7 +77,13 @@ from ..blocks.head import draw_logits, row_logprobs, top_logprobs_device
 from ..blocks.linear import ONE_ROW_HITS
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
-from ..constrained_spec import PENALTY_CONTEXT, forced_tokens, take_fault
+from ..constrained_spec import (
+    PENALTY_CONTEXT,
+    forced_tokens,
+    masks_every_row,
+    plan_tree,
+    take_fault,
+)
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
 from ..memory_admission import metal_oom_refusal
@@ -586,10 +592,21 @@ def _row_broke(row: _Row, exc: BaseException) -> None:
 
 
 def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
-    """A draft tree's target tokens and their logprobs from its logits ``[1, nodes, V]``, after the row's processors:
-    one window row at a time in list order for a generic row (as the serial step draws it), else the static bans here
-    and the penalty in the keyed draw. A raising processor is that row's own failure."""
+    """A draft tree's target tokens and their logprobs from its logits ``[1, nodes, V]``, after the row's grammar and
+    processors: the grammar mask of every position on its path, then the processors one window row at a time in list
+    order for a generic row (as the serial step draws it), else the static bans here and the penalty in the keyed draw.
+    A raising matcher or processor is that row's own failure."""
+    guide = row.req.guide
     try:
+        if guide is not None and masks_every_row(guide):
+            from ..tool_call_grammar import apply_bitmask
+
+            masks = plan_tree(
+                guide,
+                window.reshape(-1).tolist(),
+                shape.parents_array().tolist(),
+            )
+            drawn = apply_bitmask(drawn[0], masks)[None]
         if row.generic:
             drawn = window_processed(
                 row.req.processors,
@@ -601,18 +618,28 @@ def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
             )[None]
         else:
             drawn = static_rows(row.req.processors, row.penalty, row.generated, drawn)
-    except Exception as exc:  # noqa: BLE001 - the request's own processor
+    except Exception as exc:  # noqa: BLE001 - the request's own grammar or processor
         _row_broke(row, exc)
-    drawn_targets: tuple = keyed_sampling.tree_target_rows(
-        drawn,
-        shape,
-        row.generated,
-        row.keyed,
-        SimpleNamespace(logprobs=row.req.logprobs),
-        None if row.generic else row.penalty,
-        window,
-    )
-    return drawn_targets
+
+    def draw(penalty) -> tuple:
+        return cast(
+            tuple,
+            keyed_sampling.tree_target_rows(
+                drawn,
+                shape,
+                row.generated,
+                row.keyed,
+                SimpleNamespace(logprobs=row.req.logprobs),
+                penalty,
+                window,
+            ),
+        )
+
+    try:
+        return draw(None if row.generic else row.penalty)
+    except Exception as exc:  # noqa: BLE001 - the request's own penalty; the row is leaving either way
+        _row_broke(row, exc)
+        return draw(None)
 
 
 class RoundDriver:
@@ -3997,14 +4024,14 @@ class RoundDriver:
                 if rejected is not None:
                     self._fault_row(row, t, rejected, out)
                     break
-            finish = None
+            finish = stopped_by = None
             if t in self.stop_tokens:
                 finish = "stop"
             elif row.generated >= row.req.max_tokens:
                 finish = "length"
             elif (watch := getattr(row, "repeat", None)) and watch.add(row.context):
                 engagement.count("repeat_stop")
-                finish = "length"
+                finish, stopped_by = "length", "repeat"
             out.append(
                 Event(
                     row.req.handle,
@@ -4014,6 +4041,7 @@ class RoundDriver:
                     prompt_logprobs=row.prompt_scores
                     if row.generated == 1 and row.req.prompt_logprobs is not None
                     else None,
+                    stopped_by=stopped_by,
                 )
             )
             lp = (
