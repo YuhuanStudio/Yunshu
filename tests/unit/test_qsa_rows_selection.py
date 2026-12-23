@@ -548,6 +548,7 @@ def test_rows_of_two_widths_are_batched_per_width(cpu, monkeypatch):
     mixed = mx.arange(12 * 8).reshape(1, 12, 8)
     fwd = Echo()
     groups_before = flashnext._C_QSA_WIDTH_GROUPS[0]
+    lone_before = flashnext._C_QSA_LONE_ROWS[0]
     out = flashnext.qsa_rows(
         fwd,
         _FakeSelAttention(_indexer()),
@@ -558,10 +559,55 @@ def test_rows_of_two_widths_are_batched_per_width(cpu, monkeypatch):
         [None] * 4,
     )
     assert flashnext._C_QSA_WIDTH_GROUPS[0] == groups_before + 2
+    assert flashnext._C_QSA_LONE_ROWS[0] == lone_before
     assert fwd.projected == [(2, 2, 8), (2, 4, 8)]
     assert planned == [(["a", "c"], 2), (["b", "d"], 4)]
     for part, (s, e) in zip(out, spans, strict=True):
         assert mx.array_equal(part, mixed[:, s:e])
+
+
+def test_a_step_of_two_widths_and_two_rows_is_counted_as_lone_rows(cpu):
+    groups, lone = flashnext._C_QSA_WIDTH_GROUPS[0], flashnext._C_QSA_LONE_ROWS[0]
+    fwd = SimpleNamespace(_qsa_attention=lambda attention, w, c, p, m: c)
+    got = flashnext.qsa_rows(
+        fwd,
+        None,
+        mx.zeros((1, 6, 8)),
+        [(0, 2), (2, 6)],
+        ["a", "b"],
+        [None] * 2,
+        [None] * 2,
+    )
+    assert got == ["a", "b"]
+    assert flashnext._C_QSA_WIDTH_GROUPS[0] == groups
+    assert flashnext._C_QSA_LONE_ROWS[0] == lone + 2
+
+
+def test_wide_windows_that_split_into_pairs_share_no_projection(cpu):
+    """Past the sparse start a window wider than two is cut into pairs that project themselves."""
+    seen: list = []
+
+    class Fwd:
+        def _linear(self, lin, x):
+            raise AssertionError("a shared projection nobody would read")
+
+        _linears = _linear
+
+        def _qsa_attention(self, attention, hidden, cache, position_ids, mask):
+            seen.append(hidden.shape[1])
+            return hidden
+
+    _, caches, _, _ = _batch([2600, 3400], 4)
+    flashnext.qsa_rows(
+        Fwd(),
+        _FakeSelAttention(_indexer()),
+        mx.zeros((1, 8, 8)),
+        [(0, 4), (4, 8)],
+        caches,
+        [None] * 2,
+        [None] * 2,
+    )
+    assert seen == [4, 4]
 
 
 def test_qsa_rows_declined_batch_keeps_the_per_row_selection(cpu):

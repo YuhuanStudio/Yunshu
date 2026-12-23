@@ -39,8 +39,10 @@ from yunshu_engine.round_driver import contracts
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
 _C_QSA_PLANNED_ALL_DENSE = engagement.cheap("select.decline.qsa.planned.all dense")
-# width groups of packed steps whose rows' windows differed in width
+# packed steps whose rows' windows differed in width: groups of two or more rows run as one batch each, and
+# rows alone at their width
 _C_QSA_WIDTH_GROUPS = engagement.cheap("qsa.width_groups")
+_C_QSA_LONE_ROWS = engagement.cheap("qsa.width_lone_rows")
 
 logger = logging.getLogger(__name__)
 
@@ -570,6 +572,17 @@ def _attend_collected(attention: Any, fwd: Any, out: list, collected: list, widt
         out[b] = fwd._linear(attention.o_proj, output * mx.sigmoid(gate))
 
 
+def _all_split_into_pairs(attention: Any, caches: list, width: int) -> bool:
+    """Whether ``_qsa_attention`` cuts every row's window into ordered pairs (the window reaches the sparse
+    start): each pair then projects itself, so a projection shared over the whole window would serve nobody."""
+    indexer = attention.indexer
+    sparse_start = (int(indexer.block_topk) + 1) * int(indexer.compress_ratio)
+    past = [getattr(c, "index_offset", getattr(c, "offset", 0)) for c in caches]
+    return all(
+        not isinstance(p, mx.array) and int(p) + width >= sparse_start for p in past
+    )
+
+
 def _qsa_rows_by_width(
     fwd: Any,
     attention: Any,
@@ -583,7 +596,8 @@ def _qsa_rows_by_width(
     groups: dict[int, list[int]] = {}
     for b, window in enumerate(windows):
         groups.setdefault(window.shape[1], []).append(b)
-    _C_QSA_WIDTH_GROUPS[0] += len(groups)
+    for rows in groups.values():
+        (_C_QSA_WIDTH_GROUPS if len(rows) > 1 else _C_QSA_LONE_ROWS)[0] += 1
     out: list = [None] * len(windows)
     for width, rows in groups.items():
         parts = qsa_rows(
@@ -616,8 +630,9 @@ def qsa_rows(
     keeps the solo call's per-window arithmetic (same window width, the batch only offsets the
     rows), so each row's slice holds its solo bits, and each row's call takes its slice instead of
     projecting its window again; attention and the output projection stay per row. Rows of mixed
-    widths run as one such batch per width. A narrower slice the verifier projects itself (an ordered-pair split), keep the
-    per-row projection.
+    widths run as one such batch per width. A narrower slice the verifier projects itself (an
+    ordered-pair split) keeps the per-row projection, so windows wider than two that every row
+    splits that way share none.
 
     Uniform width-1 rows (the decode step) additionally hoist the q/k norm + MRoPE tail out of the
     per-row ``_prepare_projected_qkv`` calls into one batched plan per layer
@@ -639,7 +654,13 @@ def qsa_rows(
     widths = {e - s for s, e in spans}
     if len(widths) > 1:
         return _qsa_rows_by_width(fwd, attention, windows, caches, positions, masks)
-    if len(spans) < 2:
+    if len(spans) < 2 or (
+        min(widths) > 2 and _all_split_into_pairs(attention, caches, max(widths))
+    ):
+        if len(spans) > 1:
+            fallbacks.record(
+                "qwen4_qsa_unplanned", f"{len(spans)} rows, width {max(widths)}"
+            )
         return [
             fwd._qsa_attention(attention, w, c, p, m)
             for w, c, p, m in zip(windows, caches, positions, masks, strict=True)
