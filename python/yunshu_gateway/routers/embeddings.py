@@ -687,6 +687,12 @@ async def _native_embeddings(engine, texts: list[str]) -> list[list[float]] | No
     return out
 
 
+def _workspace(engine, texts: list[str]) -> int:
+    """What the engine says a slice of ``texts`` needs beyond its weights, for the memory ledger (0: no estimate)."""
+    estimate = getattr(engine, "workspace_bytes", None)
+    return estimate("embed", {"texts": texts}) if callable(estimate) else 0
+
+
 async def _release_batch(engine) -> None:
     release = getattr(engine, "release_batch", None)
     if callable(release):
@@ -714,7 +720,10 @@ async def _generate_embeddings(
 
         try:
             vecs = await run_sliced(
-                engine, lambda part: engine.pool(part, pooling_type), texts
+                engine,
+                lambda part: engine.pool(part, pooling_type),
+                texts,
+                workspace=_workspace(engine, texts),
             )
         finally:
             await _release_batch(engine)
@@ -740,7 +749,9 @@ async def _generate_embeddings(
         from yunshu_engine.engine_work import run_sliced
 
         try:
-            out = await run_sliced(engine, engine.embed, texts)
+            out = await run_sliced(
+                engine, engine.embed, texts, workspace=_workspace(engine, texts)
+            )
         finally:
             await _release_batch(engine)
         return cast(list[list[float]], out)
