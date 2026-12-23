@@ -886,10 +886,15 @@ The other cache paths restore 832 tokens or more of plain text and compute about
 versions, and both had it. `scripts/kldcap/qshort.py` asks 48 conversations of three turns (`scripts/data/quality_short.jsonl`, 80 to 3,800 tokens, half with tool definitions),
 once cold and once through a prefix cache set up as in production: each turn, then the same turn again. The server chooses the cuts. They are judged twice:
 
-* **candidate against base**: `short_cold`, `short_restore` (the same prompt again), `short_turn` (the next turn), `short_decode`;
+* **candidate against base**: `short_cold`, `short_restore` (the same prompt again), `short_turn` (the next turn), `short_decode`, `short_reject`;
 * **each arm against itself**: what was computed behind a cut against the same positions in one span, both against fp32. `:span` is the mean over all tokens behind the cut
   (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
   conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
+
+**Rejected drafts.** The `spec` path drafts the true text, so every draft is accepted there. Here each reply is decoded once more with one wrong token in every draft: the
+server verifies the window, keeps the rows before that token and takes back the rest, and every later token is scored, against the reference and against the same arm's
+decode without drafts (`short_reject:decode`). Every second conversation decodes its three turns in one batch, so rows of one step keep different lengths. A capture with
+fewer than 200 such windows fails. The drafts come from the text, not from the MTP or DFlash head: how often a real head is right is a matter of speed, not of accuracy.
 
 Two more capture jobs per arm and two for the reference, in directories of their own: the captures of the other paths are not repeated.
 

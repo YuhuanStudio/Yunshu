@@ -12,7 +12,9 @@ So these paths are judged twice:
 
 48 conversations of three turns (``scripts/data/quality_short.jsonl``, about 80 to 3,800 tokens). Two servers per arm:
 
-* ``G`` (no prefix cache): every prompt cold. Group ``shortcold``.
+* ``G`` (no prefix cache): every prompt cold (group ``shortcold``), then once more with drafts that hold one wrong token (``shortreject``): the server verifies the
+  window, keeps the rows before the wrong token and takes back the rest. Every token after a rejection is scored, against the reference and against the same
+  arm's decode without drafts. Every second conversation decodes its three turns at once, so rows that keep different lengths share a step.
 * ``H`` (prefix cache as in production, replies stored for the next turn): turn 1, turn 1 again, turn 2, turn 2 again, turn 3, turn 3 again. A first request
   for turn 2 or 3 restores the conversation so far (``shortturn``), a repeated one the last checkpoint of its own prompt (``shortagain``). The server chooses the
   cuts; nothing here names one.
@@ -30,15 +32,17 @@ import numpy as np
 from . import metrics, qjudge, qplan, qrule, qstats
 
 CORPUS_FILE = Path(__file__).resolve().parents[1] / "data" / "quality_short.jsonl"
-GROUPS = {"G": ("shortcold",), "H": ("shortturn", "shortagain")}
-PATHS = ("short_cold", "short_restore", "short_turn", "short_decode")
+GROUPS = {"G": ("shortcold", "shortreject"), "H": ("shortturn", "shortagain")}
+PATHS = ("short_cold", "short_restore", "short_turn", "short_decode", "short_reject")
 WARM = ("short_restore", "short_turn")
 RECORDED = {  # request group -> the paths of its prefill and of its decode records
     "shortcold": ("short_cold", "short_cold_decode"),
     "shortturn": ("short_turn", "short_turn_decode"),
     "shortagain": ("short_restore", "short_restore_decode"),
+    "shortreject": ("short_reject_decode",),
 }
 STEPS = 16  # forced decode steps behind each prompt (fewer when the reply is shorter)
+MIN_REJECTED = 200  # verify windows with a rejected token an arm must have run
 MIN_CACHED = 32  # a warm request that restored less did not test a restore
 MIN_WARM_SHARE = 0.9
 END = "<|im_end|>"
@@ -95,11 +99,22 @@ def prompts(tok, conv: dict) -> list[qplan.Req]:
 
 
 def build(tok, rows: list[dict], server: str) -> list[qplan.Group]:
-    out = []
-    for conv in rows:
+    out: list[qplan.Group] = []
+    rejected: list[qplan.Group] = []
+    for c, conv in enumerate(rows):
+        rejects: list[qplan.Req] = []
         for i, req in enumerate(prompts(tok, conv)):
             if server == "G":
                 out.append(qplan.Group("shortcold", [req]))
+                rejects.append(
+                    qplan.Req(
+                        **{
+                            **req.__dict__,
+                            "record_prefill": False,
+                            "spec_widths": list(qplan.SPEC_WIDTHS),
+                        }
+                    )
+                )
                 continue
             # turn 1 is cold here too: it only fills the cache (its reply is still forced, so that the stored reply is the conversation's)
             seed = i == 0
@@ -108,7 +123,11 @@ def build(tok, rows: list[dict], server: str) -> list[qplan.Group]:
             )
             out.append(qplan.Group("shortturn", [first]))
             out.append(qplan.Group("shortagain", [req]))
-    return out
+        if server == "G" and c % 2:
+            rejected.append(qplan.Group("shortreject", rejects, concurrent=True))
+        elif server == "G":
+            rejected += [qplan.Group("shortreject", [r]) for r in rejects]
+    return out + rejected
 
 
 def reference(tok, rows: list[dict]) -> list[qplan.Group]:
@@ -124,14 +143,23 @@ def warm_check(results: dict[str, dict]) -> None:
         )
 
 
+def reject_check(engaged: dict) -> None:
+    """Fail closed: windows with a rejected token must have been verified and taken back."""
+    got = engaged.get("rejected_windows", 0)
+    if got < MIN_REJECTED:
+        raise RuntimeError(f"short: only {got} verify windows rejected a draft token")
+
+
 # ---- judging -----------------------------------------------------------------------------------------------------------------------
 
 
 def records(arm: Path, path: str) -> dict[str, dict]:
+    if path == "short_reject":
+        return qjudge.load_path(arm, "id", "short_reject_decode")
     if path != "short_decode":
         return qjudge.load_path(arm, "id", path)
     out = {}
-    for _, decode in RECORDED.values():
+    for _, decode in (r for r in RECORDED.values() if len(r) == 2):
         for wid, rec in qjudge.load_path(arm, "id", decode).items():
             # one conversation decoded cold, continued and repeated: three records of the same positions
             out[f"{wid}{decode}"] = rec
@@ -235,6 +263,16 @@ def consistency(
         out[f"{path}:span"] = (cmp, within(cmp, MARGIN_SPAN))
         first = answers(ref, cold, warm, boot)
         out[f"{path}:answer"] = (first, within(first, MARGIN_ANSWER))
+    # the same tokens decoded one by one, and behind windows that lost a part of their draft
+    both = pair(
+        ref,
+        qjudge.load_path(arm, "id", "short_cold_decode"),
+        records(arm, "short_reject"),
+    )
+    if both is None:
+        raise qjudge.RecordError("short_reject: no reply was decoded both ways")
+    cmp = qjudge.compare_scores(*both, boot=boot)
+    out["short_reject:decode"] = (cmp, within(cmp, MARGIN_SPAN))
     return out
 
 

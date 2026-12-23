@@ -267,6 +267,7 @@ SCORED_DECODE = {
     "shortcold": "short_cold_decode",
     "shortturn": "short_turn_decode",
     "shortagain": "short_restore_decode",
+    "shortreject": "short_reject_decode",
 }
 
 
@@ -283,6 +284,26 @@ class RowTap:
         self.step = 0
         self.done = False
         self.parts: dict = {}
+        self.wrong = path == "short_reject_decode"  # drafts with one wrong token
+        self.keep: int | None = None  # window rows the target keeps of such a draft
+
+    def draft(self) -> list[int]:
+        """The next window's draft: the true continuation, or that with one wrong token. The place of the wrong token goes round (the first one included), and
+        what follows it is the true text again: a row that keeps too much, or the state of a rejected token, is then wrong in every later position."""
+        widths = self.req["spec_widths"]
+        turn = self.step + (self.cut if self.wrong else 0)
+        self.step += 1
+        k = min(widths[turn % len(widths)] - 1, len(self.forced) - 1 - self.i - 1)
+        self.keep = None
+        if k <= 0:
+            return []
+        out = self.forced[self.i + 1 : self.i + 1 + k]
+        if self.wrong:
+            at = (turn // len(widths) + self.step) % k
+            true = out[at]
+            out[at] = next((t for t in self.forced if t != true), true + 1)
+            self.keep = at + 1
+        return out
 
 
 def cache_offset(cache) -> int | None:
@@ -471,6 +492,11 @@ def install_decode(rec: Recorder) -> None:
                 out.append(d)
                 continue
             n_use = min(n, len(tap.forced) - 1 - i)
+            if tap.keep is not None and n > 1:
+                n_use = min(n_use, tap.keep)
+                rec.note("rejected_windows")
+                rec.note("rejected_rows", n - n_use)
+            tap.keep = None
             nxt = tap.forced[i + 1 : i + 1 + n_use]
             res = topk_rows(
                 lg[o : o + n_use].astype(mx.float32),
@@ -516,10 +542,7 @@ def install_decode(rec: Recorder) -> None:
         tap = tap_of(row)
         if tap is None or not tap.spec or tap.done:
             return forced_window(self, row, width)
-        w = tap.req["spec_widths"][tap.step % len(tap.req["spec_widths"])]
-        tap.step += 1
-        k = min(w - 1, len(tap.forced) - 1 - tap.i - 1)
-        return tap.forced[tap.i + 1 : tap.i + 1 + k] if k > 0 else []
+        return tap.draft()
 
     def no_pipeline(self):
         if any(

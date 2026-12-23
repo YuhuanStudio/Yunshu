@@ -383,6 +383,8 @@ def main(argv=None) -> int:
         (out / "_plan.json").unlink(missing_ok=True)
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
+    if a.server == "G":
+        qshort.reject_check(json.loads((out / "_engage.json").read_text()))
     if a.server == "H":
         qshort.warm_check(json.loads((out / "_cells.json").read_text()))
     result = dict(

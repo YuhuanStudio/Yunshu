@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kldcap import metrics, qjudge, qlevel, qplan, qrule, qshort  # noqa: E402
+from kldcap import metrics, qhooks, qjudge, qlevel, qplan, qrule, qshort  # noqa: E402
 
 from yunshu_verify import quality_short  # noqa: E402
 
@@ -49,7 +49,12 @@ def test_every_turn_is_asked_and_the_reply_is_forced_without_its_end():
 def test_the_cold_server_asks_once_and_the_warm_one_continues_and_repeats():
     rows = qshort.corpus()[0][:2]
     cold = qshort.build(Bytes(), rows, "G")
-    assert [g.name for g in cold] == ["shortcold"] * 6
+    assert [g.name for g in cold] == ["shortcold"] * 6 + ["shortreject"] * 4
+    # the drafts with a wrong token: one row at a time, and the three turns of every second conversation at once
+    assert [(len(g.reqs), g.concurrent) for g in cold[6:]] == [(1, False)] * 3 + [
+        (3, True)
+    ]
+    assert all(r.spec_widths and not r.record_prefill for g in cold[6:] for r in g.reqs)
     warm = qshort.build(Bytes(), rows, "H")
     assert [g.name for g in warm] == ["shortturn", "shortagain"] * 6
     first = [g.reqs[0] for g in warm if g.name == "shortturn"]
@@ -66,6 +71,47 @@ def test_a_warm_server_that_restores_nothing_fails_the_capture():
         qshort.warm_check({**ok, **{f"x{i}": dict(cached=0) for i in range(9)}})
     with pytest.raises(RuntimeError):
         qshort.warm_check({})
+
+
+def _decode(req, path):
+    """Play the server: feed the pending token and the draft, keep what agrees with the true text. Returns (drafts, kept rows)."""
+    tap = qhooks.RowTap(req.__dict__, path, spec=True)
+    out = []
+    while tap.i < len(tap.forced) - 1:
+        draft = tap.draft()
+        true = tap.forced[tap.i + 1 : tap.i + 1 + len(draft)]
+        same = next((j for j, (d, t) in enumerate(zip(draft, true, strict=True)) if d != t), None)  # fmt: skip
+        kept = 1 + (len(draft) if same is None else same)
+        assert tap.keep in (None, kept)
+        out.append((draft, kept))
+        tap.i += min(kept, len(tap.forced) - 1 - tap.i)
+    return out
+
+
+def test_every_window_of_the_reject_group_loses_a_part_of_its_draft():
+    rows = qshort.corpus()[0]
+    reqs = [
+        r
+        for g in qshort.build(Bytes(), rows, "G")
+        if g.name == "shortreject"
+        for r in g.reqs
+    ]
+    windows = [w for r in reqs for w in _decode(r, "short_reject_decode") if len(w[0])]
+    assert all(kept <= len(draft) for draft, kept in windows)
+    assert len(windows) > 2 * qshort.MIN_REJECTED
+    # the first token of a draft is wrong in some windows, a later one in others, and several rows are taken back
+    assert {kept for _, kept in windows} >= {1, 2, 3, 4}
+    assert sum(len(draft) + 1 - kept >= 3 for draft, kept in windows) > 50
+    # the spec path keeps its oracle draft: whole windows
+    whole = _decode(reqs[0], "spec")
+    assert all(kept == len(draft) + 1 for draft, kept in whole)
+
+
+def test_a_server_that_rejects_nothing_fails_the_capture():
+    qshort.reject_check(dict(rejected_windows=qshort.MIN_REJECTED))
+    for engaged in ({}, dict(rejected_windows=3)):
+        with pytest.raises(RuntimeError, match="rejected"):
+            qshort.reject_check(engaged)
 
 
 # ---- one arm against itself ----
@@ -103,11 +149,15 @@ def _window(lg, nxt):
     return metrics.Window(r["ids"], r["lp"], r["next_lp"], r["tokens"])
 
 
-def _arm(root: Path, rng, truth, span_noise=0.0, last_noise=0.0):
+# the difference between two correct computations of the same tokens; at 0.05 the 96 first tokens of `short_turn:answer` leave 1 sound arm in 12 undecided
+NOISE = 0.03
+
+
+def _arm(root: Path, rng, truth, span_noise=0.0, last_noise=0.0, reject_noise=0.0):
     """``span_noise``: what computing behind a cut does to every token there; ``last_noise``: to the prompt's last token."""
     for wid, (lg, nxt) in truth.items():
         for letter, cut in zip("abc", (150, 300, 450), strict=True):
-            served = lg[:cut] + rng.normal(0, 0.05, lg[:cut].shape)
+            served = lg[:cut] + rng.normal(0, NOISE, lg[:cut].shape)
             for path, start in (("short_cold", 0), ("short_restore", cut - 40), ("short_turn", cut - 120)):  # fmt: skip
                 if path == "short_turn" and letter == "a":
                     continue
@@ -116,16 +166,21 @@ def _arm(root: Path, rng, truth, span_noise=0.0, last_noise=0.0):
                 if (
                     path != "short_cold"
                 ):  # a computation of its own, as good as the cold one unless damaged
-                    rec = lg[at] + rng.normal(0, 0.05, rec.shape)
+                    rec = lg[at] + rng.normal(0, NOISE, rec.shape)
                     rec += rng.normal(0, span_noise, rec.shape)
                     rec[-1] += rng.normal(0, last_noise, rec[-1].shape)
                 for p, r in (
                     (path, _record(rec, nxt[at], at)),
-                    (f"{path}_decode", _record(lg[cut : cut + 16] + rng.normal(0, 0.05, (16, lg.shape[1])), nxt[cut : cut + 16], np.arange(cut, cut + 16))),
+                    (f"{path}_decode", _record(lg[cut : cut + 16] + rng.normal(0, NOISE, (16, lg.shape[1])), nxt[cut : cut + 16], np.arange(cut, cut + 16))),
                 ):  # fmt: skip
                     d = root / "X" / "id" / p
                     d.mkdir(parents=True, exist_ok=True)
                     np.savez(d / f"{wid}@{letter}.npz", **r)
+            at = np.arange(cut, cut + 16)
+            after = lg[at] + rng.normal(0, NOISE + reject_noise, (16, lg.shape[1]))
+            d = root / "X" / "id" / "short_reject_decode"
+            d.mkdir(parents=True, exist_ok=True)
+            np.savez(d / f"{wid}@{letter}.npz", **_record(after, nxt[at], at))
     (root / "H").mkdir(parents=True, exist_ok=True)
     (root / "H" / "_cells.json").write_text(
         json.dumps({"a": dict(cached=64), "b": dict(cached=192), "device": "m5"})
@@ -136,7 +191,10 @@ def _arm(root: Path, rng, truth, span_noise=0.0, last_noise=0.0):
 def test_a_sound_restore_passes_against_the_same_prompt_in_one_span(tmp_path):
     rng, ref, truth = _world()
     got = qshort.consistency(ref, _arm(tmp_path / "a", rng, truth), boot=200)
-    assert set(got) == {f"{p}:{w}" for p in qshort.WARM for w in ("span", "answer")}
+    assert set(got) == {
+        *(f"{p}:{w}" for p in qshort.WARM for w in ("span", "answer")),
+        "short_reject:decode",
+    }
     assert {j.verdict for _, j in got.values()} == {"PASS"}, {
         p: (j.verdict, j.reason) for p, (_, j) in got.items()
     }
@@ -155,6 +213,17 @@ def test_a_restore_that_damages_the_whole_tail_fails(tmp_path):
     rng, ref, truth = _world()
     got = qshort.consistency(ref, _arm(tmp_path / "a", rng, truth, span_noise=0.6), 200)
     assert got["short_restore:span"][1].verdict == "FAIL"
+
+
+def test_state_left_behind_by_a_rejected_draft_fails(tmp_path):
+    """B-042: the oracle drafts of the spec path are always accepted; what a rollback leaves behind shows only here."""
+    rng, ref, truth = _world()
+    good = _arm(tmp_path / "good", rng, truth)
+    bad = _arm(tmp_path / "bad", rng, truth, reject_noise=0.8)
+    got = qshort.consistency(ref, bad, 200)
+    assert got["short_reject:decode"][1].verdict == "FAIL"
+    assert got["short_restore:span"][1].verdict == "PASS"
+    assert qshort.against(ref, good, bad, 200)["short_reject"][1].verdict == "FAIL"
 
 
 def test_a_defect_both_arms_have_is_printed_and_stops_only_a_release(tmp_path):
@@ -248,7 +317,7 @@ def _short_loss(tmp_path, name, rng, truth, scale=1.0, tail=None):
     d.mkdir(parents=True)
     for wid, (lg, nxt) in truth.items():
         at = np.arange(0 if tail is None else len(nxt) - tail, len(nxt))
-        lgs = lg[at] * scale + rng.normal(0, 0.05, lg[at].shape)
+        lgs = lg[at] * scale + rng.normal(0, NOISE, lg[at].shape)
         np.savez(d / f"{wid}.npz", **_record(lgs, nxt[at], at))
     return tmp_path / name
 

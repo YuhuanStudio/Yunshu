@@ -106,15 +106,21 @@ def restored(directory: Path) -> dict:
 
 def reasons(doc: dict, level: str) -> list[str]:
     """Why the restore itself keeps this from being a PASS. A defect the base has too is not this candidate's fault: it is printed, and it stops a release."""
+    what = {
+        "short_reject": "a reply decoded behind rejected drafts is worse than the same reply decoded token by token"
+    }
+    restore = "a restored short prompt answers worse than the same prompt in one span"
     out = []
     for p, c in doc["self"]["cand"].items():
         b = doc["self"]["base"][p]
         if c["verdict"] == "FAIL" and b["verdict"] != "FAIL":
             out.append(
-                f"a restored short prompt answers worse than the same prompt in one span ({p}: {c['reason']}), and the base does not"
+                f"{what.get(p.split(':')[0], restore)} ({p}: {c['reason']}), and the base does not"
             )
         elif c["verdict"] != "PASS" and level == "release":
-            out.append(f"{p} against one span: {c['verdict']} {c['reason']}")
+            out.append(
+                f"{p} against the same arm's plain run: {c['verdict']} {c['reason']}"
+            )
     return out
 
 
@@ -128,8 +134,13 @@ def lines(doc: dict) -> list[str]:
         for p, x in d.items():
             m = x["cmp"]
             far = m.get("between")
+            plain, other = (
+                ("token by token", "after rejected drafts")
+                if p.startswith("short_reject")
+                else ("one span", "restored")
+            )
             out.append(
-                f"  {p:22} n {m['tokens']:5d}  KLD one span {m['base']['kld']:.4f}  restored {m['cand']['kld']:.4f}  top-1 {m['base']['top1']:.3f} / {m['cand']['top1']:.3f}"
+                f"  {p:22} n {m['tokens']:5d}  KLD {plain} {m['base']['kld']:.4f}  {other} {m['cand']['kld']:.4f}  top-1 {m['base']['top1']:.3f} / {m['cand']['top1']:.3f}"
                 f"  t {x['judged']['t']:.1f}  {x['verdict']} {x['reason']}"
                 + (
                     f"  | one span against restored: KL median {far['median']:.3f} max {far['max']:.2f}"
