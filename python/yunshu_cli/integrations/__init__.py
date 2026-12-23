@@ -314,7 +314,7 @@ def _fetch_info(url: str, model: str, api_key: str | None = None) -> ModelInfo:
     defaults (a 131K window instead of the model's own), so that fallback is said out loud."""
     import httpx
 
-    headers = auth_headers(url, api_key)
+    headers = {**auth_headers(url, api_key), "X-Yunshu-Internal": "1"}
     status = None
     try:
         resp = httpx.get(
@@ -450,7 +450,12 @@ def launch_tool(
     api_key = client_key(url, api_key)
 
     try:
-        resp = httpx.get(f"{url}/health", timeout=5, **http_kwargs(url))
+        resp = httpx.get(
+            f"{url}/health",
+            headers={"X-Yunshu-Internal": "1"},
+            timeout=5,
+            **http_kwargs(url),
+        )
         resp.raise_for_status()
     except httpx.ConnectError:
         from .._client import unreachable
