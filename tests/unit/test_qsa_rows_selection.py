@@ -333,6 +333,58 @@ def test_plan_matches_the_per_row_flow(cpu):
         _assert_same(base_sels, plan_sels, base_caches, plan_caches)
 
 
+def _verify_window_masks(caches, width):
+    """The masks the served step hands ``qsa_rows``: the model's own mask builder on each row's cache."""
+    window = mx.zeros((1, width, 8), mx.bfloat16)
+    return [language._create_qwen3_5_attention_mask(window, c) for c in caches]
+
+
+def test_a_two_position_step_is_planned_with_the_models_own_mask(cpu):
+    """A packed MTP step is two positions per row, and the model's mask for two positions is the string
+    "causal", not None: the plan takes it (the sparse path hands the kernel no mask and asks for causal
+    attention either way; a dense row goes back to the base flow with the mask it came with). Served,
+    this was 764 of 867 planned selections declined."""
+    lengths = [2600, 3400]
+    projected, caches, positions, keys = _batch(lengths, 2)
+    masks = _verify_window_masks(caches, 2)
+    assert masks == ["causal", "causal"]
+    indexer, base_sels, base_caches = _base_arm(lengths, 2, keys, projected)
+    current: dict = {}
+    shadow = fused.plan_rows_selection(
+        SimpleNamespace(indexer=indexer),
+        projected,
+        caches,
+        positions,
+        masks,
+        2,
+        current,
+    )
+    assert shadow is not None
+    sels = []
+    for b in range(len(lengths)):
+        current["row"] = (2, b)
+        sels.append(shadow(projected[b : b + 1], caches[b], positions[b]))
+    _assert_same(base_sels, sels, base_caches, caches)
+
+
+def test_a_left_padded_decode_mask_still_declines(cpu):
+    projected, caches, positions, _ = _batch([2600, 3400], 1)
+    before = _declines("planned").get("row contract: mask", 0)
+    assert (
+        fused.plan_rows_selection(
+            SimpleNamespace(indexer=_indexer()),
+            projected,
+            caches,
+            positions,
+            [None, "left_padded_decode"],
+            1,
+            {},
+        )
+        is None
+    )
+    assert _declines("planned").get("row contract: mask", 0) == before + 1
+
+
 def test_the_score_decline_falls_back_to_the_per_row_scoring(cpu):
     """A kernel decline after the prep scores each sparse row with the base flow's own fp32
     matmul from the same artifacts -- the picks are the base arm's bit for bit (same function,
