@@ -17,7 +17,6 @@ from typing import Any
 from yunshu_engine import settings
 from yunshu_engine.tool_format import TRUNCATED_REASONS
 
-from ... import reasoning_echo
 from ...usage_shapes import openai_usage
 from ...x_yunshu import stamp_event
 from ..events import Event, OutputState
@@ -382,8 +381,6 @@ class ChatEncoder:
         return self._top
 
     def feed(self, ev: Event, state: OutputState | None = None) -> list[dict]:
-        if ev.kind == "tool_call" and state is not None:
-            reasoning_echo.remember(ev.tool.id, state.thinking)
         if ev.kind in ("start", "token"):
             return []
         if ev.kind == "logprobs":

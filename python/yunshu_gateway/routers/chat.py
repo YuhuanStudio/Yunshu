@@ -37,7 +37,6 @@ from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import tool_formats
 
-from .. import reasoning_echo
 from ..auth_guard import check_permission as _check_permission
 from ..continuous_usage import update_usage, with_continuous_usage
 from ..error_envelope import EngineStreamError, server_error_body
@@ -289,7 +288,6 @@ async def _chat_front(
     set_request_echo(chat_echoes_reasoning(req.messages))
     await _ingest_files(registry, request, req)
     messages = extract_messages(req.messages)
-    reasoning_echo.restore(messages)
     has_images = messages_have_images(messages)
     has_audio = messages_have_audio(messages)
     has_video = messages_have_video(messages)

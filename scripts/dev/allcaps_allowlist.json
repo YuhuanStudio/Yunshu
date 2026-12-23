@@ -24,7 +24,6 @@
   "yunshu_engine/runner_build.py:PERSIST_MIN_GAIN_TOKENS": "SSD rewrite threshold (R3-STORAGE S4): replay of logged writes 12-16..12-22, estimated 54% fewer bytes, a kill re-prefills at most this many tokens",
   "yunshu_gateway/tool_echo.py:MAX_CALLS": "bound of the in-memory record of generated tool calls (an LRU; a forgotten call only loses one prefix hit), not an engine tunable",
   "yunshu_gateway/anthropic_client_tools.py:COMPUTER_TOOLSET": "the tool type string of Anthropic's computer toolset (protocol constant)",
-  "yunshu_gateway/reasoning_echo.py:MAX_CALLS": "bound of the in-memory record of reasoning behind tool calls (an LRU; a forgotten one only loses a prefix hit), not an engine tunable",
   "yunshu_engine/tool_format.py:UNDECLARED": "label of a filtered call in the parser's lost list, not a tunable",
   "yunshu_engine/tool_format.py:AMBIGUOUS": "marker of a dropped ambiguous call in the parser's lost list; a label, not a tunable",
   "yunshu_engine/arch/qwen4/kernels/omlx_counters.py:LOG_EVERY": "log cadence of the engagement counter line (observability, not an engine tunable)",
