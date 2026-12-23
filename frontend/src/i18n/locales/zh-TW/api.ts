@@ -32,7 +32,7 @@ const api = {
   "integration.claudeCode.description":
     "走 Anthropic Messages 介面；所有模型別名都指向目前的模型。",
   "integration.codex.description":
-    "加入 ~/.codex/config.toml，使用 Responses 介面，並從環境變數 YUNSHU_AUTH_TOKEN 讀取權杖。",
+    "加入 ~/.codex/config.toml，使用 Responses 介面，並從環境變數 YUNSHU_API_KEY 讀取權杖。",
   "integration.curl.description": "直接呼叫 chat completions。",
   "integration.openai.description": "標準 OpenAI 介面，只需換掉 base_url。",
   "integration.opencode.description":

@@ -1396,6 +1396,9 @@ class ModelManager:
             wait.released = True  # once per wait: looking again must not empty the prefix cache entry by entry
             await self._ledger.areclaim(short)
             short = self._ledger.load_shortfall(entry.estimated_bytes - freed)
+        if short > 0 and self._ledger.coming_bytes() > 0:
+            wait.memory = True  # the cache gave it back; it is free once the SSD has it: no model goes for it
+            return "the prefix cache is being written to the SSD"
         for e in order[take:]:
             # background rows give their memory up first; their model goes only if that is not enough
             if short <= 0 or (e in paused and PRESENCE.background_holds_memory()):

@@ -66,7 +66,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 
 ### `yunshu serve [MODEL]`
 
-啟動推論伺服器。模型可以用位置參數或 `--model` 指定；兩者給了不同的值會報錯。若既沒有設定模型也沒有設定模型目錄，互動式終端機會提示你選擇模型；否則指令會失敗並提示下一步。若參照符合模型目錄或 Hugging Face 快取中的模型，會服務該本機副本而不是下載。
+啟動推論伺服器。模型可以用位置參數或 `--model` 指定；兩者給了不同的值會報錯。兩者都沒有時，提供模型目錄（`~/.yunshu/models` 或 `YUNSHU_MODELS_DIR`）裡的所有模型，每個在第一次請求時載入。若參照符合模型目錄或 Hugging Face 快取中的模型，會服務該本機副本而不是下載。
 
 | 選項 | 說明 |
 |---|---|
@@ -75,7 +75,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | `--host`、`-h` | 綁定的主機。預設 `127.0.0.1`。綁定非本機主機又沒有 token 時會印出警告。 |
 | `--port`、`-p` | 綁定的連接埠。預設 `8000`。 |
 | `--uds` | 改在此 Unix domain socket 上服務而非 TCP；`--host` 與 `--port` 會被忽略。 |
-| `--workers`、`-w` | worker 行程數。預設 `1`。 |
+| `--workers`、`-w` | 只能是 `1`（預設）：每個 worker 都會各自載入一份模型；一個伺服器本來就會批次處理並行請求。 |
 | `--max-memory` | 模型可用的 GPU 記憶體上限，例如 `32GB`，或 `disabled`。 |
 | `--auth-token` | 請求必須帶上的 bearer token（設定 `YUNSHU_AUTH_TOKEN`）。 |
 | `--mcp-config` | MCP 設定檔的路徑。 |
@@ -112,6 +112,8 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 ### `yunshu service`
 
 以 launchd 在登入時執行 Yunshu，分成兩個 job：引擎與主控台程序（引擎重新啟動時主控台仍持續記錄）。子指令：`install`、`uninstall`、`start`、`stop`、`restart`、`status`、`logs`、`rotate-logs`。完整選項請見[服務](/docs/getting-started/service)頁面。
+
+`restart` 會同時重新啟動引擎與主控台（`--engine-only` 保留主控台執行）。
 
 `yunshu service logs` 支援 `--follow`/`-f` 與 `--lines`/`-n`（預設 50）。`yunshu service install` 支援 `--no-start`（寫入 agent 但不啟動）；`--instance` 與 `--state-dir`（必須一起使用）會跑隔離的開發用 launchd label（`dev-*`）。`yunshu console --static-dir DIR` 從目錄提供 console 建置（開發與測試用）。
 
@@ -168,6 +170,8 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 | `create 名稱 [--scope infer\|admin]` | 建立金鑰；密鑰只顯示一次。 |
 | `revoke ID或名稱` | 刪除金鑰。 |
 
+有了 admin 金鑰之後，透過 HTTP 修改金鑰、設定、CORS 與模型註冊都需要帶上它，本機也一樣。
+
 ### `yunshu config`
 
 顯示每個穩定設定的有效值與來源（`cli`、`env`、`file` 或 `default`），以及警告與網路搜尋供應商的健康狀態。
@@ -188,7 +192,7 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 
 ### `yunshu status`
 
-顯示伺服器健康狀態、GPU 與記憶體使用量、請求計數，以及伺服器列出的模型。選項：`--url`/`-u`。無法連線到伺服器時會以錯誤結束。
+顯示伺服器是否回應且未暫停、GPU 記憶體、進行中的請求與模型。選項：`--url`/`-u`。伺服器拒絕金鑰時會說明，無法連線時以錯誤結束。
 
 ### `yunshu top`
 
@@ -204,9 +208,9 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 
 | 選項 | 說明 |
 |---|---|
-| `--model`、`-m` | 要使用的模型。預設為伺服器所服務的模型。 |
-| `--url`、`-u` | 伺服器 URL。 |
-| `--api-key`、`-k` | 交給工具的 API 金鑰。 |
+| `--model`、`-m` | 要使用的模型。預設為已載入的對話模型，否則為清單中的對話模型。 |
+| `--url`、`-u` | 伺服器 URL，原樣交給工具（`https`、代理路徑、IPv6）。其中帶 `user:password@` 會被拒絕。 |
+| `--api-key`、`-k` | 交給工具的 API 金鑰。預設為 `YUNSHU_API_KEY`，其次僅對本機的伺服器使用 `YUNSHU_AUTH_TOKEN`。 |
 | `--effort` | Claude Code 的推理強度（`low`、`medium`、`high` 等）。 |
 | `--statusline` / `--no-statusline` | Claude Code：在狀態列顯示即時引擎狀態（預設開啟），除非你已有自己的狀態列。 |
 | `--dry-run` | 只印出設定，不寫入也不啟動工具。 |
@@ -226,32 +230,31 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 
 | 子指令 | 用途 |
 |---|---|
-| `gpu` | GPU 與 Metal 能力的詳細資訊（在本機使用 MLX）。 |
+| `gpu` | 本機 GPU 的矩陣乘法速度（在本機執行 MLX）。伺服器的記憶體請用 `yunshu bench memory`。 |
 | `server` | 檢查執行中伺服器的健康狀態與統計。選項：`--url`/`-u`。 |
 | `bundle` | 寫出本機診斷檔：版本、平台、套件版本、已遮蔽機密的設定、doctor 檢查結果、SSD 快取狀態，以及服務記錄中最近的錯誤行。不含提示詞、補全內容與模型權重，也不會上傳。選項：`--output`/`-o`（預設 `./yunshu-diagnostics-<time>.json`）、`--host`、`--port`/`-p`。 |
 
 ### `yunshu eval BENCHMARK`
 
-對執行中的伺服器執行準確度基準測試。`BENCHMARK` 可為 `mmlu`、`gsm8k`、`hellaswag`、`truthfulqa`、`humaneval`、`arc`、`piqa`，`all` 表示全部執行，`list`（預設）則列出可用項目。
+用內建題目對執行中的伺服器做冒煙檢查：每組 5 到 20 題，只夠看出模型能否作答，量不出準確率，所以結果只給答對數 / 總數。`BENCHMARK` 可為 `mmlu`、`gsm8k`、`hellaswag`、`truthfulqa`、`humaneval`，`all` 表示全部執行，`list`（預設）則列出可用項目。
 
 | 選項 | 說明 |
 |---|---|
 | `--url`、`-u` | 伺服器 URL。 |
 | `--model`、`-m` | 要評估的模型。 |
-| `--sample`、`-n` | 取樣數量（0 表示使用完整資料集）。 |
-| `--quick`、`-q` | 以 50 筆樣本快速執行。 |
+| `--sample`、`-n` | 每組題數（0 表示全部內建題目）。 |
 
 ### `yunshu bench`
 
 | 子指令 | 用途 |
 |---|---|
 | `roofline` | 在本機 GPU 上量測矩陣乘法 roofline。選項：`--min`（64）、`--max`（8192）、`--dtype`（`float16`）、`--steps`（8）。 |
-| `memory` | 顯示 Apple Silicon 記憶體配置與 MLX 配置量。 |
+| `memory` | 執行中伺服器的記憶體：統一記憶體、MLX active / peak / cache、行程占用。選項：`--url`/`-u`。 |
 | `inference` | 本機行程內的生成效能測試。選項：`--model`/`-m`（路徑）、`--prompt-len`、`--max-tokens`、`--requests`/`-n`、`--batch`/`-b`、`--warmup`。 |
-| `latency` | 對執行中伺服器量測延遲。選項：`--url`/`-u`、`--model`/`-m`、`--prompt`（32 token）、`--max-tokens`（64）、`--requests`/`-n`（10）。 |
+| `latency` | 對執行中伺服器量測延遲：先送一個不計時的暖身請求，每次使用新的提示，讓前綴快取無法代答。選項：`--url`/`-u`、`--model`/`-m`、`--prompt`（32 token）、`--max-tokens`（64）、`--requests`/`-n`（10）。 |
 | `throughput` | 對執行中伺服器量測吞吐量。選項：`--url`/`-u`、`--model`/`-m`、`--concurrency`/`-c`（4）、`--requests`/`-n`（20）、`--max-tokens`（128）。 |
 
-`roofline`、`memory` 與 `inference` 會在本機執行 MLX 並使用 GPU；伺服器正忙於實際工作時請勿執行。
+`roofline` 與 `inference` 會在本機執行 MLX 並使用 GPU；伺服器正忙於實際工作時請勿執行。
 
 ### `yunshu statusline`
 
@@ -269,7 +272,7 @@ CLI 對回送位址（`127.0.0.0/8`、`::1`、`localhost`）的請求不會經�
 
 ## 推論指令
 
-這些指令向執行中的伺服器送出單一請求（`--url`/`-u`，預設 `http://localhost:8000`）。它們是非互動式的，可搭配 `--json`。`--model`/`-m` 預設為 `local`，在單一模型模式下可被接受。
+這些指令向執行中的伺服器送出單一請求（`--url`/`-u`，預設 `http://localhost:8000`）。它們是非互動式的，可搭配 `--json`。不指定 `--model`/`-m` 時使用伺服器上適合該工作的模型，優先已載入者。
 
 | 指令 | 請求 | 備註 |
 |---|---|---|
@@ -281,10 +284,10 @@ CLI 對回送位址（`127.0.0.0/8`、`::1`、`localhost`）的請求不會經�
 | `classify TEXT LABEL...` | `POST /v1/classify` | 針對給定標籤的零樣本分類。 |
 | `score TEXT1 TEXT2` | `POST /v1/score` | `--type` 為 `cosine`（預設）、`dot` 或 `euclidean`。 |
 | `transcribe FILE` | `POST /v1/audio/transcriptions` | `--language`/`-l`；`--translate` 改用 `POST /v1/audio/translations`。 |
-| `speak TEXT` | `POST /v1/audio/speech` | 必須指定 `--out`/`-o`（.wav 或 .mp3）；`--voice`（預設 `ethan`）。 |
+| `speak TEXT` | `POST /v1/audio/speech` | 必須指定 `--out`/`-o`（.wav 或 .mp3）；`--voice`（預設由伺服器決定）。 |
 | `voices` | `GET /v1/audio/voices` | 列出 `speak` 可用的聲音。 |
 | `ocr FILE` | `POST /v1/ocr` | 從圖片檔擷取文字。 |
-| `image PROMPT` | `POST /v1/images/generations` | 必須指定 `--out`/`-o`；`--model`/`-m`（預設 `Z-Image-Turbo-MLX-4bit`）、`--size`（`1024x1024`）、`--steps`（4）。 |
+| `image PROMPT` | `POST /v1/images/generations` | 必須指定 `--out`/`-o`；`--model`/`-m`、`--size`（`1024x1024`）、`--steps`（4）。 |
 | `image-edit FILE PROMPT` | `POST /v1/images/edits` | 必須指定 `--out`/`-o`；`--model`/`-m`、`--steps`、`--strength`（0.8）。 |
 | `image-variations FILE` | `POST /v1/images/variations` | 必須指定 `--out`/`-o`；`--model`/`-m`、`--steps`。 |
 | `cancel [REQUEST_ID]` | `POST /v1/cancel` | 取消單一生成，或以 `--all` 取消全部。 |

@@ -19,6 +19,8 @@ A hit requires the new prompt to begin with exactly the cached tokens. Changing 
 
 The batch runner keeps a checkpoint for the end of the system turn (system prompt plus tool list) in addition to checkpoints for the conversation, so a new session that starts with the same system prompt and tools reuses that head. When a conversation grows, the newer checkpoint replaces earlier ones that are prefixes of it, so a long session holds one copy rather than one per turn.
 
+Requests that arrive together with the same long opening (parallel agents, a batch over one document) read it once: the later ones wait for the first one's checkpoint while it keeps moving and the wait is shorter than reading it themselves, then continue from it.
+
 ## See cache hits in usage
 
 The standard usage fields of each dialect report how many prompt tokens came from the cache.

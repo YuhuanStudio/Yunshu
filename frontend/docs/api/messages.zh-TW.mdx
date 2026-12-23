@@ -284,7 +284,7 @@ print(n.input_tokens)
 3. `message_delta`，含 `delta.stop_reason`、`delta.stop_sequence` 與累計的 `usage`
 4. `message_stop`
 
-長提示預填期間會送出 `: keep-alive` 註解行，讓讀取逾時較短的用戶端保持連線。串流開始後的失敗是單一的 `event: error`，內容為 `{"type": "error", "error": {"type", "message"}}`，之後不會再有 `message_delta` 或 `message_stop`。中斷連線會取消產生。
+長時間預填或伺服器工具執行期間沒有內容的串流會送出 `event: ping` 事件（以及註解行），讓在閒置計時中忽略註解的客戶端維持連線。串流開始後的失敗是單一的 `event: error`，內容為 `{"type": "error", "error": {"type", "message"}}`，之後不會再有 `message_delta` 或 `message_stop`。中斷連線會取消產生。
 
 ## 錯誤
 
