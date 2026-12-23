@@ -2201,7 +2201,12 @@ class BatchRunner(SliceHost):
         staged = owned = False
         self._decode_store_bytes = held
         try:
-            plan = _standing_plan(caches)
+            # the standing slot is a person's: a background reply is only stored (B-541)
+            plan = (
+                None
+                if POLICY.is_background(getattr(job, "priority", 0))
+                else _standing_plan(caches)
+            )
             owned = plan == "copy"
             with background_row(POLICY.is_background(getattr(job, "priority", 0))):
                 stored = self._store_decode_cache(

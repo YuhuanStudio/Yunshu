@@ -301,3 +301,28 @@ def test_a_background_reply_leaves_the_standing_slot_alone(monkeypatch, priority
         SimpleNamespace(gen=SimpleNamespace(apc=coord)), job, caches=[]
     )
     assert taken == ([] if priority == POLICY.BACKGROUND_PRIORITY else [1])
+
+
+@pytest.mark.parametrize("priority", [0, POLICY.BACKGROUND_PRIORITY])
+def test_a_stored_background_reply_is_not_put_in_the_standing_slot(
+    monkeypatch, priority
+):
+    """B-541: a reply stored in an idle moment took the slot without asking whose it was."""
+    from yunshu_engine import batch_runner
+    from yunshu_engine.kernels import buffer_cache
+
+    staged, pooled = [], []
+    monkeypatch.setattr(batch_runner, "_standing_plan", lambda caches: "view")
+    monkeypatch.setattr(
+        batch_runner, "_stage_standing", lambda *a, **k: bool(staged.append(1)) or True
+    )
+    monkeypatch.setattr(buffer_cache, "offer_restore_buffers", pooled.append)
+    runner = _runner()
+    runner._store_decode_cache = lambda *a, **k: True
+    runner.held_decode_bytes = lambda: 0
+    job = _job([1, 2], [3])
+    job.priority = priority
+    runner._decode_pending = (SimpleNamespace(), job, [], None)
+    runner._flush_decode_cache()
+    background = priority == POLICY.BACKGROUND_PRIORITY
+    assert (staged, len(pooled)) == (([], 1) if background else ([1], 0))

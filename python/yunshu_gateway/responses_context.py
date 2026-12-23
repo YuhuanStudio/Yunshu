@@ -24,7 +24,7 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
@@ -830,6 +830,33 @@ async def _triggered_compaction(req, request: Request, items: list[dict]) -> Any
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 
+def shaping_fields(req, names: tuple[str, ...]) -> dict:
+    """The fields of ``req`` the caller gave that shape the prompt or name its cache. The summary turn takes these
+    and nothing else: an output rule of the conversation (a schema, a stop string, a penalty, ignore_eos) would
+    make the "summary" something else, and the history would be lost to it."""
+    return {
+        n: getattr(req, n)
+        for n in names
+        if n in req.model_fields_set and getattr(req, n) is not None
+    }
+
+
+# a refusal that says nothing about the turn form: the client is gone, its quota or the machine's memory is used up
+_PASSED_ON = (429, 499, 503)
+
+
+def pass_on(status: int, message: str) -> None:
+    """Raise it, instead of asking for the whole summary a second time."""
+    if status in _PASSED_ON:
+        raise ContextError(status, message, "compaction_failed")
+
+
+def implausibly_short(output_tokens: int, input_tokens: int) -> bool:
+    """A "summary" of a few tokens for a long conversation is something else (one token of summary per 200 of
+    history, at most 32 asked for)."""
+    return output_tokens < min(32, input_tokens // 200)
+
+
 def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
     """The summary of ``items`` as the next turn of the conversation ``req`` carries: the same route, instructions,
     tools and items, the summarize instruction as the last user message. The tools are rendered and cannot be run."""
@@ -848,32 +875,49 @@ def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
             "role": "user",
             "content": [{"type": "input_text", "text": summary_ask(guidance)}],
         }
-        choice = req.tool_choice if req.tool_choice in (None, "auto") else "auto"
+        kept = shaping_fields(
+            req,
+            (
+                "model",
+                "instructions",
+                "tools",
+                "parallel_tool_calls",
+                "previous_response_id",
+                "lora_adapter",
+                "prompt_cache_key",
+                "prompt_cache_retention",
+                "prompt_cache_options",
+                "enable_thinking",
+                "reasoning",
+                "reasoning_effort",
+            ),
+        )
+        if req.tools and req.tool_choice == "auto":
+            kept["tool_choice"] = "auto"
         try:
-            sub = req.model_copy(
-                update={
-                    "input": [ResponseInputText(**i) for i in [*items, turn]],
-                    "tool_choice": choice if req.tools else None,
-                    "stream": False,
-                    "store": False,
-                    "background": False,
-                    "conversation": None,
-                    "context_management": None,
-                    "generate": None,
-                    "text": None,
-                    "response_format": None,
-                    "stop": None,
-                    "n": 1,
-                    "temperature": 0.2,
-                    "max_output_tokens": int(settings.get("YUNSHU_COMPACT_MAX_TOKENS")),
-                }
+            sub = type(req)(
+                **kept,
+                input=[ResponseInputText(**i) for i in [*items, turn]],
+                stream=False,
+                store=False,
+                temperature=0.2,
+                max_output_tokens=int(settings.get("YUNSHU_COMPACT_MAX_TOKENS")),
             )
             sub._answer_only = SUMMARY_PREFILL
             resp = await create_response(sub, request)
             body = json.loads(resp.body) if resp.status_code == 200 else {}
+        except HTTPException as exc:
+            pass_on(exc.status_code, str(exc.detail))
+            logger.warning("compaction: the summary as a turn failed", exc_info=True)
+            return None
         except Exception:
             logger.warning("compaction: the summary as a turn failed", exc_info=True)
             return None
+        if resp.status_code != 200:
+            message = "compaction summary request failed"
+            with contextlib.suppress(Exception):
+                message = json.loads(resp.body)["error"]["message"]
+            pass_on(resp.status_code, message)
         text = "".join(
             part.get("text", "")
             for item in body.get("output") or []
@@ -886,6 +930,15 @@ def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
             )
             return None
         usage = body.get("usage") or {}
+        if implausibly_short(
+            usage.get("output_tokens", 0), usage.get("input_tokens", 0)
+        ):
+            logger.warning(
+                "compaction: a %d-token summary of %d tokens is not taken",
+                usage.get("output_tokens", 0),
+                usage.get("input_tokens", 0),
+            )
+            return None
         return text, {
             "input_tokens": usage.get("input_tokens", 0),
             "output_tokens": usage.get("output_tokens", 0),

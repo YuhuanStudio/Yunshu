@@ -5,6 +5,7 @@ rules and the error envelope."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import uuid
@@ -412,38 +413,63 @@ def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
     instruction last (the Responses form is ``responses_context.as_next_turn``)."""
 
     async def ask(guidance: str | None):
-        from ..responses_context import SUMMARY_PREFILL, summary_ask
+        from ..responses_context import (
+            SUMMARY_PREFILL,
+            implausibly_short,
+            shaping_fields,
+            summary_ask,
+        )
         from ..routers.anthropic import create_message
         from ..server_tools.anthropic_loop import has_server_tools
 
         if has_server_tools(req):
             return None
+        kept = shaping_fields(
+            req,
+            (
+                "model",
+                "system",
+                "tools",
+                "thinking",
+                "reasoning_effort",
+                "lora_adapter",
+                "cache_control",
+            ),
+        )
+        effort = (req.output_config or {}).get("effort")
+        if effort is not None:  # its other key, ``format``, is a schema
+            kept["output_config"] = {"effort": effort}
         choice = req.tool_choice
-        if isinstance(choice, dict) and choice.get("type") not in ("auto", "none"):
-            choice = {"type": "auto"}
+        if isinstance(choice, dict) and choice.get("type") in ("auto", "none"):
+            kept["tool_choice"] = choice
         budget = (req.thinking or {}).get("budget_tokens") or 0
         try:
-            sub = req.model_copy(
-                update={
-                    "messages": [
-                        *req.messages,
-                        AnthropicMessage(role="user", content=summary_ask(guidance)),
-                    ],
-                    "tool_choice": choice,
-                    "context_management": None,
-                    "stream": False,
-                    "stop_sequences": None,
-                    "temperature": 0.2,
-                    "max_tokens": int(settings.get("YUNSHU_COMPACT_MAX_TOKENS"))
-                    + int(budget),
-                }
+            sub = type(req)(
+                **kept,
+                messages=[
+                    *req.messages,
+                    AnthropicMessage(role="user", content=summary_ask(guidance)),
+                ],
+                stream=False,
+                temperature=0.2,
+                max_tokens=int(settings.get("YUNSHU_COMPACT_MAX_TOKENS")) + int(budget),
             )
             sub._answer_only = SUMMARY_PREFILL
             resp = await create_message(sub, request)
             body = json.loads(resp.body) if resp.status_code == 200 else {}
+        except HTTPException as exc:
+            if exc.status_code in (429, 499, 503):
+                raise  # not a ContextError: the request ends here, no second summary
+            logger.warning("compaction: the summary as a turn failed", exc_info=True)
+            return None
         except Exception:
             logger.warning("compaction: the summary as a turn failed", exc_info=True)
             return None
+        if resp.status_code in (429, 499, 503):
+            message = "compaction summary request failed"
+            with contextlib.suppress(Exception):
+                message = json.loads(resp.body)["error"]["message"]
+            raise HTTPException(resp.status_code, message)
         text = "".join(
             b.get("text", "")
             for b in body.get("content") or []
@@ -462,6 +488,11 @@ def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
             + int(u.get("cache_creation_input_tokens") or 0)
         )
         out = int(u.get("output_tokens") or 0)
+        if implausibly_short(out, prompt):
+            logger.warning(
+                "compaction: a %d-token summary of %d tokens is not taken", out, prompt
+            )
+            return None
         return text, {
             "input_tokens": prompt,
             "output_tokens": out,
