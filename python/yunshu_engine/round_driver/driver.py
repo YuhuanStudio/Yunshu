@@ -2174,6 +2174,13 @@ class RoundDriver:
         if self.copy_rows is not None:
             self.copy_rows.drop(gone)
 
+    def _reply_bytes(self, row: _Row) -> int:
+        """Bytes a copy of the row's K/V takes: its share of the shared slots, or its own buffers."""
+        slots = getattr(self.batch, "slots", None)
+        if row.slot is not None and slots is not None and row.cache is None:
+            return int(slots.slot_bytes() * row.n // max(1, slots.cap))
+        return sum(int(a.nbytes) for a in cache_buffers(row.cache or []))
+
     def _store_reply(self, row: _Row, alone: bool) -> None:
         """Hand a finished row's K/V to the runner's reply store (``finish_hook``), beside rows that go on decoding
         too: without it their next turn resumes from the last prompt checkpoint. A row in shared slots has its own

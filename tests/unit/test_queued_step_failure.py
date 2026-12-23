@@ -78,6 +78,16 @@ def test_a_reply_that_stops_on_that_token_is_complete(tiny, monkeypatch):
     _fail_when_queuing(monkeypatch, fired)
     driver = _driver(lm)
     driver.stop_tokens = {reference[AT - 1]}
+    stored: list = []
+    driver.finish_hook = lambda row: stored.append(row.req.handle)
     driver.add(Request(PROMPTS[0], 12, handle=0))
     out = _run(driver, [])
     assert fired and out == reference[:AT]
+    # its recurrent state cannot be vouched for: the reply is complete, its cache is not stored
+    assert not stored
+    control = _driver(lm)
+    control.stop_tokens = {reference[AT - 1]}
+    control.finish_hook = lambda row: stored.append(row.req.handle)
+    control.add(Request(PROMPTS[0], 12, handle=1))
+    monkeypatch.undo()
+    assert _run(control, []) == reference[:AT] and stored == [1]
