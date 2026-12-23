@@ -204,16 +204,23 @@ class Gateway:
                 return None
             raise
 
-    def models(self) -> list[dict]:
+    def models(self, *, internal: bool = False) -> list[dict]:
         """The ``/v1/models`` entries (raises GatewayError when the gateway cannot be reached)."""
-        return list(self.get("/v1/models", timeout=5).get("data", []))
+        return list(
+            self.get("/v1/models", timeout=5, internal=internal).get("data", [])
+        )
 
-    def resolve_model(self) -> str | None:
+    def resolve_model(self, *, internal: bool = False) -> str | None:
         """The model to use when none is named: a loaded chat model, else a listed chat model
         (GatewayError when the list cannot be read)."""
-        models = self.models()
+        models = self.models(internal=internal)
         try:  # /v1/models says what is loaded only to the owner; the status route to any key
-            rows = self.get("/v1/yunshu/status", timeout=5).get("models") or []
+            rows = (
+                self.get("/v1/yunshu/status", timeout=5, internal=internal).get(
+                    "models"
+                )
+                or []
+            )
         except GatewayError:
             logger.debug("no status from the server", exc_info=True)
             rows = []

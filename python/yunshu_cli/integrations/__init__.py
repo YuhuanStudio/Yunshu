@@ -473,7 +473,7 @@ def launch_tool(
     resolved_model = model
     if not resolved_model:
         try:
-            resolved_model = Gateway(url, api_key=api_key).resolve_model()
+            resolved_model = Gateway(url, api_key=api_key).resolve_model(internal=True)
         except GatewayError as exc:
             hint = (
                 " Pass --api-key or export YUNSHU_API_KEY."
