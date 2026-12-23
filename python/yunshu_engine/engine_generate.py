@@ -546,9 +546,10 @@ class GenerateMixin:
                     cancel_event,
                 )
                 # the vision tower ran ahead of the template; a model it cannot run so is timed with the template
-                if _staged is not None and _latency_info is not None:
-                    _latency_info.latency_marks["media_start"] = _media_from
-                    _latency_info.latency_marks["media_end"] = time.perf_counter()
+                _media_marks = getattr(_latency_info, "latency_marks", None)
+                if _staged is not None and _media_marks is not None:
+                    _media_marks["media_start"] = _media_from
+                    _media_marks["media_end"] = time.perf_counter()
             except BaseException:
                 self._release_request_temp_files(_req_temp_files, _temp_token)
                 raise
