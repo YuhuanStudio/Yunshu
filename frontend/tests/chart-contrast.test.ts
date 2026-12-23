@@ -12,15 +12,18 @@ const luminance = (hex: string) => {
 };
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), "utf8");
+/** The first block that defines the series colours: the light one. */
+const lightBlock = (css: string) => {
+  const from = css.indexOf("--chart-1:");
+  return css.slice(from, css.indexOf("}", from));
+};
+const yunui = read("../node_modules/@yuhuanowo/yunui/styles/yunui.css");
+const app = read("../src/styles.css");
 
 test("light-theme series colours 1 to 3 are at least 3:1 on white", () => {
   const colours: Record<string, string> = {};
-  for (const css of [
-    read("../node_modules/@yuhuanowo/yunui/styles/yunui.css").split(
-      ".dark,",
-    )[0],
-    read("../src/styles.css"),
-  ])
+  // YunUI's light block, then this console's own overrides of it
+  for (const css of [lightBlock(yunui), app])
     for (const m of css.matchAll(/--chart-([123]):\s*(#[0-9a-f]{6})/g))
       colours[m[1]] = m[2];
   assert.deepEqual(Object.keys(colours).sort(), ["1", "2", "3"]);
