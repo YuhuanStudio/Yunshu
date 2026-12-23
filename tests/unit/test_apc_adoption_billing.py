@@ -253,6 +253,9 @@ def _fake_runner(probe_result):
             return 0
 
     class Ledger:
+        def go_for(self, gate, estimate, lives, committed, background):
+            pass
+
         def would_refuse(self, est, committed, running, host=None):
             return False
 
