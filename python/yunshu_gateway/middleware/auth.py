@@ -30,7 +30,13 @@ from starlette.responses import JSONResponse, Response
 from yunshu_common.token_compare import tokens_equal
 from yunshu_engine import settings
 from yunshu_gateway.error_envelope import ANTHROPIC_PATHS, format_error_response
-from yunshu_gateway.local_operator import local_console_route
+from yunshu_gateway.local_operator import (
+    CROSS_ORIGIN_MESSAGE,
+    cross_origin_write,
+    is_console_path,
+    local_console_route,
+    this_machine,
+)
 from yunshu_gateway.middleware import auth_lockout as lockout
 from yunshu_gateway.middleware.body import (
     BODY_KEY,
@@ -311,6 +317,13 @@ class AuthMiddleware:
         elif local_console_route(request, auth_token):
             _stamp_identity(request)
             return None, None
+        elif (
+            not auth_token
+            and is_console_path(path, request.method)
+            and cross_origin_write(request)
+            and this_machine(request)
+        ):
+            return _auth_failed(request, CROSS_ORIGIN_MESSAGE, 403, count=False), None
         else:
             return _auth_failed(
                 request, "Missing or invalid Authorization header", count=False

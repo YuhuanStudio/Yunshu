@@ -42,6 +42,8 @@ _READ_ONLY = {
     "YUNSHU_CONFIG": "choose the config file with `yunshu serve --config`",
     "YUNSHU_HOME": settings.ENV_ONLY["YUNSHU_HOME"],
 }
+# who is let in at all: never changed on the word of the address alone
+_NEEDS_CREDENTIAL = frozenset({"YUNSHU_AUTH_DISABLED", "YUNSHU_AUTH_TOKEN"})
 # Writable by the owner (static token / this machine), not by a managed admin-scope key.
 _OWNER_ONLY = {
     "YUNSHU_ADMIN_WRITE_EXEC_SETTINGS": "only the owner may change this, not a managed key",
@@ -258,6 +260,16 @@ async def patch_config(body: ConfigPatch, request: Request) -> dict:
             continue
         if settings.REGISTRY[name].stability != "stable":
             experimental.append(name)
+    principal = getattr(request.state, "principal", None)
+    guarded = sorted(_NEEDS_CREDENTIAL & (clean.keys() | errors.keys()))
+    if guarded and "admin" not in getattr(principal, "scopes", ()):
+        raise _err(
+            403,
+            "admin_credential_required",
+            "changing how this server is protected needs an admin key or the token, also on this Mac; "
+            "send one, or run `yunshu config set` in a terminal there",
+            settings=guarded,
+        )
     if errors:
         raise _err(422, "invalid_settings", "no setting was changed", errors=errors)
     # Settings that run host code or touch arbitrary paths: a managed key's admin scope is

@@ -8,9 +8,34 @@ from fastapi import Request
 
 from .net.loopback import is_this_machine_name, is_this_machine_peer
 
+_READS = frozenset({"GET", "HEAD", "OPTIONS"})
+CROSS_ORIGIN_MESSAGE = (
+    "Refused: this page was not served from the address it is writing to (its Origin differs from Host), so it "
+    "does not count as the person at this Mac. Use the console's own page, or send an admin key."
+)
+
+
+def cross_origin_write(conn) -> bool:
+    """A write (or a socket, which can write) sent by a page of another origin, e.g. a local web app on another
+    port. A program that is not a browser sends no Origin."""
+    from urllib.parse import urlsplit
+
+    scope = getattr(conn, "scope", None) or {}
+    if scope.get("type") != "websocket" and getattr(conn, "method", "GET") in _READS:
+        return False
+    origin = conn.headers.get("origin")
+    if not origin:
+        return False
+    return urlsplit(origin).netloc.lower() != conn.headers.get("host", "").lower()
+
 
 def local_operator(request: Request) -> bool:
-    """The caller is the person at this machine, as far as one can tell without a token.
+    """The person at this machine (``this_machine``), and not a page of another origin writing."""
+    return this_machine(request) and not cross_origin_write(request)
+
+
+def this_machine(request: Request) -> bool:
+    """The caller is on this machine, as far as one can tell without a token.
 
     True only when the socket peer is this machine (loopback, or one of its own addresses: its browser using the
     LAN address), every address of the forwarded-for chain (the console process adds the browser's) is too, and
@@ -71,4 +96,4 @@ def remote_caller(request) -> bool:
         ipaddress.ip_address(client.host.split("%")[0])
     except ValueError:
         return False
-    return not local_operator(request)
+    return not this_machine(request)
