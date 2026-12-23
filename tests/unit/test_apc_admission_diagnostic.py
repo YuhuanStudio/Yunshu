@@ -28,6 +28,7 @@ from yunshu_engine.apc_manager import (  # noqa: E402
     ADMISSION_DIAG_MIN_TOKENS,
     SpillDiskStore,
 )
+from yunshu_engine.memory_admission import Decision
 
 
 @pytest.fixture(autouse=True)
@@ -235,14 +236,19 @@ def _fake_runner(calls, exc=None):
             return None
 
     class Ledger:
+        def want_idle_models(self, decision, waits, background):
+            pass
+
+        def go_for(self, gate, estimate, lives, committed, background):
+            pass
+
         def would_refuse(self, est, committed, running, host=None):
             return False
 
         def judge(self, est, committed, running, host=None, repeat=False):
-            return SimpleNamespace(
-                refuse=False,
-                admit=False,
-                reason="memory",
+            return Decision(
+                False,
+                "memory",
                 detail="needs 44.48 GiB, headroom 40.38 GiB (keeping 6.4 GiB free)",
             )
 
@@ -271,6 +277,7 @@ def _fake_runner(calls, exc=None):
         reference_only=False,
         use_apc=True,
         mem_held_at=None,
+        priority=0,
         terminal=False,
         stats=SimpleNamespace(extra={}, queue_reason=None, queue_detail=None),
     )

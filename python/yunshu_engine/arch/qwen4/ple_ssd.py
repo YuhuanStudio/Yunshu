@@ -178,8 +178,8 @@ def resident_fit(model_path: Path, config: dict | None) -> tuple[bool, str]:
         from yunshu_engine.memory_admission import (
             GIB,
             MIN_CONTEXT_TOKENS,
-            available_bytes,
             default_reserve_bytes,
+            host_room,
             outside_metal_bytes,
             plan_resident,
             total_memory_bytes,
@@ -234,7 +234,7 @@ def resident_fit(model_path: Path, config: dict | None) -> tuple[bool, str]:
                 False,
                 f"the budget does not hold the resident table: {plan.describe()}",
             )
-        free = available_bytes()
+        free = host_room(squeeze=True)
         if free is not None and free < table + peak + reserve:
             return False, (
                 f"the host has {free / GIB:.1f} GiB free, the table needs {(table + peak) / GIB:.1f} GiB "

@@ -359,3 +359,37 @@ def test_a_paused_server_gives_the_machine_to_the_jobs(
     with presence.enter():
         running.step()
     assert job.stopped
+
+
+def test_the_idle_model_is_kept_wired_only_while_a_job_holds_memory(
+    running, ledger, sleeper, monkeypatch
+):
+    said = []
+    monkeypatch.setattr(ledger, "idle", lambda: SimpleNamespace(protect=said.append))
+    running.step()
+    assert said == [False]
+    job = running.jobs.ask("job", 1 * GB, sleeper().pid, gpu=False)
+    running.step()
+    assert job.state == "granted" and said[-1] is True
+    running._loaded = lambda: False  # unloaded, or a window: every model is out
+    running.step()
+    assert said[-1] is False
+    running._loaded = lambda: True
+    running.step()
+    running.jobs.release(job.id)
+    running._protect()
+    assert said[-2:] == [True, False]
+
+
+def test_a_request_that_runs_short_ends_one_job(running, presence, sleeper):
+    """It is served at once; the job goes behind it, and no second one for the same want."""
+    jobs = [running.jobs.ask(n, 1 * GB, sleeper().pid, gpu=False) for n in "ab"]
+    running.step()
+    presence.want()
+    assert presence.memory_wanted()
+    running.step()
+    assert sorted(j.state for j in jobs) == ["granted", "revoking"]
+    assert not presence.memory_wanted()
+    running.step()
+    running.step()
+    assert [j.state for j in jobs].count("granted") == 1
