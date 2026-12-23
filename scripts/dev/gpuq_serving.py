@@ -247,13 +247,11 @@ class ServingGate:
 
 
 def free_memory_gb() -> float | None:
-    """Memory a new job could use without squeezing the production server (GB), or None if unknown."""
-    try:
-        import psutil  # type: ignore[import-not-found,unused-ignore]
+    """Memory a new job could use without squeezing the production server (GB), or None if unknown.
 
-        return float(psutil.virtual_memory().available) / 1e9
-    except Exception:  # noqa: BLE001
-        pass
+    Free, file-backed (speculative pages are among them) and purgeable pages. Not the inactive ones, which psutil's
+    ``available`` counts: an idle server's model is inactive memory, and a job that took that room had it compressed;
+    the next chat then waited 16 s for its first token."""
     try:
         out = subprocess.run(
             ["vm_stat"], capture_output=True, text=True, timeout=5, check=True
@@ -262,12 +260,7 @@ def free_memory_gb() -> float | None:
         for line in out.splitlines():
             if "page size of" in line:
                 page = int(line.split("page size of")[1].split()[0])
-            for k in (
-                "Pages free",
-                "Pages inactive",
-                "Pages speculative",
-                "Pages purgeable",
-            ):
+            for k in ("Pages free", "File-backed pages", "Pages purgeable"):
                 if line.startswith(k):
                     pages += int(line.split(":")[1].strip().rstrip("."))
         return pages * page / 1e9
