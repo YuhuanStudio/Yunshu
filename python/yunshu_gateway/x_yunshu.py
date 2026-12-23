@@ -1044,8 +1044,29 @@ def finish_of(run_stats) -> str | None:
     return getattr(run_stats, "finish_reason", None)
 
 
+def _note_reply(info: RequestInfo, stats: dict) -> None:
+    """Tell the memory ledger whether an agent will come back to this model (its reply called tools). A background
+    request or one the client gave up on says nothing."""
+    manager = getattr(info.registry, "model_manager", None)
+    model = getattr(info.gen, "model", None) or info.model
+    if (
+        manager is None
+        or model is None
+        or stats.get("cancelled")
+        or POLICY.is_background(info.scheduling_priority)
+    ):
+        return
+    manager.note_reply(
+        model,
+        int(stats.get("prompt_tokens") or 0),
+        goes_on=bool(info.tool_calls_parsed),
+    )
+
+
 def record_done(info: RequestInfo, stats: dict) -> None:
     from yunshu_engine.telemetry.sampler import get as get_telemetry
+
+    _note_reply(info, stats)
 
     telemetry = get_telemetry()
     if telemetry is not None:

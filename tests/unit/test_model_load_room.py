@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import itertools
 import time
 from types import SimpleNamespace
 
@@ -611,3 +612,151 @@ def test_a_request_found_loaded_models_are_held_like_asked_ones(pool):
     assert not pool.manager.hold_loaded(entry)  # outside a request
     assert not late.run(pool.manager.hold_loaded, entry)
     assert entry.leases == 0
+
+
+# --- an agent runs its tools and comes back (B-113) ---------------------------------------------------------------
+
+
+def _agent_at(pool, name, tokens=50_000):
+    pool.manager.note_reply(name, tokens, goes_on=True)
+
+
+def test_the_model_of_an_agent_that_runs_its_tools_goes_last(pool):
+    pool.add("agent", 10 * GB, loaded=True, last=1.0)  # its long reply began before
+    pool.add("other", 10 * GB, loaded=True, last=2.0)
+    pool.add("image", 30 * GB)
+    pool.free["host"] = 22 * GB
+    _agent_at(pool, "agent")
+    asyncio.run(pool.manager.get_engine("image"))
+    assert pool.gone == ["other"]
+
+
+def test_a_smaller_model_of_an_agent_is_not_the_smallest_loss(pool):
+    pool.add("agent", 10 * GB, loaded=True)
+    pool.add("other", 20 * GB, loaded=True)
+    pool.free["host"] = 5 * GB
+
+    def ask(least):
+        return asyncio.run(pool.manager.unload_idle_models(lambda: 9 * GB, least))
+
+    _agent_at(pool, "agent")
+    assert ask(None) == []  # half of the other one: macOS may have that part
+    assert ask(9 * GB) == ["other"]
+    assert ask(9 * GB) == [
+        "agent"
+    ]  # nothing else is left, and the request cannot run without
+
+
+@pytest.mark.parametrize(
+    "sizes, host, need, limit",
+    itertools.product(
+        [(10, 10), (10, 40), (40, 10), (30, 30)],
+        [2, 15, 25, 60],
+        [15, 30, 60, 95],
+        ["none", "slot"],
+    ),
+)
+def test_a_person_loads_a_model_as_before(
+    sizes, host, need, limit, monkeypatch, request
+):
+    """Admitted, held or refused as without the rule, and never with less memory given back."""
+
+    def outcome(agents):
+        pool = request.getfixturevalue("pool")
+        pool.manager._entries.clear()
+        pool.gone.clear()
+        pool.ledger._leases.clear()
+        pool.ledger._agent_turns.clear()
+        pool.free["host"] = (host + sum(sizes)) * GB
+        for i, size in enumerate(sizes):
+            pool.add(f"m{i}", size * GB, loaded=True, last=float(i))
+        pool.add("new", need * GB)
+        pool.manager.max_models = 2 if limit == "slot" else 0
+        for a in agents:
+            _agent_at(pool, a)
+
+        async def once():
+            wait = model_manager._RoomWait()
+            try:
+                return await pool.manager._make_room(pool.manager._entries["new"], wait)
+            except MemoryError:
+                return "refused"
+
+        said = asyncio.run(once())
+        return said, pool.free["host"], len(pool.gone)
+
+    said, free, _ = outcome(())
+    for agents in (("m0",), ("m1",), ("m0", "m1")):
+        now, now_free, _ = outcome(agents)
+        assert now == said, agents
+        assert said is not None or now_free >= min(free, need * GB), agents
+
+
+def test_background_work_does_not_take_the_place_of_an_agents_model(pool):
+    now = [100.0]
+    pool.ledger._clock = lambda: now[0]
+    pool.add("agent", 60 * GB, loaded=True)
+    pool.add("batch", 60 * GB)
+    _agent_at(pool, "agent")
+
+    async def main():
+        token = current_priority.set(-1)
+        try:
+            load = asyncio.create_task(pool.manager.get_engine("batch"))
+            await asyncio.sleep(0.4)  # past the bound of a load that waits for our work
+            assert not load.done() and pool.gone == []
+            now[0] += memory_ledger.AGENT_TURN_S  # it never came back
+            await asyncio.wait_for(load, 2)
+        finally:
+            current_priority.reset(token)
+
+    asyncio.run(main())
+    assert pool.gone == ["agent"]
+
+
+def test_the_expectation_ends_with_the_answer_or_with_time(pool):
+    now = [0.0]
+    ledger = pool.ledger
+    ledger._clock = lambda: now[0]
+    entry = pool.add("chat", GB, loaded=True)
+    back = lambda: pool.manager.expected_back_s(entry)  # noqa: E731
+    say = pool.manager.note_reply
+    assert back() == 0
+    say("chat", 50_000, goes_on=True)  # the main agent
+    now[0] = 5.0
+    say("chat", 9_000, goes_on=True)  # its helper
+    say("chat", 700, goes_on=False)  # a title
+    assert back() == memory_ledger.AGENT_TURN_S
+    say("chat", 10_000, goes_on=False)  # the helper is done, the main agent is not
+    assert back() == memory_ledger.AGENT_TURN_S - 5
+    say("chat", 51_000, goes_on=True)
+    say("chat", 52_000, goes_on=False)
+    assert back() == 0
+    say("CHAT", 1_000, goes_on=True)  # the name as the client wrote it
+    now[0] += memory_ledger.AGENT_TURN_S
+    assert back() == 0
+    say("nobody", 1, goes_on=True)
+    assert set(ledger._agent_turns) == {"model:chat"}
+
+
+@pytest.mark.parametrize(
+    "tools, priority, cancelled, told",
+    [
+        (2, 0, False, [("chat", 700, True)]),
+        (None, 0, False, [("chat", 700, False)]),
+        (2, -1, False, []),
+        (2, 0, True, []),
+    ],
+)
+def test_the_gateway_tells_which_replies_called_tools(tools, priority, cancelled, told):
+    from yunshu_gateway.x_yunshu import RequestInfo, _note_reply
+
+    said = []
+    manager = SimpleNamespace(
+        note_reply=lambda model, n, goes_on: said.append((model, n, goes_on))
+    )
+    info = RequestInfo("r", "POST", "/v1/messages", model="chat")
+    info.registry = SimpleNamespace(model_manager=manager)
+    info.tool_calls_parsed, info.scheduling_priority = tools, priority
+    _note_reply(info, {"prompt_tokens": 700, "cancelled": cancelled})
+    assert said == told
