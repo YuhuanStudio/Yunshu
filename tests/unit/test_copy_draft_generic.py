@@ -15,6 +15,7 @@ pytest.importorskip("mlx_vlm")
 from tests.support.round_driver_generic_support import (  # noqa: E402
     LOG,
     TinyLM,
+    _params,
     make,
     prompt,
     reference,
@@ -28,15 +29,23 @@ def wide_windows():
     return [c for c in LOG if c["T"] > 6 and c["keep"] is None and c["n"] is None]
 
 
+@pytest.mark.parametrize("sampled", [False, True])
 @pytest.mark.parametrize("corrupt_at", [None, 1])
 def test_copy_windows_equal_the_plain_loop_and_are_wider_than_ngram_windows(
-    monkeypatch, corrupt_at
+    monkeypatch, corrupt_at, sampled
 ):
     from yunshu_engine import copy_drafter
 
     lm = TinyLM()
     ids = prompt(12)
-    truth = reference(lm, ids, 48)
+    sampling = {"sampling": _params(seed=5)} if sampled else {}
+    if sampled:  # the stream the same seed gives without any drafting
+        plain_h = handle()
+        truth = tokens(
+            run(make(lm), [req(lm, ids, 48, plain_h, ngram=False, **sampling)]), plain_h
+        )
+    else:
+        truth = reference(lm, ids, 48)
     proposed, judged = [], []
 
     def oracle(self, max_draft=None):
@@ -59,7 +68,7 @@ def test_copy_windows_equal_the_plain_loop_and_are_wider_than_ngram_windows(
     monkeypatch.setattr(copy_drafter.CopyDrafter, "observe_copy", observe)
     h = handle()
     h.stats.spec_copy_rounds = h.stats.spec_copy_tokens = 0
-    out = run(make(lm), [req(lm, ids, 48, h)])
+    out = run(make(lm), [req(lm, ids, 48, h, **sampling)])
     assert tokens(out, h) == truth
     assert proposed and judged, "no copy window was taken"
     assert wide_windows(), "no window wider than the n-gram depth ran"

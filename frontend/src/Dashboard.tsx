@@ -95,9 +95,11 @@ import {
   sizeGb,
   StaleStamp,
   supportsChat,
+  runsAlone,
   type Engine,
   StatValue,
 } from "./ui";
+import { lazyPart } from "./lazy-page";
 import { formatMs } from "./duration";
 import { phaseDurations } from "./request-phases";
 import { HostPanel } from "./HostPanel";
@@ -169,6 +171,8 @@ const LANE_AREA_PX = LANES_SHOWN * 65;
  */
 type LaneSlot = { row: RequestRow; until: number; appear: boolean | null };
 /** A lane fades in and out only while the screen is calm (BurstGovernor); in a burst it is drawn and dropped in place. */
+const StarterModels = lazyPart(() => import("./StarterModels"));
+
 function useLaneSlots(
   rows: readonly RequestRow[],
   n: number,
@@ -240,7 +244,7 @@ function RequestLane({
     >
       <div className="live-row-inner">
         <div
-          className={`${appear ? "live-appear " : ""}grid h-16 grid-cols-[minmax(0,1fr)_auto] grid-rows-[1.25rem_1rem] content-center items-center gap-x-4 gap-y-1`}
+          className={`${appear ? "live-appear " : ""}grid h-16 grid-cols-[minmax(0,1fr)_auto] grid-rows-[1.25rem_1rem] content-center items-center gap-x-4 gap-y-1 max-sm:gap-y-2`}
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <StatusIndicator className="shrink-0" status={phaseDot(phase)} />
@@ -252,7 +256,7 @@ function RequestLane({
             </Slot>
             <span
               title={row.request_id}
-              className="min-w-0 max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground"
+              className="hidden min-w-[10ch] max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground sm:block"
             >
               {row.request_id}
             </span>
@@ -299,6 +303,8 @@ function RequestLane({
               <Button
                 size="sm"
                 variant="secondary"
+                // on a phone the line under the row is close: the button stays within it
+                className="max-sm:h-6"
                 aria-label={t("overview.lane.cancel")}
                 onClick={() => {
                   void cancelRequest(connection, row.request_id).then(
@@ -652,7 +658,7 @@ export function Dashboard({
           </Button>
         }
       />
-      {status?.models.length ? (
+      {status?.models.some(runsAlone) ? (
         <ModelsActivity
           status={status}
           onOpen={(id) => navigate("models", id)}
@@ -712,6 +718,10 @@ export function Dashboard({
         ]}
       />
       <StaleStamp engine={engine} />
+      {/* A machine with no model starts here. */}
+      {online && status && !status.models.some(runsAlone) && (
+        <StarterModels connection={connection} />
+      )}
       {/* One status block: verdict and version on top, the phase pipeline under it. */}
       <div className={dim} data-stale={stale ? "true" : undefined}>
         <StateStrip

@@ -330,7 +330,9 @@ class Server:
         """Seconds until the model is served; raises RuntimeError with the log tail on exit, load failure or timeout."""
         timeout = timeout or load_timeout(self.model_dir)
         # the readiness probes are the session's own: with a token served, /v1/models needs it too
-        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        headers = {"X-Yunshu-Internal": "1"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
         t0 = time.monotonic()
         # what the wait was waiting on, named when it gives up
         last = "no answer from /health/ready yet"
@@ -350,7 +352,10 @@ class Server:
                 )
             try:
                 ready = httpx.get(
-                    self.url + "/health/ready", timeout=3, trust_env=False
+                    self.url + "/health/ready",
+                    timeout=3,
+                    trust_env=False,
+                    headers=headers,
                 ).json()
                 last = f"/health/ready answered {json.dumps(ready)[:200]}"
                 if not ready.get("ready") and re.search(
@@ -398,7 +403,9 @@ class Server:
         stand-in server of a test, which has no such route)."""
         if self._argv is not None:
             return None
-        headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        headers = {"X-Yunshu-Internal": "1"}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
         r = httpx.get(
             self.url + "/v1/yunshu/config",
             params={"include": "all"},

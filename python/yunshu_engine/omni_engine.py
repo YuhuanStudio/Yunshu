@@ -53,6 +53,8 @@ _VOICE_ALIASES = {
     "nova": "chelsie",
     "shimmer": "chelsie",
     "coral": "chelsie",
+    "marin": "chelsie",
+    "cedar": "ethan",
 }
 
 

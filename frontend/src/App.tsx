@@ -1,4 +1,5 @@
 import { IconConnection } from "./icon-connection";
+import { ScrollTabs } from "./ScrollTabs";
 import {
   Fragment,
   Suspense,
@@ -22,7 +23,6 @@ import {
   CommandPalette,
   IconButton,
   Kbd,
-  NavTabs,
   Spinner,
   Toaster,
   useCommandPaletteShortcut,
@@ -74,6 +74,7 @@ import {
   loadSettingsMessages,
   loadStudioMessages,
   loadAgentMessages,
+  loadPlaygroundMessages,
   loadLogsMessages,
   loadQaMessages,
   LOCALE_NAMES,
@@ -106,7 +107,13 @@ import {
   routeHref,
   type Page,
 } from "./route";
-const AskAI = lazyPart(() => import("./docs/AskAI"));
+const AskAI = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./docs/AskAI"),
+    loadPlaygroundMessages(),
+  ]);
+  return module;
+});
 const DocsNav = lazyPart(() => import("./docs/DocsNav"));
 const ShortcutsSheet = lazyPage(() =>
   import("./Shortcuts").then((m) => ({ default: m.ShortcutsSheet })),
@@ -155,11 +162,19 @@ import { operationResult } from "./operation-result";
 const Diagnostics = lazyPage(() =>
   import("./Diagnostics").then((m) => ({ default: m.Diagnostics })),
 );
-const Playground = lazyPage(() =>
-  import("./Playground").then((m) => ({ default: m.Playground })),
-);
+const Playground = lazyPage(async () => {
+  const [module] = await Promise.all([
+    import("./Playground"),
+    loadPlaygroundMessages(),
+  ]);
+  return { default: module.Playground };
+});
 const Agent = lazyPage(async () => {
-  const [module] = await Promise.all([import("./Agent"), loadAgentMessages()]);
+  const [module] = await Promise.all([
+    import("./Agent"),
+    loadAgentMessages(),
+    loadPlaygroundMessages(),
+  ]);
   return { default: module.Agent };
 });
 const Studio = lazyPage(async () => {
@@ -341,7 +356,7 @@ function PageTabs({
       : "connection";
     return (
       <div className="mb-4" data-testid="page-tabs">
-        <NavTabs
+        <ScrollTabs
           ariaLabel={t("shell.nav.tabs")}
           activeKey={page === "settings" ? section : page}
           onChange={(key) =>
@@ -371,7 +386,7 @@ function PageTabs({
   }
   return (
     <div className="mb-4" data-testid="page-tabs">
-      <NavTabs
+      <ScrollTabs
         ariaLabel={t("shell.nav.tabs")}
         activeKey={page}
         onChange={navigate}
@@ -867,6 +882,14 @@ export default function App() {
         <SignalsProvider value={signals}>
           <Toaster position="bottom-center" offset={56} />
           <AdminKeyPrompt />
+          {engine.newConsoleBuild && (
+            <div
+              role="status"
+              className="text-center text-xs text-muted-foreground"
+            >
+              {t("shell.newVersion")}
+            </div>
+          )}
           <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
             <a href="#main-content" className="skip-link" onClick={skipToMain}>
               {t("shell.nav.skip")}

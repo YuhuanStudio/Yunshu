@@ -313,6 +313,44 @@ def _load_module(name: str):
 _ESCAPES_NON_ASCII = frozenset({"gemma4"})
 
 
+# readers of nested, namespaced elements: the namespace token is ordinary text to the model (not a
+# special token), so a value can write it
+_NAMESPACED = {"minimax_m3": "]<]minimax[>["}
+
+
+def _check_elements(body: str, token: str, tools: Any) -> None:
+    """Raise :class:`AmbiguousCallError` when a value wrote the elements' own marks: the reader
+    would end the value there, or read what it quoted as structure."""
+    quoted = re.escape(token)
+    tag = re.compile(quoted + r"<(/?)([^\s<>/]+)[^<>]*>")
+    if len(tag.findall(body)) != body.count(token):
+        raise AmbiguousCallError("a namespace mark that opens no element")
+    strings = {
+        key
+        for t in openai_tools(tools) or []
+        for key, prop in (t["function"].get("parameters") or {})
+        .get("properties", {})
+        .items()
+        if isinstance(prop, dict) and prop.get("type") == "string"
+    }
+    open_: list[tuple[str, set[str]]] = [("", set())]
+    for found in tag.finditer(body):
+        closing, name = found[1], found[2]
+        if closing:
+            if len(open_) == 1 or open_.pop()[0] != name:
+                raise AmbiguousCallError("an element closed that was not open")
+            continue
+        parent, seen = open_[-1]
+        if parent in strings:
+            raise AmbiguousCallError("an element inside a text value")
+        if name in strings and name in seen:
+            raise AmbiguousCallError("the same text argument twice in one call")
+        seen.add(name)
+        open_.append((name, set()))
+    if len(open_) != 1:
+        raise AmbiguousCallError("an element left open")
+
+
 def _upstream(name: str) -> ToolFormat | None:
     module = _load_module(name)
     if module is None:
@@ -321,6 +359,8 @@ def _upstream(name: str) -> ToolFormat | None:
     def parse(body: str, tools: Any) -> list[Call]:
         body = _unwrap_doubled_braces(body)
         original_tools = tools
+        if mark := _NAMESPACED.get(name):
+            _check_elements(body, mark, original_tools)
         tools = parser_tools(tools)
         if "<function=" in body:
             return (

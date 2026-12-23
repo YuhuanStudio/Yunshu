@@ -16,10 +16,14 @@ beside it.
 - Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
 - Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
 - Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
+- Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
+- Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
 - Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
 
 ### Upgrade notes / breaking changes
 
+- Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
+- Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
 - `yunshu serve` without a model now serves the models directory (every model listed, each loaded on its first request) instead of asking you to pick one. `yunshu serve MODEL` is unchanged. `yunshu service install` no longer requires `--model`.
 - With only a server token (`YUNSHU_AUTH_TOKEN`), the console no longer adds it to changes of keys, settings, CORS, model registration or downloads: it asks you for it once per browser tab, so another program on the Mac cannot make those changes through the console. An admin key made on the Keys page is used right away.
 - With `YUNSHU_HOME` set, the code-execution containers, the sandbox CLI install and the search-health, speech, OCR, icon and Neural Engine caches move with it, and the sandbox cannot read the state directory wherever it is.
@@ -61,10 +65,19 @@ beside it.
 | M5 Max | Qwen4-35B-A3B-oQ4e | first token of a new request beside a streaming one (and the stream's longest silence) | 3.5 s (3.3 s) → 1.1 s (0.9 s) | commit 82a665117 |
 | M5 Max | Qwen4-shaped 800K-token SSD restore | restore time / peak memory, page cache | 12.2 s / 42.0 GiB → 0.99 s / 22.6 GiB | commit 7937c27d8 |
 | M5 Max | 820K-token SSD restore beside a decoding request | longest stall of the other request | 828 ms → 32 ms | commit b8ca5646d |
+| M5 Max | Qwen4-35B-A3B-oQ4e | first long prefix-cache lookup after a restart (44 stored SSD checkpoints of 250K tokens) | 1.375 s → 0.149 s | commit 597a6fc4e |
+| M5 Max | Qwen4-35B-A3B-oQ4e | request admission p99, staggered turns at 241K tokens | 250.9 ms → 3.8 ms | commit 89fe7d00a |
 
 The newcomer trades some time for the streams beside it: while others stream, its own first token is later (32K prompt 9.5 s to 12.4 s); a request running alone is unchanged.
 
 ### Added
+
+- A guided first run: with no model on disk, `yunshu setup` offers the tested starter models that fit this Mac by number, the recommended one as the default; `yunshu model starters` marks it and judges by the engine's memory plan, and `GET /v1/yunshu/starters` serves the console.
+
+- Whether a model fits is said before it is downloaded: `yunshu pull` prints the size, the free disk and the verdict of the engine's own memory plan, and stops for a model that cannot run (`--force` downloads it anyway). `yunshu doctor -m <repo>` does the same for a model that is not on disk, and `GET /v1/yunshu/downloads/fit?repo=` serves it to the console.
+
+- Request classes: mark an API key as background on the Keys page, or send `X-Yunshu-Class: background`, and its requests run only while nobody interactive is being served, on any model. If a conversation needs their memory, they give it up and start again. When requests wait at the same time, Claude Code's main conversation starts before its subagents.
+- An alarm for a drafter that stops being accepted: when the share of accepted draft tokens falls to half of what it usually is for that model (the baseline is kept across restarts), `/v1/yunshu/status` lists it under `drafter_alarms`, the console records an alert and `yunshu status` says it.
 
 - A guide for HTTPS on the home network (`/docs/guides/https`): Tailscale serve or Caddy in front of the console, the forwarded headers that are trusted, and what a remote browser needs.
 
@@ -77,6 +90,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Changed
 
+- Streamed Chatterbox Turbo now sends whole segments: its first audio comes later, and chunks from different renderings are no longer joined.
 - A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.
 - Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
@@ -85,6 +99,13 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
+
+- `speed` now works on Qwen3-TTS (the audio is resampled).
+- Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
+
+- Messages with server tools: a citation is sent as soon as its mark closes, not at the end of the block. Responses: a stored thought that preceded a function call is replayed with that call.
+- A chat request with only system messages is answered; `size: "auto"`, transcription stream events and replies on the old MCP SSE transport behave like the reference API, and stream or format fields a route cannot honour are refused with an error.
+- A MiniMax-M3 tool call whose value contains the format's own element mark is dropped instead of running shortened or reshaped.
 
 - Long conversations with pictures are compacted again (the compaction was skipped): the summary request carries the picture, the newest one stays in the prompt after a compaction, and pictures and PDFs count towards the trigger at what they cost the model.
 
@@ -115,6 +136,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A request whose prompt was already almost entirely cached no longer waits in the queue as if it needed memory for all of it.
 - The next turn of a long conversation hits its previous turn instead of an old checkpoint.
 - Stalls of 2 to 3 s when a request was admitted or released are gone.
+- A request could hang for good and keep a CPU core busy: when two prompts prefilled in the same step and the second had fewer than 64 tokens of the step's budget left, its prefill was cut past the end of its own prompt (Flash-Next, Qwen4 and the generic layer).
+- A cancelled prefill keeps what it already forwarded, so a retry of the prompt resumes from the last finished boundary.
+- Damaged files of the SSD prefix cache are found when they are read ahead of a restore: shared chunks by their name, and the checkpoint file of a long conversation by a hash written with it. Not checked: files written before this version, checkpoints under 32768 tokens, restores of less than 64 MiB, a read-ahead that runs out of time, and `YUNSHU_APC_DISK_PREFETCH` off. The first restore after a restart waits for the hashing (about 1.3 s for 10 GiB).
 - The first long cache lookup after a restart no longer stops the engine for about 2.4 s.
 - A paused or cleanly shut down server keeps its SSD prefix cache.
 - Qwen4 MTP drafting uses the fast expert kernels again; decode gaps of 400 to 700 ms with no event are gone.

@@ -168,7 +168,7 @@ Limits:
 - **A fixed voice.** Enroll a recording you have consent to use with `/v1/audio/voice_consents` and
   `/v1/audio/voices` (send `ref_text`, its transcript), then name the returned id: `"voice": "voice_..."` (or
   `{"id": "voice_..."}`) in `/v1/audio/speech` and in the Realtime session (`session.audio.output.voice`). Without
-  one, a Realtime session keeps the speaker of its first complete reply (1 to 60 s of audio).
+  one, a Realtime session keeps the speaker of its first spoken sentences (1 to 60 s of audio).
 - **Audio straight to the model (opt-in).** `YUNSHU_REALTIME_AUDIO_INPUT=direct`, or `input_audio_mode: "direct"`
   in `session.update`, gives a chat model that declares audio input (the Thinker, Gemma 4 E2B, ...) the committed turn
   as audio instead of an ASR transcript. The default `auto` is `transcript` until a measurement supports hearing;
@@ -183,6 +183,8 @@ Limits:
   reuse no prefix (every turn is prefilled again).
 - The Thinker's mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships none).
 - **Memory.** Weights add up: about 48 GiB for all three, plus the ASR and any other model you keep loaded.
+- A Realtime reply is spoken sentence by sentence while it is still being written (the first one also at a clause).
+  Thinking, tool calls, code blocks, markdown signs and URLs are not said; the transcript keeps the whole text.
 
 **Built with Fish Audio.** These Fish Audio Materials are licensed under the Fish Audio Community License
 (Version 1.1 for the Thinker and ATD; the Drama-3 weights ship Version 1.0). Copyright © 39 AI, INC. All Rights
@@ -213,6 +215,21 @@ management and a monitoring sideband WebSocket are not provided.
 CPU evidence: SDK SDP create through ASGI/TestClient, two real aiortc peers exchanging
 session events and audio frames, PCM framing, queue bounds and cleanup in
 `tests/unit/test_respfeat.py`. M5 tiny real-server probe: `scripts/research/respfeat_routes.py --device m5` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)).
+
+### Which speech engines send audio while they generate
+
+Every other mlx-audio family sends each segment when it is complete; several of them can stream upstream and have not
+been measured here yet. A `speed` the model does not apply itself (all of these but Kokoro) also gives whole segments.
+
+| Engine | Streamed audio | Why |
+| --- | --- | --- |
+| Qwen3-TTS | every `YUNSHU_TTS_STREAM_INTERVAL` seconds | the model's streaming vocoder; samples differ slightly from the one-pass decode |
+| Orpheus | every `YUNSHU_TTS_STREAM_INTERVAL` seconds | the codec decodes windows with their neighbours and keeps no state |
+| CSM | every `YUNSHU_TTS_STREAM_INTERVAL` seconds, one request at a time | the Mimi decoder keeps its state between chunks; its default voices need access to `sesame/csm-1b`, otherwise send `ref_audio` |
+| Drama-3 | every `YUNSHU_TTS_STREAM_INTERVAL` seconds, one request at a time | built to stream |
+| Kokoro | per sentence, the first one alone | not autoregressive: a sentence is decoded as a whole |
+| Chatterbox | per segment | the Turbo vocoder renders the whole utterance anew, with new noise, for every chunk, so chunks would not join; its first audio comes later than in earlier versions. The other model cannot stream |
+| Echo-TTS, Irodori, Higgs Audio v3, MOSS-TTS-Nano | per segment | upstream has not implemented streaming |
 
 ## 4. Unix domain socket
 

@@ -15,7 +15,7 @@ import { FitPanel } from "./FitPanel";
 import { Reasoned } from "./Reasoned";
 import { markLoading } from "./loading-clock";
 import { ModelManagement } from "./ModelManagement";
-import { supportsChat, type Model } from "./ui";
+import { runsAlone, supportsChat, type Model } from "./ui";
 import { fitVerdict } from "./memory-api";
 
 export type Perform = (
@@ -147,7 +147,7 @@ export function ModelActions({
           >
             <Play size={14} />
           </Button>
-        ) : (
+        ) : !runsAlone(model) ? null : (
           <Reasoned reason={loadReason}>
             <Button
               size="icon"
@@ -255,6 +255,10 @@ export function ModelActions({
               {t("models.actions.warmup")}
             </Button>
           </>
+        ) : !runsAlone(model) ? (
+          <span className="text-xs text-muted-foreground">
+            {t("models.actions.partOnly")}
+          </span>
         ) : (
           <>
             {page && supportsChat(model) && (

@@ -1,3 +1,4 @@
+import { requestTime } from "./i18n/format.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
 import { prefixHit, prefixHitWindow } from "./request-kpi";
@@ -57,7 +58,9 @@ import {
   StatCard,
   StatGrid,
   TableState,
-  WorkspaceLayout, Banner } from "@yuhuanowo/yunui/patterns";
+  WorkspaceLayout,
+  Banner,
+} from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
   Copy,
@@ -1190,7 +1193,7 @@ export function Requests({
                                 ) : (
                                   <Tooltip>
                                     <TooltipTrigger asChild>
-                                      <span tabIndex={0}>{clock(when)}</span>
+                                      <span tabIndex={0}>{requestTime(when, now)}</span>
                                     </TooltipTrigger>
                                     <TooltipContent>
                                       {t("requests.list.clockTitle", {
@@ -1244,7 +1247,7 @@ export function Requests({
                                     {/* The time column is gone on phones; the time rides on this line. */}
                                     {when != null && (
                                       <span className="sm:hidden">
-                                        {clock(when)}
+                                        {requestTime(when, now)}
                                         {" · "}
                                       </span>
                                     )}
@@ -1539,6 +1542,13 @@ export function Requests({
                           capacity: number(recent.capacity, 0),
                         })
                       : t("requests.footer.loading")}
+                  </p>
+                )}
+                {recent.missed > 0 && (
+                  <p data-testid="missed-requests">
+                    {t("requests.footer.missed", {
+                      count: number(recent.missed, 0),
+                    })}
                   </p>
                 )}
                 {recent.supported && (

@@ -14,7 +14,6 @@
   "output_config": {
    "effort": "high"
   },
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "xtc_probability": 0.0,
@@ -32,7 +31,6 @@
   ],
   "min_tokens": 0,
   "model": "m",
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "xtc_probability": 0.0,
@@ -50,7 +48,6 @@
   ],
   "min_tokens": 0,
   "model": "m",
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "xtc_probability": 0.0,
@@ -68,7 +65,6 @@
   ],
   "min_tokens": 0,
   "model": "m",
-  "priority": 0,
   "spec_decode": false,
   "stop_sequences": [
    "x"
@@ -92,7 +88,6 @@
   ],
   "min_tokens": 0,
   "model": "m",
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "thinking": {
@@ -114,7 +109,6 @@
   ],
   "min_tokens": 0,
   "model": "m",
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "tool_choice": {
@@ -151,7 +145,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "reasoning_effort": "high",
   "spec_decode": false,
   "stream": false,
@@ -177,7 +170,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "top_n_sigma": 0.0,
@@ -202,7 +194,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "top_n_sigma": 0.0,
@@ -229,7 +220,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "seed": 7,
   "spec_decode": false,
   "stream": false,
@@ -258,7 +248,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "response_format": {
    "json_schema": {
     "name": "n",
@@ -300,7 +289,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "spec_decode": false,
   "stop": [
    "END"
@@ -328,7 +316,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "spec_decode": false,
   "stream": true,
   "stream_options": {
@@ -362,7 +349,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "top_n_sigma": 0.0,
@@ -387,7 +373,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": false,
-  "priority": 0,
   "spec_decode": false,
   "stream": false,
   "tool_choice": {
@@ -424,7 +409,6 @@
   "min_tokens": 0,
   "model": "m",
   "n": 1,
-  "priority": 0,
   "prompt": "q",
   "spec_decode": false,
   "stream": false,
@@ -440,7 +424,6 @@
   "min_tokens": 0,
   "model": "m",
   "n": 1,
-  "priority": 0,
   "prompt": "q",
   "spec_decode": false,
   "stream": false,
@@ -456,7 +439,6 @@
   "min_tokens": 0,
   "model": "m",
   "n": 2,
-  "priority": 0,
   "prompt": "q",
   "spec_decode": false,
   "stop": [
@@ -477,7 +459,6 @@
   "min_tokens": 0,
   "model": "m",
   "n": 1,
-  "priority": 0,
   "prompt": [
    1,
    2,
@@ -511,7 +492,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "spec_decode": false,
   "store": true,
   "stream": false,
@@ -529,7 +509,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "spec_decode": false,
   "store": true,
   "stream": false,
@@ -547,7 +526,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "spec_decode": false,
   "store": true,
   "stream": false,
@@ -565,7 +543,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "reasoning": {
    "effort": "low"
   },
@@ -587,7 +564,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "seed": 3,
   "spec_decode": false,
   "store": true,
@@ -608,7 +584,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": true,
-  "priority": 0,
   "response_format": {
    "json_schema": {
     "name": "n",
@@ -661,7 +636,6 @@
   "model": "m",
   "n": 1,
   "parallel_tool_calls": false,
-  "priority": 0,
   "spec_decode": false,
   "store": true,
   "stream": false,

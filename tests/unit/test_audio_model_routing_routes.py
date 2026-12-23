@@ -115,3 +115,41 @@ def test_stream_kokoro_missing_resource_returns_503(client_for, monkeypatch):
     )
     assert response.status_code == 503
     assert "offline" in response.text and "uv pip install" in response.text
+
+
+@pytest.mark.parametrize("path", ["/v1/audio/speech", "/v1/audio/speech/stream"])
+def test_registered_unloaded_tts_loads(monkeypatch, path):
+    eng = _tts(24000)
+    entry = SimpleNamespace(model_id="new", engine=None, is_loaded=False)
+
+    async def get_engine(model):
+        assert model == "new"
+        return eng
+
+    manager = SimpleNamespace(
+        list_entries=lambda: [entry],
+        get_entry=lambda model: entry,
+        get_engine=get_engine,
+    )
+    monkeypatch.setattr(registry(), "engine", None)
+    monkeypatch.setattr(registry(), "model_manager", manager)
+    response = TestClient(create_app()).post(
+        path,
+        json={
+            "model": "new",
+            "input": "hello",
+            "voice": "alloy",
+            "response_format": "wav",
+        },
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_realtime_new_voices_are_mapped():
+    from yunshu_engine.omni_engine import voice_alias_names
+    from yunshu_gateway.realtime.session_config import _is_valid_realtime_voice
+
+    for voice in ("marin", "cedar"):
+        assert _is_valid_realtime_voice(voice)
+        assert voice in voice_alias_names()
+        assert voice in TTSEngine.OPENAI_VOICE_ALIASES

@@ -207,6 +207,9 @@ export function SectionCard({
 }
 export const supportsChat = (model: Pick<Model, "kind"> | undefined) =>
   !!model && /llm|vlm|batched|omni/i.test(model.kind);
+/** A drafter or an encoder is part of another model: it is never loaded or picked on its own. */
+export const runsAlone = (model: Pick<Model, "kind">) =>
+  model.kind !== "drafter" && model.kind !== "encoder";
 // YunUI's ModelIcon and its developer table are loaded only when a page shows
 // a model icon, so the shell does not ship them.
 const LazyModelIcon = lazyPart(() => import("./LocalModelIcon"));

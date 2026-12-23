@@ -39,6 +39,9 @@ import mlx.core as mx
 
 from yunshu_engine import engagement, settings
 
+_C_QSA_ZEN_CALLS = engagement.cheap("qsa.zen.calls")
+_C_QSA_ZEN_ROWS = engagement.cheap("qsa.zen.rows")
+
 logger = logging.getLogger(__name__)
 
 
@@ -826,14 +829,14 @@ def zen_select(
         raise ValueError(
             f"qsa_zen_select takes a multiple of {PREFILL_ROWS} rows, not {rows}"
         )
-    if not engagement.value("qsa.zen.calls"):
+    if not _C_QSA_ZEN_CALLS[0]:
         logger.info(
             "QSA indexer prefill selection runs as the ZenQSA block indexer (%d rows, %d blocks)",
             batch * rows,
             blocks,
         )
-    engagement.bump("qsa.zen.calls")
-    engagement.bump("qsa.zen.rows", batch * rows)
+    _C_QSA_ZEN_CALLS[0] += 1
+    _C_QSA_ZEN_ROWS[0] += batch * rows
 
     # [B, T, heads, D] contiguous: a row's 4 heads are then one 512-element run the matmul2d reads directly
     # (ours is [B, heads, T, D], where the heads of a row are T * 128 elements apart).

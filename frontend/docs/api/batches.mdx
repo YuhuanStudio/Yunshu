@@ -17,7 +17,7 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. The worker re-u
 ## How batches run
 
 - A single background worker drains queued batches one at a time, oldest first, and runs the requests inside a batch one at a time.
-- Each line is sent as an ordinary HTTP `POST` to the batch's endpoint on this server (over the same host and port the batch was created through). Interactive traffic is interleaved; the engine serializes GPU work.
+- Each line is sent as an ordinary HTTP `POST` to the batch's endpoint on this server (over the same host and port the batch was created through). Lines are [background requests](/docs/developers/request-classes): they run only while no interactive request is served, so a batch on a server in constant use may not finish inside its 24 hours.
 - `stream` is forced to `false` for every line.
 - Batch state is stored in the file store (`~/.yunshu/files` unless `YUNSHU_FILES_DIR` is set). After a restart the worker picks up unfinished batches and skips lines that already have a result, so a batch resumes where it stopped.
 - The completion window is fixed at 24 hours from creation. If the batch is still running after that, it ends as `expired` and the remaining lines are not run.

@@ -366,6 +366,43 @@ def test_a_websocket_is_piped_both_ways_with_its_subprotocol():
         et.join(5)
 
 
+def test_websocket_preserves_encoded_path_and_query():
+    import websockets
+
+    engine = FastAPI()
+
+    @engine.websocket("/{path:path}")
+    async def echo_path(ws: WebSocket):
+        await ws.accept()
+        await ws.send_json(
+            {
+                "raw_path": ws.scope["raw_path"].decode(),
+                "query": ws.scope["query_string"].decode(),
+            }
+        )
+        await ws.close()
+
+    eport, cport = free_port(), free_port()
+    es, et = serve(engine, eport)
+    cs, ct = serve(create_app(f"http://127.0.0.1:{eport}", poll=False), cport)
+    try:
+
+        async def go():
+            async with websockets.connect(
+                f"ws://127.0.0.1:{cport}/v1/a%3Fb%23c?x=one%3Ftwo"
+            ) as ws:
+                return await ws.recv()
+
+        assert json.loads(asyncio.run(go())) == {
+            "raw_path": "/v1/a%3Fb%23c",
+            "query": "x=one%3Ftwo",
+        }
+    finally:
+        cs.should_exit = es.should_exit = True
+        ct.join(5)
+        et.join(5)
+
+
 def test_a_websocket_reaches_the_engine_with_the_callers_address():
     import websockets
 
@@ -504,3 +541,20 @@ def test_settings_writes_and_the_restart_call_go_through_the_proxy_unchanged():
         ("PATCH", {"set": {"YUNSHU_LOG_LEVEL": "DEBUG"}}, "Bearer admin"),
         ("POST", {"grace_s": 5}, "k"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_proxy_preserves_encoded_path_and_query():
+    engine = FastAPI()
+
+    @engine.get("/{path:path}")
+    async def echo_path(request: Request):
+        return {
+            "raw_path": request.scope["raw_path"].decode(),
+            "query": request.url.query,
+        }
+
+    async with asgi(console_over(engine)) as client:
+        response = await client.get("/v1/a%3Fb%23c?x=one%3Ftwo")
+    assert response.status_code == 200
+    assert response.json() == {"raw_path": "/v1/a%3Fb%23c", "query": "x=one%3Ftwo"}

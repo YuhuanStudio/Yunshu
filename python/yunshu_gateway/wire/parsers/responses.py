@@ -62,7 +62,6 @@ def parse(
         logprobs=req.logprobs,
         top_logprobs=req.top_logprobs,
         spec_decode=req.spec_decode,
-        priority=req.priority,
         timeout=req.timeout,
         json_schema=json_schema,
         tool_kwargs=native_tool_kwargs(
@@ -258,7 +257,6 @@ class ResponsesRequest(RequestCommon):
     prompt_cache_retention: str | None = None
     prompt_cache_options: dict | None = None
     safety_identifier: str | None = None
-    priority: int = Field(default=0, ge=0, le=100)
     logits_processors: list | None = None  # User-provided custom logits processors
 
     timeout: float | None = Field(

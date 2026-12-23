@@ -34,6 +34,11 @@ export interface CompletionBody {
   logprobs?: boolean;
   top_logprobs?: number;
   stream_options?: { include_usage: boolean };
+  top_p?: number;
+  top_k?: number;
+  min_p?: number;
+  repetition_penalty?: number;
+  seed?: number;
   /** Let the server search the web before it answers: each dialect gets its own web search switch. */
   webSearch?: boolean;
   /** Messages only: the server fetches pages the model asks for (`web_fetch_20250910`). */
@@ -271,6 +276,14 @@ export function documentBlock(file: {
   };
 }
 
+/** The set sampling parameters: the same names in all three dialects. */
+const sampling = (body: CompletionBody) =>
+  Object.fromEntries(
+    (["top_p", "top_k", "min_p", "repetition_penalty", "seed"] as const)
+      .filter((key) => body[key] !== undefined)
+      .map((key) => [key, body[key]]),
+  );
+
 /** The JSON body one dialect expects for a chat-shaped request. */
 export function buildPayload(
   dialect: Dialect,
@@ -315,6 +328,7 @@ export function buildPayload(
               ),
       })),
       temperature: body.temperature,
+      ...sampling(body),
       max_output_tokens: body.max_tokens,
       stream: true,
       ...(body.enable_thinking !== undefined
@@ -367,6 +381,7 @@ export function buildPayload(
     })),
     max_tokens: maxTokens,
     temperature: body.temperature,
+    ...sampling(body),
     stream: true,
     ...(webSearch || webFetch || codeInterpreter
       ? {

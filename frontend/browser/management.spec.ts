@@ -174,6 +174,9 @@ function createApiFixture(page: Page, withActiveRequest = false) {
     // on older engines; the console falls back, so the fixture answers 404 without flagging.
     if (call.method === "GET" && call.path.startsWith("/v1/yunshu/"))
       return json(route, 404, { detail: "Not Found" });
+    // the API page reads the chosen model's card (its window and output cap) from the model list
+    if (call.method === "GET" && call.path === "/v1/models")
+      return json(route, 200, { object: "list", data: [] });
 
     if (call.method !== "GET")
       unexpectedMutations.push(`${call.method} ${call.path}`);

@@ -1,19 +1,29 @@
+"""CPU preflight for the concurrent step capture harness."""
+
 import importlib.util
-from pathlib import Path
+from types import SimpleNamespace
 
-SPEC = importlib.util.spec_from_file_location(
-    "css", Path(__file__).parents[2] / "scripts/research/concurrent_step_split.py"
+import pytest
+
+from tests.support.harness_path import harness_path
+
+spec = importlib.util.spec_from_file_location(
+    "concurrent_step_split", harness_path("concurrent_step_split.py")
 )
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
 
 
-def test_summarize_medians_and_other():
-    css = importlib.util.module_from_spec(SPEC)
-    SPEC.loader.exec_module(css)
-    steps = [
-        {"total": 0.010, "rows": 4, "cats": {"moe": 0.004}, "calls": {"moe": 40}},
-        {"total": 0.012, "rows": 4, "cats": {"moe": 0.006}, "calls": {"moe": 40}},
-        {"total": 0.001, "rows": 3, "cats": {}, "calls": {}},
-    ]
-    out = css.summarize(steps, 4)
-    assert out["steps"] == 2 and out["moe_calls"] == 40
-    assert out["step_ms"] == 11.0 and out["moe_ms"] == 5.0 and out["other_ms"] == 6.0
+def test_multirow_capture_refuses_missing_rows_path():
+    probe.require_rows_gdn(SimpleNamespace(), 1)
+    with pytest.raises(ValueError, match="_gated_delta_rows"):
+        probe.require_rows_gdn(SimpleNamespace(), 2)
+    probe.require_rows_gdn(SimpleNamespace(_gated_delta_rows=lambda: None), 2)
+
+
+def test_row_parity_uses_text_instead_of_request_metadata():
+    a = SimpleNamespace(new_text="same", request_id="first", ttft=1)
+    b = SimpleNamespace(new_text="same", request_id="second", ttft=9)
+    assert str(a) != str(b)
+    assert probe.piece_text(a) == probe.piece_text(b) == "same"
+    assert probe.piece_text("plain") == "plain"

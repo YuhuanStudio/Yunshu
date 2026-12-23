@@ -812,6 +812,17 @@ class _Usage:
                 self.d[k] += v
 
 
+def _citation(index: int, citation: dict) -> bytes:
+    return _sse(
+        "content_block_delta",
+        {
+            "type": "content_block_delta",
+            "index": index,
+            "delta": {"type": "citations_delta", "citation": citation},
+        },
+    )
+
+
 def _sources_for(text: str, sources: list[SearchResult]) -> list[dict]:
     seen, cites = set(), []
     for m in _MARK.finditer(text):
@@ -1196,6 +1207,8 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             blocks_map: dict[int, int] = {}
             text_acc: dict[int, str] = {}
             text_pending: dict[int, str] = {}
+            thinking_blocks: dict[int, dict] = {}
+            cited: dict[int, int] = {}  # citations already sent, by block
             tool_blocks: dict[int, dict] = {}
             model_turn: list[
                 dict
@@ -1242,6 +1255,8 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                         text_pending[i] = ""
                         continue
                     blocks_map[i] = out_index
+                    if cb.get("type") == "thinking":
+                        thinking_blocks[i] = dict(cb)
                     if cb.get("type") == "tool_use" and cb.get("name") in rt.defs:
                         d = rt.defs[cb["name"]]
                         sid = _new_id("mcptoolu_" if d.kind == "mcp" else "srvtoolu_")
@@ -1311,6 +1326,11 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                                 },
                             )
                             dl = {"type": "text_delta", "text": pend.lstrip()}
+                    if i in thinking_blocks:
+                        if dl.get("type") == "thinking_delta":
+                            thinking_blocks[i]["thinking"] += dl.get("thinking", "")
+                        elif dl.get("type") == "signature_delta":
+                            thinking_blocks[i]["signature"] = dl.get("signature", "")
                     if dl.get("type") == "input_json_delta" and i in tool_blocks:
                         tool_blocks[i]["json"] += dl.get("partial_json", "")
                     if i not in blocks_map:
@@ -1323,22 +1343,25 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                             "delta": dl,
                         },
                     )
+                    # a source mark just closed: its citation goes out with the text
+                    if i in text_acc and sources and "]" in dl.get("text", ""):
+                        if _MARK.search(text_acc[i]):
+                            for c in _sources_for(text_acc[i], sources)[
+                                cited.get(i, 0) :
+                            ]:
+                                cited[i] = cited.get(i, 0) + 1
+                                yield _citation(blocks_map[i], c)
                 elif t == "content_block_stop":
                     i = ev["index"]
+                    if i in thinking_blocks:
+                        model_turn.append(thinking_blocks[i])
                     if i in text_acc and text_acc[i].strip():
                         model_turn.append({"type": "text", "text": text_acc[i].strip()})
                     if i not in blocks_map:
                         continue  # a blank text block that was never opened
                     if i in text_acc and text_acc[i] and sources:
-                        for c in _sources_for(text_acc[i], sources):
-                            yield _sse(
-                                "content_block_delta",
-                                {
-                                    "type": "content_block_delta",
-                                    "index": blocks_map[i],
-                                    "delta": {"type": "citations_delta", "citation": c},
-                                },
-                            )
+                        for c in _sources_for(text_acc[i], sources)[cited.get(i, 0) :]:
+                            yield _citation(blocks_map[i], c)
                     yield _sse(
                         "content_block_stop",
                         {"type": "content_block_stop", "index": blocks_map[i]},

@@ -941,6 +941,17 @@ def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
     assert (sums["input_tokens"], sums["cached_tokens"]) == (2200, 1900)
 
 
+def test_server_round_replays_reasoning(make):
+    search.set_provider_for_tests(FakeSearch())
+    c, inner = make(
+        [[reasoning("consider"), call("web_search", {"query": "q"})], [text("done")]]
+    )
+    assert c.post("/v1/responses", json=body([WS])).status_code == 200
+    items = inner.requests[1].input
+    item = next(i for i in items if i.type == "reasoning")
+    assert item.model_dump(exclude_none=True)["summary"][0]["text"] == "consider"
+
+
 def test_mcp_approval_after_a_client_tool_took_the_name(make):
     """A client function called ``tiny__add`` pushes the MCP tool to ``tiny__add_2``: the approval still finds it."""
     srv = FakeMcpHttp()

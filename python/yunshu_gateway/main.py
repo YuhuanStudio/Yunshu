@@ -105,6 +105,10 @@ def create_app() -> FastAPI:
     app.add_middleware(RequestLoggingMiddleware)
     if settings.get("YUNSHU_RATE_LIMIT_RPM") > 0:
         app.add_middleware(RateLimitMiddleware)
+    from .request_class import RequestClassMiddleware
+
+    # inside auth: the key can make a request background
+    app.add_middleware(RequestClassMiddleware)
     app.add_middleware(AuthMiddleware)
     # Request ids, queue headers, prefill progress, per-response x_yunshu stats (outside
     # auth, so even a 401 carries X-Request-Id).
@@ -137,6 +141,10 @@ def create_app() -> FastAPI:
     from .middleware.host_guard import HostGuardMiddleware
 
     app.add_middleware(HostGuardMiddleware)
+    # outside all of them: they see the /v1 path the request is served on
+    from .routers.lmstudio import LMStudioPaths
+
+    app.add_middleware(LMStudioPaths)
 
     # Auth: AuthMiddleware validates the static bearer token (YUNSHU_AUTH_TOKEN)
     # or a managed API key; the caller is the owner or ``key:<id>`` (see
@@ -280,6 +288,9 @@ def create_app() -> FastAPI:
     from .routers import ollama as ollama_mod
 
     app.include_router(ollama_mod.router)  # Ollama-compatible /api/*
+    from .routers import lmstudio as lmstudio_mod
+
+    app.include_router(lmstudio_mod.router)  # LM Studio native /api/v0, /api/v1
     from .routers import gemini as gemini_mod
 
     app.include_router(gemini_mod.router)  # Gemini API /v1beta

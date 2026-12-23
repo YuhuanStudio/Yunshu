@@ -88,25 +88,14 @@ class TestChatRequestValidation:
         with pytest.raises(ValidationError, match="cannot be empty"):
             ChatCompletionRequest(model="test", messages=[])
 
-    def test_system_only_messages_rejected(self):
-        """System-only messages (no user message) should return validation error."""
-        with pytest.raises(
-            ValidationError, match="at least one message with role 'user'"
-        ):
-            ChatCompletionRequest(
-                model="test",
-                messages=[ChatMessage(role="system", content="You are helpful.")],
-            )
-
-    def test_developer_only_messages_rejected(self):
-        """Developer-only messages (no user message) should return validation error."""
-        with pytest.raises(
-            ValidationError, match="at least one message with role 'user'"
-        ):
-            ChatCompletionRequest(
-                model="test",
-                messages=[ChatMessage(role="developer", content="Be precise.")],
-            )
+    @pytest.mark.parametrize("role", ["system", "developer"])
+    def test_instructions_alone_are_answered(self, role):
+        """OpenAI answers a request that holds only instructions; so do we (the last one is the turn)."""
+        req = ChatCompletionRequest(
+            model="test", messages=[ChatMessage(role=role, content="Be precise.")]
+        )
+        assert [m.role for m in req.messages] == ["user"]
+        assert req.messages[0].content == "Be precise."
 
     def test_assistant_only_messages_rejected(self):
         """Assistant-only messages should return validation error."""

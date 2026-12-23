@@ -17,18 +17,16 @@ from __future__ import annotations
 import json
 import logging
 import time
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine import keyed_sampling, settings
+from yunshu_engine import settings
 from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
 from yunshu_engine.blocks.copy_draft import CopyRows, setting_depth
-from yunshu_engine.blocks.speculative import Proposal, accept, window_spans
-from yunshu_engine.constrained_spec import masks_every_row
+from yunshu_engine.blocks.speculative import Proposal, accept
 from yunshu_engine.depth_table import DepthTable
 from yunshu_engine.round_driver.allocate import fair_nodes
 from yunshu_engine.round_driver.spec_round import (
@@ -169,39 +167,19 @@ class FlashNextDFlash(DFlashBatch):
         """The driver's plain step (one token per row): every row's window through the packed Flash-Next verify, with the
         drafter's tap features captured so the ring can catch up. ``commit_window`` keeps the window and stashes its features."""
         lens = [int(n) for n in lens]
-        if len(lens) != len(self.rows) or max(lens) > flashnext.PACK_ROWS:
-            raise ValueError("Flash-Next decode window is at most PACK_ROWS positions")
         self.prebuilt.clear()  # a chain queued by the last lane round was drafted from a ring this step moves on
-        starts = [s for s, _ in window_spans(lens)]
-        results: list = [None] * len(lens)
-        try:
-            for pack in flashnext.FlashNextBatch.packs(cast(Any, self), lens):
-                out = flashnext.chain_forward(
-                    self.lm,
-                    [tokens[starts[b] : starts[b] + lens[b]][None] for b in pack],
-                    [self.rows[b].cache for b in pack],
-                    [flashnext.media_of(self.rows[b]) for b in pack],
-                    self.capture_ids,
-                )
-                for b, got in zip(pack, out, strict=True):
-                    results[b] = got
-        except BaseException:
-            for got in results:
-                if got is not None:
-                    got[2].abort()
-            raise
+        results = flashnext.forward_packs(self, lens, tokens, self.capture_ids)
         for row, got in zip(self.rows, results, strict=True):
-            self.hold(row, got, "plain")
+            self.hold(row, (got, "plain"))
         parts = [got[0][0] for got in results]
         return parts[0] if len(parts) == 1 else mx.concatenate(parts, axis=0)
 
     def drop_open(self) -> None:
         """Roll back the plain forward the driver queued and never committed."""
         for row in self.rows:
-            held = self._held.get(id(row))
+            held = self.windows.get(id(row))
             if held is not None and held[1] == "plain":
-                self._held.pop(id(row))
-                held[0][2].abort()
+                self.abort_window(row)
 
     # One answer per row per round: forced-window planning and the copy proposal have side effects (counters, the
     # forced-window count, copy back-off), and ``wants_plain`` and the lane round both need them.
@@ -296,15 +274,13 @@ class FlashNextDFlash(DFlashBatch):
             self.plain_steps += 1
         return plain
 
-    def abort_window(self, row) -> None:
-        """Undo the open window of the row: its speculative cache transaction is aborted."""
-        held = self._held.pop(id(row), None)
-        if held is not None:
-            held[0][2].abort()
+    def _abort_window(self, row, handle: tuple) -> None:
+        """The window's speculative cache transaction is aborted."""
+        handle[0][2].abort()
 
-    def commit_window(self, row, path) -> None:
+    def _commit_window(self, row, handle: tuple, path) -> None:
         """Keep the first ``len(path)`` positions: the window's speculative cache transaction commits them."""
-        res, prepared = self._held.pop(id(row))
+        res, prepared = handle
         res[2].commit(len(path))
         row.n += len(path)
         if prepared == "plain":
@@ -350,12 +326,6 @@ class FlashNextDFlash(DFlashBatch):
         cap = int(settings.get("YUNSHU_DFLASH_POSITIONS"))
         block = min(PROPOSALS, int(self.draft.config.block_size) - 1)
         return max(1, min(cap, block) if cap else block)
-
-    @staticmethod
-    def _copyable(row) -> bool:
-        """A row whose window may be a copy chain: greedy, unguided, no generic processors (the chain verify
-        then compares exact top-1, so spec on == spec off as for the drafter's chain)."""
-        return row.keyed is None and row.req.guide is None and not row.generic
 
     def _chain(self, dh, anchor, row) -> mx.array:
         """The row's draft chain and its sureness per position as ``pack_draft`` [2, positions] from the drafter's hidden rows ``dh``
@@ -540,7 +510,9 @@ class FlashNextDFlash(DFlashBatch):
                 depth := setting_depth(flashnext.COPY_DEPTH)
             ):
                 # YUNSHU_SPEC_COPY_ROWS; the cap is the widest chain the verify is certified bit-equal to plain decode for
-                self.copy_rows = CopyRows(depth, label="Flash-Next DFlash")
+                self.copy_rows = CopyRows(
+                    depth, sampled=True, label="Flash-Next DFlash"
+                )
             row.slot = id(row)
             self.rows.append(row)
 
@@ -730,44 +702,9 @@ class FlashNextDFlash(DFlashBatch):
                     draws.append((targets, None, extra))
                     continue
                 drawn = row_logits[None]
-                if r.req.guide is not None and masks_every_row(r.req.guide):
-                    from yunshu_engine.constrained_spec import plan_tree
-                    from yunshu_engine.tool_call_grammar import apply_bitmask
+                from yunshu_engine.round_driver.driver import tree_targets
 
-                    masks = plan_tree(
-                        r.req.guide,
-                        w.reshape(-1).tolist(),
-                        shape.parents_array().tolist(),
-                    )
-                    drawn = apply_bitmask(drawn[0], masks)[None]
-                if r.generic:
-                    from yunshu_engine.round_driver.contracts import window_processed
-
-                    drawn = window_processed(
-                        r.req.processors,
-                        drawn[0],
-                        r.context,
-                        r.generated,
-                        w.reshape(-1).tolist(),
-                        shape.parents_array().tolist(),
-                    )[None]
-                    penalty = None
-                else:
-                    from yunshu_engine.round_driver.contracts import (
-                        static_rows,
-                    )
-
-                    drawn = static_rows(r.req.processors, r.penalty, r.generated, drawn)
-                    penalty = r.penalty
-                targets, lp = keyed_sampling.tree_target_rows(
-                    drawn,
-                    shape,
-                    r.generated,
-                    r.keyed,
-                    SimpleNamespace(logprobs=r.req.logprobs),
-                    penalty,
-                    w,
-                )
+                targets, lp = tree_targets(r, drawn, shape, w)
                 draws.append((targets, lp, None))
             mx.async_eval(*[d[0] for d in draws])
             prof.mark(
@@ -798,7 +735,7 @@ class FlashNextDFlash(DFlashBatch):
                     events,
                     stop_plain=b not in forced and _plain_guided(r),
                 )
-                self.hold(r, res, None)
+                self.hold(r, (res, None))
                 self.commit_window(r, range(used))
                 if self.head is not None and r.hslot is not None and not r.finished:
                     self._defer_head(r, committed[:used], res[0][0][:used])
@@ -832,7 +769,7 @@ class FlashNextDFlash(DFlashBatch):
         except BaseException:
             for r, res in zip(rows, results, strict=True):
                 if id(r) not in committed_rows:
-                    self.hold(r, res)
+                    self.hold(r, (res, None))
                     self.abort_window(r)
             raise
         gone = [r for r in rows if r.finished]

@@ -37,6 +37,16 @@ def beat() -> None:
     _beats += 1
 
 
+# bumped as GPU work completes inside one step (a prefill layer): one long prefill sits on one line for seconds
+# while it moves, which is a slow step and not a stall (production 12-22: 255 of 323 reports)
+_progress = 0
+
+
+def progress() -> None:
+    global _progress
+    _progress += 1
+
+
 def _key(frame) -> tuple:
     out: list[tuple] = []
     while frame is not None and len(out) < DEPTH:
@@ -70,6 +80,8 @@ def watch(
     last: dict[int, tuple] = {}
     since: dict[int, float] = {}
     reported: set[int] = set()
+    busy: set[int] = set()  # long steps already noted
+    moved: dict[int, tuple[int, float]] = {}  # progress count and when it last changed
     frames: dict[int, Any] | None = None
     frame: Any = None
     while not (stop and stop.is_set()):
@@ -84,11 +96,22 @@ def watch(
             if key != last.get(t.ident) or _idle(frame):
                 last[t.ident], since[t.ident] = key, now
                 reported.discard(t.ident)
+                busy.discard(t.ident)
+                moved[t.ident] = (_progress, now)
                 continue
-            stuck = now - since[t.ident]
+            if moved[t.ident][0] != _progress:
+                moved[t.ident] = (_progress, now)
+            stuck = now - max(since[t.ident], moved[t.ident][1])
             if stuck >= stall and t.ident not in reported:
                 reported.add(t.ident)
                 logger.warning(_dump(stuck, t.name))
+            elif now - since[t.ident] >= stall and t.ident not in busy | reported:
+                busy.add(t.ident)
+                logger.info(
+                    "long step: thread %s on the same line for %.1f s, GPU layers completing",
+                    t.name,
+                    now - since[t.ident],
+                )
         # the sample holds the MLX thread's live frames (every local, the model included) across the next sleep
         frames = frame = None
 

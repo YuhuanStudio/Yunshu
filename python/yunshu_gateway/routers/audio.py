@@ -238,30 +238,6 @@ def _select_audio_engine(registry: EngineRegistry, manager, model: str, engine_c
     return first_of_type if not model_lower else None
 
 
-def _enforce_no_auto_load(manager, model: str) -> None:
-    """Reject the request unless `model` is already loaded.
-
-    Bypassed when YUNSHU_ALLOW_AUTO_LOAD env var is truthy (1/true/yes).
-    """
-    if manager is None:
-        # Single-model mode: the served model is the global engine, always "loaded";
-        # there is nothing to auto-load and no manager to consult.
-        return
-    if settings.get_bool("YUNSHU_ALLOW_AUTO_LOAD"):
-        return
-    if not model or not model.strip():
-        # Empty model — leave to downstream validators
-        return
-    if _resolve_loaded_model_id(manager, model) is None:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                f"model '{model}' not loaded — POST /v1/models/load first "
-                "(or set YUNSHU_ALLOW_AUTO_LOAD=1 to permit on-demand loading)"
-            ),
-        )
-
-
 async def _extract_audio_from_video(video_path: str) -> str:
     """Extract the audio track from a video file (PyAV, off the event loop).
 
@@ -371,6 +347,7 @@ class TTSRequest(BaseModel):
     speed: float = Field(default=1.0, ge=0.25, le=4.0)
     # mp3 / opus / aac / flac / wav / pcm (_OPENAI_FORMATS); validated below
     response_format: str = "wav"
+    stream_format: str | None = None  # OpenAI: only the audio bytes are served
     # temperature was unbounded → NaN/Inf accepted, downstream
     # sampler produced garbage tokens / crashed. Match chat.py bounds.
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
@@ -393,6 +370,8 @@ class TTSRequest(BaseModel):
     def validate_request(self):
         require_text("model", self.model)
         require_text("input", self.input)
+        if self.stream_format not in (None, "audio"):
+            raise ValueError("stream_format: only 'audio' is served; omit it")
         # OpenAI TTS API limits input to 4096 chars; allow some slack for legitimate use
         if len(self.input) > 32768:
             raise ValueError(f"input: maximum 32768 characters, got {len(self.input)}")
@@ -550,9 +529,6 @@ async def create_speech(request: Request) -> Response:
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
-    # Reject if requested model is not already loaded (unless auto-load enabled)
-    _enforce_no_auto_load(manager, req.model)
-
     # Find the TTS engine — the single-model global engine, or the loaded one whose
     # model_id matches (handles manager=None in single-model mode).
     from yunshu_engine.tts_engine import TTSEngine
@@ -669,16 +645,16 @@ async def stream_speech(req: TTSRequest, request: Request):
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
-    _enforce_no_auto_load(manager, req.model)
-
     from yunshu_engine.audio_wav import DEFAULT_SAMPLE_RATE, make_wav_header
     from yunshu_engine.tts_engine import TTSEngine
 
     # match by model_id (was: first loaded TTSEngine, ignoring req.model —
     # a `dia` stream could be served by `kokoro`, defeating the per-model rate).
     tts_engine = _select_audio_engine(registry, manager, req.model, TTSEngine)
+    if tts_engine is None and manager is not None:
+        tts_engine = await load_media_engine(manager, req.model)
 
-    if tts_engine is None:
+    if not isinstance(tts_engine, TTSEngine):
         raise HTTPException(
             status_code=404,
             detail=wrong_modality_detail(registry, "tts", req.model)
@@ -698,7 +674,10 @@ async def stream_speech(req: TTSRequest, request: Request):
     # Check before the streaming response commits its status.
     try:
         if hasattr(tts_engine, "prepare_language"):
-            await tts_engine.prepare_language(req.input, req.voice, req.language)
+            # resolve_voice converts custom voice objects to a named voice above.
+            await tts_engine.prepare_language(
+                req.input, cast(str, req.voice), req.language
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ImportError as exc:
@@ -832,6 +811,17 @@ async def stream_speech(req: TTSRequest, request: Request):
 # ── ASR (Speech-to-Text / Transcriptions) ──
 
 
+def _transcript_events(text: str) -> Response:
+    """``stream=true``: the transcript as OpenAI's events. The ASR models transcribe a file in one
+    pass, so one delta carries all of it."""
+    events = (
+        {"type": "transcript.text.delta", "delta": text},
+        {"type": "transcript.text.done", "text": text},
+    )
+    body = "".join(f"data: {json.dumps(e, ensure_ascii=False)}\n\n" for e in events)
+    return Response(content=body, media_type="text/event-stream")
+
+
 def _transcription_response(result: dict, response_format: str, content: bytes) -> dict:
     """The response of a finished (or skipped, silent) transcription in the requested format."""
     from ..modality_metrics import note, wav_seconds
@@ -900,6 +890,7 @@ async def create_transcription(
     # Yunshu extension: seeds the sampling Whisper's temperature fallback may use (unset: a fixed default, so the same clip
     # and settings always give the same transcript; the process-global RNG is never touched)
     seed: int | None = Form(None),
+    stream: bool = Form(False),
     timestamp_granularities: list[str] | None = Form(None),
     # the official OpenAI SDK sends the multipart key literally as
     # `timestamp_granularities[]` (PHP-style array). FastAPI binds by exact key, so
@@ -911,6 +902,17 @@ async def create_transcription(
 ) -> dict:
     """Transcribe audio file (OpenAI /v1/audio/transcriptions compatible)."""
     registry = request.app.state.registry
+    if stream and response_format not in ("json", "text"):
+        raise HTTPException(
+            status_code=400, detail="stream: only with response_format json or text"
+        )
+
+    def _answer(result: dict, fmt: str, content: bytes) -> dict:
+        answer = _transcription_response(result, fmt, content)
+        if stream:  # FastAPI sends a Response as it is
+            return cast(dict, _transcript_events(result.get("text", "")))
+        return answer
+
     from ..auth_guard import check_permission as _check_permission
     from .models import check_model_access
 
@@ -939,8 +941,6 @@ async def create_transcription(
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
-    _enforce_no_auto_load(manager, model)
-
     # Find ASR engine — match by model_id (was: first loaded ASREngine,
     # ignoring `model` → a request for whisper served by qwen3-asr when both loaded).
     from yunshu_engine.asr_engine import ASREngine
@@ -960,7 +960,7 @@ async def create_transcription(
         if len(raw) <= MAX_AUDIO_UPLOAD_BYTES and await asyncio.to_thread(
             is_silent_bytes, raw
         ):
-            return _transcription_response(
+            return _answer(
                 {
                     "text": "",
                     "language": language or "und",
@@ -1053,7 +1053,7 @@ async def create_transcription(
             with contextlib.suppress(OSError):
                 os.unlink(asr_path)
 
-    return _transcription_response(result, response_format, content)
+    return _answer(result, response_format, content)
 
 
 @router.post("/audio/translations")
@@ -1093,8 +1093,6 @@ async def create_translation(
     note(model=model)
 
     manager = registry.model_manager
-    _enforce_no_auto_load(manager, model)
-
     from yunshu_engine.asr_engine import ASREngine
 
     asr_engine = _select_audio_engine(registry, manager, model, ASREngine)
