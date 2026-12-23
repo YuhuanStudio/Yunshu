@@ -351,6 +351,22 @@ def run_turn(cmd, env, cwd, cancel: bool):
     return proc.returncode, so, se, note
 
 
+# the remote arm has no picture turn
+REMOTE_RECALL = dict(
+    name="recall",
+    prompt="Without reading the files again: which function did you fix first, and which did you add?",
+    expect="median",
+)
+
+
+def remote_turns() -> list[dict]:
+    return [
+        REMOTE_RECALL if t["name"] == "recall" else t
+        for t in turns_for("codex")
+        if t["name"] in REMOTE_TURNS
+    ]
+
+
 def remote_compaction(config: Path) -> None:
     """Make Codex ask this provider to compact (``compaction_trigger``) instead of doing it itself."""
     config.write_text(config.read_text() + REMOTE_CAPABILITY)
@@ -367,6 +383,15 @@ def compacted(results: list[dict]) -> bool:
     return any(t.get("compactions") for r in results for t in r["turns"])
 
 
+def pick(turns: list[dict], only: str) -> list[dict]:
+    """The turns named in ``only`` (comma separated; empty: all), in the task's order."""
+    names = [n for n in only.split(",") if n]
+    unknown = set(names) - {t["name"] for t in TURNS}
+    if unknown:
+        raise ValueError(f"unknown turns {sorted(unknown)}")
+    return [t for t in turns if not names or t["name"] in names]
+
+
 def run_name(agent: str, out: Path) -> str:
     """One directory per job and phase: the sessions of an earlier job must not be continued."""
     return f"long_{agent}_{out.parent.name}_{out.name}"
@@ -381,6 +406,7 @@ def run_agent(
     proxy_port: int,
     limit: int,
     remote: bool,
+    only: str = "",
 ) -> dict:
     import agents
     import census
@@ -416,9 +442,7 @@ def run_agent(
         remote_compaction(home / ".codex" / "config.toml")
     turns, seen, first = [], 0, True
     try:
-        todo = turns_for(agent)
-        if remote:
-            todo = [t for t in todo if t["name"] in REMOTE_TURNS]
+        todo = pick(remote_turns() if remote else turns_for(agent), only)
         for turn in todo[:limit]:
             if time.time() > deadline:
                 turns.append(dict(turn=turn["name"], skipped="job budget"))
@@ -521,6 +545,9 @@ def main(argv=None) -> int:
         help="no model: a fake server, the first turns only; checks that each CLI starts and continues",
     )
     ap.add_argument(
+        "--turns", default="", help="only these turns, e.g. fix,cancelled,goon"
+    )
+    ap.add_argument(
         "--remote-compaction",
         action="store_true",
         help="Codex only, small window: fails unless it sent a compaction_trigger that was answered",
@@ -570,6 +597,7 @@ def main(argv=None) -> int:
                         proxy_port,
                         DRY_TURNS if a.dry else len(TURNS),
                         a.remote_compaction,
+                        a.turns,
                     )
                 )
             except (

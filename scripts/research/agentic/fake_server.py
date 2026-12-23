@@ -201,6 +201,7 @@ class Fake:
             "usage": {
                 "input_tokens": 100,
                 "output_tokens": 5,
+                "total_tokens": 105,  # Codex 0.180 refuses a usage without it
                 "input_tokens_details": {"cached_tokens": 60},
             },
         }
