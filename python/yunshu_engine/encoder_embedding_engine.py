@@ -90,7 +90,6 @@ class EncoderEmbeddingEngine(ModalityEngine):
         import mlx.core as mx
         from mlx_vlm.models.pooling import pool_by_config
 
-        from .mlx_executor import sync_and_clear_cache
         from .scoring_engine import scoring_max_length
 
         if self._model is None:
@@ -113,8 +112,14 @@ class EncoderEmbeddingEngine(ModalityEngine):
             if normalize:
                 pooled = pooled / mx.sqrt(mx.sum(pooled * pooled) + 1e-12)
             out.append(pooled.tolist())
-        sync_and_clear_cache()
         return out
+
+    def release_batch(self) -> None:
+        """Once a request's texts are done: give the batch's buffers back. Per slice it would also empty the pool
+        the chat model reuses between two of them."""
+        from .mlx_executor import sync_and_clear_cache
+
+        sync_and_clear_cache()
 
     def embed(self, texts: list[str], normalize: bool = True) -> list[list[float]]:
         """Runs on the MLX thread (the embeddings route slices the batch)."""

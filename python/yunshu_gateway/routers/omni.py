@@ -18,13 +18,14 @@ from __future__ import annotations
 
 import base64
 import binascii
+import functools
 import json
 import logging
 import os
 import tempfile
 import threading
 from contextlib import suppress
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
 import numpy as np
@@ -32,7 +33,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from yunshu_engine import settings
+from yunshu_engine import model_manager, settings
 from yunshu_engine.paths import confine_local_media
 from yunshu_gateway.auth_guard import check_permission as _check_permission
 from yunshu_gateway.x_yunshu import CACHE_STORE_HEADER, cache_store_off
@@ -170,39 +171,64 @@ AUDIO_SAMPLE_RATE = 24000  # Qwen3-Omni Talker output
 
 # Module-level singleton (single consumer; one resident omni model).
 _omni_engine = None
+# (model manager, model id) of the loaded model the singleton adopted, so its unload can let it go
+_omni_source: tuple[Any, str] | None = None
+
+
+def _drop_unloaded() -> None:
+    """Forget an adopted model the manager has unloaded: the voice path must not keep its weights alive (an
+    unload would free nothing) or serve the next request from it."""
+    global _omni_engine, _omni_source
+    if _omni_source is None:
+        return
+    manager, model_id = _omni_source
+    entry = manager.get_entry(model_id)
+    if entry is not None and entry.is_loaded:
+        return
+    held, _omni_engine, _omni_source = _omni_engine, None, None
+    if (
+        held is not None
+    ):  # also for a caller that still holds the object (a realtime session's last reply)
+        held.model = held.processor = held._runner = None
+
+
+model_manager.state_listeners.append(_drop_unloaded)
+
+
+def _speaks(engine) -> bool:
+    return (
+        getattr(engine, "_model", None) is not None
+        and getattr(engine, "_processor", None) is not None
+        and bool(getattr(engine._model, "has_talker", False))
+    )
+
+
+def _speakable_engine(registry: EngineRegistry):
+    """``(engine, model_id)`` of a loaded model that has a Talker: the pinned engine (``serve -m``), else the first
+    loaded one of the model manager (``serve --models-dir``); ``(None, None)`` when nothing loaded can speak."""
+    try:
+        pinned = registry.get_engine()
+    except Exception:  # noqa: BLE001 - no/By-name engine → look in the manager
+        pinned = None
+    if _speaks(pinned):
+        return pinned, None
+    manager = getattr(registry, "model_manager", None)
+    for entry in manager.list_entries() if manager is not None else ():
+        if entry.is_loaded and _speaks(getattr(entry, "engine", None)):
+            return entry.engine, entry.model_id
+    return None, None
 
 
 def _shared_speakable_model(registry: EngineRegistry):
-    """If the gateway's served model is loaded AND has a Talker, return its
-    ``(model, processor)`` so the voice path can reuse it — one omni model, two
-    endpoints, no second copy in memory. Returns None otherwise.
-
-    For an omni model the served engine is an Engine that loaded the full model
-    (Talker included) via the same ``mlx_vlm.load`` OmniEngine would use, so the
-    object is directly reusable."""
-    try:
-        eng = registry.get_engine()
-    except Exception:  # noqa: BLE001 - no/By-name engine → no reuse, fall through
-        return None
-    if eng is None:
-        return None
-    model = getattr(eng, "_model", None)
-    processor = getattr(eng, "_processor", None)
-    if (
-        model is not None
-        and processor is not None
-        and getattr(model, "has_talker", False)
-    ):
-        return model, processor
-    return None
+    """The loaded model's ``(model, processor)`` when it has a Talker, so the voice path reuses it — one omni model,
+    two endpoints, no second copy in memory. None otherwise."""
+    engine, _ = _speakable_engine(registry)
+    return None if engine is None else (engine._model, engine._processor)
 
 
-def _shared_runner(registry: EngineRegistry):
-    """The served engine's round-driver runner (the omni Thinker row runs there), or None."""
-    try:
-        return getattr(registry.get_engine(), "_batch_runner", None)
-    except Exception:  # noqa: BLE001 - no engine: the stream path
-        return None
+def _shared_runner(engine):
+    """The serving engine's round-driver runner (the omni Thinker row runs there), or None."""
+    return getattr(engine, "_batch_runner", None)
 
 
 def _served_suppress_ids(engine) -> list[int] | None:
@@ -212,22 +238,34 @@ def _served_suppress_ids(engine) -> list[int] | None:
 
 
 def _get_omni_engine(registry: EngineRegistry):
-    global _omni_engine
+    global _omni_engine, _omni_source
+    _drop_unloaded()
+    served, model_id = _speakable_engine(registry)
+    # a shared model that was reloaded or evicted is no longer the one the singleton holds
+    if (
+        _omni_engine is not None
+        and served is not None
+        and getattr(_omni_engine, "model", None) is not served._model
+    ):
+        _omni_engine = None
     if _omni_engine is None:
         from yunshu_engine.omni_engine import OmniEngine
 
-        # Prefer reusing the already-served model (no second copy). Fall back to a
-        # separately-configured YUNSHU_OMNI_MODEL only when the served model can't
-        # speak (e.g. a text-only main model + a dedicated omni model).
-        shared = _shared_speakable_model(registry)
+        # Prefer reusing an already-served model (no second copy). Fall back to a separately-configured
+        # YUNSHU_OMNI_MODEL only when nothing loaded can speak (e.g. a text-only main model + an omni model).
         path = settings.get("YUNSHU_OMNI_MODEL")
-        if shared is not None:
-            model, processor = shared
+        if served is not None:
+            lease = None
+            if model_id is not None:
+                manager = registry.model_manager
+                lease = functools.partial(manager.lease, model_id)
+                _omni_source = (manager, model_id)
             _omni_engine = OmniEngine(
-                model=model,
-                processor=processor,
-                runner=_shared_runner(registry),
-                suppress_ids=_served_suppress_ids(registry.get_engine()),
+                model=served._model,
+                processor=served._processor,
+                runner=_shared_runner(served),
+                suppress_ids=_served_suppress_ids(served),
+                lease=lease,
             )
         elif path:
             _omni_engine = OmniEngine(path)
