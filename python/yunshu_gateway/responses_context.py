@@ -480,6 +480,8 @@ async def summarize(
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "none"
+    if salt := getattr(getattr(request, "state", None), "compaction_salt", None):
+        body["cache_salt"] = salt
     async with _client(request) as c:
         r = await c.post("/v1/chat/completions", json=body)
     if r.status_code != 200:
@@ -851,15 +853,29 @@ def pass_on(status: int, message: str) -> None:
         raise ContextError(status, message, "compaction_failed")
 
 
+# The floor under a summary taken from the conversation's own turn: one token per 200 of history, at most 32. It only
+# has to reject an absurd one (a few tokens for a long conversation, which would then be the whole history), and a
+# rejected one costs no more than the old way, which is asked instead. Not a measure of a good summary.
+_SUMMARY_FLOOR_PER_INPUT = 200
+_SUMMARY_FLOOR_MOST = 32
+
+
 def implausibly_short(output_tokens: int, input_tokens: int) -> bool:
-    """A "summary" of a few tokens for a long conversation is something else (one token of summary per 200 of
-    history, at most 32 asked for)."""
-    return output_tokens < min(32, input_tokens // 200)
+    return output_tokens < min(
+        _SUMMARY_FLOOR_MOST, input_tokens // _SUMMARY_FLOOR_PER_INPUT
+    )
+
+
+def keep_salt(request: Request, req) -> None:
+    """The conversation's cache salt, for a summary that goes through chat completions instead."""
+    if salt := getattr(req, "cache_salt", None):
+        request.state.compaction_salt = salt
 
 
 def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
     """The summary of ``items`` as the next turn of the conversation ``req`` carries: the same route, instructions,
     tools and items, the summarize instruction as the last user message. The tools are rendered and cannot be run."""
+    keep_salt(request, req)
 
     async def ask(guidance: str | None) -> tuple[str, dict] | None:
         from .routers.responses import create_response
@@ -887,6 +903,9 @@ def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
                 "prompt_cache_key",
                 "prompt_cache_retention",
                 "prompt_cache_options",
+                # names the cache the conversation is in: without it a salted one would be summed up in the shared
+                # cache (the field comes with per-request salts; a request without it has none to carry)
+                "cache_salt",
                 "enable_thinking",
                 "reasoning",
                 "reasoning_effort",
@@ -1449,6 +1468,7 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
                     "instructions": instructions,
                     "tools": tools,
                     "previous_response_id": prev,
+                    "cache_salt": body.get("cache_salt"),
                 }
             ),
             request,
