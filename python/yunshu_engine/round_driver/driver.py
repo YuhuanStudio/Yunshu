@@ -2824,6 +2824,7 @@ class RoundDriver:
         self._lazy_ids[id(row)] = lazy
         if lazy:
             self.lazy_heads += 1
+            engagement.count("mtp_head_prefill_deferred")
             logger.info(
                 "mtp head prefill deferred past the first token (lazy_heads=%d)",
                 self.lazy_heads,
