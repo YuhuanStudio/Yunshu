@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from gpuq_contention import job_lock  # noqa: E402
 from gpuq_process import proc_start  # noqa: E402
 
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
@@ -508,9 +509,10 @@ class Remote:
             start_new_session=True,
         )
         self.job.update(pid=proc.pid, pid_start=proc_start(proc.pid), starting=False)
-        if self.api._read(self.path).get("cancel"):
-            self.job["cancel"] = True
-        self.api._write(self.path, self.job)
+        with job_lock(self.path):  # a cancel written meanwhile is kept
+            if self.api._read(self.path).get("cancel"):
+                self.job["cancel"] = True
+            self.api._write(self.path, self.job)
         while proc.poll() is None:
             now = time.monotonic()
             size = os.fstat(self.log.fileno()).st_size

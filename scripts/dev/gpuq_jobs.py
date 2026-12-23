@@ -280,6 +280,19 @@ def _patch_job(path: Path, **kw) -> None:
             _write(path, data)
 
 
+# What only the command line writes into a record the daemon already holds in memory.
+CLI_KEYS = ("cancel", "cancel_reason")
+
+
+def _save_job(path: Path, job: dict) -> None:
+    """Write the daemon's record of a job it runs. A cancel the command line wrote since the daemon read the record is kept, in the file
+    and in ``job``: writing the memory copy over it let the job run to its end (R3-TESTS Q7)."""
+    with job_lock(path):
+        disk = _read(path)
+        job.update({k: disk[k] for k in CLI_KEYS if k in disk and k not in job})
+        _write(path, job)
+
+
 # A lead speed window raises its jobs to this priority after pausing production for them.
 WINDOW_PRIORITY = int(os.environ.get("GPUQ_WINDOW_PRIORITY", 9))
 

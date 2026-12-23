@@ -90,6 +90,7 @@ from gpuq_jobs import (  # noqa: E402
     _patch_job,
     _priority_caps,
     _reprioritize,
+    _save_job,
     archive_old,
 )
 from gpuq_policy import (  # noqa: E402
@@ -438,11 +439,8 @@ def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
 
 # What a job IS, as opposed to what happened to it: a requeued copy carries all of it. Every key ``submit`` writes is in one of these two
 # (tests/unit/test_gpuq_job_record.py), so a new option cannot be lost silently (gate, short, workload and the request were: Q9).
-JOB_SPEC = (
-    "device requested_device m3_refused label cmd cwd env timeout_s timeout_note stall_s priority priority_requested own_priority gate "
-    "short serving_ok mem_gb mem_requested_gb workload outputs expect_complete quiet contention_config"
-).split()
-RUN_STATE = "id remote_host rc pid contended submitted state".split()
+JOB_SPEC = ["device", "requested_device", "m3_refused", "label", "cmd", "cwd", "env", "timeout_s", "timeout_note", "stall_s", "priority", "priority_requested", "own_priority", "gate", "short", "serving_ok", "mem_gb", "mem_requested_gb", "workload", "outputs", "expect_complete", "quiet", "contention_config"]
+RUN_STATE = ["id", "remote_host", "rc", "pid", "contended", "submitted", "state"]
 
 
 def _requeue(job: dict, path: Path) -> str:
@@ -608,13 +606,13 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         job.update(state="failed", rc=127, ended=clock.now(), starting=False)
         monitor.record("end")
         log.write(monitor.summary() + "\n")
-        _write(path, job)
+        _save_job(path, job)
         log.close()
         return
     job.update(pid=proc.pid, pid_start=proc_start(proc.pid), starting=False)
     job["pauses"] = []
     job["waiting"] = None
-    _write(path, job)
+    _save_job(path, job)
     pauser = Pauser(job, path)
     serving_ok = gpuq_jobs.serving_ok(job)
     rc, why = None, None
@@ -705,7 +703,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     log.close()
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
     job["summary"] = result_summary(paths.logs / f"{job['id']}.log")
-    _write(path, job)
+    _save_job(path, job)
     _stamp_local_outputs(job)
 
 
@@ -744,7 +742,7 @@ def _run_remote(job: dict, path: Path) -> None:
     job.update(
         state="running", started=clock.now(), pid=None, pauses=[], contended=False
     )
-    _write(path, job)
+    _save_job(path, job)
     with open(paths.logs / f"{job['id']}.log", "w", buffering=1) as log:
         remote = gpuq_remote.Remote(
             job, path, SimpleNamespace(paths=paths, _write=_write, _read=_read), log
@@ -764,7 +762,7 @@ def _run_remote(job: dict, path: Path) -> None:
             (paths.logs / f"{job['id']}.rc").write_text(str(job["rc"]))
         job.update(state=state, ended=clock.now(), pid=None)
         log.write(f"gpuq: device=m3 {state} rc={job.get('rc')}\n")
-    _write(path, job)
+    _save_job(path, job)
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": []})
 
 
@@ -795,7 +793,7 @@ def _adopt_remote(job: dict, path: Path, gate=None) -> None:
         adopted=True,
         error="M3 transport interrupted; not completion evidence",
     )
-    _write(path, job)
+    _save_job(path, job)
 
 
 def _stalled(job: dict, quiet_s: float) -> bool:
@@ -828,7 +826,7 @@ def _adopt_unstarted(job: dict, path: Path) -> None:
     )
     with open(paths.logs / f"{job['id']}.log", "a") as log:
         log.write(f"\ngpuq: lost: {error}\n")
-    _write(path, job)
+    _save_job(path, job)
 
 
 def _adopt_safely(target, job: dict, path: Path, gate: ServingGate) -> None:
@@ -976,7 +974,7 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     with open(paths.logs / f"{job['id']}.log", "a") as log:
         log.write("\n" + monitor.summary() + "\n")
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
-    _write(path, job)
+    _save_job(path, job)
 
 
 WAKE = threading.Event()

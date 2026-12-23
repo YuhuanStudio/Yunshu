@@ -75,3 +75,30 @@ def test_a_job_that_hangs_gets_one_raise(q):
         )
     assert limits == [20, 40, 40, 40, 40, 40]
     assert "once" in history[1]["timeout_note"]
+
+
+def start(q, jid, monkeypatch):
+    """Run a queued job the way the daemon does, in this process."""
+    monkeypatch.setattr(q, "POLL_S", 0.1)
+    job = read(q, jid)
+    assert q.gpuq_policy._claim(job, "m5")
+    q._run_one(job, path_of(q, jid))
+    return read(q, jid)
+
+
+def test_a_cancel_in_the_first_moment_ends_the_job(q, monkeypatch):
+    jid = q.submit(["/bin/sleep", "20"], "slow", 5, 0, mem_gb=0)
+    monkeypatch.setattr(
+        q, "_output_snapshot", lambda job: q._patch_job(path_of(q, jid), cancel=True)
+    )
+    began = time.time()
+    done = start(q, jid, monkeypatch)
+    assert done["state"] == "cancelled" and time.time() - began < 15
+
+
+def test_a_cancelled_job_is_not_claimed(q):
+    jid = q.submit(["true"], "x", 5, 0, mem_gb=0)
+    seen = read(q, jid)  # what the daemon read before the cancel
+    q._patch_job(path_of(q, jid), cancel=True)
+    assert not q.gpuq_policy._claim(seen, "m5")
+    assert read(q, jid)["cancel"] is True and read(q, jid)["state"] == "pending"
