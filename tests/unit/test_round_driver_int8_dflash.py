@@ -207,7 +207,7 @@ def test_int8_apc_hit_equals_miss(target):  # noqa: F811
     from yunshu_engine.apc_manager import YunshuAPCManager
 
     def manager():
-        return YunshuAPCManager(
+        manager = YunshuAPCManager(
             num_blocks=64,
             block_size=16,
             overrides={
@@ -216,6 +216,9 @@ def test_int8_apc_hit_equals_miss(target):  # noqa: F811
                 "checkpoint_interval_tokens": 64,
             },
         )
+        # Cache identity should not depend on free RAM on the M3 test host.
+        manager._memory_headroom = lambda: 64 << 30
+        return manager
 
     prompt = [(7 * i + 11) % 500 for i in range(300)]
     cold, _ = _tokens(target, _draft(target), [prompt], "int8", apc=manager())

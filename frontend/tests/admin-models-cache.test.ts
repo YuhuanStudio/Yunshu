@@ -9,6 +9,7 @@ import {
   parseFit,
   parseLocal,
   parsePatterns,
+  parseRepoFit,
   startDownload,
   UNSUPPORTED,
   REPO_RE,
@@ -169,4 +170,23 @@ test("bytes: unit split off the number, unknown is a dash", () => {
   assert.deepEqual(splitBytes(1.5 * 1024 ** 3), { value: "1.5", unit: "GB" });
   assert.deepEqual(splitBytes(null), { value: "—", unit: "" });
   assert.equal(rateText(null), "—");
+});
+
+test("the fit of a repository: sizes, verdict, and no verdict without weights", () => {
+  const fit = parseRepoFit({
+    download_bytes: 10,
+    disk_free_bytes: 5,
+    disk_needed_bytes: 12,
+    disk_ok: false,
+    memory: { verdict: "wont_fit", weights_bytes: 9, memory_bytes: 4 },
+  });
+  assert.deepEqual(fit, {
+    downloadBytes: 10,
+    diskFreeBytes: 5,
+    diskNeededBytes: 12,
+    diskOk: false,
+    memory: { verdict: "wont_fit", weightsBytes: 9, memoryBytes: 4 },
+  });
+  assert.equal(parseRepoFit({ download_bytes: 1, memory: null }).memory, null);
+  assert.equal(parseRepoFit({ memory: { verdict: "maybe" } }).memory, null);
 });

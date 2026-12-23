@@ -476,7 +476,6 @@ def build_batch_runner(eng: Any, model_path: str):
         apc_admit=eng._apc_capacity_allows,
         draft_kind=draft_kind,
         executor=eng._executor,
-        prefix_invariant=eng._prefix_invariant_dispatch,
         head_drafter=head,
     )
     runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
@@ -607,8 +606,11 @@ def build_batch_runner(eng: Any, model_path: str):
         runner.register_ledger_source(
             f"apc_ram:{owner}",
             apc.evictable_bytes,
-            functools.partial(reclaim_apc, apc),
+            functools.partial(
+                runner.reclaim_judged, functools.partial(reclaim_apc, apc)
+            ),
             order=1,
+            coming=getattr(apc, "coming_bytes", None),
         )
     if (
         runner.memory_gate is not None

@@ -664,11 +664,18 @@ def _lend_token(conn, engine_token: Any) -> bool:
     if not engine_token or _presented(conn.headers) is not None:
         return False
     from yunshu_engine import settings
-    from yunshu_gateway.local_operator import is_console_path, local_operator
+    from yunshu_gateway.local_operator import (
+        is_console_path,
+        is_guarded_write,
+        local_operator,
+    )
 
     path = conn.url.path
     if path.startswith(("/api/copy", "/api/delete", "/api/pull", "/metrics")):
         return False  # managing model files takes the caller's own admin key
+    if is_guarded_write(path, getattr(conn, "method", "GET")):
+        # or any program on this Mac would make these writes through the console's token or key
+        return False
 
     # On a keyed engine the console's own pages need no credential from this Mac, and an infer
     # key would shut them: lend nothing there.

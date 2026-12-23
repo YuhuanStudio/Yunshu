@@ -40,6 +40,8 @@ def test_event_samplers_slow_when_idle_and_stay_fast_when_busy(monkeypatch):
     assert hub.topics["status"].interval({"requests": {"active": 0}}) >= 5
     assert hub.topics["requests"].interval(None) >= 5
     assert hub.topics["status"].interval({"requests": {"active": 1}}) < 1
+    monkeypatch.setattr(events_router.registry, "active", lambda: [object()])
+    assert hub.topics["requests"].interval(None) < 1  # the live token counts
 
 
 async def take(gen, n, timeout=3.0):

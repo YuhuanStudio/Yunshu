@@ -121,6 +121,7 @@ def _new_job():
         driver=None,
         terminal=False,
         priority=0,
+        subagent=False,
         queued=0.0,
         last_service=0.0,
         stats=SimpleNamespace(),

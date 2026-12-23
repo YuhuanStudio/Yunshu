@@ -298,8 +298,15 @@ class Poller:
             now,
             self._pid,
             tuple(sorted(self._models.items())),
-            row["footprint_gb"],
+            # a load grows memory by design and the loaded set only changes when it ends: no baseline then
+            None
+            if any(
+                isinstance(m, dict) and m.get("loading")
+                for m in status.get("models") or []
+            )
+            else row["footprint_gb"],
             list(self._window),
+            status.get("drafter_alarms"),
         )
         row["footprint_slope_gib_h"] = watch["slope_gib_h"]
         row["error_rate"] = watch["error_rate"]
@@ -499,8 +506,8 @@ class Poller:
 class DeploymentWatch:
     """Bounded 30-minute footprint regression; restart/model changes reset the baseline.
 
-    Alerts at >1 GiB/hour after 15 minutes, or >=5% failed requests (>=20
-    completions in 60 seconds). These are operational warnings, not leak verdicts:
+    Alerts at >1 GiB/hour after 15 minutes, >=5% failed requests (>=20
+    completions in 60 seconds), or a drafter the engine reports as failing. These are operational warnings, not leak verdicts:
     intentional cache growth is included. Persisted samples/events retain the history.
     """
 
@@ -510,7 +517,7 @@ class DeploymentWatch:
         self.active = set()
         self.state = {"slope_gib_h": None, "error_rate": None, "alerts": []}
 
-    def update(self, now, pid, models, footprint, requests):
+    def update(self, now, pid, models, footprint, requests, drafters=()):
         identity = (pid, models)
         if identity != self.identity:
             self.samples.clear()
@@ -547,6 +554,11 @@ class DeploymentWatch:
             alerts.add("Footprint growth exceeds 1 GiB/h over the last 15–30 minutes")
         if rate is not None and len(completed) >= 20 and rate >= 0.05:
             alerts.add("Request error rate is at least 5% over the last minute")
+        for d in drafters or ():
+            alerts.add(
+                f"Drafter for {d.get('model')} ({d.get('mode')}) is accepted far less than usual: "
+                "decoding is slower than it was"
+            )
         raised = sorted(alerts - self.active)
         self.active = alerts
         self.state = {

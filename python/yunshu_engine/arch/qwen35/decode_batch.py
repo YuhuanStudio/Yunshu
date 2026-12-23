@@ -55,7 +55,6 @@ class DecodeBatch(DecodeSet):
         # GDN layers: one [1, Hv, Dv, Dk] state and one [1, K-1, C] conv window per row, in decode order
         self.state: list[list[mx.array]] = [[] for _ in layers]
         self.conv: list[list[mx.array]] = [[] for _ in layers]
-        self._last: dict | None = None
 
     # ── membership ───────────────────────────────────────────────────────
     def join(self, rows: list) -> None:
@@ -111,6 +110,7 @@ class DecodeBatch(DecodeSet):
 
     def leave(self, gone: list) -> None:
         """Drop rows (finished or cancelled) from the batch."""
+        self.close_windows(gone)
         ids = {id(r) for r in gone}
         keep = [b for b, r in enumerate(self.rows) if id(r) not in ids]
         if len(keep) == len(self.rows):
@@ -185,7 +185,8 @@ class DecodeBatch(DecodeSet):
             ]
 
         x = wl.decoder_loop(self.lm, x, verifier, mix)
-        self._last = {"recs": recs, "lens": lens, "T": T}
+        for row, rec, width in zip(self.rows, recs, lens, strict=True):
+            self.hold(row, (rec, width))
         return cast(mx.array, model.norm(x)[0])
 
     def _gdn(self, verifier, g, xn, i, lens, recs) -> mx.array:
@@ -201,36 +202,26 @@ class DecodeBatch(DecodeSet):
 
         return wl.gdn_rows(verifier, g, xn, rows, record)
 
-    def drop_open(self) -> None:
-        """The forward's GDN state advance is the commit's replay: nothing was touched, drop the record
-        (the KV slot's extra position lies beyond ``row.n``)."""
-        self._last = None
+    # -- the open window of a row (DecodeSet): (its GDN records, its width), held by ``forward`` -------------
+    # The forward writes the window's K/V into the row's slot and advances the GDN state optimistically, recording
+    # what the commit replays: a dropped window leaves only slot positions beyond ``row.n``, so there is nothing
+    # to undo.
 
-    # -- WindowTransaction (blocks/speculative.py) ---------------------------------------------------
-    # The forward writes the window's K/V into the row's slot and advances the GDN state optimistically,
-    # recording what the commit replays: opening a window needs nothing per row, and a failed forward
-    # leaves the records unread (``_last``), so abort drops them.
-
-    def begin_window(self, row: Any, n: int) -> None:
+    def _abort_window(self, row: Any, handle: tuple) -> None:
         return None
 
-    def abort_window(self, row: Any) -> None:
-        self._last = None
-
-    def commit_window(self, row: Any, path: Any) -> None:
+    def _commit_window(self, row: Any, handle: tuple, path: Any) -> None:
         """Keep the first ``len(path)`` positions of the row's window: its KV length advances and its GDN state /
         conv window advance by the accepted chain through the tree commit's replay kernels."""
-        last = self._last
-        assert last is not None
+        rec, width = handle
         b = next(i for i, r in enumerate(self.rows) if r is row)
         u = len(path)
         row.n += u
-        rec = last["recs"][b]
         if not rec:
             return
         cells = {i: _Cell(self.conv[i][b], self.state[i][b]) for i in rec}
         res = tv.TreeResult(
-            shape=_chain_shape(last["lens"][b]),
+            shape=_chain_shape(width),
             n0=0,
             hidden=None,
         )
@@ -238,6 +229,3 @@ class DecodeBatch(DecodeSet):
         tv.tree_commit(self.lm, cells, res, list(path))
         for i, cell in cells.items():
             self.conv[i][b], self.state[i][b] = cell[0], cell[1]
-
-    def end_window(self) -> None:
-        self._last = None

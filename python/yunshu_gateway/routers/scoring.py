@@ -15,6 +15,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
+from yunshu_engine.exceptions import ServingPausedError
+from yunshu_engine.memory_admission import MemoryBusyError
+
 from ..auth_guard import check_permission as _check_permission
 from ..embedding_backend import (
     engine_run_on_mlx,
@@ -867,6 +870,8 @@ async def _resolve_engine(registry: EngineRegistry, model_id: str):
             # Not registered — fall through to the single-engine path below
             # (single-engine/stub mode). Mirrors embeddings._resolve_embedding_engine.
             pass
+        except (ServingPausedError, MemoryBusyError):
+            raise  # their own answer says when to come back
         except Exception:
             # The model IS registered but failed to load. Do NOT fall through to
             # the default engine — serving pooling/score/rerank/classify from a

@@ -528,6 +528,27 @@ def safe_fname(s: str) -> str:
     return f"{clean[:55]}_{digest}"
 
 
+def mcp_fname(defs: dict, server, tool) -> str | None:
+    """The function name the model was given for ``server``'s MCP tool ``tool`` (it may carry a suffix)."""
+    return next(
+        (
+            f
+            for f, d in defs.items()
+            if d.kind == "mcp" and (d.server_name, d.tool_name) == (server, tool)
+        ),
+        None,
+    )
+
+
+def hosted_name_clash(defs: list, client_tools: list[dict]) -> str | None:
+    """The refusal for a client tool named like a hosted one: the server would run its calls."""
+    names = {t.get("name") for t in client_tools}
+    clash = next((d.fname for d in defs if d.fname in names), None)
+    if clash is None:
+        return None
+    return f"Tool names must be unique: {clash!r} is both a hosted tool and one of your tools."
+
+
 class ServerToolRuntime:
     """Per-request state: defs, use counters, one MCP connection per server."""
 

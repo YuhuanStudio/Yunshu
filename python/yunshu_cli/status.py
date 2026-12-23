@@ -85,6 +85,8 @@ def status(
 
     if pause is not None:
         color, state = "yellow", "Paused: every inference request is refused"
+    elif body is not None and refused:
+        color, state = "yellow", "Answering, but its state could not be read"
     elif body is not None:
         color, state = "green", "Healthy"
     else:
@@ -102,6 +104,11 @@ def status(
     lines.append(f"URL: {escape(mask_url_userinfo(url))}")
     if refused:
         lines.append(f"[red]Details unavailable:[/] {escape(refused)}")
+    for d in data.get("drafter_alarms") or []:
+        lines.append(
+            f"[yellow]Drafter:[/] {escape(str(d.get('model')))} ({d.get('mode')}) accepted "
+            f"{d.get('acceptance', 0):.0%} of drafts, usually {d.get('baseline', 0):.0%}: slower than it was"
+        )
     if data.get("load_error"):
         lines.append(f"[red]Load error:[/] {escape(str(data['load_error']))}")
     memory = data.get("memory") or {}

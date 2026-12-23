@@ -61,7 +61,9 @@ def _script(text: str) -> str | None:
     return "kana" if kana * 5 >= kana + han else "han"
 
 
-def _kokoro(voice: str | None, text: str, language: str | None) -> str:
+def _kokoro(
+    voice: str | None, text: str, language: str | None, context: str = ""
+) -> str:
     named = _KOKORO_VOICE.match(voice or "")
     letter = named[1] if named else "a"
     if language and _name(language) not in ("auto", ""):
@@ -83,7 +85,8 @@ def _kokoro(voice: str | None, text: str, language: str | None) -> str:
     if script == "kana":
         return "j"
     if script == "han":
-        return "j" if letter == "j" else "z"
+        # a kanji-only sentence of a Japanese reply stays Japanese
+        return "j" if letter == "j" or _KANA.search(context) else "z"
     if script == "latin" and letter in "zj":
         return "a"
     return letter
@@ -97,11 +100,15 @@ def _log_ignored(language: str) -> None:
 
 
 def lang_code(
-    default: Any, voice: str | None, text: str, language: str | None
+    default: Any,
+    voice: str | None,
+    text: str,
+    language: str | None,
+    context: str = "",
 ) -> str | None:
     """The ``lang_code`` to pass to a model whose ``generate`` has ``default`` for it, or None to leave the default."""
     if default == "a":
-        return _kokoro(voice, text, language)
+        return _kokoro(voice, text, language, context)
     row = _known(language) if language else None
     if row is None:
         if language and _name(language) not in ("", "auto"):
@@ -153,6 +160,31 @@ def segments(text: str, code: str) -> str:
             line = ""
     lines.append(line)
     return "\n".join(x for x in (line.strip() for line in lines) if x)
+
+
+# the end of a first sentence long enough to be worth its own audio: not after "Dr." or "e.g."
+_SENTENCE_END = re.compile(
+    r"[。！？]|(?<=[^.\s]{4}[.!?])(?=\s)|(?<=[^.\s]{3}[!?])(?=\s)"
+)
+
+
+# a full stop after one of these ends no sentence (the Realtime sentence feed uses the same list)
+ABBREVIATIONS = frozenset(
+    "mr mrs ms dr prof sr jr st vs etc e.g i.e fig approx u.s u.k a.m p.m inc ltd co gen col mt".split()  # noqa: SIM905
+)
+
+
+def first_sentence_apart(text: str) -> str:
+    """``text`` with a line break (a new segment) after its first sentence, so its audio does not wait for the
+    rest."""
+    for match in _SENTENCE_END.finditer(text, 6):
+        end = match.end()
+        word = re.search(r"([A-Za-z.]+)\.$", text[max(0, end - 12) : end])
+        if not text[end:].strip():
+            break
+        if not (word and word[1].lower() in ABBREVIATIONS):
+            return text[:end] + "\n" + text[end:].lstrip()
+    return text
 
 
 def set_language(

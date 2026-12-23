@@ -21,7 +21,7 @@ yunshu doctor -m ~/.yunshu/models/mlx-community/Qwen3.5-9B-MLX-4bit   # optional
 yunshu service install -m ~/.yunshu/models/mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-`install` takes the options `yunshu serve` takes for what to serve and where:
+`install` takes the options `yunshu serve` takes for what to serve and where (with no model or directory, the models directory is served, as `yunshu serve` does):
 
 - `--model/-m`: a model folder or a Hugging Face repo id
 - `--models-dir/-d`: a directory of models

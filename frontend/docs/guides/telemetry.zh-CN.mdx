@@ -95,3 +95,7 @@ description: 启用本机 Apple Silicon 功耗、GPU 与温度采样器，从 AP
 - 能耗是主机窗口的估计，不是逐进程计量（见上方警告）。
 - 要评估采样器的额外开销，请在固定的 commit 上以明确的 `off` 基准对比明确的 `on` 候选，在 1K 与 32K 各至少做三次交错重复。只有速度结论不能证明传感器运作正常，还要检查实际运行的主机证据。
 - 基准测试工具（`tfbench`、`yunshu-verify ab`）会保留完整收据，加上解码的 `joules_per_token` 与 `gpu_watts_mean`；旧的 `yv` 在 `efficiency` 下报告各组的中位数，但不用来决定速度是否通过。关卡说明见[验证](/docs/developers/verification)。
+
+## 草稿模型接受率
+
+推测解码不改变输出，所以草稿模型不再被接受时只表现为速度下降。引擎按模型把被接受的草稿 token 比例与往常水平比较（基线从之前的流量学到，重启后保留）。降到往常一半时，`/v1/yunshu/status` 的 `drafter_alarms` 会列出该模型，主控台记录一条警报，`yunshu status` 也会说明。

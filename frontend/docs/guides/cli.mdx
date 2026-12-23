@@ -66,7 +66,7 @@ See [Models](/docs/getting-started/models).
 
 ### `yunshu serve [MODEL]`
 
-Start the inference server. The model may be given as the positional argument or with `--model`; giving two different values is an error. With neither a model nor a models directory configured, an interactive terminal prompts for a model; otherwise the command fails with next steps. A reference that matches a model in the models directory or the Hugging Face cache serves that local copy instead of downloading.
+Start the inference server. The model may be given as the positional argument or with `--model`; giving two different values is an error. With neither, every model in the models directory is served (`~/.yunshu/models`, or `YUNSHU_MODELS_DIR`), each loaded on its first request. A reference that matches a model in the models directory or the Hugging Face cache serves that local copy instead of downloading.
 
 | Option | Meaning |
 |---|---|
@@ -75,7 +75,7 @@ Start the inference server. The model may be given as the positional argument or
 | `--host`, `-h` | Bind host. Default `127.0.0.1`. A non-local host without a token prints a warning. |
 | `--port`, `-p` | Bind port. Default `8000`. |
 | `--uds` | Serve on this Unix domain socket instead of TCP; `--host` and `--port` are ignored. |
-| `--workers`, `-w` | Number of worker processes. Default `1`. |
+| `--workers`, `-w` | Only `1` (the default): each worker would load its own copy of the model; one server already batches concurrent requests. |
 | `--max-memory` | Maximum GPU memory for models, for example `32GB`, or `disabled`. |
 | `--auth-token` | Bearer token required on requests (setting `YUNSHU_AUTH_TOKEN`). |
 | `--mcp-config` | Path to an MCP configuration file. |
@@ -112,6 +112,8 @@ Run the console process on its own: the web console and docs, a reverse proxy to
 ### `yunshu service`
 
 Run Yunshu at login with launchd, as two jobs: the engine and the console process (so the console keeps recording while the engine restarts). Subcommands: `install`, `uninstall`, `start`, `stop`, `restart`, `status`, `logs`, `rotate-logs`. Full options are on the [Service](/docs/getting-started/service) page.
+
+`restart` restarts the engine and the console (`--engine-only` leaves the console running).
 
 `yunshu service logs` accepts `--follow`/`-f` and `--lines`/`-n` (default 50). `yunshu service install` accepts `--no-start` (write the agent without starting it); `--instance` and `--state-dir` (together) run an isolated development launchd label (`dev-*`). `yunshu console --static-dir DIR` serves a console build from a directory (development and tests).
 
@@ -168,6 +170,8 @@ API keys from a terminal on the Mac: the way back when a key is lost. It writes 
 | `create NAME [--scope infer\|admin]` | A new key; the secret is shown once. |
 | `revoke ID_OR_NAME` | Delete a key. |
 
+Once an admin key exists, changes to keys, settings, CORS and model registration need it over HTTP, also from this Mac.
+
 ### `yunshu config`
 
 Show every stable setting with its effective value and source (`cli`, `env`, `file` or `default`), plus warnings and web search provider health.
@@ -188,7 +192,7 @@ Subcommands:
 
 ### `yunshu status`
 
-Show server health, GPU and memory use, request counters and the models the server lists. Option: `--url`/`-u`. It exits with an error if the server cannot be reached.
+Show whether the server answers and is not paused, its GPU memory, requests in flight and models. Option: `--url`/`-u`. It says when the server refuses the key, and exits with an error if the server cannot be reached.
 
 ### `yunshu top`
 
@@ -204,9 +208,9 @@ Configure an external coding tool for your server and start it. `TOOL` is `claud
 
 | Option | Meaning |
 |---|---|
-| `--model`, `-m` | Model to use. Default: the model the server serves. |
-| `--url`, `-u` | Server URL. |
-| `--api-key`, `-k` | API key to hand to the tool. |
+| `--model`, `-m` | Model to use. Default: a loaded chat model, else a listed one. |
+| `--url`, `-u` | Server URL, passed to the tool as written (`https`, a proxy path, IPv6). A `user:password@` in it is refused. |
+| `--api-key`, `-k` | API key to hand to the tool. Default: `YUNSHU_API_KEY`, then, for a server on this Mac only, `YUNSHU_AUTH_TOKEN`. |
 | `--effort` | Claude Code reasoning effort (`low`, `medium`, `high`, ...). |
 | `--statusline` / `--no-statusline` | Claude Code: show live engine state in its status line (default on) unless you already have your own. |
 | `--dry-run` | Print the configuration instead of writing it and launching the tool. |
@@ -226,32 +230,31 @@ Inspect and clean the SSD prefix caches (only the ones that are enabled).
 
 | Subcommand | Purpose |
 |---|---|
-| `gpu` | GPU and Metal capability details (uses MLX locally). |
+| `gpu` | Matrix-multiply speed of this Mac's GPU (runs MLX locally). The server's memory: `yunshu bench memory`. |
 | `server` | Check a running server's health and stats. Option: `--url`/`-u`. |
 | `bundle` | Write a local diagnostics file: version, platform, package versions, settings with secrets redacted, the doctor checks, SSD cache state and recent error lines from the service log. It never includes prompts, completions or model weights and is never uploaded. Options: `--output`/`-o` (default `./yunshu-diagnostics-<time>.json`), `--host`, `--port`/`-p`. |
 
 ### `yunshu eval BENCHMARK`
 
-Run an accuracy benchmark against a running server. `BENCHMARK` is one of `mmlu`, `gsm8k`, `hellaswag`, `truthfulqa`, `humaneval`, `arc`, `piqa`, or `all` to run each, or `list` (the default) to show them.
+Smoke-check a running server on the bundled questions: 5 to 20 per set, enough to see that a model answers, not to measure accuracy, so the result is correct / total. `BENCHMARK` is one of `mmlu`, `gsm8k`, `hellaswag`, `truthfulqa`, `humaneval`, `all` to run each, or `list` (the default) to show them.
 
 | Option | Meaning |
 |---|---|
 | `--url`, `-u` | Server URL. |
 | `--model`, `-m` | Model to evaluate. |
-| `--sample`, `-n` | Sample size (0 means the full dataset). |
-| `--quick`, `-q` | Quick run with 50 samples. |
+| `--sample`, `-n` | Questions per set (0 = all bundled ones). |
 
 ### `yunshu bench`
 
 | Subcommand | Purpose |
 |---|---|
 | `roofline` | Matrix-multiply roofline on the local GPU. Options: `--min` (64), `--max` (8192), `--dtype` (`float16`), `--steps` (8). |
-| `memory` | Show the Apple Silicon memory layout and MLX allocation. |
+| `memory` | The running server's memory: unified, MLX active, peak and cache, process footprint. Option: `--url`/`-u`. |
 | `inference` | Local in-process generation benchmark. Options: `--model`/`-m` (path), `--prompt-len`, `--max-tokens`, `--requests`/`-n`, `--batch`/`-b`, `--warmup`. |
-| `latency` | Latency against a running server. Options: `--url`/`-u`, `--model`/`-m`, `--prompt` (32 tokens), `--max-tokens` (64), `--requests`/`-n` (10). |
+| `latency` | Latency against a running server, after one unmeasured warm-up, with a new prompt each time so the prefix cache cannot answer. Options: `--url`/`-u`, `--model`/`-m`, `--prompt` (32 tokens), `--max-tokens` (64), `--requests`/`-n` (10). |
 | `throughput` | Throughput against a running server. Options: `--url`/`-u`, `--model`/`-m`, `--concurrency`/`-c` (4), `--requests`/`-n` (20), `--max-tokens` (128). |
 
-`roofline`, `memory` and `inference` run MLX locally and use the GPU; do not run them while a server is busy with real work.
+`roofline` and `inference` run MLX locally and use the GPU; do not run them while a server is busy with real work.
 
 ### `yunshu statusline`
 
@@ -269,7 +272,7 @@ Requests from the CLI to a loopback address (`127.0.0.0/8`, `::1`, `localhost`) 
 
 ## Inference commands
 
-These send one request to a running server (`--url`/`-u`, default `http://localhost:8000`). They are non-interactive and work with `--json`. The `--model`/`-m` option defaults to `local`, which is accepted in single-model mode.
+These send one request to a running server (`--url`/`-u`, default `http://localhost:8000`). They are non-interactive and work with `--json`. Without `--model`/`-m` they use a model the server has for the task, a loaded one first.
 
 | Command | Request | Notes |
 |---|---|---|
@@ -281,10 +284,10 @@ These send one request to a running server (`--url`/`-u`, default `http://localh
 | `classify TEXT LABEL...` | `POST /v1/classify` | Zero-shot classification over the given labels. |
 | `score TEXT1 TEXT2` | `POST /v1/score` | `--type` is `cosine` (default), `dot` or `euclidean`. |
 | `transcribe FILE` | `POST /v1/audio/transcriptions` | `--language`/`-l`; `--translate` uses `POST /v1/audio/translations`. |
-| `speak TEXT` | `POST /v1/audio/speech` | Required `--out`/`-o` (.wav or .mp3); `--voice` (default `ethan`). |
+| `speak TEXT` | `POST /v1/audio/speech` | Required `--out`/`-o` (.wav or .mp3); `--voice` (default: the server's). |
 | `voices` | `GET /v1/audio/voices` | Lists voices for `speak`. |
 | `ocr FILE` | `POST /v1/ocr` | Extracts text from an image file. |
-| `image PROMPT` | `POST /v1/images/generations` | Required `--out`/`-o`; `--model`/`-m` (default `Z-Image-Turbo-MLX-4bit`), `--size` (`1024x1024`), `--steps` (4). |
+| `image PROMPT` | `POST /v1/images/generations` | Required `--out`/`-o`; `--model`/`-m`, `--size` (`1024x1024`), `--steps` (4). |
 | `image-edit FILE PROMPT` | `POST /v1/images/edits` | Required `--out`/`-o`; `--model`/`-m`, `--steps`, `--strength` (0.8). |
 | `image-variations FILE` | `POST /v1/images/variations` | Required `--out`/`-o`; `--model`/`-m`, `--steps`. |
 | `cancel [REQUEST_ID]` | `POST /v1/cancel` | Cancel one generation, or all with `--all`. |

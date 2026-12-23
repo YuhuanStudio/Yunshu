@@ -70,16 +70,18 @@ def message_events(
                     },
                 )
             )
-            ev.append(
-                sse_bytes(
-                    "content_block_delta",
-                    {
-                        "type": "content_block_delta",
-                        "index": i,
-                        "delta": {"type": "text_delta", "text": b["text"]},
-                    },
+            # "pieces": the text arrives in several deltas
+            for piece in b.get("pieces") or [b["text"]]:
+                ev.append(
+                    sse_bytes(
+                        "content_block_delta",
+                        {
+                            "type": "content_block_delta",
+                            "index": i,
+                            "delta": {"type": "text_delta", "text": piece},
+                        },
+                    )
                 )
-            )
         elif b["type"] == "thinking":
             ev.append(
                 sse_bytes(
@@ -152,7 +154,11 @@ def message_events(
             "message_delta",
             {
                 "type": "message_delta",
-                "delta": {"stop_reason": stop, "stop_sequence": None},
+                # "stop_sequence:END": the reply ended at that stop string
+                "delta": {
+                    "stop_reason": stop.partition(":")[0],
+                    "stop_sequence": stop.partition(":")[2] or None,
+                },
                 "usage": {"output_tokens": u["output_tokens"]},
             },
         )

@@ -210,9 +210,9 @@ class Gateway:
             self.get("/v1/models", timeout=5, internal=internal).get("data", [])
         )
 
-    def resolve_model(self, *, internal: bool = False) -> str | None:
-        """The model to use when none is named: a loaded chat model, else a listed chat model
-        (GatewayError when the list cannot be read)."""
+    def resolve_model(self, *kinds: str, internal: bool = False) -> str | None:
+        """The model to use when none is named: a loaded model of ``kinds`` (chat models when none are
+        given), else a listed one (GatewayError when the list cannot be read)."""
         models = self.models(internal=internal)
         try:  # /v1/models says what is loaded only to the owner; the status route to any key
             rows = (
@@ -224,7 +224,8 @@ class Gateway:
         except GatewayError:
             logger.debug("no status from the server", exc_info=True)
             rows = []
-        return pick_model(models, [r.get("id") for r in rows if r.get("loaded")])
+        loaded = [r.get("id") for r in rows if r.get("loaded")]
+        return pick_model(models, loaded, kinds)
 
     def default_model(self) -> str | None:
         """``resolve_model``, or None when the server cannot be asked."""
@@ -235,21 +236,32 @@ class Gateway:
             return None
 
 
-def pick_model(models: list[dict], loaded: list | None = None) -> str | None:
-    """A chat model of ``models`` (``/v1/models`` entries): one of ``loaded`` first, so that asking
-    does not load a second model, then a well-known family, then the first. Embedding, speech,
-    image and other models are never picked."""
-    ids = []
+def pick_model(
+    models: list[dict], loaded: list | None = None, kinds: tuple[str, ...] = ()
+) -> str | None:
+    """A model of ``kinds`` (most wanted first; default: the chat kinds) from ``/v1/models`` entries:
+    one of ``loaded`` first, so that asking does not load a second model, then, for chat, a well-known
+    family, then the first. A model of another kind is never picked, except when it is the only one
+    the server has (single-model mode answers every request with it)."""
+    wanted = kinds or ("chat", "llm", "vlm", "omni")
+    ranked = []
     for m in models:
         kind = (m.get("yunshu") or {}).get(
             "kind"
-        )  # absent: another server, assume chat
-        if m.get("id") and kind in (None, "chat", "llm", "vlm", "omni"):
-            ids.append(str(m["id"]))
+        )  # absent: another server, assume it fits
+        if m.get("id") and (kind is None or kind in wanted):
+            # the chat kinds are equals; the kinds a caller names are in order of preference
+            rank = wanted.index(kind) if kinds and kind else 0
+            ranked.append((rank, str(m["id"])))
+    ids = [mid for _, mid in sorted(ranked, key=lambda r: r[0])]
     for mid in ids:
         if mid in (loaded or ()):
             return mid
-    for mid in ids:
-        if any(k in mid.lower() for k in _PREFERRED):
-            return mid
-    return ids[0] if ids else None
+    if not kinds:
+        for mid in ids:
+            if any(k in mid.lower() for k in _PREFERRED):
+                return mid
+    if ids:
+        return ids[0]
+    only = models[0].get("id") if len(models) == 1 else None
+    return str(only) if kinds and only else None

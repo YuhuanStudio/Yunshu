@@ -68,6 +68,12 @@ async def _downloads(request: Any) -> Any:
     return await list_downloads(request)
 
 
+def _requests_interval(_payload: Any) -> float:
+    """2 Hz while a request runs (its token count moves without a registry change), slow when idle: a
+    registry change wakes the sampler at once."""
+    return 0.5 if registry.active() else 5.0
+
+
 def _downloads_interval(payload: Any) -> float:
     try:
         return 1.5 if payload and payload.get("active") else 4.0
@@ -85,8 +91,7 @@ def build_hub() -> Hub:
     )
     hub.register(Topic("host", _host, lambda _p: 2.0, volatile=frozenset()))
     hub.register(Topic("memory", _memory, lambda _p: 2.0))
-    # Registry changes wake this sampler immediately; idle snapshots need not spin.
-    hub.register(Topic("requests", _requests, lambda _p: 5.0))
+    hub.register(Topic("requests", _requests, _requests_interval))
     hub.register(Topic("downloads", _downloads, _downloads_interval))
     return hub
 

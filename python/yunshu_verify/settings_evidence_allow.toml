@@ -298,4 +298,4 @@ reason = "conversation-activity bound for the APC eviction guard (SPEC-67 B2, SG
 
 [[allow]]
 name = "YUNSHU_VISION_CACHE_GB"
-reason = "RAM budget of the encoded image features: asserted by the feature cache unit tests and by scripts/research/media_prefix_cells.py (screenshot turns on the real checkpoint); no standing cell"
+reason = "RAM budget of the encoded image features: read inside the model load, so no flip test; observed by scripts/research/media_prefix_cells.py (screenshot turns on the real checkpoint); no standing cell"

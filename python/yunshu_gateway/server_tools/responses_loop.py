@@ -52,7 +52,9 @@ from .runtime import (
     ServerToolDef,
     ServerToolRuntime,
     format_search_text,
+    hosted_name_clash,
     mcp_args,
+    mcp_fname,
     mcp_tool_to_def,
     parse_tool_args,
     run_all,
@@ -236,6 +238,31 @@ def _json_text(v: Any) -> str:
     return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
 
 
+def _mcp_result(item: dict) -> str:
+    if item.get("error"):
+        return f"Error: {_json_text(item['error'])}"
+    return _json_text(item.get("output") if item.get("output") is not None else "")
+
+
+def _as_listed(item, defs: dict) -> list:
+    """A replayed ``mcp_call`` whose tool this request lists under another name (it carries a suffix)
+    becomes the call and result under that name; every other item is left as it is."""
+    from ..wire.parsers.responses import ResponseInputText
+
+    d = item.model_dump() if hasattr(item, "model_dump") else item
+    if not isinstance(d, dict) or d.get("type") != "mcp_call" or not d.get("name"):
+        return [item]
+    label, name = d.get("server_label"), d["name"]
+    fname = mcp_fname(defs, label, name)
+    if fname is None or fname == safe_fname(f"{label or ''}__{name}"):
+        return [item]
+    args = _json_text(d.get("arguments") or "{}")
+    return [
+        ResponseInputText(**i)
+        for i in _pair(d.get("id") or _new_id("mcp_"), fname, args, _mcp_result(d))
+    ]
+
+
 def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
     """Chat messages for a Responses item that is not a plain message / function_call(_output):
     a ``web_search_call`` / ``mcp_call`` / custom tool call becomes an assistant tool call plus its
@@ -348,13 +375,7 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
         if not name:
             return []
         fname = safe_fname(f"{item.get('server_label') or ''}__{name}")
-        if item.get("error"):
-            res = f"Error: {_json_text(item['error'])}"
-        else:
-            res = _json_text(
-                item.get("output") if item.get("output") is not None else ""
-            )
-        return pair(fname, _json_text(item.get("arguments") or "{}"), res)
+        return pair(fname, _json_text(item.get("arguments") or "{}"), _mcp_result(item))
     if ty == "code_interpreter_call":
         code = item.get("code")
         if not code:
@@ -667,6 +688,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         if refused is not None:
             await s.rt.aclose()
             return refused
+    clash = hosted_name_clash(s.defs, s.client_tools)
+    if clash:
+        await s.rt.aclose()
+        return _err(400, clash, "invalid_value", "tools")
     for label, t in s.mcp_specs.items():
         try:
             conn = await s.rt.mcp_connect(
@@ -1119,12 +1144,14 @@ def _inner_request(
     tools: list[dict],
     first: bool,
     used_output: int = 0,
+    defs: dict | None = None,
 ):
     from ..wire.parsers.responses import ResponseInputText, ResponseTool
 
     base = list(req.input) if isinstance(req.input, list) else None
     if base is None:
         base = [ResponseInputText(type="message", role="user", content=req.input)]
+    base = [x for item in base for x in _as_listed(item, defs or {})]
     tc = req.tool_choice
     # SPEC-63 (lead 12-19): no server-invented forcing — the client's tool_choice is the only
     # forcing channel (rsi/STUDY-63.md §7: no reference engine forces a tool call).
@@ -1211,7 +1238,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
         for dec in decisions:
             r = dec["request"]
             label, tname = r.get("server_label"), r.get("name")
-            fname = safe_fname(f"{label}__{tname}")
+            listed_as = mcp_fname(rt.defs, label, tname)
+            fname = listed_as or safe_fname(f"{label}__{tname}")
             call = {
                 "id": _new_id("mcp_"),
                 "type": "mcp_call",
@@ -1228,7 +1256,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             yield run.ev(
                 "response.mcp_call.in_progress", item_id=call["id"], output_index=idx
             )
-            if dec["approve"] and fname in rt.defs:
+            if dec["approve"] and listed_as:
                 async for b in _finish_mcp(run, rt, idx, call, fname, cap):
                     yield b
             else:
@@ -1274,6 +1302,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 tools,
                 first=(rnd == 0 and not hist),
                 used_output=used,
+                defs=rt.defs,
             )
             with contextlib.suppress(Exception):
                 request.state._forced_response_id = run.id

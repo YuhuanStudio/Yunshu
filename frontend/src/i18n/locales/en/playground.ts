@@ -150,6 +150,13 @@ const playground: Shape<typeof zh> = {
     "JSON mode sends response_format, and the engine constrains the output format.",
   "params.maxTokens": "Max output tokens",
   "params.maxTokensAuto": "Model limit",
+  "params.topP": "Top P",
+  "params.topK": "Top K",
+  "params.minP": "Min P",
+  "params.repetitionPenalty": "Repetition penalty",
+  "params.seed": "Seed",
+  "params.more": "More sampling",
+  "params.moreSet": "More sampling ({count} set)",
   "params.system": "System prompt",
   "code.close": "Close code",
   "code.title": "View code",
@@ -345,5 +352,6 @@ const playground: Shape<typeof zh> = {
   "export.assistant": "Assistant",
   "error.tooManyFiles": "At most {n} files go with one prompt.",
   "composer.pendingFiles": "Files to send",
+  "params.temperature": "Temperature",
 };
 export default playground;

@@ -55,7 +55,9 @@ from .runtime import (
     decode_result,
     encode_result,
     format_search_text,
+    hosted_name_clash,
     mcp_args,
+    mcp_fname,
     mcp_tool_to_def,
     parse_tool_args,
     python_tool_description,
@@ -82,7 +84,7 @@ async def engine_round(req, request) -> RoundStream:
     from ..error_envelope import EngineStreamError
     from ..memory_refusal import anthropic_prompt_too_long
     from ..routers.anthropic import anthropic_round
-    from ..streaming import with_sse_keepalive
+    from ..streaming import anthropic_ping, with_sse_keepalive
 
     rnd = await anthropic_round(req, request)
     if rnd.response is not None:
@@ -121,7 +123,10 @@ async def engine_round(req, request) -> RoundStream:
             }
 
     kept = with_sse_keepalive(
-        source(), http_request=request, cancel_event=cast(Any, rnd.meta).cancel_event
+        source(),
+        http_request=request,
+        cancel_event=cast(Any, rnd.meta).cancel_event,
+        keepalive=anthropic_ping,
     )
     return RoundStream(kept, rnd=rnd)
 
@@ -296,6 +301,9 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             "invalid_request_error",
             "The MCP connector is disabled (YUNSHU_MCP_CONNECTOR=0).",
         )
+    clash = hosted_name_clash(s.defs, s.client_tools)
+    if clash:
+        return _err(400, "invalid_request_error", clash)
     s.rt = ServerToolRuntime(
         s.defs, request.app.state.registry if request is not None else None
     )
@@ -682,6 +690,7 @@ def normalize_history(
     messages: list,
     sources: list[SearchResult] | None = None,
     owner: str | None = None,
+    defs: dict | None = None,
 ) -> list[dict]:
     """Assistant turns that carry server_tool_use / mcp_tool_use plus their results become the
     plain sequence the model saw: assistant(text, tool_use) -> user(tool_result) -> assistant(rest)."""
@@ -728,7 +737,8 @@ def normalize_history(
                         "id": b.get("id"),
                         "name": b.get("name")
                         if ty == "server_tool_use"
-                        else safe_fname(f"{b.get('server_name')}__{b.get('name')}"),
+                        else mcp_fname(defs or {}, b.get("server_name"), b.get("name"))
+                        or safe_fname(f"{b.get('server_name')}__{b.get('name')}"),
                         "input": b.get("input", {}),
                     }
                 )
@@ -800,6 +810,17 @@ class _Usage:
             v = (u or {}).get(k)
             if isinstance(v, int):
                 self.d[k] += v
+
+
+def _citation(index: int, citation: dict) -> bytes:
+    return _sse(
+        "content_block_delta",
+        {
+            "type": "content_block_delta",
+            "index": index,
+            "delta": {"type": "citations_delta", "citation": citation},
+        },
+    )
 
 
 def _sources_for(text: str, sources: list[SearchResult]) -> list[dict]:
@@ -1049,13 +1070,14 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
     sources: list[SearchResult] = []
     owner = replay_texts.actor()
     history = normalize_history(
-        setup.messages or req.messages, sources=sources, owner=owner
+        setup.messages or req.messages, sources=sources, owner=owner, defs=rt.defs
     )
     rt.note_messages(setup.messages or req.messages)
     total = _Usage()
     out_index = 0
     started = False
     stop_reason = "end_turn"
+    turn_sequence: str | None = None
     stats: dict[str, Any] = {"rounds": 0, "tools": [], "round_usage": []}
     msg_id = _new_id("msg_")
     paused = False
@@ -1186,17 +1208,23 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             text_acc: dict[int, str] = {}
             text_pending: dict[int, str] = {}
             thinking_blocks: dict[int, dict] = {}
+            cited: dict[int, int] = {}  # citations already sent, by block
             tool_blocks: dict[int, dict] = {}
             model_turn: list[
                 dict
             ] = []  # blocks as the model produced them (for the next round)
-            turn_stop = "end_turn"
+            turn_stop, turn_sequence = "end_turn", None
             round_usage: dict = {}
             async for name, ev in src:
                 if name == "__comment__":
                     yield (ev + "\n\n").encode()
                     continue
                 t = ev.get("type")
+                if (
+                    t == "ping"
+                ):  # the round is silent (queue, prefill): so is the client
+                    yield _sse("ping", ev)
+                    continue
                 if t == "message_start":
                     m = ev.get("message", {})
                     round_usage.update(m.get("usage") or {})
@@ -1315,6 +1343,14 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                             "delta": dl,
                         },
                     )
+                    # a source mark just closed: its citation goes out with the text
+                    if i in text_acc and sources and "]" in dl.get("text", ""):
+                        if _MARK.search(text_acc[i]):
+                            for c in _sources_for(text_acc[i], sources)[
+                                cited.get(i, 0) :
+                            ]:
+                                cited[i] = cited.get(i, 0) + 1
+                                yield _citation(blocks_map[i], c)
                 elif t == "content_block_stop":
                     i = ev["index"]
                     if i in thinking_blocks:
@@ -1324,21 +1360,15 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     if i not in blocks_map:
                         continue  # a blank text block that was never opened
                     if i in text_acc and text_acc[i] and sources:
-                        for c in _sources_for(text_acc[i], sources):
-                            yield _sse(
-                                "content_block_delta",
-                                {
-                                    "type": "content_block_delta",
-                                    "index": blocks_map[i],
-                                    "delta": {"type": "citations_delta", "citation": c},
-                                },
-                            )
+                        for c in _sources_for(text_acc[i], sources)[cited.get(i, 0) :]:
+                            yield _citation(blocks_map[i], c)
                     yield _sse(
                         "content_block_stop",
                         {"type": "content_block_stop", "index": blocks_map[i]},
                     )
                 elif t == "message_delta":
                     turn_stop = ev.get("delta", {}).get("stop_reason") or turn_stop
+                    turn_sequence = ev.get("delta", {}).get("stop_sequence")
                     round_usage.update(ev.get("usage") or {})
                 elif t == "error":
                     yield _sse("error", ev)
@@ -1494,7 +1524,10 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             st["web_fetch_requests"] = rt.counts["web_fetch"]
         if st:
             usage["server_tool_use"] = st
-        delta: dict[str, Any] = {"stop_reason": stop_reason, "stop_sequence": None}
+        delta: dict[str, Any] = {
+            "stop_reason": stop_reason,
+            "stop_sequence": turn_sequence if stop_reason == "stop_sequence" else None,
+        }
         if rt.container is not None:
             from datetime import datetime
 

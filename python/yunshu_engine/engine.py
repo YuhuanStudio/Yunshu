@@ -202,6 +202,16 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     def has_active_requests(self) -> bool:
         return self._active_count > 0
 
+    def interactive_work(self) -> bool:
+        """An interactive request is queued or running on this model."""
+        runner = self._batch_runner
+        return runner is not None and runner.interactive_work()
+
+    def end_background(self) -> None:
+        """End this model's background requests with a retryable error (a request of the user needs its place)."""
+        if self._batch_runner is not None:
+            self._batch_runner.end_background()
+
     @property
     def has_vision(self) -> bool:
         return self._has_vision
@@ -1136,32 +1146,19 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     def _memory_plan(self, weights: int, apc_gb: float, model_path):
         from . import fallbacks
-        from .memory_admission import (
-            GIB,
-            default_reserve_bytes,
-            kv_bytes_per_token,
-            plan_load,
-        )
+        from .memory_admission import kv_bytes_per_token, plan_for_config
 
-        total = self._memory_total_bytes()
-        reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
         config = getattr(self, "_config", {}) or {}
-        kv_per_token = kv_bytes_per_token(config)
-        if kv_per_token == 0:
+        if kv_bytes_per_token(config) == 0:
             fallbacks.record(
                 "memory_plan_kv_unknown",
                 f"{config.get('model_type') or 'unknown'}: load plan with no readable KV geometry",
             )
-        return plan_load(
-            total,
+        return plan_for_config(
+            config,
             weights,
             apc_gb,
-            kv_per_token=kv_per_token,
-            reserve_bytes=(
-                int(float(reserve) * GIB)
-                if reserve is not None
-                else default_reserve_bytes(total)
-            ),
+            total_bytes=self._memory_total_bytes(),
             model_path=model_path,
         )
 

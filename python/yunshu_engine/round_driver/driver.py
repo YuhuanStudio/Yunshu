@@ -79,6 +79,7 @@ from ..cache_prefill import reserve_prompt_kv
 from ..constrained_spec import PENALTY_CONTEXT, forced_tokens, take_fault
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
+from ..memory_admission import metal_oom_refusal
 from ..prompt_ids import ids_array
 from ..serving.work_scheduler import (
     DECODE_EARLY_TOKENS,
@@ -404,7 +405,7 @@ class Request:
     media: bool = (
         False  # the prompt carries media (APC checkpoints take the media rules)
     )
-    # n-gram speculation (generic layer, greedy rows; opt-in: per-request spec_decode or
+    # n-gram speculation (generic layer, greedy and keyed-sampler rows; opt-in: per-request spec_decode or
     # YUNSHU_NGRAM_DEFAULT). Ignored where the row cannot take it (``RoundDriver.ngram_ok``).
     ngram: bool = False
     # Speech row (generic layer): a ``speech_tap.SpeechTap`` collecting the Thinker accept-layer hidden rows the Talker
@@ -445,7 +446,9 @@ class _Row:
     ngram_logged: bool = False
     adapter_bank: Any = None  # the bank holding this row's adapter reference
     propose_s: float = 0.0  # seconds the drafter took to propose this step's window
-    ngram: Any = None  # NgramDrafter of a greedy generic-layer row that asked for n-gram speculation
+    ngram: Any = (
+        None  # NgramDrafter of a generic-layer row that asked for n-gram speculation
+    )
     nd: int = 0  # how many drafts ``draft_dev`` holds
     rates: list = field(default_factory=list)
     key: Any = None
@@ -503,6 +506,8 @@ class _Row:
     memory_wait_extended: bool = False  # it had its one wait past the deadline
     # the row ended on a fault event (grammar dead end): it leaves like a finished row, and nothing of its reply is stored
     faulted: bool = False
+    # its own processors or constraint raised: the row fails at its next event, the step goes on for the others
+    code_fault: BaseException | None = None
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
     # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
     inline_at: int = 0
@@ -557,6 +562,22 @@ PIPELINE_BLOCKERS = {
     "sampling": "mirostat: its state (mu) is updated from each token on the host (keyed and random-key draws are pure in the draw index: pipelined)",
     "penalty": "a drafting, n-gram or generic-layer penalty row: its counts are updated on the host after each token (a plain keyed row counts on the device: ahead_penalty)",
 }
+
+
+def _row_broke(row: _Row, exc: BaseException) -> None:
+    """Record that one row's own code raised. A processor that reads a value evaluates the whole step's graph, so a GPU
+    failure (timeout, hang, refused allocation) surfaces there too: that is nobody's own fault and goes up."""
+    text = str(exc)
+    if (
+        isinstance(exc, MemoryError)
+        or text.startswith(("[METAL]", "[metal::"))
+        or metal_oom_refusal(exc) is not None
+    ):
+        raise exc
+    logger.warning("a request's processor or constraint failed: %r", exc, exc_info=True)
+    fallbacks.record("row_code_failed", repr(exc))
+    exc.__traceback__ = None  # its frames hold the step's arrays
+    row.code_fault = exc
 
 
 class RoundDriver:
@@ -691,6 +712,8 @@ class RoundDriver:
                     depth,
                     min_match=HEAD_MIN_MATCH,
                     needs_head=self.head is not None,
+                    # every window verifies a sampled row through its keyed sampler, so a sampled row may copy
+                    sampled=True,
                     label="head" if self.head is not None else "n-gram",
                 )
         # the drafter batch (DFlash rows own their step) replaces the layer decode set when there is one
@@ -789,10 +812,11 @@ class RoundDriver:
         with hit_stages.stage("flush"):
             self.flush_checkpoints()  # a lookup must see what earlier requests captured
         t_build = time.perf_counter()
+        ngram = self.ngram_ok(req)
         keyed = None
         if (
             req.sampling is not None
-            and req.draft
+            and (req.draft or ngram)
             and self._processors_draft(req.processors, req.logprobs, req.guide)
             and keyed_sampling.supports(req.sampling)
         ):
@@ -811,7 +835,6 @@ class RoundDriver:
             and self._processors_draft(req.processors, req.logprobs, req.guide)
             and (req.sampling is None or keyed is not None)
         )
-        ngram = self.ngram_ok(req)
         row = _Row(
             req=req,
             cache=self._new_cache(),
@@ -955,13 +978,13 @@ class RoundDriver:
 
     def ngram_ok(self, req: Request) -> bool:
         """Whether ``req`` takes the model-free n-gram drafter: the generic layer only (packed
-        layers keep their batch-invariant tree verify), a greedy row without guide or thinking budget,
+        layers keep their batch-invariant tree verify), a greedy or keyed-sampler row without guide or thinking budget,
         with windowable processors. Logprobs do not exclude a row: the draw never depends on them and a
         window reports each row through its own one-row reduction (``row_logprobs``), the plain step's bits."""
         return bool(
             req.ngram
             and self.layer.caps.ngram
-            and req.sampling is None
+            and (req.sampling is None or keyed_sampling.supports(req.sampling))
             and req.guide is None
             and req.budget is None
             and req.prompt_logprobs is None
@@ -1881,6 +1904,40 @@ class RoundDriver:
                 return r.salt, list(r.ckpts)
         return None
 
+    def reference_pending(self, handle: Any, n: int) -> str | None:
+        """``"join"`` while the row of ``handle`` holds the reference checkpoint at ``n`` it will publish when it joins
+        the decode batch, ``"end"`` when at the end of its reply, else None."""
+        for r in self.rows:
+            if r.req.handle is handle:
+                point = r.reference_point
+                return point[4] if point is not None and point[0] == n else None
+        return None
+
+    def late_publication(self, handle: Any, n: int) -> str | None:
+        """``reference_pending`` for a row that has not captured ``n`` yet: what ``_reference_capture`` will do with
+        its final planned checkpoint, from the K/V size it is heading for."""
+        for r in self.rows:
+            if r.req.handle is not handle:
+                continue
+            if r.reference_point is not None and r.reference_point[0] == n:
+                return cast("str | None", r.reference_point[4])
+            if n == r.inline_at:
+                return None  # stored the ordinary way, at the first token
+            min_gb = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB"))
+            if r.apc is None or min_gb <= 0 or n != max(r.ckpts, default=0):
+                return None
+            size = 0.0
+            for c in self.layer.apc_view(r.cache) if r.cache is not None else []:
+                keys, values = getattr(c, "keys", None), getattr(c, "values", None)
+                if isinstance(keys, mx.array) and isinstance(values, mx.array):
+                    size += (keys.nbytes + values.nbytes) * n / max(1, keys.shape[-2])
+            if size < min_gb * (1 << 30):
+                return None
+            if self._republishes():
+                return "join"
+            return None if self.layer.caps.slot_decode else "end"
+        return None
+
     def flush_checkpoints(self, apcs: list | None = None) -> None:
         """Evaluate and publish the captured checkpoints (after the tokens were emitted).
         ``apcs``: only those coordinators -- the per-row flush point (SPEC-65b Q2). None: all of
@@ -1969,6 +2026,7 @@ class RoundDriver:
             engagement.request_end(
                 mtp=self.head is not None and any(r.generated for r in gone),
                 tokens=max((r.generated for r in gone), default=0),
+                batch=self.batch,
             )
         if gone and self.head is not None and any(r.generated for r in gone):
             # what the draft-depth allocator believed when this reply ended: per-width step cost,
@@ -2240,6 +2298,9 @@ class RoundDriver:
                     # this one request: ``_row_fault``) and keep the step going for the other rows
                     req.guide.fault = exc
                     mask = None
+                except Exception as exc:  # noqa: BLE001 - one row's constraint, not the step's
+                    _row_broke(row, exc)
+                    mask = None
                 if mask is not None:
                     # This row's slice only; other packed distributions stay intact.
                     masked = apply_bitmask(lg[off : off + n], mask)
@@ -2249,14 +2310,18 @@ class RoundDriver:
                 # the request's processors on every window row, in list order, after the guide's
                 # mask (a mask is -inf: the order only matters to top-n-sigma, and the plain row
                 # and the window take the same one)
-                masked = window_processed(
-                    req.processors,
-                    lg[off : off + n],
-                    row.context,
-                    row.generated + ahead,  # a draw queued ahead is that much later
-                    host,
-                    None,
-                )
+                try:
+                    masked = window_processed(
+                        req.processors,
+                        lg[off : off + n],
+                        row.context,
+                        row.generated + ahead,  # a draw queued ahead is that much later
+                        host,
+                        None,
+                    )
+                except Exception as exc:  # noqa: BLE001 - the request's own processor
+                    _row_broke(row, exc)
+                    masked = lg[off : off + n]
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
             # A row is processed either by the device branches here or one row at a time by ``_processed``
@@ -2280,12 +2345,16 @@ class RoundDriver:
                 # static bans and biases (alone or beside the one penalty below): every window row gets
                 # the mask a plain row applies (``pure_at``), so a drafting row verifies against the same
                 # distributions; the penalty row draws by argmax or the keyed sampler, never ``_processed``
-                masked = static_rows(
-                    req.processors,
-                    row.penalty,
-                    row.generated + ahead,
-                    lg[off : off + n],
-                )
+                try:
+                    masked = static_rows(
+                        req.processors,
+                        row.penalty,
+                        row.generated + ahead,
+                        lg[off : off + n],
+                    )
+                except Exception as exc:  # noqa: BLE001 - the request's own processor
+                    _row_broke(row, exc)
+                    masked = lg[off : off + n]
                 lg = mx.concatenate([lg[:off], masked, lg[off + n :]], axis=0)
                 greedy = None
             if (
@@ -2350,12 +2419,16 @@ class RoundDriver:
                 # already processed above (or nothing to apply): every row of the window
                 x = lg[off : off + n]
             else:
-                x = self._processed(
-                    row,
-                    lg[off : off + 1],
-                    first=it.kind == "p",
-                    feed=feeds.get(id(row)) if feeds else None,
-                )
+                try:
+                    x = self._processed(
+                        row,
+                        lg[off : off + 1],
+                        first=it.kind == "p",
+                        feed=feeds.get(id(row)) if feeds else None,
+                    )
+                except Exception as exc:  # noqa: BLE001 - the request's own processor
+                    _row_broke(row, exc)
+                    x = lg[off : off + 1]
             if row.base is not None:
                 x = draw_logits(x)
             lp = row_logprobs(x)
@@ -2413,6 +2486,15 @@ class RoundDriver:
     def step(self) -> list[Event]:
         stall_reporter.beat()
         self.failed = []
+        for row in [r for r in self.rows if r.broken]:
+            # a failed window could not be undone (the decode set's mark): it must not be stepped again
+            self.remove(row.req.handle, failed=True)
+            self.failed.append(
+                (
+                    row.req.handle,
+                    RuntimeError("the request's state is unusable after a failed step"),
+                )
+            )
         try:
             return self._step_impl()
         finally:
@@ -2496,7 +2578,7 @@ class RoundDriver:
         # Shortest remainder first: a restored prompt (a few rows to run) would
         # otherwise ride behind a whole 2048-row span of a cold one (~1.9 s on the
         # 27B); it finishes in tens of milliseconds, so it goes ahead.
-        out = self._prefill_isolated(self._short_first(waiting), decoding)
+        out = self._prefill_isolated(self._prefill_order(waiting), decoding)
         # A checkpoint ends a row's span for the step (the snapshot is taken from
         # the cache after it), so a prompt's last atoms arrive one step apart and
         # its first token waited a whole multi-row step per atom (8 x 1K: 8.3 s for
@@ -2512,6 +2594,8 @@ class RoundDriver:
         # step owes a streaming row. Alone, the trailing atoms still run now.
         if not decoding:
             for _ in range(FINISH_STEPS):
+                if any(r.memory_wait_until for r in self.rows):
+                    break  # a row waits for room: no extra atoms past it
                 near = [
                     r
                     for r in self.rows
@@ -2524,6 +2608,21 @@ class RoundDriver:
                 out += self._prefill_isolated(near, decoding)
         self._credit_prefill(time.perf_counter() - prefill_started, decoding)
         return out
+
+    def _prefill_order(self, waiting: list) -> list:
+        """The rows of the next prefill step: ``_short_first``, except around a row waiting for the SSD writer to free
+        its chunk's room. No prompt younger than it starts (it would take that room, and the older one be refused at
+        its deadline), and it is not ranked among the others: asked again every step, it must not be the whole step."""
+        at = next((i for i, r in enumerate(waiting) if r.memory_wait_until), None)
+        if at is None:
+            return self._short_first(waiting)
+        held = [r for r in waiting if r.memory_wait_until]
+        rest = [
+            r
+            for i, r in enumerate(waiting)
+            if not r.memory_wait_until and (i < at or r.done > 0)
+        ]
+        return held + (self._short_first(rest) if rest else [])
 
     def _short_first(self, waiting: list) -> list:
         """Prompts much shorter than the longest waiting one run first, shortest first; the
@@ -3386,7 +3485,9 @@ class RoundDriver:
             extra, row.ahead, row.ahead_extra = row.ahead_extra, None, None
             self.ahead_steps += 1
             self._emit(row, [tok], extra, events)
-        self._close_open(any(not r.finished for r in rows))
+        # kept whole, also for the rows that finished here: the queued forward's input is the token BEFORE the one just
+        # emitted, a position a normal finish holds (only _drop_ahead rolls a queued step back)
+        self._close_open(True)
         gone = [r for r in rows if r.finished]
         self.rows = [r for r in self.rows if not r.finished]
         self._release(gone)
@@ -3601,7 +3702,7 @@ class RoundDriver:
             # allocation prices from measured steps of its own path (SPEC-27 lead review 12-15)
             self._cost_curve(len(rows), self._verify_mode(len(rows))).observe(at, ms)
         self._chain_deep = 0
-        engagement.step(sum(lens))
+        engagement.step(sum(lens), self.batch)
 
         events: list[Event] = []
         used_all: list[int] = []
@@ -3821,6 +3922,11 @@ class RoundDriver:
                 ]
             return lp
 
+        fault = getattr(row, "code_fault", None)
+        if fault is not None:
+            row.generated += 1
+            self._fault_row(row, committed[0], fault, out)
+            return 1
         per_row = isinstance(extra, PerRow)
         lp = report(committed[0], extra[0] if per_row else extra)
         row.drafts, row.draft_dev, row.nd = [], None, 0
@@ -3842,10 +3948,14 @@ class RoundDriver:
                 self._fault_row(row, t, error, out)
                 break
             if row.req.guide is not None:
-                guide_cut = row.req.guide.arms(t)
-                row.req.guide.feed(t)
-                # a forced call the grammar rejects records its fault in ``feed``: it fails at this event too
-                rejected = take_fault(row.req.guide)
+                try:
+                    guide_cut = row.req.guide.arms(t)
+                    row.req.guide.feed(t)
+                    # a forced call the grammar rejects records its fault in ``feed``: it fails at this event too
+                    rejected = take_fault(row.req.guide)
+                except Exception as exc:  # noqa: BLE001 - one row's constraint, not the step's
+                    _row_broke(row, exc)
+                    rejected = row.code_fault
                 if rejected is not None:
                     self._fault_row(row, t, rejected, out)
                     break
