@@ -530,8 +530,6 @@ class _Setup:
         self.rt: ServerToolRuntime | None = None
         self.mcp_specs: dict[str, dict] = {}
         self.mcp_lists: dict[str, list[dict]] = {}
-        # hosted tools renamed because a client function has their name: usual name -> the one used
-        self.renamed: dict[str, str] = {}
 
 
 def _input_items(req) -> list[dict]:
@@ -661,13 +659,6 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         return _err(403, outward.REFUSED, "lan_tools_disabled", "tools")
     if s.mcp_specs and not settings.get("YUNSHU_MCP_CONNECTOR"):
         return _err(400, "The MCP tool is disabled (YUNSHU_MCP_CONNECTOR=0).")
-    # a function the client declared is the client's: a hosted tool of the same name moves aside
-    client_names = {t.get("name") for t in s.client_tools}
-    for d in s.defs:
-        if d.fname in client_names:
-            usual = d.fname
-            d.fname = unused_fname(usual, client_names | {x.fname for x in s.defs})
-            s.renamed[usual] = d.fname
     s.rt = ServerToolRuntime(
         s.defs, request.app.state.registry if request is not None else None
     )
@@ -1128,7 +1119,6 @@ def _inner_request(
     tools: list[dict],
     first: bool,
     used_output: int = 0,
-    renamed: dict[str, str] | None = None,
 ):
     from ..wire.parsers.responses import ResponseInputText, ResponseTool
 
@@ -1144,12 +1134,9 @@ def _inner_request(
         "web_search",
         "web_search_preview",
     ):
-        tc = {
-            "type": "function",
-            "name": (renamed or {}).get("web_search", "web_search"),
-        }
+        tc = {"type": "function", "name": "web_search"}
     elif isinstance(tc, dict) and tc.get("type") in ("code_interpreter", "shell"):
-        tc = {"type": "function", "name": (renamed or {}).get(tc["type"], tc["type"])}
+        tc = {"type": "function", "name": tc["type"]}
     elif isinstance(tc, dict) and tc.get("type") == "mcp":
         tc = "auto"
     upd: dict = {}
@@ -1224,15 +1211,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
         for dec in decisions:
             r = dec["request"]
             label, tname = r.get("server_label"), r.get("name")
-            # by what the tool is, not by its usual name: a taken name carries a suffix
-            fname = next(
-                (
-                    d.fname
-                    for d in rt.defs.values()
-                    if (d.server_name, d.tool_name) == (label, tname)
-                ),
-                safe_fname(f"{label}__{tname}"),
-            )
+            fname = safe_fname(f"{label}__{tname}")
             call = {
                 "id": _new_id("mcp_"),
                 "type": "mcp_call",
@@ -1249,7 +1228,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             yield run.ev(
                 "response.mcp_call.in_progress", item_id=call["id"], output_index=idx
             )
-            if dec["approve"] and fname in rt.defs and rt.defs[fname].kind == "mcp":
+            if dec["approve"] and fname in rt.defs:
                 async for b in _finish_mcp(run, rt, idx, call, fname, cap):
                     yield b
             else:
@@ -1295,7 +1274,6 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 tools,
                 first=(rnd == 0 and not hist),
                 used_output=used,
-                renamed=setup.renamed,
             )
             with contextlib.suppress(Exception):
                 request.state._forced_response_id = run.id
