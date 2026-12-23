@@ -7,7 +7,9 @@ Cold pass: each turn with the cache and the image features cleared. The run fail
 cold turn's tokens (logprobs within --tol). A wrong answer that the cold run also gives is the model's and is reported,
 not failed.
 
-    vision_family_table.py MODEL [--short]     (--short: no long system text, a conversation of a few hundred tokens)
+    vision_family_table.py MODEL [--short] [--text]
+
+--short: no long system text, a conversation of a few hundred tokens. --text: the pictures written as text (control).
 """
 
 from __future__ import annotations
@@ -49,10 +51,19 @@ def conversation(short: bool, image=picture) -> list[tuple[list[dict], int]]:
     ]
     turns = []
     for number in NUMBERS:
-        parts = [
-            {"type": "image_url", "image_url": {"url": image(number)}},
-            {"type": "text", "text": ASK},
-        ]
+        if (
+            image is None
+        ):  # the text control: the same turns with the picture written out
+            parts = (
+                f"The picture shows the number {number}. "
+                + "It is black on white. " * 10
+                + ASK
+            )
+        else:
+            parts = [
+                {"type": "image_url", "image_url": {"url": image(number)}},
+                {"type": "text", "text": ASK},
+            ]
         history.append({"role": "user", "content": parts})
         turns.append((list(history), number))
         history.append({"role": "assistant", "content": str(number)})
@@ -120,7 +131,7 @@ async def main(args) -> int:
 
     engine = Engine(args.model)
     await engine.start()
-    turns = conversation(args.short)
+    turns = conversation(args.short, image=None if args.text else picture)
     warm = [await run_turn(engine, p, n) for p, n in turns]
     cost = getattr(engine._apc_backend, "media_restore_cost", None)
     skips = getattr(cost, "skips", 0)
@@ -140,6 +151,7 @@ async def main(args) -> int:
     row = {
         "model": os.path.basename(args.model.rstrip("/")),
         "short": args.short,
+        "text": args.text,
         "cache": engine._apc_backend is not None,
         "cached": [w["cached"] for w in warm],
         "prompt": [w["prompt"] for w in warm],
@@ -157,5 +169,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("model")
     ap.add_argument("--short", action="store_true")
+    ap.add_argument("--text", action="store_true")
     ap.add_argument("--tol", type=float, default=0.05)
     sys.exit(asyncio.run(main(ap.parse_args())))
