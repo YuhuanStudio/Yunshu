@@ -22,7 +22,7 @@ SEED = 20261223
 SIZES = (350, 520, 735, 1050, 1500, 2100, 3000, 4200, 6000, 8400, 11500, 14000)
 PER_KIND = 48
 ASSISTANT = "<|im_start|>assistant\n<think>\n"
-# half of the conversations think before they answer. Without a thought the served 4-bit Qwen4 is unstable at the first answer token (B-540)
+# half of the conversations think before they answer: both are everyday requests, and their first tokens differ
 CLOSED = "\n</think>\n\n"
 END = "<|im_end|>\n"
 

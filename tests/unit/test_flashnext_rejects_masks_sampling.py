@@ -119,7 +119,7 @@ def test_drafted_rows_emit_the_serial_tokens(
     assert got == serial
 
 
-def _windows(monkeypatch, truth, seen):
+def _windows(monkeypatch, truth, seen, width_of=None):
     """Every step is a window of 3 to 8 positions over the serial run's tokens with one wrong token; its place goes round and differs between the rows."""
     turn = {}
 
@@ -128,6 +128,8 @@ def _windows(monkeypatch, truth, seen):
             return []  # as the driver itself: such a row draws in serial order only
         tokens, i = truth[row.req.handle], row.req.handle
         turn[i] = t = turn.get(i, i) + 1
+        if width_of is not None:
+            width_of[i] = 1
         draft = list(tokens[row.generated : row.generated + 2 + t % 6])
         draft = draft[: len(tokens) - row.generated - 1]
         if len(draft) < 2:
@@ -135,6 +137,8 @@ def _windows(monkeypatch, truth, seen):
         at = (t // 2) % len(draft)
         draft[at] = draft[at] - 1 if draft[at] else 1
         seen.append((len(draft) + 1, at + 1))
+        if width_of is not None:
+            width_of[i] = len(draft) + 1
         return draft
 
     monkeypatch.setattr(rd.RoundDriver, "_forced_window", window)
@@ -183,18 +187,15 @@ def test_state_of_a_rejected_draft_that_is_kept_is_caught(tiny, monkeypatch):
     """A rollback that keeps one rejected position too many: the tokens differ, so the identities above are not vacuous."""
     lm, _ = tiny
     serial = _serial(lm, tokens=48)
-    seen, kept_too_much = [], []
-    _windows(monkeypatch, serial, seen)
+    kept_too_much, width_of = [], {}
+    _windows(monkeypatch, serial, [], width_of)
     original = rd.commit_rows
 
     def commit(batch, used):
         # in every window of this test the rows behind ``used`` were rejected, so there is always one to keep
-        room = [n > 1 for n in widths(batch)]
+        room = [width_of[r.req.handle] > 1 for r in batch.rows]
         kept_too_much.append(any(room))
         return original(batch, [u + r for u, r in zip(used, room, strict=True)])
-
-    def widths(batch):
-        return [t.length for t in batch._last]
 
     monkeypatch.setattr(rd, "commit_rows", commit)
     got, _ = _run(lm, range(len(PROMPTS)), tokens=48)

@@ -916,8 +916,9 @@ the stock `mlx_vlm` forward and with `MLX_ENABLE_TF32=0`, because an M5 computes
 the attention and the GDN recurrence. It does not depend on the base commit: one capture serves every verdict on a checkpoint.
 
 It also runs every window with the input moved by one float32 unit. Where that alone moves the first answer token by more than 0.02 nats, the model does not fix the answer and no
-arithmetic is right: the prompt is left out of the `:answer` paths, and the report says how many were. With fewer than 60 prompts left there is no verdict on them. The served
-4-bit Qwen4-35B-A3B has many such prompts when it answers without thinking, so half of the conversations think first.
+arithmetic is right: the prompt is left out of the `:answer` paths, and the report says how many were. With fewer than 60 prompts left there is no verdict on them. On
+Qwen4-35B-A3B-oQ4e-mtp these are 16 of 288 prompts, with and without a thought alike: exact float32 fixes almost every answer, in one span or in two. The served bf16 arithmetic is what
+moves them. It costs about 0.13 nats and 14 % of the first choices at the first answer token, against 0.02 nats and 5 % on plain text.
 
 `yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice and one neutral arm. It says whether sound arms pass and how far two runs of one commit
 lie apart.

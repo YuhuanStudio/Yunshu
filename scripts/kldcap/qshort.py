@@ -260,6 +260,6 @@ def last_tokens(ref, teacher: Path, path: str) -> dict[str, float]:
 
 
 def unstable(ref, teacher: Path) -> set[str]:
-    """The prompts whose answer the model itself does not fix: one unit in the last place of the input moves exact float32 further than the arms lie from it. No
-    arithmetic is right there, so nobody is judged by them (B-522, B-540)."""
+    """The prompts whose answer the model itself does not fix: one unit in the last place of the input moves exact float32 by more than ``UNSTABLE``. No arithmetic is
+    right there, so nobody is judged by them. They are few (16 of 288 on Qwen4-35B-A3B oQ4e)."""
     return {k for k, kl in last_tokens(ref, teacher, "nudge").items() if kl > UNSTABLE}
