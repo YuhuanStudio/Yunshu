@@ -4311,22 +4311,25 @@ tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 
 [[exclude]]
 id = "apicell:include/responses/background"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe logprobs_include: same as non-stream"
+kind = "unit-tested"
+reason = "include=[message.output_text.logprobs] turns logprobs on; the wire probe checks the engine call for this cell"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:include/responses/nonstream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe logprobs_include: include=[message.output_text.logprobs] does not turn logprobs on; only the extension logprobs:true does, so the official SDK form returns none"
+kind = "unit-tested"
+reason = "include=[message.output_text.logprobs] turns logprobs on; the wire probe checks the engine call for this cell"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:include/responses/stream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe logprobs_include: same as non-stream"
+kind = "unit-tested"
+reason = "include=[message.output_text.logprobs] turns logprobs on; the wire probe checks the engine call for this cell"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
