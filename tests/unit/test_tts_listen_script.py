@@ -16,3 +16,11 @@ def test_each_case_has_a_voice_a_text_and_a_checkable_answer():
     for voice, _language, text, want in mod.CASES:
         assert re.match(r"[a-z][fm]_", voice) and text
         re.compile(want)
+
+
+def test_the_encoder_workspace_probe_names_its_shapes():
+    path = SCRIPT.with_name("encoder_workspace.py")
+    spec = importlib.util.spec_from_file_location("encoder_workspace", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.SHAPES and max(mod.LENGTHS) == 512

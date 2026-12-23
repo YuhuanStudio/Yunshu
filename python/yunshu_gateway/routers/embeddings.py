@@ -687,6 +687,12 @@ async def _native_embeddings(engine, texts: list[str]) -> list[list[float]] | No
     return out
 
 
+async def _release_batch(engine) -> None:
+    release = getattr(engine, "release_batch", None)
+    if callable(release):
+        await engine_run_on_mlx(engine, release)
+
+
 async def _generate_embeddings(
     engine, texts: list[str], model_id: str = "", pooling_type: str | None = None
 ) -> list[list[float]]:
@@ -709,6 +715,7 @@ async def _generate_embeddings(
         vecs = await run_sliced(
             engine, lambda part: engine.pool(part, pooling_type), texts
         )
+        await _release_batch(engine)
         # pool() returns UN-normalized vectors, but embed() (the
         # auto-detect path) returns L2-normalized ones and the OpenAI/vLLM
         # contract is unit vectors. L2-normalize here so the override doesn't
@@ -730,7 +737,9 @@ async def _generate_embeddings(
         # embed() is synchronous and does GPU work: run on the MLX thread
         from yunshu_engine.engine_work import run_sliced
 
-        return cast(list[list[float]], await run_sliced(engine, engine.embed, texts))
+        out = await run_sliced(engine, engine.embed, texts)
+        await _release_batch(engine)
+        return cast(list[list[float]], out)
 
     # Fallback: pooled hidden states of the served language model (no dedicated embedder).
     tokenizer = getattr(engine, "_tokenizer", None)
