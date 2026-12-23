@@ -43,6 +43,16 @@ def _patchable(value) -> bool:
     return callable(value) or isinstance(value, (staticmethod, classmethod, property))
 
 
+def _ours(value) -> bool:
+    if isinstance(value, (staticmethod, classmethod)):
+        value = value.__func__
+    try:
+        owner = getattr(value, "__module__", None)
+    except Exception:
+        return False
+    return callable(value) and isinstance(owner, str) and owner.startswith("yunshu_")
+
+
 class Watch:
     def __init__(self, names=watched_name, fake=is_fake):
         self._names = names
@@ -72,9 +82,10 @@ class Watch:
             now = dict(namespace)
             if test is not None:
                 if entry is None:
-                    # imported during this test: only a test's own value can be told apart
+                    # imported during this test, so there is no "before": a test's own value, or one of
+                    # Yunshu's (upstream never imports it), is already a patch
                     for attr, value in now.items():
-                        if self._fake(value):
+                        if self._fake(value) or _ours(value):
                             self._note(target, label, attr, _MISSING, value, test)
                 else:
                     before = entry[2]

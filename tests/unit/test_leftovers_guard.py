@@ -83,3 +83,15 @@ def test_what_counts_as_a_test_value():
     assert not is_fake(_real_forward)
     assert not is_fake(len)
     assert not is_fake(3)
+
+
+def test_a_module_imported_and_patched_within_one_test_is_listed(monkeypatch):
+    module = types.ModuleType("mlx_vlm.models.guardlate")
+    watch = Watch(names=lambda n: n == module.__name__)
+    watch.check(None)  # not imported yet
+    module.kernel = _real_forward
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    watch.check("t::loads_and_installs")
+    assert watch.installs() == [
+        "mlx_vlm.models.guardlate.kernel  first replaced in t::loads_and_installs"
+    ]
