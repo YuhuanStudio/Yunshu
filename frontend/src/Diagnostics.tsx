@@ -734,7 +734,7 @@ export function Diagnostics({
                   {check.value}
                 </span>
               </div>
-              {check.key === "engine" && check.status === "offline" && (
+              {check.key === "engine" && status && check.status === "offline" && (
                 <div className="mt-2 pl-4">
                   <RestartControl connection={connection} />
                 </div>
