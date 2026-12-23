@@ -14,7 +14,7 @@ import json
 
 import numpy as np
 
-from . import qstats
+from . import qrule, qstats
 
 DOMAINS = ["prose", "code", "math", "zh"]
 
@@ -63,23 +63,15 @@ def run(
     base = qstats.ArmScores(
         raw["kld"], raw["reg"], raw["top1"], raw["block"], raw["stratum"]
     )
-    arms = {"base": base} | {f"n{i}": make_arm(rng, raw, noise) for i in range(neutral)}
-    pairs = {}
-    for a in arms:
-        for b in arms:
-            if a != b:
-                pairs[(a, b)] = qstats.compare(arms[a], arms[b], DOMAINS, boot=boot)[
-                    "tmax"
-                ]
-    cal = qstats.calibrate(pairs, list(arms), "base")
-    out: dict = {"calibration": cal, "fail_rate": {}}
+    out: dict = {"rule": qrule.VERSION, "fail_rate": {}}
     for shift in shifts:
         fails = 0
         for _ in range(reps):
             cmp = qstats.compare(
                 base, make_arm(rng, raw, noise, shift), DOMAINS, boot=boot
             )
-            fails += qstats.verdict_path(cmp, cal["c"]) == "FAIL"
+            cmp["base"] = {"kld": float(base.kld.mean())}
+            fails += qrule.judge(cmp, "prefill").verdict == "FAIL"
         out["fail_rate"][f"kld x{1 + shift:.2f}"] = fails / reps
     return out
 

@@ -260,10 +260,10 @@ def test_declines_keep_the_base_flow(cpu):
         ("shape", [3000], 1, {}),  # a lone row
         ("shape", [3000] * 13, 1, {}),  # more rows than the kernel's named banks
         ("projections", [2600, 3400], 1, {"dtype": mx.float32}),
-        ("row contract", [2600, 3400], 1, {"mask_row": 1}),
-        ("row contract", [2600, 3400], 1, {"pos3d_row": 1}),
-        ("row contract", [2600, 3400], 1, {"none_pos_row": 0}),
-        ("row contract", [2600, 3400], 1, {"foreign_row": 1}),
+        ("row contract: mask", [2600, 3400], 1, {"mask_row": 1}),
+        ("row contract: positions", [2600, 3400], 1, {"pos3d_row": 1}),
+        ("row contract: positions", [2600, 3400], 1, {"none_pos_row": 0}),
+        ("row contract: cache type", [2600, 3400], 1, {"foreign_row": 1}),
         ("left padding", [2600, 3400], 1, {"pad_row": 1}),
         # the sparse-start split: the base flow reads the offset before its own append, the
         # plan's row loop reads it after pass 1 appended width keys -- either reading splitting

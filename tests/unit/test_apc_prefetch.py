@@ -66,7 +66,7 @@ def _stub(ready, running_driver=True):
     calls = []
 
     class Manager:
-        def prefetch_ready(self, ids, salts):
+        def prefetch_ready(self, ids, salts, memo=None):
             calls.append((tuple(ids), tuple(salts)))
             return ready
 
@@ -125,7 +125,7 @@ def test_a_failing_check_admits(monkeypatch):
     monkeypatch.setattr(settings, "get", lambda k, *a, **kw: True)
     runner, _ = _stub(ready=False)
 
-    def boom(ids, salts):
+    def boom(ids, salts, memo=None):
         raise RuntimeError("index gone")
 
     runner.apc_manager.prefetch_ready = boom
@@ -213,3 +213,33 @@ def test_lookup_phase_timer_accumulates_only_inside_a_lookup():
     finally:
         am._LOOKUP_PHASES.reset(token)
     assert acc["pad"] >= 0.009 and set(acc) == {"pad"}
+
+
+def test_a_waiting_job_searches_the_index_once(tmp_path, monkeypatch):
+    """B-062: every poll between two decode steps converted the prompt and searched the index again."""
+    from yunshu_engine.apc_manager import YunshuAPCManager as APCManager
+
+    files = [tmp_path / "f"]
+    files[0].write_bytes(b"x" * 10)
+    searched = []
+
+    class Prefetcher:
+        answers = iter([False, False, True])
+
+        def ready(self, f):
+            assert list(f) == files
+            return next(self.answers)
+
+    manager = APCManager.__new__(APCManager)
+    manager.__dict__["_prefetcher"] = Prefetcher()
+    monkeypatch.setattr(
+        type(manager),
+        "disk_hit_files",
+        lambda self, ids, extra: searched.append(extra) or files,
+        raising=False,
+    )
+    memo: dict = {}
+    answers = [
+        manager.prefetch_ready([1, 2, 3], [7], min_bytes=1, memo=memo) for _ in range(3)
+    ]
+    assert answers == [False, False, True] and searched == [7]

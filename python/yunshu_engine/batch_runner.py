@@ -114,6 +114,9 @@ class RunStats:
     finish_reason: str | None = None
     stop_string_hit: bool = False  # a user stop string (not EOS) ended the request
     stop_string: str | None = None  # which one
+    stopped_by: str | None = (
+        None  # "repeat": the loop watch ended the reply (finish_reason "length")
+    )
     stop_dropped_tokens: int = 0  # consumed tokens that lie wholly inside / after the matched stop (not in the reply)
     used_apc: bool = False
     used_draft: bool = False
@@ -1740,6 +1743,7 @@ class BatchRunner(SliceHost):
                 )
             if event.finish is not None:
                 stats.finish_reason = event.finish
+                stats.stopped_by = event.stopped_by
                 self._driver_jobs.pop(id(job), None)
                 # the storage tiers learn how fast prefill really is (a lone, long prefill counts)
                 self._cleanup_step(
@@ -3036,7 +3040,9 @@ class BatchRunner(SliceHost):
                 for n in ((False, True) if job.ngram else (False,))
                 for d in (True, False)
             ]
-            ready = manager.prefetch_ready(_keys(job), salts)
+            ready = manager.prefetch_ready(
+                _keys(job), salts, memo=job.__dict__.setdefault("_prefetch_memo", {})
+            )
             if "_prefetch_logged" not in job.__dict__:
                 job.__dict__["_prefetch_logged"] = True
                 logger.info(
@@ -3493,6 +3499,7 @@ class BatchRunner(SliceHost):
             "_restore_ticket",
             "_restore_tried",
             "_prefetch_since",
+            "_prefetch_memo",
             "_idle_released",
             "_wait",
             "_wait_over",

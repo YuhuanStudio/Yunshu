@@ -2893,6 +2893,7 @@
     "python/yunshu_engine/kernels/moe_grouped_gemm.py": "the M5 grouped GEMM of the moe_prefill_grouped feature (ported kernels + their admission; the feature row owns the decision)"
   },
   "settings": {
+    "YUNSHU_REPEAT_STOP_TOKENS": "thinking_budget",
     "YUNSHU_MTP": "draft_family_coverage",
     "YUNSHU_DRAFT": "draft_family_coverage",
     "YUNSHU_SPEC_CALIBRATE": "draft_family_coverage",

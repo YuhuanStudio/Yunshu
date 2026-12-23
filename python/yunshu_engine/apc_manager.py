@@ -7627,13 +7627,23 @@ class YunshuAPCManager(APCManager):
         return ticket
 
     def prefetch_ready(
-        self, token_ids, extra_hashes, min_bytes: int = 64 << 20
+        self,
+        token_ids,
+        extra_hashes,
+        min_bytes: int = 64 << 20,
+        memo: dict | None = None,
     ) -> bool:
         """False while the SSD files this prompt's lookup would read are still being read into memory by the prefetch
         thread (``apc_prefetch``); True when there is nothing to wait for (RAM hit, no hit, small files, or read). The
-        MLX thread then restores from memory instead of blocking every decoding row on the disk."""
+        MLX thread then restores from memory instead of blocking every decoding row on the disk.
+
+        ``memo`` (one dict per waiting job) keeps the files found on the first call: a waiting job asks again before
+        every decode step, and finding them converts and searches the whole prompt each time."""
         from . import apc_prefetch
 
+        if memo is not None and "files" in memo:
+            prefetcher = self.__dict__.get("_prefetcher")
+            return prefetcher is None or prefetcher.ready(memo["files"])
         files: list = []
         for extra in extra_hashes:
             files = self.disk_hit_files(token_ids, extra)
@@ -7652,6 +7662,8 @@ class YunshuAPCManager(APCManager):
             return True
         if size < min_bytes:
             return True
+        if memo is not None:
+            memo["files"] = files
         prefetcher = self.__dict__.get("_prefetcher")
         if prefetcher is None:
             prefetcher = self.__dict__["_prefetcher"] = apc_prefetch.DiskPrefetcher(

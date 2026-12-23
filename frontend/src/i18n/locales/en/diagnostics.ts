@@ -2,6 +2,8 @@ import type zh from "../zh-TW/diagnostics.ts";
 import type { Shape } from "../../types.ts";
 
 const diagnostics: Shape<typeof zh> = {
+  "repair.title": "Reload model?",
+  "repair.message": "Reload {model}? Active requests may prevent the reload.",
   "action.copied": "Copied",
   "action.copy": "Copy diagnostics",
   "action.copyFailed": "Clipboard unavailable",
@@ -97,7 +99,8 @@ const diagnostics: Shape<typeof zh> = {
   "latency.title": "Server latency percentiles",
   loading: "Reading {items}…",
   "observe.badge": "Observe mode: every observability feature is on",
-  "observe.unreadable": "The engine reports observe mode, but /debug is unreadable (it needs the token, or a connection from this Mac).",
+  "observe.unreadable":
+    "The engine reports observe mode, but /debug is unreadable (it needs the token, or a connection from this Mac).",
   "off.body":
     "Start the engine with {flag} and reconnect. An access token is also required, or set {authFlag}. The console never changes engine settings itself.",
   "off.description":
@@ -144,19 +147,26 @@ const diagnostics: Shape<typeof zh> = {
   "verdict.logs": "View logs",
   "preview.toggle": "Preview support bundle",
   "preview.title": "Before you share: what a support bundle contains",
-  "preview.desc": "The two options differ. The engine bundle is written to a file on this machine and never uploaded; the copied diagnostics hold only the responses this page already fetched.",
+  "preview.desc":
+    "The two options differ. The engine bundle is written to a file on this machine and never uploaded; the copied diagnostics hold only the responses this page already fetched.",
   "preview.included": "Included",
   "preview.redacted": "Redacted",
   "preview.excluded": "Excluded",
   "preview.engine": "Download bundle (engine)",
   "preview.page": "Copy diagnostics (this page)",
-  "preview.engine.included": "Versions, platform and package versions; only settings that were changed; paths; health-check results; SSD cache state; recent error lines with their request ids.",
-  "preview.engine.redacted": "Secrets and tokens in settings; input fragments quoted in error lines (shown as [OMITTED]); each line cut to 300 characters.",
-  "preview.engine.excluded": "Prompts, completions, request bodies, model weights.",
-  "preview.page.included": "Engine status, the /debug/system response, and the HTTP status and response of these endpoints: {endpoints}.",
-  "preview.page.redacted": "No extra redaction: only the responses already shown on this page.",
+  "preview.engine.included":
+    "Versions, platform and package versions; only settings that were changed; paths; health-check results; SSD cache state; recent error lines with their request ids.",
+  "preview.engine.redacted":
+    "Secrets and tokens in settings; input fragments quoted in error lines (shown as [OMITTED]); each line cut to 300 characters.",
+  "preview.engine.excluded":
+    "Prompts, completions, request bodies, model weights.",
+  "preview.page.included":
+    "Engine status, the /debug/system response, and the HTTP status and response of these endpoints: {endpoints}.",
+  "preview.page.redacted":
+    "No extra redaction: only the responses already shown on this page.",
   "preview.page.excluded": "Access token, API keys, prompts and completions.",
-  "preview.source": "The engine list follows the bundle's fixed specification; the engine has no route that reports the actual manifest, so this is not a scan of the file you would get.",
+  "preview.source":
+    "The engine list follows the bundle's fixed specification; the engine has no route that reports the actual manifest, so this is not a scan of the file you would get.",
   "realtime.title": "Realtime connection",
   "realtime.idle": "Not tested",
   "realtime.running": "Testing…",
@@ -171,17 +181,23 @@ const diagnostics: Shape<typeof zh> = {
   "realtime.server": "server",
   "realtime.empty": "Not measured",
   "calm.paused.value": "Paused",
-  "calm.paused.hint": "The console is paused for a measurement and resumes by itself.",
+  "calm.paused.hint":
+    "The console is paused for a measurement and resumes by itself.",
   "calm.waiting.value": "Waiting",
-  "calm.waiting.hint": "The engine is restarting or switching; this resumes by itself.",
+  "calm.waiting.hint":
+    "The engine is restarting or switching; this resumes by itself.",
   "realtime.notMeasured": "Not measured yet: press Test connection.",
-  "realtime.serverMissing": "The engine does not report this, so none is shown.",
-  "realtime.note": "This browser opens /v1/realtime once over {scheme} and waits for the first event. It sends no audio and uses no GPU. It measures the path from this browser to the engine, not speech inference latency.",
+  "realtime.serverMissing":
+    "The engine does not report this, so none is shown.",
+  "realtime.note":
+    "This browser opens /v1/realtime once over {scheme} and waits for the first event. It sends no audio and uses no GPU. It measures the path from this browser to the engine, not speech inference latency.",
   "verdict.waiting": "Waiting for the engine",
   "health.engine.paused": "Paused",
-  "health.engine.pausedHint": "Serving is paused ({reason}): inference requests get 503.",
+  "health.engine.pausedHint":
+    "Serving is paused ({reason}): inference requests get 503.",
   "health.models.hintPaused": "Models are unloaded while serving is paused.",
-  "health.debug.hintDenied": "/debug/system was refused: this key needs the admin scope. It does not count toward health.",
+  "health.debug.hintDenied":
+    "/debug/system was refused: this key needs the admin scope. It does not count toward health.",
   "stat.noAccess": "No access",
   "stat.denied": "Not allowed: needs the admin scope",
   "stat.unread": "Could not be read",
