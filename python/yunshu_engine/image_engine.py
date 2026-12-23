@@ -180,6 +180,21 @@ class DenoiseRow:
         return self.step >= self.num_steps
 
 
+def denoise_start_step(num_steps: int, denoise_strength: float) -> int:
+    """The step img2img / inpaint start denoising at, ``num_steps * (1 - strength)`` with two corrections.
+
+    Strength <= 0 keeps the source: ``num_steps`` leaves the loop empty and ``sigmas[num_steps]`` is the trailing 0
+    (one step less would re-render it). Below strength 1 the start is at least 1: at the 4-step Turbo default ``int()``
+    floors 0.8 to 0, whose sigma is pure noise, so the source would be discarded.
+    """
+    if denoise_strength <= 0.0:
+        return num_steps
+    start = max(0, min(int(num_steps * (1.0 - denoise_strength)), num_steps - 1))
+    if denoise_strength < 1.0 and num_steps >= 2:
+        start = max(1, start)
+    return start
+
+
 class ImageGenEngine(ModalityEngine):
     """MLX-native image generation engine.
 
@@ -1208,25 +1223,7 @@ class ImageGenEngine(ModalityEngine):
 
         # Determine the starting step based on denoise_strength
         # Start from step at index: num_steps * (1 - denoise_strength)
-        start_step = int(num_steps * (1.0 - denoise_strength))
-        # denoise_strength<=0 means "keep source exactly" (the docstring above +
-        # the /images router contract). The min(..., num_steps-1) clamp below would force
-        # start_step=num_steps-1 → ONE denoise step that injects sigmas[num_steps-1] noise
-        # (≈0.49 at the Turbo 4-step default) → the source is heavily re-rendered, not kept.
-        # Pin start_step=num_steps so the loop is empty and the blend reads sigma_start=
-        # sigmas[num_steps]=0.0 (the trailing sentinel) → latents = pure source.
-        if denoise_strength <= 0.0:
-            start_step = num_steps
-        else:
-            start_step = max(0, min(start_step, num_steps - 1))
-            # int() floors start_step to 0 at low step counts (the Turbo default
-            # num_steps=4 with the /images/edits default strength=0.8 → int(4*0.2)=0), so
-            # sigma_start=sigmas[0]=1.0 (pure noise) and the SOURCE image is silently
-            # DISCARDED — img2img/edits degrade to plain text-to-image. For any strength<1.0
-            # keep start_step>=1 so the blend starts from a sigma<1.0 and the source
-            # actually influences the result.
-            if denoise_strength < 1.0 and num_steps >= 2:
-                start_step = max(1, start_step)
+        start_step = denoise_start_step(num_steps, denoise_strength)
 
         if start_step == 0 and denoise_strength >= 1.0:
             # Full denoising from pure noise (same as text2img)
@@ -1349,19 +1346,7 @@ class ImageGenEngine(ModalityEngine):
         # the input was PURE noise when it was only strength-noised. The masked
         # region was fed at the wrong sigma every step and over-denoised. Now we
         # pick start_step = num_steps*(1-strength) and blend at sigmas[start_step].
-        start_step = int(num_steps * (1.0 - denoise_strength))
-        # denoise_strength<=0 = keep source exactly (sibling of the img2img fix).
-        # The min(..., num_steps-1) clamp would otherwise force one noise-injecting step.
-        # start_step=num_steps → empty loop + sigma_start=sigmas[num_steps]=0.0 → pure source.
-        if denoise_strength <= 0.0:
-            start_step = num_steps
-        else:
-            start_step = max(0, min(start_step, num_steps - 1))
-            if denoise_strength < 1.0 and num_steps >= 2:
-                # int() floors to 0 at low step counts → sigma_start=1.0 (pure noise)
-                # would silently discard the source. Keep >=1 so the source influences.
-                start_step = max(1, start_step)
-
+        start_step = denoise_start_step(num_steps, denoise_strength)
         sigma_start = sigmas[start_step]
         if start_step == 0 and denoise_strength >= 1.0:
             masked_init = noise

@@ -13,15 +13,3 @@
 """
 
 from __future__ import annotations
-
-
-def test_round_behavior_numerically():
-    import numpy as np
-
-    # a value that truncation and rounding disagree on: 0.5/255 region
-    arr = np.array([[0.5019607843, 0.9999]], dtype=np.float64)  # *255 = 128.0.., 254.97
-    truncated = (arr * 255).astype(np.uint8)
-    rounded = (arr * 255).round().astype(np.uint8)
-    assert (
-        rounded[0, 1] == 255 and truncated[0, 1] == 254
-    )  # rounding recovers the top value
