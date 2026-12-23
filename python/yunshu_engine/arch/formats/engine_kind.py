@@ -104,8 +104,9 @@ VIDEO_NAME_HINTS: tuple[str, ...] = ("wan2.", "-wan-", "ltx-video", "ltxvideo")
 
 # Directory-name rules (lower-cased name), first match wins. A checkpoint with no config.json:
 NAME_RULES_NO_CONFIG: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("vae",), "IMAGE_GEN"),
-    (("depth", "depth_anything"), "IMAGE_GEN"),
+    # a bare VAE or a depth estimator generates no image on its own
+    (("vae", "depth_anything", "depth-anything", "da3nested"), "ENCODER"),
+    (("depth",), "IMAGE_GEN"),
     (("tts", "voice"), "TTS"),
     (("asr", "whisper"), "ASR"),
     (("vision", "vlm", "omni"), "VLM"),
@@ -114,8 +115,9 @@ NAME_RULES_NO_CONFIG: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 # ... and a config whose model_type neither mlx-lm nor mlx-vlm knows:
 NAME_RULES_UNSUPPORTED: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("vae",), "IMAGE_GEN"),
-    (("depth", "depth_anything"), "IMAGE_GEN"),
+    # a bare VAE or a depth estimator generates no image on its own
+    (("vae", "depth_anything", "depth-anything", "da3nested"), "ENCODER"),
+    (("depth",), "IMAGE_GEN"),
     (("tts", "voice"), "TTS"),
     (("asr", "whisper"), "ASR"),
     (("ocr",), "OCR"),
@@ -165,6 +167,9 @@ CARD_KIND_FOR_TYPE: dict[str, str] = {
     "RERANKER": "reranker",
     "CLASSIFIER": "classifier",
     "DECISION": "decision",
+    # not servable on their own: a client that offers chat models must not offer these
+    "DRAFTER": "drafter",
+    "ENCODER": "encoder",
 }
 
 # ModelType.name -> the directory-scan label (model_discovery); a type with no row is "llm"

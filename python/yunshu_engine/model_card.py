@@ -485,6 +485,8 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
         except Exception:
             model_type_name = "LLM"
     kind = engine_kind.CARD_KIND_FOR_TYPE.get(model_type_name, "chat")
+    if engine_kind.is_assistant_vlm(str(config.get("model_type") or "")):
+        kind = "drafter"  # loaded beside its target model by spec decode, never chatted with
     if (
         kind == "classifier"
         and config.get("num_labels", len(config.get("id2label", {})) or 2) == 1

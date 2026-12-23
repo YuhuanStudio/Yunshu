@@ -275,22 +275,23 @@ def _detect_model_type(model_path: str) -> ModelType:
             pass
 
     # Depth estimation models (Depth Anything 3 / DA3Nested): non-standard
-    # config.json with depth_anything_3 module paths, no standard model_type.
+    # config.json with depth_anything_3 module paths, no standard model_type. No route serves depth,
+    # so it is not an image generator: listed as one it was Studio's default image model.
     if not model_type or model_type == "":
         _model_name = config.get("model_name", "").lower()
         _config_str = json.dumps(config).lower()
         if any(
             k in name_lower for k in ("da3nested", "depth_anything", "depth-anything")
         ):
-            return ModelType.IMAGE_GEN
+            return ModelType.ENCODER
         if "depth_anything" in _model_name or "depth_anything" in _config_str:
-            return ModelType.IMAGE_GEN
+            return ModelType.ENCODER
 
     # Image gen: known diffusion model types
     if engine_kind.is_diffusion_type(model_type):
         return ModelType.IMAGE_GEN
-    if "vae" in model_type:
-        return ModelType.IMAGE_GEN
+    if "vae" in model_type:  # a bare VAE: a component, not a generator
+        return ModelType.ENCODER
     if engine_kind.is_assistant_vlm(model_type):
         return ModelType.VLM
     if engine_kind.kind_from_architectures(architectures):

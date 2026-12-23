@@ -92,6 +92,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
+
 - Messages with server tools: a citation is sent as soon as its mark closes, not at the end of the block. Responses: a stored thought that preceded a function call is replayed with that call.
 - A chat request with only system messages is answered; `size: "auto"`, transcription stream events and replies on the old MCP SSE transport behave like the reference API, and stream or format fields a route cannot honour are refused with an error.
 - A MiniMax-M3 tool call whose value contains the format's own element mark is dropped instead of running shortened or reshaped.
