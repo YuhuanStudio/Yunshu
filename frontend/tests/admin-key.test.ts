@@ -76,7 +76,8 @@ test("the key is kept for the tab, and a refused read drops it and is sent witho
   const sent: string[] = [];
   const read = await withAdminKey(conn, false, async (c) => {
     sent.push(c.token);
-    if (c.token === "admin") throw Object.assign(new Error("no"), { status: 401 });
+    if (c.token === "admin")
+      throw Object.assign(new Error("no"), { status: 401 });
     return "read";
   });
   assert.equal(read, "read");
