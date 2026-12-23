@@ -1,3 +1,4 @@
+import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { RestartControl } from "./Service";
 import { reloadModel } from "./admin-settings-api";
 import { pairText } from "./pair-text.ts";
@@ -806,6 +807,15 @@ export function Diagnostics({
                       >
                         {t("settings.config.reloadModel")}: {m.id}
                       </Button>
+                    </div>
+                  ))}
+              {check.key === "models" &&
+                status?.models
+                  .filter((m) => m.memory_taken?.by)
+                  .map((m) => (
+                    <div key={m.id} className="mt-2 pl-4">
+                      <span className="text-xs font-medium">{m.id}</span>
+                      <MemoryTakenNotice model={m} />
                     </div>
                   ))}
               {check.key === "models" && repairState === "failed" && (

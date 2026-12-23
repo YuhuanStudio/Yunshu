@@ -1,3 +1,4 @@
+import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { isCalm } from "./outage-view";
 import { ModelFacts } from "./ModelFacts";
 import {
@@ -300,6 +301,7 @@ export function ModelDetail({
           freeGb={freeGb}
         />
       </header>
+      {model && <MemoryTakenNotice model={model} />}
       {model.loading && (
         <Banner
           tone="amber"

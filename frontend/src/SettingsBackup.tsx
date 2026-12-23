@@ -250,7 +250,7 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
         <FileDropzone
           accept="application/json,.json"
           onFiles={(files) => files[0] && void preview(files[0])}
-          className="w-auto min-h-0 px-3 py-2"
+          className="w-auto min-h-0 px-3 py-2 text-sm"
         >
           {t("settings.backup.choose")}
         </FileDropzone>

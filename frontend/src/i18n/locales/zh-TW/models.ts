@@ -1,4 +1,5 @@
 const models = {
+  "memoryTaken": "這個模型的記憶體已讓給 {by}，下一次首次回答可能較慢。",
   "state.failed": "載入失敗",
   "state.loading": "載入中",
   "state.loaded": "已載入",

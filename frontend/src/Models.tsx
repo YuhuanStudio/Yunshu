@@ -1,3 +1,4 @@
+import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { lazyPart } from "./lazy-page";
 import { isCalm } from "./outage-view";
 import { PageHead } from "./PageHead";
@@ -297,6 +298,7 @@ export function Models({
                       <span>{retention(model)}</span>
                     </div>
                     <FishAudioNotice model={model} />
+                    <MemoryTakenNotice model={model} />
                     {model.loaded && <ModelActivityCell model={model} />}
                     {model.error && (
                       <p className="mt-1 break-words text-xs text-error">
@@ -392,6 +394,7 @@ export function Models({
                             </span>
                           )}
                           <FishAudioNotice model={model} />
+                          <MemoryTakenNotice model={model} />
                           {model.error && (
                             <p
                               className="mt-1 text-xs text-error [overflow-wrap:anywhere]"
