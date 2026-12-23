@@ -759,6 +759,11 @@ def _request_id(mp, cell):
 def _x_yunshu(mp, cell):
     col, mode = _split(cell)
     c, eng = install(mp, Script())
+    if col == "background":
+        with c:
+            got, why = _bg_run(c, {})
+        stats = (got or {}).get("usage", {}).get("x_yunshu")
+        return why or (None if stats and "timings" in stats else "no x_yunshu object")
     path, base = BASE[col]
     r = c.post(path, json={**base, "stream": mode == "stream"})
     if mode == "stream":
@@ -1100,16 +1105,23 @@ CHECKS.update(
                 for k in _ALLNS + ["responses/background"]
             }
         },
+        # the response names the tier that served it, not the one asked for
         "service_tier_echo": {
             k: _echo(
                 {
-                    "chat": r'"service_tier": ?"[a-z_]+"',
-                    "completions": r'"service_tier": ?"[a-z_]+"',
-                    "responses": r'"service_tier": ?"[a-z_]+"',
-                    "messages": r'"service_tier": ?"[a-z_]+"',
-                    "background": r'"service_tier": ?"[a-z_]+"',
+                    "chat": r'"service_tier": ?"default"',
+                    "completions": r'"service_tier": ?"default"',
+                    "responses": r'"service_tier": ?"default"',
+                    "messages": r'"service_tier": ?"standard"',
+                    "background": r'"service_tier": ?"default"',
                 },
-                {c: {"service_tier": "auto"} for c in ALL + ("background",)},
+                {
+                    "chat": {"service_tier": "flex"},
+                    "responses": {"service_tier": "priority"},
+                    "background": {"service_tier": "flex"},
+                    "messages": {"service_tier": "auto"},
+                    "completions": {},
+                },
             )
             for k in _ALLNS + ["responses/background"]
             if not k.startswith("completions")
@@ -1139,7 +1151,7 @@ CHECKS.update(
         "system_prompt": {
             k: _system_prompt for k in _ALLNS[:6] + ["responses/background"]
         },
-        "x_yunshu": {k: _x_yunshu for k in _ALLNS},
+        "x_yunshu": {k: _x_yunshu for k in _ALLNS + ["responses/background"]},
         "error_envelope": {
             k: _error_envelope for k in [*_ALLNS, "responses/background"]
         },

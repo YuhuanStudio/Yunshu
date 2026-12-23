@@ -5813,19 +5813,23 @@
    ],
    "cells": {
     "chat/nonstream": {
-     "s": "partial",
-     "why": "service_tier is accepted but not echoed in the completion (OpenAI returns the tier used)",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/chat.py",
+       "\"service_tier\": \"default\""
+      ]
+     ],
      "probe": "service_tier_echo"
     },
     "chat/stream": {
-     "s": "partial",
-     "why": "service_tier is accepted but not echoed in the completion (OpenAI returns the tier used)",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/chat.py",
+       "\"service_tier\": \"default\""
+      ]
+     ],
      "probe": "service_tier_echo"
     },
     "responses/nonstream": {
@@ -5833,7 +5837,7 @@
      "ev": [
       [
        "python/yunshu_gateway/wire/responses_dialect.py",
-       "req.service_tier"
+       "\"service_tier\": \"default\""
       ]
      ],
      "probe": "service_tier_echo"
@@ -5843,7 +5847,7 @@
      "ev": [
       [
        "python/yunshu_gateway/wire/responses_dialect.py",
-       "req.service_tier"
+       "\"service_tier\": \"default\""
       ]
      ],
      "probe": "service_tier_echo"
@@ -5853,25 +5857,29 @@
      "ev": [
       [
        "python/yunshu_gateway/wire/responses_dialect.py",
-       "req.service_tier"
+       "\"service_tier\": \"default\""
       ]
      ],
      "probe": "service_tier_echo"
     },
     "messages/nonstream": {
-     "s": "partial",
-     "why": "service_tier is accepted but usage.service_tier is not returned",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/anthropic.py",
+       "\"service_tier\": \"standard\""
+      ]
+     ],
      "probe": "service_tier_echo"
     },
     "messages/stream": {
-     "s": "partial",
-     "why": "service_tier is accepted but usage.service_tier is not returned",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/anthropic.py",
+       "\"service_tier\": \"standard\""
+      ]
+     ],
      "probe": "service_tier_echo"
     },
     "completions/nonstream": {
@@ -6402,17 +6410,14 @@
      "probe": "x_yunshu"
     },
     "responses/background": {
-     "s": "partial",
-     "why": "stored background responses carry no x_yunshu object (checked: absent on the polled response)",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/x_yunshu.py",
        "x_yunshu"
       ]
-     ]
+     ],
+     "probe": "x_yunshu"
     },
     "messages/nonstream": {
      "s": "engaged",
@@ -7381,5 +7386,5 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 51
+ "gap_budget": 46
 }

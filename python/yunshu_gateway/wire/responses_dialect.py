@@ -123,7 +123,8 @@ def config_echo(req: ResponsesRequest) -> dict:
         "store": bool(req.store),
         "background": bool(req.background or getattr(req, "background_run", False)),
         "previous_response_id": req.previous_response_id,
-        "service_tier": req.service_tier or "default",
+        # one tier is served, whatever was asked: the response names the one used
+        "service_tier": "default",
         "user": req.user,
         "top_logprobs": req.top_logprobs or 0,
         "max_tool_calls": req.max_tool_calls,

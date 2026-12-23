@@ -215,6 +215,7 @@ class AnthropicEncoder:
                     "output_tokens": 0,
                     "cache_creation_input_tokens": creation,
                     "cache_read_input_tokens": read,
+                    "service_tier": "standard",
                 },
             },
         }
@@ -460,5 +461,5 @@ class AnthropicBody:
             "model": model,
             "stop_reason": self.stop_reason,
             "stop_sequence": self.stop_sequence,
-            "usage": self.usage,
+            "usage": {**self.usage, "service_tier": "standard"},
         }
