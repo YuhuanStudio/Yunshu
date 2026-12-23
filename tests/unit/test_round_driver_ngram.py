@@ -168,14 +168,16 @@ def test_each_concurrent_row_is_timed_on_its_own_forward(monkeypatch):
 
 
 def test_a_seeded_sampled_row_drafts_and_keeps_its_plain_stream():
-    """A keyed draw depends on the logits, the seed and the position only: drafting cannot move the stream."""
+    """A keyed draw depends on the logits, the seed and the position only: drafting cannot move the stream. The
+    temperature is low so the random model still falls into the cycles prompt lookup finds (at 1.0 it never repeats)."""
+    from yunshu_engine.batch_runner import RowParams
+
+    cold = RowParams(temperature=0.05, top_p=1.0, top_k=0, min_p=0.0, seed=5)
     lm = TinyLM()
     ids = prompt(12)
     plain_h, h = handle(), handle()
-    plain = run(
-        make(lm), [req(lm, ids, 40, plain_h, ngram=False, sampling=_params(seed=5))]
-    )
-    out = run(make(lm), [req(lm, ids, 40, h, sampling=_params(seed=5))])
+    plain = run(make(lm), [req(lm, ids, 40, plain_h, ngram=False, sampling=cold)])
+    out = run(make(lm), [req(lm, ids, 40, h, sampling=cold)])
     assert tokens(out, h) == tokens(plain, plain_h)
     assert windows(), "a sampled row never drafted"
 
