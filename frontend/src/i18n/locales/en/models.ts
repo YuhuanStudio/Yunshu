@@ -155,7 +155,7 @@ const models: Shape<typeof zh> = {
   "unload.impact.some":
     "{n} in-flight requests use this model and may be interrupted:",
   "unload.impact.hint":
-    "These are the requests on this model. You can let them finish first, or stop them.",
+    "Active answers will be interrupted if you unload now. You can wait for them to finish.",
   "unload.impact.unattributed":
     "{n} more requests did not report their model and may be affected too.",
   "unload.impact.row": "{phase} · {elapsed} in",

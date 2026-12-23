@@ -146,7 +146,7 @@ const models: Shape<typeof zh> = {
   "unload.impact.none": "当前没有请求使用这个模型。",
   "unload.impact.some": "{n} 个进行中的请求使用这个模型，卸载时可能被中断：",
   "unload.impact.hint":
-    "以上是这个模型上的请求。可以等它们完成，或直接中断。",
+    "现在卸载会中断进行中的回答。也可以等回答完成后再卸载。",
   "unload.impact.unattributed":
     "另有 {n} 个请求没有上报所属模型，也可能受影响。",
   "unload.impact.row": "{phase} · 已 {elapsed}",

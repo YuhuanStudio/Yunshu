@@ -856,7 +856,7 @@ export function Models({
               </>
             )}
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
             <Button variant="secondary" onClick={() => setUnloading(null)}>
               {t("models.unload.keep")}
             </Button>

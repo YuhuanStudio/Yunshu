@@ -34,6 +34,18 @@ const fallbackLabels: Record<
   apc_store_failed: "apcStoreFailed",
 };
 
+const reasonKeys: Record<string, string> = {
+  "paused while requests are served": "paused",
+  "stopped while requests are served": "stopped",
+  "waits until no interactive request is served": "interactive",
+  "waiting behind an earlier request that is held for memory": "memoryRequest",
+  "an interactive request was served in the last moments": "recent",
+  "waits for a quiet server": "quiet",
+  "a timing measurement is running": "timing",
+  "memory is being given back": "memoryReturn",
+  waiting: "waiting",
+};
+
 export function EngineWaits({ status }: { status: Engine["status"] }) {
   const raw = status as unknown as {
     long_waits?: Wait[];
@@ -55,9 +67,14 @@ export function EngineWaits({ status }: { status: Engine["status"] }) {
                   what: w.label ?? w.id,
                   time: elapsed(w.waited_s),
                 })}
-                <span className="text-xs text-muted-foreground">
+                <span
+                  className="text-xs text-muted-foreground"
+                  title={w.reason}
+                >
                   {" · "}
-                  {w.reason}
+                  {reasonKeys[w.reason]
+                    ? t(`diagnostics.waits.reason.${reasonKeys[w.reason]}`)
+                    : w.reason}
                 </span>
               </li>
             ))}
