@@ -216,3 +216,11 @@ def test_a_decimal_point_is_not_a_segment_end():
     text = "啊" * 76 + "約3.14公尺"
     lines = tts_language.segments(text, "z").split("\n")
     assert "".join(lines) == text and any("3.14" in x for x in lines)
+
+
+def test_a_kanji_sentence_of_a_japanese_reply_stays_japanese():
+    assert lang_code("a", "af_heart", "東京都渋谷区", None) == "z"
+    said = "こんにちは。住所は次のとおりです。"
+    assert lang_code("a", "af_heart", "東京都渋谷区", None, context=said) == "j"
+    # Chinese before it does not make it Japanese
+    assert lang_code("a", "af_heart", "東京都渋谷区", None, context="你好。") == "z"
