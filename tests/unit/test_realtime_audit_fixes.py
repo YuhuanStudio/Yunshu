@@ -560,3 +560,11 @@ async def test_unknown_session_field_reports_error_and_applies_known_fields():
     assert error["param"] == "session.unknown_setting"
     assert s.session.instructions == "hello"
     assert any(event["type"] == "session.updated" for event in sent)
+
+
+def test_fields_of_the_reference_session_give_no_error():
+    from yunshu_gateway.realtime.session_config import SessionConfig
+
+    config = SessionConfig()
+    config.update({"id": "sess_1", "tracing": None, "include": [], "temprature": 1})
+    assert [field for field, _ in config.last_errors] == ["temprature"]

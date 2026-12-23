@@ -167,6 +167,22 @@ class SessionConfig:
     # The session fields a client may set. An explicit list, not ``hasattr``: that also matched methods
     # (``update``, ``to_dict``) and internals (``id``, ``_explicit_sampling``), so one ``session.update``
     # could wedge the whole connection.
+    # fields of the OpenAI session object that change nothing here: a client that sends its session back, or sets
+    # tracing, gets no error for them
+    REFERENCE_ONLY = frozenset(
+        {
+            "id",
+            "object",
+            "type",
+            "expires_at",
+            "client_secret",
+            "include",
+            "prompt",
+            "tracing",
+            "audio",
+            "output_modalities",
+        }
+    )
     UPDATABLE = frozenset(
         {
             "model",
@@ -357,7 +373,8 @@ class SessionConfig:
             return changed
         for key, value in data.items():
             if key not in self.UPDATABLE:
-                self.last_errors.append((key, "unknown field"))
+                if key not in self.REFERENCE_ONLY:
+                    self.last_errors.append((key, "unknown field"))
                 continue
             value, error = self._check(key, value)
             if error is not None:
