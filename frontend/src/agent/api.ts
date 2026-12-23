@@ -10,6 +10,7 @@ export interface Harness {
   via: "path" | "npx" | null;
   install: string | null;
   note: string | null;
+  searched_path: string;
 }
 
 export interface Project {

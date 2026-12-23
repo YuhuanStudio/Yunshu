@@ -85,6 +85,7 @@ const shell: Shape<typeof zh> = {
   "nav.section.models": "Models",
   "nav.section.develop": "Develop",
   "page.overview": "Overview",
+  newVersion: "New version available, reload.",
   "page.diagnostics": "Diagnostics",
   "page.models": "Models",
   "page.requests": "Requests",
@@ -144,33 +145,42 @@ const shell: Shape<typeof zh> = {
   "notif.unread": "unread",
   "notif.empty": "No notifications yet",
   "notif.clear": "Clear all",
-  "alert.more": "{n, plural, one {Show # more alert} other {Show # more alerts}}",
+  "alert.more":
+    "{n, plural, one {Show # more alert} other {Show # more alerts}}",
   "alert.watch.errors.action": "See failed requests",
-  "alert.watch.errors.why": "At least 5% of the requests finished in the last minute ended in an error.",
+  "alert.watch.errors.why":
+    "At least 5% of the requests finished in the last minute ended in an error.",
   "alert.watch.errors.title": "Requests are failing",
   "alert.watch.footprint.action": "Open diagnostics",
-  "alert.watch.footprint.why": "Its footprint rose faster than 1 GiB per hour over the last 15-30 minutes. Caches grow on purpose, so this is a warning, not a leak verdict.",
+  "alert.watch.footprint.why":
+    "Its footprint rose faster than 1 GiB per hour over the last 15-30 minutes. Caches grow on purpose, so this is a warning, not a leak verdict.",
   "alert.watch.footprint.title": "Engine memory is growing",
   "notif.view": "View",
   "notif.markAll": "Mark all read",
   "notif.kind.model.loaded.title": "Model loaded",
   "notif.kind.model.loaded.body": "{model}",
   "notif.kind.model.failed.title": "Model failed to load",
-  "notif.kind.model.failed.body": "{model} did not load. Open Models to see why and try again.",
+  "notif.kind.model.failed.body":
+    "{model} did not load. Open Models to see why and try again.",
   "notif.kind.download.done.title": "Download finished",
   "notif.kind.download.done.body": "{model}",
   "notif.kind.download.failed.title": "Download failed",
-  "notif.kind.download.failed.body": "{model} was not downloaded. Retry it from Downloads.",
+  "notif.kind.download.failed.body":
+    "{model} was not downloaded. Retry it from Downloads.",
   "notif.kind.engine.restart.title": "Engine restarted · {time}",
-  "notif.kind.engine.restart.body": "Requests that were running were interrupted; send them again.",
+  "notif.kind.engine.restart.body":
+    "Requests that were running were interrupted; send them again.",
   "notif.kind.engine.offline.title": "Engine unreachable",
-  "notif.kind.engine.offline.body": "No answer since {time}. The console keeps retrying; check that the engine is running.",
+  "notif.kind.engine.offline.body":
+    "No answer since {time}. The console keeps retrying; check that the engine is running.",
   "notif.kind.engine.back.title": "Engine back online",
   "notif.kind.engine.back.body": "Reconnected at {time}.",
   "notif.kind.memory.warn.title": "Memory pressure is high",
-  "notif.kind.memory.warn.body": "{pct}% of memory is in use. Unload a model you are not using or clear caches before it starts to swap.",
+  "notif.kind.memory.warn.body":
+    "{pct}% of memory is in use. Unload a model you are not using or clear caches before it starts to swap.",
   "notif.kind.fivexx.burst.title": "Server errors are rising",
-  "notif.kind.fivexx.burst.body": "{n} server errors in the last minute. Open Requests to see which ones.",
+  "notif.kind.fivexx.burst.body":
+    "{n} server errors in the last minute. Open Requests to see which ones.",
   "keys.close": "Close",
   "keys.title": "Keyboard shortcuts",
   "keys.desc": "Press them outside a text field.",
@@ -182,7 +192,8 @@ const shell: Shape<typeof zh> = {
   "keys.item.stop": "Stop generating (Playground)",
   "keys.item.send": "Send the prompt (Playground)",
   "keys.item.newline": "New line in the prompt (Playground)",
-  "keys.item.editLast": "Edit the last prompt, in an empty composer (Playground)",
+  "keys.item.editLast":
+    "Edit the last prompt, in an empty composer (Playground)",
   "keys.item.saveEdit": "Save an edited prompt and resend (Playground)",
   "engine.live.loading": "Loading",
   "island.trigger": "Open status panel",
@@ -241,7 +252,8 @@ const shell: Shape<typeof zh> = {
   "side.railIdle": "Idle",
   "side.railMore": "{n} more",
   "engine.live.seconds": "{n} s",
-  "footer.engine.pausedHelp": "Serving is paused ({reason}): inference requests are refused.",
+  "footer.engine.pausedHelp":
+    "Serving is paused ({reason}): inference requests are refused.",
   "engines.denied": "This key may not list engines. It needs the admin scope.",
   "engines.unread": "The engine list could not be read.",
 };

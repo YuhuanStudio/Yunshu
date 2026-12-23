@@ -1,3 +1,4 @@
+import { requestTime } from "./i18n/format.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
 import { prefixHit, prefixHitWindow } from "./request-kpi";
@@ -1192,7 +1193,7 @@ export function Requests({
                                 ) : (
                                   <Tooltip>
                                     <TooltipTrigger asChild>
-                                      <span tabIndex={0}>{clock(when)}</span>
+                                      <span tabIndex={0}>{requestTime(when, now)}</span>
                                     </TooltipTrigger>
                                     <TooltipContent>
                                       {t("requests.list.clockTitle", {
@@ -1246,7 +1247,7 @@ export function Requests({
                                     {/* The time column is gone on phones; the time rides on this line. */}
                                     {when != null && (
                                       <span className="sm:hidden">
-                                        {clock(when)}
+                                        {requestTime(when, now)}
                                         {" · "}
                                       </span>
                                     )}

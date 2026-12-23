@@ -26,7 +26,13 @@ const num = (v: unknown): number | null =>
  */
 function attachModels(points: SeriesPoint[], raw: unknown): void {
   const body = raw as { t?: unknown; series?: unknown } | null;
-  if (!body || !Array.isArray(body.t) || !body.series || typeof body.series !== "object") return;
+  if (
+    !body ||
+    !Array.isArray(body.t) ||
+    !body.series ||
+    typeof body.series !== "object"
+  )
+    return;
   const times = body.t as unknown[];
   const series = body.series as Record<string, Record<string, unknown>>;
   const byAt = new Map(points.map((p) => [p.at, p]));
@@ -35,8 +41,11 @@ function attachModels(points: SeriesPoint[], raw: unknown): void {
     if (at == null) return;
     const models: Record<string, ModelSample> = {};
     for (const [id, cols] of Object.entries(series)) {
-      const at_ = (name: string) => (Array.isArray(cols[name]) ? num((cols[name] as unknown[])[i]) : null);
-      const requests = at_("requests"), active = at_("active"), memGb = at_("mem_gb");
+      const at_ = (name: string) =>
+        Array.isArray(cols[name]) ? num((cols[name] as unknown[])[i]) : null;
+      const requests = at_("requests"),
+        active = at_("active"),
+        memGb = at_("mem_gb");
       if (requests == null && active == null && memGb == null) continue;
       models[id] = { requests: requests ?? 0, active: active ?? 0, memGb };
     }
@@ -202,6 +211,7 @@ export async function fetchMetricsHistory(
 
 /** What the console process says about its own view of the engine (`GET /v1/yunshu/console`). */
 export interface ConsoleState {
+  buildId: string | null;
   recording: boolean;
   up: boolean | null;
   /** Epoch ms when the engine's current state (up or down) began. */
@@ -241,6 +251,7 @@ export async function fetchConsoleState(
               ),
             }
           : null,
+      buildId: typeof body.build_id === "string" ? body.build_id : null,
       recording: body.recording === true,
       up: typeof body.up === "boolean" ? body.up : null,
       since: since == null ? null : since * 1000,

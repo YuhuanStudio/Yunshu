@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import collections
 import fnmatch
+import json
 import logging
+import os
 import shutil
 import threading
 import time
@@ -250,13 +252,89 @@ class Job:
 
 
 class DownloadRegistry:
-    def __init__(self, hub: Hub | None = None) -> None:
+    def __init__(self, hub: Hub | None = None, state_path: Path | None = None) -> None:
+        self._state_path = state_path
         self.hub: Hub = hub or HFHub()
         self._jobs: collections.OrderedDict[str, Job] = collections.OrderedDict()
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="yunshu-download")
         # Waiting job ids, next first. The pool only says "run one"; which one is read from here.
         self._queue: list[str] = []
+        self._restore()
+
+    def _restore(self) -> None:
+        if self._state_path is None:
+            return
+        try:
+            records = json.loads(self._state_path.read_text())
+            for record in records:
+                job = Job(
+                    record["repo"],
+                    record.get("revision"),
+                    record.get("patterns"),
+                    Path(record["local_dir"]) if record.get("local_dir") else None,
+                )
+                for key in (
+                    "id",
+                    "state",
+                    "error",
+                    "path",
+                    "created",
+                    "started",
+                    "finished",
+                    "total",
+                    "done",
+                    "files",
+                    "registered",
+                    "already_present",
+                ):
+                    if key in record:
+                        setattr(job, key, record[key])
+                if job.state in ACTIVE:
+                    job.state, job.finished = "paused", time.time()
+                job.finished_event.set()
+                self._jobs[job.id] = job
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError, KeyError):
+            logger.warning("Could not restore download history", exc_info=True)
+
+    def _save(self) -> None:
+        if self._state_path is None:
+            return
+        with self._lock:
+            records = []
+            for job in self._jobs.values():
+                with job._lock:
+                    record = {
+                        key: getattr(job, key)
+                        for key in (
+                            "id",
+                            "repo",
+                            "revision",
+                            "patterns",
+                            "state",
+                            "error",
+                            "path",
+                            "created",
+                            "started",
+                            "finished",
+                            "total",
+                            "done",
+                            "files",
+                            "registered",
+                            "already_present",
+                        )
+                    }
+                    record["local_dir"] = str(job.local_dir) if job.local_dir else None
+                    records.append(record)
+            try:
+                self._state_path.parent.mkdir(parents=True, exist_ok=True)
+                temporary = self._state_path.with_suffix(".tmp")
+                temporary.write_text(json.dumps(records))
+                os.replace(temporary, self._state_path)
+            except OSError:
+                logger.warning("Could not save download history", exc_info=True)
 
     # ── API ────────────────────────────────────────────────────────────
     def submit(
@@ -279,6 +357,8 @@ class DownloadRegistry:
                     j.local_dir,
                 ) == (repo, revision, patterns, local_dir):
                     if j.state == "paused":
+                        if on_complete is not None:
+                            j.on_complete = on_complete
                         self._enqueue(j)
                     return j
             job = Job(repo, revision, patterns, local_dir, on_complete)
@@ -298,6 +378,7 @@ class DownloadRegistry:
             job._samples.clear()
         job.finished_event.clear()
         self._queue.append(job.id)
+        self._save()
         self._pool.submit(self._next)
 
     def _next(self) -> None:
@@ -370,13 +451,14 @@ class DownloadRegistry:
         elif job.state == "paused":
             with job._lock:
                 job.state = "cancelled"
+            self._save()
         return job
 
     def shutdown(self) -> None:
         """Cancel every job and stop the worker: Python joins pool threads at exit, so a running download
         would keep a stopping server alive."""
         for job in self.jobs():
-            self.cancel(job.id)
+            self.pause(job.id)
         self._pool.shutdown(wait=False, cancel_futures=True)
 
     def _trim(self) -> None:
@@ -390,6 +472,7 @@ class DownloadRegistry:
             if job.finished is not None:
                 return
             job.state, job.error, job.finished = state, error, time.time()
+        self._save()
         job.finished_event.set()
 
     def _run(self, job: Job) -> None:
@@ -497,7 +580,9 @@ def get_registry() -> DownloadRegistry:
     global _registry
     with _registry_lock:
         if _registry is None:
-            _registry = DownloadRegistry()
+            from yunshu_engine.settings import state_dir
+
+            _registry = DownloadRegistry(state_path=state_dir() / "downloads.json")
         return _registry
 
 
