@@ -50,7 +50,6 @@ def parse(req: Any, *, json_schema: Any = None) -> CanonicalRequest:
         ),
         prompt_logprobs=req.prompt_logprobs,
         spec_decode=req.spec_decode,
-        priority=req.priority,
         timeout=req.timeout,
         json_schema=json_schema,
         extra={"logits_processors": req.logits_processors},
@@ -121,7 +120,6 @@ class CompletionRequest(RequestCommon):
     best_of: int | None = Field(
         default=None, ge=1, le=128
     )  # OpenAI: server-side best-of selection
-    priority: int = Field(default=0, ge=0, le=100)
     n: int = Field(default=1, ge=1, le=128)
     logits_processors: list | None = (
         None  # SAMP-2: User-provided custom logits processors

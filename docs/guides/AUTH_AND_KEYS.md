@@ -34,6 +34,9 @@ curl -s -X POST localhost:8000/v1/yunshu/keys -H "Authorization: Bearer $YUNSHU_
 curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TOKEN"
 ```
 
+A key with `"class": "background"` (default `interactive`) is for batch jobs and worker agents: its requests run
+only while no interactive request is served ([Request classes](REQUEST_CLASSES.md)).
+
 `PATCH`, `DELETE` and `POST /v1/yunshu/keys/{id}/rotate` edit, remove and re-issue a key; per-key daily
 usage (requests, prompt, completion and cached tokens, errors) is under `GET /v1/yunshu/usage`.
 Over a quota the answer is `429` in the route's own error dialect with `Retry-After`. Details:

@@ -372,6 +372,7 @@ def plan_for_config(
 MEMORY_LIMIT_MARK = "[memory_limit] "
 PROMPT_TOO_LONG_MARK = "[prompt_too_long] "
 MEMORY_BUSY_MARK = "[memory_busy] "
+YIELDED_MARK = "[background_yielded] "
 # seconds a client waits before retrying a prompt that other work's memory kept out
 BUSY_RETRY_S = 5
 STOPPED_MARK = "[engine_stopped] "
@@ -383,6 +384,9 @@ def memory_limit_error(text: str) -> Exception | None:
     reports failures as text through its output queue)."""
     if text.startswith(STOPPED_MARK):
         return EngineStoppedError(text[len(STOPPED_MARK) :])
+    if text.startswith(YIELDED_MARK):
+        seconds, _, detail = text[len(YIELDED_MARK) :].partition(" ")
+        return BackgroundYieldedError(detail, int(seconds))
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
     if text.startswith(MEMORY_OTHER_MARK):
@@ -402,6 +406,8 @@ def refusal_text(exc: BaseException) -> str:
     """The engine error string for an admission refusal or a stop (``memory_limit_error`` reads it back)."""
     if isinstance(exc, EngineStoppedError):
         return STOPPED_MARK + str(exc)
+    if isinstance(exc, BackgroundYieldedError):
+        return f"{YIELDED_MARK}{exc.retry_after_s} {exc}"
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
     if isinstance(exc, OtherModelMemoryError):
@@ -456,6 +462,11 @@ class MemoryBusyError(MemoryAdmissionError):
     def __init__(self, detail: str, retry_after_s: int) -> None:
         super().__init__(detail)
         self.retry_after_s = retry_after_s
+
+
+class BackgroundYieldedError(MemoryBusyError):
+    """A background request that had produced tokens gave its memory to an interactive one. The engine starts it again
+    by itself when its client has seen nothing yet (``GenerateMixin.generate_stream``)."""
 
 
 class PromptTooLongError(MemoryAdmissionError):

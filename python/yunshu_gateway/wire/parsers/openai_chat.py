@@ -62,7 +62,6 @@ def parse(
         # only the non-stream body carries prompt logprobs; a stream never reads them
         prompt_logprobs=None if req.stream else req.prompt_logprobs,
         spec_decode=req.spec_decode,
-        priority=req.priority,
         timeout=req.timeout,
         json_schema=json_schema,
         tool_kwargs=native_tool_kwargs(
@@ -140,7 +139,6 @@ class ChatCompletionRequest(RequestCommon):
     thinking_budget: int | None = Field(default=None, ge=1, le=MAX_THINKING_BUDGET)
     reasoning_effort: str | None = None
     stop_token_ids: list[int] | None = None
-    priority: int = Field(default=0, ge=0, le=100)
     xtc_probability: float = Field(default=0.0, ge=0.0, le=1.0)
     xtc_threshold: float = Field(
         default=0.0, ge=0.0, le=0.5

@@ -52,6 +52,8 @@ from .memory_admission import (
     read_host,
     working_set_bytes,
 )
+from .request_tracker import current_priority
+from .serving.work_scheduler import POLICY, PRESENCE
 
 logger = logging.getLogger(__name__)
 
@@ -476,6 +478,7 @@ class MemoryLedger:
         ``MemoryAdmissionError``; the algorithm never changes with memory (a diffusion decode stays tiled or
         untiled by its shape alone)."""
         lease = None
+        wanting = None
         held_logged = False
         held_at = 0.0
         idle_at = None  # first hold with nothing else running
@@ -503,6 +506,8 @@ class MemoryLedger:
                     continue
                 if not held_logged:
                     held_logged = True
+                    if not POLICY.is_background(current_priority.get()):
+                        wanting = PRESENCE.hold()  # background rows give memory up
                     held_at = self._clock()
                     self.holds += 1
                     logger.warning(
@@ -518,6 +523,8 @@ class MemoryLedger:
                     self.last_busy_reason, self.last_busy_t = str(busy), time.time()
                     raise busy
                 await asyncio.sleep(self.HOLD_POLL_S)
+            if wanting is not None:
+                wanting.leave()
             with self._lock:
                 self._admitting += 1
             try:
@@ -533,6 +540,8 @@ class MemoryLedger:
                     # before the scope closes: the idle schedule arms only when no workspace lease is left
                     lease.release()
         finally:
+            if wanting is not None:
+                wanting.leave()
             if lease is not None:
                 lease.release()
 

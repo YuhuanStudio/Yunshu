@@ -10,11 +10,7 @@ def test_none_extras_are_omitted_and_plain_fields_pass_as_none():
         )
     )
     assert "prompt_cache_key" not in kw and kw["lora_adapter"] == "a"
-    assert (
-        kw["priority"] is None
-        and kw["spec_decode"] is None
-        and kw["ignore_eos"] is None
-    )
+    assert kw["spec_decode"] is None and kw["ignore_eos"] is None
     assert kw["timeout_seconds"] is None and "json_schema" not in kw
 
 

@@ -260,7 +260,7 @@ def _dead_end_runner(guide=None):
         remove=lambda handle, **kw: None,
         flush_checkpoints=lambda: None,
     )
-    r.driver, r._aux_driver, r.drafter, r.apc_manager = stub, None, None, None
+    r.driver, r._background_driver, r.drafter, r.apc_manager = stub, None, None, None
     r.driver_busy_meter = SimpleNamespace(span=contextlib.nullcontext)
     r._driver_jobs, r._vocab_owner = {id(job): job}, None
     r._fail_rows = r._note_driver_prefill = lambda driver: None
