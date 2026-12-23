@@ -96,6 +96,11 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Console Agent page: opencode, Codex, pi and DeepSeek Harness run against this engine, limited to the folders in `YUNSHU_AGENT_ROOTS`.
 - Realtime voice: semantic turn detection with barge-in, backchannels that do not interrupt a reply, and a reply held ready while the turn ends. Fish weights are never bundled; the licence notice is shown when a Fish model is loaded.
 - Model and provider icons are fetched by the engine when the console has no artwork (`YUNSHU_ICON_LOOKUP`, on by default).
+- Console: evaluations (create and run from JSON files, see failed items) on the verification page, and chats stored with `store: true` in the Playground history, to resume or delete.
+- Console: a load or unload dialog lists the requests it would cut short and offers to wait for them or stop them; the Playground keeps generation settings per model; the request list marks background requests and says why one is queued.
+- Console: Diagnostics shows long waits, slower paths and memory lent to outside jobs, and a row with a problem links to where it is put right; a new admin key is used with one click; a console run from source says when its build is stale; download history survives a restart.
+- The request timeline shows media preparation and the decode up to the last token.
+- `YUNSHU_REPEAT_STOP_TOKENS` (off by default) ends a reply that keeps repeating one block, with `x_yunshu.stopped_by: repeat`.
 
 ### Changed
 
@@ -106,6 +111,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
+- A compaction asks for its summary as the conversation's own next turn when it can, so the conversation is read from the prefix cache instead of being prefilled again.
+- The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
 
@@ -166,6 +173,12 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
 - Prompt cache: a system or developer message that arrives after a user or assistant turn (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the conversation is no longer prefilled again. After a user turn the model reads it as a `<system-reminder>` block at the end of that turn, after an assistant turn as a `[System note]` user turn. After tool results it is placed as before (its own turn when the model answers next, else the system prompt). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
+- A structured-output or `logprobs` request for a model that does not advertise it, and a generation route pointed at an OCR, speech or image engine, answer 400 with the reason.
+- Cached prompt tokens now reach the totals and `/metrics`, so the console's cached total no longer stays at 0.
+- A drafting request whose processor fails ends that request only.
+- A picture generation stops when its client leaves, a failed image stream says so, and a picture sent over Realtime reaches a vision model.
+- Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
+- An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
 
 ### Security
 

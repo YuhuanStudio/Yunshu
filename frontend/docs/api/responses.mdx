@@ -51,6 +51,8 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. In single-model
 | `max_tool_calls` | integer | no | Caps the server-tool calls of one response (web search and `mcp`). | supported |
 | `prompt_cache_key`, `prompt_cache_retention`, `prompt_cache_options`, `safety_identifier`, `service_tier`, `client_metadata`, `user` | various | no | Accepted and echoed where the Response object has the field. They do not change behavior; prefix caching is automatic. | accepted and ignored |
 
+When the summary can be written as the conversation's own next turn, the engine reads the conversation from its prefix cache instead of reading it again.
+
 ### Generation
 
 | Parameter | Type | Required | Description | Status |

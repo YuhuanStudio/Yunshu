@@ -701,10 +701,7 @@ class FlashNextDFlash(DFlashBatch):
                     )[0]
                     draws.append((targets, None, extra))
                     continue
-                drawn = row_logits[None]
-                from yunshu_engine.round_driver.driver import tree_targets
-
-                targets, lp = tree_targets(r, drawn, shape, w)
+                targets, lp = driver.tree_targets(r, row_logits[None], shape, w)
                 draws.append((targets, lp, None))
             mx.async_eval(*[d[0] for d in draws])
             prof.mark(
