@@ -278,7 +278,7 @@ def main(argv: list[str]) -> int:
                     "response_format": "pcm",
                 },
             )
-            server.call("/v1/models/load", {"model": voxtral})
+            # voxtral is not loaded: the session loads it while the speech arrives
             for name in (voxtral, asr):
                 got = transcribe_live(port, name, pcm)
                 live = got["before_end"] > 0 if name == voxtral else got["deltas"] > 1
