@@ -181,7 +181,9 @@ class Lease:
 class Host:
     """The host as one ``tick`` sees it."""
 
-    room: int  # bytes a background job may take now: every promise, the reserve and the standing reserve taken off
+    # bytes a background job may take now: every promise, the reserve and the standing reserve taken off. Asked right before
+    # a grant: the look at the processes takes seconds on a swapping Mac, and a request may be admitted meanwhile
+    room: Callable[[], int]
     interactive: bool  # an interactive request is being served
     any_request: bool = False  # a request of any class is being served
 
@@ -306,8 +308,8 @@ class ExternalJobs:
         return self._leases.get(lease_id)
 
     def leases(self) -> list[Lease]:
-        with self._lock:
-            return list(self._leases.values())
+        # one step for the interpreter, so without the lock: the event loop asks, and a signal holds the lock while ``ps`` runs
+        return list(self._leases.values())
 
     def _active(self) -> list[Lease]:
         return [x for x in self._leases.values() if x.state != ENDED]
@@ -498,7 +500,10 @@ class ExternalJobs:
 
     def _grant(self, host: Host, now: float) -> None:
         """In the order asked; one that does not fit now does not block a smaller one behind it."""
-        room = host.room
+        if not any(x.state == QUEUED for x in self._active()):
+            return
+        self._publish()  # what the look found is part of the room
+        room = host.room()
         quiet_since = now - self._seen.interactive_at
         if quiet_since >= self.regrant_s:
             self._came_back = False

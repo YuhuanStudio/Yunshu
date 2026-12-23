@@ -284,7 +284,7 @@ def test_a_job_that_waits_an_hour_is_reported_once(running, sleeper, caplog):
     queued = jobs.ask("too big now", 500 * GB, p.pid, gpu=False)
     stopped = jobs.ask("stopped", 1 * GB, q.pid, gpu=True)
     running.step()
-    jobs.tick(Host(room=0, interactive=True, any_request=True))
+    jobs.tick(Host(room=lambda: 0, interactive=True, any_request=True))
     assert stopped.stopped and job_leases.long_waits(jobs) == []
     queued.asked_at -= 3700
     stopped.stopped_at -= 7300
@@ -296,7 +296,7 @@ def test_a_job_that_waits_an_hour_is_reported_once(running, sleeper, caplog):
         running.report()
     assert sum("has waited" in r.message for r in caplog.records) == 2
     running.clock.t += 60
-    jobs.tick(Host(room=0, interactive=False))
+    jobs.tick(Host(room=lambda: 0, interactive=False))
     assert {w["id"] for w in job_leases.long_waits(jobs)} == {queued.id}
 
 

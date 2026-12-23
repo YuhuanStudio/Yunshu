@@ -17,8 +17,8 @@ from yunshu_engine.external_jobs import ENDED, GRANTED, ExternalJobs, Host, Proc
 
 MB = 1 << 20
 GB = 1 << 30
-IDLE = Host(room=100 * GB, interactive=False)
-CHAT = Host(room=100 * GB, interactive=True, any_request=True)
+IDLE = Host(room=lambda: 100 * GB, interactive=False)
+CHAT = Host(room=lambda: 100 * GB, interactive=True, any_request=True)
 
 SLEEP = "import time; print('up', flush=True); time.sleep(120)"
 HOLD = (
@@ -103,7 +103,7 @@ def test_a_job_that_does_not_fit_waits_with_the_reason_and_blocks_nobody(book, s
     (big, _), (small, _) = start(SLEEP), start(SLEEP)
     first = book.ask("big", 80 * GB, big.pid, gpu=False)
     second = book.ask("small", 1 * GB, small.pid, gpu=False)
-    book.tick(Host(room=10 * GB, interactive=False))
+    book.tick(Host(room=lambda: 10 * GB, interactive=False))
     assert first.state == "queued" and "needs 80.0 GiB, 10.0 GiB" in first.reason
     assert second.state == GRANTED
 
@@ -112,7 +112,7 @@ def test_two_grants_of_one_tick_do_not_share_the_same_room(book, start):
     leases = [
         book.ask(str(i), 6 * GB, start(SLEEP)[0].pid, gpu=False) for i in range(2)
     ]
-    book.tick(Host(room=10 * GB, interactive=False))
+    book.tick(Host(room=lambda: 10 * GB, interactive=False))
     assert [x.state for x in leases] == [GRANTED, "queued"]
 
 
@@ -235,7 +235,7 @@ def test_a_quiet_lease_needs_a_quiet_server_and_is_marked_when_a_request_comes(
 ):
     timing = book.ask("timing", 1 * GB, start(SLEEP)[0].pid, gpu=True, quiet=True)
     other = book.ask("other", 1 * GB, start(SLEEP)[0].pid, gpu=True)
-    background = Host(room=100 * GB, interactive=False, any_request=True)
+    background = Host(room=lambda: 100 * GB, interactive=False, any_request=True)
     clock.now += 100
     book.tick(background)
     assert timing.state == "queued" and other.state == GRANTED
@@ -451,3 +451,20 @@ def test_parent_and_child_do_not_get_two_leases(book, start, first):
     book.ask("one", 1, one, gpu=False)
     with pytest.raises(ValueError, match="already belongs"):
         book.ask("two", 1, two, gpu=False)
+
+
+def test_the_room_is_read_after_the_look_at_the_processes(tmp_path, clock, start):
+    """A request admitted while ``ps`` ran was not seen: 40 GiB were granted with 20 free (review H77 C3)."""
+    free = [60 * GB]
+
+    class Slow(Processes):
+        def table(self):
+            free[0] = 20 * GB  # the server admits a request of 40 GiB meanwhile
+            return super().table()
+
+    jobs = ExternalJobs(tmp_path / "l.json", processes=Slow(), clock=clock)
+    lease = jobs.ask("job", 40 * GB, start(SLEEP)[0].pid, gpu=False)
+    free[0] = 60 * GB
+    jobs.tick(Host(room=lambda: free[0], interactive=False))
+    assert lease.state == "queued" and "20.0 GiB" in lease.reason
+    assert jobs.promised_bytes() == 0

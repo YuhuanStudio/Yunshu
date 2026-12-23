@@ -35,8 +35,13 @@ REPORT_S = 60.0
 
 def look(ledger: MemoryLedger) -> Host:
     """The host as background work may use it now."""
+
+    def room() -> int:
+        ledger.admission().forget()
+        return ledger.background_room()
+
     return Host(
-        room=ledger.background_room(),
+        room=room,
         interactive=PRESENCE.interactive_present(),
         any_request=bool(
             registry.active()
