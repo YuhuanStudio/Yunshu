@@ -16,6 +16,7 @@ Compaction keeps every user / developer message verbatim and replaces the rest b
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import logging
 import secrets
@@ -28,6 +29,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
+from yunshu_engine.request_tracker import current_request_info
 from yunshu_engine.sse_frames import SSEFramer
 
 from .conversations_store import ConversationError, get_store, normalize_item
@@ -879,6 +881,30 @@ def implausibly_short(output_tokens: int, input_tokens: int) -> bool:
     )
 
 
+@contextlib.contextmanager
+def hidden_run(request: Request):
+    """The request a generation of the server's own runs on, inside a client's request. It has its own state (a
+    background response's id on the real one stays for the real reply) and its own live record (what this run
+    notes: usage, budget, stats sent, calls dropped, sampling, does not reach the client's reply or its log row).
+    Billing is not the record's: the key pays for both runs once, at the end."""
+    state = dict(request.scope.get("state") or {})
+    state.pop("_forced_response_id", None)
+    inner = Request({**request.scope, "state": state}, request.receive)
+    from .x_yunshu import RequestInfo
+
+    info = cast("RequestInfo | None", current_request_info.get())
+    if info is None:
+        yield inner
+        return
+    copy = dataclasses.replace(info, latency_marks={}, _gen_samples=[], gen=None)
+    token = current_request_info.set(copy)
+    try:
+        yield inner
+    finally:
+        current_request_info.reset(token)
+        info.quota_reserved = copy.quota_reserved  # a hold taken in here is settled
+
+
 def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
     """The summary of ``items`` as the next turn of the conversation ``req`` carries: the same route, instructions,
     tools and items, the summarize instruction as the last user message. The tools are rendered and cannot be run."""
@@ -929,7 +955,8 @@ def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
                 max_output_tokens=int(settings.get("YUNSHU_COMPACT_MAX_TOKENS")),
             )
             sub._answer_only = SUMMARY_PREFILL
-            resp = await create_response(sub, request)
+            with hidden_run(request) as inner:
+                resp = await create_response(sub, inner)
             body = json.loads(resp.body) if resp.status_code == 200 else {}
         except HTTPException as exc:
             pass_on(exc.status_code, str(exc.detail))
@@ -1477,6 +1504,21 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
                     "tools": tools,
                     "previous_response_id": prev,
                     "cache_salt": body.get("cache_salt"),
+                    # what else names the conversation's cache and renders it
+                    **{
+                        k: body[k]
+                        for k in (
+                            "lora_adapter",
+                            "prompt_cache_key",
+                            "prompt_cache_retention",
+                            "prompt_cache_options",
+                            "reasoning",
+                            "reasoning_effort",
+                            "enable_thinking",
+                            "parallel_tool_calls",
+                        )
+                        if k in body
+                    },
                 }
             ),
             request,

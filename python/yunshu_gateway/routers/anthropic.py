@@ -224,7 +224,8 @@ async def _prepare_message(
     # is set, so we inject a system instruction telling the model to
     # wrap its reasoning. Native-thinking models (Qwen3 etc.) ignore the
     # added hint because their template emits <think> tokens regardless.
-    ad.apply_thinking_mode(registry, messages, req)
+    if not req._answer_only:  # its grammar would have the summary open with reasoning
+        ad.apply_thinking_mode(registry, messages, req)
 
     messages = ad.plan_tool_prompt(req, messages)
 

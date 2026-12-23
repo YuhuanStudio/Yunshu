@@ -415,13 +415,17 @@ def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
     async def ask(guidance: str | None):
         from ..responses_context import (
             SUMMARY_PREFILL,
+            hidden_run,
             implausibly_short,
             shaping_fields,
             summary_ask,
         )
         from ..routers.anthropic import create_message
         from ..server_tools.anthropic_loop import has_server_tools
+        from ..x_yunshu import reserve_quota
 
+        # the summary runs before the reply and a request holds its tokens once: the reply's own, not the summary's
+        reserve_quota(req.max_tokens or 1 << 40)
         if has_server_tools(req):
             return None
         kept = shaping_fields(
@@ -456,7 +460,8 @@ def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
                 max_tokens=int(settings.get("YUNSHU_COMPACT_MAX_TOKENS")) + int(budget),
             )
             sub._answer_only = SUMMARY_PREFILL
-            resp = await create_message(sub, request)
+            with hidden_run(request) as inner:
+                resp = await create_message(sub, inner)
             body = json.loads(resp.body) if resp.status_code == 200 else {}
         except HTTPException as exc:
             if exc.status_code in (429, 499, 503):
