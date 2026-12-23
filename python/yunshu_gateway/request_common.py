@@ -63,9 +63,13 @@ class RequestCommon(BaseModel):
         return cast(int, mct if mct is not None else self.max_tokens)  # type: ignore[attr-defined]
 
 
-def answer_only_extra(req) -> dict:
-    """The engine passthrough of ``_answer_only``."""
+def answer_only_extra(req, thinking: bool | None) -> dict:
+    """The engine passthrough of ``_answer_only``. ``thinking``: the mode this request's conversation renders in
+    (None: the engine default), which the prefix keeps: a Messages request without ``thinking`` renders it off."""
     opening = getattr(req, "_answer_only", "")
     if not opening:
         return {}
-    return {"chat_template_kwargs": {"yunshu_answer_now": {"prefill": opening}}}
+    flag: dict = {"prefill": opening}
+    if thinking is not None:
+        flag["prefix_thinking"] = thinking
+    return {"chat_template_kwargs": {"yunshu_answer_now": flag}}

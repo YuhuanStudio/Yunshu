@@ -158,7 +158,7 @@ def parse(
             **cache_kwargs(
                 engine, prompt_cache_plan=getattr(req, "_prompt_cache_plan", None)
             ),
-            **answer_only_extra(req),
+            **answer_only_extra(req, enable_thinking),
         },
     )
 

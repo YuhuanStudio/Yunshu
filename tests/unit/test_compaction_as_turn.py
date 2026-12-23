@@ -2,8 +2,11 @@
 as the turns the cache holds, the instruction last, and no tool call can come of it."""
 
 import json
+from types import SimpleNamespace
 
 from tests.support.wire_harness import Script, install
+from yunshu_engine import answer_now
+from yunshu_gateway.request_common import answer_only_extra
 
 TOOLS = [
     {
@@ -118,3 +121,22 @@ def test_messages_compaction_renders_like_the_turn(monkeypatch):
     assert r.json()["content"][0]["type"] == "compaction", r.json()["content"]
     turn, summary = engine.calls[0], engine.calls[1]
     _same_opening(turn, summary)
+
+
+def test_the_prefix_keeps_the_thinking_mode_the_conversation_renders_in():
+    """A Messages conversation without ``thinking`` renders with it off; the engine default (on) would leave the
+    cached text at the system message."""
+    flag = {"yunshu_answer_now": {"prefill": "S:", "prefix_thinking": False}}
+    extra, thinking = answer_now.resolve(flag, None, True)
+    assert extra["yunshu_answer_now"]["prefix_thinking"] is False and thinking is False
+    extra, _ = answer_now.resolve({"yunshu_answer_now": {"prefill": "S:"}}, None, True)
+    assert extra["yunshu_answer_now"]["prefix_thinking"] is True
+
+
+def test_the_summary_turn_carries_the_requests_thinking_mode():
+    req = SimpleNamespace(_answer_only="S:")
+    off = answer_only_extra(req, False)["chat_template_kwargs"]["yunshu_answer_now"]
+    assert off["prefix_thinking"] is False
+    unset = answer_only_extra(req, None)["chat_template_kwargs"]["yunshu_answer_now"]
+    assert "prefix_thinking" not in unset
+    assert answer_only_extra(SimpleNamespace(_answer_only=""), False) == {}

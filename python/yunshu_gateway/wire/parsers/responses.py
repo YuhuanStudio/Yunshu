@@ -78,7 +78,7 @@ def parse(
                 prompt_cache_options=req.prompt_cache_options,
             ),
             "logits_processors": req.logits_processors,
-            **answer_only_extra(req),
+            **answer_only_extra(req, req.enable_thinking),
         },
     )
 
