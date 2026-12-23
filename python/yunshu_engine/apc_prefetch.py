@@ -18,6 +18,8 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import apc_chunks
+
 logger = logging.getLogger(__name__)
 
 READ_BLOCK = 16 << 20
@@ -78,6 +80,17 @@ def warm_files(files: Sequence[Path]) -> int:
     return total
 
 
+def drop_damaged_chunk(path: Path) -> None:
+    """A chunk just read from the SSD is checked against the hash in its name before the restore takes it (the
+    restore itself only checks shapes): a damaged one is removed, so the restore is a miss instead of wrong K/V,
+    and the next store writes it again."""
+    if apc_chunks.is_chunk(path) and apc_chunks.chunk_damaged(
+        path, path.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
+    ):
+        logger.warning("APC prefetch: %s does not match its hash; removed", path.name)
+        path.unlink(missing_ok=True)
+
+
 class DiskPrefetcher:
     """One worker thread (the SSD is one device) and a table of prefetches keyed by their file list."""
 
@@ -121,7 +134,12 @@ class DiskPrefetcher:
     def _run(self, key: tuple) -> int:
         t0 = time.perf_counter()
         try:
-            n = warm_files(key)
+            n = 0
+            for path in key:
+                read = warm_files([path])
+                n += read
+                if read:
+                    drop_damaged_chunk(Path(path))
         except Exception:
             logger.warning("APC prefetch failed", exc_info=True)
             return 0

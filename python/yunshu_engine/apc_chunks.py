@@ -232,6 +232,15 @@ def read_failure_report(
 _VERIFIED: set[tuple[str, int, int]] = set()
 
 
+def chunk_damaged(path: Path, cid: str) -> bool:
+    """True only when the file was read and does not hold the bytes its name says; a missing file or a read error
+    (an unplugged drive) is not damage."""
+    try:
+        return not _proof(path, cid, None)
+    except OSError:
+        return False
+
+
 def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:
     """True when the chunk file may be referenced again: whole by its own header, and holding the bytes its name
     says. A truncated or corrupt chunk that merely exists must be written again.
@@ -239,6 +248,13 @@ def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:
     Only its bytes prove the content, so a chunk this process did not write is read once; ``reads`` (one-element
     counter) limits how many such reads one store makes, the rest pass on their header and are read by later
     stores. A rewrite replaces the file of the same name, so a late find still repairs every checkpoint."""
+    try:
+        return _proof(path, cid, reads)
+    except OSError:
+        return False
+
+
+def _proof(path: Path, cid: str, reads: list[int] | None) -> bool:
     try:
         with open(path, "rb") as f:
             st = os.fstat(f.fileno())
@@ -263,7 +279,7 @@ def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:
             start, stop = v["data_offsets"]
             tensors[name] = (v["dtype"], v["shape"], data[start:stop])
         ok = chunk_id(tensors) == cid
-    except (OSError, struct.error, ValueError, KeyError, TypeError, AttributeError):
+    except (struct.error, ValueError, KeyError, TypeError, AttributeError):
         return False
     if ok:
         _VERIFIED.add(key)
