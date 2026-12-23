@@ -742,10 +742,10 @@ def test_the_expectation_ends_with_the_answer_or_with_time(pool):
 @pytest.mark.parametrize(
     "tools, priority, cancelled, told",
     [
-        (2, 0, False, [("chat", 700, True)]),
-        (None, 0, False, [("chat", 700, False)]),
-        (2, -1, False, []),
-        (2, 0, True, []),
+        (True, 0, False, [("chat", 700, True)]),
+        (False, 0, False, [("chat", 700, False)]),
+        (True, -1, False, []),
+        (True, 0, True, []),
     ],
 )
 def test_the_gateway_tells_which_replies_called_tools(tools, priority, cancelled, told):
@@ -757,6 +757,65 @@ def test_the_gateway_tells_which_replies_called_tools(tools, priority, cancelled
     )
     info = RequestInfo("r", "POST", "/v1/messages", model="chat")
     info.registry = SimpleNamespace(model_manager=manager)
-    info.tool_calls_parsed, info.scheduling_priority = tools, priority
+    info.client_runs_tools, info.scheduling_priority = tools, priority
+    info.tool_calls_parsed = 3  # counts what the server ran as well
     _note_reply(info, {"prompt_tokens": 700, "cancelled": cancelled})
     assert said == told
+
+
+def _call(kind, **more):
+    return {"type": kind, "call_id": "c1", **more}
+
+
+_RAN = {"type": "shell_call_output", "call_id": "c1", "output": []}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "path, ends, runs",
+    [
+        ("/v1/chat/completions", ["tool_calls"], True),
+        ("/v1/chat/completions", ["stop"], False),
+        ("/v1/chat/completions", ["length"], False),
+        ("/v1/chat/completions", ["tool_calls", "stop"], False),  # the server ran them
+        ("/v1/messages", ["tool_use"], True),
+        ("/v1/messages", ["end_turn"], False),
+        ("/v1/messages", ["tool_use", "end_turn"], False),
+        ("/v1/responses", [[_call("function_call")]], True),
+        ("/v1/responses", [[_call("shell_call")]], True),
+        ("/v1/responses", [[_call("shell_call"), _RAN]], False),
+        ("/v1/responses", [[{"type": "web_search_call"}, {"type": "message"}]], False),
+        ("/v1/responses", [[_call("tool_search_call", execution="client")]], True),
+        ("/v1/responses", [[_call("tool_search_call", execution="server")]], False),
+    ],
+)
+def test_only_calls_the_client_runs_bring_it_back(path, ends, runs, stream):
+    """A web search the server ran itself ended as "tools called" (review H94 P2d)."""
+    from yunshu_gateway import x_yunshu
+
+    info = x_yunshu.RequestInfo("r", "POST", path)
+    kind = x_yunshu.dialect(path)
+    token = current_request_info.set(info)
+    try:
+        for i, end in enumerate(ends):
+            last = i == len(ends) - 1
+            usage = {"usage": {"input_tokens": 1, "output_tokens": 1}}
+            if kind == "chat":
+                body = {"choices": [{"index": 0, "delta": {}, "finish_reason": end}]}
+            elif kind == "anthropic":
+                body = {"type": "message_delta", "delta": {"stop_reason": end}, **usage}
+                if last and not stream:
+                    body = {"type": "message", "stop_reason": end, **usage}
+            else:
+                body = {"object": "response", "output": end, **usage}
+                if stream:
+                    body = {"type": "response.completed", "response": body}
+            if last and not stream:
+                x_yunshu.stamp_body(info, kind, body)
+            else:
+                x_yunshu.stamp_event(body)
+        if stream and kind == "chat":  # the usage chunk after the end says nothing
+            x_yunshu.stamp_event({"choices": [], "usage": {"prompt_tokens": 1}})
+    finally:
+        current_request_info.reset(token)
+    assert info.client_runs_tools is runs

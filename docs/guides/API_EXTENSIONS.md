@@ -178,7 +178,7 @@ stay minimal: they are public, and orchestrators key off their status codes.
 
 `models[].memory_taken` is set when a load or a request took memory while that model was idle, so macOS may have moved a part of it to the SSD and its next first token is slower: `at` (Unix time), `by`, `bytes_at_most`. It stays until a minute after the model was used again; the server log has the same in one line.
 
-`models[].expected_back_s` is set while an agent runs the tools its last reply asked for: the seconds (from 600 down) in which its next turn is expected. Until then this idle model is unloaded after the other idle ones, and a background load waits instead of taking its place. A request of yours that needs the memory still gets it. An idle time you set yourself (`keep_alive`, `YUNSHU_MODEL_TTL_SECONDS`) counts as before.
+`models[].expected_back_s` is set while an agent runs the tools its last reply asked for (tools the server ran itself, such as web search, do not count): the seconds (from 600 down) in which its next turn is expected. Until then this idle model is unloaded after the other idle ones, and a background load waits instead of taking its place, so a batch on another model waits as long as an agent keeps coming back. A request of yours that needs the memory still gets it. An idle time you set yourself (`keep_alive`, `YUNSHU_MODEL_TTL_SECONDS`) counts as before.
 
 ```json
 {"object":"yunshu.status","version":"0.1.5","state":"running","uptime_s":17.3,
