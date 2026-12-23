@@ -883,10 +883,12 @@ show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what e
 
 The other cache paths restore 832 tokens or more of plain text and compute about 1,000 behind the cut. An everyday turn restores a system prompt or a tool list and computes 1 to
 300 tokens. There a prompt computed in two spans gave another first token than in one span (B-522), in every version, and every verdict was a PASS: a verdict compares two
-versions, and both had it. `scripts/kldcap/qshort.py` asks 48 conversations of three turns (`scripts/data/quality_short.jsonl`, 80 to 3,800 tokens, half with tool definitions),
+versions, and both had it. `scripts/kldcap/qshort.py` asks 96 conversations of three turns (`scripts/data/quality_short.jsonl`, 80 to 3,800 tokens, half with tool definitions),
 once cold and once through a prefix cache set up as in production: each turn, then the same turn again. The server chooses the cuts. They are judged twice:
 
 * **candidate against base**: `short_cold`, `short_restore` (the same prompt again), `short_turn` (the next turn), `short_decode`, `short_reject`, `short_busy`;
+  and `short_cold:answer`, `short_restore:answer`, `short_turn:answer`, the first token of each answer alone: a restore that ruins it in 5 % of the prompts hardly shows among
+  the tokens behind the cut;
 * **each arm against itself**: what was computed behind a cut against the same positions in one span, both against fp32. `:span` is the mean over all tokens behind the cut
   (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
   conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
@@ -901,6 +903,16 @@ whose client leaves, once after the first tokens and once while its prompt is co
 against the same reply decoded alone (`short_busy:decode`). A cache object that two owners write to (SPEC-67 passed 13 of 13 paths with one) has to show here. A capture
 without 24 clients that left, 24 evictions and restores in half of the second requests fails.
 
+The errors of this suite are wider than the bootstrap says: Student's tails for 96 conversations, and 1.6 for `short_reject` and `short_busy`, whose concurrent rows
+join at another step in every run (the factor of `rows`). The short paths keep 25 % / 2 points at `--level release` too. The replay of a repeated prompt's last tokens, which
+production uses, is switched off in this suite: a fault there is not seen here.
+
+`yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice, one neutral arm, and the fp32 reference behind the cuts of a prefix cache. It says
+whether sound arms pass, how far two runs of one commit lie apart, and what a cut alone costs in fp32: the one-span reference must not blame a restore for that.
+
+`scripts/kldcap/qask.py` holds everything that changes a capture of this suite (texts, groups, settings, drafts, when a client leaves). Its source is the fingerprint: after an edit
+both arms are captured again.
+
 Three more capture jobs per arm and two for the reference, in directories of their own: the captures of the other paths are not repeated.
 
 ### The change must have run
@@ -910,7 +922,7 @@ new code paths ran once. The capture servers therefore record, per request group
 engagement counter (`_ran.json`, `scripts/kldcap/ran.py`; what loading and the warm-up request ran is kept apart), and the verdict holds the diff
 between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becomes INCONCLUSIVE when:
 
-* the change adds engagement counters and all of them are 0, or
+* the change adds engagement counters and one of them is 0 (all of them: the change did not run; some: name the test of each with `--covered-elsewhere`), or
 * a changed block never ran. A block is the changed statements of one suite: a function's body, one branch of an `if`, a loop's body. This needs no
   counter, so it is also the rule for a change that adds none. A block counts as run when any of its changed statements did. New suites that only
   raise, return a constant or log, and `except` handlers, are listed in the result file and not required; a changed `return` is. A changed constant or setting needs a function that names it to have run; a changed file that is not Python counts

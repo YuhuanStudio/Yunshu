@@ -290,8 +290,7 @@ class RowTap:
         self.keep: int | None = None  # window rows the target keeps of such a draft
 
     def draft(self) -> list[int]:
-        """The next window's draft: the true continuation, or that with one wrong token. The place of the wrong token goes round (the first one included), and
-        what follows it is the true text again: a row that keeps too much, or the state of a rejected token, is then wrong in every later position."""
+        """The next window's draft: the true continuation, or that with one wrong token (``qask.wrong_draft``)."""
         widths = self.req["spec_widths"]
         turn = self.step + (self.cut if self.wrong else 0)
         self.step += 1
@@ -301,10 +300,11 @@ class RowTap:
             return []
         out = self.forced[self.i + 1 : self.i + 1 + k]
         if self.wrong:
-            at = (turn // len(widths) + self.step) % k
-            true = out[at]
-            out[at] = next((t for t in self.forced if t != true), true + 1)
-            self.keep = at + 1
+            from . import qask
+
+            out, self.keep = qask.wrong_draft(
+                self.forced, self.i, k, turn // len(widths) + self.step
+            )
         return out
 
 
@@ -512,7 +512,7 @@ def install_decode(rec: Recorder) -> None:
                 out.append(d)
                 continue
             n_use = min(n, len(tap.forced) - 1 - i)
-            if tap.keep is not None and n > 1:
+            if tap.keep is not None and n > tap.keep:  # rows are really taken back
                 n_use = min(n_use, tap.keep)
                 rec.note("rejected_windows")
                 rec.note("rejected_rows", n - n_use)

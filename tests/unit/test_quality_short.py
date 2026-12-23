@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kldcap import metrics, qhooks, qjudge, qlevel, qplan, qrule, qshort  # noqa: E402
+from kldcap import metrics, qask, qhooks, qjudge, qlevel, qplan, qrule, qshort  # noqa: E402
 
 from yunshu_verify import quality_short  # noqa: E402
 
@@ -34,43 +34,46 @@ class Bytes:
 
 
 def test_every_turn_is_asked_and_the_reply_is_forced_without_its_end():
-    rows, _ = qshort.corpus()
-    assert len(rows) == 48 and {r["group"] for r in rows} == {"tools", "chat"}
+    rows, _ = qask.corpus()
+    assert len(rows) == qask.CONVERSATIONS == 96 and {r["group"] for r in rows} == {
+        "tools",
+        "chat",
+    }
     for conv in rows[:6]:
-        a, b, c = qshort.prompts(Bytes(), conv)
+        a, b, c = qask.prompts(Bytes(), conv)
         assert a.text.endswith("</think>\n\n") and b.text.startswith(a.text)
         assert c.text.startswith(b.text) and a.wid == f"{conv['id']}@a"
         for r in (a, b, c):
-            said = conv["text"][r.prompt_len :].split(qshort.END)[0]
-            assert Bytes().decode(r.forced) == said[: qshort.STEPS + 1]
+            said = conv["text"][r.prompt_len :].split(qask.END)[0]
+            assert Bytes().decode(r.forced) == said[: qask.STEPS + 1]
             assert r.record_prefill and r.max_tokens == len(r.forced) >= 2
 
 
 def test_the_cold_server_asks_once_and_the_warm_one_continues_and_repeats():
-    rows = qshort.corpus()[0][:2]
-    cold = qshort.build(Bytes(), rows, "G")
-    assert [g.name for g in cold] == ["shortcold"] * 6 + ["shortreject"] * 4
+    rows = qask.corpus()[0][:3]
+    cold = qask.build(Bytes(), rows, "G")
+    assert [g.name for g in cold] == ["shortcold"] * 9 + ["shortreject"] * 7
     # the drafts with a wrong token: one row at a time, and the three turns of every second conversation at once
-    assert [(len(g.reqs), g.concurrent) for g in cold[6:]] == [(1, False)] * 3 + [
+    assert [(len(g.reqs), g.concurrent) for g in cold[9:]] == [(1, False)] * 6 + [
         (3, True)
     ]
-    assert all(r.spec_widths and not r.record_prefill for g in cold[6:] for r in g.reqs)
-    warm = qshort.build(Bytes(), rows, "H")
-    assert [g.name for g in warm] == ["shortturn", "shortagain"] * 6
+    assert all(r.spec_widths and not r.record_prefill for g in cold[9:] for r in g.reqs)
+    warm = qask.build(Bytes(), rows, "H")
+    assert [g.name for g in warm] == ["shortturn", "shortagain"] * 9
     first = [g.reqs[0] for g in warm if g.name == "shortturn"]
     # turn 1 fills the cache: it restores nothing, so nothing of it is scored
-    assert [r.seed for r in first] == [True, False, False] * 2
-    assert [r.record_prefill for r in first] == [False, True, True] * 2
+    assert [r.seed for r in first] == [True, False, False] * 3
+    assert [r.record_prefill for r in first] == [False, True, True] * 3
     assert all(g.reqs[0].text == h.reqs[0].text for g, h in zip(warm[::2], warm[1::2], strict=True))  # fmt: skip
 
 
 def test_a_warm_server_that_restores_nothing_fails_the_capture():
     ok = {str(i): dict(cached=64) for i in range(19)}
-    qshort.warm_check({**ok, "x": dict(cached=0)})
+    qask.warm_check({**ok, "x": dict(cached=0)})
     with pytest.raises(RuntimeError, match="restored"):
-        qshort.warm_check({**ok, **{f"x{i}": dict(cached=0) for i in range(9)}})
+        qask.warm_check({**ok, **{f"x{i}": dict(cached=0) for i in range(9)}})
     with pytest.raises(RuntimeError):
-        qshort.warm_check({})
+        qask.warm_check({})
 
 
 def _decode(req, path):
@@ -89,16 +92,16 @@ def _decode(req, path):
 
 
 def test_every_window_of_the_reject_group_loses_a_part_of_its_draft():
-    rows = qshort.corpus()[0]
+    rows = qask.corpus()[0]
     reqs = [
         r
-        for g in qshort.build(Bytes(), rows, "G")
+        for g in qask.build(Bytes(), rows, "G")
         if g.name == "shortreject"
         for r in g.reqs
     ]
     windows = [w for r in reqs for w in _decode(r, "short_reject_decode") if len(w[0])]
     assert all(kept <= len(draft) for draft, kept in windows)
-    assert len(windows) > 2 * qshort.MIN_REJECTED
+    assert len(windows) > 2 * qask.MIN_REJECTED
     # the first token of a draft is wrong in some windows, a later one in others, and several rows are taken back
     assert {kept for _, kept in windows} >= {1, 2, 3, 4}
     assert sum(len(draft) + 1 - kept >= 3 for draft, kept in windows) > 50
@@ -108,17 +111,17 @@ def test_every_window_of_the_reject_group_loses_a_part_of_its_draft():
 
 
 def test_a_server_that_rejects_nothing_fails_the_capture():
-    qshort.reject_check(dict(rejected_windows=qshort.MIN_REJECTED))
+    qask.reject_check(dict(rejected_windows=qask.MIN_REJECTED))
     for engaged in ({}, dict(rejected_windows=3)):
         with pytest.raises(RuntimeError, match="rejected"):
-            qshort.reject_check(engaged)
+            qask.reject_check(engaged)
 
 
 def test_few_conversations_widen_the_error_as_student_does():
     # t quantiles at the one-sided tail of 3.5 sigma (2.33e-4): 3.77 with 47 degrees of freedom, 4.10 with 23
     assert qshort.widen(47) * 3.5 == pytest.approx(3.77, abs=0.02)
     assert qshort.widen(23) * 3.5 == pytest.approx(4.10, abs=0.04)
-    cells = {"kld": dict(diff=1.0, se=0.25, t=4.0), "kld[chat]": dict(diff=1.0, se=0.25, t=4.0)}  # fmt: skip
+    cells = {"kld": dict(diff=1.0, se=0.25, t=4.0), "kld[chat]": dict(diff=0.92, se=0.25, t=3.68)}  # fmt: skip
     got = qshort.few_texts(dict(cells=cells, tmax=4.0))
     assert got["cells"]["kld"]["t"] > 3.5 > got["cells"]["kld[chat]"]["t"]
     assert got["tmax"] == got["cells"]["kld"]["t"]
@@ -127,7 +130,7 @@ def test_few_conversations_widen_the_error_as_student_does():
 # ---- one arm against itself ----
 
 
-def _world(seed=0, convs=48, n=600, vocab=300):
+def _world(seed=0, convs=96, n=600, vocab=300):
     """Reference windows, and a function that writes one arm's records at the turns of every conversation."""
     rng = np.random.default_rng(seed)
     ref, truth = {}, {}
@@ -169,6 +172,7 @@ def _arm(
     truth,
     span_noise=0.0,
     last_noise=0.0,
+    ruined=0.0,
     reject_noise=0.0,
     busy_noise=0.0,
 ):
@@ -187,6 +191,8 @@ def _arm(
                     rec = lg[at] + rng.normal(0, NOISE, rec.shape)
                     rec += rng.normal(0, span_noise, rec.shape)
                     rec[-1] += rng.normal(0, last_noise, rec[-1].shape)
+                    if rng.random() < ruined:
+                        rec[-1] = rec[-1][::-1]
                 for p, r in (
                     (path, _record(rec, nxt[at], at)),
                     (f"{path}_decode", _record(lg[cut : cut + 16] + rng.normal(0, NOISE, (16, lg.shape[1])), nxt[cut : cut + 16], np.arange(cut, cut + 16))),
@@ -206,6 +212,10 @@ def _arm(
                 d.mkdir(parents=True, exist_ok=True)
                 np.savez(d / f"{wid}@{letter}.npz", **_record(rows, nxt[at], at))
     (root / "H").mkdir(parents=True, exist_ok=True)
+    (root / "I").mkdir(parents=True, exist_ok=True)
+    (root / "I" / "_engage.json").write_text(
+        json.dumps(dict(ram_evictions=30, yunshu_counters=dict(cancel=25), device="m5"))
+    )
     (root / "H" / "_cells.json").write_text(
         json.dumps({"a": dict(cached=64), "b": dict(cached=192), "device": "m5"})
     )
@@ -232,6 +242,74 @@ def test_a_restore_that_changes_only_the_first_token_of_the_answer_fails(tmp_pat
     assert got["short_restore:answer"][1].verdict == "FAIL"
     assert got["short_turn:answer"][1].verdict == "FAIL"
     assert got["short_restore:answer"][0]["between"]["median"] > 0.1
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_first_tokens_ruined_in_a_few_prompts_do_not_pass(tmp_path, seed):
+    """H75 G1: a mean over the tokens behind the cut does not show them."""
+    rng, ref, truth = _world(seed)
+    good = _arm(tmp_path / "good", rng, truth)
+    bad = _arm(tmp_path / "bad", rng, truth, ruined=0.05)
+    got = qshort.against(ref, good, bad, 200)
+    assert got["short_restore:answer"][1].verdict != "PASS"
+    assert got["short_cold:answer"][1].verdict == "PASS"
+
+
+def test_a_cell_in_which_nothing_changes_has_a_verdict(tmp_path):
+    """H75 G2: the first choices are all the same, so that cell's error is 0."""
+    rng, ref, truth = _world()
+    a = _arm(tmp_path / "a", rng, truth)
+    b = _arm(tmp_path / "b", np.random.default_rng(1), truth)
+    for f in (b / "X" / "id").glob("*/*.npz"):
+        other = a / f.relative_to(b)
+        rec = dict(np.load(other))
+        if "chat" in f.name:  # one half differs a little, the other not at all
+            rec["lp"] = rec["lp"] + np.float32(1e-4)
+        np.savez(f, **rec)
+    got = qshort.against(ref, a, b, 200)
+    assert {j.verdict for _, j in got.values()} == {"PASS"}
+    cells = got["short_cold"][0]["cells"]
+    assert cells["top1"]["diff"] == cells["top1"]["t"] == 0.0
+    assert not got["short_cold"][0]["identical"]
+
+
+def test_paths_whose_rows_join_at_random_steps_have_a_wider_error():
+    cells = lambda: {"kld": dict(diff=1.0, se=0.25, t=4.0)}  # noqa: E731
+    plain = qshort.few_texts(dict(cells=cells(), tmax=4.0), "short_decode")["tmax"]
+    for path in ("short_reject", "short_busy"):
+        got = qshort.few_texts(dict(cells=cells(), tmax=4.0), path)["tmax"]
+        assert got == pytest.approx(plain / 1.6)
+
+
+def test_what_changes_a_capture_changes_its_directory(tmp_path, monkeypatch):
+    """H75 G4. The settings, the drafts, the clients that leave and the widths lie in the hashed sources; how it is judged does not."""
+    before = qask.sha()
+    for module in (qask, qplan):
+        changed = tmp_path / Path(module.__file__).name
+        changed.write_text(Path(module.__file__).read_text() + "\n# another method\n")
+        with monkeypatch.context() as m:
+            m.setattr(module, "__file__", str(changed))
+            assert qask.sha() != before
+    assert qask.sha() == before
+    assert {"I", "H", "G"} <= set(qask.SETTINGS) and qask.CUT and qplan.SPEC_WIDTHS
+    from kldcap import qrun
+
+    source = Path(qrun.__file__).read_text()
+    assert "**qask.SETTINGS" in source and "SETTINGS_I" not in source
+
+
+def test_the_split_reference_says_what_a_cut_costs(tmp_path):
+    rng, ref, truth = _world()
+    arm = _arm(tmp_path / "arm", rng, truth)
+    alike = _arm(tmp_path / "alike", rng, truth)
+    moved = _arm(tmp_path / "moved", rng, truth, last_noise=1.5)
+    same = qshort.split_cost(ref, alike, arm)["short_turn"]
+    assert same["prompts"] == 192 and same["same_cut"] == 1.0
+    assert same["fp32_split"]["median"] < 0.01
+    far = qshort.split_cost(ref, moved, arm)["short_turn"]
+    assert far["fp32_split"]["median"] > 10 * same["fp32_split"]["median"]
+    assert far["restored_split"]["median"] > 10 * far["restored_one_span"]["median"]
+    assert qask.kinds(qask.SPLIT) == qask.GROUPS["H"]
 
 
 def test_a_restore_that_damages_the_whole_tail_fails(tmp_path):
@@ -261,22 +339,22 @@ def test_a_cache_that_a_cancelled_or_evicted_owner_changed_fails(tmp_path):
 
 
 def test_the_busy_server_asks_all_turns_at_once_beside_a_client_that_leaves():
-    rows = qshort.corpus()[0][:2]
-    groups = qshort.build(Bytes(), rows, "I")
+    rows = qask.corpus()[0][:2]
+    groups = qask.build(Bytes(), rows, "I")
     assert [g.name for g in groups] == ["shortbusy", "shortafter"] * 2
     for g in groups:
         assert g.concurrent and len(g.reqs) == 3
         assert not any(r.seed or r.record_prefill for r in g.reqs)
-        text, when = qshort.given_up(g)
+        text, when = qask.given_up(g)
         assert text.startswith(g.reqs[-1].text) and text != g.reqs[-1].text
-        assert when == qshort.CUT[g.name]
-    assert qshort.given_up(qshort.build(Bytes(), rows, "G")[0]) is None
+        assert when == qask.CUT[g.name]
+    assert qask.given_up(qask.build(Bytes(), rows, "G")[0]) is None
 
 
 def test_a_busy_server_that_was_not_busy_fails_the_capture():
     cells = {f"{i}:shortafter": dict(cached=64) for i in range(4)}
     good = dict(given_up=48, ram_evictions=48, yunshu_counters=dict(cancel=40))
-    qshort.busy_check(good, cells)
+    qask.busy_check(good, cells)
     for engaged, got in (
         ({**good, "given_up": 0}, cells),
         ({**good, "ram_evictions": 3}, cells),
@@ -285,7 +363,7 @@ def test_a_busy_server_that_was_not_busy_fails_the_capture():
         (good, {}),
     ):
         with pytest.raises(RuntimeError, match="busy"):
-            qshort.busy_check(engaged, got)
+            qask.busy_check(engaged, got)
 
 
 def test_a_defect_both_arms_have_is_printed_and_stops_only_a_release(tmp_path):
@@ -305,6 +383,8 @@ def test_a_defect_both_arms_have_is_printed_and_stops_only_a_release(tmp_path):
                 for n, d in arms.items()
             },
             restored={n: quality_short.restored(d) for n, d in arms.items()},
+            busy={n: quality_short.busy(d) for n, d in arms.items()},
+            split={},
         )
 
     standing = doc(dirs["base"])
@@ -322,16 +402,19 @@ def test_candidate_against_base_covers_every_short_path_and_resamples_conversati
     rng, ref, truth = _world()
     a, b = (_arm(tmp_path / n, rng, truth) for n in ("a", "b"))
     got = qshort.against(ref, a, b, 200)
-    assert set(got) == set(qshort.PATHS)
+    assert set(got) == {
+        *qshort.PATHS,
+        *(f"{p}:answer" for p in ("short_cold", *qshort.WARM)),
+    }
     assert {j.verdict for _, j in got.values()} == {"PASS"}
     x, _ = qshort.pair(ref, *(qshort.records(d, "short_decode") for d in (a, b)))
     assert len(np.unique(x.block)) == len(truth)
-    assert len(qshort.records(a, "short_decode")) == 48 * 8
+    assert len(qshort.records(a, "short_decode")) == 96 * 8
 
 
 def test_the_suite_has_directories_of_its_own():
     d = quality_short.beside(Path("/store/abc"))
-    assert d.parent == Path("/store") and d.name == f"abc.short-{qshort.sha()}"
+    assert d.parent == Path("/store") and d.name == f"abc.short-{qask.sha()}"
     assert quality_short.beside(Path("/store/abc.ran")) == d
 
 
@@ -395,7 +478,7 @@ def test_losses_that_each_pass_are_seen_against_the_anchor(tmp_path):
     assert qrule.since(ref, old, same, 200)["long_prefill"][1].verdict == "PASS"
     # another capture level scored other positions: what both have is compared
     part = _short_loss(tmp_path, "part", rng, truth, tail=200)
-    assert qrule.since(ref, old, part, 200)["long_prefill"][0]["tokens"] == 200 * 48
+    assert qrule.since(ref, old, part, 200)["long_prefill"][0]["tokens"] == 200 * 96
 
 
 def test_an_anchor_whose_records_changed_is_refused(tmp_path, monkeypatch):

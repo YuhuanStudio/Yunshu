@@ -7,39 +7,22 @@ span, in every version, and every verdict was a PASS, because a verdict compares
 So these paths are judged twice:
 
 * candidate against base, like every path (``short_cold``, ``short_restore``, ``short_turn``, ``short_decode``);
+* the same on the first token of each answer alone (``<path>:answer``): damage there hardly shows in a mean over the tokens behind the cut (H75 G1);
 * each arm against ITSELF: what the server computed behind a cut against what it computed in one span, both against the fp32 reference
   (``consistency``). A standing defect shows here, whatever the base does.
 
-48 conversations of three turns (``scripts/data/quality_short.jsonl``, about 80 to 3,800 tokens). Three servers per arm:
-
-* ``G`` (no prefix cache): every prompt cold (group ``shortcold``), then once more with drafts that hold one wrong token (``shortreject``): the server verifies the
-  window, keeps the rows before the wrong token and takes back the rest. Every token after a rejection is scored, against the reference and against the same
-  arm's decode without drafts. Every second conversation decodes its three turns at once, so rows that keep different lengths share a step.
-* ``H`` (prefix cache as in production, replies stored for the next turn): turn 1, turn 1 again, turn 2, turn 2 again, turn 3, turn 3 again. A first request
-  for turn 2 or 3 restores the conversation so far (``shortturn``), a repeated one the last checkpoint of its own prompt (``shortagain``). The server chooses the
-  cuts; nothing here names one.
-* ``I`` (prefix cache with room for a few checkpoints only): the three turns of a conversation at once, so they share prefixes that are still being computed, beside
-  a request that continues the conversation and is given up by its client (``shortbusy``); then the same again (``shortafter``), from checkpoints that a
-  cancelled row, an eviction and rows of the same batch have had their hands on. A cache object two owners write to shows here (SPEC-67 passed 13 of 13 paths).
-
-Everything lies in directories of its own: adding or changing this suite never touches a capture of the main plan."""
+What is asked, and of which servers: ``qask``. Its source is the fingerprint of the captures; this file only judges them and can change freely.
+"""
 
 from __future__ import annotations
 
-import hashlib
-import json
 from pathlib import Path
 
 import numpy as np
 
 from . import metrics, qjudge, qplan, qrule, qstats
+from .qask import CONVERSATIONS, GROUPS, RECORDED
 
-CORPUS_FILE = Path(__file__).resolve().parents[1] / "data" / "quality_short.jsonl"
-GROUPS = {
-    "G": ("shortcold", "shortreject"),
-    "H": ("shortturn", "shortagain"),
-    "I": ("shortbusy", "shortafter"),
-}
 PATHS = (
     "short_cold",
     "short_restore",
@@ -49,153 +32,12 @@ PATHS = (
     "short_busy",
 )
 WARM = ("short_restore", "short_turn")
-RECORDED = {  # request group -> the paths of its prefill and of its decode records
-    "shortcold": ("short_cold", "short_cold_decode"),
-    "shortturn": ("short_turn", "short_turn_decode"),
-    "shortagain": ("short_restore", "short_restore_decode"),
-    "shortreject": ("short_reject_decode",),
-    "shortbusy": ("short_busy_decode",),
-    "shortafter": ("short_after_decode",),
-}
-# the busy server's client: how it gives up a request that continues the conversation. After its first tokens, or while its prompt is computed
-CUT = {"shortbusy": "tokens", "shortafter": "prompt"}
-MIN_CUT, MIN_EVICTED = 24, 24
-CONVERSATIONS = 48  # half with tools, half chat
-STEPS = 16  # forced decode steps behind each prompt (fewer when the reply is shorter)
-MIN_REJECTED = 200  # verify windows with a rejected token an arm must have run
-MIN_CACHED = 32  # a warm request that restored less did not test a restore
-MIN_WARM_SHARE = 0.9
-END = "<|im_end|>"
-REF_SHARDS = 2
 # what the 95 % limit of a restore's own loss must stay under: over the tokens behind the cut, and on the first token of the answer
 MARGIN_SPAN = (0.25, 0.020)
 MARGIN_ANSWER = (0.50, 0.050)
-
-
-def corpus() -> tuple[list[dict], str]:
-    raw = CORPUS_FILE.read_bytes()
-    return [json.loads(x) for x in raw.decode().splitlines() if x.strip()], sha()
-
-
-def sha() -> str:
-    """The suite's fingerprint: its conversations and how they are asked."""
-    h = hashlib.sha256(CORPUS_FILE.read_bytes())
-    h.update(json.dumps([GROUPS, RECORDED, STEPS, REF_SHARDS], sort_keys=True).encode())
-    return h.hexdigest()[:12]
-
-
-# ---- what is asked -----------------------------------------------------------------------------------------------------------------
-
-
-def prompts(tok, conv: dict) -> list[qplan.Req]:
-    """The request of every turn: the conversation up to where the server would answer, and the reply's first tokens as the forced continuation (never the
-    end-of-turn token: a forced stop token would end the row)."""
-    ids = qplan.canonical(tok, conv["text"])
-    out = []
-    for letter, at in zip("abc", conv["turns"], strict=False):
-        cut = len(qplan.canonical(tok, conv["text"][:at]))
-        stop = len(qplan.canonical(tok, conv["text"][: conv["text"].index(END, at)]))
-        if (
-            ids[:cut] != qplan.canonical(tok, conv["text"][:at])
-            or ids[:stop] != ids[:cut] + ids[cut:stop]
-        ):
-            raise RuntimeError(
-                f"{conv['id']}: turn {letter} does not tokenize as a prefix"
-            )
-        forced = ids[cut : min(stop, cut + STEPS + 1)]
-        out.append(
-            qplan.Req(
-                f"{conv['id']}@{letter}",
-                conv["text"][:at],
-                cut,
-                ids[:cut],
-                forced,
-                ids[max(0, cut - qplan.TAIL) : cut],
-                len(forced),
-                record_prefill=True,
-            )
-        )
-    return out
-
-
-def build(tok, rows: list[dict], server: str) -> list[qplan.Group]:
-    out: list[qplan.Group] = []
-    rejected: list[qplan.Group] = []
-    for c, conv in enumerate(rows):
-        rejects: list[qplan.Req] = []
-        if server == "I":
-            reqs = [
-                qplan.Req(**{**r.__dict__, "record_prefill": False})
-                for r in prompts(tok, conv)
-            ]
-            out += [qplan.Group(g, reqs, concurrent=True) for g in GROUPS["I"]]
-            continue
-        for i, req in enumerate(prompts(tok, conv)):
-            if server == "G":
-                out.append(qplan.Group("shortcold", [req]))
-                rejects.append(
-                    qplan.Req(
-                        **{
-                            **req.__dict__,
-                            "record_prefill": False,
-                            "spec_widths": list(qplan.SPEC_WIDTHS),
-                        }
-                    )
-                )
-                continue
-            # turn 1 is cold here too: it only fills the cache (its reply is still forced, so that the stored reply is the conversation's)
-            seed = i == 0
-            first = qplan.Req(
-                **{**req.__dict__, "seed": seed, "record_prefill": not seed}
-            )
-            out.append(qplan.Group("shortturn", [first]))
-            out.append(qplan.Group("shortagain", [req]))
-        if server == "G" and c % 2:
-            rejected.append(qplan.Group("shortreject", rejects, concurrent=True))
-        elif server == "G":
-            rejected += [qplan.Group("shortreject", [r]) for r in rejects]
-    return out + rejected
-
-
-def reference(tok, rows: list[dict]) -> list[qplan.Group]:
-    return qplan.reference_group(tok, rows)
-
-
-def warm_check(results: dict[str, dict]) -> None:
-    """Fail closed: the warm server's requests must have restored something. A very short first prompt may not."""
-    got = [r["cached"] >= MIN_CACHED for r in results.values()]
-    if not got or np.mean(got) < MIN_WARM_SHARE:
-        raise RuntimeError(
-            f"short: only {sum(got)} of {len(got)} repeated or continued prompts restored {MIN_CACHED} tokens"
-        )
-
-
-def reject_check(engaged: dict) -> None:
-    """Fail closed: windows with a rejected token must have been verified and taken back."""
-    got = engaged.get("rejected_windows", 0)
-    if got < MIN_REJECTED:
-        raise RuntimeError(f"short: only {got} verify windows rejected a draft token")
-
-
-def given_up(group: qplan.Group) -> tuple[str, str] | None:
-    """The request a client gives up beside ``group``: its text (longer than every scored prompt, so it matches none) and when."""
-    when = CUT.get(group.name)
-    return (group.reqs[-1].text + "Let me think about", when) if when else None
-
-
-def busy_check(engaged: dict, cells: dict) -> None:
-    """Fail closed: clients gave up, checkpoints were evicted, and the second round still restored something."""
-    cut, evicted = engaged.get("given_up", 0), engaged.get("ram_evictions", 0)
-    seen = (engaged.get("yunshu_counters") or {}).get("cancel", 0)
-    if cut < MIN_CUT or seen < MIN_CUT // 2 or evicted < MIN_EVICTED:
-        raise RuntimeError(
-            f"short: {cut} requests given up ({seen} seen by the engine) and {evicted} checkpoints evicted on the busy server"
-        )
-    again = [c["cached"] >= MIN_CACHED for k, c in cells.items() if k.endswith(":shortafter")]  # fmt: skip
-    if not again or np.mean(again) < 0.5:
-        raise RuntimeError(
-            f"short: only {sum(again)} of {len(again)} prompts restored anything on the busy server"
-        )
+# the spread between two captures of one commit over the bootstrap error, as ``qrule.SE_SCALE`` has it for ``rows``: which step the concurrent rows join varies.
+# Taken over from ``rows`` until ``--paths short --calibrate`` (the base twice) says more
+SE_SCALE = {"short_reject": 1.6, "short_busy": 1.6}
 
 
 # ---- judging -----------------------------------------------------------------------------------------------------------------------
@@ -299,11 +141,15 @@ def _last(rec: dict):
     )
 
 
-def few_texts(cmp: dict) -> dict:
-    """The rule's threshold is a normal one; an error estimated from 48 conversations (24 of one kind) has Student's tails. Widening the error by the ratio of
-    the two quantiles keeps the false-FAIL rate of the other paths, and it makes the margin harder to meet, not easier."""
+def few_texts(cmp: dict, path: str = "") -> dict:
+    """The rule's threshold is a normal one; an error estimated from 96 conversations (48 of one kind) has Student's tails. Widening the error by the ratio of
+    the two quantiles keeps the false-FAIL rate of the other paths, and it makes the margin harder to meet, not easier.
+    ``SE_SCALE`` widens it further where concurrent rows join at another step in every run."""
     for name, x in cmp["cells"].items():
+        x["se"] *= SE_SCALE.get(path, 1.0)
         x["se"] *= widen(CONVERSATIONS // (2 if "[" in name else 1) - 1)
+        # no change in a cell is an error of 0 (``qstats.compare`` has the same floor)
+        x["se"] = max(x["se"], qstats.SE_FLOOR)
         x["t"] = x["diff"] / x["se"]
     if cmp["cells"]:
         cmp["tmax"] = max(x["t"] for x in cmp["cells"].values())
@@ -331,7 +177,7 @@ def consistency(
         both = pair(ref, cold, warm)
         if both is None:
             raise qjudge.RecordError(f"{path}: no prompt was computed both ways")
-        cmp = few_texts(qjudge.compare_scores(*both, boot=boot))
+        cmp = few_texts(qjudge.compare_scores(*both, boot=boot), path)
         out[f"{path}:span"] = (cmp, within(cmp, MARGIN_SPAN))
         first = answers(ref, cold, warm, boot)
         out[f"{path}:answer"] = (first, within(first, MARGIN_ANSWER))
@@ -344,7 +190,7 @@ def consistency(
         both = pair(ref, plain, records(arm, path))
         if both is None:
             raise qjudge.RecordError(f"{path}: no reply was decoded both ways")
-        cmp = few_texts(qjudge.compare_scores(*both, boot=boot))
+        cmp = few_texts(qjudge.compare_scores(*both, boot=boot), path)
         out[f"{path}:decode"] = (cmp, within(cmp, MARGIN_SPAN))
     return out
 
@@ -358,6 +204,50 @@ def against(
         both = pair(ref, records(base, path), records(cand, path))
         if both is None:
             raise qjudge.RecordError(f"{path}: no records of both arms")
-        cmp = few_texts(qjudge.compare_scores(*both, boot=boot))
+        cmp = few_texts(qjudge.compare_scores(*both, boot=boot), path)
         out[path] = (cmp, within(cmp, MARGIN_SPAN))
+    # the first token of the answer on its own: a restore that ruins it in 5 % of the prompts hardly shows among the tokens behind the cut
+    for path in ("short_cold", *WARM):
+        first = answers(ref, records(base, path), records(cand, path), boot)
+        out[f"{path}:answer"] = (first, within(first, MARGIN_ANSWER))
+    return out
+
+
+def split_cost(ref, split: Path, arm: Path) -> dict[str, dict]:
+    """What a cut costs without any served arithmetic: the fp32 reference computed behind the cuts of a prefix cache (``split``) against itself in one span, on the
+    first token of the answers. Then the arm's restored run against each of the two, and its one-span run against the one-span reference."""
+    out = {}
+    cold = records(arm, "short_cold")
+    for path in WARM:
+        two, warm = records(split, path), records(arm, path)
+        rows = []
+        for wid in sorted(set(two) & set(warm) & set(cold)):
+            r = ref[qplan.ref_wid(wid)]
+            (at, b), (at_w, w), (at_c, c) = (_last(x[wid]) for x in (two, warm, cold))
+            if not at == at_w == at_c:
+                raise qjudge.RecordError(f"{wid}: the runs end at different positions")
+            i = np.array([at])
+            a = metrics.Window(r.ids[i], r.lp[i], r.next_lp[i], r.tokens[i])
+            rows.append(
+                (
+                    metrics.kld_per_position(a, b)[0],
+                    metrics.kld_per_position(a, w)[0],
+                    metrics.kld_per_position(b, w)[0],
+                    metrics.kld_per_position(a, c)[0],
+                    a.ids[0, 0] == b.ids[0, 0],
+                    int(two[wid]["pos"].min()) == int(warm[wid]["pos"].min()),
+                )
+            )
+        if not rows:
+            raise qjudge.RecordError(f"{path}: the split reference shares no prompt")
+        v = np.array(rows, dtype=np.float64)
+        names = ("fp32_split", "restored_one_span", "restored_split", "cold_one_span")
+        out[path] = {
+            "prompts": len(rows),
+            "fp32_same_top1": float(v[:, 4].mean()),
+            "same_cut": float(v[:, 5].mean()),
+        } | {
+            n: dict(median=float(np.median(v[:, j])), mean=float(v[:, j].mean()))
+            for j, n in enumerate(names)
+        }
     return out

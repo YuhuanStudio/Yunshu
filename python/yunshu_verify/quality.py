@@ -678,6 +678,8 @@ def run(a) -> int:
     only = tuple(a.paths.split(",")) if a.paths else ()
     if cand and untraced(ctx, cand, only):
         cand.suffix = ".ran"
+    if only == ("short",) and a.calibrate:
+        return quality_short.calibrate(a, ctx, ref_dir(ctx, base_arm, everywhere), base)
     if cand and only == ("short",):
         return quality_short.alone(
             a, ctx, ref_dir(ctx, base_arm, everywhere), [base, cand]

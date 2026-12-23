@@ -777,12 +777,17 @@ def judge(
     reasons = []
     if not change.units:
         reasons.append("the candidate changes no engine code: nothing to judge")
-    if change.new_counters and not any(counts[n] for n in change.new_counters):
+    still = {n for n in change.new_counters if not counts[n]}
+    if change.new_counters and still == change.new_counters:
         reasons.append(
-            "the change did not run: every counter it adds is 0 ("
-            + ", ".join(sorted(change.new_counters))
-            + ")"
+            f"the change did not run: every counter it adds is 0 ({', '.join(sorted(still))})"
         )
+    else:
+        named = {n for n in still for p in elsewhere or {} if fnmatch.fnmatch(n, p)}
+        if still - named:
+            reasons.append(
+                f"a part of the change did not run: counters it adds are 0 ({', '.join(sorted(still - named))}); name the test of each (--covered-elsewhere)"
+            )
     if missing:
         required = sum(u.required and u.traceable for u in change.units)
         reasons.append(
@@ -811,6 +816,8 @@ def lines_of(e: Evidence, limit: int = 40) -> list[str]:
             else ""
         )
     ]
+    if not d["new_counters"] and not d["touched_counters"]:
+        out.append("no counter in the change: judged by the lines that ran only")
     for title, key in (
         ("counters it adds", "new_counters"),
         ("counters it touches", "touched_counters"),

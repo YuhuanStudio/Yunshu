@@ -530,6 +530,30 @@ def test_a_trace_reads_back_after_gpuq_has_stamped_it(tmp_path):
     assert diffrun.Ran.read(arm).counters == {"served_inflight": 2}
 
 
+def test_one_of_several_new_counters_at_zero_needs_a_named_test(tmp_path):
+    """H75: a printed 0 was no reason against a PASS while another new counter moved."""
+    two = BASE.replace(
+        "def store(table, key, value):\n",
+        'def store(table, key, value):\n    engagement.count("stored")\n',
+    ).replace(
+        "    return None\n",
+        '    return None if key else engagement.count("empty_key")\n',
+        1,
+    )
+    requests = REQUESTS + '\ncache.lookup(table, "b")\n'
+    got = _judge(tmp_path / "a", two, requests=requests)
+    assert got.counts == {"stored": 1, "empty_key": 0}
+    assert [r for r in got.reasons if "empty_key" in r and "stored" not in r]
+    named = {"empty_key": "tests/test_keys.py"}
+    assert not _judge(tmp_path / "b", two, requests=requests, elsewhere=named).reasons
+
+
+def test_a_change_without_a_counter_says_so(tmp_path):
+    got = _judge(tmp_path, BASE.replace("return list(", "return sorted("))
+    assert got.ok
+    assert any("no counter in the change" in x for x in diffrun.lines_of(got))
+
+
 def test_every_function_of_the_engine_that_counts_is_known():
     """``engagement.bump`` was missing: a change whose only new counter used it was not asked to move it."""
     import ast

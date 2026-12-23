@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qlevel, qplan, qshort, ran
+from . import qask, qlevel, qplan, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -43,15 +43,11 @@ SETTINGS_E = {
     "YUNSHU_APC_DISK": "1",
 }  # apcssd: the seeds persist, a restarted server hits them on the SSD tier
 SETTINGS_F = SETTINGS_C  # apcshare: concurrent rows over one restored prefix
-SETTINGS_G = SETTINGS_A  # the short conversations, every prompt cold
-SETTINGS_H = {  # ... with the prefix cache as production runs it: replies are stored for the next turn
-    k: v for k, v in SETTINGS_C.items() if k != "YUNSHU_NEXT_TURN_PREFILL"
-}
-SETTINGS_I = {**SETTINGS_H, "YUNSHU_APC_MEMORY_GB": "1"}  # ... with too little room
 OWN_HOME = (
     "D",
     "E",
     "F",
+    "I",
 )  # servers that keep a HOME under --out (checkpoints are tens of GiB at most): never the internal disk
 HOME_HEADROOM = 16 * 2**30  # room a cell's checkpoints need above the APC disk reserve
 APC_RESERVE_PCT = 10.0  # YUNSHU_CACHE_RESERVE_PCT's default: the engine refuses writes that leave less free
@@ -105,7 +101,7 @@ EXPECT = {  # request group -> the paths its records land in
     "apcssd": ("apc_ssd_prefill", "apc_ssd_decode"),
     "apcshare": ("apc_shared_decode",),
     "ref": ("ref",),
-    **qshort.RECORDED,
+    **qask.RECORDED,
 }
 
 
@@ -220,7 +216,7 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{r.wid}: {exc}")
 
-    leaving = qshort.given_up(group)
+    leaving = qask.given_up(group)
 
     def leave():
         try:
@@ -245,10 +241,7 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     log.extend(results)
     if group.name in qplan.APC_LONG and not group.reqs[0].seed:
         long_cell_check(out, group, results)
-    if (
-        group.name in (*qshort.GROUPS["H"], *qshort.GROUPS["I"])
-        and not group.reqs[0].seed
-    ):
+    if group.name in (*qask.GROUPS["H"], *qask.GROUPS["I"]) and not group.reqs[0].seed:
         note_cells(out, group.name, results)
     time.sleep(0.05)
     missing = [str(p.relative_to(out)) for p in want if not p.is_file()]
@@ -273,7 +266,7 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True)
     p.add_argument(
         "--server",
-        choices=["A", "B", "C", "D", "E", "F", "ref", *qshort.GROUPS, "shortref"],
+        choices=["A", "B", "C", "D", "E", "F", "ref", *qask.SETTINGS, "shortref"],
         required=True,
     )
     p.add_argument("--paths", default="")
@@ -308,17 +301,17 @@ def main(argv=None) -> int:
     k, n = (int(x) for x in a.shard.split("/"))
     groups: list = []
     kinds: list[str] = []
-    if a.server in (*qshort.GROUPS, "shortref"):
+    if a.server in (*qask.SETTINGS, "shortref"):
         # a chain of turns: a rerun that skipped the finished ones would restore nothing
         for old in ("id", "_cells.json"):
             shutil.rmtree(out / old, ignore_errors=True)
             (out / old).unlink(missing_ok=True)
-        conversations, _ = qshort.corpus()
-        kinds = list(qshort.GROUPS.get(a.server, ("ref",)))
+        conversations, _ = qask.corpus()
+        kinds = list(qask.kinds(a.server))
         groups = (
-            qshort.reference(tok, conversations)[k::n]
+            qask.reference(tok, conversations)[k::n]
             if a.server == "shortref"
-            else qshort.build(tok, conversations, a.server)
+            else qask.build(tok, conversations, a.server)
         )
     elif a.server == "ref":
         groups = qplan.shard(qplan.reference_group(tok, rows), k, n)
@@ -338,9 +331,7 @@ def main(argv=None) -> int:
         "D": SETTINGS_D,
         "E": SETTINGS_E,
         "F": SETTINGS_F,
-        "G": SETTINGS_G,
-        "H": SETTINGS_H,
-        "I": SETTINGS_I,
+        **qask.SETTINGS,
         "ref": SETTINGS_REF,
         "shortref": SETTINGS_REF,
     }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
@@ -354,7 +345,7 @@ def main(argv=None) -> int:
         py,
         str(HERE / "qhooks.py"),
         "serve",
-        "ref" if a.server in ("ref", "shortref") else a.arm,
+        "ref" if a.server in ("ref", "shortref", qask.SPLIT) else a.arm,
         arch,
         a.mode,
         a.variants,
@@ -375,6 +366,7 @@ def main(argv=None) -> int:
         **env,
     }
     log: list = []
+    (out / "_given_up.json").unlink(missing_ok=True)  # of a failed capture before
     t0 = time.perf_counter()
     # QG_HOME_ROOT: a volume with room above the APC disk reserve (a full volume skips every checkpoint write and the SSD cell then misses)
     home_root = _home_root(out) if a.server in OWN_HOME else out
@@ -431,14 +423,14 @@ def main(argv=None) -> int:
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
     if a.server == "G":
-        qshort.reject_check(json.loads((out / "_engage.json").read_text()))
+        qask.reject_check(json.loads((out / "_engage.json").read_text()))
     if a.server == "I":
         engaged = json.loads((out / "_engage.json").read_text())
         gone = out / "_given_up.json"
         engaged["given_up"] = json.loads(gone.read_text()) if gone.is_file() else 0
-        qshort.busy_check(engaged, json.loads((out / "_cells.json").read_text()))
-    if a.server == "H":
-        qshort.warm_check(json.loads((out / "_cells.json").read_text()))
+        qask.busy_check(engaged, json.loads((out / "_cells.json").read_text()))
+    if a.server in ("H", qask.SPLIT):
+        qask.warm_check(json.loads((out / "_cells.json").read_text()))
     result = dict(
         job=os.environ.get("GPUQ_JOB_ID", ""),
         arm=a.arm,
