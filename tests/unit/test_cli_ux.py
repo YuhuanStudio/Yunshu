@@ -52,7 +52,7 @@ def test_completions(shell):
 def test_completion_invalid():
     r = runner.invoke(app, ["--json", "completion", "invalid"])
     assert r.exit_code == 2
-    assert "zsh" in json.loads(r.stdout)["error"]
+    assert "zsh" in json.loads(r.stderr)["error"]
 
 
 def test_models_list_show_pull_and_rm(tmp_path):
@@ -88,13 +88,13 @@ def test_rm_keeps_external_symlink(tmp_path):
 def test_pull_rejects_unsafe_repo(repo):
     r = runner.invoke(app, ["--json", "models", "pull", repo])
     assert r.exit_code == 2
-    assert "repo id" in json.loads(r.stdout)["error"]
+    assert "repo id" in json.loads(r.stderr)["error"]
 
 
 def test_setup_noninteractive_has_next_steps():
     r = runner.invoke(app, ["--json", "setup"])
     assert r.exit_code == 2
-    assert len(json.loads(r.stdout)["next_steps"]) == 3
+    assert len(json.loads(r.stderr)["next_steps"]) == 3
 
 
 def test_setup_selects_complete_local_model(tmp_path, monkeypatch):
@@ -117,7 +117,7 @@ def test_service_logs_json(tmp_path, monkeypatch):
     assert json.loads(r.stdout)["lines"] == ["two", "three"]
     r = runner.invoke(app, ["--json", "service", "logs", "-f"])
     assert r.exit_code == 2
-    assert "snapshot" in json.loads(r.stdout)["error"]
+    assert "snapshot" in json.loads(r.stderr)["error"]
 
 
 def test_json_output_does_not_leak_between_invocations():
@@ -130,7 +130,7 @@ def test_json_output_does_not_leak_between_invocations():
 def test_json_chat_rejected_before_network():
     r = runner.invoke(app, ["--json", "chat"])
     assert r.exit_code == 2
-    assert "complete" in json.loads(r.stdout)["error"]
+    assert "complete" in json.loads(r.stderr)["error"]
 
 
 def test_json_statusline(monkeypatch):
@@ -192,7 +192,7 @@ def test_config_global_json(args):
 def test_config_unknown_setting_json():
     r = runner.invoke(app, ["--json", "config", "set", "made_up", "1"])
     assert r.exit_code == 2
-    assert "Unknown setting" in json.loads(r.stdout)["error"]
+    assert "Unknown setting" in json.loads(r.stderr)["error"]
 
 
 def test_setup_downloads_selected_repo(tmp_path, monkeypatch):
@@ -229,7 +229,7 @@ def test_models_server_http_error_is_json(monkeypatch):
         app, ["--json", "models", "list", "--url", "http://localhost:18999"]
     )
     assert r.exit_code == 1
-    assert "401" in json.loads(r.stdout)["error"]
+    assert "401" in json.loads(r.stderr)["error"]
 
 
 def test_doctor_no_metal_with_downloaded_model(tmp_path, monkeypatch):
@@ -353,7 +353,7 @@ def test_rm_of_an_unknown_model_is_a_failure_that_names_the_directory(
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
     r = runner.invoke(app, ["--json", "model", "rm", "nosuch", "--yes"])
-    err = json.loads(r.stdout)
+    err = json.loads(r.stderr)
     assert r.exit_code == 1 and err["kind"] == "not_found"
     assert "yunshu model list" in err["error"] and ".yunshu" in err["error"]
 
@@ -392,7 +392,7 @@ def test_models_alias_is_not_listed_twice_in_help():
 
 def test_setup_next_steps_name_commands_that_exist():
     r = runner.invoke(app, ["--json", "setup"])
-    steps = json.loads(r.stdout)["next_steps"]
+    steps = json.loads(r.stderr)["next_steps"]
     for step in steps:
         words = step.split()[1:3]
         assert words[0] != "models", step
@@ -410,7 +410,7 @@ def test_launch_and_chat_say_the_same_thing_when_nothing_listens(monkeypatch, tm
     r = runner.invoke(
         app, ["--json", "launch", "claude", "--dry-run", "--url", "http://127.0.0.1:9"]
     )
-    assert r.exit_code == 1 and json.loads(r.stdout)["kind"] == "unreachable", r.output
+    assert r.exit_code == 1 and json.loads(r.stderr)["kind"] == "unreachable", r.output
     r = runner.invoke(app, ["chat", "--url", "http://127.0.0.1:9"])
     assert (
         r.exit_code == 1
@@ -489,7 +489,7 @@ def test_a_url_that_is_not_an_address_is_a_usage_error(bad):
     ):
         r = runner.invoke(app, ["--json", *cmd, "--url", bad])
         assert r.exit_code == 2, (cmd, r.output)
-        assert "not a server address" in json.loads(r.stdout)["error"], (cmd, r.output)
+        assert "not a server address" in json.loads(r.stderr)["error"], (cmd, r.output)
 
 
 @pytest.mark.parametrize("name_length", range(1, 120, 9))
@@ -533,3 +533,4 @@ def test_every_command_an_error_hint_names_exists():  # B-085
             words = command.split()[1:]
             r = runner.invoke(app, [*words, "--help"])
             assert r.exit_code == 0, (command, r.output)
+

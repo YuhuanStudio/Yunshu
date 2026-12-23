@@ -2,7 +2,7 @@
 
 Every command renders through here so a single global ``--json`` flag switches the WHOLE
 CLI between human (Rich) output and machine-readable JSON on stdout. Agents set ``--json``,
-parse stdout, and branch on the process exit code (0 = ok, non-zero = failure).
+parse stdout on success or stderr on failure, and branch on the process exit code.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ _real_stdout = (
 def set_json_mode(enabled: bool) -> None:
     """Enable machine-readable mode. In --json mode ALL human/progress output (Rich tables,
     spinners, prints) is routed to stderr by swapping sys.stdout, so stdout carries nothing
-    but the final JSON that emit()/fail() write to the saved real stdout."""
+    but successful JSON that emit() writes to the saved real stdout."""
     global _json_mode, _real_stdout
     _json_mode = enabled
     if enabled:
@@ -88,7 +88,7 @@ def emit(data: Any, human: Callable[[], None] | None = None) -> None:
 def fail(message: str, code: int = 1, **extra: Any) -> Never:
     """Emit an error and raise typer.Exit(code).
 
-    JSON mode → ``{"error": message, ...extra}`` on stdout; human mode → red text on stderr.
+    JSON mode emits an error object on stderr; human mode emits red text there.
     """
     import typer
 
@@ -98,8 +98,8 @@ def fail(message: str, code: int = 1, **extra: Any) -> Never:
     if _json_mode:
         print(
             json.dumps({"error": message, **extra}, ensure_ascii=False, default=str),
-            file=_real_stdout,
+            file=sys.stderr,
         )
     else:
-        console.print(f"[red]{message}[/]")
+        Console(stderr=True).print(f"[red]{message}[/]")
     raise typer.Exit(code)
