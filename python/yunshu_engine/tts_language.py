@@ -37,6 +37,9 @@ _LATIN_WORD = re.compile(r"[A-Za-zÀ-ɏ]+")
 # characters of one segment, below the 510 phonemes a segment may have (a Chinese character is about 3.5 of them)
 _SEGMENT = {"z": 80, "j": 80}
 _SEGMENT_ESPEAK = 250
+# extra length a digit counts for: a number is spoken as words, several times its written length
+_DIGIT_WEIGHT = {"z": 1, "j": 1}
+_DIGIT_WEIGHT_ESPEAK = 5
 _SENTENCE = re.compile(r"(?:\d[.,](?=\d)|[^。！？；!?;.\n])*[。！？；!?;.\n]*")
 _CLAUSE = re.compile(r"(?:\d,(?=\d)|[^，、：,:\s])*[，、：,:\s]*")
 
@@ -104,47 +107,79 @@ def lang_code(
         return _kokoro(voice, text, language)
     row = _known(language) if language else None
     if row is None:
-        if language and _name(language) not in ("", "auto"):
-            _log_ignored(language)
+        name = _name(language or "")
+        if name in ("", "auto"):
+            return None
+        if default == "en":
+            # a model with more languages than the table has takes the ISO code; one without it says so
+            return name.split("-")[0]
+        _log_ignored(name)
         return None
     if default == "auto":  # Qwen3-TTS takes English names
         return row[1]
     if default == "en":  # ISO codes without a region
         return row[0]
+    if default == "en_us" and row[0] != "en":
+        return row[0]  # not English: the model must not read numbers as English words
     if language:
         _log_ignored(language)
     return None  # a vocabulary of its own (en_us, EN-US ...): the model still gets ``language``
 
 
-def _pieces(text: str, limit: int) -> list[str]:
+def _size(text: str, weight: int) -> int:
+    return len(text) + weight * sum(c.isdigit() for c in text)
+
+
+def _inside_number(text: str, at: int) -> bool:
+    """True when cutting before ``text[at]`` would break a number (between digits, or around its point or comma)."""
+    before, after = text[at - 1], text[at]
+    if before.isdigit():
+        if after.isdigit():
+            return True
+        return after in ".," and text[at + 1 : at + 2].isdigit()
+    return before in ".," and after.isdigit() and text[at - 2 : at - 1].isdigit()
+
+
+def _cut(text: str, limit: int, weight: int):
+    """``text`` in pieces of at most ``limit``, outside numbers when a number is not itself longer than that."""
+    while _size(text, weight) > limit:
+        end, size = 0, 0
+        while end < len(text):
+            size += _size(text[end], weight)
+            if size > limit:
+                break
+            end += 1
+        end = max(end, 1)
+        at = end
+        while at > 0 and _inside_number(text, at):
+            at -= 1
+        at = at or end
+        yield text[:at]
+        text = text[at:]
+    if text:
+        yield text
+
+
+def _pieces(text: str, limit: int, weight: int) -> list[str]:
     out: list[str] = []
     for sentence in _SENTENCE.findall(text):
         if not sentence:
             continue
-        if len(sentence) <= limit:
+        if _size(sentence, weight) <= limit:
             out.append(sentence)
             continue
         for clause in _CLAUSE.findall(sentence):
-            out += [clause[i : i + limit] for i in range(0, len(clause), limit)]
+            out += _cut(clause, limit, weight)
     return out
 
 
 def segments(text: str, code: str) -> str:
     """``text`` with a line break (where Kokoro starts a new segment) before each segment would grow too long."""
     limit = _SEGMENT.get(code, _SEGMENT_ESPEAK)
-    if code in "efhip":
-        text = re.sub(
-            r"\d{61,}",
-            lambda m: (
-                "\n"
-                + "\n".join(m[0][i : i + 60] for i in range(0, len(m[0]), 60))
-                + "\n"
-            ),
-            text,
-        )
+    weight = _DIGIT_WEIGHT.get(code, _DIGIT_WEIGHT_ESPEAK)
     lines, line = [], ""
-    for piece in _pieces(text, limit):
-        if line and len(line) + len(piece) > limit:
+    for piece in _pieces(text, limit, weight):
+        if line and _size(line + piece, weight) > limit:
             lines.append(line)
             line = ""
         line += piece
