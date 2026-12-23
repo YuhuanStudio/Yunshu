@@ -496,6 +496,19 @@ def test_a_load_does_not_take_the_idle_models_own_memory(pool):
     assert pool.gone == ["old"]
 
 
+def test_a_load_that_fits_by_compressing_does_not_wait_for_nothing(pool, monkeypatch):
+    """The idle model is pinned, so nothing of ours can go: the load starts at once, as it did."""
+    monkeypatch.setattr(model_manager, "IDLE_WAIT_S", 30.0)
+    monkeypatch.setattr(MemoryLedger, "HOLD_MAX_S", 60.0)
+    pool.add("kept", 40 * GB, loaded=True, pinned=True)
+    pool.add("new", 30 * GB)
+    pool.ledger._read = pool.ledger.admission()._read = lambda: HostMemory(
+        TOTAL, 60 * GB, 0, 1, 20 * GB, 40 * GB
+    )
+    asyncio.run(asyncio.wait_for(pool.manager.get_engine("new"), 2))
+    assert pool.gone == []
+
+
 def test_a_request_that_is_short_unloads_idle_models_only_when_that_helps(pool):
     pool.add("old", 10 * GB, loaded=True, last=1.0)
     pool.add("new", 10 * GB, loaded=True, last=2.0)
@@ -518,6 +531,7 @@ def test_a_held_request_asks_for_idle_models(pool, monkeypatch):
         pool.ledger.admission().forget()
 
     pool.ledger.unload_idle_models = spare
+    pool.ledger.has_idle_models = lambda: True
 
     async def image(estimate):
         async with pool.ledger.request("image", estimate):

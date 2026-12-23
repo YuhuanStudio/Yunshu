@@ -67,7 +67,8 @@ class HostMemory:
     level: int = LEVEL_NORMAL
     # the part of it no program holds (free, file cache, purgeable). None: not read
     unclaimed: int | None = None
-    # the part of it that is ours: MLX memory while the weights are not wired (``own_idle_bytes``)
+    # our own MLX memory while the GPU rests (``own_idle_bytes``). Some of it is in ``available``: 40 % a minute after the
+    # last request, more as time goes on, and the kernel does not say how much
     own_idle: int = 0
 
     def room(self, *, squeeze: bool) -> int:
@@ -226,14 +227,15 @@ def unclaimed_bytes() -> int | None:
 
 
 def own_idle_bytes() -> int:
-    """Our own MLX memory (weights, caches, freed buffers) while it is not wired: macOS counts it as available. Under the
-    raised wired limit it is wired, and in no reading. 0 in a process without MLX."""
+    """Our own MLX memory (weights, caches, freed buffers) while the GPU does not use it: macOS counts it as available.
+    While it is used, and for a moment after, it is wired and in no reading; the raised wired limit alone wires nothing
+    (measured 12-23, scripts/research/idle_weights_probe.py). 0 in a process without MLX."""
     mx = sys.modules.get("mlx.core")
     if mx is None:
         return 0
-    from .idle_memory import wired_held
+    from .idle_memory import gpu_rests
 
-    return 0 if wired_held() else int(mx.get_active_memory() + mx.get_cache_memory())
+    return int(mx.get_active_memory() + mx.get_cache_memory()) if gpu_rests() else 0
 
 
 def host_room(*, squeeze: bool) -> int | None:
@@ -591,6 +593,8 @@ class HostAdmission:
         self.reserve = reserve_bytes
         # bytes of APC RAM entries: evictable before a prefill, so they are free room for admission
         self.apc_resident: Callable[[], int] = lambda: 0
+        # whether something of ours can still go for a request: a leased job, background rows, an idle model
+        self.can_give: Callable[[], bool] = lambda: False
         # bytes of a finished reply's cache the runner holds for its follow-up: dropped on demand, so free room for admission
         self.held_release: Callable[[], int] = lambda: 0
         self._reclaimable = reclaimable
@@ -653,11 +657,14 @@ class HostAdmission:
         with self._lock:
             self._cached_at = -1e9
 
-    def available(self) -> int | None:
+    def available(self, *, compress: bool = False) -> int | None:
         """Bytes a request or a load may still take: the host's room and our freed buffers, minus what outside jobs were
-        promised, bounded by the configured ceiling when one is set."""
+        promised, bounded by the configured ceiling when one is set. ``compress``: with all idle memory compressed, our
+        own model's too; the last resort."""
         host = self.host()
-        return self._bounded(None if host is None else host.room(squeeze=True))
+        if host is None:
+            return self._bounded(None)
+        return self._bounded(host.available if compress else host.room(squeeze=True))
 
     def _bounded(self, room: int | None) -> int | None:
         limits = []
@@ -699,6 +706,9 @@ class HostAdmission:
             # nothing of ours is running: waiting can only help a request that does not fit, so what fits (without the
             # reserve, whatever pressure and swap say) is served at once, as an idle server always served it
             if estimate <= live:
+                return Decision(True)
+            if not self.can_give() and self._fits_compressed(estimate, committed):
+                # nothing of ours to wait for: macOS makes the room, as it does for any program
                 return Decision(True)
             return self._idle_short(estimate, live, waited_s, committed)
         why = None
@@ -745,9 +755,7 @@ class HostAdmission:
         # what fits once our own releasable caches go (another host's admission releases them after the verdict)
         if short <= max(0, int(self.apc_resident())) + self.held_bytes():
             return Decision(True)
-        host = self.host()
-        most = self._bounded(None if host is None else host.available)
-        if most is not None and estimate <= most - committed:
+        if self._fits_compressed(estimate, committed):
             logger.warning(
                 "Memory admission: served by compressing idle memory (%s)", why
             )
@@ -762,6 +770,11 @@ class HostAdmission:
             busy=True,
             short_bytes=short,
         )
+
+    def _fits_compressed(self, estimate: int, committed: int) -> bool:
+        """Whether it fits when macOS compresses all idle memory, our own model's too."""
+        most = self.available(compress=True)
+        return most is not None and estimate <= most - committed
 
     def pressure_shortfall(self) -> int:
         """Bytes to free from reclaimable caches so the host is back above its reserve (0 when

@@ -48,6 +48,7 @@ from . import (
 from .apc_manager import background_row, on_background_row
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
+from .idle_memory import gpu_used
 from .memory_admission import (
     ESTIMATE_MARGIN,
     HELD_MAX_S,
@@ -3723,6 +3724,7 @@ class BatchRunner(SliceHost):
             self._step_restore(primary)
             if self._driver_jobs:
                 self._step_driver(primary)
+                gpu_used()
             self._resting = rest or idle_hold
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")

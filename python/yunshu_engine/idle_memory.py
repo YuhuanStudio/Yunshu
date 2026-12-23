@@ -187,8 +187,8 @@ class IdleMemory:
     def protect(self, on: bool) -> None:
         """While a job outside the server holds memory, the weights of our idle models stay wired: macOS compresses what is
         not wired when that job, or any other program, needs more than was thought, and the next chat then waits for
-        all of it to come back (16 s, 12-23). The limit is raised once and the heartbeat goes on past the idle trim;
-        the memory is the models' in any case, so nothing is taken from anybody."""
+        all of it to come back (16 s, 12-23). The limit is raised once and the heartbeat, which does the wiring, goes on
+        past the idle trim; the memory is the models' in any case, so nothing is taken from anybody."""
         with self._lock:
             if self._closed or on == self._protected:
                 return
@@ -395,6 +395,10 @@ def wants_wired_limit(model_bytes: int, limit: int) -> bool:
     return model_bytes > limit * 0.5
 
 
+# how long the GPU keeps memory wired after a command that used it (gone after 5 s, held by a beat a second: measured
+# 12-23 with ``scripts/research/idle_weights_probe.py``)
+GPU_KEEPS_S = 2.0
+_GPU_USED_AT = float("-inf")
 _BEAT_OPERAND = None
 _WIRED_BEFORE: int | None = None
 
@@ -432,6 +436,17 @@ def wired_wanted(model) -> bool:
     except Exception:  # noqa: BLE001
         logger.debug("wired limit sizing failed", exc_info=True)
         return False
+
+
+def gpu_used() -> None:
+    """GPU work of ours has just ended (a step, a beat, an image, a transcription)."""
+    global _GPU_USED_AT
+    _GPU_USED_AT = time.monotonic()
+
+
+def gpu_rests() -> bool:
+    """No GPU work for so long that our memory is not wired any more."""
+    return time.monotonic() - _GPU_USED_AT > GPU_KEEPS_S
 
 
 def wired_held() -> bool:
@@ -475,6 +490,7 @@ def _beat() -> None:
         _BEAT_OPERAND = mx.ones((256, 256))
     mx.eval(_BEAT_OPERAND @ _BEAT_OPERAND)
     mx.synchronize()
+    gpu_used()
 
 
 def _release_wired() -> None:

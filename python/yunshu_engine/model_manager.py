@@ -1421,7 +1421,14 @@ class ModelManager:
                 for e in self._loaded()
             )
             wait.memory = True
-            if wait.ours or not wait.gave_up_on_others:
+            # nothing of ours is left to go, and with idle memory compressed it fits: no reason to let the user wait
+            fits = not PRESENCE.background_holds_memory() and not (
+                self._ledger.load_shortfall(
+                    entry.estimated_bytes - sum(e.estimated_bytes for e in victims),
+                    compress=True,
+                )
+            )
+            if wait.ours or not (wait.gave_up_on_others or fits):
                 return f"{short / GIB:.1f} GiB more must be free first"
             # only other programs hold it: macOS can take it back from them, as it always did for a load
             logger.warning(
@@ -1592,6 +1599,7 @@ class ModelManager:
                 asyncio.run_coroutine_threadsafe(self.unload_idle_models(short), loop)
 
         self._ledger.unload_idle_models = spare
+        self._ledger.has_idle_models = lambda: bool(self._eviction_order())
         while True:
             try:
                 if self.max_memory_bytes:
@@ -1710,7 +1718,7 @@ class ModelManager:
         path, ``fit_check`` and the console preview all read."""
         victims = [
             e
-            for e in self._entries.values()
+            for e in list(self._entries.values())
             if e.is_loaded
             and not e.is_pinned
             and not e.is_loading
@@ -2058,6 +2066,7 @@ class ModelManager:
         # No new load starts from here, whether or not a model is resident yet
         self._shutting_down = True
         self._ledger.unload_idle_models = lambda short: None
+        self._ledger.has_idle_models = lambda: False
         # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):
             event.set()

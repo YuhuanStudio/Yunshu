@@ -1038,32 +1038,42 @@ def test_room_never_counts_our_own_idle_model(
     assert host.room(squeeze=False) == for_jobs
 
 
-def test_our_memory_is_idle_only_while_it_is_not_wired(monkeypatch):
+def test_our_memory_is_idle_only_while_the_gpu_rests(monkeypatch):
     import mlx.core as mx
 
     from yunshu_engine import idle_memory
 
     monkeypatch.setattr(mx, "get_active_memory", lambda: 36)
     monkeypatch.setattr(mx, "get_cache_memory", lambda: 2)
-    monkeypatch.setattr(idle_memory, "_WIRED_BEFORE", None)
-    assert ma.own_idle_bytes() == 38
+    # the raised limit alone wires nothing (measured 12-23)
     monkeypatch.setattr(idle_memory, "_WIRED_BEFORE", 0)
+    monkeypatch.setattr(idle_memory, "_GPU_USED_AT", time.monotonic() - 3)
+    assert ma.own_idle_bytes() == 38
+    idle_memory.gpu_used()
     assert ma.own_idle_bytes() == 0
 
 
-def _host_gate(available, unclaimed, own_idle, reserve=6):
-    return ma.HostAdmission(
+def _host_gate(available, unclaimed, own_idle, reserve=6, can_give=True):
+    gate = ma.HostAdmission(
         reserve_bytes=reserve * GIB,
         read=lambda: ma.HostMemory(
             128 * GIB, available * GIB, 0, 1, unclaimed * GIB, own_idle * GIB
         ),
         ttl_s=0.0,
     )
+    gate.can_give = lambda: can_give
+    return gate
 
 
-def test_a_request_served_before_is_still_served(monkeypatch):
-    """45 GiB fitted the old reading (75, the idle model in it). It is short of 39 now: held while caches and idle models
-    go, and after the bounded wait it is served by compressing, never refused."""
+def test_a_request_served_before_is_served_at_once_when_nothing_of_ours_can_go():
+    """A small Mac: the only model, a browser. Holding the request would only cost the user 5 s and the prefix cache."""
+    assert _host_gate(6, 2, 5, can_give=False).decide(3 * GIB, 0, False).admit
+    assert not _host_gate(6, 2, 5, can_give=False).decide(7 * GIB, 0, False).admit
+
+
+def test_a_request_served_before_is_still_served():
+    """45 GiB fitted the old reading (75, the idle model in it). It is short of 39 now: held while a leased job, background
+    rows or idle models go, and after the bounded wait it is served by compressing, never refused."""
     gate = _host_gate(75, 25, 36)
     first = gate.decide(45 * GIB, 0, False)
     assert not first.admit and first.idle and not first.refuse

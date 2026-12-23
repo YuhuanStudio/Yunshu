@@ -37,7 +37,7 @@ from enum import StrEnum
 from typing import Any, Protocol, cast
 
 from . import settings
-from .idle_memory import IdleMemory
+from .idle_memory import IdleMemory, gpu_used
 from .memory_admission import (
     ESTIMATE_MARGIN,
     GIB,
@@ -205,6 +205,7 @@ class MemoryLedger:
         self._idle: IdleMemory | None = None
         # asks the model manager to unload idle models for a request that lacks this many bytes (it returns at once)
         self.unload_idle_models: Callable[[int], None] = lambda short: None
+        self.has_idle_models: Callable[[], bool] = lambda: False
         # The residency budget the model manager loads against (None = unlimited); set by whoever hosts models.
         self.budget_bytes: int | None = None
         self.holds = 0
@@ -365,6 +366,7 @@ class MemoryLedger:
                     clock=self._clock,
                 )
                 self._admission.apc_resident = self.evictable_bytes
+                self._admission.can_give = self.can_give
             return self._admission
 
     def _reclaimable_total(self) -> int:
@@ -611,15 +613,20 @@ class MemoryLedger:
         )
         return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
 
-    def load_shortfall(self, nbytes: int) -> int:
+    def can_give(self) -> bool:
+        """Something of ours can still go for a request the user waits for: a leased job, background rows, an idle
+        model."""
+        return PRESENCE.background_holds_memory() or self.has_idle_models()
+
+    def load_shortfall(self, nbytes: int, *, compress: bool = False) -> int:
         """Bytes missing now for ``nbytes`` of weights: what is free (this Mac's memory, our freed buffers, the working
         set), minus what is promised to other requests, minus the reserve while anything of ours works. 0: it fits, or
-        the host cannot be read."""
+        the host cannot be read. ``compress``: with all idle memory compressed, our own models' too."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION"):
             return 0
         host = self.admission()
         host.forget()
-        free = host.available()
+        free = host.available(compress=compress)
         if free is None:
             return 0
         keep = host.reserve if self.working() else 0
@@ -840,6 +847,7 @@ class MemoryLedger:
         try:
             yield
         finally:
+            gpu_used()
             with self._lock:
                 self._scopes = max(0, self._scopes - 1)
             self.drained()

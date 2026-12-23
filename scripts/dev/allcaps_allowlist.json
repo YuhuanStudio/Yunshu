@@ -265,6 +265,7 @@
   "yunshu_engine/gc_policy.py:GEN2_MULTIPLIER": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/gc_policy.py:MAX_ALLOCS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/gc_policy.py:MAX_HOLD_S": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/idle_memory.py:GPU_KEEPS_S": "how long Metal keeps used memory wired after the last command (measured 12-23, idle_weights_probe.py); a fact of macOS, not a setting",
   "yunshu_engine/idle_memory.py:COLLECT_AFTER_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/idle_memory.py:HEARTBEAT_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/idle_memory.py:IDLE_TRIM_S": "unreviewed: PM-SWEEP-411 baseline",
