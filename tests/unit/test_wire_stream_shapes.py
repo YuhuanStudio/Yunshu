@@ -496,3 +496,14 @@ def test_responses_stream_ends_the_message_before_the_call(monkeypatch):
             i["content"][0]["text"] for i in ended if i["type"] == "message"
         ).split()
     )
+
+
+def test_responses_include_asks_for_output_logprobs():
+    """``include`` is the official spelling (B-074)."""
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
+
+    asked = ResponsesRequest(
+        model="m", input="x", include=["message.output_text.logprobs"]
+    )
+    assert asked.logprobs is True
+    assert not ResponsesRequest(model="m", input="x").logprobs
