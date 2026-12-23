@@ -131,6 +131,7 @@ class Lease:
     used: int = 0  # resident bytes of the tree (footprint without what is swapped out)
     peak: int = 0  # largest footprint
     stopped: bool = False
+    stopped_at: float | None = None  # wall clock
     contended_at: float | None = None  # a quiet lease met a request
     granted_at: float | None = None
     revoked_at: float | None = None
@@ -141,6 +142,12 @@ class Lease:
         if self.state not in (GRANTED, REVOKING):
             return 0
         return max(0, self.grant - self.used)
+
+    def waits_since(self) -> float | None:
+        """Since when (wall clock) the job makes no progress for others' sake; None: it runs or has ended."""
+        if self.state == QUEUED:
+            return self.asked_at
+        return self.stopped_at if self.stopped else None
 
     def key(self) -> tuple:
         """What a waiting client reacts to."""
@@ -474,7 +481,7 @@ class ExternalJobs:
                 self._changed()
             if host.interactive and not lease.stopped:
                 self._signal(lease, signal.SIGSTOP)
-                lease.stopped = True
+                lease.stopped, lease.stopped_at = True, time.time()
                 self._changed()
             elif (
                 lease.stopped
@@ -486,7 +493,7 @@ class ExternalJobs:
     def _continue(self, lease: Lease) -> None:
         if lease.stopped:
             self._signal(lease, signal.SIGCONT)
-            lease.stopped = False
+            lease.stopped, lease.stopped_at = False, None
             self._changed()
 
     def _grant(self, host: Host, now: float) -> None:

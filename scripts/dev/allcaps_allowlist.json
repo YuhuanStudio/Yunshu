@@ -38,6 +38,8 @@
   "yunshu_gateway/routers/batches.py:CANCEL_GRACE_SECONDS": "how long a cancelled batch line may take to answer before its request is dropped (a wait bound)",
   "yunshu_gateway/routers/batches.py:WATCH_SECONDS": "how often a running batch line looks at its batch's cancel and expiry (a poll interval)",
   "yunshu_engine/model_manager.py:ROOM_POLL_S": "how often a load that waits for room looks again (a poll interval, not a tuning knob)",
+  "yunshu_gateway/job_leases.py:LONG_WAIT_S": "how long background work may stand still before it is reported (decision 2 of the workstation core design); a report bound",
+  "yunshu_gateway/job_leases.py:REPORT_S": "how often long waits are looked for (a poll interval)",
   "yunshu_gateway/job_leases.py:OWNER": "the name external jobs have in the memory ledger (an identifier)",
   "yunshu_gateway/job_leases.py:TICK_S": "how often job leases are measured (gpuq's sampling interval); a request wakes the loop at once",
   "yunshu_gateway/job_leases.py:REVOKE_TICK_S": "how often the host is read while a request waits for a job's memory (Ollama's convergence loop)",

@@ -9,13 +9,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
+from typing import Any
 
 from yunshu_engine import paths
 from yunshu_engine.external_jobs import ExternalJobs, Host
 from yunshu_engine.memory_admission import HostAdmission
 from yunshu_engine.memory_ledger import MemoryLedger, get_ledger
 from yunshu_engine.request_tracker import get_request_tracker
-from yunshu_engine.serving.work_scheduler import PRESENCE
+from yunshu_engine.serving.work_scheduler import POLICY, PRESENCE
 
 from . import modality_metrics
 from .x_yunshu import registry
@@ -26,6 +28,9 @@ OWNER = "external-jobs"
 TICK_S = 2.0
 # while a request waits for a job's memory
 REVOKE_TICK_S = 0.25
+# background work without progress for this long is reported (lead/DESIGN_WORKSTATION_CORE.md, decision 2)
+LONG_WAIT_S = 3600.0
+REPORT_S = 60.0
 
 
 def look(ledger: MemoryLedger) -> Host:
@@ -41,9 +46,39 @@ def look(ledger: MemoryLedger) -> Host:
     )
 
 
+def long_waits(jobs: ExternalJobs) -> list[dict[str, Any]]:
+    """Background work that has made no progress for ``LONG_WAIT_S``: it gives way to the user without a bound, so a wait
+    this long has to be visible. Jobs outside the server that wait for their grant or are stopped, and background
+    requests that wait for their first token or their next one."""
+    found = []
+    now = time.time()
+    for lease in jobs.leases():
+        since = lease.waits_since()
+        if since is not None and now - since >= LONG_WAIT_S:
+            why = "stopped while requests are served" if lease.stopped else lease.reason
+            found.append(("job", lease.id, lease.label, now - since, why))
+    now = time.perf_counter()
+    for info in registry.active():
+        if not POLICY.is_background(info.scheduling_priority):
+            continue
+        st = info.stats
+        since = max(info.arrived, getattr(st, "t_last", 0.0) or 0.0)
+        if now - since >= LONG_WAIT_S:
+            why = (
+                getattr(st, "queue_detail", None) or "paused while requests are served"
+            )
+            found.append(("request", info.request_id, info.model, now - since, why))
+    return [
+        {"kind": k, "id": i, "label": label, "waited_s": round(waited), "reason": why}
+        for k, i, label, waited, why in found
+    ]
+
+
 class LeaseLoop:
     def __init__(self, jobs: ExternalJobs, ledger: MemoryLedger) -> None:
         self.jobs, self.ledger = jobs, ledger
+        self._reported: set[str] = set()
+        self._report_at = 0.0
         self._wake: asyncio.Event | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -79,6 +114,25 @@ class LeaseLoop:
             self.jobs.revoke_newest("an interactive request needs the memory")
             self.ledger.admission().forget()
 
+    def report(self) -> None:
+        """One log line for each long wait, when it becomes one."""
+        now = time.monotonic()
+        if now - self._report_at < REPORT_S:
+            return
+        self._report_at = now
+        waits = long_waits(self.jobs)
+        for w in waits:
+            if w["id"] not in self._reported:
+                logger.warning(
+                    "Background %s %s (%s) has waited %.1f h: %s",
+                    w["kind"],
+                    w["id"],
+                    w["label"],
+                    w["waited_s"] / 3600,
+                    w["reason"],
+                )
+        self._reported = {w["id"] for w in waits}
+
     async def _run(self) -> None:
         assert self._wake is not None
         while True:
@@ -88,6 +142,10 @@ class LeaseLoop:
                     self._wake.wait(), REVOKE_TICK_S if quick else TICK_S
                 )
             self._wake.clear()
+            try:
+                self.report()
+            except Exception:  # noqa: BLE001 - the report must not end the loop
+                logger.warning("long waits not reported", exc_info=True)
             if not self.jobs.active():
                 continue
             try:

@@ -17,7 +17,7 @@ Claude Code's subagents (`x-claude-code-request-class: subagent`) are interactiv
 
 A client can only lower itself: `X-Yunshu-Class: interactive` on a background key stays background. An unknown value is a `400`. Realtime sessions are always interactive.
 
-The class of a request is in `x_yunshu.class`, in `GET /v1/yunshu/status`, and in the serve log.
+The class of a request is in `x_yunshu.class`, in `GET /v1/yunshu/status`, and in the serve log. Background work that has made no progress for an hour is listed in `long_waits` of the same route (admin only) and gets one warning in the server log.
 
 ## What happens on the GPU
 
