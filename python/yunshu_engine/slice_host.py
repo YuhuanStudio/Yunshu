@@ -41,6 +41,7 @@ class SliceHost:
         self._lock = threading.Lock()
         self._driving = False
         self._resting = False
+        self._rest: threading.Timer | None = None
         self.clear_on_idle = False
         # The process memory ledger: one busy flag over every host and the one idle-return timer.
         self.ledger = get_ledger()
@@ -84,7 +85,8 @@ class SliceHost:
             self._submit_slice()
             return
         with self._lock:
-            self._rest = rest = threading.Timer(self.REST_S, self._wake)
+            rest = threading.Timer(self.REST_S, self._wake)
+            self._rest = rest
         rest.daemon = True
         rest.start()
 
