@@ -36,7 +36,7 @@ C = 3.5
 FLOOR = 0.003  # of the path's mean KLD (nats); see ``size`` for the other cells
 Z_UPPER = 1.645  # one-sided 95 %
 Z_POWER = 0.84  # 80 % power
-SE_SCALE = {"rows": 1.6, "apc_shared_decode": 1.6}
+SE_SCALE = {"rows": 1.6}
 MARGIN = {  # kind of path -> (share of the path's KLD, top-1 agreement) a PASS excludes losing
     "prefill": (0.10, 0.010),
     "decode": (0.25, 0.020),

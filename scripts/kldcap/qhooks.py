@@ -263,7 +263,6 @@ SCORED_DECODE = {
     "apc": "apc_decode",
     "apclong": "apc_long_decode",
     "apcssd": "apc_ssd_decode",
-    "apcshare": "apc_shared_decode",
     "shortcold": "short_cold_decode",
     "shortturn": "short_turn_decode",
     "shortagain": "short_restore_decode",

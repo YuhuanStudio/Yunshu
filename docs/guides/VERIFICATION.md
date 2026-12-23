@@ -869,15 +869,14 @@ A path whose records are bit-identical to the base's passes as such (no NaN from
 | `long_prefill`, `long_decode` | a 17K and a 65K window: cold prefill, then 768 forced steps each past the 16K keys where the decode attention kernel changes | about 82,000 prefill + 1,536 decode |
 | `spec` | verify windows of T = 2, 3, 4, 6, 8 (the tile verify's window is at most 8) with an ORACLE draft: the true continuation is fed as the draft, so every position is conditioned on the true prefix, the verify forward is the real one, and the drafter (MTP or DFlash) is not needed: only the target's logits are scored | 4,608 |
 | `apc_prefill`, `apc_decode` | after a prefix-cache restore (APC on, a seed request then the full prompt): the prefill of the uncached suffix and the decode behind it, scored against the COLD reference at the same positions | about 11,000 prefill + 1,536 decode |
-| `apc_long_prefill`, `apc_long_decode` | the same behind a RAM-tier restore of an 8K and a 32K prefix of the two long windows (past the 4,096-token threshold at which concurrent rows share a restored checkpoint's K/V rows); server D | about 33,000 prefill + 256 decode |
+| `apc_long_prefill`, `apc_long_decode` | the same behind a RAM-tier restore of an 8K and a 32K prefix of the two long windows (at least 4,096 tokens restored); server D | about 33,000 prefill + 256 decode |
 | `apc_ssd_prefill`, `apc_ssd_decode` | the same behind an SSD-tier hit: the seeds run on one server, which persists its checkpoints when it stops, and the requests on a second server on the same HOME (its RAM tier is empty), so the hit is a promotion from the SSD tier; the job fails unless every reply reports `cache.tier = ssd` and at least 4,096 cached tokens; server E | same |
-| `apc_shared_decode` | three concurrent rows over ONE restored prefix of a long window (cuts 0, 512 and 1,024 tokens apart, so three suffixes of one seed): the decode of all three while they share the prefix K/V rows, teacher-forced like `rows`; the prefill is not recorded (one record per request group); server F | about 400 decode |
 
 The reference is the base tree's own engine with dense fp32 attention and an exact fp32 per-token GatedDeltaNet recurrence (independent of both trees),
 every window cold and in one piece, scored at every position; every path joins it by `(window, absolute position)` and the input token must equal the
 reference's (a retokenized prompt is an error, not a silent mismatch). The capture hooks (`scripts/kldcap/qhooks.py`) force the true continuation as every
 draw, so rows and verify windows are teacher-forced; engagement checks (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
-show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier) and on rows decoding together in the concurrent cell; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
+show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier); the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
 
 ### Short prompts: a restore against the same prompt in one span
 
@@ -968,7 +967,7 @@ The rule is `scripts/kldcap/qrule.py`. Measured on stored captures of Qwen4-35B-
 | prefill-type paths | t > 3.5 | 10 % / 1.0 |
 | single-row decode paths, each | t > 3.5 | 25 % / 2.0 |
 | single-row decode paths that differ, together (`decode_pooled`) | t > 3.5 | 10 % / 1.0 |
-| `rows`, `apc_shared_decode` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
+| `rows` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
 
 * **3.5.** About 110 cells at a 5 % false-FAIL rate need 3.3 if they are normal. In practice a change that moves every token fails about 1 time in 10 without being
   worse (0.1 to 2.7 % per path), one that moves few tokens almost never. On 420 ordered pairs of 21 neutral arms per path, 18 of 3,780 path comparisons fail (at

@@ -207,21 +207,3 @@ def test_long_apc_cells_restore_a_prefix_past_the_shared_threshold_from_the_long
             "long-0",
             "long-1",
         }
-
-
-def test_the_shared_cell_is_three_concurrent_rows_over_one_seed_with_distinct_tails():
-    rows = _rows(long=(20000,))
-    groups = qplan.build(FakeTok(), rows, "apcshare")
-    seed, rowset = groups[0].reqs[0], groups[1]
-    assert seed.seed and rowset.concurrent and len(rowset.reqs) == len(qplan.SHARE_ROWS)
-    assert [r.wid for r in rowset.reqs] == ["long-0", "long-0@b", "long-0@c"]
-    assert len({tuple(r.tail) for r in rowset.reqs}) == 3
-    assert all(r.ids[: seed.prompt_len] == seed.ids for r in rowset.reqs)
-    assert not any(r.record_prefill for r in rowset.reqs)
-    ids = qplan.canonical(FakeTok(), rows[-1]["text"])
-    for r in rowset.reqs:  # the forced continuation is the true one, inside the window
-        assert r.forced == ids[r.prompt_len : r.prompt_len + len(r.forced)]
-        assert r.max_tokens == len(r.forced) and r.prompt_len + len(r.forced) <= len(
-            ids
-        )
-    assert qplan.ref_wid("long-0@c") == "long-0" == qplan.ref_wid("long-0")
