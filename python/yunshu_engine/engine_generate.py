@@ -361,6 +361,12 @@ class GenerateMixin:
                 messages=msgs, cancel_event=real_cancel, **kwargs
             )
 
+        # a side call (title, suggestion: background, or kept out of the prefix cache) is not the conversation's
+        # next turn: it ends nobody's parked reply
+        side = POLICY.is_background(
+            getattr(cancel_event, "scheduling_priority", 0)
+        ) or not getattr(cancel_event, "cache_store", True)
+
         async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
             orphan_adoption.run(
                 key,
@@ -372,6 +378,9 @@ class GenerateMixin:
                 parts=(lambda: orphan_adoption.key_parts(self.model_name, msgs, kwargs))
                 if key
                 else None,
+                history=None
+                if side
+                else (lambda: orphan_adoption.history_of(self.model_name, msgs)),
             )
         ) as stream:
             # Every request counts exactly once, however it ends (finished, error,
