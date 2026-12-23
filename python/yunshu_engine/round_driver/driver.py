@@ -92,6 +92,7 @@ from ..repeat_watch import RepeatWatch
 from ..serving.work_scheduler import (
     DECODE_EARLY_TOKENS,
     DECODE_FIRST_BURST_S,
+    POLICY,
     decode_quantum,
 )
 from .allocate import CostCurve, allocate, chain
@@ -479,6 +480,7 @@ class _Row:
     drafting: bool = False  # the row has an MTP head (prefill or batch)
     copy_run: bool = False  # this round's window is a copied run (the head's rates must not learn from it)
     hit: int = 0  # prompt tokens restored from the APC prefix cache
+    passed_s: float = 0.0  # prefill time younger prompts ran while this one stood still
     ckpts: list = field(default_factory=list)  # APC checkpoint lengths ahead
     snap_ok: bool | None = (
         None  # every cache of the row can be snapshotted at a checkpoint (None: not probed)
@@ -691,6 +693,7 @@ class RoundDriver:
         if self._streamed:
             # streamed experts are read once per step and layer: more spans per step, fewer reads of the same experts
             self.idle_budget = max(self.idle_budget, expert_stream.STEP_TOKENS)
+        self._prefill_rate = 0.0  # tokens per second of the last prefill step
         self._short_streak = 0
         # Atom size by absolute position (so it depends on the prompt alone, and a
         # session extended from a stored checkpoint continues on the same grid):
@@ -2639,6 +2642,7 @@ class RoundDriver:
         decoding = bool(self.batch.rows)
         prefill_started = time.perf_counter()
         waiting = [r for r in self.rows if r.pending is None]
+        before = [(r, r.done) for r in waiting]
         # Shortest remainder first: a restored prompt (a few rows to run) would
         # otherwise ride behind a whole 2048-row span of a cold one (~1.9 s on the
         # 27B); it finishes in tens of milliseconds, so it goes ahead.
@@ -2670,8 +2674,23 @@ class RoundDriver:
                 if not near:
                     break
                 out += self._prefill_isolated(near, decoding)
-        self._credit_prefill(time.perf_counter() - prefill_started, decoding)
+        elapsed = time.perf_counter() - prefill_started
+        self._note_passed(before, elapsed)
+        self._credit_prefill(elapsed, decoding)
         return out
+
+    def _note_passed(self, before: list, elapsed: float) -> None:
+        """After a prefill step (``before``: each waiting row, oldest first, and what it had prefilled): how fast it went,
+        and which prompts stood still while a younger one moved."""
+        tokens = sum(r.done - done for r, done in before)
+        if elapsed > 0 and tokens > 0:
+            self._prefill_rate = tokens / elapsed
+        younger_ran = False
+        for r, done in reversed(before):
+            if r.done > done:
+                younger_ran = True
+            elif younger_ran:
+                r.passed_s += elapsed
 
     def _prefill_order(self, waiting: list) -> list:
         """The rows of the next prefill step: ``_short_first``, except around a row waiting for the SSD writer to free
@@ -2705,7 +2724,16 @@ class RoundDriver:
             short = [r for r in short if left(r) <= tier]
         if not short or len(short) == len(waiting):
             self._short_streak = 0
-            return short or waiting
+            if short or len(waiting) < 2:
+                return short or waiting
+            first = POLICY.cached_first(
+                [(left(r), r.hit, len(r.req.ids), r.passed_s) for r in waiting],
+                self._prefill_rate,
+            )
+            if first is None:
+                return waiting
+            engagement.count("cached_start_first")
+            return [waiting[first], *waiting[:first], *waiting[first + 1 :]]
         self._short_streak += 1
         if self._short_streak > SHORT_STREAK_MAX:
             self._short_streak = 0
