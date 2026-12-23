@@ -118,6 +118,13 @@ def check_setting(st, s, wanted: set[str], home: Path) -> list[str]:
     if name == "YUNSHU_CONFIG":
         return problems  # the pointer to the config file: its own precedence is the mechanism under test
     sample = _sample(s)
+    if name in st.ENV_ONLY:  # the config file and the console refuse it, with the reason
+        try:
+            st.write_config_values({name: sample}, home / "config.toml")
+            problems.append(f"{name}: environment only, but a config file takes it")
+        except st.SettingError:
+            pass
+        return problems
     cfg = home / "config.toml"
     os.environ[CONFIG_VAR[0]] = str(cfg)  # the config layer under test is this file
     st.clear_overrides()
