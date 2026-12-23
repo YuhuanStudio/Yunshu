@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
 import os
 import subprocess
 import sys
+import threading
 import time
 
 SLOW_S = 0.3
@@ -48,6 +50,32 @@ def watched(name: str, call, slow: float = SLOW_S, out=print):
     return run
 
 
+class Sampler:
+    """Every 20 ms, the innermost repository functions of each thread; ``report`` prints where the time was."""
+
+    def __init__(self):
+        self.seen: collections.Counter = collections.Counter()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _run(self):
+        me = threading.get_ident()
+        while not self.stop.wait(0.02):
+            keys = set()
+            for ident, frame in list(sys._current_frames().items()):
+                key = where(frame, 3)
+                if ident != me and key and not key.startswith("first_round_probe"):
+                    keys.add(key)
+            self.seen.update(keys)
+
+    def report(self, out=print, top: int = 14) -> None:
+        self.stop.set()
+        self.thread.join()
+        for key, n in self.seen.most_common(top):
+            out(f"    {n * 0.02:6.2f}s {key}")
+
+
 def install(mx) -> None:
     for name in ("eval", "async_eval", "synchronize"):
         setattr(mx, name, watched(name, getattr(mx, name)))
@@ -66,9 +94,11 @@ async def run(model: str, engines: int, asks: int) -> None:
 
     for e in range(engines):
         start = time.perf_counter()
+        sampler = Sampler()
         engine = Engine(model)
         await engine.start()
         print(f"engine {e}: start {time.perf_counter() - start:.2f}s", flush=True)
+        sampler.report()
         for i in range(asks):
             start = time.perf_counter()
             await engine.generate(
