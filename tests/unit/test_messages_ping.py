@@ -7,6 +7,7 @@ import functools
 
 import pytest
 
+from tests.support.server_tools_helpers import FakeSearch
 from tests.support.wire_harness import Script, install
 from yunshu_gateway.streaming import anthropic_ping, with_sse_keepalive
 
@@ -26,14 +27,31 @@ async def test_the_periodic_keepalive_of_messages_is_a_ping_event():
     assert anthropic_ping() in got[1:-1]
 
 
-def test_both_messages_streams_use_it():
-    import inspect
+@pytest.mark.parametrize("tools", [None, "web_search"])
+def test_both_messages_streams_ping_while_the_engine_is_silent(monkeypatch, tools):
+    """The plain route and the server-tool loop."""
+    from yunshu_gateway import streaming
+    from yunshu_gateway.routers import anthropic as route
+    from yunshu_gateway.server_tools import search
 
-    from yunshu_gateway.routers import anthropic
-    from yunshu_gateway.server_tools import anthropic_loop
-
-    for module in (anthropic, anthropic_loop):
-        assert "keepalive=anthropic_ping" in inspect.getsource(module)
+    fast = functools.partial(with_sse_keepalive, interval=0.02)
+    monkeypatch.setattr(route, "with_sse_keepalive", fast)
+    monkeypatch.setattr(streaming, "with_sse_keepalive", fast)  # the loop's rounds
+    search.set_provider_for_tests(FakeSearch())
+    client, _ = install(monkeypatch, Script(pieces=["Hel", "lo"], delay=0.08))
+    body = {
+        "model": "scripted",
+        "max_tokens": 16,
+        "stream": True,
+        "messages": [{"role": "user", "content": "hi"}],
+    }
+    if tools:
+        body["tools"] = [{"type": "web_search_20250305", "name": "web_search"}]
+    try:
+        raw = client.post("/v1/messages", json=body).text
+    finally:
+        search.set_provider_for_tests(None)
+    assert "event: ping" in raw and "message_stop" in raw, raw
 
 
 def test_the_anthropic_sdk_reads_a_stream_that_holds_pings(monkeypatch):
