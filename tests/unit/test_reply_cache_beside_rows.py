@@ -5,6 +5,7 @@ import asyncio
 import os
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from yunshu_verify import paths
@@ -167,36 +168,68 @@ def _beside_stores() -> int:
 
 
 @pytest.mark.parametrize("layer", sorted(MODELS))
-def test_two_replies_that_end_in_one_step_are_both_resumed(layer, monkeypatch):
+def test_two_replies_that_end_in_one_step_are_both_stored(layer, monkeypatch):
+    """Both rows are cut to the same last step: the first one's reply is stored before its step's tokens reach the
+    job, and keeps its key only because the key travels with the cache."""
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    model = _model(layer)
+    monkeypatch.setenv("YUNSHU_MTP", "0")
+    emit = RoundDriver._emit
+    ended: dict = {}
+    cut: list = []
+
+    def together(driver, row, committed, extra, out):
+        pair = [r for r in driver.rows if len(r.req.ids) > 700]
+        if not cut and len(pair) == 2 and all(r.generated >= 3 for r in pair):
+            cut.extend(pair)
+            for r in pair:
+                r.req.max_tokens = r.generated + 4
+        used = emit(driver, row, committed, extra, out)
+        if row.finished and row in cut:
+            ended[id(row)] = (tuple(row.req.ids), row.n, driver.steps)
+        return used
+
+    monkeypatch.setattr(RoundDriver, "_emit", together)
+
+    async def body(engine):
+        long = await _busy(engine)
+        await asyncio.gather(_ask(engine, A, 400), _ask(engine, A2, 400))
+        await _ask(
+            engine, C
+        )  # its reply takes the held place: the second of the pair is stored too
+        stored = [
+            tuple(entry.token_ids)
+            for entry in engine._batch_runner.apc_manager._exact_cache.values()
+        ]
+        await long
+        return stored
+
+    stored = _on_engine(model, body, monkeypatch=monkeypatch)
+    assert len(ended) == 2 and len({step for _, _, step in ended.values()}) == 1, ended
+    for prompt, n, _ in ended.values():
+        assert any(
+            s[: len(prompt)] == prompt and len(s) in (n, n - 1) and len(s) > len(prompt)
+            for s in stored
+        ), (len(prompt), n, sorted(len(s) for s in stored))
+
+
+@pytest.mark.parametrize("layer", sorted(MODELS))
+def test_the_prompt_asked_again_after_two_talks_is_still_cached(layer, monkeypatch):
+    """A reply stored after another request must not take its own prompt's checkpoint with it (H91 N1)."""
     model = _model(layer)
     monkeypatch.setenv("YUNSHU_MTP", "0")
 
-    async def body(engine, beside):
-        before = _beside_stores()
-        long = await _busy(engine) if beside else None
-        if beside:
-            firsts = await asyncio.gather(_ask(engine, A, 200), _ask(engine, A2, 200))
-            # before the key went with the cache, the first of the two was refused
-            assert _beside_stores() == before + 2, "a reply of the pair was not stored"
-        else:
-            firsts = [await _ask(engine, A, 200), await _ask(engine, A2, 200)]
-        seconds = [
-            await _ask(engine, _turn2(p, r))
-            for p, r in zip((A, A2), firsts, strict=True)
-        ]
-        if long is not None:
-            await long
-        return firsts, seconds
+    async def body(engine):
+        long = await _busy(engine)
+        first = await _ask(engine, A)
+        await _ask(engine, C)
+        again = await _ask(engine, A)
+        await long
+        return first, again
 
-    alone = _on_engine(model, lambda e: body(e, False), monkeypatch=monkeypatch)
-    firsts, seconds = _on_engine(
-        model, lambda e: body(e, True), monkeypatch=monkeypatch
-    )
-    for i in range(2):
-        resumed = (alone[1][i]["cached_tokens"], seconds[i]["cached_tokens"])
-        print(layer, "pair", i, "resumed alone / beside", resumed)
-        if firsts[i]["text"] == alone[0][i]["text"]:
-            assert 0 <= resumed[1] - resumed[0] <= 1, resumed
+    first, again = _on_engine(model, body, monkeypatch=monkeypatch)
+    assert again["cached_tokens"] >= first["prompt_tokens"] - 1, again["cached_tokens"]
 
 
 def test_the_copy_is_refused_when_long_or_memory_is_promised(monkeypatch):
@@ -210,10 +243,83 @@ def test_the_copy_is_refused_when_long_or_memory_is_promised(monkeypatch):
     gate = SimpleNamespace(reserve=10, forget=lambda: None, available=lambda: 1000)
     runner.memory_gate = gate
     runner.ledger = SimpleNamespace(committed_bytes=lambda: 900)
+    runner._committed_bytes = lambda jobs: 0
+    row = SimpleNamespace(req=SimpleNamespace(handle="job"))
     monkeypatch.setattr(br, "BESIDE_COPY_MAX_BYTES", 10_000)
-    assert runner._reply_room(None, 90)
-    assert not runner._reply_room(None, 91)  # promised to running rows
+    assert runner._reply_room(row, 90)
+    assert not runner._reply_room(row, 91)  # promised to running rows
+    runner._committed_bytes = lambda jobs: 100  # of which the finished row's own
+    assert runner._reply_room(row, 190) and not runner._reply_room(row, 191)
+    runner._committed_bytes = lambda jobs: 0
     monkeypatch.setattr(br, "BESIDE_COPY_MAX_BYTES", 50)
-    assert not runner._reply_room(None, 60)
+    assert not runner._reply_room(row, 60)
     runner._reply_refusals = lambda row: ["reasoning"]
-    assert not runner._reply_room(None, 1)
+    assert not runner._reply_room(row, 1)
+
+
+def _states(cache):
+    """Every array a cache list holds, as its own copy (``state`` is cut to the kept positions)."""
+    from mlx.utils import tree_flatten
+
+    flat = tree_flatten([getattr(c, "state", None) for c in cache])
+    out = [mx.array(a) for _, a in flat if isinstance(a, mx.array)]
+    mx.eval(*out)  # here: on the engine's thread, whose stream built them
+    # as host arrays: the comparison runs on the test's thread
+    return [
+        np.array(a.astype(mx.float32) if a.dtype == mx.bfloat16 else a) for a in out
+    ]
+
+
+@pytest.mark.parametrize("layer", sorted(MODELS))
+def test_the_restored_reply_state_is_the_stored_one_bit_for_bit(layer, monkeypatch):
+    """What the follow-up resumes is what the row held when it finished: a wrong offset, ring index or slot shows here
+    whatever the arithmetic of a later token rounds to (a cold prefill is no such reference for a reply's state: the
+    reply came from decode steps)."""
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    model = _model(layer)
+    monkeypatch.setenv("YUNSHU_MTP", "0")
+    add, store = RoundDriver.add, RoundDriver._store_reply
+    kept: list = []
+    restored: list = []
+
+    def storing(driver, row, alone):
+        hook = driver.finish_hook
+
+        def watched(r):
+            if len(r.req.ids) > 700:
+                kept.append((r.n, _states(r.cache)))
+            return hook(r)
+
+        driver.finish_hook = watched
+        try:
+            return store(driver, row, alone)
+        finally:
+            driver.finish_hook = hook
+
+    def added(driver, req):
+        hit = add(driver, req)
+        row = driver.rows[-1]
+        if kept and row.cache is not None:
+            restored.append((row.hit, _states(row.cache)))
+        return hit
+
+    monkeypatch.setattr(RoundDriver, "_store_reply", storing)
+    monkeypatch.setattr(RoundDriver, "add", added)
+
+    async def body(engine):
+        long = await _busy(engine)
+        first = await _ask(engine, A)
+        await _ask(engine, C)
+        await _ask(engine, _turn2(A, first))
+        await long
+
+    _on_engine(model, body, monkeypatch=monkeypatch)
+    n, want = kept[0]
+    hit, got = restored[-1]
+    if hit != n:
+        assert layer == "generic", (hit, n)  # its reply's tokens do not tokenize back
+        pytest.skip("the follow-up does not reach the reply on the tiny gemma4")
+    assert len(got) == len(want) and got
+    for x, y in zip(got, want, strict=True):
+        assert x.shape == y.shape and bool(np.array_equal(x, y))

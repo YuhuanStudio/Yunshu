@@ -2170,6 +2170,9 @@ class RoundDriver:
             from ..kernels import buffer_cache
 
             buffer_cache.offer_restore_buffers(gone[0].cache)
+        failure = self._ahead_failure
+        if failure is not None and not any(r in self.rows for r in failure[1]):
+            self._ahead_failure = None  # its rows are gone: nothing holds their caches until the next step
         if any(r.slot is not None for r in gone):
             self.batch.leave([r for r in gone if r.slot is not None])
         if self.head is not None and any(r.hslot is not None for r in gone):
