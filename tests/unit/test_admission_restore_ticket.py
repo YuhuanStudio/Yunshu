@@ -71,6 +71,7 @@ def _job(max_tokens=100):
     )
     return SimpleNamespace(
         ids=list(range(N)),
+        priority=0,
         max_tokens=max_tokens,
         stats=stats,
         mem_est=0,

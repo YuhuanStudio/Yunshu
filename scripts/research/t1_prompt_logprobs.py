@@ -130,7 +130,7 @@ def main():
     p.add_argument("--model", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--reference")
-    p.add_argument("--port", type=int, default=18998, choices=range(18990, 19000))
+    p.add_argument("--port", type=int, default=18998, choices=range(18990, 18999))
     p.add_argument("--tolerance", type=float, default=0.0)
     args = p.parse_args()
     if args.mode == "dry-run":

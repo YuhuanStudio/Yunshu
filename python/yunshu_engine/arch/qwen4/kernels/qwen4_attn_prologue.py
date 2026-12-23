@@ -27,6 +27,7 @@ from typing import Any
 import mlx.core as mx
 
 from yunshu_engine import engagement
+from yunshu_engine.mrope import rows_positions
 
 logger = logging.getLogger(__name__)
 EXPECTED_SIGNATURE = (
@@ -213,6 +214,7 @@ def qk_norm_rope(
     """``(queries [B, H, L, D], keys [B, Hkv, L, D])``: both normed (Qwen4 centered weights) and rotated."""
     rope = at.rotary_emb
     b, length, _ = q_proj_output.shape
+    position_ids = rows_positions(position_ids, b)
     heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
     dim = int(keys.shape[-1]) // kv
     q_view = q_proj_output.reshape(b, length, heads, 2 * dim)[..., :dim]
@@ -269,6 +271,7 @@ def qk_norm_rope_rows(
 
     rope = at.rotary_emb
     b, length, _ = q_stack.shape
+    position_ids = rows_positions(position_ids, b)
     heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
     dim = int(k_stack.shape[-1]) // kv
     q_view = q_stack.reshape(b, length, heads, 2 * dim)[..., :dim]

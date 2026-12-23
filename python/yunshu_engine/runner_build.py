@@ -612,6 +612,9 @@ def build_batch_runner(eng: Any, model_path: str):
             order=1,
             coming=getattr(apc, "coming_bytes", None),
         )
+        apc.share = runner.ledger.caches.join(
+            f"apc_ram:{owner}", apc, runner.interactive_work
+        )
     if (
         runner.memory_gate is not None
         and runner.memory_gate.workspace is not None

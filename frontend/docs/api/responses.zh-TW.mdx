@@ -51,6 +51,8 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周邊路由
 | `max_tool_calls` | integer | 否 | 限制單一回應的伺服器端工具呼叫次數（網路搜尋與 `mcp`）。 | 支援 |
 | `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options`、`safety_identifier`、`service_tier`、`client_metadata`、`user` | 各種 | 否 | 接受，並在 Response 物件有對應欄位時帶回。不會改變行為；前綴快取是自動的。 | 接受但忽略 |
 
+當摘要能寫成對話自己的下一輪時，引擎會從前綴快取讀取對話，不必整段重讀。
+
 ### 產生
 
 | 參數 | 型別 | 必填 | 說明 | 狀態 |

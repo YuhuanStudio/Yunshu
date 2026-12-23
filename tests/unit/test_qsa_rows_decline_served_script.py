@@ -3,6 +3,8 @@
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 PATH = Path(__file__).parents[2] / "scripts/research/qsa_rows_decline_served.py"
 spec = importlib.util.spec_from_file_location("qsa_rows_decline_served", PATH)
 script = importlib.util.module_from_spec(spec)
@@ -55,3 +57,22 @@ def test_each_row_and_repeat_has_its_own_text():
     ]
     assert len(seen) == len(set(seen)) == 16
     assert len(script.phase_messages("long1", 0, 3)) == 1
+
+
+def test_a_port_someone_else_listens_on_gets_no_request(monkeypatch):
+    groups = {10: 10, 11: 10, 99: 99}
+    monkeypatch.setattr(script.os, "getpgid", groups.__getitem__)
+    assert script.own([], 10) is False  # not up yet
+    assert script.own([10, 11], 10) is True  # the server and a child of its group
+    with pytest.raises(RuntimeError, match="99"):
+        script.own([99], 10)
+    with pytest.raises(RuntimeError, match="99"):
+        script.own([10, 99], 10)
+
+
+def test_every_request_the_phases_send_is_one_the_server_accepts():
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+
+    for phase in ("short4", "tool4", "long1", "long4"):
+        for messages in script.phase_messages(phase, 0, 3):
+            ChatCompletionRequest.model_validate(script.request_body("m", messages, 8))

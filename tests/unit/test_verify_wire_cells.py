@@ -299,7 +299,7 @@ MODEL_ONLY |= {
 }
 
 # the lease routes answer only a caller on this machine's own network address, which the test client does not have
-MODEL_ONLY |= {"job_leases"}
+MODEL_ONLY |= {"job_leases", "job_beside_idle_model"}
 
 # engagement cells read the real engine's counters, which the scripted engine does not have
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "engagement_case"}

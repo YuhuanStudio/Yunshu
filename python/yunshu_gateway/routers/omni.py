@@ -197,9 +197,9 @@ model_manager.state_listeners.append(_drop_unloaded)
 
 def _speaks(engine) -> bool:
     return (
-        getattr(engine, "_model", None) is not None
-        and getattr(engine, "_processor", None) is not None
-        and bool(getattr(engine._model, "has_talker", False))
+        getattr(engine, "hf_model", None) is not None
+        and getattr(engine, "processor", None) is not None
+        and bool(getattr(engine.hf_model, "has_talker", False))
     )
 
 
@@ -223,7 +223,7 @@ def _shared_speakable_model(registry: EngineRegistry):
     """The loaded model's ``(model, processor)`` when it has a Talker, so the voice path reuses it — one omni model,
     two endpoints, no second copy in memory. None otherwise."""
     engine, _ = _speakable_engine(registry)
-    return None if engine is None else (engine._model, engine._processor)
+    return None if engine is None else (engine.hf_model, engine.processor)
 
 
 def _shared_runner(engine):
@@ -245,7 +245,7 @@ def _get_omni_engine(registry: EngineRegistry):
     if (
         _omni_engine is not None
         and served is not None
-        and getattr(_omni_engine, "model", None) is not served._model
+        and getattr(_omni_engine, "model", None) is not served.hf_model
     ):
         _omni_engine = None
     if _omni_engine is None:
@@ -261,8 +261,8 @@ def _get_omni_engine(registry: EngineRegistry):
                 lease = functools.partial(manager.lease, model_id)
                 _omni_source = (manager, model_id)
             _omni_engine = OmniEngine(
-                model=served._model,
-                processor=served._processor,
+                model=served.hf_model,
+                processor=served.processor,
                 runner=_shared_runner(served),
                 suppress_ids=_served_suppress_ids(served),
                 lease=lease,

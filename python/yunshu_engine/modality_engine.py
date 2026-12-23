@@ -99,8 +99,11 @@ class ModalityEngine(ActiveRequestMixin):
         return f"{type(self).__name__}:{self.model_name}:{id(self):x}"
 
     async def _load_async(self) -> None:
-        loop = asyncio.get_running_loop()
-        await loop.run_in_executor(self._executor, self._load_sync)
+        from .memory_ledger import run_load
+
+        await run_load(
+            self._executor, self._load_sync, on_mlx=self.placement.device == "gpu"
+        )
 
     async def _release_async(self) -> None:
         self._release()

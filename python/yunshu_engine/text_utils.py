@@ -432,6 +432,16 @@ def detok_segment(detok: Any, token: int | None = None) -> str:
         return ""
 
 
+def final_segment(detok: Any) -> str:
+    """The text the detokenizer still holds when a reply ends. A reply cut inside a character (the token limit) holds
+    part of its bytes, which the flush turns into U+FFFD: those are dropped, the character was never written."""
+    try:
+        detok.finalize()
+    except IndexError:
+        return ""
+    return detok_segment(detok).rstrip("\ufffd")
+
+
 def encode_raw_prompt(tokenizer: Any, text: str) -> list[int]:
     """Encode a raw prompt string without a double BOS: text that already opens with the
     tokenizer's bos_token (a rendered chat template) is encoded without adding one; a bare

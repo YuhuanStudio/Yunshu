@@ -115,6 +115,10 @@ The OpenAI-style fields are accepted on Chat Completions and Responses.
 | `prompt_cache_options` | <Support status="supported">batch runner:</Support> `{"mode": "implicit" \| "explicit", "ttl": "30m" \| "24h" \| "in_memory"}`. Without it, the default automatic reuse applies |
 | `prompt_cache_breakpoint` on a text content part | <Support status="supported">batch runner:</Support> an explicit breakpoint at the end of that part. It must be on a text part |
 
+## Keep clients apart: `cache_salt`
+
+Requests with different `cache_salt` values share no prefix-cache entry. Send it on Chat Completions, Completions, Responses or Messages when two users of one server must not learn from each other's cache timing; requests without it share as before.
+
 ## Which models are excluded
 
 Prefix reuse requires a restorable checkpoint at a prefix boundary. The batch runner has checkpoint-specific exact-window support (Gemma 4 has dated hit/miss parity receipts); this does not certify every rotating-cache model. See [model support](/docs/guides/model-support) and the loaded model contract. On the text fast path, hybrid/recurrent and sliding-window cache layouts cannot reuse a stored prefix.

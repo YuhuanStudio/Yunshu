@@ -49,7 +49,7 @@ def pick_port():
     """A free port in 18990-18999 (other workers use the range too)."""
     import socket
 
-    for port in range(18999, 18989, -1):
+    for port in range(18998, 18989, -1):
         with socket.socket() as sk:
             try:
                 sk.bind(("127.0.0.1", port))

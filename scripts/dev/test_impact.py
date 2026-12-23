@@ -10,6 +10,9 @@ A change is the committed diff against ``--base`` (default: the merge-base with 
     data: specs, catalogs); elsewhere, the tests whose source names the file (path or basename);
   * tests that scan the repository (``rglob`` / ``os.walk`` / ``glob.glob``: guards) run whenever a Python file changed;
   * a change to conftest / pyproject / lock files, or a file nothing refers to that is not documentation, selects the FULL suite (stated).
+``--names`` is the short list to run before a merge: of those files, the ones that also use or FAKE a name the change touches (a changed,
+added or removed definition, or an attribute / call the changed code starts or stops using: a stand-in for the old name is what breaks).
+It is a first pass, not the gate: a test that reaches the change without naming anything in it is only in the full list.
 The parsed imports are cached per file (mtime, size) under the git directory, so a second query parses only what changed.
 Output is file paths relative to the repository root, one per line (``--list``), or a ready ``pytest -q -n 12 --dist worksteal`` command (``--run``)."""
 
@@ -336,6 +339,143 @@ def retro(root: Path, n: int, ref: str = "main") -> dict:
     }
 
 
+def definitions(source: str) -> dict[str, tuple[str, set[str]]]:
+    """qualified name -> (dump of the definition without its nested ones, names it reads) for functions, classes and module globals."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return {}
+    out: dict[str, tuple[str, set[str]]] = {}
+
+    def used(nodes) -> set[str]:
+        found: set[str] = set()
+        for root in nodes:
+            for n in ast.walk(root):
+                if isinstance(n, ast.Attribute):
+                    found.add(n.attr)
+                elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+                    found.add(n.func.id)
+                    if n.func.id in ("getattr", "hasattr") and len(n.args) > 1:
+                        arg = n.args[1]
+                        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                            found.add(arg.value)
+        return found
+
+    def walk(body, prefix):
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                out[prefix + node.name] = (ast.dump(node), used([node]))
+            elif isinstance(node, ast.ClassDef):
+                own = [
+                    n
+                    for n in node.body
+                    if not isinstance(
+                        n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                    )
+                ]
+                head = [*node.bases, *node.decorator_list, *own]
+                out[prefix + node.name] = (
+                    "".join(ast.dump(n) for n in head),
+                    used(head),
+                )
+                walk(node.body, f"{prefix}{node.name}.")
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = (
+                    node.targets if isinstance(node, ast.Assign) else [node.target]
+                )
+                for t in targets:
+                    if isinstance(t, ast.Name):
+                        out[prefix + t.id] = (ast.dump(node), used([node]))
+            elif isinstance(node, (ast.If, ast.Try)):
+                walk(node.body, prefix)
+
+    walk(tree.body, "")
+    return out
+
+
+def changed_names(old: str, new: str) -> set[str]:
+    a, b = definitions(old), definitions(new)
+    names: set[str] = set()
+    for qual in a.keys() | b.keys():
+        before, after = a.get(qual), b.get(qual)
+        if before and after and before[0] == after[0]:
+            continue
+        parts = qual.split(".")
+        # a changed __init__ / __call__ is reached through its class
+        names.add(
+            parts[-2] if len(parts) > 1 and parts[-1].startswith("__") else parts[-1]
+        )
+        if before and after:
+            names |= before[1] ^ after[1]
+    return {n for n in names if len(n) > 2 and not n.startswith("__")}
+
+
+def names_in(source: str) -> set[str]:
+    """Every name a test can use or stand in for: references, attributes, defs, keywords, and identifiers inside strings."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return set()
+    out: set[str] = set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Name):
+            out.add(n.id)
+        elif isinstance(n, ast.Attribute):
+            out.add(n.attr)
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            out.add(n.name)
+        elif isinstance(n, ast.keyword) and n.arg:
+            out.add(n.arg)
+        elif isinstance(n, ast.alias):
+            out.update(n.name.split("."))
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str):
+            if len(n.value) < 200 and all(c.isidentifier() for c in n.value.split(".")):
+                out.update(n.value.split("."))
+    return out
+
+
+def by_names(
+    graph: Graph,
+    selected: list[str] | None,
+    changed: list[str],
+    old_source,
+    common: float = 0.08,
+) -> dict[str, list[str]]:
+    """test file -> the touched names it uses, among ``selected`` (None: every test). A name more than ``common`` of all test files
+    use says nothing about one of them and is dropped. A changed test file is always listed."""
+    names: set[str] = set()
+    for f in changed:
+        if not f.endswith(".py") or f.startswith("tests/"):
+            continue
+        path = graph.root / f
+        new = path.read_text(errors="replace") if path.exists() else ""
+        names |= changed_names(old_source(f), new)
+    tests = graph.tests()
+    uses = {
+        t: names_in((graph.root / t).read_text(errors="replace")) & names for t in tests
+    }
+    limit = max(3, int(common * len(tests)))
+    rare = {n for n in names if sum(n in u for u in uses.values()) <= limit}
+    pool = set(tests if selected is None else selected)
+    out = {t: sorted(uses[t] & rare) for t in pool if uses.get(t, set()) & rare}
+    for f in changed:
+        if f in uses:
+            out.setdefault(f, ["(changed)"])
+    return dict(sorted(out.items(), key=lambda kv: (-len(kv[1]), kv[0])))
+
+
+def source_at(root: Path, ref: str):
+    def read(rel: str) -> str:
+        r = subprocess.run(
+            ["git", "-C", str(root), "show", f"{ref}:{rel}"],
+            capture_output=True,
+            text=True,
+        )
+        return r.stdout if r.returncode == 0 else ""
+
+    return read
+
+
 def cache_file(root: Path) -> Path:
     gd = Path(git(root, "rev-parse", "--git-common-dir").strip())
     return (
@@ -354,6 +494,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="print the pytest command (full suite when the change cannot be bounded)",
     )
+    ap.add_argument(
+        "--names",
+        action="store_true",
+        help="list only the tests that use or fake a touched name (with the names)",
+    )
     ap.add_argument("--root", type=Path, default=ROOT)
     ap.add_argument(
         "--retro",
@@ -369,6 +514,15 @@ def main(argv: list[str] | None = None) -> int:
     changed = a.files if a.files is not None else changed_files(a.root, a.base)
     sel, why = impacted(g, changed)
     total = len(g.tests())
+    if a.names:
+        base = a.base or git(a.root, "merge-base", "HEAD", "main").strip()
+        found = by_names(g, sel, changed, source_at(a.root, base))
+        print(
+            f"# {len(found)} of {total} test files use a touched name", file=sys.stderr
+        )
+        for test, names in found.items():
+            print(f"{test}  # {' '.join(names[:8])}")
+        return 0
     full = sel is None
     if sel is None:
         print(f"# full suite: {why}", file=sys.stderr)

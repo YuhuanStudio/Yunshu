@@ -253,6 +253,9 @@ def _fake_runner(probe_result):
             return 0
 
     class Ledger:
+        def go_for(self, gate, estimate, lives, committed, background):
+            pass
+
         def would_refuse(self, est, committed, running, host=None):
             return False
 
@@ -277,6 +280,7 @@ def _fake_runner(probe_result):
     job = SimpleNamespace(
         ids=list(PROMPT),
         max_tokens=100,
+        priority=0,
         mem_est=0,
         cache_store=False,
         reference_only=False,

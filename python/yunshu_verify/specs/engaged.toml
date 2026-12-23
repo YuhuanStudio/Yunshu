@@ -622,6 +622,20 @@ request = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name four colours and four animals."}], max_tokens = 48, temperature = 0, enable_thinking = false}},
 ]
 
+# Every sparse-MoE model routes in fp32 (kernels/router_fp32.py): a linear router's counter rises on any request (the generic
+# layer and the packed stacks), a router module's on DeepSeek / GLM, so either proves it.
+[cell.engaged_router_fp32]
+covers = ["kernel:router_fp32"]
+level = "L2"
+kind = "engagement_case"
+target = ["server"]
+requires = ["routed_moe"]
+tiers = ["merge", "release", "bringup"]
+cost = 1
+est_s = 60
+counters = ["router_fp32_linear"]
+request = [{method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Name four colours and four animals."}], max_tokens = 24, temperature = 0, enable_thinking = false}}]
+
 # MS-059: a window of a hyper-connection model (DeepSeek-V4, GLM-5.3) runs the model-owned one-token sublayer path (kernels/hc_rows.py);
 # n-gram windows make multi-token windows, the counter rises once per window sublayer call.
 [cell.engaged_hc_rows]
