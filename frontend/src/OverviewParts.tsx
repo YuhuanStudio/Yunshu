@@ -12,7 +12,7 @@ import {
 } from "@yuhuanowo/yunui";
 import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { ArrowRight, BookOpenText, ChevronDown, Zap } from "lucide-react";
-import { useState, type ReactNode, Fragment } from "react";
+import { useState, type ReactNode } from "react";
 import type { EngineStatus } from "./api";
 import {
   activity,
@@ -229,8 +229,10 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
         }
         subtext={
           <>
-            {/* a label wraps between its terms, never inside one, and is never cut */}
+            {/* one text node and two lines held for it: nothing is cut, and the card keeps its
+                height and its boxes while the words change. keep-all breaks CJK only between terms */}
             <div
+              className="min-h-8 break-keep [overflow-wrap:anywhere]"
               data-testid={testId + "-label"}
               title={headline.note || undefined}
             >
@@ -255,24 +257,13 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
                   : null,
               ]
                 .filter(Boolean)
-                .map((term, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && " · "}
-                    <span className="inline-block whitespace-nowrap">
-                      {term}
-                    </span>
-                  </Fragment>
-                ))}
+                .join(" · ")}
             </div>
             {testId === "speed-decode" && (
-              <div>
-                <span className="inline-block whitespace-nowrap">
-                  {windowMean == null
-                    ? t("overview.speed.windowNone", {
-                        s: Math.round(f.windowS),
-                      })
-                    : `${windowText} ${fixed(windowMean)}`}
-                </span>
+              <div className="break-keep [overflow-wrap:anywhere]">
+                {windowMean == null
+                  ? t("overview.speed.windowNone", { s: Math.round(f.windowS) })
+                  : `${windowText} ${fixed(windowMean)}`}
               </div>
             )}
           </>
