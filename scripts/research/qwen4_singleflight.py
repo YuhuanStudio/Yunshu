@@ -76,19 +76,15 @@ class Bystander(threading.Thread):
         super().__init__(daemon=True)
         self.port, self.marks, self.stop = port, [], threading.Event()
         self.first, self.error = threading.Event(), ""
+        # a raw continuation of a number list that ignores EOS: a chat turn can end on its own after a few lines
         self.body = json.dumps(
             {
                 "model": "m",
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": f"{tag}: write the integers from 1 to 20000, one per line, nothing else.",
-                    }
-                ],
-                "max_tokens": 60000,
+                "prompt": f"{tag}\n" + "".join(f"{i}\n" for i in range(1, 41)),
+                "max_tokens": 20000,
                 "temperature": 0,
                 "stream": True,
-                "chat_template_kwargs": {"enable_thinking": False},
+                "ignore_eos": True,
             }
         )
 
@@ -97,7 +93,7 @@ class Bystander(threading.Thread):
         try:
             conn.request(
                 "POST",
-                "/v1/chat/completions",
+                "/v1/completions",
                 self.body,
                 {"Content-Type": "application/json"},
             )
@@ -108,8 +104,8 @@ class Bystander(threading.Thread):
                 line = raw.decode().strip()
                 if not line.startswith("data:") or line.endswith("[DONE]"):
                     continue
-                delta = (json.loads(line[5:]).get("choices") or [{}])[0].get("delta")
-                text = (delta or {}).get("content") or ""
+                choice = (json.loads(line[5:]).get("choices") or [{}])[0]
+                text = choice.get("text") or ""
                 if text:
                     self.marks.append((time.perf_counter(), len(text)))
                     self.first.set()
