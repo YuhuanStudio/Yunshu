@@ -531,3 +531,25 @@ def test_responses_include_returns_the_logprobs_in_the_reply(monkeypatch, stream
         got = reply["output"][0]["content"][0]["logprobs"]
     assert [x["token"] for x in got] == ["Hel", "lo"], got
     assert got[0]["logprob"] == -0.25
+
+
+def test_responses_include_returns_the_logprobs_of_a_background_reply(monkeypatch):
+    """The stored reply holds them, so the poll returns them (B-074)."""
+    import time
+
+    c, _ = install(monkeypatch, Script(pieces=["Hel", "lo"], logprobs=True))
+    body = {
+        "model": "scripted",
+        "input": "hi",
+        "background": True,
+        "include": ["message.output_text.logprobs"],
+    }
+    with c:
+        rid = c.post("/v1/responses", json=body).json()["id"]
+        end = time.time() + 8
+        reply = c.get(f"/v1/responses/{rid}").json()
+        while reply["status"] in ("queued", "in_progress") and time.time() < end:
+            time.sleep(0.05)
+            reply = c.get(f"/v1/responses/{rid}").json()
+    got = reply["output"][0]["content"][0]["logprobs"]
+    assert [x["token"] for x in got] == ["Hel", "lo"], reply
