@@ -1881,6 +1881,40 @@ class RoundDriver:
                 return r.salt, list(r.ckpts)
         return None
 
+    def reference_pending(self, handle: Any, n: int) -> str | None:
+        """``"join"`` while the row of ``handle`` holds the reference checkpoint at ``n`` it will publish when it joins
+        the decode batch, ``"end"`` when at the end of its reply, else None."""
+        for r in self.rows:
+            if r.req.handle is handle:
+                point = r.reference_point
+                return point[4] if point is not None and point[0] == n else None
+        return None
+
+    def late_publication(self, handle: Any, n: int) -> str | None:
+        """``reference_pending`` for a row that has not captured ``n`` yet: what ``_reference_capture`` will do with
+        its final planned checkpoint, from the K/V size it is heading for."""
+        for r in self.rows:
+            if r.req.handle is not handle:
+                continue
+            if r.reference_point is not None and r.reference_point[0] == n:
+                return cast("str | None", r.reference_point[4])
+            if n == r.inline_at:
+                return None  # stored the ordinary way, at the first token
+            min_gb = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB"))
+            if r.apc is None or min_gb <= 0 or n != max(r.ckpts, default=0):
+                return None
+            size = 0.0
+            for c in self.layer.apc_view(r.cache) if r.cache is not None else []:
+                keys, values = getattr(c, "keys", None), getattr(c, "values", None)
+                if isinstance(keys, mx.array) and isinstance(values, mx.array):
+                    size += (keys.nbytes + values.nbytes) * n / max(1, keys.shape[-2])
+            if size < min_gb * (1 << 30):
+                return None
+            if self._republishes():
+                return "join"
+            return None if self.layer.caps.slot_decode else "end"
+        return None
+
     def flush_checkpoints(self, apcs: list | None = None) -> None:
         """Evaluate and publish the captured checkpoints (after the tokens were emitted).
         ``apcs``: only those coordinators -- the per-row flush point (SPEC-65b Q2). None: all of
