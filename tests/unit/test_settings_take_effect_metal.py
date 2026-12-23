@@ -106,7 +106,7 @@ def test_ssd_tier_chunks(monkeypatch, tmp_path, on):
     )
     disk = Engine._apc_disk_tier(fake)
     assert disk is not None
-    assert bool(disk.chunking) is on
+    assert (disk._chunks is not None) is on
 
 
 def test_ple_read_threads(monkeypatch):
