@@ -3883,7 +3883,7 @@ class RoundDriver:
                 ]
             return lp
 
-        if row.broken is not None:
+        if getattr(row, "broken", None) is not None:
             row.generated += 1
             self._fault_row(row, committed[0], row.broken, out)
             return 1
