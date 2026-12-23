@@ -612,6 +612,18 @@ def build_batch_runner(eng: Any, model_path: str):
             order=1,
             coming=getattr(apc, "coming_bytes", None),
         )
+        runner.ledger.share_cache_budget(
+            f"apc_ram:{owner}",
+            lambda: apc._own_max_bytes,
+            lambda: apc.held_bytes,
+            apc.shed_to,
+        )
+        apc.shared_limit = functools.partial(
+            runner.ledger.cache_limit, f"apc_ram:{owner}"
+        )
+        apc.shared_claim = functools.partial(
+            runner.ledger.claim_cache, f"apc_ram:{owner}"
+        )
     if (
         runner.memory_gate is not None
         and runner.memory_gate.workspace is not None

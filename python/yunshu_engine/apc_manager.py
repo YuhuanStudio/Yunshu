@@ -4227,6 +4227,33 @@ class YunshuAPCManager(APCManager):
     prefill_grid: Any = (
         None  # the atom grid of a layer that is not split-invariant (set at init)
     )
+    # the prefix caches of all loaded models share one RAM budget: (what this one may take now, about to hold so much)
+    shared_limit: Any = None
+    shared_claim: Any = None
+    _own_max_bytes: int = 0
+    held_bytes: int = 0  # the resident bytes as last counted; read without the lock
+
+    @property
+    def memory_max_bytes(self) -> int:
+        own = self._own_max_bytes
+        limit = None if self.shared_limit is None else self.shared_limit()
+        return own if limit is None else min(own, limit)
+
+    @memory_max_bytes.setter
+    def memory_max_bytes(self, value: int) -> None:
+        self._own_max_bytes = int(value)
+
+    def _count_held(self) -> None:
+        """What this cache holds now, for the caches it shares the budget with."""
+        if self.shared_limit is not None:
+            self.resident_bytes()
+
+    def shed_to(self, nbytes: int) -> int:
+        """Keep at most ``nbytes`` in RAM; the rest goes as in ``shed_ram``."""
+        over = self.resident_bytes() - nbytes
+        freed = self.shed_ram(over) if over > 0 else 0
+        self.resident_bytes()  # counts ``held_bytes`` again
+        return freed
 
     @property
     def memory_reserve_bytes(self) -> int:
@@ -5440,6 +5467,7 @@ class YunshuAPCManager(APCManager):
             if not kwargs.get("_owned"):
                 with _phase("enforce"):
                     self.enforce_anchor_budget()
+            self._count_held()
             _LOOKUP_PHASES.reset(phase_token)
             total = time.perf_counter() - t_all
             if total >= 0.05:
@@ -5666,9 +5694,9 @@ class YunshuAPCManager(APCManager):
             + GIB
         )
         cap = int(_MAX_SHARE * total_memory_bytes())
-        new = min(max(self.memory_max_bytes, need), cap)
-        if new > self.memory_max_bytes:
-            old = self.memory_max_bytes
+        old = self._own_max_bytes
+        new = min(max(old, need), cap)
+        if new > old:
             self.memory_max_bytes = new
             logger.info(
                 "APC: RAM ceiling raised %.2f -> %.2f GiB to hold a %.2f GiB checkpoint "
@@ -5825,7 +5853,10 @@ class YunshuAPCManager(APCManager):
         held = _pinned_beyond_views(
             self._exact_cache, self._kv_share, self._pinned_roots()
         )
-        return int(max(0, super()._resident_bytes_locked() - saved + pinned + held))
+        self.held_bytes = int(
+            max(0, super()._resident_bytes_locked() - saved + pinned + held)
+        )
+        return self.held_bytes
 
     def evictable_bytes(self) -> int:
         """The entries' own rows, a shared buffer once: what admission counts on the cache to give back. It is not a
@@ -6018,6 +6049,8 @@ class YunshuAPCManager(APCManager):
         """
         self.observation.reason = "memory_pressure"
         self._storing = retain_bytes > 0
+        if retain_bytes > 0 and self.shared_claim is not None:
+            self.shared_claim(self.resident_bytes() + retain_bytes)
         restore = _DISK_RESTORE.get()
         if restore is not None and retain_bytes == 0 and allocation_bytes > 0:
             # upstream's restore checks ask for twice the bytes (see _DISK_RESTORE). The reserve copy runs one cache entry
@@ -6519,6 +6552,7 @@ class YunshuAPCManager(APCManager):
             result = self._lookup_exact_cache(token_ids, *args, **kwargs)
         finally:
             _RESTORE_STORAGE.reset(reuse)
+        self._count_held()  # a restore from the SSD is kept in RAM
         # the (cache, n) contract; a stubbed _lookup_exact_cache (the _RESTORE_STORAGE wiring
         # test returns a bool) is not subscriptable and gets no diagnosis
         if isinstance(result, tuple) and len(result) == 2:
