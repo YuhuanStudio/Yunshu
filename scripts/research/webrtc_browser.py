@@ -17,6 +17,7 @@ PAGE = """<!doctype html><meta charset=utf-8><title>webrtc</title><script>
 async function call() {
   const pc = new RTCPeerConnection({iceServers: []});
   const channel = pc.createDataChannel("oai-events");
+  console.log("page runs");
   const audio = new AudioContext(), tone = audio.createOscillator(), out = audio.createMediaStreamDestination();
   tone.connect(out); tone.start(); await audio.resume();
   pc.addTrack(out.stream.getAudioTracks()[0], out.stream);
@@ -101,8 +102,13 @@ def main(argv: list[str]) -> int:
             asyncio.run(asyncio.sleep(0.1))
         with sync_playwright() as p:
             browser = p.chromium.launch(
-                args=["--autoplay-policy=no-user-gesture-required"]
+                args=[
+                    "--autoplay-policy=no-user-gesture-required",
+                    # no sound device is opened: in a job session AudioContext blocks the page on it
+                    "--disable-audio-output",
+                ]
             )
+            print("browser up", flush=True)
             tab = browser.new_page()
             # each step of the call, so a hang says where
             tab.on("console", lambda m: print(f"page: {m.text}", flush=True))
