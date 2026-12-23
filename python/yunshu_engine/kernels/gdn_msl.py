@@ -564,3 +564,37 @@ def prework_source(fixed_eps: bool) -> str:
         SILU=pick(_PREWORK_SILU_SLOT, _PREWORK_SILU_FIXED),
         RMS_INV=pick(_PREWORK_RMS_SLOT, _PREWORK_RMS_FIXED),
     )
+
+
+def launch_prework(
+    kernel, qkv, conv_state, conv_w, q_scale, k_scale, hk, hv, dk, dv, l2=False
+):
+    """One dispatch of a ``prework_source`` kernel. qkv [B,S,C], conv_state [B,3,C], conv_w [C,4,1].
+
+    l2=True selects the L2 q/k normalization (q_scale carries the dk^-0.5 query scale); otherwise the RMS scaling.
+    Returns q, k [B,S,HK,DK], v [B,S,HV,DV] and the next conv state [B,3,C].
+    """
+    batch_size, s_len, c_dim = qkv.shape
+    return kernel(
+        inputs=[qkv, conv_state, conv_w, q_scale, k_scale],
+        template=[
+            ("T", qkv.dtype),
+            ("HK", hk),
+            ("HV", hv),
+            ("DK", dk),
+            ("DV", dv),
+            ("NKEEP", 3),
+            ("C", c_dim),
+            ("S", s_len),
+            ("L2", 1 if l2 else 0),
+        ],
+        grid=(32, batch_size * s_len, 2 * hk + hv),
+        threadgroup=(32, 1, 1),
+        output_shapes=[
+            (batch_size, s_len, hk, dk),
+            (batch_size, s_len, hk, dk),
+            (batch_size, s_len, hv, dv),
+            (batch_size, 3, c_dim),
+        ],
+        output_dtypes=[qkv.dtype] * 4,
+    )

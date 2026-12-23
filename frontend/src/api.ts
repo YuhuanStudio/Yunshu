@@ -109,6 +109,14 @@ export interface EngineStatus {
   /** True when the engine runs in observe mode (YUNSHU_OBSERVE): every observability feature is on. */
   observe?: boolean;
   load_error: string | null;
+  /** A maintenance pause in force: inference is refused with 503. Null or absent (older engine) otherwise. */
+  serving_paused?: {
+    reason: string;
+    since: number;
+    retry_after_s: number;
+  } | null;
+  /** The address the engine was told to listen on; null or absent when it does not say. */
+  bind_host?: string | null;
   models: EngineModelStatus[];
   memory: EngineMemoryStatus;
   requests: {

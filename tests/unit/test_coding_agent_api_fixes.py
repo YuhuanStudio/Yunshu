@@ -55,7 +55,7 @@ def test_qwen_mid_conversation_system_messages_stay_where_they_arrived():
     assert [m["role"] for m in out] == ["system", "user", "assistant", "user"]
     assert [m["content"] for m in out] == [
         "base",
-        "hi\n\n[System note]\npermissions\n[/System note]",
+        "hi\n\n<system-reminder>\npermissions\n</system-reminder>",
         "ok",
         "[System note]\nenv\n[/System note]",
     ]

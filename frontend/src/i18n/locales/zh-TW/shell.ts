@@ -232,5 +232,7 @@ const shell = {
   "side.railIdle": "閒置",
   "side.railMore": "還有 {n} 個",
   "engine.live.seconds": "{n} 秒",
+  "footer.engine.pausedHelp": "服務已暫停（{reason}）：推論請求一律拒絕。",
+  "engines.denied": "此金鑰無法列出引擎，需要 admin 權限。",
 };
 export default shell;

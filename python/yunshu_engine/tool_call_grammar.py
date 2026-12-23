@@ -392,7 +392,7 @@ def _tokenizer_identity(hf: Any) -> str | int:
     eos = getattr(hf, "eos_token_id", None)
     cached = getattr(hf, "_yunshu_content_key", None)
     if cached is not None and cached[0] == (len(hf), eos):  # changed since: hash again
-        return cached[1]
+        return cast(str | int, cached[1])
     to_str = getattr(getattr(hf, "backend_tokenizer", None), "to_str", None)
     if to_str is None:
         return id(hf)
@@ -926,6 +926,15 @@ class ToolCallGuide:
         if m.is_stopped() and token in self.grammar.eos_ids:
             return True  # the reply's end after a finished forced call
         if not m.consume_token(token):
+            if self.grammar.forced:
+                # a forced call must not become free text: this request fails (the runner reads ``fault``)
+                if not self._planning:
+                    self.fault = GrammarDeadEndError(
+                        "forced tool call: the grammar rejected the generated token"
+                    )
+                self.broken = True
+                self.phase = FREE
+                return False
             logger.warning(
                 "tool-call grammar rejected token %d (%s); decoding this reply unconstrained",
                 token,
@@ -1005,7 +1014,11 @@ class ToolCallGuide:
         self.masked += 1
         try:
             lnp.fill_next_token_bitmask(self.matcher, out.reshape(1, -1), 0)
-        except Exception:
+        except Exception as exc:
+            if self.grammar.forced:
+                raise GrammarDeadEndError(
+                    f"forced tool call: the grammar mask failed ({exc})"
+                ) from exc
             logger.warning(
                 "tool-call mask failed; decoding unconstrained", exc_info=True
             )
@@ -1042,6 +1055,8 @@ class ToolCallGuide:
         walked along the draft path and the guide rewound; positions after a draft
         the grammar rejects, or that arms a constraint, are left unconstrained
         (the round discards them)."""
+        # draft prefixes after which nothing is valid: the token drawn there is meaningless
+        self.dead_paths = set()
         if not self.constrained:
             return None
         out = np.full((n_pos, self.grammar.words), -1, dtype=np.int32)
@@ -1049,7 +1064,14 @@ class ToolCallGuide:
         self._planning += 1
         try:
             for i in range(n_pos):
-                constrained = self.fill(out[i])
+                try:
+                    constrained = self.fill(out[i])
+                except GrammarDeadEndError:
+                    if not i:
+                        raise
+                    out[i] = 0
+                    self.dead_paths.add(tuple(int(d) for d in drafts[:i]))
+                    break
                 if i >= len(drafts):
                     break
                 tok = int(drafts[i])

@@ -147,7 +147,6 @@ class Traits:
     that selects the family's assistant drafter; ``mtp_head`` declares the checkpoint's own MTP head drafter
     (``YUNSHU_GENERIC_HEAD``); ``joint_head`` marks a backbone the Clef joint schema head is defined on;
     ``embedding_instruction`` is the instruction prefix an embedding family's queries take ("" = none);
-    ``tool_format`` names the tool-call format a family's template emits when the template alone does not say;
     ``prefill_step`` is the family's prompt tokens per prefill forward, also its APC checkpoint grid (0 = the caller's default);
     ``draft_block_offset`` makes drafts per round max(0, (block or 2) - offset) (None = the family sets none).
     """
@@ -162,7 +161,6 @@ class Traits:
     mtp_head: MtpHead | None = None
     joint_head: bool = False
     embedding_instruction: str = ""
-    tool_format: str = ""
     prefill_step: int = 0
     draft_block_offset: int | None = None
     prefill_chunk: int = 0  # prompt tokens per prefill atom of the generic layer's driver (0 = the driver's own); a model that builds a dense per-chunk x context bias (Inkling) bounds its prefill peak with it

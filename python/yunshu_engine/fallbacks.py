@@ -22,8 +22,8 @@ def _detail_text(detail) -> str:
         return str(detail()) if callable(detail) else str(detail)
     except (
         Exception
-    ):  # a detail probe must never fail the inference call that hit the fallback
-        return "<detail unavailable>"
+    ) as exc:  # a detail probe must never fail the inference call that hit the fallback
+        return f"<detail unavailable: {type(exc).__name__}: {exc}>"
 
 
 def record(kind: str, detail) -> bool:
@@ -36,9 +36,12 @@ def record(kind: str, detail) -> bool:
         _COUNTS[kind] = _COUNTS.get(kind, 0) + 1
         first = kind not in _FIRST
         if first:
-            text = _detail_text(detail)
-            _FIRST[kind] = text
+            _FIRST[kind] = ""
     if first:
+        # outside the lock: the text's probe may itself record a fallback (the lock is not reentrant)
+        text = _detail_text(detail)
+        with _LOCK:
+            _FIRST[kind] = text
         logger.warning("Kernel fallback (%s): %s; using the upstream path", kind, text)
     return first
 

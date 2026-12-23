@@ -39,9 +39,11 @@ from __future__ import annotations
 
 import inspect
 import logging
+import sys
 
 import mlx.core as mx
 
+from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
@@ -175,7 +177,18 @@ class SegmentedKV:
         return mx.concatenate([self.prefix, self.tail], axis=2)
 
 
-COUNTS = {"merges": 0, "shared_restores": 0, "tail_grows": 0, "split_captures": 0}
+def _pair_readable(cache) -> bool:
+    """The attention ``cache``'s model calls goes through the dispatcher that reads ``SegmentedKV`` (a module attribute
+    that an uninstall puts back to upstream's, which takes arrays only)."""
+    from yunshu_engine.arch.qwen4.kernels import qsa_decode_strided
+
+    for cls in type(cache).__mro__:
+        dispatch = getattr(
+            sys.modules.get(cls.__module__), "dispatch_qsa_attention", None
+        )
+        if dispatch is not None:
+            return qsa_decode_strided.reads_segments(dispatch)
+    return False
 
 
 def _dense_rows(self, which: str):
@@ -218,7 +231,7 @@ def _seg_merge(self) -> None:
     """Fold the tail into a new prefix buffer: the logical rows become one contiguous buffer (the prefix is no longer shared)."""
     t = self._seg_t
     prefix = self.offset - t
-    COUNTS["merges"] += 1
+    engagement.bump("qsa.index_capacity.merges")
     self._k = mx.concatenate([self._k[..., :prefix, :], self._tk[..., :t, :]], axis=2)
     self._v = mx.concatenate([self._v[..., :prefix, :], self._tv[..., :t, :]], axis=2)
     self._seg_t = 0
@@ -238,7 +251,7 @@ def _grow_tail(self, needed: int) -> None:
         tk[..., :t, :] = self._tk[..., :t, :]
         tv[..., :t, :] = self._tv[..., :t, :]
     self._tk, self._tv = tk, tv
-    COUNTS["tail_grows"] += 1
+    engagement.bump("qsa.index_capacity.tail_grows")
 
 
 def update_segments(self, keys, values):
@@ -261,6 +274,9 @@ def update_segments(self, keys, values):
         or k.shape[0] != 1
         or getattr(self, "left_padding", None) is not None
     ):
+        return None
+    if not _pair_readable(self):
+        engagement.bump("qsa.index_capacity.pair_unreadable")
         return None
     if shared and self._seg_t + n > seg_tail_max:
         _seg_merge(self)  # a tail this long is its own buffer: the row stops sharing
@@ -354,7 +370,7 @@ def adopt_shared(self, keys, values, offset: int, *, tail_rows: int = 0) -> None
         self._tv = mx.zeros(
             (*k.shape[:2], int(tail_rows), self._v.shape[3]), dtype=self._v.dtype
         )
-    COUNTS["shared_restores"] += 1
+    engagement.bump("qsa.index_capacity.shared_restores")
 
 
 def restore_shared(source, tail_hint: int = 1024):
@@ -402,7 +418,7 @@ def capture_split(self, targets: list):
     out.offset = int(self.offset)
     out._seg_frozen = True
     out._seg_shared = True
-    COUNTS["split_captures"] += 1
+    engagement.bump("qsa.index_capacity.split_captures")
     return out
 
 

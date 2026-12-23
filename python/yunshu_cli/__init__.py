@@ -117,6 +117,7 @@ from .diagnose import diagnose_app
 from .doctor import doctor
 from .eval import eval_app
 from .integrations import launch_app
+from .keys import keys_app
 from .model import model_app, pull
 from .prepare import prepare
 from .serve import serve_app
@@ -146,6 +147,7 @@ app.add_typer(model_app, name="model", rich_help_panel=_SERVER)
 # spelling of `model`; one line in --help
 app.add_typer(model_app, name="models", hidden=True)
 app.add_typer(config_app, name="config", rich_help_panel=_SERVER)
+app.add_typer(keys_app, name="keys", rich_help_panel=_SERVER)
 app.add_typer(status_app, name="status", rich_help_panel=_SERVER)
 app.add_typer(launch_app, name="launch", rich_help_panel=_SERVER)
 app.add_typer(statusline_app, name="statusline", rich_help_panel=_TOOLS)

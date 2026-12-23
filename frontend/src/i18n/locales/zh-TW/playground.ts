@@ -93,7 +93,8 @@ const playground = {
   "doc.hint":
     "PDF、TXT、MD、CSV、JSON，最多 20 MB。PDF 會取出文字；視覺模型另外收到頁面圖片。",
   "error.docType": "請選擇 20 MB 以下的 PDF、TXT、MD、CSV 或 JSON 檔案。",
-  "composer.note": "內容只保留於此頁。離開測試頁會停止生成。",
+  "composer.unstored": "最後的變更尚未儲存：瀏覽器拒絕寫入，稍後會再試。",
+  "composer.note": "對話保存在這個瀏覽器。離開此頁時，回覆會繼續生成。",
   "params.close": "關閉生成參數",
   "panel.toggle": "設定面板",
   "panel.tools": "工具",
@@ -305,6 +306,8 @@ const playground = {
   "message.editSave": "儲存並送出",
   "message.editCancel": "取消",
   "composer.drop": "拖放圖片或文件以附加",
+  "library.history.trimmed": "紀錄已滿：已移除最舊的 {count} 段對話",
+  "library.history.forked": "這段對話在別處也被修改；你的版本已另存一份。",
   "library.history.search": "搜尋對話",
   "library.history.noMatch": "沒有符合的對話。",
   "library.history.rename": "重新命名 {title}",

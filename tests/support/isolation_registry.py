@@ -77,6 +77,7 @@ GATED: dict[str, str] = {
     "arch/qwen4/ple_parallel.py::install": "Qwen4 storage class only",
     "arch/qwen4/ple_device.py::install": "Qwen4 ShardedEmbedding only: a table is looked up on the device only after stack() built its stacked tables (a per-instance mark); every other table falls through to the original implementation (tests/unit/test_ple_device.py)",
     "audio_patches.py::patch_kokoro_local_voices": "audio only",
+    "audio_patches.py::patch_kokoro_english_model": "audio only: checks that the English data is there, then the original",
     "audio_patches.py::patch_qwen3_asr_chunk_language": "audio only",
     "audio_patches.py::patch_whisper_no_speech": "audio only",
     "checkpoint_keys.py::lenient_extras_load": "scoped context manager, load time",
@@ -93,6 +94,8 @@ GATED: dict[str, str] = {
     "engine_load.py::_quantize_shape_safety_patch": "scoped context manager",
     "remote_code.py::install": "transformers dynamic_module_utils: every import of checkpoint code asks YUNSHU_TRUST_REMOTE_CODE at call time, otherwise the previously installed function; no family or model state (test_trust_remote_code)",
     "remote_code.py::_gate_decision": "transformers resolve_trust_remote_code: with the setting off the caller's choice reads as False, otherwise passed through to the previously installed function; no family or model state (test_trust_remote_code)",
+    "power.py::_take": "instance attributes of SleepGuard (the calls a test can replace), not a patch of a shared object",
+    "power.py::_give": "instance attributes of SleepGuard (the calls a test can replace), not a patch of a shared object",
     "template_limit.py::install": "transformers chat-template compile: the previously installed one, wrapped so a render has a deadline; rendered text is unchanged for every model (test_template_time_limit)",
 }
 
@@ -267,6 +270,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
         STATELESS,
         "upstream image-processor bug fixes, non-arithmetic",
     ),
+    "audio_patches.py::patch_kokoro_english_model": (
+        STATELESS,
+        "a check before the original constructor",
+    ),
     "audio_patches.py::patch_kokoro_local_voices": (
         STATELESS,
         "upstream audio bug fix",
@@ -325,6 +332,8 @@ COMPOSITION: dict[str, tuple[str, str]] = {
         STATELESS,
         "settings or a per-thread deadline only: nothing two loads could disagree on",
     ),
+    "power.py::_take": (STATELESS, "instance attributes, nothing shared"),
+    "power.py::_give": (STATELESS, "instance attributes, nothing shared"),
     "template_limit.py::install": (
         STATELESS,
         "settings or a per-thread deadline only: nothing two loads could disagree on",

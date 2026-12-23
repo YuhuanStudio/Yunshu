@@ -475,3 +475,22 @@ def test_no_old_vlm_setting_spelling_in_code_or_tests():
             hits.append(rel)
     assert scanned > 100
     assert hits == []
+
+
+def test_another_user_config_path_is_read_at_once(tmp_path, monkeypatch):
+    """Two files inside the 0.5 s recheck window: the second read must not answer from the first file, and a
+    broken second file must be an error, not the first file's values."""
+    monkeypatch.delenv("YUNSHU_CONFIG", raising=False)
+    monkeypatch.delenv("YUNSHU_QUEUE_LIMIT", raising=False)
+    monkeypatch.setattr(settings, "_now", lambda: 100.0)
+    first, second, broken = (tmp_path / n for n in ("a.toml", "b.toml", "c.toml"))
+    first.write_text("queue_limit = 45\n")
+    second.write_text("queue_limit = 46\n")
+    broken.write_text("queue_limit = \n")
+    monkeypatch.setattr(settings, "user_config_path", lambda: first)
+    assert settings.get("YUNSHU_QUEUE_LIMIT") == 45
+    monkeypatch.setattr(settings, "user_config_path", lambda: second)
+    assert settings.get("YUNSHU_QUEUE_LIMIT") == 46
+    monkeypatch.setattr(settings, "user_config_path", lambda: broken)
+    with pytest.raises(settings.ConfigFileError):
+        settings.get("YUNSHU_QUEUE_LIMIT")

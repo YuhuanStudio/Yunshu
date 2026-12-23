@@ -19,6 +19,7 @@ from ._limits import require_text
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -188,12 +189,9 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
 
     if img_engine is None:
         # Try loading by model name
-        try:
-            engine = await manager.get_engine(req.model)
-            if isinstance(engine, ImageGenEngine):
-                img_engine = engine
-        except (KeyError, Exception):
-            logger.debug(f"failed to load image engine for {req.model}", exc_info=True)
+        engine = await load_media_engine(manager, req.model) if manager else None
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
 
     if img_engine is None:
         raise HTTPException(
@@ -350,12 +348,9 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
 
     if img_engine is None:
         # Try loading by model name
-        try:
-            engine = await manager.get_engine(req.model)
-            if isinstance(engine, ImageGenEngine):
-                img_engine = engine
-        except (KeyError, Exception):
-            logger.debug(f"failed to load image engine for {req.model}", exc_info=True)
+        engine = await load_media_engine(manager, req.model) if manager else None
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
 
     if img_engine is None:
         raise HTTPException(
@@ -495,7 +490,8 @@ class ImageVariationsRequest(BaseModel):
 async def _image_request(request: Request, cls):
     """Body of an image edit / variation: multipart/form-data like the OpenAI API and its SDKs send
     (`image` file, `prompt`, `n`, `size`, ...), or JSON with a base64 `image` (Yunshu's original
-    shape). The mask and other files are ignored."""
+    shape). No served model inpaints with a ``mask``, so one is refused (400) rather than dropped:
+    the reply would change the parts it was meant to keep."""
     import base64
 
     from fastapi.exceptions import RequestValidationError
@@ -527,6 +523,14 @@ async def _image_request(request: Request, cls):
             raise HTTPException(status_code=400, detail="invalid JSON body") from None
         if not isinstance(data, dict):
             raise HTTPException(status_code=400, detail="body must be a JSON object")
+    if data.get("mask") or (
+        ctype.startswith("multipart/form-data") and "mask" in await request.form()
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="mask is not supported: this server edits the whole image and cannot keep "
+            "the parts outside a mask. Send the edit without it.",
+        )
     try:
         return cls.model_validate(data)
     except ValidationError as exc:

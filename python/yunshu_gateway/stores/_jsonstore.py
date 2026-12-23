@@ -71,6 +71,28 @@ def check_metadata(
     return dict(metadata)
 
 
+def cut_torn_line(path: Path) -> None:
+    """Before appending to a line file: drop an unfinished last line (a crash mid-append), or the
+    new line would be glued to it."""
+    try:
+        with open(path, "r+b") as fh:
+            end = fh.seek(0, os.SEEK_END)
+            if not end:
+                return
+            fh.seek(end - 1)
+            if fh.read(1) != b"\n":
+                fh.seek(0)
+                data = fh.read()
+                start = data.rfind(b"\n") + 1
+                try:  # whole but for its newline: readers already count it
+                    json.loads(data[start:])
+                    fh.write(b"\n")
+                except ValueError:
+                    fh.truncate(start)
+    except FileNotFoundError:
+        return
+
+
 def atomic_write(path: Path, data: bytes, private: bool = False) -> None:
     """Write ``data`` to a temp file next to ``path`` (fsynced) and replace ``path`` with it.
 

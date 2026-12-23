@@ -8,11 +8,12 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, settings
 from yunshu_engine.version import yunshu_version
 
 from ...auth_guard import actor as _caller
 from ...auth_guard import check_permission as _check_permission
+from ...auth_guard import is_admin
 from ...console_contracts import HistoryPage, SpecAggregate
 from ...ownership import may_access
 from ...x_yunshu import BOOT_ID, live_decode_rate, recent_rates, registry
@@ -68,10 +69,20 @@ async def status(request: Request) -> dict:
     }
     live_ids = {i.request_id for i in registry.active()}
     last = registry.last()
-    return {
+    manager = engine_registry.model_manager
+    paused = getattr(manager, "paused", None)
+    view = {
         "object": "yunshu.status",
         "version": yunshu_version(),
         "state": str(getattr(state, "value", state)),
+        # A maintenance pause: the process is up but every inference request is refused with 503.
+        "serving_paused": {k: paused[k] for k in ("reason", "since", "retry_after_s")}
+        if paused
+        else None,
+        # The address this server was told to bind; null when nothing said (then it is not known here).
+        "bind_host": settings.get("YUNSHU_HOST")
+        if settings.is_set("YUNSHU_HOST")
+        else None,
         "uptime_s": round(time.monotonic() - STARTED, 1),
         "pid": os.getpid(),
         "observe": _observe_on(),
@@ -108,6 +119,25 @@ async def status(request: Request) -> dict:
             "cold_prefill_tps": rates["prefill_tps"],
             "window_decode_tps": rates["decode_tps"],
         },
+    }
+    return view if is_admin(request) else _for_client(view)
+
+
+def _for_client(view: dict) -> dict:
+    """What a key without the admin scope needs: the models, the load and its own requests. Not the machine's
+    process id, addresses, engine internals or error texts (they carry paths)."""
+    failed = "a model failed to load"
+    return {
+        **view,
+        "pid": None,
+        "bind_host": None,
+        "orphans": {},
+        "gpu": {},
+        "optimizations": {},
+        "load_error": failed if view["load_error"] else None,
+        "models": [
+            {**m, "error": failed} if m.get("error") else m for m in view["models"]
+        ],
     }
 
 
@@ -154,7 +184,7 @@ async def history(
 ) -> dict:
     """Columnar samples (``t`` epoch seconds plus one array per field), oldest first. ``since``
     keeps rows newer than that epoch; ``step`` averages them into buckets of that many seconds."""
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     from ... import history as _history
 
     sampler = _history.get()
@@ -175,7 +205,7 @@ async def memory_ledger(request: Request) -> dict:
     """Unified memory by owner (weights, prefix cache, MLX cache, residual), peak, limits and
     OS pressure / swap. Every figure comes from a counter; unknown is null."""
     engine_registry = request.app.state.registry
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     from ... import memory_ledger as _ledger
 
     return _ledger.collect(
@@ -197,7 +227,7 @@ async def host(request: Request) -> dict:
 
     # A read like status/memory/config: open on the loopback console with no token configured,
     # token-gated once one is set (it used to 401 every poll for a token-less console).
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     return await asyncio.to_thread(snapshot)
 
 

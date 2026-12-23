@@ -24,8 +24,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from yunshu_engine.request_tracker import current_priority
 from yunshu_engine.serving.work_scheduler import POLICY, PRESENCE
@@ -38,6 +39,7 @@ from ..ownership import may_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -262,8 +264,25 @@ async def _run(
             tracker.unregister(job.id)
 
 
+async def _create_body(request: Request) -> VideoCreateRequest:
+    """The create body as JSON, or as the multipart form the OpenAI SDK always sends."""
+    try:
+        if "multipart/form-data" in request.headers.get("content-type", ""):
+            raw: Any = dict(await request.form())
+        else:
+            raw = await request.json()
+        return VideoCreateRequest.model_validate(raw)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**e, "loc": ("body", *e["loc"])} for e in exc.errors()]
+        ) from None
+    except ValueError:
+        raise HTTPException(400, "Request body must be valid JSON") from None
+
+
 @router.post("/videos")
-async def create_video(req: VideoCreateRequest, request: Request) -> JSONResponse:
+async def create_video(request: Request) -> JSONResponse:
+    req = await _create_body(request)
     registry = request.app.state.registry
     _check_permission(request, "can_infer")
     if req.input_reference is not None:
@@ -272,12 +291,11 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
         )
     engine = _select_video_engine(registry, registry.model_manager, req.model)
     if engine is None and registry.model_manager is not None:
-        with contextlib.suppress(Exception):
-            from yunshu_engine.h3.engine import H3VideoEngine
+        from yunshu_engine.h3.engine import H3VideoEngine
 
-            loaded = await registry.model_manager.get_engine(req.model)
-            if isinstance(loaded, H3VideoEngine):
-                engine = loaded
+        loaded = await load_media_engine(registry.model_manager, req.model)
+        if isinstance(loaded, H3VideoEngine):
+            engine = loaded
     if engine is None:
         raise HTTPException(
             404,

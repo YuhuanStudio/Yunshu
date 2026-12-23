@@ -18,6 +18,23 @@ logger = logging.getLogger(__name__)
 DEFAULT_SAMPLE_RATE = 24000
 
 
+# how the containers a client sends begin: WAV, FLAC, Ogg, MP3 (tag or frame), AAC/ADTS, MP4/M4A, WebM, AIFF
+_AUDIO_MAGIC = (
+    b"RIFF",
+    b"fLaC",
+    b"OggS",
+    b"ID3",
+    b"\xff\xfb",
+    b"\xff\xf3",
+    b"\xff\xf2",
+    b"\xff\xf1",
+    b"\xff\xf9",
+    b"\x00\x00\x00",
+    b"\x1aE\xdf\xa3",
+    b"FORM",
+)
+
+
 def materialize_ref_audio(ref_audio: str | None) -> tuple[str | None, str | None]:
     """Resolve a ref_audio argument to a local filesystem path.
 
@@ -32,26 +49,28 @@ def materialize_ref_audio(ref_audio: str | None) -> tuple[str | None, str | None
     """
     if not ref_audio:
         return None, None
-    # Treat as path if it already names an existing file.
-    if _os.path.isfile(ref_audio):
-        return ref_audio, None
-    # Strip data URL prefix if present.
     payload = ref_audio
-    if payload.startswith("data:") and "," in payload:
+    is_url = payload.startswith("data:") and "," in payload
+    if is_url:
         payload = payload.split(",", 1)[1]
-    # Heuristic: extremely long strings without filesystem separators are
-    # treated as base64 candidates. Otherwise the caller almost certainly
-    # supplied a (broken) path and we surface that error unchanged.
-    if "/" in payload or "\\" in payload:
+    elif len(ref_audio) < 4096 and _os.path.isfile(ref_audio):
         return ref_audio, None
+    # "/" is a base64 digit: it does not make a string a path. What decodes is the audio; the rest is a path that does not exist.
     try:
-        audio_bytes = _base64.b64decode(payload, validate=True)
-    except Exception:
-        # Not valid base64 — let the downstream loader raise the original
-        # FileNotFoundError so the user sees a familiar message.
-        return ref_audio, None
+        audio_bytes = _base64.b64decode("".join(payload.split()), validate=True)
+    except ValueError:
+        audio_bytes = b""
+    if not is_url and not audio_bytes.startswith(_AUDIO_MAGIC):
+        audio_bytes = b""
     if not audio_bytes:
-        return ref_audio, None
+        shown = (
+            ref_audio
+            if len(ref_audio) <= 200
+            else f"{ref_audio[:40]}... ({len(ref_audio)} characters)"
+        )
+        raise ValueError(
+            f"reference audio is neither an existing file nor base64 audio: {shown}"
+        )
     fd, tmp_path = _tempfile.mkstemp(prefix="yunshu_refaudio_", suffix=".wav")
     try:
         with _os.fdopen(fd, "wb") as fp:

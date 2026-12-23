@@ -18,7 +18,7 @@ def test_renamed_checkpoint_keeps_later_instructions_in_place_without_mutation(
         {"role": "developer", "content": [{"type": "text", "text": "policy"}]},
     ]
     out = adapt_messages(messages, model_name)
-    note = "[System note]\nreminder\n\npolicy\n[/System note]"
+    note = "<system-reminder>\nreminder\n\npolicy\n</system-reminder>"
     assert out == [{"role": "user", "content": f"hello\n\n{note}"}]
     assert messages[0]["content"] == "hello"
     assert messages[2]["role"] == "developer"
@@ -60,6 +60,6 @@ def test_system_first_families_receive_one_instruction_block(model):
     out = adapt_messages(source, model)
     assert [m["role"] for m in out] == ["system", "user"]
     assert out[0]["content"] == "base"
-    note = "[System note]\nreminder\n\npolicy\n[/System note]"
+    note = "<system-reminder>\nreminder\n\npolicy\n</system-reminder>"
     assert out[1]["content"] == f"task\n\n{note}"
     assert source[2]["role"] == "system" and source[3]["role"] == "developer"

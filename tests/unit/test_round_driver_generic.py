@@ -37,6 +37,7 @@ pytest.importorskip("mlx_vlm")
 
 from tests.support.driver_layers import layer  # noqa: E402
 from tests.support.split_plans import NO_SPLIT  # noqa: E402
+from yunshu_engine.constraint_eos import GrammarDeadEndError  # noqa: E402
 from yunshu_engine.round_driver import driver as drv  # noqa: E402
 from yunshu_engine.round_driver import generic  # noqa: E402
 
@@ -422,8 +423,11 @@ def test_a_grammar_dead_end_marks_only_that_row_and_the_step_goes_on():
         request(lm, PROMPTS[0], 8, handle="bad", guide=guide),
         request(lm, PROMPTS[1], 8, handle="good"),
     ]
-    out = run(d, reqs)  # must not raise
-    assert isinstance(guide.fault, Exception)
+    out = run(d, reqs)  # must not raise, and ends: the driver drops the bad row itself
+    assert isinstance(out["bad"][-1].fault, GrammarDeadEndError)
+    assert all(e.fault is None for e in out["bad"][:-1])
+    assert not d.busy() and guide.fault is None
+    d.remove("bad")  # what the runner does at that event: nothing is left to take out
     assert tokens(out, "good") == alone
 
 
@@ -1100,3 +1104,13 @@ def test_a_language_model_that_returns_a_bare_logits_array_is_served():
     ids = prompt(13)
     out = run(make(lm), [request(lm, ids, n=6, handle="bare")])
     assert tokens(out, "bare") == reference(ref, ids, 6)
+
+
+@pytest.mark.parametrize("alive", [2, 8])
+def test_the_reply_cache_of_a_row_that_dead_ended_is_not_stored(alive):
+    lm = TinyLM()
+    d = make(lm)
+    stored: list = []
+    d.finish_hook = lambda row: stored.append(row.req.handle)
+    run(d, [request(lm, PROMPTS[0], 8, handle="bad", guide=_DyingGuide(alive=alive))])
+    assert stored == ([] if alive < 8 else ["bad"])  # the control: a whole reply is

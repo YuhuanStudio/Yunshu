@@ -33,6 +33,7 @@ export type HealthLevel = "ok" | "watch" | "bad";
 export type HealthCode =
   | "offline"
   | "unauthorized"
+  | "servingPaused"
   | "loadError"
   | "memory"
   | "pressure"
@@ -91,6 +92,11 @@ export function healthVerdict(input: HealthInput): Verdict {
   if (phase === "offline") add("offline", "bad");
   else if (phase === "unauthorized") add("unauthorized", "watch");
   if (status && phase === "online") {
+    // Every inference request is refused: nothing else on the page may read as healthy.
+    if (status.serving_paused)
+      add("servingPaused", "watch", {
+        reason: status.serving_paused.reason,
+      });
     if (status.load_error)
       add("loadError", "bad", { error: status.load_error });
     const { active_gb: used, total_gb: total } = status.memory;
@@ -169,6 +175,7 @@ export function factsFromRows(
 export const HEALTH_TARGET: Record<HealthCode, string> = {
   offline: "settings",
   unauthorized: "settings",
+  servingPaused: "models",
   loadError: "models",
   memory: "models",
   pressure: "models",

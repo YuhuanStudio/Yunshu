@@ -147,7 +147,7 @@ async def start_download(body: DownloadRequest, request: Request) -> dict[str, A
 
 @router.get("/yunshu/downloads")
 async def list_downloads(request: Request) -> dict[str, Any]:
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     jobs = dl.get_registry().jobs()
     return {
         "downloads": [_job_view(j) for j in jobs],
@@ -177,7 +177,7 @@ async def search_hub(
 
 @router.get("/yunshu/downloads/{job_id}")
 async def get_download(job_id: str, request: Request) -> dict[str, Any]:
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     job = dl.get_registry().get(job_id)
     if job is None:
         raise HTTPException(404, f"download '{job_id}' not found")
@@ -288,7 +288,7 @@ async def local_models(
     request: Request, refresh: bool = Query(False)
 ) -> dict[str, Any]:
     registry = request.app.state.registry
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
 
     def build() -> dict[str, Any]:
         from yunshu_engine.model_discovery import dir_size as _dir_size
@@ -324,7 +324,7 @@ async def local_models(
 @router.get("/yunshu/models/{model_id:path}/fit")
 async def model_fit(model_id: str, request: Request) -> dict[str, Any]:
     registry = request.app.state.registry
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     manager = registry.model_manager
     if manager is None:
         raise HTTPException(

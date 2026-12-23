@@ -10,10 +10,13 @@ Token numbers come from the served tokenizer when the caller passes one (an esti
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
 from collections.abc import Callable
 from typing import Any
+
+from yunshu_engine.tokens import IMAGE_TOKEN_ESTIMATE
 
 CLEARED_PLACEHOLDER = "[cleared]"
 DEFAULT_TRIGGER_TOKENS = 100000
@@ -40,11 +43,58 @@ def _blocks(msg: dict) -> list[dict]:
     return [b for b in c if isinstance(b, dict)] if isinstance(c, list) else []
 
 
-def tokens(messages: list[dict], count: Callable[[str], int]) -> int:
-    return sum(
-        count(json.dumps(m.get("content"), ensure_ascii=False, default=str))
+def _pdf_tokens(data: str, count: Callable[[str], int]) -> int:
+    """A PDF counts per page: its page's text, at least a picture's worth."""
+    from .anthropic_documents import pdf_text
+
+    try:
+        pages = pdf_text(base64.b64decode(data))
+    except Exception:  # noqa: BLE001 - unreadable: the generation path says why
+        return IMAGE_TOKEN_ESTIMATE
+    return sum(max(count(page), IMAGE_TOKEN_ESTIMATE) for page in pages)
+
+
+def _without_media(
+    node: Any,
+    media: list[int],
+    count: Callable[[str], int],
+    picture: Callable[[dict], int] | None,
+) -> Any:
+    """``node`` with each base64 image / document taken out and counted: its text length says
+    nothing about what the model is charged for it."""
+    if isinstance(node, list):
+        return [_without_media(x, media, count, picture) for x in node]
+    if not isinstance(node, dict):
+        return node
+    source = node.get("source")
+    if node.get("type") in ("image", "document") and isinstance(source, dict):
+        if source.get("type") == "base64":
+            if node["type"] == "document":
+                media.append(_pdf_tokens(source.get("data") or "", count))
+            else:
+                media.append(picture(node) if picture else IMAGE_TOKEN_ESTIMATE)
+            return {"type": node["type"]}
+    return {k: _without_media(v, media, count, picture) for k, v in node.items()}
+
+
+def tokens(
+    messages: list[dict],
+    count: Callable[[str], int],
+    media: Callable[[dict], int] | None = None,
+) -> int:
+    """``media``: the served model's cost of an image block (``make_media_token_counter``)."""
+    costs: list[int] = []
+    text = sum(
+        count(
+            json.dumps(
+                _without_media(m.get("content"), costs, count, media),
+                ensure_ascii=False,
+                default=str,
+            )
+        )
         for m in messages
     )
+    return text + sum(costs)
 
 
 def validate(cfg: Any) -> list[dict]:

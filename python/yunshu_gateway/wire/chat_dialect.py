@@ -183,61 +183,6 @@ def apply_token_budget(
     req.thinking_budget = budget.thinking_budget_granted
 
 
-async def try_execute_mcp_tools(
-    tool_calls: list[dict],
-    mcp_mgr: Any,
-) -> list[dict]:
-    """Execute MCP tool calls and return results list.
-
-    For each extracted tool call, checks if it matches an MCP tool
-    (via the MCPClientManager). If so, executes the tool call and
-    appends the result. Non-MCP tools are skipped.
-
-    Returns a list of {"tool_call_id": str, "output": str} dicts
-    for each executed MCP tool call.
-    """
-    results: list[dict] = []
-    if mcp_mgr is None or not tool_calls:
-        return results
-
-    for tc in tool_calls:
-        name = tc.get("name", "")
-        arguments = tc.get("arguments", {})
-        if isinstance(arguments, str):
-            try:
-                import json as _json
-
-                arguments = _json.loads(arguments)
-            except Exception:
-                logger.debug("operation failed", exc_info=True)
-                arguments = {}
-
-        try:
-            result = await mcp_mgr.call_tool(name, arguments)
-            results.append(
-                {
-                    "tool_call_id": tc.get("id", ""),
-                    "output": json.dumps(result)
-                    if not isinstance(result, str)
-                    else result,
-                }
-            )
-            logger.info("MCP tool executed: %s", name)
-        except KeyError:
-            # Not an MCP tool — skip (client-side tool)
-            pass
-        except Exception as e:
-            logger.warning("MCP tool execution failed for %s: %s", name, e)
-            results.append(
-                {
-                    "tool_call_id": tc.get("id", ""),
-                    "output": json.dumps({"error": str(e)}),
-                }
-            )
-
-    return results
-
-
 def vlm_tool_plan(req, engine: GatewayEngine, messages: list[dict]):
     """Return ``(messages, native_tools)`` for a VLM request with tools.
 

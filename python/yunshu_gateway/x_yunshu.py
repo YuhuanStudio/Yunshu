@@ -237,6 +237,8 @@ class RequestInfo:
     # yielded no call (counts only; set by yunshu_engine.tool_format.record_tool_outcome).
     tool_calls_parsed: int | None = None
     tool_markup_failed: int | None = None
+    # why a call the model wrote did not reach the client (x_yunshu.tool_calls_not_delivered)
+    tool_calls_not_delivered: list[str] | None = None
     # The engines of the app serving it (None for a record built outside the middleware).
     registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
@@ -755,7 +757,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
                 "rounds": st.spec_copy_rounds,
                 "tokens": st.spec_copy_tokens,
             }
-    out = {
+    out: dict[str, Any] = {
         "request_id": info.request_id,
         "model": served_model(
             info.registry, getattr(info.gen, "model", None) or info.model
@@ -860,6 +862,8 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         out["deadline_ms"] = info.deadline_ms
     if info.ignored_fields:
         out["ignored_fields"] = list(info.ignored_fields)
+    if info.tool_calls_not_delivered:
+        out["tool_calls_not_delivered"] = info.tool_calls_not_delivered
     return out
 
 
@@ -921,6 +925,11 @@ def account_tokens(prompt: int = 0, completion: int = 0) -> None:
 
 
 _ROUNDS = "yunshu_usage_rounds"
+
+
+def request_state() -> dict:
+    """The ASGI state of the request being served (empty outside one)."""
+    return _scope_state.get() or {}
 
 
 def note_round(state: Any, *, charge_prompt: bool = True) -> None:

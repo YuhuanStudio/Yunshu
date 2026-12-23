@@ -22,15 +22,20 @@ Nothing here touches what a cache file contains.
 from __future__ import annotations
 
 import contextlib
+import datetime
+import fcntl
 import heapq
 import json
 import logging
+import os
 import re
 import shutil
+import stat
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,12 +50,25 @@ SUFFIXES = (
     ".apcchunk",
 )  # raw checkpoint files, the zstd containers of lower storage tiers, and shared checkpoint chunks (apc_chunks)
 MARKER = "namespace.json"
+WRITTEN_FILE = "written.json"
+WRITTEN_DAYS = 14
 _TMP_DIGITS = re.compile(r"\.tmp\d+$")
 ROOT_NS = "."  # files that sit directly under a bucket of the root (no model namespace)
 _BUCKET = re.compile(r"^[0-9a-f]$|^hybrid_snapshots$")
 # Anything a namespace directory may legitimately hold; a directory with other files is
 # never removed wholesale.
-_NS_EXTRA = ("index.db", "index.db-wal", "index.db-shm", "index.json", MARKER)
+_NS_EXTRA = (
+    "index.db",
+    "index.db-wal",
+    "index.db-shm",
+    "index.json",
+    "span_plans.json",  # the APC manager's explicit split plans
+    MARKER,
+)
+# names a temp file of this cache starts with: the sweep leaves anything else alone
+_OWN_TMP = re.compile(
+    r"^(exact_|shard_|chunk_|span_plans\.|namespace\.|index\.)|\.(safetensors|apcchunk|yscx)\."
+)
 GIB = 1 << 30
 # A temp file younger than this may belong to a write in flight.
 TMP_GRACE_S = 600.0
@@ -79,6 +97,46 @@ def is_tmp(name: str) -> bool:
     return (
         name.endswith(".tmp") or ".tmp." in name or _TMP_DIGITS.search(name) is not None
     )
+
+
+def cache_dirs(root: Path) -> list[Path]:
+    """The folders under ``root`` this cache owns: a namespace with its marker, or a text-tier bucket. Never
+    through a link, and nothing else (a model folder under the root is not ours)."""
+    out: list[Path] = []
+    with contextlib.suppress(OSError):
+        for d in root.iterdir():
+            if d.is_symlink() or not d.is_dir():
+                continue
+            if _BUCKET.match(d.name) or is_namespace(d):
+                out.append(d)
+    return out
+
+
+def sweep_old_tmp(root: Path, now: float) -> int:
+    """Remove the temp files killed writers left in this cache's folders (older than TMP_GRACE_S); returns the
+    bytes."""
+    freed = 0
+    for d in cache_dirs(root):
+        for parent, _dirs, files in os.walk(d, followlinks=False):
+            for name in files:
+                if not (is_tmp(name) and _OWN_TMP.search(name)):
+                    continue
+                p = Path(parent, name)
+                with contextlib.suppress(OSError):
+                    st = p.lstat()
+                    if stat.S_ISREG(st.st_mode) and now - st.st_mtime >= TMP_GRACE_S:
+                        p.unlink()
+                        freed += st.st_size
+    return freed
+
+
+def written_by_day(root: Path) -> dict[str, int]:
+    """``{iso date: bytes}`` the cache under ``root`` has written; empty when unknown."""
+    try:
+        raw = json.loads((root / WRITTEN_FILE).read_text())
+        return {str(k): int(v) for k, v in raw.items()}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
 
 
 def is_enospc(exc: BaseException) -> bool:
@@ -126,6 +184,26 @@ def write_marker(ns_dir: Path, model_path: str | None, signature: str | None) ->
         )
 
 
+def is_namespace(ns_dir: Path) -> bool:
+    """True when ``ns_dir`` is a cache namespace of ours: a real directory (not a link) holding our marker. The
+    cache directory is user-chosen and may hold other things (models); only what lies in such a directory is counted,
+    evicted or removed."""
+    marker = ns_dir / MARKER
+    try:
+        if ns_dir.is_symlink() or marker.is_symlink():
+            return False
+        raw = json.loads(marker.read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(raw, dict) and {"model_path", "signature"} <= raw.keys()
+
+
+def ensure_marker(ns_dir: Path) -> None:
+    """Mark a directory a store writes into as ours; an existing marker (which names the checkpoint) stays."""
+    if not is_namespace(ns_dir):
+        write_marker(ns_dir, None, None)
+
+
 def namespace_orphaned(ns_dir: Path) -> str | None:
     """Why this namespace can no longer match a local checkpoint, or None when it can
     (or when that cannot be told: no marker, a hub id)."""
@@ -161,18 +239,26 @@ def _ns_of(root: Path, p: Path) -> str:
     return parts[0]
 
 
+def namespaces(root: Path) -> list[Path]:
+    """The cache namespaces directly under ``root`` (``is_namespace``)."""
+    try:
+        return [p for p in root.iterdir() if p.is_dir() and is_namespace(p)]
+    except OSError:
+        return []
+
+
 def scan_root(root: Path) -> list[_Entry]:
+    """Every cache file of every namespace under ``root``. Nothing else is listed, and no link is followed."""
     out: list[_Entry] = []
-    if not root.is_dir():
-        return out
-    for p in (q for suffix in SUFFIXES for q in root.rglob(f"*{suffix}")):
-        try:
-            if p.is_symlink() or not p.is_file() or is_tmp(p.name):
+    for ns in namespaces(root):
+        for p in (q for suffix in SUFFIXES for q in ns.rglob(f"*{suffix}")):
+            try:
+                if p.is_symlink() or not p.is_file() or is_tmp(p.name):
+                    continue
+                st = p.stat()
+            except OSError:
                 continue
-            st = p.stat()
-        except OSError:
-            continue
-        out.append(_Entry(p, st.st_size, st.st_mtime, _ns_of(root, p)))
+            out.append(_Entry(p, st.st_size, st.st_mtime, ns.name))
     return out
 
 
@@ -184,7 +270,9 @@ def namespace_last_used(root: Path, ns: str, entries: list[_Entry]) -> float:
 
 
 def removable_namespace(ns_dir: Path) -> bool:
-    """True when the directory holds only things a cache namespace creates."""
+    """True when the directory is a namespace of ours and holds only things a cache namespace creates."""
+    if not is_namespace(ns_dir):
+        return False
     try:
         for p in ns_dir.rglob("*"):
             if p.is_dir():
@@ -271,6 +359,11 @@ class DiskBudget:
         self._protected: dict[str, Callable[[], set[Path]]] = {}
         self.evictions = 0
         self.dropped_writes = 0
+        # files a restore is about to read: cleanup leaves them. A leaf lock: nothing is taken under it
+        self._holds: Counter[Path] = Counter()
+        self._hold_lock = threading.Lock()
+        # set after an eviction whose space did not show up: nothing more is evicted until free space is above it
+        self._reserve_floor: int | None = None
 
     # ── bookkeeping ─────────────────────────────────────────────────────
     def register_owner(
@@ -284,6 +377,38 @@ class DiskBudget:
                 self._owners[ns] = _weak(evict)
             if protected is not None:
                 self._protected[ns] = _weak(protected)
+
+    def hold(self, paths: Iterable[Path]) -> None:
+        """Keep ``paths`` (and their namespace) out of cleanup until ``unhold``."""
+        with self._hold_lock:
+            self._holds.update(paths)
+
+    def unhold(self, paths: Iterable[Path]) -> None:
+        with self._hold_lock:
+            self._holds.subtract(paths)
+            self._holds = +self._holds
+
+    def held(self) -> set[Path]:
+        with self._hold_lock:
+            return set(self._holds)
+
+    def count_written(self, size: int) -> None:
+        """Add ``size`` bytes to today's total in ``<root>/written.json`` (the drive's wear, kept WRITTEN_DAYS)."""
+        # a file lock: two processes (and two threads) share this total
+        with (
+            contextlib.suppress(OSError),
+            open(self.root / f"{WRITTEN_FILE}.lock", "a") as lock,
+        ):
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            days = written_by_day(self.root)
+            today = datetime.date.today().isoformat()
+            days[today] = days.get(today, 0) + int(size)
+            tmp = self.root / f"{WRITTEN_FILE}.tmp"
+            tmp.write_text(json.dumps(dict(sorted(days.items())[-WRITTEN_DAYS:])))
+            tmp.replace(self.root / WRITTEN_FILE)
+
+    def written_today(self) -> int:
+        return written_by_day(self.root).get(datetime.date.today().isoformat(), 0)
 
     def _install(self, entries: list[_Entry]) -> None:
         """Replace the table with ``entries`` (a full scan, or what is left after a namespace removal)."""
@@ -347,14 +472,14 @@ class DiskBudget:
     def free(self) -> int:
         return int(disk_usage(_probe(self.root)).free)
 
-    def effective_cap(self) -> int | None:
+    def effective_cap(self, room: int = 0) -> int | None:
         """min(configured cap, what the free-space reserve leaves this root). None when
         neither bounds it (cap 0 and the volume cannot be read)."""
         limits = []
         if self.cap_bytes > 0:
             limits.append(self.cap_bytes)
         with contextlib.suppress(OSError):
-            limits.append(max(0, self.used() + self.free() - self.reserve()))
+            limits.append(max(0, self.used() + self.free() - self.reserve() - room))
         return min(limits) if limits else None
 
     # ── write admission ─────────────────────────────────────────────────
@@ -370,6 +495,15 @@ class DiskBudget:
         except OSError:
             return not self.paused
         ok = free - int(size) >= reserve
+        with self._lock:
+            pausing = (
+                self._paused_at is not None
+                and time.monotonic() - self._paused_at < self.recheck_s
+            )
+        # a write the pause refuses anyway must not cost a file
+        if not ok and not pausing and self._evict_for_reserve(int(size)):
+            with contextlib.suppress(OSError):
+                ok = self.free() - int(size) >= reserve
         with self._lock:
             if self._paused_at is not None:
                 if ok and time.monotonic() - self._paused_at >= self.recheck_s:
@@ -389,6 +523,33 @@ class DiskBudget:
                         reserve / GIB,
                     )
         return ok
+
+    def _evict_for_reserve(self, size: int) -> bool:
+        """The volume is under the free-space reserve: ``enforce`` shrinks the cache's own files to what the reserve leaves
+        (R2-MEMORY M11), and makes room for the ``size`` bytes being written only when they can fit at all (a write that
+        cannot fit must not cost the files it cannot use the space of). Deleted space may not show up (APFS snapshots),
+        and every next write would delete more: when less than half of it appeared, nothing more is evicted until free
+        space is above what it was plus half of the deleted bytes, however long that takes. True when anything was freed."""
+        try:
+            used, free = self.used(), self.free()
+            if used <= 0:
+                return False
+            with self._lock:
+                floor = self._reserve_floor
+                if floor is not None:
+                    if free <= floor:
+                        return False
+                    self._reserve_floor = None
+                room = size if used + free - self.reserve() >= size else 0
+                freed = self.enforce(keep=set(self._protected), room=room)
+                if freed <= 0:
+                    return False
+                if self.free() - free < freed // 2:
+                    self._reserve_floor = free + freed // 2
+            return True
+        except Exception:
+            logger.warning("%s: budget enforcement failed", self.label, exc_info=True)
+            return False
 
     def record_failure(self, exc: BaseException) -> None:
         """A write failed: pause spilling (one warning, no traceback)."""
@@ -438,7 +599,8 @@ class DiskBudget:
                     for p in self.root.iterdir()
                     if p.is_dir() and not _BUCKET.match(p.name)
                 )
-            for ns in sorted(names - {ROOT_NS} - set(keep)):
+            in_use = {_ns_of(self.root, p) for p in self.held()}
+            for ns in sorted(names - {ROOT_NS} - set(keep) - in_use):
                 d = self.root / ns
                 reason = namespace_orphaned(d)
                 if reason is None and self.stale_days > 0:
@@ -451,6 +613,14 @@ class DiskBudget:
                 shutil.rmtree(d, ignore_errors=True)
                 removed.append((ns, reason, size))
                 self.evictions += sum(1 for e in entries if e.ns == ns)
+            # after the removals: deleting a file touches its directory, which would restart the stale clock
+            swept = sweep_old_tmp(self.root, now)
+            if swept:
+                logger.info(
+                    "%s: removed %.1f GiB of unfinished temp files",
+                    self.label,
+                    swept / GIB,
+                )
             if removed:
                 gone = {r[0] for r in removed}
                 self._install([e for e in entries if e.ns not in gone])
@@ -467,20 +637,22 @@ class DiskBudget:
         *,
         keep: AbstractSet[str] = frozenset(),
         protect: AbstractSet[Path] = frozenset(),
+        room: int = 0,
     ):
         """Stale namespaces first, then least recently used files across all namespaces
-        until the root is within its effective cap. Returns bytes freed."""
+        until the root is within its effective cap, with ``room`` bytes
+        left above the reserve for a file about to be written. Returns bytes freed."""
         with self._lock:
             before = self.used()
             if time.monotonic() - self._last_prune >= self.PRUNE_EVERY_S:
                 self._last_prune = time.monotonic()
                 self.prune_stale(keep=keep)
-            cap = self.effective_cap()
+            cap = self.effective_cap(room)
             if cap is None:
                 return before - self.used()
             self._ensure()
             if self._total > cap:
-                busy = set(protect)
+                busy = set(protect) | self.held()
                 for fn in self._protected.values():
                     with contextlib.suppress(Exception):
                         busy |= fn() or set()
@@ -494,6 +666,13 @@ class DiskBudget:
                     )
                     if e is None or e.mtime != item[0]:
                         continue  # superseded or already gone: a stale heap item
+                    with contextlib.suppress(OSError):
+                        touched = e.path.stat().st_mtime
+                        if touched > e.mtime:  # used since it was listed
+                            e.mtime = touched
+                            self._seq += 1
+                            heapq.heappush(self._heap, (touched, self._seq, e.path))
+                            continue
                     if e.path in busy:
                         kept.append(item)
                         continue

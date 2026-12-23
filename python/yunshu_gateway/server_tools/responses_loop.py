@@ -35,7 +35,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
+from ..security import outward
 from ..x_yunshu import stamp_event
+from . import replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -50,10 +52,12 @@ from .runtime import (
     ServerToolDef,
     ServerToolRuntime,
     format_search_text,
+    mcp_args,
     mcp_tool_to_def,
     parse_tool_args,
     run_all,
     safe_fname,
+    unused_fname,
     web_action,
     web_search_desc,
 )
@@ -256,6 +260,11 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             {"role": "tool", "tool_call_id": iid, "content": result},
         ]
 
+    if ty in replay_texts.ITEM_TYPES:
+        hit = replay_texts.get(replay_texts.actor(), iid) if iid else None
+        if hit is not None and hit.mark == replay_texts.item_mark(item):
+            iid = hit.call_id
+            return pair(hit.name, hit.args, hit.text)
     if ty == "computer_call":
         computer_args = {
             "actions": item.get("actions")
@@ -646,6 +655,8 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             s.mcp_specs[label] = t
         else:
             s.client_tools.append(t)
+    if s.mcp_specs and not outward.outward_allowed():
+        return _err(403, outward.REFUSED, "lan_tools_disabled", "tools")
     if s.mcp_specs and not settings.get("YUNSHU_MCP_CONNECTOR"):
         return _err(400, "The MCP tool is disabled (YUNSHU_MCP_CONNECTOR=0).")
     s.rt = ServerToolRuntime(
@@ -684,7 +695,12 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         for mt in tools_:
             if allowed is not None and mt.name not in allowed:
                 continue
-            fname = safe_fname(f"{label}__{mt.name}")
+            if any((d.server_name, d.tool_name) == (label, mt.name) for d in s.defs):
+                continue
+            fname = unused_fname(
+                safe_fname(f"{label}__{mt.name}"),
+                {c.get("name") for c in s.client_tools} | s.rt.defs.keys(),
+            )
             d = mcp_tool_to_def(label, mt, fname)
             d.spec = t
             s.defs.append(d)
@@ -714,6 +730,8 @@ def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | No
         get_manager,
     )
 
+    if not outward.outward_allowed():
+        return _err(403, outward.REFUSED, "lan_tools_disabled", "tools")
     if not settings.get("YUNSHU_CODE_EXECUTION"):
         return _err(
             400,
@@ -1029,6 +1047,15 @@ class _Run:
                 r["incomplete_details"] = {"reason": self.incomplete_reason}
         return r
 
+    def history_pair(
+        self, item: dict, call_id: str, name: str, args: str, text: str
+    ) -> list[dict]:
+        """The call and result the model reads next, kept for the turns that send ``item`` back."""
+        mark = replay_texts.item_mark(item)
+        entry = replay_texts.Replay(text, call_id, name, args, mark=mark)
+        replay_texts.put(replay_texts.actor(), item["id"], entry)
+        return _pair(call_id, name, args, text)
+
     def add_item(self, item: dict) -> int:
         self.output.append(item)
         return len(self.output) - 1
@@ -1214,8 +1241,12 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     why = f"{why} Reason: {dec['reason']}"
                 async for b in _fail_mcp(run, idx, call, why):
                     yield b
-            hist += _pair(
-                call["id"], fname, call["arguments"], run.tool_texts[call["id"]]
+            hist += run.history_pair(
+                run.output[idx],
+                call["id"],
+                fname,
+                call["arguments"],
+                run.tool_texts[call["id"]],
             )
 
         for rnd in range(max_iter):
@@ -1272,6 +1303,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             ann_stash: dict[tuple[int, int], list[dict]] = {}
             round_text = ""
             client_call = False
+            # a stream's logprobs ride on the deltas; the finished message item holds none
+            logprobs: dict[tuple[int, int], list] = {}
             round_status = "completed"
             failed_ev = None
             try:
@@ -1334,6 +1367,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                             run.output.append({})
                         ev = {**ev, "output_index": omap[i]}
                     oi = ev.get("output_index")
+                    if t == "response.output_text.delta" and ev.get("logprobs"):
+                        key = (oi, ev.get("content_index", 0))
+                        logprobs.setdefault(key, []).extend(ev["logprobs"])
                     if t == "response.output_text.done" and (run.sources or rt.created):
                         anns = all_annotations(
                             ev.get("text", ""), run.sources, rt.created
@@ -1377,6 +1413,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                                                 rt.created,
                                             ),
                                         }
+                                if (oi, ci) in logprobs:
+                                    p = {**p, "logprobs": logprobs[(oi, ci)]}
                                 parts.append(p)
                             it["content"] = parts
                         ev = {**ev, "item": it}
@@ -1401,6 +1439,15 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 return
             if round_status == "incomplete":
                 run.status = "incomplete"
+                # a call the reply stopped inside is not part of the response
+                run.output[:] = [
+                    it
+                    for it in run.output
+                    if not (
+                        it.get("type") == "function_call"
+                        and it.get("status") != "completed"
+                    )
+                ]
                 break
             calls = [swallowed[k] for k in sorted(swallowed)]
             has_client_call = client_call
@@ -1423,7 +1470,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             running: list[dict] = []
             for c in calls:
                 d: ServerToolDef = c["def"]
-                args = _parse_args(c["args"])
+                args = (
+                    mcp_args(c["args"]) if d.kind == "mcp" else _parse_args(c["args"])
+                )
                 c["args_obj"] = args
                 if d.kind in ("code_interpreter", "shell"):
                     try:
@@ -1866,7 +1915,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                         **({"hint": oc.hint} if oc.hint else {}),
                     }
                 )
-                hist += _pair(
+                hist += run.history_pair(
+                    run.output[c["idx"]],
                     item.get("call_id") or item["id"],
                     d.fname,
                     _args_str(c["args_obj"]),
@@ -1889,7 +1939,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     item = {**item, "status": "failed", "error": msg}
                 run.output[idx] = item
                 yield run.ev("response.output_item.done", output_index=idx, item=item)
-                hist += _pair(item["id"], c["def"].fname, "{}", msg)
+                hist += run.history_pair(item, item["id"], c["def"].fname, "{}", msg)
 
             if paused or has_client_call:
                 break
@@ -1924,7 +1974,7 @@ async def _finish_mcp(run: _Run, rt, idx: int, call: dict, fname: str, cap):
         async for b in _fail_mcp(run, idx, call, "max_tool_calls was reached"):
             yield b
         return
-    [oc] = await run_all(rt, [(fname, _parse_args(call["arguments"]))])
+    [oc] = await run_all(rt, [(fname, mcp_args(call["arguments"]))])
     run.total_calls += 1
     call = {
         **call,

@@ -83,10 +83,11 @@ def client(app, host="127.0.0.1", peer="127.0.0.1"):
 
 
 async def test_no_credential_from_the_lan_is_forbidden_and_the_token_is_allowed(
-    engine, roots
+    engine, roots, monkeypatch
 ):
+    monkeypatch.setenv("YUNSHU_AGENT_FROM_LAN", "1")
     app = create_app(engine, poll=False, engine_token=TOKEN)
-    async with client(app, host="192.168.1.20", peer="192.168.1.20") as c:
+    async with client(app, host="192.168.1.20", peer="192.168.1.21") as c:
         assert (await c.get("/v1/yunshu/agent/harnesses")).status_code == 403
         assert (
             await c.get(

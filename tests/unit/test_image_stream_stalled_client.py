@@ -28,14 +28,21 @@ async def test_never_reading_client_does_not_hold_the_executor(monkeypatch):
     monkeypatch.setattr(eng, "_resolve_sigmas", lambda *a, **k: None)
     monkeypatch.setattr(eng, "_decode_latents", lambda *a, **k: None)
     monkeypatch.setattr(eng, "_to_png", lambda img: b"png")
+    monkeypatch.setattr(eng, "_finish", lambda *a, **k: b"png")
 
-    def fake_denoise(latents, sigmas, cap, n, cancel_flag=None, on_step=None):
+    ran_between_steps = []
+
+    def fake_denoise(latents, sigmas, cap, n, cancel_flag=None, on_step=None, **kw):
         for t in range(n):
             on_step(latents, t)
+            if t == 1:  # another request arrives during the second step
+                eng._executor.submit(lambda: ran_between_steps.append(t))
+            yield
+        assert ran_between_steps, "no other work ran between two denoise steps"
         produced.set()
         return latents
 
-    monkeypatch.setattr(eng, "_denoise", fake_denoise)
+    monkeypatch.setattr(eng, "_denoise_steps", fake_denoise)
     import mlx.core as mx
 
     monkeypatch.setattr(mx, "eval", lambda *a, **k: None)

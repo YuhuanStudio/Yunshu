@@ -19,6 +19,7 @@ from rich.tree import Tree
 
 from yunshu_engine import model_discovery as discovery
 from yunshu_engine import paths
+from yunshu_engine.settings import mask_url_userinfo
 
 from ._client import http_kwargs
 from ._output import auth_headers, emit, fail, is_json
@@ -68,7 +69,7 @@ def list_models(
         try:
             resp = httpx.get(
                 f"{url.rstrip('/')}/v1/models",
-                headers=auth_headers(),
+                headers=auth_headers(url),
                 timeout=5,
                 **http_kwargs(url),
             )
@@ -84,7 +85,7 @@ def list_models(
         if not models:
             console.print("[dim]No models reported by the server.[/]")
             return
-        table = Table(title=f"Models on {url}")
+        table = Table(title=f"Models on {mask_url_userinfo(url)}")
         table.add_column("ID", style="bold cyan")
         table.add_column("Owned By", style="dim")
         table.add_column("Object")
@@ -95,7 +96,9 @@ def list_models(
                 str(m.get("object", "")),
             )
         console.print(table)
-        console.print(f"\n[dim]Total: {len(models)} models on {url}[/]")
+        console.print(
+            f"\n[dim]Total: {len(models)} models on {mask_url_userinfo(url)}[/]"
+        )
         return
 
     base = Path(models_dir).expanduser() if models_dir else _get_models_dir()
@@ -477,7 +480,7 @@ def benchmark_model(
             prompt_tokens // 10 + 1
         )
 
-    console.print(f"[bold]Benchmarking[/] {model} at {url}")
+    console.print(f"[bold]Benchmarking[/] {model} at {mask_url_userinfo(url)}")
     stamp = int(time.time())
     for i in range(warmup):
         measure_turn(url, model, prompt_of(stamp * 1000 + i), 16)

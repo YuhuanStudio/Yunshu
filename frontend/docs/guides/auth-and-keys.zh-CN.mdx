@@ -73,6 +73,15 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 建立过密钥后，`~/.yunshu/keys.configured` 会记下这件事。之后若 `keys.json` 无法读取或不见了，验证保持开启，修复前一律拒绝密钥（`401`）。在运行 Yunshu 的 Mac 上仍可打开控制台的“密钥”页：还原文件，或在那里新建密钥（损坏的文件会保留为 `keys.json.unreadable-<时间>`）。若要不使用密钥，请同时删除 `keys.json` 和 `keys.configured`。在控制台删除最后一个密钥仍会照旧关闭验证。
 
+### 局域网上的其他机器能做什么
+
+引擎与控制台绑定到本机以外时：
+
+- **有令牌或密钥。** 管理员凭证可从任何地方管理服务器。`infer` 密钥可以列出模型、发送请求、读取自己的请求，以及一份不含机器细节的状态；内存、主机状态、历史、下载与本地模型清单返回 `403`。控制台的 coding agent 只响应这台 Mac，即使持有管理员密钥也一样，除非设置 `YUNSHU_AGENT_FROM_LAN=1`。
+- **两者都没有（开放模式）。** 网络上的调用者可以使用模型，但它保存的内容属于它自己而不是你，且不能使用付费网页搜索、代码执行或 MCP 工具，除非设置 `YUNSHU_OPEN_LAN_TOOLS=1`。
+
+控制台在这台 Mac 上通过自己的路由记录历史，不需要密钥，因此没有可丢失的控制台管理员密钥。它借给本机浏览器与 agent 的是 `infer` 密钥。
+
 ## 写入设置
 
 `GET /v1/yunshu/config` 会列出每个设置的值、默认值、来源，以及变更何时生效（`live`、`reload` 或 `restart`）。`PATCH /v1/yunshu/config` 会验证并以原子方式保存变更（全部成功或全部不变，文件权限 0600）。环境变量或 CLI 的值仍然优先，并标示为 `overridden`。`dry_run` 可预览变更。

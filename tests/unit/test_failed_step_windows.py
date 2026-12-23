@@ -121,3 +121,32 @@ def test_a_dense_abort_forgets_the_failed_window():
     batch._len = {id(row): 7}
     batch.abort_window(row)
     assert batch._len[id(row)] == 4
+
+
+# -- a crashed slice leaves no restore ticket behind (review H46 M3)
+
+
+def test_a_failed_slice_releases_its_pending_tickets_and_only_a_live_one_is_work():
+    import threading
+
+    from yunshu_engine.batch_runner import BatchRunner
+    from yunshu_engine.memory_ledger import MemoryLedger
+
+    released = []
+    ticket = SimpleNamespace(ended=False, release=lambda: released.append(1))
+    runner = object.__new__(BatchRunner)
+    runner.ledger = MemoryLedger()
+    runner.register_committed_source("llm:a")
+    runner._lock = threading.Lock()
+    runner._driver_jobs, runner._driving, runner.driver = {}, True, None
+    job = SimpleNamespace()
+    job._restore_ticket = ticket
+    runner._pending, runner._restore_tickets = [job], [ticket]
+    runner._emit = lambda job, exc: None
+    assert runner.ledger.working(exclude="llm:b")
+    ticket.ended = True  # done or released, still in the list
+    assert not runner.ledger.working(exclude="llm:b")
+    ticket.ended = False
+    runner._fail_all(RuntimeError("slice crashed"))
+    assert released == [1] and not runner.__dict__.get("_restore_tickets")
+    assert not runner.ledger.working(exclude="llm:b")

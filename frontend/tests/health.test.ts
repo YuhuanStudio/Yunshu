@@ -178,3 +178,17 @@ test("ring rows become facts: seconds to ms, rows without time or outcome droppe
     { at: 1700000000500, outcome: "completed", statusCode: 200 },
   ]);
 });
+
+test("a paused engine is never reported healthy", () => {
+  const status = {
+    ...mk(),
+    serving_paused: { reason: "window", since: 1, retry_after_s: 60 },
+  };
+  const verdict = healthVerdict({ phase: "online", status, now: NOW });
+  assert.equal(verdict.level, "watch");
+  assert.deepEqual(verdict.reasons[0], {
+    code: "servingPaused",
+    level: "watch",
+    vars: { reason: "window" },
+  });
+});

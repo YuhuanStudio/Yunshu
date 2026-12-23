@@ -2115,9 +2115,9 @@
         "generic": "excluded: Flash-Next only"
       }
     },
-    "qwen4_moe_prefill_fused": {
-      "module": "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py",
-      "what": "Rapid-MLX-derived fused MoE prefill installed on the served block itself: install() wraps Qwen4ExpSparseMoeBlock.__call__ (the raw model layer loop's self.mlp(mixed)), and admitted spans replace the stock sorted-gather SwitchGLU call with a 256-bin counting sort, M5 grouped affine q4 g64 GEMMs (probed bit-identical to the sorted gather_qmm) and one fused combine launch; above a measured route floor (MIN_FUSED_ROUTES=2048 — below it the sorted gather changes reduction strategy and the two diverge by a few ulps, so a prompt's tail segment stays stock); engages only on NAX-qualified M5-class hardware, every other shape and device falls through to the stock block call byte for byte (the GEMM is qwen4_moe_grouped_gemm.py)",
+    "moe_prefill_grouped": {
+      "module": "python/yunshu_engine/kernels/moe_prefill.py",
+      "what": "routed-expert prefill on the grouped affine q4 g64 GEMM (kernels/moe_prefill + moe_grouped_gemm), by structure: a resident SwitchGLU the kernel reads, NAX-qualified hardware, a span past the decode block with at least route_floor(experts) routes, found by the shape of its call (a gate / up / down trio under any attribute name), and only after the first module of its projection shape equalled its own call bit for bit on its own weights at load (certify_model, installed by serving_kernels for every plan). Flash-Next wraps its block (arch/qwen4, own combine kernel); every other routed module takes it at the switch call (blocks/mlp_experts)",
       "cells": {
         "batch": {
           "s": "engaged",
@@ -2127,7 +2127,7 @@
               "qwen4_moe_prefill.install()"
             ]
           ],
-          "why": "the served prefill spans run through the installed block call: every admitted span (routes >= MIN_FUSED_ROUTES=2048) runs fused on admitted hardware; decode, short-window, tail and verify shapes fall through to the stock call. Served A/B with the counter raised and output shas identical to base on all four reps: jobs 1215-212147-00-s45-l033-v3-ttft-cand and 1215-212851-00-s45-l033-v3-ttft-cand-r4 (engagement + few_routes lines in the server logs)",
+          "why": "the served prefill spans run through the installed block call: every admitted span (routes >= route_floor(experts), 2048 up to 256 experts) runs fused on admitted hardware; decode, short-window, tail and verify shapes fall through to the stock call. Served A/B with the counter raised and output shas identical to base on all four reps: jobs 1215-212147-00-s45-l033-v3-ttft-cand and 1215-212851-00-s45-l033-v3-ttft-cand-r4 (engagement + few_routes lines in the server logs)",
           "run": [
             {
               "job": "1215-212147-00-s45-l033-v3-ttft-cand"
@@ -2143,10 +2143,10 @@
         }
       },
       "layers": {
-        "qwen35": "excluded: Qwen4 Flash-Next kernels (arch/qwen4)",
+        "qwen35": "engaged",
         "qwen4": "engaged",
-        "dense": "excluded: Qwen4 Flash-Next kernels",
-        "generic": "excluded: Qwen4 Flash-Next kernels"
+        "dense": "engaged",
+        "generic": "engaged"
       }
     },
     "ngram_spec": {
@@ -2889,7 +2889,8 @@
     "python/yunshu_engine/spec_tune.py": "measures the speculation modes (off, MTP head, DFlash2 drafter) on the user's own model through served runs and names the fastest (yunshu tune spec); no arithmetic, every mode is token-identical to spec off.",
     "python/yunshu_engine/arch/qwen4/kernels/omlx_counters.py": "engagement counters of the oMLX decode path (counts and logs; no arithmetic)",
     "python/yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "the oMLX decode kernels themselves (setting YUNSHU_QWEN4_OMLX_DECODE, feature qwen4_fused_hc)",
-    "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_grouped_gemm.py": "the M5 grouped GEMM of the qwen4_moe_prefill_fused feature (ported kernels + their admission; the feature row owns the decision)"
+    "python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py": "Flash-Next's block seam of the moe_prefill_grouped feature (its router, shared expert and one combine kernel around the shared path); the feature row owns the decision",
+    "python/yunshu_engine/kernels/moe_grouped_gemm.py": "the M5 grouped GEMM of the moe_prefill_grouped feature (ported kernels + their admission; the feature row owns the decision)"
   },
   "settings": {
     "YUNSHU_MTP": "draft_family_coverage",
@@ -2929,6 +2930,7 @@
     "YUNSHU_QUANT_MODE": "weight_quant_on_load",
     "YUNSHU_QUANT_CONFIG": "weight_quant_on_load",
     "YUNSHU_MEDIA_MAX_IMAGE_BYTES": "media_input",
+    "YUNSHU_VISION_CACHE_GB": "media_input",
     "YUNSHU_MEDIA_MAX_VIDEO_BYTES": "media_input",
     "YUNSHU_MEDIA_INSECURE_SSL": "media_input",
     "YUNSHU_CACHE_RESERVE_PCT": "apc_prefix_cache",
@@ -3000,7 +3002,7 @@
         ],
         "real_check": "verify 20261202-134055-83cd855c-fixpath8-fn-engaged3-qwen3.8-flash-next-oq2.5e-mtp cell engaged_flash_next_kernels PASS (Qwen3.8-Flash-Next-oQ2.5e-mtp, counter / engagement of 'qwen4_gdn_fused' on the real checkpoint)"
       },
-      "qwen4_moe_prefill_fused": {
+      "moe_prefill_grouped": {
         "s": "engaged",
         "ev": [
           [
@@ -4099,10 +4101,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "qwen4_moe_prefill_fused": {
-        "s": "na",
-        "why": "Flash-Next (qwen4_exp) only"
-      },
+      "moe_prefill_grouped": {"s": "na", "why": "taken by structure by any routed text layer with affine q4 g64 experts; no checkpoint of this modality with such experts has been served"},
       "ngram_spec": {
         "s": "na",
         "why": "n-gram speculation is generic-layer only (RoundDriver.ngram_ok requires the generic layer's caps.ngram); the Qwen3.5-family rows of this column run the packed layer, whose windows are batch-invariant MTP / DFlash tree verifies, so a host n-gram proposer would be a second drafter and spec on must equal spec off",
@@ -4750,10 +4749,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "qwen4_moe_prefill_fused": {
-        "s": "na",
-        "why": "Flash-Next (qwen4_exp) only"
-      },
+      "moe_prefill_grouped": {"s": "na", "why": "taken by structure by any routed text layer with affine q4 g64 experts; no checkpoint of this modality with such experts has been served"},
       "ngram_spec": {
         "s": "na",
         "why": "n-gram speculation is generic-layer only (RoundDriver.ngram_ok requires the generic layer's caps.ngram); the Qwen3.5-family rows of this column run the packed layer, whose windows are batch-invariant MTP / DFlash tree verifies, so a host n-gram proposer would be a second drafter and spec on must equal spec off",
@@ -5048,7 +5044,7 @@
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
-      "qwen4_moe_prefill_fused": {
+      "moe_prefill_grouped": {
         "s": "na",
         "why": "Qwen3.5-family VLM has no audio encoder (mlx_vlm qwen3_5 has no audio code); audio rows are media_input (missing)"
       },
@@ -5419,10 +5415,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "qwen4_moe_prefill_fused": {
-        "s": "na",
-        "why": "Flash-Next (qwen4_exp) only"
-      },
+      "moe_prefill_grouped": {"s": "engaged", "why": "Qwen3-Omni's thinker takes the path by structure: 48 modules certified, served output identical", "ev": [["python/yunshu_engine/serving_kernels.py", "moe_prefill.certify_model(lm)"]], "run": [{"job": "1223-013214-00-r1-moe-serve-omni"}], "real_check": "gpuq 1223-013214-00-r1-moe-serve-omni: Qwen3-Omni-30B-A3B 4-bit through Engine (the thinker the omni engine serves), text prompts, 48 routed modules certified, moe_prefill_grouped engaged 480 times, outputs identical to base; no speech request was made"},
       "ngram_spec": {
         "s": "na",
         "why": "Qwen3-Omni is not a speculative family and the Thinker row runs with allow_draft=False (omni_engine._iter_driver), so no drafter is reachable"
@@ -5815,10 +5808,7 @@
         "s": "na",
         "why": "Flash-Next (qwen4_exp) GDN verify plan only"
       },
-      "qwen4_moe_prefill_fused": {
-        "s": "na",
-        "why": "Flash-Next (qwen4_exp) only"
-      },
+      "moe_prefill_grouped": {"s": "na", "why": "taken by structure by any routed text layer with affine q4 g64 experts; no checkpoint of this modality with such experts has been served"},
       "ngram_spec": {
         "s": "engaged",
         "ev": [

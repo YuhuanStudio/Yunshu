@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  draftsToSend,
+  fieldText,
+  withDraft,
+  type ConfigRow,
   filterConfig,
   formatConfigValue,
   isChanged,
@@ -72,6 +76,30 @@ test("garbage payloads are rejected, values formatted", () => {
 });
 
 test("a sensitive setting is read from the server's row", () => {
-  const parsed = parseConfig({ settings: [{ name: "YUNSHU_AGENT_ROOTS", value: "~/Projects", sensitive: true }, { name: "YUNSHU_X", value: 1 }] });
-  assert.deepEqual(parsed?.rows.map((r) => r.sensitive), [true, false]);
+  const parsed = parseConfig({
+    settings: [
+      { name: "YUNSHU_AGENT_ROOTS", value: "~/Projects", sensitive: true },
+      { name: "YUNSHU_X", value: 1 },
+    ],
+  });
+  assert.deepEqual(
+    parsed?.rows.map((r) => r.sensitive),
+    [true, false],
+  );
+});
+
+test("a list setting reads as `a, b` and is sent as an array (FE-04)", () => {
+  const row = {
+    name: "YUNSHU_ALLOWED_HOSTS",
+    type: "list",
+    value: ["mac.local"],
+    choices: [],
+    secret: false,
+  } as unknown as ConfigRow;
+  assert.equal(fieldText(row.value), "mac.local");
+  const drafts = withDraft({}, row, "mac.local, mac2.local");
+  assert.deepEqual(draftsToSend([row], drafts), {
+    YUNSHU_ALLOWED_HOSTS: ["mac.local", "mac2.local"],
+  });
+  assert.deepEqual(withDraft(drafts, row, "mac.local"), {});
 });

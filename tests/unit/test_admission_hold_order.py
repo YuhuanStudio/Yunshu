@@ -148,7 +148,14 @@ def test_fits_beside_counts_what_the_running_rows_will_give_back(small, passes):
         SimpleNamespace(mem_est=5000),
         SimpleNamespace(mem_est=0, ids=[1], max_tokens=1),
     )
+    r._committed_bytes = lambda running: (
+        0
+    )  # the running row has allocated all it asked for
     assert r._fits_beside(job, blocker, [SimpleNamespace(mem_est=4000)]) is passes
+    r._committed_bytes = lambda running: (
+        4000
+    )  # it holds nothing yet: it gives nothing back on top of what is free
+    assert r._fits_beside(job, blocker, [SimpleNamespace(mem_est=4000)]) is False
 
 
 def test_background_memory_never_makes_an_interactive_request_busy():

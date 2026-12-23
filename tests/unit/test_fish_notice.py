@@ -22,3 +22,9 @@ def test_converted_drama_checkpoint_is_tts_not_thinker():
 
     assert kind_from_model_type("fish_drama3") == "TTS"
     assert kind_from_model_type("fish_omni") is None
+
+
+def test_the_converted_thinker_shows_the_notice(tmp_path):
+    (tmp_path / "config.json").write_text(json.dumps({"model_type": "fish_thinker"}))
+    (tmp_path / "NOTICE").write_text("These Fish Audio Materials are licensed")
+    assert fish_audio_notice(tmp_path) == "These Fish Audio Materials are licensed"
