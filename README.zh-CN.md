@@ -30,6 +30,8 @@ Yunshu 针对 Qwen3.8-27B、Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 做过调优，
 - 支持工具调用、JSON schema、stop 字符串、logprobs、推理输出和取消请求。
 - 用 `yunshu launch` 即可直接使用 Claude Code、Codex 和 opencode。
 - 支持图像、音频和视频输入；语音转文字、文字转语音、OCR、图像生成和 embeddings 可另外安装扩展包。
+- 通过 WebSocket 或 WebRTC 的实时语音，以及用 MiniMax-H3 生成视频。
+- 服务器端的网页搜索与抓取、代码执行和 MCP 工具。批处理与评估排在交互请求之后运行。
 - 本地网页 Console，可查看实时请求、模型、缓存、日志和 API 密钥，并有聊天 Playground，以及在你的项目里运行编程代理的 Agent 页面。
 - 会管理内存：内存不足时请求会等待，或附上原因直接拒绝，不会把 Mac 推进 swap。
 - 默认保护隐私：不收集使用分析，诊断信息也不会包含提示词。

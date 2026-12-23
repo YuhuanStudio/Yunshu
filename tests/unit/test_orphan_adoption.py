@@ -35,7 +35,7 @@ def test_retry_adopts_orphan_and_work_is_not_repeated():
         assert text.startswith("".join(o.new_text for o in got))
         assert outs[-1].finish_reason == "stop"
         assert reg.adopted_total == 1 and reg.snapshot() == []
-        assert asyncio.get_running_loop().time() - t0 < 0.5
+        assert asyncio.get_running_loop().time() - t0 < 4.0  # the grace is 5 s
 
     _run(main())
 

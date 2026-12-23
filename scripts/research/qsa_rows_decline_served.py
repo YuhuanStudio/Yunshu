@@ -39,7 +39,7 @@ TOOL = {
 
 
 def free_port() -> int:
-    for port in range(18999, 18989, -1):
+    for port in range(18998, 18989, -1):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
@@ -130,8 +130,16 @@ def phase_messages(phase: str, rep: int, lines: int) -> list[list[dict]]:
     ]
 
 
-def stream(port: int, messages: list[dict], max_tokens: int) -> dict:
+def model_name(port: int) -> str:
+    """The one model the started server lists: a chat request has to name it."""
+    url = f"http://127.0.0.1:{port}/v1/models"
+    listed = json.load(urllib.request.urlopen(url, timeout=30))["data"]
+    return listed[0]["id"]
+
+
+def request_body(model: str, messages: list[dict], max_tokens: int) -> dict:
     body = {
+        "model": model,
         "messages": messages,
         "max_tokens": max_tokens,
         "temperature": 0,
@@ -141,6 +149,11 @@ def stream(port: int, messages: list[dict], max_tokens: int) -> dict:
     }
     if any(m["role"] == "tool" for m in messages):
         body["tools"] = [TOOL]
+    return body
+
+
+def stream(port: int, model: str, messages: list[dict], max_tokens: int) -> dict:
+    body = request_body(model, messages, max_tokens)
     request = urllib.request.Request(
         f"http://127.0.0.1:{port}/v1/chat/completions",
         data=json.dumps(body).encode(),
@@ -180,16 +193,41 @@ def status(port: int) -> dict:
     )
 
 
+def listeners(port: int) -> list[int]:
+    """The processes listening on ``port``, on any address."""
+    got = subprocess.run(
+        ["/usr/sbin/lsof", "-t", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"],
+        capture_output=True,
+        text=True,
+    )
+    return [int(pid) for pid in got.stdout.split()]
+
+
+def own(pids: list[int], group: int) -> bool:
+    """Whether the port's listeners are the server this run started (its own process group) and nobody else. A
+    resident server on every address leaves a bind to 127.0.0.1 possible and would be sent this run's requests."""
+    if not pids:
+        return False
+    foreign = [pid for pid in pids if os.getpgid(pid) != group]
+    if foreign:
+        raise RuntimeError(f"the port belongs to another process too: {foreign}")
+    return True
+
+
 def wait_up(proc: subprocess.Popen, port: int, timeout: float = 600.0) -> None:
+    """Until the server answers. No request leaves before the port's only listener is the server started here."""
     end = time.time() + timeout
     while time.time() < end:
         if proc.poll() is not None:
             raise RuntimeError(f"server exited rc={proc.returncode}")
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3).read()
-            return
-        except OSError:
-            time.sleep(2)
+        if own(listeners(port), proc.pid):
+            try:
+                url = f"http://127.0.0.1:{port}/health"
+                urllib.request.urlopen(url, timeout=3).read()
+                return
+            except OSError:
+                pass
+        time.sleep(2)
     raise RuntimeError("server did not come up")
 
 
@@ -224,11 +262,8 @@ def main(argv: list[str] | None = None) -> int:
         report: dict = {"repo": args.repo, "phases": {}}
         try:
             wait_up(proc, port)
-            stream(
-                port,
-                [{"role": "user", "content": "Say hello."}],
-                8,
-            )
+            model = model_name(port)
+            stream(port, model, [{"role": "user", "content": "Say hello."}], 8)
             plan = [("short4", 1), ("tool4", 1), ("long1", 1), ("long4", args.reps)]
             for phase, reps in plan:
                 before = counters(status(port))
@@ -237,7 +272,9 @@ def main(argv: list[str] | None = None) -> int:
                     batch = phase_messages(phase, rep, args.lines)
                     with cf.ThreadPoolExecutor(len(batch)) as pool:
                         done = list(
-                            pool.map(lambda m: stream(port, m, args.max_tokens), batch)
+                            pool.map(
+                                lambda m: stream(port, model, m, args.max_tokens), batch
+                            )
                         )
                     runs.append(summarize(done))
                 delta = gained(before, counters(status(port)))

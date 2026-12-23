@@ -132,7 +132,9 @@ recurrent state at one token position, reusable only by a prompt that starts wit
 - the byte budget (not a two-entry cap) limits RAM; the default budget is half of the memory left after weights and an OS/activation
   reserve (a quarter of RAM, clamped to 4–16 GiB), capped at a quarter of RAM and 1 GiB (memory first: the RAM tier is a hot
   layer over the SSD tier, and larger checkpoints go to the SSD); it disables caching if less than 1 GiB remains (a 27B checkpoint
-  costs about 130 KiB per cached token); `YUNSHU_APC_MEMORY_GB` overrides it;
+  costs about 130 KiB per cached token); `YUNSHU_APC_MEMORY_GB` sets
+  the budget of all loaded models together; checkpoints are dropped whole, and one that fits only if another conversation lost its own
+  is not kept in RAM;
 - a checkpoint is stored in RAM only when the conversation's next turn still fits beside it: the gate estimates the next request at the
   checkpoint's own context (its KV, expansion and the prefill workspace measured at load on the generic layer), and
   `YUNSHU_APC_RESERVE_GB` overrides the reserve it keeps free;

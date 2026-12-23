@@ -48,7 +48,8 @@ class _EndlessHub:
             time.sleep(0.01)
 
 
-def test_shutdown_cancels_downloads(monkeypatch):
+def test_shutdown_stops_downloads_so_that_they_can_go_on(monkeypatch):
+    """A stopped server leaves its downloads paused: the next one can resume them."""
     hub = _EndlessHub()
     registry = downloads.DownloadRegistry(hub)
     monkeypatch.setattr(registry, "_check_disk", lambda *a: None)
@@ -57,7 +58,7 @@ def test_shutdown_cancels_downloads(monkeypatch):
     assert hub.started.wait(5)
     downloads.shutdown()
     assert first.wait(2) and queued.wait(2)
-    assert (first.state, queued.state) == ("cancelled", "cancelled")
+    assert (first.state, queued.state) == ("paused", "paused")
     # the next app in this process gets a working queue, not the closed one
     assert downloads.get_registry() is not registry
 

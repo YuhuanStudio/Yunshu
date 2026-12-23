@@ -4083,20 +4083,38 @@ class RealtimeSession:
             kept = self._kept_voice = voices.SessionVoice()
         return kept
 
+    def _still_loaded(self, engine: Any) -> bool:
+        """The engine the session was opened with, held for it from now on; False when it has been unloaded since."""
+        manager = self.registry.model_manager
+        if manager is None:
+            return True
+        entries = list(manager.list_entries())
+        for entry in entries:
+            if entry.engine is engine:
+                manager.hold_loaded(entry)
+                return True
+        # not one of the manager's: the server's own single engine
+        return bool(getattr(engine, "is_loaded", True))
+
     def _resolve_engine(self):
         """Resolve the inference engine for this session."""
         initial_engine = getattr(self, "_initial_engine", None)
-        if initial_engine is not None and self.session.model == self._initial_model:
+        manager = self.registry.model_manager
+        if (
+            initial_engine is not None
+            and self.session.model == self._initial_model
+            and self._still_loaded(initial_engine)
+        ):
             return initial_engine
 
         # Try multi-model
-        manager = self.registry.model_manager
         if manager is not None:
             # If session has a specific model set, prefer matching engine
             if self.session.model and self.session.model != "default":
                 for entry in manager.list_entries():
                     if entry.is_loaded and entry.engine is not None:
                         if getattr(entry, "model_id", None) == self.session.model:
+                            manager.hold_loaded(entry)
                             return entry.engine
                 # An explicit model must never silently use a different loaded model.
                 return None
@@ -4109,6 +4127,7 @@ class RealtimeSession:
                     and eng is not None
                     and (hasattr(eng, "generate_stream") or hasattr(eng, "stream_chat"))
                 ):
+                    manager.hold_loaded(entry)
                     return eng
 
         # Single engine

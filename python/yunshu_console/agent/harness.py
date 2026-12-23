@@ -175,13 +175,13 @@ def search_path() -> str:
     shell = os.environ.get("SHELL", "/bin/sh")
     try:
         result = subprocess.run(
-            [shell, "-lc", 'printf "\\n__YUNSHU_PATH__%s\\n" "$PATH"'],
+            [shell, "-lc", 'printf "\\n__login_shell_path__%s\\n" "$PATH"'],
             capture_output=True,
             text=True,
             timeout=3,
             check=True,
         )
-        shell_path = result.stdout.rsplit("__YUNSHU_PATH__", 1)[-1].splitlines()[0]
+        shell_path = result.stdout.rsplit("__login_shell_path__", 1)[-1].splitlines()[0]
     except (OSError, subprocess.SubprocessError, IndexError):
         pass
     home = Path.home()

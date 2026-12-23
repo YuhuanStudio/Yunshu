@@ -111,7 +111,7 @@ def test_single_chunk_when_it_fits():
     assert mx.array_equal(out, stock(q, k, v, None, D**-0.5, "causal")).item()
 
 
-def test_gate():
+def test_gate(monkeypatch):
     q, k, v = _qkv(40, 100, mx.bfloat16)
     assert sc.should_chunk(q, k, None, "causal", budget=1)
     # decode / verify rows keep the vector kernel
@@ -128,20 +128,20 @@ def test_gate():
     k2 = mx.zeros((1, HKV, 2048, D), mx.bfloat16)
     assert not sc.should_chunk(q2, k2, None, "causal", budget=1)
     # not pre-NAX hardware
-    sc._STATE["force_device"] = False
+    monkeypatch.setitem(sc._STATE, "force_device", False)
     assert not sc.should_chunk(q, k, None, "causal", budget=1)
 
 
-def test_install_is_noop_off_pre_nax():
-    sc._STATE["force_device"] = False
-    sc._STATE["installed"] = False
+def test_install_is_noop_off_pre_nax(monkeypatch):
+    monkeypatch.setitem(sc._STATE, "force_device", False)
+    monkeypatch.setitem(sc._STATE, "installed", False)
     assert sc.install() is False
 
 
 def test_install_is_off_by_default_even_on_pre_nax(monkeypatch):
     # opt-in lossy-class option (not bit-identical on causal masks), off by default
     monkeypatch.delenv("YUNSHU_SDPA_CHUNK", raising=False)
-    sc._STATE["installed"] = False
+    monkeypatch.setitem(sc._STATE, "installed", False)
     assert sc.install() is False
 
 

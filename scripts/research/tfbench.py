@@ -164,7 +164,7 @@ def free_port(wait_s=600.0, interval_s=5.0, sleep=None, clock=None):
     clock = clock or time.monotonic
     deadline = clock() + wait_s
     while True:
-        for p in range(18990, int(os.environ.get("TFB_PORT_LAST", "18999")) + 1):
+        for p in range(18990, int(os.environ.get("TFB_PORT_LAST", "18998")) + 1):
             with socket.socket() as s:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 try:

@@ -648,6 +648,9 @@ class RoundDriver:
     copy_rows: Any = (
         None  # blocks.copy_draft.CopyRows when the layer certifies a copy chain
     )
+    tree_targets = staticmethod(
+        tree_targets
+    )  # the family drafters reach it through the driver they are handed
     copied_rows: frozenset[int] = frozenset()
     # (error, rows) of a next step that could not be queued, raised when its turn comes (``_decode_step``)
     _ahead_failure: tuple | None = None
@@ -2849,6 +2852,7 @@ class RoundDriver:
         self._lazy_ids[id(row)] = lazy
         if lazy:
             self.lazy_heads += 1
+            engagement.count("mtp_head_prefill_deferred")
             logger.info(
                 "mtp head prefill deferred past the first token (lazy_heads=%d)",
                 self.lazy_heads,

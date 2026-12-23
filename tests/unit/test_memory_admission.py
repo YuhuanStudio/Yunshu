@@ -177,6 +177,7 @@ def _job(n_ids=1000, max_tokens=100):
         generated=0,
     )
     return SimpleNamespace(
+        priority=0,
         ids=[0] * n_ids,
         max_tokens=max_tokens,
         stats=stats,
@@ -1002,3 +1003,65 @@ def test_a_declared_workspace_bound_applies_from_its_context_and_never_above_the
     )
     gate.workspace_bound = (30_000, 131_072)  # a bound above the fit does not raise it
     assert gate.chunk_workspace(chunk, 200_000) == plain
+
+
+# ── one reading of the host (B-542) ─────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "available,unclaimed,own_idle,waited_for,without_ours,for_jobs",
+    [
+        (
+            75,
+            25,
+            36,
+            75,
+            39,
+            25,
+        ),  # 12-23: 36 of the 75 were the idle model, 14 other programs'
+        (
+            75,
+            25,
+            0,
+            75,
+            75,
+            25,
+        ),  # its weights are wired: what is idle is other programs'
+        (
+            30,
+            25,
+            36,
+            30,
+            25,
+            25,
+        ),  # its pages are not in the reading yet: never below what nobody holds
+        (40, 60, 0, 40, 40, 40),  # file cache in use is not free
+        (40, None, 10, 40, 30, 30),  # the split could not be read
+    ],
+)
+def test_who_may_take_what(
+    available, unclaimed, own_idle, waited_for, without_ours, for_jobs
+):
+    host = ma.HostMemory(128, available, 0, 1, unclaimed, own_idle)
+    assert host.room(squeeze=True) == waited_for
+    assert host.without_ours() == without_ours
+    assert host.room(squeeze=False) == for_jobs
+
+
+def test_our_memory_is_idle_only_while_the_gpu_rests(monkeypatch):
+    import mlx.core as mx
+
+    from yunshu_engine import idle_memory
+
+    monkeypatch.setattr(mx, "get_active_memory", lambda: 36)
+    monkeypatch.setattr(mx, "get_cache_memory", lambda: 2)
+    # the raised limit alone wires nothing (measured 12-23)
+    monkeypatch.setattr(idle_memory, "_WIRED_BEFORE", 0)
+    monkeypatch.setattr(idle_memory, "_GPU_USED_AT", time.monotonic() - 3)
+    monkeypatch.setattr(idle_memory, "_GPU_WORK", 0)
+    assert ma.own_idle_bytes() == 38
+    with idle_memory.gpu_work():
+        # a step longer than two seconds is work all the same
+        monkeypatch.setattr(idle_memory, "_GPU_USED_AT", time.monotonic() - 3)
+        assert ma.own_idle_bytes() == 0
+    assert ma.own_idle_bytes() == 0

@@ -879,6 +879,22 @@ reference's (a retokenized prompt is an error, not a silent mismatch). The captu
 draw, so rows and verify windows are teacher-forced; engagement checks (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
 show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier) and on rows decoding together in the concurrent cell; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
 
+### The reference: the checkpoint in exact float32
+
+`scripts/kldcap/teacher.py` computes every scored window with every floating parameter in float32, scales and biases of the packed weights included, through the stock `mlx_vlm`
+forward, and fails when a layer returns another type. It sets `MLX_ENABLE_TF32=0`, because an M5 computes a float32 matmul in a reduced precision by default. It runs none of the
+engine, so one capture per checkpoint serves every verdict on it; two captures were bit-identical.
+
+Until 2026-12-24 the reference was an arm of the engine with only the attention and the GDN recurrence in float32. It lies 0.015 nats from the exact result, as far as the served engine
+(0.020), and shares its rounding elsewhere, so it refused arithmetic that is better: a candidate with an exact MoE router (`92b40f0fa` against `95cc486a8`) failed 6 paths there. Against
+the teacher the same captures are 23 to 41 % closer on every path, and the way back fails on all of them.
+
+A checkpoint whose teacher would need more than 96 GB (Flash-Next) keeps the older arm. The report says so in its second line, and a FAIL there is read
+by hand. The short prompts are left out. The noise check is kept per reference.
+
+A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
+(`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
+
 ### Short prompts: a restore against the same prompt in one span
 
 The other cache paths restore 832 tokens or more of plain text and compute about 1,000 behind the cut. An everyday turn restores a system prompt or a tool list and computes 1 to
@@ -913,11 +929,7 @@ The errors of this suite are wider than the bootstrap says: Student's tails for 
 join at another step in every run (the factor of `rows`). The short paths keep 25 % / 2 points at `--level release` too. The replay of a repeated prompt's last tokens, which
 production uses, is switched off in this suite: a fault there is not seen here.
 
-**The teacher of this suite is exact float32** (`scripts/kldcap/teacher.py`): the served checkpoint with every floating parameter in float32, scales and biases included, through
-the stock `mlx_vlm` forward and with `MLX_ENABLE_TF32=0`, because an M5 computes a float32 matmul in a reduced precision by default. The reference arm of the main paths widens only
-the attention and the GDN recurrence. It does not depend on the base commit: one capture serves every verdict on a checkpoint.
-
-It also runs every window with the input moved by one float32 unit. Where that alone moves the first answer token by more than 0.02 nats, the model does not fix the answer and no
+**The teacher** also runs every window of this suite with the input moved by one float32 unit. Where that alone moves the first answer token by more than 0.02 nats, the model does not fix the answer and no
 arithmetic is right: the prompt is left out of the `:answer` paths, and the report says how many were. With fewer than 60 prompts left there is no verdict on them. On
 Qwen4-35B-A3B-oQ4e-mtp these are 16 of 288 prompts, with and without a thought alike: exact float32 fixes almost every answer, in one span or in two. The served bf16 arithmetic is what
 moves them. It costs about 0.13 nats and 14 % of the first choices at the first answer token, against 0.02 nats and 5 % on plain text.

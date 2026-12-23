@@ -180,6 +180,7 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "cache_tier": label(cache.get("tier")),
         "finish_reason": label(ctx.get("finish_reason")),
         "cancelled": bool(stats.get("cancelled")),
+        "abandoned": bool(ctx.get("abandoned")),
         "concurrency_start": _num(ctx.get("concurrency_start")),
         "concurrency_end": _num(ctx.get("concurrency_end")),
         "arm": label(ctx.get("arm")),
@@ -431,6 +432,7 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
     ctx = {
         "request_id": getattr(info, "request_id", None),
         "status": getattr(info, "status", None),
+        "abandoned": getattr(info, "abandoned", False),
         "t_start": getattr(info, "arrived_wall", None),
         "t_end": time.time(),
         "route": path,

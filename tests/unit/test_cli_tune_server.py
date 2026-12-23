@@ -5,7 +5,6 @@ from __future__ import annotations
 import subprocess
 
 import httpx
-import psutil
 import pytest
 
 from yunshu_cli import tune
@@ -52,8 +51,15 @@ def test_a_refusal_ends_the_wait_at_once(monkeypatch, tmp_path):
 
 def test_a_model_that_does_not_fit_is_said_before_loading(monkeypatch, tmp_path):
     (tmp_path / "w.safetensors").write_bytes(b"0" * 1000)
-    free = type("M", (), {"available": 500})()
-    monkeypatch.setattr(psutil, "virtual_memory", lambda: free)
+    from yunshu_engine import memory_admission
+
+    asked, free = [], [500]
+    monkeypatch.setattr(
+        memory_admission,
+        "host_room",
+        lambda squeeze: asked.append(squeeze) or free[0],
+    )
     assert "--force" in tune.memory_shortfall(tmp_path)
-    free.available = 10**9
+    free[0] = 10**9
     assert tune.memory_shortfall(tmp_path) == ""
+    assert not any(asked)  # the running server's idle model is not room for a second

@@ -90,7 +90,7 @@ def _raise_with(
     monkeypatch.setattr(idle_memory, "recommended_wired_limit", lambda: limit)
     monkeypatch.setattr(idle_memory, "_WIRED_BEFORE", None)
     monkeypatch.setattr(memory_admission, "total_memory_bytes", lambda: total)
-    monkeypatch.setattr(memory_admission, "available_bytes", lambda: avail)
+    monkeypatch.setattr(memory_admission, "host_room", lambda squeeze: avail)
     monkeypatch.setattr(
         settings,
         "get",

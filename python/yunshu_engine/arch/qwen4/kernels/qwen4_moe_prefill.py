@@ -147,6 +147,7 @@ def fused_prefill(block: Any, x: mx.array) -> mx.array | None:
         scores = scores / scores.sum(axis=-1, keepdims=True)
 
     shared_y = block.shared_expert(x)
+    scores = scores.astype(shared_y.dtype)  # picked and weighed in fp32 (router_fp32)
     glog = _STATE["glog"](block.shared_expert_gate, x)
 
     got = moe_prefill.routed_rows(block.switch_mlp, x, inds, int(block.num_experts))

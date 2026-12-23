@@ -240,3 +240,57 @@ def test_a_damaged_log_key_is_replaced_with_one_warning(monkeypatch, tmp_path, c
         assert a and token_prefix.prefix_hashes(list(range(5000))) == a
     assert len((tmp_path / "serve_log.key").read_bytes()) == 32
     assert sum("damaged" in r.message for r in caplog.records) == 1
+
+
+def test_a_refused_and_an_abandoned_request_are_told_apart():
+    """B-077: both used to be a 200 in the log, or nothing at all."""
+    refused = serve_log.event_from_stats({}, _ctx(status=429))
+    assert refused["status"] == 429 and refused["abandoned"] is False
+    gone = serve_log.event_from_stats(_stats(), _ctx(abandoned=True))
+    assert gone["abandoned"] is True and gone["completion_tokens"] == 128
+
+
+@pytest.mark.parametrize(
+    ("leaves_after", "abandoned"), [(None, False), ("first", True), ("end", False)]
+)
+def test_the_middleware_marks_a_client_that_left_before_the_end(
+    monkeypatch, leaves_after, abandoned
+):
+    import asyncio
+
+    from yunshu_gateway.middleware.disconnect import SCOPE_KEY
+
+    seen = []
+    monkeypatch.setattr(
+        serve_log, "record", lambda info, stats, **kw: seen.append(info)
+    )
+    gone = asyncio.Event()
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 503, "headers": []})
+        await send({"type": "http.response.body", "body": b"x", "more_body": True})
+        if leaves_after == "first":
+            gone.set()
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+        if leaves_after == "end":
+            gone.set()
+
+    async def drive():
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            return None
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/v1/chat/completions",
+            "headers": [],
+            SCOPE_KEY: gone,
+        }
+        await x_yunshu.YunshuExtensionsMiddleware(app)(scope, receive, send)
+
+    asyncio.run(drive())
+    assert [i.abandoned for i in seen] == [abandoned]
+    assert seen[0].status == 503
