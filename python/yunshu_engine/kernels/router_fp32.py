@@ -20,11 +20,14 @@ fp32 on their own. Counters: ``router_fp32_linear`` / ``_module`` / ``_native`` 
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from .. import engagement, install_registry
 from ..class_swaps import ClassSwaps
 from . import moe_rows
+
+logger = logging.getLogger(__name__)
 
 _SWAPS = ClassSwaps()
 _CLASSES: dict[tuple[type, type], type] = {}
@@ -138,6 +141,8 @@ def install(language_model: Any) -> int:
             _swap(module, _RoundOnce)
         else:
             _swap(gate, _ModuleRouter)
+    if n:
+        logger.info("MoE routers in fp32: %d blocks", n)
     return n
 
 
