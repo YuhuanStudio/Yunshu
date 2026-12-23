@@ -1224,7 +1224,15 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
         for dec in decisions:
             r = dec["request"]
             label, tname = r.get("server_label"), r.get("name")
-            fname = safe_fname(f"{label}__{tname}")
+            # by what the tool is, not by its usual name: a taken name carries a suffix
+            fname = next(
+                (
+                    d.fname
+                    for d in rt.defs.values()
+                    if (d.server_name, d.tool_name) == (label, tname)
+                ),
+                safe_fname(f"{label}__{tname}"),
+            )
             call = {
                 "id": _new_id("mcp_"),
                 "type": "mcp_call",
@@ -1241,7 +1249,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             yield run.ev(
                 "response.mcp_call.in_progress", item_id=call["id"], output_index=idx
             )
-            if dec["approve"] and fname in rt.defs:
+            if dec["approve"] and fname in rt.defs and rt.defs[fname].kind == "mcp":
                 async for b in _finish_mcp(run, rt, idx, call, fname, cap):
                     yield b
             else:

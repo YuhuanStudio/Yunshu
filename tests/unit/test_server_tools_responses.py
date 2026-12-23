@@ -957,3 +957,33 @@ def test_a_client_function_called_web_search_is_handed_back(make):
     assert not fake.calls
     names = [t.name for t in inner.requests[0].tools]
     assert sorted(names) == ["web_search", "web_search_2"]
+
+
+def test_mcp_approval_of_a_renamed_tool_runs_it(make):
+    """A client function holds the usual name, so the MCP tool was renamed (B-487)."""
+    srv = FakeMcpHttp()
+    try:
+        c, _ = make([[call("tiny__add_2", {"a": 1, "b": 2})], [text("Three.")]])
+        mine = {"type": "function", "name": "tiny__add", "parameters": {}}
+        tools = [mine, mcp_tool(srv)]
+        m1 = c.post("/v1/responses", json=body(tools, store=True)).json()
+        ar = m1["output"][-1]
+        assert ar["type"] == "mcp_approval_request" and ar["name"] == "add"
+        answer = {
+            "type": "mcp_approval_response",
+            "approval_request_id": ar["id"],
+            "approve": True,
+        }
+        m2 = c.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "previous_response_id": m1["id"],
+                "tools": tools,
+                "store": False,
+                "input": [answer],
+            },
+        ).json()
+        assert m2["output"][0]["output"] == "3", m2["output"][0]
+    finally:
+        srv.stop()
