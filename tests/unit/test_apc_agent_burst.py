@@ -79,3 +79,22 @@ def test_an_evicted_sub_agent_is_still_restored(tmp_path):
         cache, hit = m.lookup_exact_cache(_ids(i + 1, n) + [7, 7])
         assert cache is not None and hit == n, i
     m.close()
+
+
+def test_emptying_the_tier_hands_the_longest_new_tip_to_the_writer_first(tmp_path):
+    m = _manager(tmp_path)
+    for agent, n in ((1, 200), (2, 220), (3, 240), (0, MAIN // 10)):
+        _store(m, agent, n)  # all protected; the newest is the longest
+    order, spill = [], m._exact_cache.spill
+    m._exact_cache.spill = lambda key, entry: (
+        order.append(len(entry.token_ids)),
+        spill(key, entry),
+    )
+    assert m.shed_ram(1 << 40) > 0
+    assert order == [MAIN // 10, 240, 220, 200]
+    _store(m, 1, 200)
+    _store(m, 2, 100)
+    _store(m, 3, 240)
+    m.shed_ram(1)  # a part of the tier: the shortest goes
+    assert order[-1] == 100
+    m.close()

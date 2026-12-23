@@ -4401,6 +4401,8 @@ class YunshuAPCManager(APCManager):
         the next turn) reaches the writer while it has room. The caller holds the lock and empties the tier."""
         for key in list(self._exact_cache):
             self._exact_cache.move_to_end(key, last=False)
+        # "shortest first" is for a part of the tier; all of it goes in the order made here
+        self._exact_cache.draining = True
         self._exact_cache.protected_to_back()
 
     def shed_ram(self, want_bytes: int) -> int:
@@ -4423,6 +4425,7 @@ class YunshuAPCManager(APCManager):
                 freed += _cache_nbytes(entry.prompt_cache)
                 self.stats.evictions += 1
                 self.stats.memory_evictions += 1
+            self._exact_cache.draining = False
             while freed < want_bytes:
                 block = self._free_head
                 while block is not None and block.block_hash is None:
@@ -6152,6 +6155,7 @@ class YunshuAPCManager(APCManager):
                 self.stats.memory_evictions += 1
                 dropped += 1
                 resident = self._resident_bytes_locked()
+            self._exact_cache.draining = False
         if dropped:
             release_freed_buffers(1 << 40)
         return headroom + before - resident

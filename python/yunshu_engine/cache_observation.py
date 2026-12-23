@@ -95,6 +95,8 @@ class ObservedCache(collections.OrderedDict):
         # always makes progress, and a long conversation waiting on its sub-agents is not the
         # one thrown out for being the oldest (B-143).
         self.protect = protect
+        # set while the whole tier is being emptied: the caller's order stands (the newest goes to the writer first)
+        self.draining = False
         self.last_access_key = None
 
     def move_to_end(self, key, last=True):
@@ -116,7 +118,7 @@ class ObservedCache(collections.OrderedDict):
 
     def _victim_to_front(self) -> None:
         """The entry eviction takes next: the first unprotected one, else the shortest."""
-        if self.protect is None or len(self) < 2:
+        if self.protect is None or self.draining or len(self) < 2:
             return
         try:
             victim = next((k for k in self if not self.protect(k)), None)
