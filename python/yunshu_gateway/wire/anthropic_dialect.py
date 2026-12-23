@@ -419,7 +419,7 @@ def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
         if has_server_tools(req):
             return None
         choice = req.tool_choice
-        if choice is not None and choice.get("type") not in ("auto", "none"):
+        if isinstance(choice, dict) and choice.get("type") not in ("auto", "none"):
             choice = {"type": "auto"}
         budget = (req.thinking or {}).get("budget_tokens") or 0
         try:
