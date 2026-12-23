@@ -504,3 +504,20 @@ def test_settings_writes_and_the_restart_call_go_through_the_proxy_unchanged():
         ("PATCH", {"set": {"YUNSHU_LOG_LEVEL": "DEBUG"}}, "Bearer admin"),
         ("POST", {"grace_s": 5}, "k"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_proxy_preserves_encoded_path_and_query():
+    engine = FastAPI()
+
+    @engine.get("/{path:path}")
+    async def echo_path(request: Request):
+        return {
+            "raw_path": request.scope["raw_path"].decode(),
+            "query": request.url.query,
+        }
+
+    async with asgi(console_over(engine)) as client:
+        response = await client.get("/v1/a%3Fb%23c?x=one%3Ftwo")
+    assert response.status_code == 200
+    assert response.json() == {"raw_path": "/v1/a%3Fb%23c", "query": "x=one%3Ftwo"}
