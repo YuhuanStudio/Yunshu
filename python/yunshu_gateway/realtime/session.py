@@ -3108,14 +3108,23 @@ class RealtimeSession:
                             item_id=self._pending_user_item_id,
                         )
                     )
-                    # Snapshot every detected utterance. The ordered lane waits for an
-                    # active reply before committing and answering it.
-                    snap = self._take_commit_snapshot(vad_trim=True)
-                    self._lane_run(
-                        self._auto_commit_and_respond(
-                            snap, respond=turn_detection.get("create_response", True)
+                    # Auto-commit and trigger response (OpenAI behavior with server_vad);
+                    # in the lane so the ASR does not stall the receive loop.
+                    # While a reply runs, a real utterance (interrupt_response off) is taken
+                    # too and answered next; only a blip stays buffered for the next turn.
+                    if (
+                        self._active_response is None
+                        or self._active_response.done()
+                        or self._vad_speech_bytes / _bytes_per_ms
+                        >= turn_detection.get("barge_in_min_ms", 120)
+                    ):
+                        snap = self._take_commit_snapshot(vad_trim=True)
+                        self._lane_run(
+                            self._auto_commit_and_respond(
+                                snap,
+                                respond=turn_detection.get("create_response", True),
+                            )
                         )
-                    )
             else:
                 self._vad_silence_bytes = 0
 
