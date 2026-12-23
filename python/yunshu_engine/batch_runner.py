@@ -2279,7 +2279,11 @@ class BatchRunner(SliceHost):
         if memo is None or memo[0]() is not prev:
             head = list(_keys(prev)) + list(prev.generated[:1])
             follows = (
-                len(_keys(job)) > len(head) and list(_keys(job)[: len(head)]) == head
+                # another salt or adapter cannot read this reply: it must not leave it standing for itself
+                job.cache_salt == prev.cache_salt
+                and job.adapter == prev.adapter
+                and len(_keys(job)) > len(head)
+                and list(_keys(job)[: len(head)]) == head
             )
             memo = job.__dict__["_follows"] = (weakref.ref(prev), follows)
         return memo[1]
@@ -2385,6 +2389,18 @@ class BatchRunner(SliceHost):
             "round_driver": self.driver_busy_meter.snapshot(),
         }
 
+    def _job_salts(self, job: _Job) -> list[int]:
+        """The APC namespaces this job's row can read."""
+        driver = self.driver
+        if driver is None:
+            return []
+        extra = int(self._driver_extra_hash(job))
+        return [
+            driver.apc_salt(extra, d, n)
+            for n in ((False, True) if job.ngram else (False,))
+            for d in (True, False)
+        ]
+
     def _bill_adoption(self, job: _Job) -> None:
         """SPEC-67 B2: the protected resident tip the lookup will adopt in place is not allocated again, so it comes off the
         estimate. Re-probed on every admission check: a held job's tip can be evicted, taken by another request or have its
@@ -2400,7 +2416,11 @@ class BatchRunner(SliceHost):
         state = getattr(self.apc_manager, "adoption_state", None)
         now = state() if state is not None else None
         if now is None or getattr(job, "adopt_state", None) != now:
-            job.adopt_probe = probe(_keys(job))
+            # a salted request adopts only from its own namespaces; unsalted ones keep the salt-blind probe
+            salts = self._job_salts(job) if job.cache_salt else None
+            job.adopt_probe = (
+                probe(_keys(job), salts=salts) if salts else probe(_keys(job))
+            )
             job.adopt_state = now
         tn, tbytes = job.adopt_probe
         if not (tn and tbytes):

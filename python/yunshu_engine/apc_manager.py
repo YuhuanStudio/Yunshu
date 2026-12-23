@@ -6594,7 +6594,7 @@ class YunshuAPCManager(APCManager):
             for length, toks, key, extra, tier in entries:
                 if extra == extra_hash or not hit_len < length <= m:
                     continue
-                # cheap probes first (probe_shared_prefix's pattern), then the full compare
+                # cheap probes first, then the full compare
                 if int(toks[length - 1]) != int(tokens[length - 1]) or int(
                     toks[length // 2]
                 ) != int(tokens[length // 2]):
@@ -6819,7 +6819,7 @@ class YunshuAPCManager(APCManager):
                 flying = tuple(sorted(int(h) for h in disk._in_flight))
         return entries, tuple(self._unpersisted), flying
 
-    def adoptable_protected_prefix(self, token_ids):
+    def adoptable_protected_prefix(self, token_ids, salts=None):
         """SPEC-67 B2 billing probe: ``(n_tokens, bytes)`` of the guard-protected resident tip
         the lookup will ADOPT in place for this prompt, else ``(0, 0)`` — admission subtracts
         those bytes from the estimate (the request adds only its tail).
@@ -6848,6 +6848,8 @@ class YunshuAPCManager(APCManager):
                     m = len(e.token_ids)
                     if m <= best[0] or not starts_with(tokens, e.token_ids):
                         continue
+                    if salts is not None and e.extra_hash not in salts:
+                        continue  # another tenant's: this row cannot adopt it
                     if not self._is_fresh_tip(key):
                         continue  # only the guarded (conversation-live) tip is predicted
                     if self.write_pending(key):
@@ -7630,8 +7632,7 @@ class YunshuAPCManager(APCManager):
 
         The production shape (12-20 serve_log + yunshu.log): 317/960 requests queued >3 s and
         252 of them with a >99% hit — admission billed a 99.9% hit exactly like a cold prompt
-        (zero "restore as a shared prefix" lines in 12 h: the discount path is gated on
-        YUNSHU_SHARED_PREFIX, off by default) while the previous turn's tip sat in memory as
+        while the previous turn's tip sat in memory as
         write-behind payload ("pending 22693 MiB"), and the request then read the same KV back
         from SSD ("write -> free -> read back -> bill twice"). This logs the three boundaries any
         billing fix has to reason about: (a) the RAM tier — longest strict prefix and why the
