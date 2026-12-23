@@ -7,7 +7,11 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.round_driver_flashnext_dflash_support import dflash, mx  # noqa: F401,F811
+from tests.support.round_driver_flashnext_dflash_support import (  # noqa: F401,F811
+    dflash,
+    mx,
+    pin_mode,
+)
 
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
@@ -231,34 +235,6 @@ def test_a_sampled_or_guided_row_never_takes_a_copy_chain():
     assert not FlashNextDFlash._copyable(
         NS(keyed=None, req=NS(guide=None), generic=True)
     )
-
-
-def pin_mode(monkeypatch, plain_of, width=2):
-    """Pin each step's mode: ``plain_of(steps)``, ``steps`` the plain steps plus lane rounds run so far (it does not move while the driver
-    settles a queued plain step, so a mode asked for stands until it has run), and the draft width of a lane round. The depth table's
-    measured width (0 = the plain step) is replaced."""
-    from yunshu_engine.depth_table import DepthTable
-
-    state = {"rounds": 0, "batch": None}
-    real_step = fd.FlashNextDFlash.step
-    real_wants = fd.FlashNextDFlash.wants_plain
-
-    def step(self, driver):
-        out = real_step(self, driver)
-        state["rounds"] += 1
-        return out
-
-    def wants(self, driver):
-        state["batch"] = self
-        return real_wants(self, driver)
-
-    def choose(self, cap):
-        steps = state["rounds"] + state["batch"].plain_steps
-        return 0 if plain_of(steps) else max(1, min(width, cap))
-
-    monkeypatch.setattr(fd.FlashNextDFlash, "step", step)
-    monkeypatch.setattr(fd.FlashNextDFlash, "wants_plain", wants)
-    monkeypatch.setattr(DepthTable, "choose", choose)
 
 
 def test_every_flash_next_dflash_round_reaches_the_gpu_window_and_the_stage_profile(

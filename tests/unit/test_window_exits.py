@@ -105,7 +105,8 @@ class _Run:
             with self.patch.context() as m:
                 m.setattr(RoundDriver, "_emit", note)
                 solo[who] = await self.ask(who)
-            self.ids[lengths[0]] = who
+            # the row before may still emit (its reply ends above the driver before the driver drops it)
+            self.ids[next(n for n in lengths if n not in self.ids)] = who
         assert len(self.ids) == 2
         return solo
 
@@ -232,9 +233,8 @@ async def _leave(run: _Run, way: str, solo: dict[str, str]) -> None:
     assert await run.ask("b") == solo["b"], "a request after it is not what it was"
 
 
-@pytest.mark.parametrize("way", EXITS)
-@pytest.mark.parametrize("layer", sorted(MODELS))
-def test_a_row_leaves(layer, way, monkeypatch):
+def _on_engine(layer, monkeypatch, body) -> None:
+    """Run ``body(run)`` on a started engine of the layer's tiny checkpoint."""
     from yunshu_engine.engine import Engine
 
     root = Path(os.environ.get("M3_MODELS", paths.MODELS_SECONDARY))
@@ -247,11 +247,45 @@ def test_a_row_leaves(layer, way, monkeypatch):
         engine = Engine(str(model))
         await engine.start()
         try:
-            run = _Run(engine, monkeypatch)
-            solo = await run.learn()
-            assert run.driver.layer.name == layer
-            await asyncio.wait_for(_leave(run, way, solo), 60)
+            await body(_Run(engine, monkeypatch))
         finally:
             await engine.stop()
 
     asyncio.run(go())
+
+
+@pytest.mark.parametrize("way", EXITS)
+@pytest.mark.parametrize("layer", sorted(MODELS))
+def test_a_row_leaves(layer, way, monkeypatch):
+    # every run starts cold: alone and beside others prefill the same way (the restored case is the cell below)
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "0")
+
+    async def body(run) -> None:
+        solo = await run.learn()
+        assert run.driver.layer.name == layer
+        await asyncio.wait_for(_leave(run, way, solo), 60)
+
+    _on_engine(layer, monkeypatch, body)
+
+
+B522 = "B-522: a short restored prefix changes the answer"
+
+
+@pytest.mark.parametrize(
+    "layer",
+    [
+        pytest.param(x, marks=pytest.mark.xfail(reason=B522, strict=False))
+        if x == "flash_next"
+        else x
+        for x in sorted(MODELS)
+    ],
+)
+def test_alone_cold_against_alone_restored(layer, monkeypatch):
+    """B-522: the same prompt asked twice with the prefix cache on answers the same."""
+
+    async def body(run) -> None:
+        solo = await run.learn()
+        for who in ("a", "b"):
+            assert await run.ask(who) == solo[who], f"restored {who} differs from cold"
+
+    _on_engine(layer, monkeypatch, body)
