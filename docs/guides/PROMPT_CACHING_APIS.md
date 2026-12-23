@@ -41,6 +41,9 @@ the response:
 - Source: the engine result's `cached_tokens` (the active prefix-cache hit).
 - **Verified live:** call 1 `cached=0`, call 2 (same prefix) `cached=3264/3273`.
 
+- `cache_salt` (vLLM's field; Chat Completions, Completions, Responses, Messages) separates the cache: requests with
+  different salts share no entry. Without it, any request can reuse a prefix any other request sent.
+
 ## 2. Anthropic — explicit breakpoint hints
 
 The client marks cache breakpoints with `cache_control` on a system/message block:
