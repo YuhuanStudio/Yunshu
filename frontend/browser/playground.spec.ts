@@ -1645,6 +1645,16 @@ for (const [dialect, label, path] of [
       );
     const api = createApiFixture();
     await api.attach(page);
+    // cited pages get their site's icon from the engine (a 404 there means "no icon", not a failure here)
+    await page.route("**/v1/yunshu/icons/site/**", (route) =>
+      route.fulfill({
+        contentType: "image/png",
+        body: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      }),
+    );
     const verifyClean = await installDiagnostics(
       page,
       api.expectedResponses,
