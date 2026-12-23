@@ -46,6 +46,16 @@ def _metal_state_released():
     release_metal_state()
 
 
+@pytest.fixture(autouse=True)
+def _device_info_put_back(monkeypatch):
+    """``stock_steps`` gives the CPU device a working-set size by replacing ``device_info``; no later test sees that."""
+    import mlx.core as mx
+
+    for owner in (mx, getattr(mx, "metal", None)):
+        if hasattr(owner, "device_info"):
+            monkeypatch.setattr(owner, "device_info", owner.device_info)
+
+
 def _gib(n) -> str:
     return "n/a" if n is None else f"{int(n) / (1 << 30):.2f} GiB"
 
