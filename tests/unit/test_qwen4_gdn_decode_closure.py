@@ -14,6 +14,7 @@ from mlx_vlm.models.cache import ArraysCache  # noqa: E402
 from mlx_vlm.models.qwen4_exp.config import TextConfig  # noqa: E402
 from mlx_vlm.models.qwen4_exp.language import Qwen4ExpGatedDeltaNet  # noqa: E402
 
+from yunshu_engine.kernels import install_registry  # noqa: E402
 from yunshu_engine.kernels.omlx_q4 import gdn_prework  # noqa: E402
 
 HIDDEN = 256
@@ -21,7 +22,17 @@ HIDDEN = 256
 
 def tiny_layer():
     cfg = TextConfig(
+        model_type="qwen4_exp_text",
         hidden_size=HIDDEN,
+        num_hidden_layers=1,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        num_experts=2,
+        num_experts_per_tok=1,
+        shared_expert_intermediate_size=64,
+        moe_intermediate_size=64,
+        vocab_size=16,
+        max_position_embeddings=64,
         linear_num_key_heads=16,
         linear_num_value_heads=32,
         linear_key_head_dim=128,
@@ -60,6 +71,12 @@ def decode(module, steps):
         out.append(module(x, None, cache))
         mx.eval(out[-1], cache[0], cache[1])
     return out, cache[0], cache[1]
+
+
+@pytest.fixture(autouse=True)
+def _restore_patches():
+    yield
+    install_registry.restore_all()
 
 
 def bits(a):
