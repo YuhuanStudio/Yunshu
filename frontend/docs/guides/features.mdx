@@ -16,7 +16,7 @@ This index lists every shipped feature by area. Each row names the feature, what
 | Feature | What it does | Status | Docs |
 |---|---|---|---|
 | Speculative decoding | DFlash2, MTP and prompt-copy drafting; the target model verifies every token, and greedy output matched speculation off on the release verification cells | Stable | [Speculative decoding](/docs/internals/speculative-decoding) |
-| Text-model speculation | n-gram / suffix and Gemma 4 assistant drafting for mlx-lm models (an external draft model is a separate non-identical option) | Stable | [Speculative decoding](/docs/internals/speculative-decoding), [Options](/docs/guides/options) |
+| Text-model speculation | n-gram / suffix and Gemma 4 assistant drafting for text-only models (an external draft model is a separate non-identical option) | Stable | [Speculative decoding](/docs/internals/speculative-decoding), [Options](/docs/guides/options) |
 | Prefix cache (APC) | exact hybrid checkpoints in RAM, SSD and optional storage tiers; image and audio keys | Stable | [Prefix cache internals](/docs/internals/prefix-cache), [Prompt caching](/docs/guides/prompt-caching) |
 | Structured output | JSON schema, regex, choice and grammar enforced during decoding, including tool arguments; tools and a schema in one request | Stable | [Structured output](/docs/guides/structured-output), [Constrained decoding internals](/docs/internals/constrained-decoding) |
 | Lossy memory options | int8 KV, compressed WARM tier and load-time quantization; off by default | Stable | [Options](/docs/guides/options), [Memory accounting](/docs/internals/memory), [Configuration](/docs/guides/configuration) |
@@ -36,6 +36,7 @@ This index lists every shipped feature by area. Each row names the feature, what
 | Feature | What it does | Status | Docs |
 |---|---|---|---|
 | OpenAI API | Chat, Completions, Responses (HTTP and WebSocket), Embeddings, Models, Files, Batches, Conversations | Stable | [Chat Completions](/docs/api/chat-completions), [Responses](/docs/api/responses), [Embeddings](/docs/api/embeddings), [Models](/docs/api/models), [Files](/docs/api/files), [Batches](/docs/api/batches) |
+| Fill-in-the-middle | `suffix` on `/v1/completions` for models whose tokenizer declares FIM tokens | Stable | [Chat Completions](/docs/api/chat-completions) |
 | Anthropic API | Messages, count_tokens, batches, thinking, tools, cache_control, documents and citations | Stable | [Messages](/docs/api/messages), [Batches](/docs/api/batches) |
 | Ollama API | /api/chat, /api/generate and native model management (pull, copy, delete, show) | Stable | [Ollama](/docs/api/ollama) |
 | Responses extras | client-executed computer tool, conversations, compaction, previous_response_id | Stable | [Responses](/docs/api/responses) |
@@ -53,6 +54,7 @@ This index lists every shipped feature by area. Each row names the feature, what
 | Feature | What it does | Status | Docs |
 |---|---|---|---|
 | Coding agents | Claude Code, Codex and opencode through their own APIs; `yunshu launch` | Stable | [Agents](/docs/guides/agents), [Agent compatibility](/docs/developers/agent-compat) |
+| Agent page | opencode, pi, Codex or DeepSeek Harness in a project folder, asking before changes | Stable | [Video, images and Agent](/docs/guides/media-and-agent) |
 | Web search and fetch | server-side web_search / web_fetch with citations; DuckDuckGo, Wikipedia, SearXNG, Tavily, Serper, Perplexity | Stable | [Web search](/docs/guides/web-search), [Server tools](/docs/api/server-tools) |
 | Code execution | Anthropic code_execution (bash + text editor) run locally inside the sandbox-runtime; opt-in, no network by default | Partial | [Code execution](/docs/guides/code-execution), [Code execution sandbox](/docs/internals/code-execution-sandbox) |
 | Tavily-compatible API | search, extract, crawl, map, research and MCP, with provider health backoff | Stable | [Tavily](/docs/guides/tavily) |
@@ -69,6 +71,8 @@ This index lists every shipped feature by area. Each row names the feature, what
 | Realtime voice | WebSocket and optional WebRTC, server VAD, barge-in, ephemeral client secrets, local voices | Stable | [Realtime](/docs/api/realtime) |
 | Speech to text, text to speech | transcriptions, translations, speech and voices | Stable | [Audio](/docs/api/audio) |
 | OCR and image generation | GLM-OCR text extraction; image generations, edits and variations | Stable | [OCR](/docs/api/ocr), [Images](/docs/api/images), [Multimodal](/docs/guides/multimodal) |
+| Qwen-Image-2.1 | text-to-image, edits with up to 10 reference images and transparent PNG (`imagegen` extra; research licence) | Stable | [Video, images and Agent](/docs/guides/media-and-agent) |
+| Video generation | MiniMax-H3 text-to-video with stereo audio on the Videos API (licence with territory limits) | Partial | [Video, images and Agent](/docs/guides/media-and-agent) |
 | Embeddings, rerank, score, classify | text and multimodal embeddings, cross-encoder rerank, trained classification heads | Stable | [Embeddings](/docs/api/embeddings), [Rerank](/docs/api/rerank) |
 
 ## Operations & console
@@ -82,6 +86,7 @@ This index lists every shipped feature by area. Each row names the feature, what
 | Settings and CORS editor | write engine settings (restart-required ones prompt) and edit CORS from the console or API | Stable | [Auth and keys](/docs/guides/auth-and-keys), [Console](/docs/getting-started/console) |
 | Host telemetry | power, GPU clock, temperatures, thermal and memory pressure, per-request energy estimate, Prometheus | Stable | [Telemetry](/docs/guides/telemetry) |
 | Command line | setup, doctor, models list/pull/rm/show, top, service, completions and inference commands | Stable | [CLI](/docs/guides/cli) |
+| Starter models | `yunshu model starters` lists checked models and whether they fit this Mac | Stable | [Video, images and Agent](/docs/guides/media-and-agent) |
 | Login service | launchd agent, restart and logs | Stable | [Login service](/docs/getting-started/service) |
 | Configuration | one settings registry: environment, TOML file or `--set` | Stable | [Configuration](/docs/guides/configuration) |
 | Security | auth token, CORS credentials rule, redirect header stripping, secret redaction, SSRF guard | Stable | [Auth and keys](/docs/guides/auth-and-keys) |
