@@ -36,9 +36,9 @@ def test_orphan_grace_and_count(monkeypatch):
     )
     fake = types.SimpleNamespace(model_name="m")
     _set(monkeypatch, "YUNSHU_ORPHAN_GRACE_SECONDS", 0)
-    assert mixin._orphan_key(fake, "hi", {}) is None
+    assert mixin._orphan_key(fake, "hi", {}, None) is None
     _set(monkeypatch, "YUNSHU_ORPHAN_GRACE_SECONDS", 9)
-    assert mixin._orphan_key(fake, "hi", {})
+    assert mixin._orphan_key(fake, "hi", {}, None)
 
     seen = []
 
@@ -56,10 +56,11 @@ def test_orphan_grace_and_count(monkeypatch):
     ]
 
     async def drain():
-        fake._orphan_key = lambda *a: "k"
         fake._record_generation = lambda *a, **k: None
         try:
-            async for _ in stream(fake, messages=[{"role": "user", "content": "x"}]):
+            async for _ in stream(
+                fake, [{"role": "user", "content": "x"}], None, "k", {}
+            ):
                 pass
         except AttributeError:
             pass  # the accounting after the stream needs a whole engine

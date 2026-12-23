@@ -64,7 +64,7 @@ class Processes:
         out = subprocess.run(
             ["ps", "-axo", "pid=,ppid=,pgid=,uid="],
             capture_output=True,
-            encoding="utf-8",
+            text=True,
             errors="replace",
             check=True,
             timeout=10,
