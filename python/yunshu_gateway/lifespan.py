@@ -318,7 +318,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     from . import job_leases
 
-    app.state.job_leases = leases = job_leases.build()
+    app.state.job_leases = leases = job_leases.build(registry.model_manager)
     _background_tasks.append(leases.start())
 
     host_sampler.start()

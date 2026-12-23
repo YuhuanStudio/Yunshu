@@ -66,6 +66,8 @@ beside it.
 | M5 Max | Qwen4-35B-A3B-oQ4e | first token of a new request beside a streaming one (and the stream's longest silence) | 3.5 s (3.3 s) → 1.1 s (0.9 s) | commit 82a665117 |
 | M5 Max | Qwen4-shaped 800K-token SSD restore | restore time / peak memory, page cache | 12.2 s / 42.0 GiB → 0.99 s / 22.6 GiB | commit 7937c27d8 |
 | M5 Max | 820K-token SSD restore beside a decoding request | longest stall of the other request | 828 ms → 32 ms | commit b8ca5646d |
+| M5 Max | Qwen4-35B-A3B-oQ4e | first long prefix-cache lookup after a restart (44 stored SSD checkpoints of 250K tokens) | 1.375 s → 0.149 s | commit 597a6fc4e |
+| M5 Max | Qwen4-35B-A3B-oQ4e | request admission p99, staggered turns at 241K tokens | 250.9 ms → 3.8 ms | commit 89fe7d00a |
 
 The newcomer trades some time for the streams beside it: while others stream, its own first token is later (32K prompt 9.5 s to 12.4 s); a request running alone is unchanged.
 
@@ -135,6 +137,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A request whose prompt was already almost entirely cached no longer waits in the queue as if it needed memory for all of it.
 - The next turn of a long conversation hits its previous turn instead of an old checkpoint.
 - Stalls of 2 to 3 s when a request was admitted or released are gone.
+- A request could hang for good and keep a CPU core busy: when two prompts prefilled in the same step and the second had fewer than 64 tokens of the step's budget left, its prefill was cut past the end of its own prompt (Flash-Next, Qwen4 and the generic layer).
+- A cancelled prefill keeps what it already forwarded, so a retry of the prompt resumes from the last finished boundary.
+- Damaged files of the SSD prefix cache are found when they are read ahead of a restore: shared chunks by their name, and the checkpoint file of a long conversation by a hash written with it. Not checked: files written before this version, checkpoints under 32768 tokens, restores of less than 64 MiB, a read-ahead that runs out of time, and `YUNSHU_APC_DISK_PREFETCH` off. The first restore after a restart waits for the hashing (about 1.3 s for 10 GiB).
 - The first long cache lookup after a restart no longer stops the engine for about 2.4 s.
 - A paused or cleanly shut down server keeps its SSD prefix cache.
 - Qwen4 MTP drafting uses the fast expert kernels again; decode gaps of 400 to 700 ms with no event are gone.

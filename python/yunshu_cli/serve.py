@@ -207,7 +207,7 @@ def serve(
     max_memory: str | None = typer.Option(
         None,
         "--max-memory",
-        help="Max GPU memory for models (e.g., 32GB, 'disabled'). Default: 80%% of system.",
+        help="Max GPU memory for models (e.g., 32GB, 'disabled'). Default: 80% of system.",
     ),
     auth_token: str | None = typer.Option(
         None,
@@ -645,7 +645,7 @@ def _print_found_models(directory: Path) -> None:
         found = discover_hf_cache_models(found)
         where += " and the Hugging Face cache"
     if not found:
-        from .starters import recommended
+        from yunshu_gateway.starters import recommended
 
         pick = recommended()
         example = pick["repo"] if pick else "mlx-community/Qwen3.5-0.8B-MLX-bf16"

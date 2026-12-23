@@ -330,7 +330,7 @@ export function Agent({ connection }: { connection: Connection }) {
           className="mb-2 text-xs text-muted-foreground"
           data-testid="agent-install"
         >
-          {t("agent.installHint", {
+          {t("agent.searchedPath", { path: current.searched_path })} {t("agent.installHint", {
             name: current.label,
             command: current.install ?? "",
           })}

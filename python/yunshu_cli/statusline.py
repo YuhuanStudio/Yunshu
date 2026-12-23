@@ -103,7 +103,9 @@ def fetch_status(
 
     from ._client import http_kwargs
 
-    headers = {"authorization": f"Bearer {api_key}"} if api_key else {}
+    headers = {"X-Yunshu-Internal": "1"}
+    if api_key:
+        headers["authorization"] = f"Bearer {api_key}"
     try:
         r = httpx.get(
             url.rstrip("/") + "/v1/yunshu/status",

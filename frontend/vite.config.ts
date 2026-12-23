@@ -7,6 +7,7 @@ import { remarkMermaid } from "./scripts/remark-mermaid.mjs";
 import { docsAssets } from "./scripts/docs-assets.mjs";
 import { buildSearch, buildToc } from "./scripts/docs-index.mjs";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -93,6 +94,16 @@ const proxy = {
 };
 export default defineConfig({
   plugins: [
+    {
+      name: "console-build-id",
+      transformIndexHtml: () => [
+        {
+          tag: "meta",
+          attrs: { name: "yunshu-build", content: randomUUID() },
+          injectTo: "head",
+        },
+      ],
+    },
     docsIndex(),
     docsAssets(),
     ...fumadocsMdx({

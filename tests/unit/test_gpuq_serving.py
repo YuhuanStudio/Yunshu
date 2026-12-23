@@ -248,6 +248,26 @@ def test_unreachable_is_idle_but_errors_are_busy(q):
         srv.shutdown()
 
 
+def test_serving_probes_mark_internal(q, monkeypatch):
+    import io
+    import urllib.request
+
+    seen = []
+
+    def urlopen(request, timeout):
+        seen.append((request.full_url, request.get_header("X-yunshu-internal")))
+        return io.BytesIO(b'{"requests": {}, "paused": false}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    serving = sys.modules["gpuq_serving"]
+    assert serving._fetch_busy("http://127.0.0.1:1234", None) is False
+    assert serving._fetch_off("http://127.0.0.1:1234", None) is False
+    assert seen == [
+        ("http://127.0.0.1:1234/v1/yunshu/status", "1"),
+        ("http://127.0.0.1:1234/v1/yunshu/maintenance", "1"),
+    ]
+
+
 def test_preempt_pause_resume_and_intervals(q, prod):
     g = _gate(q, prod)
     job, path = _job(q, ["sleep", "30"], timeout_s=30)

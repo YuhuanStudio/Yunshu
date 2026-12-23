@@ -12,6 +12,7 @@ const requests: Shape<typeof zh> = {
   "outcome.completed": "Finished",
   "outcome.cancelled": "Cancelled",
   "outcome.error": "Error",
+  "footer.missed": "{count} request rows were missed between updates.",
   "recent.loadFailed": "Could not load finished requests",
   "trace.speculativeAccept": "accepted {rate}",
   "trace.stagesLabel": "Request stages",
@@ -112,6 +113,12 @@ const requests: Shape<typeof zh> = {
   "detail.speculative": "Speculative decoding",
   "detail.acceptance": "Acceptance",
   "detail.rounds": "Rounds",
+  "list.classAria": "Filter by who waits",
+  "list.classAll": "All requests",
+  "list.classPerson": "A person waits",
+  "list.classBackground": "Background",
+  "list.waitMemory": "waiting for memory",
+  "list.waitPerson": "waiting for a person's requests",
   "list.search": "Search requests",
   "list.searchPlaceholder": "Request ID or model",
   "list.scope": "Scope",
@@ -424,6 +431,7 @@ const requests: Shape<typeof zh> = {
   "tile.calmPaused": "Paused",
   "tile.calmRestarting": "Engine restarting",
   "footer.calm": "{state}: the list updates by itself when it ends.",
-  "history.limited": "History is partial: this console may read only its own requests from the engine. Give it an admin key (YUNSHU_CONSOLE_ENGINE_TOKEN) to record all of them.",
+  "history.limited":
+    "History is partial: this console may read only its own requests from the engine. Give it an admin key (YUNSHU_CONSOLE_ENGINE_TOKEN) to record all of them.",
 };
 export default requests;

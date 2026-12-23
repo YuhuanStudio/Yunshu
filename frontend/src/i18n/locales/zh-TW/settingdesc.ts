@@ -136,6 +136,8 @@ const settingdesc = {
     "在 APC 檢查點旁保留 DFlash 草稿模型上下文視窗的記憶體預算（GiB，每份約 0.1 GiB）。前綴命中時草稿模型直接使用保存的視窗，恢復接受率。無損：每個草稿都由主模型驗證。0 表示關閉。",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "Conversations remain active for this long, and the newest checkpoint (tip) within the window is protected from APC budget eviction: the most recent store or exact hit refreshes the bound. The default 1800 seconds covers production conversation gaps of 3-17 minutes; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_REPEAT_STOP_TOKENS:
+    "回覆把同一段內容（一個詞到一個段落）重複至少三次、累積達這麼多 token 時就結束；finish_reason 仍是 length，x_yunshu.stopped_by 會寫 repeat。0（預設）表示從不。建議值 512：64 與 128 會誤切有許多相同行的程式碼與表格，256 仍會切掉很長的零或相同列。",
   YUNSHU_PREVENT_SLEEP:
     "產生回覆時不讓 Mac 因閒置而睡眠，遠端客戶端的回覆才不會中斷；螢幕仍可關閉。設為 0 則停用。",
   YUNSHU_VISION_CACHE_GB:

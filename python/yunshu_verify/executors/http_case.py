@@ -26,14 +26,21 @@ or no terminal state within ``within`` seconds fails the step at once.
 ``over_context = {var = "name", ratio = 1.2}`` reads the served model card's context length (``context.length``) before
 the request (``yunshu.context.length``, else ``context_length``) and saves ``${name}`` as a prompt of about ``length * ratio`` words (one token per word, so the prompt is
 longer than the window); the step's expectations then check the refusal.
+
+``process = true`` on the cell starts a process on this machine that only sleeps, for routes that act on one; its id is
+``${process.pid}``, and it is ended with the cell.
 """
 
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import json
 import re
+import subprocess
+import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -74,6 +81,8 @@ def validate(cell: Cell) -> None:
     steps = cell.params.get("step")
     if not steps or not isinstance(steps, list):
         raise ValueError("http_case needs a non-empty `step` list")
+    if not isinstance(cell.params.get("process", False), bool):
+        raise ValueError("http_case: process is true or false")
     names = set()
     for st in steps:
         names |= {
@@ -577,10 +586,29 @@ def run(cell: Cell, ctx: Ctx, saved: dict | None = None) -> Outcome | None:
     saved = dict(ctx.vars) if saved is None else saved
     seen: list[Any] = []
     polls: dict[Any, Any] = {}
-    with fake.serving(cell.params.get("upstream", [])) as ups:
+    with (
+        fake.serving(cell.params.get("upstream", [])) as ups,
+        _process(bool(cell.params.get("process"))) as pid,
+    ):
+        saved["process.pid"] = pid
         for name, up in ups.items():
             saved[f"upstream.{name}"] = up.url
         return _steps(cell, ctx, saved, seen, polls, ups)
+
+
+@contextlib.contextmanager
+def _process(wanted: bool) -> Iterator[int | None]:
+    if not wanted:
+        yield None
+        return
+    p = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(600)"], start_new_session=True
+    )
+    try:
+        yield p.pid
+    finally:
+        p.kill()  # also ends a stopped one
+        p.wait(10)
 
 
 def _steps(

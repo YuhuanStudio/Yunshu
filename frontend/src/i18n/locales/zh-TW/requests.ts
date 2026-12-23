@@ -9,6 +9,7 @@ const requests = {
   "outcome.completed": "完成",
   "outcome.cancelled": "已取消",
   "outcome.error": "錯誤",
+  "footer.missed": "更新之間遺漏了 {count} 筆請求。",
   "recent.loadFailed": "無法取得完成記錄",
   "trace.speculativeAccept": "接受 {rate}",
   "trace.stagesLabel": "請求階段",
@@ -104,6 +105,12 @@ const requests = {
   "detail.speculative": "推測解碼",
   "detail.acceptance": "接受率",
   "detail.rounds": "回合",
+  "list.classAria": "依請求類別篩選",
+  "list.classAll": "全部類別",
+  "list.classPerson": "有人在等",
+  "list.classBackground": "背景",
+  "list.waitMemory": "等記憶體",
+  "list.waitPerson": "等使用者的請求先完成",
   "list.search": "搜尋請求",
   "list.searchPlaceholder": "請求 ID 或模型",
   "list.scope": "範圍",
@@ -398,6 +405,7 @@ const requests = {
   "tile.calmPaused": "暫停中",
   "tile.calmRestarting": "引擎重啟中",
   "footer.calm": "{state}，結束後自動更新。",
-  "history.limited": "歷史不完整：這個主控台只能讀到引擎上自己的請求。要記錄全部，請給它管理員金鑰（YUNSHU_CONSOLE_ENGINE_TOKEN）。",
+  "history.limited":
+    "歷史不完整：這個主控台只能讀到引擎上自己的請求。要記錄全部，請給它管理員金鑰（YUNSHU_CONSOLE_ENGINE_TOKEN）。",
 };
 export default requests;

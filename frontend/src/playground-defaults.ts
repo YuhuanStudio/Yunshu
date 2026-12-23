@@ -1,0 +1,57 @@
+import { parseSettings } from "./playground-library.ts";
+import type { Sampling } from "./playground-sampling.ts";
+
+/** What a model starts with in the Playground, kept in this browser per service address. */
+export type ModelDefault = {
+  temperature: number;
+  maxTokens: number | null;
+  sampling?: Sampling;
+  thinking: "auto" | "on" | "off";
+};
+
+const key = (baseUrl: string) =>
+  `yunshu.console.playground.defaults:${baseUrl}`;
+
+function all(baseUrl: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(localStorage.getItem(key(baseUrl)) ?? "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+export function readDefault(
+  baseUrl: string,
+  model: string,
+): ModelDefault | null {
+  const stored = all(baseUrl);
+  if (!Object.hasOwn(stored, model)) return null;
+  const p = parseSettings(stored[model]);
+  return p
+    ? {
+        temperature: p.temperature,
+        maxTokens: p.maxTokens,
+        ...(p.sampling ? { sampling: p.sampling } : {}),
+        thinking: p.thinking,
+      }
+    : null;
+}
+
+/** `null` forgets the model's default. Returns false when the browser will not keep it. */
+export function writeDefault(
+  baseUrl: string,
+  model: string,
+  value: ModelDefault | null,
+): boolean {
+  const { [model]: _, ...rest } = all(baseUrl);
+  try {
+    localStorage.setItem(
+      key(baseUrl),
+      JSON.stringify(value ? { ...rest, [model]: value } : rest),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}

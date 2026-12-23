@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from kldcap import qmontecarlo as mc  # noqa: E402
-from kldcap import qstats  # noqa: E402
+from kldcap import qrule, qstats  # noqa: E402
 
 from yunshu_verify import quality  # noqa: E402
 
@@ -65,15 +65,6 @@ def test_a_path_that_did_not_engage_is_named():
     assert "restored" in quality.engaged("apc_prefill", {})
 
 
-def test_the_family_maximum_ignores_identical_paths_and_nan():
-    per = {
-        "a": dict(identical=True, tmax=0.0),
-        "b": dict(identical=False, tmax=2.5),
-        "c": dict(identical=False, tmax=float("nan")),
-    }
-    assert quality.family_max(per) == 2.5 and quality.family_max({"a": per["a"]}) == 0.0
-
-
 def test_the_arm_key_names_the_source_the_mode_and_the_settings():
     class Arm:
         key = "abc123"
@@ -99,31 +90,20 @@ def test_a_neutral_set_of_the_documented_kinds_and_controls_exist():
     ) and quality.CONTROL_HOST in names
 
 
-def test_calibrated_pipeline_on_synthetic_arms_gives_pass_for_neutral_and_fail_for_a_regression():
+def test_the_rule_on_synthetic_arms_passes_a_neutral_one_and_fails_a_regression():
     rng = np.random.default_rng(11)
-    raw = mc.make_base(rng, 16)
+    raw = mc.make_base(rng, 28)
     base = qstats.ArmScores(
         raw["kld"], raw["reg"], raw["top1"], raw["block"], raw["stratum"]
     )
-    arms = {"base": base} | {f"n{i}": mc.make_arm(rng, raw, 0.15) for i in range(5)}
-    per = {
-        (a, b): {"p": qstats.compare(arms[a], arms[b], mc.DOMAINS, boot=120)}
-        for a in arms
-        for b in arms
-        if a != b
-    }
-    pairs = {k: quality.family_max(v) for k, v in per.items()}
-    cal = qstats.calibrate(pairs, list(arms), "base")
-    ok = {"p": qstats.compare(base, mc.make_arm(rng, raw, 0.15), mc.DOMAINS, boot=120)}
-    bad = {
-        "p": qstats.compare(
-            base, mc.make_arm(rng, raw, 0.15, shift=0.1), mc.DOMAINS, boot=120
-        )
-    }
-    assert (
-        qstats.verdict_path(ok["p"], cal["c"]) == "PASS"
-        and qstats.verdict_path(bad["p"], cal["c"]) == "FAIL"
-    )
+
+    def verdict(shift):
+        arm = mc.make_arm(rng, raw, 0.15, shift=shift)
+        cmp = qstats.compare(base, arm, mc.DOMAINS, boot=120)
+        cmp["base"] = dict(kld=float(base.kld.mean()))
+        return qrule.judge(cmp, "prefill").verdict
+
+    assert verdict(0.0) == "PASS" and verdict(0.1) == "FAIL"
 
 
 def test_a_capture_with_no_job_record_is_not_trusted_and_contention_is_only_counted(

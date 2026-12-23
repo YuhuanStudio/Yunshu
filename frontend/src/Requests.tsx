@@ -1,3 +1,4 @@
+import { requestTime } from "./i18n/format.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
 import { prefixHit, prefixHitWindow } from "./request-kpi";
@@ -57,7 +58,9 @@ import {
   StatCard,
   StatGrid,
   TableState,
-  WorkspaceLayout, Banner } from "@yuhuanowo/yunui/patterns";
+  WorkspaceLayout,
+  Banner,
+} from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
   Copy,
@@ -235,6 +238,21 @@ function SortTh({
 
 const hasTrend = (data: number[]) => data.length >= 5 && new Set(data).size > 1;
 
+/** "Background", and why a queued request is not running yet. */
+const waitLabel = (row: Row) =>
+  [
+    row.class === "background" ? t("requests.list.classBackground") : null,
+    row.phase !== "queued"
+      ? null
+      : row.queue_reason === "memory"
+        ? t("requests.list.waitMemory")
+        : row.queue_reason === "background"
+          ? t("requests.list.waitPerson")
+          : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 export function Requests({
   engine,
   connection,
@@ -248,6 +266,7 @@ export function Requests({
 }) {
   const [filterChoice, setFilterChoice] = useState<string | null>(null),
     [outcome, setOutcome] = useState("all"),
+    [who, setWho] = useState("all"),
     [speed, setSpeed] = useState("all"),
     [sort, setSort] = useState<SortState>({ key: "time", dir: "desc" }),
     [limit, setLimit] = useState(PAGE),
@@ -360,7 +379,7 @@ export function Requests({
   const reserved = busyNow || Date.now() < reserveUntil;
   const filter = filterChoice ?? "complete",
     setFilter = setFilterChoice;
-  useEffect(() => setLimit(PAGE), [filter, outcome, query, speed, sort]);
+  useEffect(() => setLimit(PAGE), [filter, outcome, who, query, speed, sort]);
   const rows = useMemo(() => {
     const observed = new Map<string, Row>();
     for (const row of finished) observed.set(row.id, row);
@@ -384,6 +403,8 @@ export function Requests({
           : row.phase === "complete")) &&
       (outcome === "all" ||
         (row.phase === "complete" && row.outcome === outcome)) &&
+      (who === "all" ||
+        (row.class === "background") === (who === "background")) &&
       (modelsOn.length === 0 ||
         (!!row.model && modelsOn.includes(row.model))) &&
       `${row.id} ${row.model ?? ""} ${row.model ? modelLabel(row.model) : ""}`
@@ -418,7 +439,7 @@ export function Requests({
     [rows],
   );
   const lanes = useRef<(Row | null)[]>([]);
-  const laneScope = `${filter}/${outcome}/${query}/${speed}/${sort.key}/${sort.dir}`;
+  const laneScope = `${filter}/${outcome}/${who}/${query}/${speed}/${sort.key}/${sort.dir}`;
   const previousScope = useRef(laneScope);
   if (previousScope.current !== laneScope) lanes.current = [];
   previousScope.current = laneScope;
@@ -926,6 +947,23 @@ export function Requests({
               ]}
             />
           </div>
+          {/* offered only once there is background work to tell apart */}
+          {(who !== "all" || rows.some((r) => r.class === "background")) && (
+            <CustomSelect
+              className="w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs"
+              aria-label={t("requests.list.classAria")}
+              value={who}
+              onChange={setWho}
+              options={[
+                { value: "all", label: t("requests.list.classAll") },
+                { value: "person", label: t("requests.list.classPerson") },
+                {
+                  value: "background",
+                  label: t("requests.list.classBackground"),
+                },
+              ]}
+            />
+          )}
           {filter !== "active" && (
             <>
               <CustomSelect
@@ -1190,7 +1228,7 @@ export function Requests({
                                 ) : (
                                   <Tooltip>
                                     <TooltipTrigger asChild>
-                                      <span tabIndex={0}>{clock(when)}</span>
+                                      <span tabIndex={0}>{requestTime(when, now)}</span>
                                     </TooltipTrigger>
                                     <TooltipContent>
                                       {t("requests.list.clockTitle", {
@@ -1229,9 +1267,11 @@ export function Requests({
                                         : t("requests.list.modelUnknown")
                                     }
                                     badges={
-                                      <span className="md:hidden">
-                                        {statusNode}
-                                      </span>
+                                      <>
+                                        <span className="md:hidden">
+                                          {statusNode}
+                                        </span>
+                                      </>
                                     }
                                     id={
                                       <span className="flex w-[calc(8ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
@@ -1240,11 +1280,21 @@ export function Requests({
                                       </span>
                                     }
                                   />
+                                  {/* its own line: beside the name it pushed the name out of the column */}
+                                  {(row.class === "background" ||
+                                    row.queue_reason === "memory") && (
+                                    <p
+                                      className="mt-0.5 break-words text-xs text-muted-foreground"
+                                      data-testid="request-class"
+                                    >
+                                      {waitLabel(row)}
+                                    </p>
+                                  )}
                                   <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground md:hidden">
                                     {/* The time column is gone on phones; the time rides on this line. */}
                                     {when != null && (
                                       <span className="sm:hidden">
-                                        {clock(when)}
+                                        {requestTime(when, now)}
                                         {" · "}
                                       </span>
                                     )}
@@ -1539,6 +1589,13 @@ export function Requests({
                           capacity: number(recent.capacity, 0),
                         })
                       : t("requests.footer.loading")}
+                  </p>
+                )}
+                {recent.missed > 0 && (
+                  <p data-testid="missed-requests">
+                    {t("requests.footer.missed", {
+                      count: number(recent.missed, 0),
+                    })}
                   </p>
                 )}
                 {recent.supported && (

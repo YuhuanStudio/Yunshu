@@ -78,6 +78,7 @@ def _fetch_busy(
     Connection refused = server down = nobody is being served = idle. Any other failure (timeout, 5xx, bad
     JSON) is treated as busy: an unresponsive server may well be mid-request, so fail closed."""
     req = urllib.request.Request(url.rstrip("/") + "/v1/yunshu/status")
+    req.add_header("X-Yunshu-Internal", "1")
     if key:
         req.add_header("Authorization", f"Bearer {key}")
     try:
@@ -101,6 +102,7 @@ def _fetch_off(url: str, key: str | None, timeout: float = 2.0) -> bool:
     """True when this production server gives the machine away: paused for maintenance (a speed window) or not running at all.
     Anything unclear is False."""
     req = urllib.request.Request(url.rstrip("/") + "/v1/yunshu/maintenance")
+    req.add_header("X-Yunshu-Internal", "1")
     if key:
         req.add_header("Authorization", f"Bearer {key}")
     try:

@@ -145,7 +145,6 @@ _add("YUNSHU_MULTI_MODEL", "bool", False, "Multi-model mode: discover models und
 _add("YUNSHU_MODELS_DIR", "path", None, "Directory of model folders for multi-model mode (each folder name is a model id). Unset: ~/.yunshu/models (also where `yunshu pull` downloads to).", "model", default_source="platform: unset = ~/.yunshu/models (home-dir convention)")
 _add("YUNSHU_HF_CACHE_MODELS", "bool", True, "Multi-model mode: also offer models already in the Hugging Face cache (the models directory wins on name clashes). `yunshu serve -m org/name` uses a cached copy either way.", "model", default_source="design: offer already-downloaded HF cache models; models dir wins on clash")
 _add("YUNSHU_MODEL_TTL_SECONDS", "float", None, "Multi-model mode: unload a model idle for this many seconds. Unset: never.", "model", minimum=0.0, default_source="off: unset = never unload")
-_add("YUNSHU_ALLOW_AUTO_LOAD", "bool", False, "Multi-model mode: let audio requests load a model that is not loaded yet (otherwise they are rejected).", "model", default_source="off: off by default (audio requests rejected)")
 _add("YUNSHU_MAX_LORAS", "int", 4, "Maximum LoRA adapters kept loaded (text models).", "model", minimum=1)
 _add("YUNSHU_TRUST_REMOTE_CODE", "bool", False, "Allow Hugging Face tokenizers/processors that need trust_remote_code.", "model", host_access=True, default_source="off: off by default (safety)")
 _add("YUNSHU_WARM_PROMPTS", "str", None, "Prompts prefilled at startup to warm the prefix cache: '||'-separated text or file paths.", "model", default_source="off: unset = no warmup")
@@ -163,6 +162,7 @@ _add("YUNSHU_MAX_PREFILL_TOKENS", "int", 0, "Reject prompts longer than this man
 _add("YUNSHU_STARTUP_TIMEOUT", "float", 300.0, "Seconds to wait for the model to load before startup fails.", "server", minimum=0.0)
 _add("YUNSHU_DRAIN_TIMEOUT", "float", 30.0, "Seconds to wait for in-flight requests on shutdown.", "server", minimum=0.0)
 _add("YUNSHU_KEEP_ALIVE_TIMEOUT", "int", 5, "Seconds an idle HTTP connection stays open.", "server", minimum=0, default_source="card: 5 s = uvicorn timeout_keep_alive default")
+_add("YUNSHU_REPEAT_STOP_TOKENS", "int", 0, "End a reply that has repeated one block (a word up to a paragraph) at least three times over this many tokens: finish_reason stays length, x_yunshu.stopped_by says repeat. 0 (default) never does. 512 is a sensible value: 64 and 128 cut code and tables with many equal lines, 256 still cuts long runs of zeros or of equal rows.", "engine", minimum=0, default_source="off: changes output, so only on request")
 _add("YUNSHU_PREVENT_SLEEP", "bool", True, "Keep the Mac from idle-sleeping while a request is being generated (an IOKit assertion, released when the engine is idle; the display may still sleep). 0 disables.", "server", default_source="design: a sleeping Mac cuts a remote client's reply")
 _add("YUNSHU_UDS", "path", None, "Serve on this Unix domain socket instead of a TCP port (same app; curl --unix-socket, httpx uds=).", "server", default_source="off: unset = serve on TCP port")
 _add("YUNSHU_WS_MAX_INFLIGHT", "int", 16, "Text WebSocket (/v1/stream, wss /v1/responses): maximum concurrent requests per connection.", "server", minimum=1)
@@ -480,7 +480,6 @@ _LIVE = frozenset(
         "YUNSHU_CONVERSATIONS_DIR",
         "YUNSHU_CONVERSATION_MAX_ITEMS",
         "YUNSHU_COMPACT_MAX_TOKENS",
-        "YUNSHU_ALLOW_AUTO_LOAD",
         "YUNSHU_DEBUG_STREAM_CAPTURE",
         "YUNSHU_CACHE_RESERVE_PCT",
         "YUNSHU_CACHE_RESERVE_GB",
@@ -635,6 +634,7 @@ _RESTART = frozenset(
         "YUNSHU_STARTUP_TIMEOUT",
         "YUNSHU_DRAIN_TIMEOUT",
         "YUNSHU_KEEP_ALIVE_TIMEOUT",
+        "YUNSHU_REPEAT_STOP_TOKENS",
         "YUNSHU_PREVENT_SLEEP",
         "YUNSHU_UDS",
         "YUNSHU_MAX_REQUEST_SIZE",

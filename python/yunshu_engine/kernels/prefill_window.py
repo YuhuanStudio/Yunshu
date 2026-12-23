@@ -23,7 +23,7 @@ from typing import Any
 import mlx.core as mx
 from mlx.utils import tree_flatten
 
-from .. import engagement
+from .. import engagement, stall_reporter
 from ..blocks.decoder import decoder_layers
 from ..blocks.owned import ClassSwaps
 from . import install_registry
@@ -57,6 +57,7 @@ class Window:
         mx.async_eval(*current)
         if self._prev:
             mx.eval(*self._prev)
+            stall_reporter.progress()
         self._prev = current
 
     def reset(self) -> None:

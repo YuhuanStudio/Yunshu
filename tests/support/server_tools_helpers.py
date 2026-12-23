@@ -103,6 +103,20 @@ def message_events(
                     },
                 )
             )
+            if "signature" in b:
+                ev.append(
+                    sse_bytes(
+                        "content_block_delta",
+                        {
+                            "type": "content_block_delta",
+                            "index": i,
+                            "delta": {
+                                "type": "signature_delta",
+                                "signature": b["signature"],
+                            },
+                        },
+                    )
+                )
         else:
             ev.append(
                 sse_bytes(
