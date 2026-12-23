@@ -226,7 +226,7 @@ class Discovery:
         """Model ids from GET /v1/models, at most every 10 s per engine (auth failures leave it empty)."""
         url = info["url"]
         at, model, models = self._models.get(url, (0.0, None, []))
-        if self._clock() - at >= 10.0 or (not models and self._clock() - at >= 2.0):
+        if url not in self._models or self._clock() - at >= 10.0:
             token = (
                 self.token(url, "/v1/models") if callable(self.token) else self.token
             )
