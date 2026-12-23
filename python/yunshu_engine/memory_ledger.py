@@ -561,6 +561,16 @@ class MemoryLedger:
         return freed
 
     # --------------------------------------------------- eviction policy
+    def over_bytes(self, threshold: float | None = None) -> int:
+        """How far the active memory is above the lowest limit ``over_limit`` judges (0 when under them all)."""
+        limits = [float(self.budget_bytes)] if self.budget_bytes else []
+        working = self.working_set_bytes() if threshold else None
+        if threshold and working:
+            limits.append(threshold * working)
+        if not limits:
+            return 0
+        return max(0, int(self.active_bytes() - min(limits)))
+
     def over_limit(self, threshold: float | None = None) -> str | None:
         """Why the process is over its memory limits, or None: active memory above the residency budget, or the
         working-set pressure at/above ``threshold``."""
@@ -580,7 +590,8 @@ class MemoryLedger:
         threshold: float | None = None,
         exclude: str | None = None,
     ) -> list[str]:
-        """The one eviction trigger: while the process is over a limit, unload least-recently-used idle models
+        """The one eviction trigger: while the process is over a limit, give the caches back, and if that is not
+        enough unload least-recently-used idle models
         (never ``exclude``, the model just loaded; never the only loaded model on a poll, whose requests run
         on). Returns the evicted ids."""
         evicted: list[str] = []
@@ -588,6 +599,13 @@ class MemoryLedger:
             why = self.over_limit(threshold)
             if why is None:
                 break
+            # a cache is cheap to rebuild (and is on the SSD), a model is not
+            short = self.over_bytes(threshold)
+            if short > 0 and (freed := await self.areclaim(short)) > 0:
+                logger.info("Gave %.1f GiB of caches back (%s)", freed / GIB, why)
+                why = self.over_limit(threshold)
+                if why is None:
+                    break
             if exclude is None and evictor.loaded_evictable() <= 1:
                 logger.warning(
                     "Memory limit exceeded (%s) with at most one model loaded: nothing to evict, requests are not cancelled",
