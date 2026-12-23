@@ -680,6 +680,8 @@ async def create_image_variation(request: Request) -> JSONResponse:
     except NotImplementedError as e:
         raise HTTPException(status_code=501, detail=str(e)) from None
     except ValueError as e:  # e.g. more reference images than the model takes
+        # an internal ValueError looks the same to the caller: keep where it came from
+        logger.warning("image request refused: %s", e, exc_info=True)
         raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
         logger.error(f"Image variation error: {e}", exc_info=True)
@@ -856,6 +858,8 @@ async def create_image_edit(request: Request) -> JSONResponse:
     except NotImplementedError as e:
         raise HTTPException(status_code=501, detail=str(e)) from None
     except ValueError as e:  # e.g. more reference images than the model takes
+        # an internal ValueError looks the same to the caller: keep where it came from
+        logger.warning("image request refused: %s", e, exc_info=True)
         raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
         logger.error(f"Image edit error: {e}", exc_info=True)
