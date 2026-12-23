@@ -52,6 +52,22 @@ logger = logging.getLogger(__name__)
 _URGENT_EVENTS = frozenset({"response.cancel", "output_audio_buffer.clear"})
 
 
+def _image_parts(item: Any) -> list[dict]:
+    """The pictures of a conversation item, as chat content parts."""
+    out: list[dict] = []
+    for part in item.content:
+        if not isinstance(part, dict):
+            continue
+        if part.get("type") not in ("input_image", "image_url", "image"):
+            continue
+        url = part.get("image_url") or part.get("image")
+        if isinstance(url, dict):
+            url = url.get("url")
+        if isinstance(url, str) and url:
+            out.append({"type": "image_url", "image_url": {"url": url}})
+    return out
+
+
 class RealtimeSession:
     """Handles a single realtime WebSocket connection."""
 
@@ -1421,6 +1437,7 @@ class RealtimeSession:
                 instructions_override=_instr_override,
                 input_items=config.get("input"),
                 audio=self._hears(self._resolve_engine()),
+                images=bool(getattr(self._resolve_engine(), "has_vision", False)),
             )
             if not messages:
                 await self.send_event(
@@ -3706,8 +3723,10 @@ class RealtimeSession:
         instructions_override: str | None = None,
         input_items: list | None = None,
         audio: str | None = None,
+        images: bool = False,
     ) -> list[dict]:
-        """Build messages list from conversation items. ``audio`` (``heard_audio.audio_mode``): a model that
+        """Build messages list from conversation items. ``images``: the model sees, so a turn's ``input_image``
+        parts go with it. ``audio`` (``heard_audio.audio_mode``): a model that
         hears gets the turns' audio instead of their transcripts.
 
         ``input_items`` (``response.create.input``) replaces the conversation as this
@@ -3787,8 +3806,10 @@ class RealtimeSession:
                             text_parts.append(content["transcript"])
                 elif isinstance(content, str):
                     text_parts.append(content)
+            seen = _image_parts(item) if images and item.role == "user" else []
             if id(item) in heard:
                 parts = [heard_audio.audio_part(cast(bytes, self._item_wav(item)))]
+                parts += seen
                 typed = [
                     c.get("text", "")
                     for c in item.content
@@ -3799,6 +3820,10 @@ class RealtimeSession:
                 continue
             if not text_parts and getattr(item, "heard", False):
                 text_parts = [heard_audio.GONE]  # the turn still happened
+            if seen:
+                parts = [{"type": "text", "text": t} for t in text_parts]
+                messages.append({"role": item.role, "content": seen + parts})
+                continue
             if text_parts:
                 messages.append(
                     {
