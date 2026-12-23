@@ -695,9 +695,11 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         for mt in tools_:
             if allowed is not None and mt.name not in allowed:
                 continue
+            if any((d.server_name, d.tool_name) == (label, mt.name) for d in s.defs):
+                continue
             fname = unused_fname(
                 safe_fname(f"{label}__{mt.name}"),
-                {c.get("name") for c in s.client_tools},
+                {c.get("name") for c in s.client_tools} | s.rt.defs.keys(),
             )
             d = mcp_tool_to_def(label, mt, fname)
             d.spec = t

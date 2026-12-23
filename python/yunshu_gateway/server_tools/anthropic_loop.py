@@ -348,11 +348,13 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 on = on and t.name in allowed
             if t.name in configs and "enabled" in configs[t.name]:
                 on = bool(configs[t.name]["enabled"])
-            if not on:
+            if not on or any(
+                (d.server_name, d.tool_name) == (name, t.name) for d in s.defs
+            ):
                 continue
             fname = unused_fname(
                 safe_fname(f"{name}__{t.name}"),
-                {c.get("name") for c in s.client_tools},
+                {c.get("name") for c in s.client_tools} | s.rt.defs.keys(),
             )
             d = mcp_tool_to_def(name, t, fname)
             s.defs.append(d)
