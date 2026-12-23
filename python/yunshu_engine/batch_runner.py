@@ -3864,8 +3864,11 @@ OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
 # long (or at once when its follow-up arrives): a request sent right away does not wait on it
 DECODE_STORE_IDLE_S = 0.25
-# the largest reply cache copied out of the shared slots while other rows wait on the step (measured, see _reply_room)
-BESIDE_COPY_MAX_BYTES = 0
+# The largest reply cache copied out of the shared slots while other rows wait on the step, so their pause stays
+# under 50 ms. Measured 2026-12-24 on the M5 Max (per-layer contiguous slice + eval, job 1223-232708), first copy /
+# warm median: 1 GiB 35 / 18 ms, 2 GiB 60 / 17 ms, 4 GiB 82 / 24 ms, 8 GiB 185 / 44 ms. A finished reply's copy is
+# usually a first one (a fresh buffer), so the bound follows that column.
+BESIDE_COPY_MAX_BYTES = 3 << 29  # 1.5 GiB, about 10K tokens of a 27B
 
 
 def _held_rows(c) -> int | None:
