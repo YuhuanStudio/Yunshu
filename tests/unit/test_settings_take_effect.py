@@ -44,9 +44,10 @@ def test_every_setting_is_named_by_a_test():
     text = "".join(p.read_text() for p in (ROOT / "tests").rglob("*.py"))
     missing = {n for n in settings.REGISTRY if not re.search(rf"\b{n}\b", text)}
     # no flip test yet, the reader sits inside a model load or needs the Neural Engine: shrink-only
-    unproven = {
-        "YUNSHU_ANE" + suffix for suffix in ("_FFN_SHARE", "_FFN_TRACE", "_FFN_CACHE")
-    } | {"YUNSHU_" + "PREFILL_BUFFER_CACHE_GB", "YUNSHU_" + "VISION_CACHE_GB"}
+    unproven = {"YUNSHU_ANE" + suffix for suffix in ("_FFN_SHARE", "_FFN_TRACE")} | {
+        "YUNSHU_" + "PREFILL_BUFFER_CACHE_GB",
+        "YUNSHU_" + "VISION_CACHE_GB",
+    }
     assert missing - unproven == set()
     assert unproven <= missing, "now tested: drop it from the list"
 
@@ -434,3 +435,165 @@ def test_console_engine_ports_and_history_size(monkeypatch, tmp_path):
     _set(monkeypatch, "YUNSHU_CONSOLE_DB_MAX_MB", 3)
     console.open_store()
     assert kw["max_bytes"] == 3 * 1048576
+
+
+def test_slow_request_threshold_sets_the_warning_line(monkeypatch, caplog, tmp_path):
+    import importlib.util
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    def warned() -> bool:
+        # the threshold is read when the module is imported: a fresh copy is what a server start sees
+        spec = importlib.util.find_spec("yunshu_gateway.middleware.request_logging")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        app = FastAPI()
+        app.add_api_route("/x", lambda: {})
+        app.add_middleware(module.RequestLoggingMiddleware)
+        caplog.clear()
+        TestClient(app).get("/x")
+        return any("SLOW_REQUEST" in r.getMessage() for r in caplog.records)
+
+    _set(monkeypatch, "YUNSHU_SLOW_REQUEST_THRESHOLD", 3600)
+    assert not warned()
+    _set(monkeypatch, "YUNSHU_SLOW_REQUEST_THRESHOLD", 0)
+    assert warned()
+
+
+def test_slow_request_threshold_flag_reaches_the_setting(monkeypatch, tmp_path):
+    import importlib
+
+    import uvicorn
+    from typer.testing import CliRunner
+
+    from yunshu_cli import app
+
+    serve = importlib.import_module("yunshu_cli.serve")
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(serve, "_check_bind_address", lambda *a: None)
+    monkeypatch.setattr(serve, "_start_console_sibling", lambda *a: None)
+    monkeypatch.setattr(serve, "_rotate_service_log", lambda: None)
+    monkeypatch.setattr(serve, "export_environment", lambda env: None)
+    monkeypatch.setenv("YUNSHU_HF_CACHE_MODELS", "0")
+    seen = []
+    monkeypatch.setattr(
+        uvicorn,
+        "run",
+        lambda *a, **kw: seen.append(settings.get("YUNSHU_SLOW_REQUEST_THRESHOLD")),
+    )
+    r = CliRunner().invoke(
+        app, ["serve", "--port", "18999", "--slow-request-threshold", "7"]
+    )
+    assert r.exit_code == 0, r.output
+    assert seen == [7.0]
+
+
+def _verify_stack(monkeypatch) -> dict:
+    """The verify-stack serving route on a fake model, every kernel install replaced; what the two installs got."""
+    from yunshu_engine import ane_ffn_runtime, serving_kernels
+    from yunshu_engine.kernels import (
+        attn_prefill,
+        batch_invariant,
+        omlx,
+        sgate_rowwise,
+    )
+    from yunshu_engine.kernels.tensorfold import lane_qmm
+
+    seen: dict = {"attention": 0, "minimum_rows": None}
+
+    def attention():
+        seen["attention"] += 1
+        return True
+
+    monkeypatch.setattr(omlx, "apply", dict)
+    monkeypatch.setattr(omlx, "invariant_providers", lambda: ())
+    monkeypatch.setattr(batch_invariant, "install", lambda *a, **kw: {})
+    monkeypatch.setattr(lane_qmm, "ready", lambda: False)
+    monkeypatch.setattr(attn_prefill, "enable", attention)
+    monkeypatch.setattr(attn_prefill, "arithmetic_id", lambda: "attention")
+    monkeypatch.setattr(sgate_rowwise, "install", lambda lm: 0)
+    monkeypatch.setattr(serving_kernels, "gdn_prefill_chunked", lambda mode: None)
+    monkeypatch.setattr(serving_kernels, "split_prefill_ready", lambda *a, **kw: True)
+    monkeypatch.setattr(
+        ane_ffn_runtime,
+        "install",
+        lambda *a, **kw: seen.update(minimum_rows=kw["minimum_rows"]),
+    )
+    hooks = types.SimpleNamespace(
+        family=None,
+        install_split_prefill=lambda lm: "split",
+        ane_ffn_targets=lambda: (),
+    )
+    lm = types.SimpleNamespace(named_modules=list)
+    setup = serving_kernels._Setup(
+        None, lm, hooks, None, "", "model", None, 0, block=None
+    )
+    serving_kernels._route_verify_stack(setup)
+    return seen
+
+
+def test_prefill_attention_choice_decides_the_tile_install(monkeypatch):
+    _set(monkeypatch, "YUNSHU_PREFILL_ATTENTION", "stock")
+    assert _verify_stack(monkeypatch)["attention"] == 0
+    _set(monkeypatch, "YUNSHU_PREFILL_ATTENTION", "tile")
+    assert _verify_stack(monkeypatch)["attention"] == 1
+
+
+def test_ane_ffn_min_rows_reaches_the_split_install(monkeypatch):
+    _set(monkeypatch, "YUNSHU_ANE_FFN_SPLIT", "splash")
+    _set(monkeypatch, "YUNSHU_ANE_FFN_CACHE", "/nowhere")
+    _set(monkeypatch, "YUNSHU_ANE_FFN_MIN_ROWS", 777)
+    assert _verify_stack(monkeypatch)["minimum_rows"] == 777
+
+
+def test_omni_thinker_cap_is_the_setting_unless_given(monkeypatch):
+    from yunshu_engine.omni_engine import OmniEngine
+
+    _set(monkeypatch, "YUNSHU_OMNI_THINKER_MAX", 33)
+    assert OmniEngine("m").thinker_max == 33
+    assert OmniEngine("m", thinker_max_new_tokens=5).thinker_max == 5
+
+
+def test_web_search_result_count_is_what_the_provider_is_asked_for(monkeypatch):
+    from yunshu_gateway.server_tools import search
+
+    asked = []
+
+    class Provider:
+        name = "fake"
+
+        async def search(self, query, *, limit, client, **kw):
+            asked.append(limit)
+            return []
+
+    monkeypatch.setattr(search, "get_provider", lambda: Provider())
+    monkeypatch.setattr(search, "_search_cache", type(search._search_cache)())
+    for count in (2, 9):
+        _set(monkeypatch, "YUNSHU_WEB_SEARCH_RESULTS", count)
+        asyncio.run(search.run_search(f"q{count}", enrich_results=False))
+    assert asked == [2, 9]
+
+
+def test_mcp_reply_size_cap_is_the_setting(monkeypatch):
+    from yunshu_engine.mcp_connection import McpConnection
+
+    _set(monkeypatch, "YUNSHU_MCP_CONNECTOR_MAX_BYTES", 4096)
+    assert McpConnection("https://example.invalid/mcp").max_bytes == 4096
+
+
+def test_console_discovery_interval_reaches_the_prober(monkeypatch):
+    from yunshu_console import app as console
+
+    seen = []
+    monkeypatch.setattr(console, "Poller", lambda *a, **kw: None)
+    monkeypatch.setattr(console, "create_app", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        console, "Discovery", lambda urls, **kw: seen.append(kw["interval_s"])
+    )
+    monkeypatch.setattr(console, "open_store", lambda path=None: None)
+    _set(monkeypatch, "YUNSHU_CONSOLE_ENGINE", "auto")
+    _set(monkeypatch, "YUNSHU_CONSOLE_DISCOVER_PORTS", "18991")
+    _set(monkeypatch, "YUNSHU_CONSOLE_DISCOVER_S", 9)
+    console.build_from_settings()
+    assert seen == [9.0]
