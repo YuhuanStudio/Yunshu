@@ -879,7 +879,9 @@ def judge_candidate(
     for p in qjudge.PATHS:
         if p == "apc_shared_decode":
             # three concurrent rows with private restores: the `rows` path's arithmetic, not judged on its own
-            print("apc_shared_decode: skipped, the shared restore it measured was removed")
+            print(
+                "apc_shared_decode: skipped, the shared restore it measured was removed"
+            )
             continue
         sb = qjudge.arm_scores(ref, dirs["base"], "id", p)
         sc = qjudge.arm_scores(ref, dirs["cand"], "id", p)
