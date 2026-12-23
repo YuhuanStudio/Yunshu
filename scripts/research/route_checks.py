@@ -541,6 +541,7 @@ def _console_events(c: Ctx):
     "GET /v1/yunshu/downloads/{job_id}",
     "GET /v1/yunshu/downloads/search",
     "GET /v1/yunshu/downloads/fit",
+    "GET /v1/yunshu/starters",
     "DELETE /v1/yunshu/downloads/{job_id}",
     served=True,
 )
@@ -591,6 +592,8 @@ def _console_downloads(c: Ctx):
         fit.status_code == 200 and fit.json()["disk_ok"],
         f"fit check {fit.status_code} {fit.text[:100]}",
     )
+    picks = c.req("GET", "/v1/yunshu/starters")
+    expect(picks.status_code == 200 and picks.json()["data"], "starters: none")
     found = c.req("GET", "/v1/yunshu/downloads/search", params={"q": "qwen3 4b"})
     expect(
         found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}"

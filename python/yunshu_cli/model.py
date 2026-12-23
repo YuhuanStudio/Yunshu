@@ -139,20 +139,19 @@ def starters():
 
     total = int(_sysctl("hw.memsize") or 0)
     ram = total / 1024**3 if total else None
-    rows = starters_for(ram)
+    rows = starters_for()
     if is_json():
         emit({"ram_gb": ram, "starters": rows})
         return
     table = Table(title="Starter models")
-    for col in ("Model", "Role", "Weights", "Needs", "Fits"):
+    for col in ("Model", "Role", "Weights", "Fits"):
         table.add_column(col)
     for r in rows:
-        fits = {True: "yes", False: "no", None: "?"}[r["fits"]]
+        fits = {"fits": "yes", "tight": "tight", "wont_fit": "no"}[r["verdict"]]
         table.add_row(
             r["repo"],
-            r["role"],
+            r["role"] + (" (recommended)" if r["recommended"] else ""),
             f"{r['weights_gb']:.1f} GB",
-            f"{r['min_ram_gb']} GB",
             fits,
         )
     console.print(table)

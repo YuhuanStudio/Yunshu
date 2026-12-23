@@ -311,6 +311,15 @@ def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
     }
 
 
+@router.get("/yunshu/starters")
+async def starter_models(request: Request) -> dict[str, Any]:
+    """Models known to work, with whether each fits this Mac; ``recommended`` marks one to start with."""
+    _check_permission(request, "can_manage_models")
+    from yunshu_cli.starters import starters_for
+
+    return {"object": "list", "data": await asyncio.to_thread(starters_for)}
+
+
 @router.get("/yunshu/models/local")
 async def local_models(
     request: Request, refresh: bool = Query(False)
