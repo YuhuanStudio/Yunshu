@@ -1,6 +1,6 @@
 ---
 title: HTTPS for your home network
-description: Reach Yunshu from other devices over HTTPS with Tailscale serve or Caddy: what to set, what is trusted, and what the console needs behind a proxy.
+description: "Reach Yunshu from other devices over HTTPS with Tailscale serve or Caddy: what to set, what is trusted, and what the console needs behind a proxy."
 ---
 
 Yunshu speaks plain HTTP and has no TLS option. To use it from another device, keep the engine and the console on `127.0.0.1` and put an HTTPS front end on the same Mac. Both forms below proxy to the console (port 8100), which serves the web console and passes the API on to the engine, so one address does both. For the API alone, proxy to port 8000 instead.
