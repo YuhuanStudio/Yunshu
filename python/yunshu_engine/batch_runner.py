@@ -45,6 +45,7 @@ from . import (
     settings,
     token_prefix,
 )
+from .apc_manager import COMING_MAX_S
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
 from .memory_admission import (
@@ -2774,11 +2775,23 @@ class BatchRunner(SliceHost):
                 row.memory_wait_until = until or now + CHUNK_WAIT_S
                 return CHUNK_WAIT
         # what was on its way did not come (too slow, or a running row holds it): what is still idle goes before a refusal
-        if short() and shed is not None and shed(need):
+        handed = short() and shed is not None and bool(shed(need))
+        if handed:
             mx.clear_cache()
             gate.forget()
+        if short() and coming():
+            # bytes are on their way: inside the deadline it goes on waiting; a shed made at the deadline gets one more
+            now = time.monotonic()
+            if not until or now < until:
+                row.memory_wait_until = until or now + CHUNK_WAIT_S
+                return CHUNK_WAIT
+            if handed and not getattr(row, "memory_wait_extended", False):
+                row.memory_wait_extended = True
+                row.memory_wait_until = now + CHUNK_WAIT_S
+                return CHUNK_WAIT
         row.memory_wait_until = 0.0
         if not short():
+            row.memory_wait_extended = False
             return None
         if getattr(self, "yield_background", bool)():
             return None  # what is missing is being given back
@@ -2791,6 +2804,24 @@ class BatchRunner(SliceHost):
         # admission accepted this prompt, so what is missing was taken since (another model, another program): busy,
         # never "too long", which makes an agent compact for good
         return MemoryBusyError(detail, self.ledger.RETRY_AFTER_S)
+
+    def _judge_last_shed(self, now: float) -> None:
+        """Once, at the first tick after the last shed when nothing of it is still with the SSD writer: did memory come
+        back? If none did (a running request owns those buffers), the pressure path leaves the cache alone for a while.
+        A shed older than the writer's age limit is not judged: other things have moved the reading by then."""
+        check = getattr(self, "_shed_check", None)
+        if check is None:
+            return
+        shed_bytes, active, at = check
+        if now - at > COMING_MAX_S:
+            self._shed_check = None
+            return
+        if getattr(self.apc_manager, "coming_bytes", lambda: 0)():
+            return
+        self._shed_check = None
+        if active - mx.get_active_memory() < shed_bytes // 10:
+            self._shed_stalled_until = now + SHED_STALL_S
+            engagement.count("apc_shed_freed_nothing")
 
     def _shed_under_pressure(self) -> None:
         """Host memory is short: give encoded image features back (cheap to make again), then APC RAM entries (to SSD
@@ -2814,22 +2845,13 @@ class BatchRunner(SliceHost):
             except Exception as exc:
                 engagement.count("apc_budget_recheck_failed")
                 logger.warning("APC budget recheck failed (%s)", type(exc).__name__)
+        self._judge_last_shed(now)
         want = gate.pressure_shortfall()
         if want <= 0:
             return
         if now < getattr(self, "_shed_stalled_until", 0.0):
-            return
-        check = getattr(self, "_shed_check", None)
-        if (
-            check is not None
-            and not getattr(self.apc_manager, "coming_bytes", lambda: 0)()
-        ):
-            self._shed_check = None
-            shed_bytes, active = check
-            if active - mx.get_active_memory() < shed_bytes // 10:
-                # a running request owns those buffers: dropping more entries would only empty the tier
-                self._shed_stalled_until = now + SHED_STALL_S
-                engagement.count("apc_shed_freed_nothing")
+            host = getattr(gate, "host", lambda: None)()
+            if host is None or host.level < LEVEL_CRITICAL:
                 return
         if store is not None:
             want -= store.reclaim(want)
@@ -2837,9 +2859,12 @@ class BatchRunner(SliceHost):
         want -= getattr(self.apc_manager, "coming_bytes", lambda: 0)()
         if want <= 0 or shed is None:
             return
+        active = (
+            mx.get_active_memory()
+        )  # before: files already on disk free inside the call
         freed = int(shed(want))
         if freed:
-            self._shed_check = (freed, mx.get_active_memory())
+            self._shed_check = (freed, active, now)
             gate.sheds += 1
             gate.shed_bytes += freed
             logger.warning(
@@ -3384,7 +3409,7 @@ IDLE_HOLD_POLL_S = 0.05
 # the longest a row waits for the SSD writer before it ends for memory
 CHUNK_WAIT_S = 5.0
 # after a shed that gave no memory back, the pressure path leaves the cache alone this long
-SHED_STALL_S = 10.0
+SHED_STALL_S = 3.0
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
 # long (or at once when its follow-up arrives): a request sent right away does not wait on it

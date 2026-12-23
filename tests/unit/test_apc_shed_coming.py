@@ -160,6 +160,9 @@ def test_a_hopeless_chunk_is_refused_after_the_wait(slow):
     r.memory_gate.available = lambda: 0
     assert _chunk(m, row, r) is CHUNK_WAIT
     row.memory_wait_until = time.monotonic() - 1
+    # H64: what the last shed just handed over gets its one more wait, then the request ends
+    assert _chunk(m, row, r) is CHUNK_WAIT
+    row.memory_wait_until = time.monotonic() - 1
     assert isinstance(_chunk(m, row, r), Exception)
 
 
@@ -183,3 +186,26 @@ def test_the_ledger_is_not_told_that_coming_bytes_need_another_shed(slow):
     gate.set()
     disk.flush()
     assert reclaim_apc(m, _bytes()) == _bytes()
+
+
+def test_a_shed_that_worked_does_not_delay_the_next_shortage(slow, monkeypatch):
+    # H64: files already on disk are freed inside shed_ram; the reading taken after it was already the low one
+    m, disk, gate = slow
+    gate.set()
+    active = [1 << 40]
+    monkeypatch.setattr(batch_runner.mx, "get_active_memory", lambda: active[0])
+    shed = m.shed_ram
+
+    def freeing(want):
+        got = shed(want)
+        disk.flush()
+        active[0] -= got
+        return got
+
+    m.shed_ram = freeing
+    mem = SimpleNamespace(pressure_shortfall=lambda: _bytes(), sheds=0, shed_bytes=0)
+    r = _runner(m, mem)
+    for _ in range(3):
+        r._last_shed = 0.0
+        r._shed_under_pressure()
+    assert mem.sheds == 3 and not m._exact_cache

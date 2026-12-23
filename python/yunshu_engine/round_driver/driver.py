@@ -500,6 +500,7 @@ class _Row:
     adopted_point: Any = None
     # until when a chunk that does not fit may wait for evicted bytes on their way out (0: not waiting)
     memory_wait_until: float = 0.0
+    memory_wait_extended: bool = False  # it had its one wait past the deadline
     # the row ended on a fault event (grammar dead end): it leaves like a finished row, and nothing of its reply is stored
     faulted: bool = False
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
