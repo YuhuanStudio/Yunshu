@@ -877,7 +877,7 @@ The reference is the base tree's own engine with dense fp32 attention and an exa
 every window cold and in one piece, scored at every position; every path joins it by `(window, absolute position)` and the input token must equal the
 reference's (a retokenized prompt is an error, not a silent mismatch). The capture hooks (`scripts/kldcap/qhooks.py`) force the true continuation as every
 draw, so rows and verify windows are teacher-forced; engagement checks (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
-show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier), on rows decoding together in the concurrent cell, and, on a tree that has `YUNSHU_SHARED_PREFIX`, on the shared-restore counter being above zero; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
+show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier) and on rows decoding together in the concurrent cell; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
 
 ### Short prompts: a restore against the same prompt in one span
 

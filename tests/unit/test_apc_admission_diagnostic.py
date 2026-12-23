@@ -90,15 +90,10 @@ def test_the_ram_boundary_and_the_flag_off_reason(caplog):
         mgr,
         caplog,
         mem_est=40 << 30,
-        shared_tokens=0,
         detail="needs 44.48 GiB, headroom 40.38 GiB (keeping 6.4 GiB free)",
     )
     assert res["ram_longest"] == 110_000
     assert res["ram_ns"] == [0]
-    assert res["shared_prefix_flag"] is False
-    assert any(
-        "discount off" in r and "YUNSHU_SHARED_PREFIX off" in r for r in res["reasons"]
-    )
     assert any("fresh-tip-protected=False" in r for r in res["reasons"])
     text = caplog.text
     assert "APC admission diagnostic (held): 120000-token prompt" in text
@@ -265,7 +260,6 @@ def _fake_runner(calls, exc=None):
         driver=SimpleNamespace(reference_supported=lambda: False),
         _decode_follows=lambda job: True,
         _committed_bytes=lambda running: 0,
-        _bill_shared_prefix=lambda job, gate: None,
         _bill_adoption=lambda job: None,
         _reference_pad_bytes=lambda job, gate: 0,
     )
@@ -276,7 +270,6 @@ def _fake_runner(calls, exc=None):
         cache_store=False,
         reference_only=False,
         use_apc=True,
-        shared_tokens=0,
         mem_held_at=None,
         terminal=False,
         stats=SimpleNamespace(extra={}, queue_reason=None, queue_detail=None),
@@ -293,7 +286,6 @@ def test_the_hold_branch_diagnoses_once_and_survives_failures():
     assert len(calls) == 1
     n, kw = calls[0]
     assert n == len(PROMPT)
-    assert kw["shared_tokens"] == 0
     assert "headroom" in kw["detail"]
     # a repeat hold does not diagnose again (the first hold already logged)
     assert BatchRunner._memory_wait(runner_self, job, []) is True
