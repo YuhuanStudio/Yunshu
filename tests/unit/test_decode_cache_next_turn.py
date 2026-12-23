@@ -4,10 +4,13 @@ stored under prompt + the tokens it holds, so the follow-up prefills only its ne
 
 from types import SimpleNamespace
 
+import pytest
+
 from yunshu_engine import settings
 from yunshu_engine.arch import registry
 from yunshu_engine.batch_runner import BatchRunner, _Job
 from yunshu_engine.round_driver.composed import ComposedLayer
+from yunshu_engine.serving.work_scheduler import POLICY
 
 
 class _KV:
@@ -282,3 +285,19 @@ def test_a_failed_standing_handoff_releases_the_standing_slot_before_the_copy_pa
     assert standing["slot"] is None  # not left pointing at buffers the copy path pools
     assert runner._decode_pending_job() is job  # still pending for the copy flush
     assert fallbacks.counts()["apc_standing_failed"]["count"] == before + 1
+
+
+@pytest.mark.parametrize("priority", [0, POLICY.BACKGROUND_PRIORITY])
+def test_a_background_reply_leaves_the_standing_slot_alone(monkeypatch, priority):
+    """B-541: only a person's finishing reply clears the standing slot."""
+    from yunshu_engine.blocks import window_store
+
+    monkeypatch.setattr(window_store, "take_decode_tail", lambda: None)
+    taken = []
+    coord = SimpleNamespace(take_standing=lambda: taken.append(1))
+    job = _job([1, 2], [3])
+    job.priority = priority
+    _runner()._defer_decode_cache(
+        SimpleNamespace(gen=SimpleNamespace(apc=coord)), job, caches=[]
+    )
+    assert taken == ([] if priority == POLICY.BACKGROUND_PRIORITY else [1])
