@@ -633,9 +633,53 @@ def test_a_waiting_background_request_counts_its_pause_as_no_stall(
     now[0] += 1
     runner._drive_slice(resubmit=False)
     assert follow in runner._pending and "_wait_over" not in follow.__dict__
-    now[0] += runner.PREFIX_WAIT_STALL_S + 1  # a leader that stands still by itself is given up as before
+    now[0] += (
+        runner.PREFIX_WAIT_STALL_S + 1
+    )  # a leader that stands still by itself is given up as before
     runner._drive_slice(resubmit=False)
     assert follow not in runner._pending
+
+
+def test_a_main_request_is_admitted_before_waiting_subagents_and_all_finish(runner):
+    """B-531: the user's conversation waits for its subagents, so they are only ordered, never paused or ended."""
+    admitted = []
+    admit = runner._admit
+    runner._admit = lambda j, alone: (admitted.append(j), admit(j, alone))
+    subs = [job(0) for _ in range(3)]
+    for j in subs:
+        j.subagent = True
+    main = job(0)
+    for j in (*subs, main):
+        runner._submit(j)
+    _slices(runner, lambda: all(j.terminal for j in (*subs, main)))
+    assert admitted == [main, *subs]
+    for j in (*subs, main):
+        assert j.stats.generated == 2
+        assert not any(isinstance(x, Exception) for x in list(j.out.queue))
+
+
+def test_a_subagent_is_not_overtaken_for_ever(runner):
+    now = vbr.time.perf_counter()
+    old, young, main = job(0), job(0), job(0)
+    old.subagent = young.subagent = True
+    old.queued, young.queued, main.queued = now - 11, now - 1, now
+    # the main stands first in the list: it was looked at first in the slices before
+    order = vbr.POLICY.admission_order([main, old, young], now)
+    assert order == [old, main, young]
+
+
+def test_an_admitted_subagent_keeps_its_place_beside_the_main(runner, presence):
+    sub, main = job(0), job(0)
+    sub.subagent = True
+    sub.max_tokens = main.max_tokens = 50
+    runner._submit(sub)
+    runner._drive_slice(resubmit=False)
+    runner._submit(main)
+    with presence.hold():  # memory is wanted, and the server is busy
+        before = sub.stats.generated
+        for _ in range(3):
+            runner._drive_slice(resubmit=False)
+    assert id(sub) in runner._driver_jobs and sub.stats.generated > before
 
 
 def test_a_restore_shared_with_a_chat_goes_on(runner):

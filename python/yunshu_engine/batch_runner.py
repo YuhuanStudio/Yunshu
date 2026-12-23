@@ -1102,6 +1102,7 @@ class BatchRunner(SliceHost):
             cancel_event=cancel_event,
             stats=stats,
             priority=getattr(cancel_event, "scheduling_priority", 0),
+            subagent=getattr(cancel_event, "subagent", False),
             cache_plan=prompt_cache_plan,
             cache_store=bool(getattr(cancel_event, "cache_store", True)),
             client_echoes_reasoning=getattr(
@@ -3559,7 +3560,7 @@ class BatchRunner(SliceHost):
             blocker: _Job | None = (
                 None  # held for memory long enough that nothing may delay it
             )
-            for job in list(pending):
+            for job in POLICY.admission_order(pending, time.perf_counter()):
                 # A job leaves ``pending`` once it is admitted, parked in ``waiting`` or
                 # terminal, so the failure handler below only reaches jobs not yet handled.
                 cancelled = job.cancel_event is not None and job.cancel_event.is_set()
@@ -3906,6 +3907,7 @@ class _Job:
     stats: RunStats
     prompt_logprobs: int | None = None
     priority: int = 0
+    subagent: bool = False  # yields its place in the queue (``Policy.admission_order``)
     contended: bool = False  # another request ran at any point of this one's life (its prefill time is not alone-speed)
     queued: float = 0.0
     last_service: float = 0.0

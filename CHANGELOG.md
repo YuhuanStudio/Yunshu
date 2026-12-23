@@ -67,7 +67,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
-- Request classes: mark an API key as background on the Keys page, or send `X-Yunshu-Class: background`, and its requests run only while nobody interactive is being served, on any model. If a conversation needs their memory, they give it up and start again. Claude Code's subagent requests are background by themselves, so the main conversation goes first.
+- Request classes: mark an API key as background on the Keys page, or send `X-Yunshu-Class: background`, and its requests run only while nobody interactive is being served, on any model. If a conversation needs their memory, they give it up and start again. When requests wait at the same time, Claude Code's main conversation starts before its subagents.
 - A guide for HTTPS on the home network (`/docs/guides/https`): Tailscale serve or Caddy in front of the console, the forwarded headers that are trusted, and what a remote browser needs.
 
 - The SSD prefix cache writes less: a conversation is rewritten only after it grew by 8192 tokens, or when it leaves RAM or the server stops (estimated from a replay of logged writes: about half the bytes; a kill re-prefills at most 8191 tokens, under 3 s at 3000 tokens/s). A conversation too large for the RAM tier follows the same rule, so its turns in between prefill those tokens again instead of rewriting gigabytes. `yunshu cache status` and `/metrics` report the bytes written per day.

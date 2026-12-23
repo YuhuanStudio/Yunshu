@@ -14,7 +14,7 @@ import time
 import weakref
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 AGING_S = 10.0
 MAX_PREFILL_SKIPS = 1
@@ -98,6 +98,14 @@ class Work:
         )
 
 
+class _Queued(Protocol):
+    subagent: bool
+    queued: float
+
+
+_J = TypeVar("_J", bound=_Queued)
+
+
 class Policy:
     """The one place that says who may start and who is ahead. The gateway (the queue position it reports) and the
     batch runner's slice loop both ask these functions; nothing else spells the rule.
@@ -130,6 +138,16 @@ class Policy:
         """An interactive request held for memory for ``AGING_S`` is not overtaken: no later arrival is admitted
         until it is. A held auxiliary request blocks nobody."""
         return priority >= 0 and held_s >= AGING_S
+
+    @staticmethod
+    def admission_order(jobs: list[_J], now: float) -> list[_J]:
+        """Arrival order, except that a client's subagent requests let its other waiting requests go first, for
+        ``AGING_S`` at most. This is all that sets them apart: once admitted they run like any interactive row."""
+        if not any(j.subagent for j in jobs):
+            return list(jobs)
+        return sorted(
+            jobs, key=lambda j: (j.subagent and now - j.queued < AGING_S, j.queued)
+        )
 
     @staticmethod
     def interactive_present(priorities: Iterable[int], preparing: bool = False) -> bool:
