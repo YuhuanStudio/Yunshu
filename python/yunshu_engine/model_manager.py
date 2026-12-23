@@ -22,11 +22,12 @@ import contextlib
 import contextvars
 import gc
 import importlib
+import itertools
 import json
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
@@ -35,7 +36,13 @@ from typing import TYPE_CHECKING, Any
 import mlx.core as mx
 
 from .arch.formats import engine_kind
-from .memory_admission import GIB, IDLE_WAIT_S, MemoryBusyError
+from .idle_memory import gpu_work
+from .memory_admission import (
+    COMPRESS_FREELY_BYTES,
+    GIB,
+    IDLE_WAIT_S,
+    MemoryBusyError,
+)
 from .memory_ledger import Kind, Lease, get_ledger, plan_fit
 from .request_tracker import current_priority, current_request_info
 from .serving.work_scheduler import POLICY, PRESENCE
@@ -51,6 +58,18 @@ _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.Contex
 
 # how often a load that waits for room looks again (Ollama's convergence loop, server/sched.go)
 ROOM_POLL_S = 0.25
+# a request held for memory asks for idle models this often at most
+SPARE_EVERY_S = 1.0
+# Unload an idle model instead of letting macOS compress a part of it only when at least this share of it is missing.
+# A choice, not a measurement. The two measured rates alone (43 GB came back in 16.6 s, 2.6 GB/s; Qwen4 loads its 36 GiB
+# in 15 to 22 s, about 2 GB/s) say never: having all of it brought back is still quicker than loading it. What they leave
+# out speaks for unloading: weights do not compress, so the part is written to the SSD first, while the load or the
+# request that needs the room waits for it; it wears the SSD; and a model that is mostly out comes back page by page
+# during the first tokens. The rate of that write was not measured: it takes real memory pressure on a Mac in use. At
+# 3 GB/s both ways cost the same at 0.7. What counts as missing is an upper bound, one more reason not to go lower.
+UNLOAD_SHARE = 0.7
+TAKEN_SHOWN_S = 60.0  # how long after its next use the status says why a model was slow
+LEAST_LOSS_MODELS = 10  # all sets of so many are tried
 
 
 class LeaseScope:
@@ -415,6 +434,9 @@ class ModelEntry:
     leases: int = 0
     # The request scopes among them.
     holders: list[LeaseScope] = field(default_factory=list)
+    # A load or a request took memory while this model was idle, and macOS may have moved a part of the model to the SSD:
+    # its next first token is slow then. Kept for ``TAKEN_SHOWN_S`` after its next use (see ``taken_from``).
+    taken: dict[str, Any] | None = None
     # The ledger's weights claim of a loaded model (its ``estimated_bytes``); released on unload / failed load.
     lease: Lease | None = None
 
@@ -653,6 +675,7 @@ class ModelManager:
     ) -> None:
         # The one memory ledger of the process: weights leases, the residency budget, the pressure / eviction policy.
         self._ledger = get_ledger()
+        self._sparing = 0.0  # when idle models were last asked to go for a request
         self.max_memory_bytes = max_memory_bytes  # None = unlimited
         self.kv_reserve_ratio = kv_reserve_ratio
         self.settle_timeout_s = settle_timeout_s
@@ -841,6 +864,12 @@ class ModelManager:
             scope.add(entry)  # no await between load completion and the lease
         return engine
 
+    def hold_loaded(self, entry: ModelEntry) -> bool:
+        """The request (or the session of a socket or a call) uses a model it found loaded: it holds it like one it asked
+        for, so it cannot be unloaded between two turns. False: nothing holds it, no request is open here."""
+        scope = _lease_scope_var.get()
+        return scope is not None and (scope in entry.holders or scope.add(entry))
+
     def cancel_load(self, model_id: str) -> bool:
         """End a load: one that waits for room at its next look, an executing one by safe disposal (its MLX executor
         thread is never cancelled)."""
@@ -979,7 +1008,8 @@ class ModelManager:
             counted = False  # entry.lease holds the weights in the ledger
             owned_model = None  # the model object registered in ModelRegistry
             try:
-                engine = await self._create_and_load_engine(entry, engine_config)
+                with gpu_work():
+                    engine = await self._create_and_load_engine(entry, engine_config)
 
                 if model_id in self._cancelled_loads:
                     await engine.stop()
@@ -1368,8 +1398,8 @@ class ModelManager:
 
     async def _make_room(self, entry: ModelEntry, wait: _RoomWait) -> str | None:
         """Room for ``entry``'s weights: in the residency budget, in the model slots, and in the memory that is free now
-        (every other request's promise and our caches counted). Gives back caches, then idle models, least recently
-        used first, then models only background requests use (those end with a retryable error). None when there is room; else why not yet, with nothing evicted. Caller MUST hold ``self._lock``."""
+        (every other request's promise and our caches counted). Gives back caches, then the idle models whose loss is
+        smallest, then models only background requests use (those end with a retryable error). None when there is room; else why not yet, with nothing evicted. Caller MUST hold ``self._lock``."""
         needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
         self._refuse_what_never_fits(entry, needed)
         wait.ours, wait.memory = True, False
@@ -1377,6 +1407,8 @@ class ModelManager:
         if background and PRESENCE.interactive_present():
             return "an interactive request is served"
         order = self._eviction_order(exclude_model_id=entry.model_id)
+        if background:
+            order = [e for e in order if not self.expected_back_s(e)]
         paused = [] if background else self._held_by_background(entry.model_id)
         order += paused
         take = 0
@@ -1406,13 +1438,33 @@ class ModelManager:
         if short > 0 and self._ledger.coming_bytes() > 0:
             wait.memory = True  # the cache gave it back; it is free once the SSD has it: no model goes for it
             return "the prefix cache is being written to the SSD"
-        for e in order[take:]:
-            # background rows give their memory up first; their model goes only if that is not enough
-            if short <= 0 or (e in paused and PRESENCE.background_holds_memory()):
-                break
-            victims.append(e)
-            short -= e.estimated_bytes
+        kept = [e for e in order[take:] if e not in paused]
         if short > 0:
+            more = self._spare(kept, short, must=True) or kept
+            victims += more
+            short -= sum(e.estimated_bytes for e in more)
+            for e in order[take:]:
+                # background rows give their memory up first; their model goes only if that is not enough
+                if short <= 0 or PRESENCE.background_holds_memory():
+                    break
+                if e in paused:
+                    victims.append(e)
+                    short -= e.estimated_bytes
+        if short <= 0:
+            # it fits when macOS compresses idle memory. If that is mostly an idle model of ours, unload that instead
+            freed = sum(e.estimated_bytes for e in victims)
+            ours = self._ledger.load_shortfall(
+                entry.estimated_bytes - freed, keep_ours=True
+            )
+            if ours >= COMPRESS_FREELY_BYTES:
+                if background and self._agent_away(entry.model_id):
+                    return "an agent's next turn needs the memory"
+                rest = [e for e in kept if e not in victims]
+                instead = self._spare(rest, ours, must=False)
+                if not instead:
+                    self._left_to_macos(ours, f"loading {entry.model_id}", but=victims)
+                victims += instead
+        else:
             wait.ours = self._ledger.working() or any(
                 self._held(e) or idle_state(e.engine) == "active"
                 for e in self._loaded()
@@ -1466,9 +1518,8 @@ class ModelManager:
         if not wait.ours and waited >= IDLE_WAIT_S:
             wait.gave_up_on_others = True
         # a background load waits for the user's work without a bound, as its rows do
-        paused = (
-            POLICY.is_background(current_priority.get())
-            and PRESENCE.interactive_present()
+        paused = POLICY.is_background(current_priority.get()) and (
+            PRESENCE.interactive_present() or self._agent_away(entry.model_id)
         )
         if paused:
             wait.since = now
@@ -1479,6 +1530,12 @@ class ModelManager:
                 self._ledger.RETRY_AFTER_S,
             )
         await asyncio.sleep(ROOM_POLL_S)
+
+    def _agent_away(self, but: str) -> bool:
+        """An agent runs its tools and is expected back at a loaded model other than ``but``."""
+        return any(
+            e.model_id != but and self.expected_back_s(e) > 0 for e in self._loaded()
+        )
 
     def _kv_reserve_bytes(self, entry: ModelEntry) -> int:
         """KV headroom the load-time check adds to the weights: zero for a model that keeps no KV."""
@@ -1580,6 +1637,18 @@ class ModelManager:
     async def sweep_loop(self, poll_s: float = 2.0) -> None:
         """The manager's one background loop: the ledger's eviction policy over the residency budget, then the
         keep-alive / TTL unload. Runs until cancelled."""
+        loop = asyncio.get_running_loop()
+
+        def spare(missing: Callable[[], int], least: int | None) -> None:
+            # any thread; a held request asks at every poll
+            now = time.monotonic()
+            if now - self._sparing >= SPARE_EVERY_S:
+                self._sparing = now
+                asyncio.run_coroutine_threadsafe(
+                    self.unload_idle_models(missing, least), loop
+                )
+
+        self._ledger.unload_idle_models = spare
         while True:
             try:
                 if self.max_memory_bytes:
@@ -1600,6 +1669,104 @@ class ModelManager:
             except Exception:  # noqa: BLE001
                 logger.error("model manager sweep failed", exc_info=True)
             await asyncio.sleep(poll_s)
+
+    def _left_to_macos(
+        self, nbytes: int, by: str, *, but: Iterable[ModelEntry] = ()
+    ) -> None:
+        """Note on our idle models that macOS may compress a part of them for ``by``: at most ``nbytes`` in all. Without it
+        the slow first token that follows has no reason anybody can see."""
+        idle = [
+            e
+            for e in self._loaded()
+            if e not in but and not self._held(e) and idle_state(e.engine) == "idle"
+        ]
+        if not idle:
+            return
+        for e in idle:
+            e.taken = {"at": time.time(), "since": time.monotonic(), "by": by}
+            e.taken["bytes_at_most"] = min(nbytes, e.estimated_bytes)
+        logger.warning(
+            "Memory: up to %.1f GiB of idle models (%s) may be moved to the SSD for %s; the first token after that is slower",
+            nbytes / GIB,
+            ", ".join(e.model_id for e in idle),
+            by,
+        )
+
+    @staticmethod
+    def taken_from(entry: ModelEntry) -> dict[str, Any] | None:
+        """What ``_left_to_macos`` noted, until a minute after the model was used again."""
+        t = entry.taken
+        if t is None or not entry.is_loaded:
+            return None
+        used = entry.last_access
+        if used > t["since"] and time.monotonic() - used > TAKEN_SHOWN_S:
+            return None
+        return {k: t[k] for k in ("at", "by", "bytes_at_most")}
+
+    def _spare(
+        self, order: list[ModelEntry], missing: int, *, must: bool
+    ) -> list[ModelEntry]:
+        """``_least_loss`` among the models no agent is expected back at, if those are enough; else among all."""
+        free = [e for e in order if not self.expected_back_s(e)]
+        enough = sum(e.estimated_bytes for e in free) >= missing
+        return self._least_loss(free if enough else order, missing, must=must)
+
+    @staticmethod
+    def _least_loss(
+        order: list[ModelEntry], missing: int, *, must: bool
+    ) -> list[ModelEntry]:
+        """The idle models to unload for ``missing`` bytes: the set with the smallest size that gives them back, of equal
+        ones the least recently used. Empty when all of them are not enough. ``must`` False: empty as well when less than
+        ``UNLOAD_SHARE`` of that set is missing; it is cheaper then to let macOS compress that part."""
+        # of any number of models: the oldest that are enough, without those that turn out not to be needed
+        best: list[ModelEntry] = []
+        size = 0
+        for e in order:
+            if size >= missing:
+                break
+            best.append(e)
+            size += e.estimated_bytes
+        if size < missing:
+            return []
+        for e in sorted(best, key=lambda e: -e.estimated_bytes):
+            if size - e.estimated_bytes >= missing:
+                best.remove(e)
+                size -= e.estimated_bytes
+        for n in range(1, len(order[:LEAST_LOSS_MODELS]) + 1):
+            for some in itertools.combinations(order[:LEAST_LOSS_MODELS], n):
+                total = sum(e.estimated_bytes for e in some)
+                if missing <= total < size:
+                    best, size = list(some), total
+        return best if must or missing >= UNLOAD_SHARE * size else []
+
+    async def unload_idle_models(
+        self, missing: Callable[[], int], least: int | None
+    ) -> list[str]:
+        """Unload models nobody uses for a request that lacks ``missing()`` bytes, asked again here: the request may have
+        been served or have left meanwhile. ``least``: see ``MemoryLedger.unload_idle_models``. Returns the ids."""
+        gone: list[str] = []
+        async with self._lock:
+            short = missing()
+            if short <= 0:
+                return gone
+            order = self._eviction_order()
+            some = self._spare(order, short, must=least is not None)
+            if least is not None:
+                some = some or self._spare(order, least, must=True)
+            elif not some:
+                self._left_to_macos(short, "a request")
+            for e in some:
+                if await self._unload_model_locked(e.model_id):
+                    gone.append(e.model_id)
+                    self._eviction_stats["pressure_evictions"] += 1
+        if gone:
+            self._ledger.admission().forget()
+            logger.warning(
+                "Unloaded %s: a request needs %.1f GiB more",
+                ", ".join(gone),
+                short / GIB,
+            )
+        return gone
 
     async def _evict_lru_model(self) -> str | None:
         """Evict the least-recently-used non-pinned, idle model.
@@ -1672,13 +1839,13 @@ class ModelManager:
         self, exclude_model_id: str | None = None, *, excluded: set[str] | None = None
     ) -> list[ModelEntry]:
         """The models an eviction may take, least recently used first: loaded, unpinned, not loading, not leased and
-        PROVABLY idle (the unloader refuses anything else, and nominating one it would refuse livelocks a load
+        PROVABLY idle, those an agent is expected back at last (the unloader refuses anything else, and nominating one it would refuse livelocks a load
         holding ``self._lock``). ``exclude_model_id`` skips a model the caller must not evict (the one JUST loaded
         has no active requests yet, so it would otherwise be a valid victim and evict ITSELF). The one list the load
         path, ``fit_check`` and the console preview all read."""
         victims = [
             e
-            for e in self._entries.values()
+            for e in list(self._entries.values())
             if e.is_loaded
             and not e.is_pinned
             and not e.is_loading
@@ -1687,7 +1854,18 @@ class ModelManager:
             and not self._held(e)
         ]
         safe = [v for v in victims if idle_state(v.engine) == "idle"]
-        return sorted(safe, key=lambda e: e.last_access)
+        return sorted(safe, key=lambda e: (self.expected_back_s(e) > 0, e.last_access))
+
+    def expected_back_s(self, entry: ModelEntry) -> float:
+        """For how long yet an agent that runs its tools is expected back at this model (0: none is). Until then other
+        idle models go first, and no background load takes its place. A person's load or request still may."""
+        return self._ledger.expected_back_s(f"model:{entry.model_id}")
+
+    def note_reply(self, model: str, prompt_tokens: int, *, goes_on: bool) -> None:
+        """An interactive reply of ``model`` has ended (``MemoryLedger.note_reply``)."""
+        model_id = self.resolve_model_id(model)
+        if model_id is not None:
+            self._ledger.note_reply(f"model:{model_id}", prompt_tokens, goes_on=goes_on)
 
     def _find_lru_victim(
         self, exclude_model_id: str | None = None, *, excluded: set[str] | None = None
@@ -2025,6 +2203,7 @@ class ModelManager:
         """
         # No new load starts from here, whether or not a model is resident yet
         self._shutting_down = True
+        self._ledger.unload_idle_models = lambda missing, least: None
         # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):
             event.set()

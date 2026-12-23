@@ -21,9 +21,17 @@ class ServerNotReadyError(RuntimeError):
     """The server exited, or did not answer ready within the budget."""
 
 
+def answers(port: int) -> bool:
+    """Whether somebody listens on ``port`` of this machine. A bind to 127.0.0.1 succeeds beside a program that listens on
+    every address, and its requests then go to that program."""
+    with socket.socket() as s:
+        s.settimeout(1.0)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
 def free_port(skip: frozenset[int] = frozenset()) -> int:
     for p in PORTS:
-        if p in skip:
+        if p in skip or answers(p):
             continue
         with socket.socket() as s:
             s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

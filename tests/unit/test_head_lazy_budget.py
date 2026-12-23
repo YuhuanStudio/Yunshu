@@ -14,6 +14,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "python"))
 
+from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.round_driver import driver  # noqa: E402
 
 SPAN = 2048
@@ -56,4 +57,9 @@ def test_a_short_prompt_still_queues_the_head():
     row = fake_row()
     hidden = SimpleNamespace(shape=(SPAN, 2048), dtype=SimpleNamespace(size=2))
     item = SimpleNamespace(row=row, count=SPAN, start=0, end=SPAN)
+    before = engagement.snapshot().get("mtp_head_prefill_deferred", {}).get("count", 0)
     assert d._head_lazy(row, {id(row): row}, hidden, [item]) is True
+    assert (
+        engagement.snapshot().get("mtp_head_prefill_deferred", {}).get("count", 0)
+        == before + 1
+    )

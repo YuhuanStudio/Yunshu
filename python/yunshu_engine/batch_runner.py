@@ -48,6 +48,7 @@ from . import (
 from .apc_manager import background_row, on_background_row
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
+from .idle_memory import gpu_work
 from .memory_admission import (
     ESTIMATE_MARGIN,
     HELD_MAX_S,
@@ -1343,7 +1344,8 @@ class BatchRunner(SliceHost):
             # before this follow-up looks up its prefix: resume in place when the cache can
             # stand, else copy it into the APC as before
             with hit_stages.stage("standing"):
-                if not self._stand_decode_cache():
+                # a background row never stands a reply (the slot is a person's): it is stored
+                if POLICY.is_background(job.priority) or not self._stand_decode_cache():
                     self._flush_decode_cache()
 
         job.stats.t_admit = time.perf_counter()
@@ -2010,7 +2012,11 @@ class BatchRunner(SliceHost):
             logger.info("decode cache stored early: a newer reply finished first")
             self._flush_decode_cache()
         coordinator = getattr(group.gen, "apc", None)
-        if coordinator is not None and hasattr(coordinator, "take_standing"):
+        if (
+            coordinator is not None
+            and hasattr(coordinator, "take_standing")
+            and not POLICY.is_background(getattr(job, "priority", 0))
+        ):
             unclaimed = (
                 coordinator.take_standing()
             )  # a standing cache no follow-up claimed
@@ -2207,7 +2213,12 @@ class BatchRunner(SliceHost):
         staged = owned = False
         self._decode_store_bytes = held
         try:
-            plan = _standing_plan(caches)
+            # the standing slot is a person's: a background reply is only stored (B-541)
+            plan = (
+                None
+                if POLICY.is_background(getattr(job, "priority", 0))
+                else _standing_plan(caches)
+            )
             owned = plan == "copy"
             with background_row(POLICY.is_background(getattr(job, "priority", 0))):
                 stored = self._store_decode_cache(
@@ -2662,6 +2673,13 @@ class BatchRunner(SliceHost):
                 )
             job.stats.queue_reason = None
             job.stats.queue_detail = None
+            self.ledger.go_for(
+                gate,
+                max(0, job.mem_est - own),
+                lambda: not job.terminal,
+                committed=committed,
+                background=POLICY.is_background(job.priority),
+            )
             return False
         if not job.mem_held_at:
             job.mem_held_at = time.perf_counter()
@@ -2690,6 +2708,12 @@ class BatchRunner(SliceHost):
                 engagement.count("apc_admission_diagnostic_failed")
                 logger.debug("admission diagnostic failed", exc_info=True)
         held_s = time.perf_counter() - job.mem_held_at
+        self.ledger.want_idle_models(
+            decision,
+            lambda: not job.terminal and job.stats.queue_reason is not None,
+            gate=gate,
+            background=POLICY.is_background(job.priority),
+        )
         if held_s >= HELD_MAX_S and not (
             not POLICY.is_background(job.priority)
             and getattr(self, "yield_background", bool)()
@@ -2987,7 +3011,7 @@ class BatchRunner(SliceHost):
             return
         # the host's warning level asks for memory whatever is available: stop once shedding does not help
         host = gate.host()
-        available = host.available if host is not None else 0
+        available = host.room(squeeze=True) if host is not None else 0
         futile = 0
         if (last := self.__dict__.get("_idle_shed")) is not None:
             was, shed_before, futile = last
@@ -3719,7 +3743,8 @@ class BatchRunner(SliceHost):
             self._chunk_short = False  # the next step asks again
             self._step_restore(primary)
             if self._driver_jobs:
-                self._step_driver(primary)
+                with gpu_work():
+                    self._step_driver(primary)
             self._resting = rest or idle_hold
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")

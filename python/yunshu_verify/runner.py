@@ -61,6 +61,8 @@ def select(
             continue
         if only and not any(fnmatch.fnmatchcase(c.id, g) for g in only):
             continue
+        if c.params.get("by_name") and c.id not in (only or ()):
+            continue  # it takes more of the machine than a session declares: only when its own id is asked for
         if "tiny" in traits and c.cost > 1 and "server" in c.target:
             na.append(
                 (

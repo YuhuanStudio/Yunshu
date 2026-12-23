@@ -238,3 +238,70 @@ def test_the_salt_keeps_unsalted_keys():
     assert _salt(None) == 0
     assert len({_salt(None), _salt("a"), _salt("b")}) == 3
     assert _salt("a") == _salt("a")
+
+
+@pytest.mark.parametrize("dialect", ["responses", "messages"])
+def test_the_separate_summary_form_reads_and_writes_under_the_salt(
+    monkeypatch, tmp_path, dialect
+):
+    """A request with server-side tools is summed up through chat completions, not as the conversation's turn: the
+    summary's engine call carries the salt, and what it stores is found under that salt alone."""
+    from yunshu_gateway import responses_context
+
+    real, separate = responses_context.summarize, []
+
+    async def spy(*args, **kw):
+        separate.append(kw.get("cache_salt"))
+        return await real(*args, **kw)
+
+    monkeypatch.setattr(responses_context, "summarize", spy)
+    client, engine = install(monkeypatch, Script(pieces=["Summary."]))
+    if dialect == "responses":
+        said = [
+            {"type": "message", "role": "user", "content": "the code is 41"},
+            {"type": "message", "role": "assistant", "content": "noted"},
+            {"type": "compaction_trigger"},
+        ]
+        r = client.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "input": said,
+                "store": False,
+                "tools": [{"type": "web_search"}],
+                "cache_salt": "tenant-a",
+            },
+        )
+    else:
+        said = [
+            {"role": "user", "content": "OLD " + "word " * 60000},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "LAST"},
+        ]
+        edit = {
+            "type": "compact_20260112",
+            "trigger": {"type": "input_tokens", "value": 50000},
+            "pause_after_compaction": True,
+        }
+        r = client.post(
+            "/v1/messages",
+            json={
+                "model": "m",
+                "max_tokens": 8,
+                "messages": said,
+                "tools": [{"type": "web_search_20250305", "name": "web_search"}],
+                "context_management": {"edits": [edit]},
+                "cache_salt": "tenant-a",
+            },
+        )
+    assert r.status_code == 200, r.text
+    assert separate == ["tenant-a"]  # the separate form ran, once
+    under = engine.calls[0].get("cache_salt")
+    ids = _ids(3000, 96)
+    mgr = _disk_mgr(tmp_path)
+    mgr.begin_request()
+    assert mgr.store_exact_cache(ids, _cache(96), extra_hash=_salt(under))
+    assert _lookup(mgr, ids, "tenant-b") == 0
+    assert _lookup(mgr, ids, None) == 0
+    assert _lookup(mgr, ids, "tenant-a") == 96
+    mgr.close()

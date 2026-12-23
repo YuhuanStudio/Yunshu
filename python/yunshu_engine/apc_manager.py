@@ -3234,9 +3234,14 @@ class _Coordinator(APCCoordinator):
             return True
         return disk.worth_reading(found[0], found[1] - n)
 
+    def _standing_for_this_row(self):
+        """The standing reply cache, which is a person's conversation waiting for its next turn: a background row
+        neither resumes it nor throws it away (B-541)."""
+        return None if on_background_row() else self.manager.__dict__.get("_standing")
+
     def _retire_standing(self) -> None:
         """A longer checkpoint won: the standing reply cache's buffers go to the restore pool."""
-        standing = self.manager.__dict__.get("_standing")
+        standing = self._standing_for_this_row()
         if standing is None:
             return
         self.manager._standing = None
@@ -3301,7 +3306,7 @@ class _Coordinator(APCCoordinator):
 
     def _reply_length(self, token_ids, **kwargs) -> int:
         """Length of the reply cache ``_lookup_decode_tail`` would resume, restoring nothing (0: none)."""
-        if self.manager.__dict__.get("_standing") is not None:
+        if self._standing_for_this_row() is not None:
             reach = self._standing_reach(token_ids, **kwargs)[1]
             if reach:
                 return reach
@@ -3492,7 +3497,7 @@ class _Coordinator(APCCoordinator):
     def _lookup_decode_tail(self, token_ids, **kwargs):
         """The longest stored reply cache that is a prefix of this prompt, or None."""
         extra_hash = int(kwargs.get("extra_hash", 0) or 0)
-        standing = self.manager.__dict__.get("_standing")
+        standing = self._standing_for_this_row()
         if standing is not None:
             tokens, rows, salt = standing
             n = len(tokens)

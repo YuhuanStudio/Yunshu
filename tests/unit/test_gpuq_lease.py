@@ -53,6 +53,7 @@ class Server:
         ledger = SimpleNamespace(
             background_room=lambda standing=True: self.room,
             register_running_source=lambda *a: None,
+            idle=lambda: SimpleNamespace(protect=lambda on: None),
             unregister_running_source=lambda *a: None,
             admission=lambda: SimpleNamespace(
                 host=lambda: SimpleNamespace(total=128 * GB),

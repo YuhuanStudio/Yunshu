@@ -83,3 +83,16 @@ yunshu rerank "query" "doc one" "doc two" --top-n 1
   gets the prefix cache, with the image pixels or audio features in the key; `apc_media_hit_equals_cold` passes on Qwen3.5-9B,
   Qwen3.8-27B and Gemma 4 receipts. A family whose cache plan cannot restore runs without it. See [KV cache](KV_CACHE_MATRIX.md).
 - Qwen3-Omni repeated-image APC has scoped hit/miss parity receipts; combined image+audio cache reuse remains unverified. See [model support](MODEL_SUPPORT.md).
+
+## Memory of the media models
+
+These are the sizes of the weights, not measured peaks. Activations and caches come on top, and grow with resolution and length. The fit check (`yunshu pull`, `yunshu doctor -m <model>`, the model page in the console) judges a model against this Mac before it is loaded.
+
+| Model | Weights in memory | Note |
+|---|---|---|
+| Qwen-Image-2.1 | 31 GB (bf16, on disk) | see [image guide](IMAGE.md) |
+| MiniMax-H3 video, text-encoder phase | about 30 GB | released before the next phase |
+| MiniMax-H3 video, denoising phase | about 20.5 GB plus activations | a 5 s 768x448 clip is about 14k tokens |
+| MiniMax-H3 video, decoders | about 5 GB (video), 0.6 GB (audio) | one at a time |
+
+Only one video runs at a time. See the [video guide](VIDEO.md).

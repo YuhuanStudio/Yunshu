@@ -49,7 +49,7 @@ def main() -> int:
 
     global PORT
     srv = None
-    for PORT in range(18999, 18989, -1):
+    for PORT in range(18998, 18989, -1):
         try:
             srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H)
             break

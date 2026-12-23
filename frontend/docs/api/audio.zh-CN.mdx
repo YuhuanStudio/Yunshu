@@ -84,14 +84,14 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `model` | string | 是 | TTS 模型 id。 | 支持 |
 | `input` | string | 是 | 要朗读的文本。不可为空，最多 32768 个字符。 | 支持 |
 | `voice` | string 或 object | 否 | 语音名称（默认 `alloy`），或以 `POST /v1/audio/voices` 注册的自定义语音 `{"id": "voice_..."}`。内置名称以 `GET /v1/audio/voices` 为准；备选列表为 `alloy`、`chelsie`、`ethan`、`aiden`。 | 支持 |
-| `response_format` | string | 否 | `mp3`、`opus`、`aac`、`flac`、`wav`、`pcm`。服务器默认为 `wav`；官方 OpenAI SDK 除非你覆盖，否则会发送 `mp3`。可用 `format` 作为别名。 | 支持 |
+| `response_format` | string | 否 | `mp3`、`opus`、`aac`、`flac`、`wav`、`pcm`。默认为 `mp3`，与 OpenAI API 相同。可用 `format` 作为别名。 | 支持 |
 | `speed` | number | 否 | 0.25 到 4.0，默认 1.0。 | 支持 |
 | `temperature` | number | 否 | 0 到 2。 | 支持 |
 | `instruct` | string | 否 | 给 VoiceDesign 类模型的自由描述。省略时会依语音名称产生简短描述。 | 扩展 |
-| `top_k` | integer | 否 | 默认 50。 | 扩展 |
-| `top_p` | number | 否 | 0 到 1，默认 0.95。 | 扩展 |
-| `repetition_penalty` | number | 否 | 0 到 2，默认 1.0。 | 扩展 |
-| `max_tokens` | integer | 否 | 1 到 32768，默认 4096。 | 扩展 |
+| `top_k` | integer | 否 | 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
+| `top_p` | number | 否 | 0–1. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
+| `repetition_penalty` | number | 否 | 0–2. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
+| `max_tokens` | integer | 否 | 1–32768. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
 | `ref_audio` | string | 否 | 声音克隆用的本地参考录音路径。URI scheme 与 `..` 片段会被拒绝；绝对路径需要 `YUNSHU_ALLOW_LOCAL_FILES=1`。不能与自定义 `voice` 同时使用。 | 扩展 |
 | `ref_text` | string | 否 | 参考录音的逐字稿。 | 扩展 |
 | `language` | string | 否 | 多语系模型使用的语言代码。 | 扩展 |
@@ -112,7 +112,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `aac` | `audio/aac` | ADTS 流式。 |
 | `flac` | `audio/flac` | 无损。 |
 
-若编码失败，服务器不会替字节粘贴错误的标签，而是返回 `audio/wav` 的 WAV 音频，并加上响应标头 `X-Yunshu-Audio-Format-Fallback: wav`，文件名为 `.wav`。若你依赖压缩格式，请检查这个标头。视频转录以 PyAV 读取音轨；没有音轨的视频或无法解码的文件会返回 `415`。
+若无法产生所要求的格式（缺少 `audio` 附加依赖的 PyAV，或编码器失败），请求以 `503` 失败并说明原因；不会用别的格式顶替。视频转录以 PyAV 读取音轨；没有音轨的视频或无法解码的文件会返回 `415`。
 
 ## 语音流式
 
@@ -256,7 +256,7 @@ fs.writeFileSync("hello.wav", Buffer.from(await speech.arrayBuffer()));
 | 逐字时间戳 | <Support status="partial">ASR 模型有产生时才有</Support> |
 | 翻译成英文 | <Support status="partial">仅 Whisper 模型；其他返回 501</Support> |
 | 语音合成 `wav` 与 `pcm` | <Support status="supported">支持</Support> |
-| 语音合成 `mp3`、`opus`、`aac`、`flac` | <Support status="supported">在进程内编码（PyAV）；只有编码失败时才返回带回退标头的 WAV</Support> |
+| 语音合成 `mp3`、`opus`、`aac`、`flac` | <Support status="supported">进程内编码（PyAV）；无法编码时返回 `503` 并说明原因</Support> |
 | 流式时的压缩音频 | <Support status="unsupported">仅原始 PCM16</Support> |
 | 自定义语音 | <Support status="partial">需要支持参考音频的 TTS 模型</Support> |
 | 提示词设计语音（`type` 非 `audio_sample`） | <Support status="unsupported">返回 400</Support> |

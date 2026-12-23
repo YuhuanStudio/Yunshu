@@ -225,6 +225,12 @@ def _models(
                     fish_audio_notice(fish_path) if fish_path else None
                 )
                 rows[-1]["memory"] = _model_memory(e.engine, e.estimated_bytes)
+                # why its next first token may be slow: {at, by, bytes_at_most}
+                rows[-1]["memory_taken"] = manager.taken_from(e)
+                # an agent runs its tools: this idle model is unloaded last for so long yet
+                rows[-1]["expected_back_s"] = (
+                    round(manager.expected_back_s(e), 1) or None
+                )
                 rows[-1]["activity"] = _activity_by_model(
                     active, rows[-1]["kind"], e.model_id
                 )

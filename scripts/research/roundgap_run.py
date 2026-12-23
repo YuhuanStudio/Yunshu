@@ -86,7 +86,7 @@ def round_summary(tokens: int, rounds: int, decode_s: float) -> dict:
 
 
 def free_port() -> int:
-    for p in range(18990, 19000):
+    for p in range(18990, 18999):
         with socket.socket() as s:
             try:
                 s.bind(("127.0.0.1", p))
