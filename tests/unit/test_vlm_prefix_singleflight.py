@@ -72,6 +72,8 @@ def test_prefill_progress_is_not_a_publication_receipt():
     r._prefix_producers = [(a, [8192])]
     assert r._prefix_wait(b)
     ready[0] = True
+    assert r._prefix_wait(b)  # asked a moment ago
+    r.PUBLISHED_POLL_S = 0.0
     assert not r._prefix_wait(b)
 
 

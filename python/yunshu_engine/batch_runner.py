@@ -3083,8 +3083,7 @@ class BatchRunner(SliceHost):
                         continue
                 if not self._reads_checkpoints_of(job, producer):
                     break
-                ready = getattr(self.apc_manager, "checkpoint_ready", None)
-                if ready is not None and ready(_keys(producer)[:n], producer.apc_salt):
+                if self._published(job, producer, n):
                     return False
                 # Prefill progress alone is insufficient when publication is
                 # deferred. Completion/error/cancel above bounds this wait;
@@ -3100,6 +3099,22 @@ class BatchRunner(SliceHost):
                     )
                 return True
         return False
+
+    #: a waiter asks for the publication receipt this often: the question hashes the whole prefix
+    PUBLISHED_POLL_S = 0.2
+
+    def _published(self, job: _Job, producer: _Job, n: int) -> bool:
+        ready = getattr(self.apc_manager, "checkpoint_ready", None)
+        if ready is None:
+            return False
+        asked = job.__dict__.setdefault("_published_asked", {})
+        now = time.monotonic()
+        if now - asked.get((id(producer), n), -self.PUBLISHED_POLL_S) < (
+            self.PUBLISHED_POLL_S
+        ):
+            return False
+        asked[(id(producer), n)] = now
+        return bool(ready(_keys(producer)[:n], producer.apc_salt))
 
     def _reads_checkpoints_of(self, job: _Job, producer: _Job) -> bool:
         """Whether ``job``'s lookup will use the cache namespace ``producer`` publishes into. The namespace follows
@@ -3229,6 +3244,20 @@ class BatchRunner(SliceHost):
                     waiting.append(job)
                     pending.remove(job)
                     continue
+                # before every other judgment: a follower waiting for another row's checkpoint is looked at on every
+                # slice, and the memory and SSD judgments walk its whole prompt, on the thread that prefills the leader
+                if "_restore_ticket" not in job.__dict__:
+                    try:
+                        behind = self._prefix_wait(job)
+                    except Exception as exc:
+                        logger.exception("batch runner admission failed")
+                        self._emit(job, exc)
+                        pending.remove(job)
+                        continue
+                    if behind:
+                        waiting.append(job)
+                        pending.remove(job)
+                        continue
                 try:
                     memory_hold = self._memory_wait(job, [*active, *admitted])
                 except MemoryError as exc:  # refused: cannot fit even alone
@@ -3257,7 +3286,7 @@ class BatchRunner(SliceHost):
                             self._disk_prefetch_wait(job, [*active, *admitted])
                             or self._restore_wait(job, [*active, *admitted])
                         )
-                    ) or self._prefix_wait(job):
+                    ):
                         waiting.append(job)
                         pending.remove(job)
                         continue
