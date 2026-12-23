@@ -53,8 +53,8 @@ def memory_shortfall(model: Path) -> str:
         return ""
     return (
         f"The measuring server loads its own copy of {model.name}, about {weights / 2**30:.0f} GB, "
-        f"and {free / 2**30:.0f} GB are free. Stop the running server (`yunshu service stop`) or "
-        "other programs first, or pass --force."
+        f"and {free / 2**30:.0f} GB are free (memory that open programs keep, but do not use now, is not counted). "
+        "Stop the running server (`yunshu service stop`) or other programs first, or pass --force."
     )
 
 

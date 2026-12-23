@@ -48,7 +48,7 @@ from . import (
 from .apc_manager import background_row, on_background_row
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
-from .idle_memory import gpu_used
+from .idle_memory import gpu_work
 from .memory_admission import (
     ESTIMATE_MARGIN,
     HELD_MAX_S,
@@ -2663,6 +2663,13 @@ class BatchRunner(SliceHost):
                 )
             job.stats.queue_reason = None
             job.stats.queue_detail = None
+            self.ledger.go_for(
+                gate,
+                max(0, job.mem_est - own),
+                lambda: not job.terminal,
+                committed=committed,
+                background=POLICY.is_background(job.priority),
+            )
             return False
         if not job.mem_held_at:
             job.mem_held_at = time.perf_counter()
@@ -2692,7 +2699,9 @@ class BatchRunner(SliceHost):
                 logger.debug("admission diagnostic failed", exc_info=True)
         held_s = time.perf_counter() - job.mem_held_at
         self.ledger.want_idle_models(
-            decision, held_s, background=POLICY.is_background(job.priority)
+            decision,
+            lambda: not job.terminal and job.stats.queue_reason is not None,
+            background=POLICY.is_background(job.priority),
         )
         if held_s >= HELD_MAX_S and not (
             not POLICY.is_background(job.priority)
@@ -2765,7 +2774,7 @@ class BatchRunner(SliceHost):
             )
 
         decision = judge()
-        short = decision.short_bytes if decision.idle else 0
+        short = getattr(decision, "short_bytes", 0)
         if short and not job.__dict__.get("_idle_released"):
             # once per wait: looking again every few ms must not empty the prefix cache entry by entry
             job.__dict__["_idle_released"] = True
@@ -3723,8 +3732,8 @@ class BatchRunner(SliceHost):
             self._chunk_short = False  # the next step asks again
             self._step_restore(primary)
             if self._driver_jobs:
-                self._step_driver(primary)
-                gpu_used()
+                with gpu_work():
+                    self._step_driver(primary)
             self._resting = rest or idle_hold
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")

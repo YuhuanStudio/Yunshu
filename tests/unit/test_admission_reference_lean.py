@@ -50,7 +50,10 @@ def _fake_runner(refuse_at: int, *, supported: bool):
             return None
 
     class Ledger:
-        def want_idle_models(self, decision, held_s, background):
+        def want_idle_models(self, decision, waits, background):
+            pass
+
+        def go_for(self, gate, estimate, lives, committed, background):
             pass
 
         def would_refuse(self, est, committed, running, host=None):

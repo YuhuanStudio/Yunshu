@@ -4097,6 +4097,7 @@ class RealtimeSession:
                 for entry in manager.list_entries():
                     if entry.is_loaded and entry.engine is not None:
                         if getattr(entry, "model_id", None) == self.session.model:
+                            manager.hold_loaded(entry)
                             return entry.engine
                 # An explicit model must never silently use a different loaded model.
                 return None
@@ -4109,6 +4110,7 @@ class RealtimeSession:
                     and eng is not None
                     and (hasattr(eng, "generate_stream") or hasattr(eng, "stream_chat"))
                 ):
+                    manager.hold_loaded(entry)
                     return eng
 
         # Single engine

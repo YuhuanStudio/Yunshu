@@ -43,6 +43,8 @@
   "yunshu_engine/batch_runner.py:BACKGROUND_RETRY_S": "the Retry-After a stopped background request answers with; a protocol hint, not a tuning knob",
   "yunshu_gateway/routers/batches.py:CANCEL_GRACE_SECONDS": "how long a cancelled batch line may take to answer before its request is dropped (a wait bound)",
   "yunshu_gateway/routers/batches.py:WATCH_SECONDS": "how often a running batch line looks at its batch's cancel and expiry (a poll interval)",
+  "yunshu_engine/model_manager.py:UNLOAD_SHARE": "where unloading an idle model costs as much as having a part of it swapped out and back (derived from measured rates at the constant)",
+  "yunshu_engine/model_manager.py:LEAST_LOSS_MODELS": "bound of a search over all sets of idle models",
   "yunshu_engine/model_manager.py:SPARE_EVERY_S": "how often a held request may ask for idle models (a poll interval, not a tuning knob)",
   "yunshu_engine/model_manager.py:ROOM_POLL_S": "how often a load that waits for room looks again (a poll interval, not a tuning knob)",
   "yunshu_gateway/job_leases.py:LONG_WAIT_S": "how long background work may stand still before it is reported (decision 2 of the workstation core design); a report bound",

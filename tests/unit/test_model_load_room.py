@@ -476,48 +476,52 @@ def test_a_busy_load_keeps_its_retry_answer():
         EngineRegistry().resolution_error("m", MemoryBusyError("held", 5))
 
 
-def test_a_load_does_not_take_the_idle_models_own_memory(pool):
-    """Two idle models: the second load counted the first one's weights as free, and pushed them into the compressor
-    (B-542). The first is unloaded instead."""
+def _idle_ours(pool, ours):
+    """macOS would hand out the idle models' memory (``ours``) on top of what is free."""
+
+    def read():
+        mine = 0 if pool.gone else ours
+        return HostMemory(
+            TOTAL, pool.free["host"] + mine, 0, 1, pool.free["host"], mine
+        )
+
+    pool.ledger._read = pool.ledger.admission()._read = read
+
+
+@pytest.mark.parametrize("new,gone", [(30, []), (47, []), (48, ["old"]), (59, ["old"])])
+def test_a_load_that_would_push_most_of_an_idle_model_out_unloads_it(pool, new, gone):
+    """Two idle models: the second load pushed the first one's weights into the compressor (B-542). Compressing a part is
+    cheaper than loading all of it again; from 0.7 of its size on it is not."""
     pool.manager.max_memory_bytes = None
     pool.add("old", 40 * GB, loaded=True)
-    pool.add("new", 40 * GB)
-    # 20 free, and 40 of the idle model that macOS would hand out
+    pool.add("new", new * GB)
     pool.free["host"] = 20 * GB
-    pool.ledger._read = pool.ledger.admission()._read = lambda: HostMemory(
-        TOTAL,
-        pool.free["host"] + (0 if pool.gone else 40 * GB),
-        0,
-        1,
-        pool.free["host"],
-        0 if pool.gone else 40 * GB,
-    )
+    _idle_ours(pool, 40 * GB)
     asyncio.run(pool.manager.get_engine("new"))
-    assert pool.gone == ["old"]
+    assert pool.gone == gone
 
 
-def test_a_load_that_fits_by_compressing_does_not_wait_for_nothing(pool, monkeypatch):
-    """The idle model is pinned, so nothing of ours can go: the load starts at once, as it did."""
-    monkeypatch.setattr(model_manager, "IDLE_WAIT_S", 30.0)
-    monkeypatch.setattr(MemoryLedger, "HOLD_MAX_S", 60.0)
-    pool.add("kept", 40 * GB, loaded=True, pinned=True)
-    pool.add("new", 30 * GB)
-    pool.ledger._read = pool.ledger.admission()._read = lambda: HostMemory(
-        TOTAL, 60 * GB, 0, 1, 20 * GB, 40 * GB
-    )
-    asyncio.run(asyncio.wait_for(pool.manager.get_engine("new"), 2))
-    assert pool.gone == []
+def test_a_load_that_does_not_fit_takes_the_smallest_model_that_is_enough(pool):
+    pool.add("big", 30 * GB, loaded=True, last=1.0)
+    pool.add("small", 10 * GB, loaded=True, last=2.0)
+    pool.add("new", 25 * GB)
+    pool.free["host"] = 20 * GB
+    asyncio.run(pool.manager.get_engine("new"))
+    assert pool.gone == ["small"]
 
 
-def test_a_request_that_is_short_unloads_idle_models_only_when_that_helps(pool):
+def test_a_model_goes_for_a_request_only_while_it_still_waits(pool):
     pool.add("old", 10 * GB, loaded=True, last=1.0)
-    pool.add("new", 10 * GB, loaded=True, last=2.0)
     pool.add("chat", 10 * GB, loaded=True, active=True, last=0.0)
-    unload = pool.manager.unload_idle_models
-    assert asyncio.run(unload(30 * GB)) == [] and pool.gone == []
-    assert asyncio.run(unload(8 * GB)) == ["old"]
-    assert asyncio.run(unload(8 * GB)) == ["new"]
-    assert asyncio.run(unload(1 * GB)) == []  # the model in use stays
+
+    def unload(missing, must=True):
+        return asyncio.run(pool.manager.unload_idle_models(lambda: missing, must))
+
+    assert unload(0) == []  # it was served, or has left, before the lock was free
+    assert unload(11 * GB) == []  # not enough: a model would go for nothing
+    assert unload(6 * GB, must=False) == []
+    assert unload(6 * GB) == ["old"]
+    assert unload(1 * GB) == []  # the model in use stays
 
 
 def test_a_held_request_asks_for_idle_models(pool, monkeypatch):
@@ -525,20 +529,19 @@ def test_a_held_request_asks_for_idle_models(pool, monkeypatch):
     pool.free["host"] = 20 * GB
     asked = []
 
-    def spare(short):
-        asked.append(short)
+    def spare(missing, must):
+        asked.append((missing(), must))
         pool.free["host"] = 60 * GB
         pool.ledger.admission().forget()
 
     pool.ledger.unload_idle_models = spare
-    pool.ledger.has_idle_models = lambda: True
 
     async def image(estimate):
         async with pool.ledger.request("image", estimate):
             pass
 
     asyncio.run(asyncio.wait_for(image(30 * GB), 4))
-    assert len(asked) == 1 and asked[0] >= 10 * GB
+    assert len(asked) == 1 and asked[0][0] >= 10 * GB and asked[0][1]
     asked.clear()
     pool.free["host"] = 20 * GB
     pool.ledger.admission().forget()
@@ -549,3 +552,15 @@ def test_a_held_request_asks_for_idle_models(pool, monkeypatch):
     finally:
         current_priority.reset(token)
     assert asked == []  # background work unloads nobody's model
+
+
+def test_a_request_found_loaded_models_are_held_like_asked_ones(pool):
+    """A Realtime session finds its chat model by looking: it could go between two turns (review H92)."""
+    entry = pool.add("chat", 10 * GB, loaded=True)
+    with lease_scope():
+        pool.manager.hold_loaded(entry)
+        pool.manager.hold_loaded(entry)
+        assert entry.leases == 1 and pool.manager._eviction_order() == []
+    assert entry.leases == 0
+    pool.manager.hold_loaded(entry)  # outside a request: nothing to hold it for
+    assert entry.leases == 0

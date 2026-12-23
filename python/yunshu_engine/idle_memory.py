@@ -34,6 +34,7 @@ state lock, so nothing waits on a contended GPU eval (2.3-2.6 s measured in prod
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import inspect
 import logging
@@ -41,7 +42,7 @@ import math
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any, cast
 
 from . import power
@@ -282,6 +283,10 @@ class IdleMemory:
             self._beat()
         except Exception:  # noqa: BLE001
             logger.debug("idle heartbeat failed", exc_info=True)
+            if (
+                self._protected
+            ):  # a job may run for hours: one failed beat must not end the guard
+                self._arm_beat(left)
             return
         with self._lock:
             # re-check: a request that arrived during the beat closed the window
@@ -399,6 +404,8 @@ def wants_wired_limit(model_bytes: int, limit: int) -> bool:
 # 12-23 with ``scripts/research/idle_weights_probe.py``)
 GPU_KEEPS_S = 2.0
 _GPU_USED_AT = float("-inf")
+_GPU_WORK = 0
+_GPU_LOCK = threading.Lock()
 _BEAT_OPERAND = None
 _WIRED_BEFORE: int | None = None
 
@@ -438,15 +445,23 @@ def wired_wanted(model) -> bool:
         return False
 
 
-def gpu_used() -> None:
-    """GPU work of ours has just ended (a step, a beat, an image, a transcription)."""
-    global _GPU_USED_AT
-    _GPU_USED_AT = time.monotonic()
+@contextlib.contextmanager
+def gpu_work() -> Iterator[None]:
+    """GPU work of ours: a step, a beat, an image, a transcription, a model load."""
+    global _GPU_USED_AT, _GPU_WORK
+    with _GPU_LOCK:
+        _GPU_WORK += 1
+    try:
+        yield
+    finally:
+        with _GPU_LOCK:
+            _GPU_WORK -= 1
+            _GPU_USED_AT = time.monotonic()
 
 
 def gpu_rests() -> bool:
-    """No GPU work for so long that our memory is not wired any more."""
-    return time.monotonic() - _GPU_USED_AT > GPU_KEEPS_S
+    """No GPU work of ours, and none for so long that our memory is not wired any more."""
+    return _GPU_WORK == 0 and time.monotonic() - _GPU_USED_AT > GPU_KEEPS_S
 
 
 def wired_held() -> bool:
@@ -488,9 +503,9 @@ def _beat() -> None:
     global _BEAT_OPERAND
     if _BEAT_OPERAND is None:
         _BEAT_OPERAND = mx.ones((256, 256))
-    mx.eval(_BEAT_OPERAND @ _BEAT_OPERAND)
-    mx.synchronize()
-    gpu_used()
+    with gpu_work():
+        mx.eval(_BEAT_OPERAND @ _BEAT_OPERAND)
+        mx.synchronize()
 
 
 def _release_wired() -> None:

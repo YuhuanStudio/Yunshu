@@ -22,6 +22,7 @@ import contextlib
 import contextvars
 import gc
 import importlib
+import itertools
 import json
 import logging
 import threading
@@ -35,7 +36,13 @@ from typing import TYPE_CHECKING, Any
 import mlx.core as mx
 
 from .arch.formats import engine_kind
-from .memory_admission import GIB, IDLE_WAIT_S, MemoryBusyError
+from .idle_memory import gpu_work
+from .memory_admission import (
+    COMPRESS_FREELY_BYTES,
+    GIB,
+    IDLE_WAIT_S,
+    MemoryBusyError,
+)
 from .memory_ledger import Kind, Lease, get_ledger, plan_fit
 from .request_tracker import current_priority, current_request_info
 from .serving.work_scheduler import POLICY, PRESENCE
@@ -53,6 +60,11 @@ _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.Contex
 ROOM_POLL_S = 0.25
 # a request held for memory asks for idle models this often at most
 SPARE_EVERY_S = 1.0
+# Unload an idle model instead of letting macOS compress a part of it only when at least this share of it is missing.
+# Weights do not compress, so the part goes to the SSD and back (43 GB came back in 16.6 s, 2.6 GB/s, and it was written
+# before); loading runs at about 2 GB/s (Qwen4, 36 GiB in 15 to 22 s). Both cost the same at about 0.7 of the size.
+UNLOAD_SHARE = 0.7
+LEAST_LOSS_MODELS = 10  # all sets of so many are tried
 
 
 class LeaseScope:
@@ -844,6 +856,13 @@ class ModelManager:
             scope.add(entry)  # no await between load completion and the lease
         return engine
 
+    def hold_loaded(self, entry: ModelEntry) -> None:
+        """The request (or the session of a socket) uses a model it found loaded: it holds it like one it asked for, so it
+        cannot be unloaded between two turns."""
+        scope = _lease_scope_var.get()
+        if scope is not None and scope not in entry.holders:
+            scope.add(entry)
+
     def cancel_load(self, model_id: str) -> bool:
         """End a load: one that waits for room at its next look, an executing one by safe disposal (its MLX executor
         thread is never cancelled)."""
@@ -982,7 +1001,8 @@ class ModelManager:
             counted = False  # entry.lease holds the weights in the ledger
             owned_model = None  # the model object registered in ModelRegistry
             try:
-                engine = await self._create_and_load_engine(entry, engine_config)
+                with gpu_work():
+                    engine = await self._create_and_load_engine(entry, engine_config)
 
                 if model_id in self._cancelled_loads:
                     await engine.stop()
@@ -1371,8 +1391,8 @@ class ModelManager:
 
     async def _make_room(self, entry: ModelEntry, wait: _RoomWait) -> str | None:
         """Room for ``entry``'s weights: in the residency budget, in the model slots, and in the memory that is free now
-        (every other request's promise and our caches counted). Gives back caches, then idle models, least recently
-        used first, then models only background requests use (those end with a retryable error). None when there is room; else why not yet, with nothing evicted. Caller MUST hold ``self._lock``."""
+        (every other request's promise and our caches counted). Gives back caches, then the idle models whose loss is
+        smallest, then models only background requests use (those end with a retryable error). None when there is room; else why not yet, with nothing evicted. Caller MUST hold ``self._lock``."""
         needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
         self._refuse_what_never_fits(entry, needed)
         wait.ours, wait.memory = True, False
@@ -1409,26 +1429,34 @@ class ModelManager:
         if short > 0 and self._ledger.coming_bytes() > 0:
             wait.memory = True  # the cache gave it back; it is free once the SSD has it: no model goes for it
             return "the prefix cache is being written to the SSD"
-        for e in order[take:]:
-            # background rows give their memory up first; their model goes only if that is not enough
-            if short <= 0 or (e in paused and PRESENCE.background_holds_memory()):
-                break
-            victims.append(e)
-            short -= e.estimated_bytes
+        kept = [e for e in order[take:] if e not in paused]
         if short > 0:
+            more = self._least_loss(kept, short, must=True) or kept
+            victims += more
+            short -= sum(e.estimated_bytes for e in more)
+            for e in order[take:]:
+                # background rows give their memory up first; their model goes only if that is not enough
+                if short <= 0 or PRESENCE.background_holds_memory():
+                    break
+                if e in paused:
+                    victims.append(e)
+                    short -= e.estimated_bytes
+        if short <= 0:
+            # it fits when macOS compresses idle memory. If that is mostly an idle model of ours, unload that instead
+            freed = sum(e.estimated_bytes for e in victims)
+            ours = self._ledger.load_shortfall(
+                entry.estimated_bytes - freed, keep_ours=True
+            )
+            if ours >= COMPRESS_FREELY_BYTES:
+                rest = [e for e in kept if e not in victims]
+                victims += self._least_loss(rest, ours, must=False)
+        else:
             wait.ours = self._ledger.working() or any(
                 self._held(e) or idle_state(e.engine) == "active"
                 for e in self._loaded()
             )
             wait.memory = True
-            # nothing of ours is left to go, and with idle memory compressed it fits: no reason to let the user wait
-            fits = not PRESENCE.background_holds_memory() and not (
-                self._ledger.load_shortfall(
-                    entry.estimated_bytes - sum(e.estimated_bytes for e in victims),
-                    compress=True,
-                )
-            )
-            if wait.ours or not (wait.gave_up_on_others or fits):
+            if wait.ours or not wait.gave_up_on_others:
                 return f"{short / GIB:.1f} GiB more must be free first"
             # only other programs hold it: macOS can take it back from them, as it always did for a load
             logger.warning(
@@ -1592,14 +1620,16 @@ class ModelManager:
         keep-alive / TTL unload. Runs until cancelled."""
         loop = asyncio.get_running_loop()
 
-        def spare(short: int) -> None:  # any thread; a held request asks at every poll
+        def spare(missing: Callable[[], int], must: bool) -> None:
+            # any thread; a held request asks at every poll
             now = time.monotonic()
             if now - self._sparing >= SPARE_EVERY_S:
                 self._sparing = now
-                asyncio.run_coroutine_threadsafe(self.unload_idle_models(short), loop)
+                asyncio.run_coroutine_threadsafe(
+                    self.unload_idle_models(missing, must), loop
+                )
 
         self._ledger.unload_idle_models = spare
-        self._ledger.has_idle_models = lambda: bool(self._eviction_order())
         while True:
             try:
                 if self.max_memory_bytes:
@@ -1621,24 +1651,43 @@ class ModelManager:
                 logger.error("model manager sweep failed", exc_info=True)
             await asyncio.sleep(poll_s)
 
-    async def unload_idle_models(self, short: int) -> list[str]:
-        """Unload models nobody uses, least recently used first, for a request that lacks ``short`` bytes. None goes when
-        all of them together are not enough. Returns the ids."""
+    @staticmethod
+    def _least_loss(
+        order: list[ModelEntry], missing: int, *, must: bool
+    ) -> list[ModelEntry]:
+        """The idle models to unload for ``missing`` bytes: the set with the smallest size that gives them back, of equal
+        ones the least recently used. Empty when all of them are not enough. ``must`` False: empty as well when less than
+        ``UNLOAD_SHARE`` of that set is missing; it is cheaper then to let macOS compress that part."""
+        best: list[ModelEntry] = []
+        size = 0
+        for n in range(1, len(order[:LEAST_LOSS_MODELS]) + 1):
+            for some in itertools.combinations(order[:LEAST_LOSS_MODELS], n):
+                total = sum(e.estimated_bytes for e in some)
+                if total >= missing and (not best or total < size):
+                    best, size = list(some), total
+        return best if must or missing >= UNLOAD_SHARE * size else []
+
+    async def unload_idle_models(
+        self, missing: Callable[[], int], must: bool
+    ) -> list[str]:
+        """Unload models nobody uses for a request that lacks ``missing()`` bytes, asked again here: the request may have
+        been served or have left meanwhile. Returns the ids."""
         gone: list[str] = []
         async with self._lock:
-            order = self._eviction_order()
-            if sum(e.estimated_bytes for e in order) < short:
+            short = missing()
+            if short <= 0:
                 return gone
-            for e in order:
-                if short <= 0:
-                    break
+            for e in self._least_loss(self._eviction_order(), short, must=must):
                 if await self._unload_model_locked(e.model_id):
-                    short -= e.estimated_bytes
                     gone.append(e.model_id)
                     self._eviction_stats["pressure_evictions"] += 1
         if gone:
             self._ledger.admission().forget()
-            logger.warning("Unloaded %s: a request needs the memory", ", ".join(gone))
+            logger.warning(
+                "Unloaded %s: a request needs %.1f GiB more",
+                ", ".join(gone),
+                short / GIB,
+            )
         return gone
 
     async def _evict_lru_model(self) -> str | None:
@@ -2065,8 +2114,7 @@ class ModelManager:
         """
         # No new load starts from here, whether or not a model is resident yet
         self._shutting_down = True
-        self._ledger.unload_idle_models = lambda short: None
-        self._ledger.has_idle_models = lambda: False
+        self._ledger.unload_idle_models = lambda missing, must: None
         # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):
             event.set()

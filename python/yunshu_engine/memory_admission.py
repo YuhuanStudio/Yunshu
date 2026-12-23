@@ -54,35 +54,46 @@ SWAP_GROWTH_BYTES = 512 << 20
 SWAP_WINDOW_S = 60.0
 
 
+# Compressing this much and getting it back costs well under a second (12-23: 43 GB came back in 16.6 s), so nothing is
+# ended or unloaded for less.
+COMPRESS_FREELY_BYTES = 2 * GIB
+
+
 @dataclass(frozen=True)
 class HostMemory:
     """One reading of this Mac's memory. ``room`` is the one answer to "how much may something new take"; everything
     that asks goes through it."""
 
     total: int
-    # what macOS can hand out if it has to: free pages, and memory programs hold but have not used for a moment (it is
+    # what macOS hands out when it has to: free pages, and memory programs hold but have not used for a moment (it is
     # compressed then). Our own idle model is such memory too
     available: int
     swap_used: int
     level: int = LEVEL_NORMAL
     # the part of it no program holds (free, file cache, purgeable). None: not read
     unclaimed: int | None = None
-    # our own MLX memory while the GPU rests (``own_idle_bytes``). Some of it is in ``available``: 40 % a minute after the
-    # last request, more as time goes on, and the kernel does not say how much
+    # our own MLX memory while the GPU rests (``own_idle_bytes``). A part of it is in ``available``: 40 % a minute after
+    # the last request, more as time goes on, and the kernel does not say how much
     own_idle: int = 0
 
     def room(self, *, squeeze: bool) -> int:
-        """Bytes something new may take. Never our own idle memory: a model that is pushed out answers its next chat
-        after 16 s (12-23), so it is unloaded on purpose or left alone.
-
-        ``squeeze``: the user waits for it (a request, a model load, the wired limit of a reply), so macOS may compress
-        what other programs hold and do not use, as it does for any program. False for work that can wait (jobs beside
-        the server): it takes only what nobody holds."""
-        idle_too = max(0, self.available - self.own_idle)
+        """Bytes something new may take. ``squeeze``: a person waits for it (a request and its chunks, a model load), so
+        macOS may compress what nobody uses at the moment, as it does for any program. False for work that can wait
+        (jobs beside the server): it takes only what nobody holds."""
+        if squeeze:
+            return max(0, self.available)
         if self.unclaimed is None:
-            return idle_too
-        nobodys = min(self.available, self.unclaimed)
-        return max(nobodys, idle_too) if squeeze else nobodys
+            return self.without_ours()
+        return max(0, min(self.available, self.unclaimed))
+
+    def without_ours(self) -> int:
+        """The part of ``room(squeeze=True)`` that is there without compressing our own idle model. At least: what is ours
+        in ``available`` is not known, so all of it is taken off. Never a reason to let a person wait; it says when
+        something of ours should go instead (``MemoryLedger.go_for``)."""
+        rest = max(0, self.available - self.own_idle)
+        if self.unclaimed is None:
+            return rest
+        return max(rest, min(self.available, self.unclaimed))
 
 
 def default_reserve_bytes(total: int) -> int:
@@ -202,8 +213,7 @@ def _vm_pages() -> tuple[_VMStats64, int] | None:
 
 
 def available_bytes() -> int | None:
-    """``vm_stat``'s free + inactive + speculative + purgeable pages. A part of ``read_host``: what may be taken is
-    ``HostMemory.room``."""
+    """``vm_stat``'s free + inactive + speculative + purgeable pages."""
     read = _vm_pages()
     if read is None:
         return None
@@ -551,9 +561,7 @@ class Decision:
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
     idle: bool = False  # held with nothing of ours running: the bounded wait counts
     busy: bool = False  # a refusal because other programs hold the memory: retry (503), never "prompt too long"
-    short_bytes: int = (
-        0  # held: bytes short (release idle caches, then idle models, then re-judge)
-    )
+    short_bytes: int = 0  # held with nothing of ours running: bytes short (release idle caches, then re-judge)
 
 
 # How long a request with nothing else of ours running waits for memory another program holds before it is refused as
@@ -593,8 +601,6 @@ class HostAdmission:
         self.reserve = reserve_bytes
         # bytes of APC RAM entries: evictable before a prefill, so they are free room for admission
         self.apc_resident: Callable[[], int] = lambda: 0
-        # whether something of ours can still go for a request: a leased job, background rows, an idle model
-        self.can_give: Callable[[], bool] = lambda: False
         # bytes of a finished reply's cache the runner holds for its follow-up: dropped on demand, so free room for admission
         self.held_release: Callable[[], int] = lambda: 0
         self._reclaimable = reclaimable
@@ -657,14 +663,17 @@ class HostAdmission:
         with self._lock:
             self._cached_at = -1e9
 
-    def available(self, *, compress: bool = False) -> int | None:
-        """Bytes a request or a load may still take: the host's room and our freed buffers, minus what outside jobs were
-        promised, bounded by the configured ceiling when one is set. ``compress``: with all idle memory compressed, our
-        own model's too; the last resort."""
+    def available(self) -> int | None:
+        """Bytes a request or a load may still take: the host's room for what a person waits for and our freed buffers,
+        minus what outside jobs were promised, bounded by the configured ceiling when one is set."""
         host = self.host()
-        if host is None:
-            return self._bounded(None)
-        return self._bounded(host.available if compress else host.room(squeeze=True))
+        return self._bounded(None if host is None else host.room(squeeze=True))
+
+    def missing_without_ours(self, need: int) -> int:
+        """Bytes of ``need`` that macOS would take from our own idle memory (at most)."""
+        host = self.host()
+        free = self._bounded(None if host is None else host.without_ours())
+        return 0 if free is None else max(0, need - free)
 
     def _bounded(self, room: int | None) -> int | None:
         limits = []
@@ -707,10 +716,7 @@ class HostAdmission:
             # reserve, whatever pressure and swap say) is served at once, as an idle server always served it
             if estimate <= live:
                 return Decision(True)
-            if not self.can_give() and self._fits_compressed(estimate, committed):
-                # nothing of ours to wait for: macOS makes the room, as it does for any program
-                return Decision(True)
-            return self._idle_short(estimate, live, waited_s, committed)
+            return self._idle_short(estimate, live, waited_s)
         why = None
         if host is not None and host.level >= LEVEL_CRITICAL:
             why = "host memory pressure is critical"
@@ -728,19 +734,11 @@ class HostAdmission:
         if why is None:
             return Decision(True)
         self.hold_checks += 1
-        return Decision(
-            False,
-            "memory",
-            why,
-            short_bytes=max(0, estimate + self.reserve - live),
-        )
+        return Decision(False, "memory", why)
 
-    def _idle_short(
-        self, estimate: int, live: int, waited_s: float, committed: int
-    ) -> Decision:
-        """A request that does not fit what is free while nothing of ours runs: release what we keep, idle models
-        included (``short_bytes``), and wait ``IDLE_WAIT_S`` for that and for other programs. What fits then only by
-        compressing idle memory, our own model's too, is served all the same; else refuse as busy."""
+    def _idle_short(self, estimate: int, live: int, waited_s: float) -> Decision:
+        """A request that does not fit what is free while nothing of ours runs: release what we keep (``short_bytes``),
+        wait ``IDLE_WAIT_S`` for other programs, then refuse as busy."""
         self.hold_checks += 1
         short = estimate - live
         why = f"needs {estimate / GIB:.2f} GiB, {max(0, live) / GIB:.2f} GiB free"
@@ -755,11 +753,6 @@ class HostAdmission:
         # what fits once our own releasable caches go (another host's admission releases them after the verdict)
         if short <= max(0, int(self.apc_resident())) + self.held_bytes():
             return Decision(True)
-        if self._fits_compressed(estimate, committed):
-            logger.warning(
-                "Memory admission: served by compressing idle memory (%s)", why
-            )
-            return Decision(True)
         return Decision(
             False,
             "memory_busy",
@@ -770,11 +763,6 @@ class HostAdmission:
             busy=True,
             short_bytes=short,
         )
-
-    def _fits_compressed(self, estimate: int, committed: int) -> bool:
-        """Whether it fits when macOS compresses all idle memory, our own model's too."""
-        most = self.available(compress=True)
-        return most is not None and estimate <= most - committed
 
     def pressure_shortfall(self) -> int:
         """Bytes to free from reclaimable caches so the host is back above its reserve (0 when

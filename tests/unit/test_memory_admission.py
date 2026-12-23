@@ -1009,32 +1009,42 @@ def test_a_declared_workspace_bound_applies_from_its_context_and_never_above_the
 
 
 @pytest.mark.parametrize(
-    "available,unclaimed,own_idle,waited_for,for_jobs",
+    "available,unclaimed,own_idle,waited_for,without_ours,for_jobs",
     [
         (
             75,
             25,
             36,
+            75,
             39,
             25,
         ),  # 12-23: 36 of the 75 were the idle model, 14 other programs'
-        (75, 25, 0, 75, 25),  # its weights are wired: what is idle is other programs'
+        (
+            75,
+            25,
+            0,
+            75,
+            75,
+            25,
+        ),  # its weights are wired: what is idle is other programs'
         (
             30,
             25,
             36,
+            30,
             25,
             25,
         ),  # its pages are not in the reading yet: never below what nobody holds
-        (40, 60, 0, 40, 40),  # file cache in use is not free
-        (40, None, 10, 30, 30),  # the split could not be read
+        (40, 60, 0, 40, 40, 40),  # file cache in use is not free
+        (40, None, 10, 40, 30, 30),  # the split could not be read
     ],
 )
-def test_room_never_counts_our_own_idle_model(
-    available, unclaimed, own_idle, waited_for, for_jobs
+def test_who_may_take_what(
+    available, unclaimed, own_idle, waited_for, without_ours, for_jobs
 ):
     host = ma.HostMemory(128, available, 0, 1, unclaimed, own_idle)
     assert host.room(squeeze=True) == waited_for
+    assert host.without_ours() == without_ours
     assert host.room(squeeze=False) == for_jobs
 
 
@@ -1048,44 +1058,10 @@ def test_our_memory_is_idle_only_while_the_gpu_rests(monkeypatch):
     # the raised limit alone wires nothing (measured 12-23)
     monkeypatch.setattr(idle_memory, "_WIRED_BEFORE", 0)
     monkeypatch.setattr(idle_memory, "_GPU_USED_AT", time.monotonic() - 3)
+    monkeypatch.setattr(idle_memory, "_GPU_WORK", 0)
     assert ma.own_idle_bytes() == 38
-    idle_memory.gpu_used()
+    with idle_memory.gpu_work():
+        # a step longer than two seconds is work all the same
+        monkeypatch.setattr(idle_memory, "_GPU_USED_AT", time.monotonic() - 3)
+        assert ma.own_idle_bytes() == 0
     assert ma.own_idle_bytes() == 0
-
-
-def _host_gate(available, unclaimed, own_idle, reserve=6, can_give=True):
-    gate = ma.HostAdmission(
-        reserve_bytes=reserve * GIB,
-        read=lambda: ma.HostMemory(
-            128 * GIB, available * GIB, 0, 1, unclaimed * GIB, own_idle * GIB
-        ),
-        ttl_s=0.0,
-    )
-    gate.can_give = lambda: can_give
-    return gate
-
-
-def test_a_request_served_before_is_served_at_once_when_nothing_of_ours_can_go():
-    """A small Mac: the only model, a browser. Holding the request would only cost the user 5 s and the prefix cache."""
-    assert _host_gate(6, 2, 5, can_give=False).decide(3 * GIB, 0, False).admit
-    assert not _host_gate(6, 2, 5, can_give=False).decide(7 * GIB, 0, False).admit
-
-
-def test_a_request_served_before_is_still_served():
-    """45 GiB fitted the old reading (75, the idle model in it). It is short of 39 now: held while a leased job, background
-    rows or idle models go, and after the bounded wait it is served by compressing, never refused."""
-    gate = _host_gate(75, 25, 36)
-    first = gate.decide(45 * GIB, 0, False)
-    assert not first.admit and first.idle and not first.refuse
-    assert first.short_bytes == int(45 * GIB * (1 + ma.ESTIMATE_MARGIN)) - 39 * GIB
-    assert gate.decide(45 * GIB, 0, False, waited_s=ma.IDLE_WAIT_S).admit
-    beyond = gate.decide(80 * GIB, 0, False, waited_s=ma.IDLE_WAIT_S)
-    assert beyond.refuse and beyond.busy
-
-
-def test_a_request_beside_running_work_says_how_much_is_missing():
-    gate = _host_gate(40, 25, 20)
-    held = gate.decide(18 * GIB, 0, True)
-    need = int(18 * GIB * (1 + ma.ESTIMATE_MARGIN))
-    assert not held.admit and not held.idle
-    assert held.short_bytes == need + 6 * GIB - 25 * GIB

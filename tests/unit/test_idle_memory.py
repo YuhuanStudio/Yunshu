@@ -547,3 +547,19 @@ def test_a_busy_runner_is_not_touched_by_the_guard():
     idle.protect(False)
     assert log == []
     idle.close()
+
+
+def test_one_failed_beat_does_not_end_the_guard():
+    log, busy, held = [], {"busy": False}, [False]
+    idle = _guarded(log, busy, held)
+
+    def beat():
+        log.append("beat")
+        if log.count("beat") == 2:
+            raise RuntimeError("the GPU was reset")
+
+    idle._beat = beat
+    idle.protect(True)
+    assert _wait(lambda: log.count("beat") > 5)
+    idle.protect(False)
+    idle.close()
