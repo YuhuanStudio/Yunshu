@@ -56,6 +56,15 @@ def test_linear_router_is_fp32_and_the_block_keeps_the_hidden_dtype():
     assert b(x).dtype == mx.bfloat16
 
 
+def test_the_weight_reading_kernels_still_see_a_plain_linear_router():
+    gate = nn.Linear(64, 8, bias=False)
+    b = Block(gate)
+    router_fp32.install(b)
+    assert type(gate) is not nn.Linear
+    assert router_fp32.stock_class(gate) is nn.Linear
+    assert router_fp32.stock_class(nn.Identity()) is nn.Identity
+
+
 def test_quantized_router_is_dequantized_with_fp32_scales():
     gate = nn.Linear(64, 8, bias=True)
     gate.weight, gate.bias = _bf16((8, 64), 2), _bf16((8,), 3)

@@ -43,6 +43,7 @@ import numpy as np
 
 from yunshu_engine import engagement, fallbacks, module_cache, settings
 from yunshu_engine.arch.qwen4.kernels.omlx_counters import COUNTERS
+from yunshu_engine.kernels import router_fp32
 from yunshu_engine.kernels.omlx.module_cache import cached_per_module
 
 logger = logging.getLogger(__name__)
@@ -2167,7 +2168,7 @@ def _fold_blockers(block) -> str:
             )
         )
     router = block.get("gate")
-    if not _is_expert_class(router, nn.Linear):
+    if router_fp32.stock_class(router) is not nn.Linear:
         out.append(f"router gate class {type(router).__name__} is not nn.Linear")
     elif "bias" in router:
         out.append("router gate has a bias term")
@@ -2234,7 +2235,7 @@ def _build_plan_unrecorded(block) -> _Plan | None:
     gate = block.get("gate")
     router_logits = None
     if (
-        _is_expert_class(gate, nn.Linear)
+        router_fp32.stock_class(gate) is nn.Linear
         and "bias" not in gate
         and gate["weight"].shape[-1] == hidden
         and gate["weight"].dtype == dtype

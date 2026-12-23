@@ -472,6 +472,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/tensorfold/lane_widen.py": "4 linear",
     "yunshu_engine/kernels/tensorfold/lane_widen_m5.py": "4 linear",
     "yunshu_engine/kernels/row_lockstep.py": "4 linear",
+    "yunshu_engine/kernels/router_fp32.py": "other",  # the MoE router's matvec widened to fp32 (class swaps); picks and experts stay their mechanisms'
     "yunshu_engine/kernels/moe_rows.py": "other",  # the stacked sparse-MoE block of lockstep rows: a call-structure wrapper (park, stack on the batch axis, split); every projection / gather inside it is the row_lockstep / window_rows arithmetic, no kernel of its own (MODM MS-047)
     "yunshu_engine/kernels/layer_rows.py": "other",  # the stacked decoder layer of lockstep rows: a call-structure wrapper (park at the layer, stack the rows on the batch axis, split); the projections, norms and the per-row attention inside it are the model's own (native_rows blocks)
     "yunshu_engine/kernels/prefill_window.py": "other",  # bounded in-flight prompt spans (two decoder layers submitted at once): a scheduling wrapper, no arithmetic

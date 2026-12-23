@@ -111,6 +111,14 @@ class _RoundOnce:
         return y
 
 
+def stock_class(module: Any) -> type:
+    """``type(module)`` without this module's swap: the kernels that read a router's weights themselves accept the
+    model's exact class only, and the swap changes no weight."""
+    cls = type(module)
+    base: type = cls.__dict__.get("_router_fp32_base", cls)
+    return base
+
+
 def _swap(module: Any, mixin: type) -> None:
     cls = type(module)
     if issubclass(cls, mixin):
@@ -120,7 +128,11 @@ def _swap(module: Any, mixin: type) -> None:
         swapped = _CLASSES[(cls, mixin)] = type(
             cls.__name__,
             (mixin, cls),
-            {"__module__": cls.__module__, "__qualname__": cls.__qualname__},
+            {
+                "__module__": cls.__module__,
+                "__qualname__": cls.__qualname__,
+                "_router_fp32_base": cls,
+            },
         )
     _SWAPS.swap(module, swapped)
     install_registry.touched("kernels.router_fp32")
