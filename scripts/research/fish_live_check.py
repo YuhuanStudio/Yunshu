@@ -73,6 +73,21 @@ def breakdown(spoken_end: float, events: list[tuple[float, str]]) -> dict:
     return out
 
 
+def answered(
+    spoken_end: float | None, events: list[tuple[float, str]], status: str
+) -> bool:
+    """A completed reply to the whole clip: the turn's end was detected after its last sample was sent."""
+    return (
+        status == "completed"
+        and spoken_end is not None
+        and any(
+            k == "input_audio_buffer.speech_stopped" and t >= spoken_end
+            for t, k in events
+        )
+        and any(k == AUDIO and t >= spoken_end for t, k in events)
+    )
+
+
 def flow(audio: list[tuple[float, float]], words: list[float]) -> dict:
     """The longest silence a player would have inside the reply (``audio``: arrival time and seconds of each delta),
     and text deltas per second before the voice started and while it ran."""
@@ -124,7 +139,9 @@ def reference_cost(client, url, model, short, long) -> dict:
             if i:  # the first call warms up
                 rows.append((first - start, time.perf_counter() - start))
         out[name] = {
-            "reference_s": round((len(wav) - 44) / 48000, 1),
+            "reference_s": round(
+                (len(wav) - 44) / 2 / int.from_bytes(wav[24:28], "little"), 1
+            ),
             "first_ms": round(1000 * statistics.median(r[0] for r in rows)),
             "total_ms": round(1000 * statistics.median(r[1] for r in rows)),
         }
@@ -148,8 +165,10 @@ def realtime_turns(url, token, model, session, clips) -> list[dict]:
             events: list[tuple[float, str]] = []
             sound: list[tuple[float, float]] = []
             said, spoken_end, done, clock = "", None, False, time.perf_counter()
-            at = 0
-            while not done:
+            at, ended = 0, []
+            play_until = 0.0  # when a player would be through the reply's audio
+            # a real user answers after hearing the reply: the next clip waits for it
+            while not done or time.perf_counter() < play_until:
                 piece = pcm[at : at + chunk] if at < len(pcm) else bytes(chunk)
                 audio = base64.b64encode(piece).decode()
                 ws.send(
@@ -169,16 +188,21 @@ def realtime_turns(url, token, model, session, clips) -> list[dict]:
                         raise RuntimeError(f"turn {i + 1}: {ev['error']}")
                     if ev["type"] == AUDIO:  # PCM16 at 24 kHz, base64
                         sound.append((events[-1][0], len(ev["delta"]) * 3 / 4 / 48000))
+                        play_until = max(play_until, events[-1][0]) + sound[-1][1]
                     if ev["type"] == WORDS:
                         said += ev["delta"]
-                    done = done or (
-                        ev["type"] == "response.done"
-                        and ev["response"]["status"] == "completed"
+                    if ev["type"] == "response.done":
+                        ended.append(ev["response"]["status"])
+                        # a pause inside the question can end a turn early: that reply is not the measured one
+                        done = done or answered(spoken_end, events, ended[-1])
+                if not done and at > len(pcm) + 90 * 48000:
+                    seen = [k for _, k in events if not k.endswith(".delta")]
+                    raise RuntimeError(
+                        f"turn {i + 1}: no reply in 90 s of silence, after {seen[-12:]}"
                     )
-                if at > len(pcm) + 90 * 48000:
-                    raise RuntimeError(f"turn {i + 1}: no reply in 90 s of silence")
             row = breakdown(spoken_end, events)
             row.update(flow(sound, [t for t, k in events if k == WORDS]))
+            row["responses"] = ended
             row.update(turn=i + 1, question=TURNS[i], reply=said[:120])
             rows.append(row)
             print(json.dumps(row, ensure_ascii=False), flush=True)
@@ -216,7 +240,12 @@ def main():
         args.src,
         home,
         home / "server.log",
-        [f"YUNSHU_AUTH_TOKEN={token}", f"YUNSHU_REALTIME_TURN_MODEL={args.atd}"]
+        [
+            f"YUNSHU_AUTH_TOKEN={token}",
+            f"YUNSHU_REALTIME_TURN_MODEL={args.atd}",
+            # the throwaway server saves a voice: a full scratch volume must not refuse it (507)
+            "YUNSHU_CACHE_RESERVE_PCT=1",
+        ]
         + (["YUNSHU_REALTIME_AUDIO_INPUT=direct"] if args.hears else []),
         models_dir=str(mdir),
         token=token,

@@ -14,8 +14,10 @@ import tempfile
 from .heard_audio import wav_of
 
 SAVED_PREFIX = "voice_"
-# a reference shorter than this (an interrupted or one-word first reply) is lengthened by later replies
-GOOD_SECONDS = 5.0
+# the reference is read again before every sentence: 17 s cost 8 to 32 % more per sentence than 3 s. One shorter
+# than this (an interrupted or one-word first reply) is lengthened, never past MAX_SECONDS
+GOOD_SECONDS = 3.0
+MAX_SECONDS = 6.0
 
 
 def voice_id(value: object) -> object:
