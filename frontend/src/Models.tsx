@@ -373,6 +373,23 @@ export function Models({
                             modalities
                             className="wrap-name"
                           />
+                          {!model.loaded && !model.loading && fit && (
+                            <span
+                              data-testid={
+                                fit.verdict !== "unknown"
+                                  ? "fit-hint"
+                                  : undefined
+                              }
+                              data-verdict={
+                                fit.verdict !== "unknown"
+                                  ? fit.verdict
+                                  : undefined
+                              }
+                              className={`mt-0.5 block break-words text-xs ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
+                            >
+                              {fit.verdict !== "unknown" ? fit.text : ""}
+                            </span>
+                          )}
                           <FishAudioNotice model={model} />
                           {model.error && (
                             <p
@@ -392,7 +409,7 @@ export function Models({
                     >
                       {/* The cell is the state dot only (the word rides on its aria-label and tooltip); while loading, the
                         elapsed time sits on the same line and the bar hangs under it without adding height. */}
-                      <div className="relative flex w-full flex-wrap items-center justify-center gap-1.5">
+                      <div className="relative flex w-full items-center justify-center gap-1.5">
                         <StatusDot
                           tone={
                             model.error
@@ -419,21 +436,6 @@ export function Models({
                             className="tabular-nums text-xs text-muted-foreground"
                           >
                             <LoadingElapsed id={model.id} bare />
-                          </span>
-                        )}
-                        {!model.loaded && !model.loading && fit && (
-                          <span
-                            data-testid={
-                              fit.verdict !== "unknown" ? "fit-hint" : undefined
-                            }
-                            data-verdict={
-                              fit.verdict !== "unknown"
-                                ? fit.verdict
-                                : undefined
-                            }
-                            className={`basis-full whitespace-normal text-[10px] ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
-                          >
-                            {fit.verdict !== "unknown" ? fit.text : ""}
                           </span>
                         )}
                         {model.loading && (
