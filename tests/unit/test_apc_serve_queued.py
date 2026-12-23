@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -69,6 +70,9 @@ def test_an_evicted_checkpoint_serves_while_the_writer_has_it(slow, cache, ahead
         _evict(m, _ids(9 + i), cache(N))
     ids = _ids(1)
     _evict(m, ids, cache(N))
+    deadline = time.monotonic() + 5
+    while disk.queued_write_count() > ahead and time.monotonic() < deadline:
+        time.sleep(0.01)  # the writer picks the first one up
     assert disk.queued_write_count() == ahead  # none waits when it is the one in hand
     got, n = m.lookup_exact_cache([*ids, 5, 6, 7], extra_hash=0)
     assert n == N and got is not None
@@ -100,7 +104,10 @@ def test_the_coordinator_s_canonical_lookup_is_served_too(slow):
         "written": 0,
     }
     c.set_request(second, policy)
-    _evict(m, tuple(first[:256]), _kv(256))
+    ids = tuple(first[:256])
+    # what a real store records: the spans the checkpoint was prefilled in
+    m._span_plans[_sequence_hash(ids, 0, m.block_size)] = ()
+    _evict(m, ids, _kv(256))
     got = c.lookup(
         second,
         extra_hash=0,
