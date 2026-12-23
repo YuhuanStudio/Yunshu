@@ -1252,6 +1252,11 @@ legacy = "unit.api_parity_wire.dry"
 tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 note = "the parametrized test_probe runs the dry probe (PROBES['dry']) for each cell: the fields must reach the engine kwargs unchanged on every route"
 
+[[map]]
+legacy = "route_checks.job_leases"
+cells = ["job_leases"]
+note = "check, ask, grant, hold, give back and the refusals; that the process itself stops, goes on and is ended is asserted with real processes in tests/unit/test_external_jobs.py"
+
 [[unit]]
 legacy = "route_checks.maintenance_pause"
 tests = ["tests/unit/test_serving_pause.py::test_pause_unloads_and_refuses_loads_then_resume_returns_reload_list", "tests/unit/test_serving_pause.py::test_guard_refuses_inference_but_keeps_models_route", "tests/unit/test_serving_pause.py::test_pause_forces_after_drain_timeout"]
@@ -1281,5 +1286,13 @@ legacy = "realmodel.check_fish_atd_encoder"
 reason = "Fish causal encoder reference comparison needs a future model-specific verify cell and GPU"
 
 [[keep]]
+legacy = "realmodel.check_fish_omni_converter"
+reason = "Fish Thinker converter synthetic tensor check needs a future model-specific verify cell and GPU"
+
+[[keep]]
 legacy = "realmodel.check_fish_drama3"
 reason = "Drama-3 first-audio and real-time-factor measurement needs a future TTS verify cell and user-supplied checkpoint"
+
+[[keep]]
+legacy = "route_checks.lmstudio_native"
+reason = "LM Studio's native REST API: /api/v0 and /api/v1 models, chat plain and streamed; needs a cell on a served model"

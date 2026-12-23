@@ -7,6 +7,7 @@ passed in); the slice loop the runner runs on is ``slice_host.SliceHost``.
 
 from __future__ import annotations
 
+import functools
 import logging
 from typing import Any
 
@@ -16,6 +17,17 @@ from .arch import registry
 logger = logging.getLogger(
     "yunshu_engine.engine"
 )  # the engine's log channel (the load lines scripts read)
+
+# YUNSHU_APC_PERSIST=store: a tip that adds fewer tokens than this to what is on disk is not rewritten (a crash
+# re-prefills at most this many; estimated from a replay of a week of logged writes to save 54% of the bytes written; not measured)
+PERSIST_MIN_GAIN_TOKENS = 8192
+
+
+def reclaim_apc(apc, want: int) -> int:
+    """The ledger's APC source: bytes the SSD writer still holds are on their way, and asked again at once (as the
+    ledger does after a shed that "freed") it would empty the tier."""
+    rest = want - getattr(apc, "coming_bytes", lambda: 0)()
+    return int(apc.shed_ram(rest)) if rest > 0 else 0
 
 
 def note_missing_mtp_head(problem: str | None) -> None:
@@ -427,6 +439,7 @@ def build_batch_runner(eng: Any, model_path: str):
                 persist_on_store=(
                     not plan_only and settings.get("YUNSHU_APC_PERSIST") == "store"
                 ),
+                persist_min_gain=PERSIST_MIN_GAIN_TOKENS,
                 prefill_turn_boundary=(
                     settings.get("YUNSHU_NEXT_TURN_PREFILL") in ("boundary", "exact")
                 ),
@@ -463,7 +476,6 @@ def build_batch_runner(eng: Any, model_path: str):
         apc_admit=eng._apc_capacity_allows,
         draft_kind=draft_kind,
         executor=eng._executor,
-        prefix_invariant=eng._prefix_invariant_dispatch,
         head_drafter=head,
     )
     runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
@@ -513,9 +525,92 @@ def build_batch_runner(eng: Any, model_path: str):
         order=2,
     )
     runner.register_committed_source(f"llm:{owner}")
+    from . import vision_steps
+
+    runner.probe_render = lambda images: eng._apply_vlm_template_with_cache(
+        [
+            {
+                "role": "user",
+                "content": [
+                    part
+                    for i, path in enumerate(images)
+                    for part in (
+                        {"type": "text", "text": f"Picture {i}."},
+                        {"type": "image_url", "image_url": {"url": path}},
+                    )
+                ],
+            }
+        ],
+        enable_thinking=False,
+        max_images=len(images),
+    )
+    runner.probe_render_audio = lambda clips: eng._apply_vlm_template_with_cache(
+        [
+            {
+                "role": "user",
+                "content": [
+                    part
+                    for i in range(clips)
+                    for part in (
+                        {"type": "text", "text": f"Clip {i}."},
+                        {"type": "input_audio", "input_audio": {"data": ""}},
+                    )
+                ],
+            }
+        ],
+        enable_thinking=False,
+        num_audios=clips,
+    )
+    cache_gb = settings.get("YUNSHU_VISION_CACHE_GB")
+    images = vision_steps.tower_supported(eng._model)
+    hears = getattr(eng, "_has_audio", False) is True
+    if (cache_gb is None or cache_gb > 0) and (images or hears):
+        from .apc_manager import total_memory_bytes
+        from .feature_cache import FeatureStore, default_bytes
+
+        config = eng._model.config
+        width = (
+            config.vision_config.out_hidden_size
+            if images
+            else getattr(getattr(config, "text_config", None), "hidden_size", 4096)
+        )
+        limit = (
+            int(cache_gb * 2**30)
+            if cache_gb is not None
+            else default_bytes(width, total_memory_bytes())
+        )
+        store = FeatureStore(limit)
+        runner.feature_store = store if images else None
+        runner.audio_store = store if hears else None
+        logger.info("Media feature cache: %.0f MiB", limit / 2**20)
+        # given back first: a medium costs one tower pass to encode again
+        runner.register_ledger_source(
+            f"image_features:{owner}", store.nbytes, store.reclaim, order=0
+        )
+    runner.weights_lease = lambda: getattr(eng, "weights_lease", None)
+    if (
+        runner.apc_manager is not None
+        and getattr(eng, "_has_vision", False)
+        and eng._processor is not None
+    ):
+        runner._media_scope()  # here, not in the first image request (logs what it found and how long it took)
+    if (
+        runner.apc_manager is not None
+        and getattr(eng, "_has_audio", False) is True
+        and eng._processor is not None
+    ):
+        runner._audio_scope()
+        if runner.audio_store is not None:
+            runner._audio_cache_scope()
     if apc is not None:
         runner.register_ledger_source(
-            f"apc_ram:{owner}", apc.resident_bytes, apc.shed_ram, order=1
+            f"apc_ram:{owner}",
+            apc.evictable_bytes,
+            functools.partial(
+                runner.reclaim_judged, functools.partial(reclaim_apc, apc)
+            ),
+            order=1,
+            coming=getattr(apc, "coming_bytes", None),
         )
     if (
         runner.memory_gate is not None
@@ -525,7 +620,7 @@ def build_batch_runner(eng: Any, model_path: str):
         gate = runner.memory_gate
         # APC RAM entries are evictable before a prefill, so admission counts them as free room;
         # and (unless the user fixed it) a store keeps what the next turn of that conversation needs.
-        gate.apc_resident = apc.resident_bytes
+        gate.apc_resident = apc.evictable_bytes
         if settings.get("YUNSHU_APC_RESERVE_GB") is None and hasattr(
             apc, "reserve_policy"
         ):
@@ -647,6 +742,9 @@ def build_batch_runner(eng: Any, model_path: str):
             max_draft=_max_draft(traits, block) if own_forward else None,
         )
         runner.layer_blocks = _declare_layer_blocks(eng, runner.driver.layer)
+        if draft_kind == "dflash":
+            # drafter windows are kept per target checkpoint (window_store.target_salt)
+            runner.driver.lm._yunshu_window_target = eng._apc_disk_namespace()
     # SPEC-46 L115 (upstream splash 38cb725a): compile the vision tower's kernels at load time so
     # the first image pays no pipeline-creation stall (the stepped path, SPEC-34, slices the
     # tower's WORK; this removes its COMPILATION). A failed warm is a log line, never a load

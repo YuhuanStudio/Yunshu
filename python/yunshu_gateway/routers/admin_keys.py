@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..auth_guard import check_permission as _check_permission
 from ..security import key_store
@@ -21,6 +23,7 @@ class KeyCreate(BaseModel):
     scopes: list[str] | None = None
     quotas: dict[str, int | None] | None = None
     expires: float | None = None  # epoch seconds
+    request_class: str = Field(default="interactive", alias="class")
 
 
 def _admin(request: Request) -> key_store.KeyStore:
@@ -33,6 +36,16 @@ def _get(store: key_store.KeyStore, key_id: str) -> key_store.KeyRecord:
     if rec is None:
         raise HTTPException(status_code=404, detail=f"API key '{key_id}' not found")
     return rec
+
+
+async def _write(fn: Callable[..., Any], *args: Any) -> Any:
+    """A key change runs off the event loop: it may wait for the key file's lock."""
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except key_store.KeyFileBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except KeyError as exc:  # removed by another process meanwhile
+        raise HTTPException(status_code=404, detail="API key not found") from exc
 
 
 @router.get("/yunshu/keys")
@@ -49,7 +62,14 @@ async def list_keys(request: Request) -> dict:
 async def create_key(body: KeyCreate, request: Request) -> dict:
     store = _admin(request)
     try:
-        rec, secret = store.create(body.name, body.scopes, body.quotas, body.expires)
+        rec, secret = await _write(
+            store.create,
+            body.name,
+            body.scopes,
+            body.quotas,
+            body.expires,
+            body.request_class,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     # The secret is shown exactly once; only its hash is stored.
@@ -60,13 +80,13 @@ async def create_key(body: KeyCreate, request: Request) -> dict:
 async def patch_key(key_id: str, request: Request, body: dict[str, Any]) -> dict:
     store = _admin(request)
     _get(store, key_id)
-    unknown = set(body) - {"name", "enabled", "scopes", "quotas", "expires"}
+    unknown = set(body) - {"name", "enabled", "scopes", "quotas", "expires", "class"}
     if unknown:
         raise HTTPException(
             status_code=400, detail=f"unknown field {sorted(unknown)[0]!r}"
         )
     try:
-        rec = store.update(key_id, body)
+        rec = await _write(store.update, key_id, body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return store.public(rec)
@@ -76,7 +96,7 @@ async def patch_key(key_id: str, request: Request, body: dict[str, Any]) -> dict
 async def delete_key(key_id: str, request: Request) -> dict:
     store = _admin(request)
     _get(store, key_id)
-    store.delete(key_id)
+    await _write(store.delete, key_id)
     return {"id": key_id, "object": "api_key", "deleted": True}
 
 
@@ -84,7 +104,7 @@ async def delete_key(key_id: str, request: Request) -> dict:
 async def rotate_key(key_id: str, request: Request) -> dict:
     store = _admin(request)
     _get(store, key_id)
-    rec, secret = store.rotate(key_id)
+    rec, secret = await _write(store.rotate, key_id)
     return {**store.public(rec), "secret": secret}
 
 

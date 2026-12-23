@@ -60,9 +60,14 @@ TOOLS = [
 ]
 
 
+# every table the text token ids index: an index past one is read out of bounds (no bounds check), and on the CPU device
+# that ends the process with SIGBUS about one run in three (B-107: Gemma's per-layer table shrunk to 1024 rows)
+_TOKEN_TABLES = ("vocab_size", "vocab_size_per_layer_input")
+
+
 def _set_vocab(cfg: dict) -> None:
     for k, v in list(cfg.items()):
-        if k == "vocab_size":
+        if k in _TOKEN_TABLES:
             cfg[k] = VOCAB
         elif isinstance(v, dict):
             _set_vocab(v)
@@ -1020,34 +1025,22 @@ def _one(model_type: str) -> None:
         )
 
 
-def isolated(model_type: str, timeout: int = 420, retries: int = 3) -> dict[str, Any]:
-    """One type's verdict from its own process (a native crash or a hang of one model must not take the census down).
-
-    The CPU device of mlx 0.32.x dies with SIGBUS (-10) in a prefill ``mx.eval`` about one run in three, also with mlx-lm or mlx-vlm alone and on the
-    0.32.5 release (docs/research/modm/upstream_cpu_prefill_sigbus.md; the GPU with real weights is clean: 0 of 10). A process killed by that signal
-    is run again, up to ``retries`` times; the verdict records how many runs it took (``crash_retries``), a type that crashes every time stays a crash."""
+def isolated(model_type: str, timeout: int = 420) -> dict[str, Any]:
+    """One type's verdict from its own process (a native crash or a hang of one model must not take the census down)."""
     import subprocess
 
     repo = Path(__file__).resolve().parents[2]
-    last = {"status": "crash", "msg": "not run"}
-    for attempt in range(retries):
-        try:
-            run = subprocess.run(
-                [sys.executable, "-m", "tests.support.zeroadapt_census", "--one", model_type],
-                capture_output=True, text=True, timeout=timeout, cwd=repo,
-            )  # fmt: skip
-        except subprocess.TimeoutExpired:
-            return {"status": "timeout"}
-        for line in run.stdout.splitlines():
-            if line.startswith(f"VERDICT {model_type} "):
-                verdict = json.loads(line.split(" ", 2)[2])
-                if attempt:
-                    verdict["crash_retries"] = attempt
-                return verdict
-        last = {"status": "crash", "msg": f"rc={run.returncode} {run.stderr[-240:]}"}
-        if run.returncode not in (-10, -11):  # not the known fatal signals: no retry
-            break
-    return last
+    try:
+        run = subprocess.run(
+            [sys.executable, "-m", "tests.support.zeroadapt_census", "--one", model_type],
+            capture_output=True, text=True, timeout=timeout, cwd=repo,
+        )  # fmt: skip
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout"}
+    for line in run.stdout.splitlines():
+        if line.startswith(f"VERDICT {model_type} "):
+            return json.loads(line.split(" ", 2)[2])
+    return {"status": "crash", "msg": f"rc={run.returncode} {run.stderr[-240:]}"}
 
 
 # --one TYPE (a VERDICT line) | TYPE... / nothing (every mlx-vlm language-model type, one process each)

@@ -82,11 +82,13 @@ def test_fetch_status_uses_the_v1_route(monkeypatch):
 
     def fake_get(url, **kw):
         seen["url"] = url
+        seen["headers"] = kw["headers"]
         return R()
 
     monkeypatch.setattr(httpx, "get", fake_get)
     assert fetch_status("http://127.0.0.1:8000/") == {"ok": 1}
     assert seen["url"] == "http://127.0.0.1:8000/v1/yunshu/status"
+    assert seen["headers"]["X-Yunshu-Internal"] == "1"
 
 
 def test_statusline_settings_never_replace_the_users_own():
@@ -94,3 +96,17 @@ def test_statusline_settings_never_replace_the_users_own():
     got = json.loads(claude_statusline_settings(cmd, {}))
     assert got["statusLine"]["command"] == cmd
     assert claude_statusline_settings(cmd, {"statusLine": {"type": "command"}}) is None
+
+
+def test_a_refused_key_is_not_called_unreachable(monkeypatch):
+    import httpx
+
+    from yunshu_cli import statusline
+
+    monkeypatch.setattr(
+        httpx,
+        "get",
+        lambda url, **kw: httpx.Response(401, request=httpx.Request("GET", url)),
+    )
+    line = statusline.render(statusline.fetch_status("http://127.0.0.1:18999", "bad"))
+    assert "refused the key (401)" in line and "unreachable" not in line

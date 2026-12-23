@@ -76,6 +76,8 @@ class FakeEngine:
                     "state": "running",
                     "uptime_s": self.uptime,
                     "pid": self.pid,
+                    "boot_id": self.boot_id,
+                    "requests_seq": self.seq,
                     "load_error": self.load_error,
                     "models": self.models,
                     "memory": {
@@ -110,7 +112,7 @@ class FakeEngine:
                 200,
                 json={
                     "telemetry": {
-                        "watts": {"gpu": 12.5, "package": 20.0},
+                        "watts": {"gpu": 12.5, "reported_domains_sum": 20.0},
                         "gpu": {"frequency_mhz": 1200, "active_residency_ratio": 0.5},
                         "temperature": {"die_max_c": 61},
                     }
@@ -414,3 +416,97 @@ def test_requests_the_ring_dropped_before_the_poller_read_them_are_counted(tmp_p
     clock.t += 1
     run(poller.tick())
     assert poller.requests_missed == 7
+
+
+@pytest.mark.asyncio
+async def test_a_switch_during_a_read_files_nothing_under_the_new_engine(tmp_path):
+    """A page read from the previous engine must not be recorded as the new one's (SF-A9)."""
+    engine = FakeEngine()
+    engine.finish("old-1", T0)
+    store = HistoryStore(tmp_path / "h.sqlite", FIELDS)
+    holder: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        response = engine.handler(request)
+        if request.url.path == "/v1/yunshu/requests/recent":
+            holder["poller"].retarget("http://127.0.0.1:18992")
+        return response
+
+    client = httpx.AsyncClient(
+        base_url="http://127.0.0.1:18991", transport=httpx.MockTransport(handler)
+    )
+    poller = holder["poller"] = Poller(
+        "http://127.0.0.1:18991", store, client=client, clock=lambda: T0
+    )
+    await poller.tick()
+    assert poller.requests_recorded == 0 and poller.seq is None
+    assert store.requests_page(10, None, None)["data"] == []
+    await client.aclose()
+    store.close()
+
+
+@pytest.mark.asyncio
+async def test_memory_growth_while_a_model_loads_is_no_baseline(tmp_path):
+    """Four of five "footprint grows" alerts came seconds before model_loaded (B-238)."""
+    engine = FakeEngine()
+    engine.models = [{"id": "org/m", "loaded": False, "loading": True}]
+    client = httpx.AsyncClient(
+        base_url="http://127.0.0.1:18991",
+        transport=httpx.MockTransport(engine.handler),
+    )
+    poller = Poller("http://127.0.0.1:18991", None, client=client, clock=lambda: T0)
+    await poller.tick()
+    assert not poller.watch.samples
+    engine.models = [{"id": "org/m", "loaded": True, "loading": False}]
+    await poller.tick()
+    assert len(poller.watch.samples) <= 1
+    await client.aclose()
+
+
+def test_an_engine_on_this_mac_is_read_as_its_operator(tmp_path):
+    """The resident console holds an inference key, which is refused the host telemetry: the history had none."""
+    engine, clock, seen = FakeEngine(), Clock(), []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        keyed = "authorization" in request.headers
+        seen.append((request.url.path, keyed))
+        if request.url.path == "/v1/yunshu/host" and keyed:
+            return httpx.Response(403, json={})
+        if request.url.path == "/v1/yunshu/requests/recent" and not keyed:
+            return httpx.Response(401, json={})  # a route that asks for the key gets it
+        return engine.handler(request)
+
+    store = HistoryStore(tmp_path / "h.sqlite", FIELDS, clock=clock, flush_s=3600)
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://127.0.0.1:8000"
+    )
+    poller = Poller(
+        "http://127.0.0.1:8000", store, client=client, clock=clock, token="k"
+    )
+    run(poller.tick())
+    assert ("/v1/yunshu/host", False) in seen and ("/v1/yunshu/host", True) not in seen
+    assert ("/v1/yunshu/requests/recent", True) in seen
+
+
+def test_the_ring_is_read_only_when_it_moved(tmp_path):
+    engine, clock = FakeEngine(), Clock()
+    poller, store = make(tmp_path, engine, clock)
+
+    async def ticks(n):
+        for _ in range(n):
+            clock.t += 1
+            await poller.tick()
+
+    def recent_reads():
+        return engine.calls.count("/v1/yunshu/requests/recent")
+
+    run(ticks(30))
+    assert recent_reads() == 1 and count(store, "m1") >= 1
+    engine.finish("req_a", clock.t)
+    run(ticks(30))
+    assert recent_reads() == 2 and count(store, "requests") == 1
+    # a restart can leave the same sequence number under another boot
+    engine.restart()
+    engine.finish("req_b", clock.t)
+    run(ticks(1))
+    assert count(store, "requests") == 2

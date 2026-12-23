@@ -15,18 +15,21 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import fcntl
 import logging
 import os
 import secrets
 import threading
 import time
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 from yunshu_common.keys import (
     QUOTA_FIELDS,
     RELOAD_CHECK_S,
+    REQUEST_CLASSES,
     SCOPES,
     SECRET_PREFIX,
     KeyRecord,
@@ -50,7 +53,13 @@ locked_message = (
 )
 
 
+class KeyFileBusyError(OSError):
+    """Another process has held the key file's lock for too long."""
+
+
 class KeyStore:
+    lock_wait_s = 2.0
+
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path else default_path()
         self._lock = threading.Lock()
@@ -106,6 +115,38 @@ class KeyStore:
         }  # replaced whole: lock-free reads
         self.ledger.ensure(keys)
 
+    @staticmethod
+    def _lock_file(fd: int) -> None:
+        """Take the cross-process lock, or raise ``KeyFileBusyError`` after ``lock_wait_s``: a hung holder must not
+        hang the caller."""
+        deadline = time.monotonic() + KeyStore.lock_wait_s
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise KeyFileBusyError(
+                        "another process is changing the keys; nothing was changed, try again"
+                    ) from None
+                time.sleep(0.02)
+
+    @contextlib.contextmanager
+    def _changing(self) -> Iterator[None]:
+        """One change at a time, across processes (the server and ``yunshu keys``), made on what the file holds
+        now rather than on a table read a while ago."""
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        lock = self.path.with_name(self.path.name + ".lock")
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            # waited for outside ``_lock``: a request that re-reads the file must not queue behind this
+            self._lock_file(fd)
+            with self._lock:
+                self._load()
+                yield
+        finally:
+            os.close(fd)
+
     def _commit(self, keys: dict[str, KeyRecord]) -> None:
         """Save ``keys``, then make them live: a failed write raises and leaves the table as it was."""
         if self.problem:  # keep the file we could not read
@@ -144,6 +185,15 @@ class KeyStore:
         self._refresh()
         return bool(self._keys) or self.problem is not None
 
+    def has_admin_key(self) -> bool:
+        """An admin-scope key that works now."""
+        self._refresh()
+        now = time.time()
+        return any(
+            "admin" in k.scopes and unusable_reason(k, now) is None
+            for k in self._keys.values()
+        )
+
     def locked(self) -> bool:
         """Keys were set up but none is known: every key is refused until the file is repaired."""
         self._refresh()
@@ -177,7 +227,13 @@ class KeyStore:
         why = unusable_reason(rec, now)
         if why:
             raise AuthFailureError(401, why)
-        return Principal("key", frozenset(rec.scopes), rec.id, rec.name)
+        return Principal(
+            "key",
+            frozenset(rec.scopes),
+            rec.id,
+            rec.name,
+            background=rec.request_class == "background",
+        )
 
     def admit(self, principal: Principal, now: float | None = None) -> None:
         """Count a request against the key's quotas; raise ``QuotaExceededError`` (nothing counted).
@@ -220,6 +276,12 @@ class KeyStore:
         return SECRET_PREFIX + secrets.token_urlsafe(32)
 
     @staticmethod
+    def _class(value: Any) -> str:
+        if value not in REQUEST_CLASSES:
+            raise ValueError(f"class must be one of {', '.join(REQUEST_CLASSES)}")
+        return str(value)
+
+    @staticmethod
     def _clean(
         scopes: Any, quotas: Any, expires: Any
     ) -> tuple[tuple[str, ...] | None, dict[str, int | None] | None, Any]:
@@ -259,6 +321,7 @@ class KeyStore:
         scopes: list[str] | None = None,
         quotas: dict | None = None,
         expires: float | None = None,
+        request_class: str = "interactive",
     ) -> tuple[KeyRecord, str]:
         if not name or not name.strip():
             raise ValueError("name is required")
@@ -273,15 +336,16 @@ class KeyStore:
             scopes=sc or ("infer",),
             expires=ex,
             quotas={k: (qu or {}).get(k) for k in QUOTA_FIELDS},
+            request_class=self._class(request_class),
         )
-        with self._lock:
+        with self._changing():
             keys = dict(self._keys)
             keys[rec.id] = rec
             self._commit(keys)
         return rec, secret
 
     def update(self, key_id: str, patch: dict) -> KeyRecord:
-        with self._lock:
+        with self._changing():
             rec = self._keys.get(key_id)
             if rec is None:
                 raise KeyError(key_id)
@@ -303,13 +367,15 @@ class KeyStore:
                 new.quotas = {**rec.quotas, **qu}
             if "expires" in patch:
                 new.expires = ex
+            if "class" in patch:
+                new.request_class = self._class(patch["class"])
             keys = dict(self._keys)
             keys[key_id] = new
             self._commit(keys)
             return new
 
     def rotate(self, key_id: str) -> tuple[KeyRecord, str]:
-        with self._lock:
+        with self._changing():
             rec = self._keys.get(key_id)
             if rec is None:
                 raise KeyError(key_id)
@@ -323,7 +389,7 @@ class KeyStore:
             return new, secret
 
     def delete(self, key_id: str) -> None:
-        with self._lock:
+        with self._changing():
             if key_id not in self._keys:
                 raise KeyError(key_id)
             keys = {k: v for k, v in self._keys.items() if k != key_id}

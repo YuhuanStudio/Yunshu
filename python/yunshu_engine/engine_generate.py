@@ -20,17 +20,20 @@ import mlx.core as mx
 
 from . import (
     answer_now,
+    engagement,
     next_turn,
 )
 from .engine_media import _request_temp_files
 from .exceptions import EngineStoppedError
 from .memory_admission import (
+    BackgroundYieldedError,
     MemoryAdmissionError,
     memory_limit_error,
     metal_oom_refusal,
     refusal_text,
 )
 from .request import RequestOutput
+from .serving.work_scheduler import POLICY
 
 logger = logging.getLogger("yunshu_engine.engine")
 
@@ -132,6 +135,32 @@ def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> 
     logger.error("batch runner streaming error: %s", exc, exc_info=True)
 
 
+def _record_completion(
+    model_id: str, prompt: int, completion: int, cached: int, finish: str | None
+) -> None:
+    """One finished (``finish`` "error" for a failed one, None when abandoned) generation in the totals behind the console and ``/metrics``."""
+    try:
+        from .server_metrics import get_server_metrics
+
+        get_server_metrics().record_request_complete(
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            cached_tokens=cached,
+            model_id=model_id,
+        )
+        from . import gateway_link
+
+        sink = gateway_link.metrics()
+        labels = {"model_id": model_id}
+        if cached:
+            sink.inc_counter("kv_cached_prompt_tokens", labels=labels, amount=cached)
+        sink.inc_counter(
+            "requests_finished", labels={**labels, "finish_reason": finish or "none"}
+        )
+    except Exception:  # noqa: BLE001 - accounting never fails a reply
+        logger.debug("completion accounting failed", exc_info=True)
+
+
 class GenerateMixin:
     # Provided by Engine and the other mixins (declared for the type checker only; no attribute is created here).
     _model: Any
@@ -177,7 +206,6 @@ class GenerateMixin:
         enable_thinking: bool | None = None,
         logprobs: bool = False,
         top_logprobs: int | None = None,
-        priority: int = 0,
         **kwargs,
     ) -> dict[str, Any]:
         """Non-streaming generation. Supports image input for VLM models."""
@@ -206,7 +234,9 @@ class GenerateMixin:
         # one generation core: the reply is the fold of the stream (a retry that arrives non-streaming can adopt a
         # streamed orphan and the reverse, instead of recomputing it)
         return await self._generate_collect(
-            messages, _params, self._orphan_key(messages, _params)
+            messages,
+            _params,
+            self._orphan_key(messages, _params, _params.get("cancel_event")),
         )
 
     async def _generate_collect(
@@ -292,21 +322,22 @@ class GenerateMixin:
             "matched_stop": matched,
         }
 
-    def _orphan_key(self, messages, params: dict) -> str | None:
+    def _orphan_key(self, messages, params: dict, cancel_event: Any) -> str | None:
         from . import orphan_adoption, settings
 
         if settings.get("YUNSHU_ORPHAN_GRACE_SECONDS") <= 0:
             return None
+        if POLICY.is_background(getattr(cancel_event, "scheduling_priority", 0)):
+            # an interactive retry must not wait for a row that pauses for it
+            params = {**params, "class": "background"}
         return orphan_adoption.request_key(self.model_name, messages, params)
 
-    async def generate_stream(
+    def generate_stream(
         self, prompt=None, messages=None, cancel_event=None, orphan_key=_UNSET, **kwargs
     ) -> AsyncIterator[RequestOutput]:
         """Streaming generation. A client that vanishes mid-way parks the generation
         for ``YUNSHU_ORPHAN_GRACE_SECONDS``; an identical request adopts it (see
         ``orphan_adoption``)."""
-        from . import orphan_adoption, settings
-
         if isinstance(prompt, str):
             msgs = [{"role": "user", "content": prompt}]
         else:
@@ -315,7 +346,41 @@ class GenerateMixin:
             cancel_event = threading.Event()
         # ``generate`` already derived the key of the identical request: hash the
         # conversation once, not once per layer.
-        key = self._orphan_key(msgs, kwargs) if orphan_key is _UNSET else orphan_key
+        key = (
+            self._orphan_key(msgs, kwargs, cancel_event)
+            if orphan_key is _UNSET
+            else orphan_key
+        )
+        if getattr(cancel_event, "whole_reply", False) and POLICY.is_background(
+            getattr(cancel_event, "scheduling_priority", 0)
+        ):
+            return self._whole_background_reply(msgs, cancel_event, key, kwargs)
+        return self._adoptable_stream(msgs, cancel_event, key, kwargs)
+
+    async def _whole_background_reply(
+        self, msgs, cancel_event, key, kwargs: dict
+    ) -> AsyncIterator[RequestOutput]:
+        """A background reply its client gets in one piece: nothing leaves before it is complete, so a run that gave its
+        memory to an interactive request starts again and the client (and its token account) sees one reply."""
+        while True:
+            outs: list[RequestOutput] = []
+            async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
+                self._adoptable_stream(msgs, cancel_event, key, kwargs)
+            ) as stream:
+                async for out in stream:
+                    outs.append(out)
+            failure = memory_limit_error(str(outs[-1].error or "")) if outs else None
+            if not isinstance(failure, BackgroundYieldedError):
+                break
+            engagement.count("background_reply_restarted")
+            self._num_requests_processed -= 1  # still the same request
+        for out in outs:
+            yield out
+
+    async def _adoptable_stream(
+        self, msgs, cancel_event, key, kwargs: dict
+    ) -> AsyncIterator[RequestOutput]:
+        from . import orphan_adoption, settings
 
         def start(real_cancel):
             return self._generate_stream_impl(
@@ -574,11 +639,13 @@ class GenerateMixin:
         )
         _prompt_tokens_count = 0
         _completion_tokens_count = 0
+        _cached_tokens_count = 0
         _model_id = self.model_name
 
         _ended_normally = False
         _reply_parts: list[tuple[str, str]] = []
         _finish_seen: str | None = None
+        _errored = False
 
         try:
             while True:
@@ -592,6 +659,7 @@ class GenerateMixin:
                     )
                     # Stop the runner row; it only stops when it sees the event.
                     cancel_event.set()
+                    _errored = True
                     yield RequestOutput(
                         request_id=req_id,
                         new_text="",
@@ -603,6 +671,8 @@ class GenerateMixin:
                 if output is None:
                     _ended_normally = True
                     break
+                if output.finish_reason == "error":
+                    _errored = True
                 if output.finished and output.finish_reason != "error":
                     _ended_normally = True
                     _finish_seen = output.finish_reason
@@ -612,6 +682,8 @@ class GenerateMixin:
                     _prompt_tokens_count = output.prompt_tokens
                 if output.completion_tokens > 0:
                     _completion_tokens_count = output.completion_tokens
+                if output.cached_tokens > 0:
+                    _cached_tokens_count = output.cached_tokens
                 # Record TTFT in Prometheus on the first token
                 if output.ttft_ms > 0:
                     try:
@@ -635,16 +707,13 @@ class GenerateMixin:
             if first_delivery is not None:
                 first_delivery.set()
             # Record in ServerMetrics for VLM streaming
-            try:
-                from .server_metrics import get_server_metrics
-
-                get_server_metrics().record_request_complete(
-                    prompt_tokens=_prompt_tokens_count,
-                    completion_tokens=_completion_tokens_count,
-                    model_id=_model_id,
-                )
-            except Exception:
-                pass
+            _record_completion(
+                _model_id,
+                _prompt_tokens_count,
+                _completion_tokens_count,
+                _cached_tokens_count,
+                "error" if _errored else _finish_seen,
+            )
             if not stream_task.done():
                 # Only an abnormal exit (client gone, error, timeout) cancels. The
                 # cancel event is shared with the router, which reads it after the

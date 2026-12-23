@@ -10,6 +10,9 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import subprocess
+import sys
+import time
 
 
 def _split_host(value: str) -> str:
@@ -67,3 +70,74 @@ def is_loopback_peer(host: str | None) -> bool:
         return ipaddress.ip_address(h.split("%")[0]).is_loopback
     except ValueError:
         return False
+
+
+def is_internal_probe(scope) -> bool:
+    """A probe of ours that asks not to be counted: ``X-Yunshu-Internal: 1`` from a direct loopback peer.
+    A forwarded request is never one, whatever it says."""
+    headers = dict(scope.get("headers") or [])
+    peer = scope.get("client")
+    return (
+        headers.get(b"x-yunshu-internal") == b"1"
+        and b"x-forwarded-for" not in headers
+        and b"forwarded" not in headers
+        and is_loopback_peer(peer[0] if peer else None)
+    )
+
+
+def is_own_address(host: str | None) -> bool:
+    """``host`` is an IP address of one of this machine's interfaces (a socket can be bound to it)."""
+    try:
+        ip = ipaddress.ip_address((host or "").strip().strip("[]").split("%")[0])
+    except ValueError:
+        return False
+    if ip.is_unspecified or ip.is_multicast:
+        return False
+    family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            probe.bind((str(ip), 0))
+    except OSError:
+        return False
+    return True
+
+
+def is_this_machine_peer(host: str | None) -> bool:
+    return is_loopback_peer(host) or is_own_address(host)
+
+
+# (read at, name): the Bonjour name can be changed in System Settings while the server runs
+_bonjour: list = [float("-inf"), ""]
+
+
+def _bonjour_name() -> str:
+    """macOS's LocalHostName (what ``<name>.local`` resolves), which may differ from ``gethostname()``."""
+    if sys.platform != "darwin":
+        return ""
+    if time.monotonic() - _bonjour[0] >= 300:
+        try:
+            out = subprocess.run(
+                ["/usr/sbin/scutil", "--get", "LocalHostName"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            name = out.stdout.strip().lower() if out.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            name = ""
+        _bonjour[:] = [time.monotonic(), name]
+    return str(_bonjour[1])
+
+
+def is_this_machine_name(value: str) -> bool:
+    """A Host or Origin name that means this machine and that no other site can claim: loopback, one of its own
+    addresses, or its own host name."""
+    if is_local_host(value):
+        return True
+    name = _split_host(value).strip("[]").rstrip(".").lower()
+    own = socket.gethostname().lower().rstrip(".")
+    short = own.split(".")[0]
+    if name in (own, short, f"{short}.local") or is_own_address(name):
+        return True
+    bonjour = _bonjour_name()
+    return bool(bonjour) and name == f"{bonjour}.local"

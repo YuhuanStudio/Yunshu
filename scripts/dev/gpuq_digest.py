@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -98,7 +99,14 @@ def output_problem(path: Path, expect_complete: bool = False) -> Optional[str]:
         if path.is_dir():
             if expect_complete:
                 return "complete requires a file"
-            return None if any(q.is_file() for q in path.rglob("*")) else "empty dir"
+            return (
+                None
+                if any(
+                    q.is_file() and q.name != "gpuq_device.json"
+                    for q in path.rglob("*")
+                )
+                else "empty dir"
+            )
         if not path.exists():
             return "missing"
         if path.stat().st_size == 0:
@@ -161,9 +169,33 @@ def load_jobs(root: Path, since: float | None = None) -> list:
     return jobs
 
 
+def output_sigs(job: dict) -> dict:
+    """[mtime, size] of every declared output FILE that exists now."""
+    sigs = {}
+    for path in output_paths(job):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            sigs[str(path)] = [st.st_mtime_ns, st.st_size]
+    return sigs
+
+
+def stale_outputs(job: dict) -> list:
+    """Declared outputs that are exactly as they were when the job started. A resuming session may rightly have nothing left to write."""
+    if "--skip-done" in (job.get("cmd") or []):
+        return []
+    now = output_sigs(job)
+    return [p for p, sig in (job.get("out_start") or {}).items() if now.get(p) == sig]
+
+
 def output_issues(job: dict) -> list:
     """Shared wait/digest output contract, including legacy command output flags."""
-    issues = []
+    issues = [
+        "output not written by this job (unchanged since before it started): %s" % p
+        for p in job.get("stale_outputs") or []
+    ]
     paths = output_paths(job)
     for path in paths:
         why = output_problem(path, bool(job.get("expect_complete")))
@@ -194,11 +226,15 @@ def collect(root: Path, since: float, until: float, label_prefix: str = "") -> d
             issues.append(
                 "contended: CPU timing is not trustworthy; rerun after contention"
             )
-        peak, declared = float(j.get("peak_gb") or 0), float(j.get("mem_requested_gb") or j.get("mem_gb") or 0)
+        peak, declared = (
+            float(j.get("peak_gb") or 0),
+            float(j.get("mem_requested_gb") or j.get("mem_gb") or 0),
+        )
         if declared > 0 and peak > declared + 1:
             issues.append(
                 "memory under-declared: peak %.1f GB > declared %.1f GB (wait-mem plans from the declaration; "
-                "raise the submitter's mem_gb to >= %d)" % (peak, declared, int(peak + 3.999))
+                "raise the submitter's mem_gb to >= %d)"
+                % (peak, declared, int(peak + 3.999))
             )
         issues.extend(output_issues(j))
         entry = {

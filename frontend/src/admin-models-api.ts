@@ -32,7 +32,7 @@ export async function orUnsupported<T>(
 // ── downloads ──────────────────────────────────────────────────────────
 
 export type DownloadState =
-  "queued" | "running" | "done" | "failed" | "cancelled";
+  "queued" | "running" | "paused" | "done" | "failed" | "cancelled";
 
 export type DownloadJob = {
   id: string;
@@ -54,11 +54,14 @@ export type DownloadJob = {
   finished: number | null;
   registered: boolean;
   alreadyPresent: boolean;
+  /** Place among the waiting downloads (0 = next); null when not waiting or not said. */
+  queuePosition: number | null;
 };
 
 const STATES: readonly string[] = [
   "queued",
   "running",
+  "paused",
   "done",
   "failed",
   "cancelled",
@@ -89,6 +92,7 @@ export function parseJob(raw: unknown): DownloadJob {
     finished: num(r.finished),
     registered: r.registered === true,
     alreadyPresent: r.already_present === true,
+    queuePosition: num(r.queue_position),
   };
 }
 
@@ -129,6 +133,84 @@ export const startDownload = (c: Connection, body: DownloadRequest) =>
     body,
     timeoutMs: 60_000, // the hub is asked for the file list before the 202
   }).then(parseJob);
+
+/** What a repository would take, before it is downloaded (`GET /v1/yunshu/downloads/fit`). */
+export type RepoFit = {
+  downloadBytes: number;
+  diskFreeBytes: number;
+  diskNeededBytes: number;
+  diskOk: boolean;
+  /** null when the repository holds no weights the engine can size. */
+  memory: {
+    verdict: "fits" | "tight" | "wont_fit";
+    weightsBytes: number;
+    memoryBytes: number;
+  } | null;
+};
+export function parseRepoFit(raw: unknown): RepoFit {
+  const r = rec(raw),
+    m = rec(r.memory),
+    verdict = str(m.verdict);
+  return {
+    downloadBytes: num(r.download_bytes) ?? 0,
+    diskFreeBytes: num(r.disk_free_bytes) ?? 0,
+    diskNeededBytes: num(r.disk_needed_bytes) ?? 0,
+    diskOk: r.disk_ok !== false,
+    memory:
+      verdict === "fits" || verdict === "tight" || verdict === "wont_fit"
+        ? {
+            verdict,
+            weightsBytes: num(m.weights_bytes) ?? 0,
+            memoryBytes: num(m.memory_bytes) ?? 0,
+          }
+        : null,
+  };
+}
+export const getRepoFit = (
+  c: Connection,
+  repo: string,
+  revision: string,
+  patterns: readonly string[],
+  signal?: AbortSignal,
+) => {
+  return requestJson<unknown>(c, "/yunshu/downloads/fit", {
+    search: {
+      repo,
+      ...(revision ? { revision } : {}),
+      allow_patterns: patterns,
+    },
+    signal,
+    timeoutMs: 30_000,
+  }).then(parseRepoFit);
+};
+
+/** A model known to work, with whether it fits this Mac (`GET /v1/yunshu/starters`). */
+export type Starter = {
+  repo: string;
+  weightsGb: number;
+  verdict: "fits" | "tight" | "wont_fit";
+  recommended: boolean;
+};
+export const getStarters = (c: Connection, signal?: AbortSignal) =>
+  requestJson<unknown>(c, "/yunshu/starters", { signal }).then((raw) => {
+    const data = rec(raw).data;
+    return (Array.isArray(data) ? data : []).flatMap((item): Starter[] => {
+      const r = rec(item),
+        repo = str(r.repo),
+        verdict = str(r.verdict);
+      return repo &&
+        (verdict === "fits" || verdict === "tight" || verdict === "wont_fit")
+        ? [
+            {
+              repo,
+              verdict,
+              weightsGb: num(r.weights_gb) ?? 0,
+              recommended: r.recommended === true,
+            },
+          ]
+        : [];
+    });
+  });
 
 /** One repository found on the Hugging Face hub (`GET /v1/yunshu/downloads/search`). */
 export type HubResult = {
@@ -171,6 +253,18 @@ export const cancelDownload = (c: Connection, id: string) =>
   requestJson<unknown>(c, `/yunshu/downloads/${encodeURIComponent(id)}`, {
     method: "DELETE",
   }).then(parseJob);
+
+const downloadAction =
+  (action: "pause" | "resume" | "first") => (c: Connection, id: string) =>
+    requestJson<unknown>(
+      c,
+      `/yunshu/downloads/${encodeURIComponent(id)}/${action}`,
+      { method: "POST" },
+    ).then(parseJob);
+/** Stop a transfer and keep the job; `resume` continues from what is on disk; `first` makes it the next one. */
+export const pauseDownload = downloadAction("pause");
+export const resumeDownload = downloadAction("resume");
+export const downloadFirst = downloadAction("first");
 
 /** The 507 body: how much was needed, how much is free, and where. */
 export type DiskShortfall = {

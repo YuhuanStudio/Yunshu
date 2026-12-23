@@ -30,6 +30,7 @@ logger = logging.getLogger("yunshu.sandbox")
 
 PAUSE_TTL = 270.0  # seconds a paused cell waits for the client's tool results
 IDLE_TTL = 600.0  # seconds an unused REPL process may stay alive
+REAP_SECONDS = 60.0  # how often idle ones are looked for
 MAX_SESSIONS = (
     4  # live REPL processes (each holds memory); the least recently used is closed
 )
@@ -424,12 +425,25 @@ class ReplSession:
 class ReplPool:
     def __init__(self) -> None:
         self.sessions: dict[str, ReplSession] = {}
+        self._reaper: asyncio.Task | None = None
+        self._closed: set[str] = set()  # containers whose process this pool closed
+
+    def reap(self, keep: str = "") -> None:
+        """Close the processes nobody used for ``IDLE_TTL``; a running or paused cell stays."""
+        now = time.monotonic()
+        for cid, s in list(self.sessions.items()):
+            busy = s.paused or s._active
+            if cid != keep and not busy and now - s.last_used > IDLE_TTL:
+                self.drop(cid)
+
+    async def _reap_loop(self) -> None:
+        while self.sessions:
+            await asyncio.sleep(REAP_SECONDS)
+            self.reap()
 
     def get(self, executor, container) -> ReplSession:
         now = time.monotonic()
-        for cid, s in list(self.sessions.items()):
-            if cid != container.id and not s.paused and now - s.last_used > IDLE_TTL:
-                self.drop(cid)
+        self.reap(keep=container.id)
         found = self.sessions.get(container.id)
         if found is None:
             while len(self.sessions) >= MAX_SESSIONS:
@@ -443,10 +457,19 @@ class ReplPool:
                 )
                 self.drop(idle[0][0])
             found = ReplSession(executor, container)
+            if (
+                container.id in self._closed
+            ):  # the next cell says the variables are gone
+                self._closed.discard(container.id)
+                found._lost = True
             self.sessions[container.id] = found
         else:
             found.c = container
         found.last_used = now
+        with contextlib.suppress(RuntimeError):  # no loop: reaped on the next call
+            loop = asyncio.get_running_loop()
+            if self._reaper is None or self._reaper.done():
+                self._reaper = loop.create_task(self._reap_loop())
         return found
 
     def find_pending(self, tool_use_ids: set[str]) -> ReplSession | None:
@@ -464,6 +487,12 @@ class ReplPool:
         s = self.sessions.pop(cid, None)
         if s is not None:
             s.kill()
+            self._closed.add(cid)
+
+    def forget(self, cid: str) -> None:
+        """The container was deleted: close its process, and nothing is left to tell."""
+        self.drop(cid)
+        self._closed.discard(cid)
 
     def drop_all(self) -> None:
         for cid in list(self.sessions):
@@ -480,6 +509,6 @@ def get_pool() -> ReplPool:
         from .containers import on_delete
 
         _pool = ReplPool()
-        on_delete(_pool.drop)
+        on_delete(_pool.forget)
         atexit.register(_pool.drop_all)
     return _pool

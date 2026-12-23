@@ -25,6 +25,8 @@ const overview: Shape<typeof zh> = {
   "phase.running": "运行",
   "phase.idle": "空闲",
   "activity.rowActive": "活动请求",
+  "lane.cancel": "取消",
+  "lane.cancelFailed": "无法取消请求。",
   "lane.waiting": "等待轮到预填 · 前面还有 {ahead} 个",
   "lane.phases": "排队 {queue} · 预填 {prefill} · 缓存 {cached}",
   "speed.live": "实时合计",
@@ -61,11 +63,10 @@ const overview: Shape<typeof zh> = {
   "tip.prefill":
     "预填速度：最近一次真正预填（未命中缓存的 token 至少 256 个）的 tok/s。没有就显示 —，不用平均值。",
   "tip.ttft":
-    "首 token 延迟：最近一笔已结束请求，从收到到第一个 token 的时间；下方标示它是多久以前。",
+    "控制台保有的已完成文本请求的首字延迟中位数。不计刻意排队的后台请求与内部探测。与“请求”页是同一个数字。",
   "tip.hit":
     "前缀命中率：控制台持有的已结束请求中，由缓存提供的输入 token 占比。与请求页使用同一个范围。",
   "tip.metal": "Metal 内存：当前被 MLX 使用的统一内存；下方是总量与本次峰值。",
-  "stats.latestAge": "最近一笔 · {age}前",
   "stats.ageShort": "{age}前",
   "stats.prefixRate": "前缀命中率",
   "stats.metal": "Metal 内存",
@@ -331,12 +332,18 @@ const overview: Shape<typeof zh> = {
   "speed.windowNone": "{s} 秒内没有解码",
   "lane.prefilling": "预填中",
   "stats.noneYet": "尚无完成请求",
-  "stats.notReported": "未上报",
   "stats.ttftFills": "有请求完成后显示",
   "health.paused": "已暂停",
   "health.reconnecting": "重新连线中",
   "health.pausedDetail": "控制台因测量暂停；恢复后会重新判断健康状态。",
   "health.reconnectingDetail": "引擎没有响应；恢复连接后会重新判断健康状态。",
   "speed.prefillNone": "尚无预填",
+  "health.reason.servingPaused": "推理请求一律拒绝（{reason}）",
+  "resume.action": "恢复服务",
+  "resume.title": "要恢复服务吗？",
+  "resume.description": "这是有人刻意暂停的，通常是为了测量或升级。恢复后会中断该工作，并重新加载暂停前的模型。",
+  "resume.keep": "保持暂停",
+  "resume.failed": "无法恢复服务",
+  "models.metalGb": "Metal 内存（GB）",
 };
 export default overview;

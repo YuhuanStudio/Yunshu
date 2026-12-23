@@ -1,5 +1,6 @@
 """A stopped engine's Flash-Next plans (which hold its expert weights) are dropped."""
 
+from yunshu_engine import module_cache
 from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
 
 
@@ -14,18 +15,19 @@ class _Module:
         return out
 
 
-def test_forget_drops_only_that_models_plans(monkeypatch):
+def test_forget_drops_only_that_models_plans():
     mlp, hc = _Module(), _Module()
     model = _Module([_Module([mlp, hc])])
     other = _Module()
-    plans = {
-        id(hc): "hc plan",
-        ("moe", id(mlp)): {"sw": object()},
-        ("model", id(model)): True,
-        ("moe", id(other)): {"sw": object()},
-    }
-    monkeypatch.setitem(tf_hc_forward._STATE, "modules", plans)
+    kept = [
+        (hc, tf_hc_forward._PLAN),
+        (mlp, tf_hc_forward._MOE),
+        (model, tf_hc_forward._ELIGIBLE),
+        (other, tf_hc_forward._MOE),
+    ]
+    for module, slot in kept:
+        module_cache.put(module, slot, "plan")
     tf_hc_forward.forget(model)
-    assert list(plans) == [("moe", id(other))]
+    assert [module_cache.get(m, s) for m, s in kept] == [None, None, None, "plan"]
     tf_hc_forward.forget(None)
-    assert len(plans) == 1
+    assert module_cache.get(other, tf_hc_forward._MOE) == "plan"

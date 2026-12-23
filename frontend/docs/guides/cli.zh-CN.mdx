@@ -29,7 +29,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | 分组 | 命令 |
 |---|---|
 | 开始使用 | `setup`、`doctor`、`pull`、`serve`、`service`、`chat`、`completion` |
-| 服务器与模型 | `model`（别名 `models`）、`config`、`status`、`top`、`launch`、`cache`、`prepare`、`tune` |
+| 服务器与模型 | `model`（别名 `models`）、`config`、`keys`、`status`、`top`、`launch`、`cache`、`prepare`、`tune` |
 | 评估与诊断 | `statusline`、`eval`、`bench`、`diagnose` |
 | 推理（调用运行中的服务器） | `complete`、`embed`、`tokenize`、`detokenize`、`rerank`、`classify`、`score`、`transcribe`、`speak`、`ocr`、`image`、`image-edit`、`image-variations`、`voices`、`cancel` |
 
@@ -66,7 +66,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 
 ### `yunshu serve [MODEL]`
 
-启动推理服务器。模型可以用位置参数或 `--model` 指定；两者给了不同的值会报错。若既没有配置模型也没有配置模型目录，交互式终端会提示你选择模型；否则命令会失败并提示下一步。若引用匹配模型目录或 Hugging Face 缓存中的模型，会服务该本地副本而不是下载。
+启动推理服务器。模型可以用位置参数或 `--model` 指定；两者给了不同的值会报错。两者都没有时，提供模型目录（`~/.yunshu/models` 或 `YUNSHU_MODELS_DIR`）里的所有模型，每个在第一次请求时加载。若引用匹配模型目录或 Hugging Face 缓存中的模型，会服务该本地副本而不是下载。
 
 | 选项 | 说明 |
 |---|---|
@@ -75,7 +75,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | `--host`、`-h` | 绑定的主机。默认 `127.0.0.1`。绑定非本机主机又没有 token 时会打印警告。 |
 | `--port`、`-p` | 绑定的端口。默认 `8000`。 |
 | `--uds` | 改在此 Unix domain socket 上服务而非 TCP；`--host` 和 `--port` 会被忽略。 |
-| `--workers`、`-w` | worker 进程数。默认 `1`。 |
+| `--workers`、`-w` | 只能是 `1`（默认）：每个 worker 都会各自加载一份模型；一个服务器本来就会批处理并发请求。 |
 | `--max-memory` | 模型可用的 GPU 内存上限，例如 `32GB`，或 `disabled`。 |
 | `--auth-token` | 请求必须携带的 bearer token（设置 `YUNSHU_AUTH_TOKEN`）。 |
 | `--mcp-config` | MCP 配置文件的路径。 |
@@ -112,6 +112,8 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 ### `yunshu service`
 
 通过 launchd 在登录时运行 Yunshu，分成两个 job：引擎与主控台进程（引擎重启时主控台仍持续记录）。子命令：`install`、`uninstall`、`start`、`stop`、`restart`、`status`、`logs`、`rotate-logs`。完整选项参见[服务](/docs/getting-started/service)页面。
+
+`restart` 会同时重启引擎与主控台（`--engine-only` 保留主控台运行）。
 
 `yunshu service logs` 支持 `--follow`/`-f` 与 `--lines`/`-n`（默认 50）。`yunshu service install` 支持 `--no-start`（写入 agent 但不启动）；`--instance` 与 `--state-dir`（必须一起使用）会运行隔离的开发用 launchd label（`dev-*`）。`yunshu console --static-dir DIR` 从目录提供 console 构建（开发与测试用）。
 
@@ -158,6 +160,18 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 
 `load` 和 `unload` 接受 `--url`/`-u`。
 
+### `yunshu keys`
+
+在这台 Mac 的终端管理 API 密钥：密钥丢失时的恢复方式。它写入服务器使用的同一个密钥文件、使用同一把锁，运行中的服务器一秒内就会读到变更。
+
+| 子命令 | 用途 |
+|---|---|
+| `list` | 每个密钥的 id、名称与权限，不显示密钥内容。 |
+| `create 名称 [--scope infer\|admin]` | 创建密钥；密钥内容只显示一次。 |
+| `revoke ID或名称` | 删除密钥。 |
+
+有了 admin 密钥之后，通过 HTTP 修改密钥、设置、CORS 与模型注册都需要带上它，本机也一样。
+
 ### `yunshu config`
 
 显示每个稳定设置的有效值和来源（`cli`、`env`、`file` 或 `default`），以及警告和网络搜索提供方的健康状态。
@@ -178,7 +192,7 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 
 ### `yunshu status`
 
-显示服务器健康状态、GPU 和内存使用量、请求计数，以及服务器列出的模型。选项：`--url`/`-u`。无法连接到服务器时会以错误退出。
+显示服务器是否应答且未暂停、GPU 内存、进行中的请求和模型。选项：`--url`/`-u`。服务器拒绝密钥时会说明，无法连接时以错误退出。
 
 ### `yunshu top`
 
@@ -194,9 +208,9 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 
 | 选项 | 说明 |
 |---|---|
-| `--model`、`-m` | 要使用的模型。默认为服务器所服务的模型。 |
-| `--url`、`-u` | 服务器 URL。 |
-| `--api-key`、`-k` | 交给工具的 API 密钥。 |
+| `--model`、`-m` | 要使用的模型。默认为已加载的对话模型，否则为列表中的对话模型。 |
+| `--url`、`-u` | 服务器 URL，原样交给工具（`https`、代理路径、IPv6）。其中带 `user:password@` 会被拒绝。 |
+| `--api-key`、`-k` | 交给工具的 API 密钥。默认为 `YUNSHU_API_KEY`，其次仅对本机的服务器使用 `YUNSHU_AUTH_TOKEN`。 |
 | `--effort` | Claude Code 的推理强度（`low`、`medium`、`high` 等）。 |
 | `--statusline` / `--no-statusline` | Claude Code：在状态栏显示实时引擎状态（默认开启），除非你已有自己的状态栏。 |
 | `--dry-run` | 只打印配置，不写入也不启动工具。 |
@@ -216,32 +230,31 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 
 | 子命令 | 用途 |
 |---|---|
-| `gpu` | GPU 和 Metal 能力的详细信息（在本地使用 MLX）。 |
+| `gpu` | 本机 GPU 的矩阵乘法速度（在本地运行 MLX）。服务器的内存请用 `yunshu bench memory`。 |
 | `server` | 检查运行中服务器的健康状态和统计。选项：`--url`/`-u`。 |
 | `bundle` | 写出本地诊断文件：版本、平台、软件包版本、已屏蔽机密的设置、doctor 检查结果、SSD 缓存状态，以及服务日志中最近的错误行。不含提示词、补全内容和模型权重，也不会上传。选项：`--output`/`-o`（默认 `./yunshu-diagnostics-<time>.json`）、`--host`、`--port`/`-p`。 |
 
 ### `yunshu eval BENCHMARK`
 
-对运行中的服务器运行准确度基准测试。`BENCHMARK` 可为 `mmlu`、`gsm8k`、`hellaswag`、`truthfulqa`、`humaneval`、`arc`、`piqa`，`all` 表示全部运行，`list`（默认）则列出可用项目。
+用内置题目对运行中的服务器做冒烟检查：每组 5 到 20 题，只够看出模型能否作答，不能测准确率，所以结果只给答对数 / 总数。`BENCHMARK` 可为 `mmlu`、`gsm8k`、`hellaswag`、`truthfulqa`、`humaneval`，`all` 表示全部运行，`list`（默认）则列出可用项目。
 
 | 选项 | 说明 |
 |---|---|
 | `--url`、`-u` | 服务器 URL。 |
 | `--model`、`-m` | 要评估的模型。 |
-| `--sample`、`-n` | 采样数量（0 表示使用完整数据集）。 |
-| `--quick`、`-q` | 以 50 条样本快速运行。 |
+| `--sample`、`-n` | 每组题数（0 表示全部内置题目）。 |
 
 ### `yunshu bench`
 
 | 子命令 | 用途 |
 |---|---|
 | `roofline` | 在本地 GPU 上测量矩阵乘法 roofline。选项：`--min`（64）、`--max`（8192）、`--dtype`（`float16`）、`--steps`（8）。 |
-| `memory` | 显示 Apple Silicon 内存布局和 MLX 分配量。 |
+| `memory` | 运行中服务器的内存：统一内存、MLX active / peak / cache、进程占用。选项：`--url`/`-u`。 |
 | `inference` | 本地进程内的生成性能测试。选项：`--model`/`-m`（路径）、`--prompt-len`、`--max-tokens`、`--requests`/`-n`、`--batch`/`-b`、`--warmup`。 |
-| `latency` | 对运行中服务器测量延迟。选项：`--url`/`-u`、`--model`/`-m`、`--prompt`（32 token）、`--max-tokens`（64）、`--requests`/`-n`（10）。 |
+| `latency` | 对运行中服务器测量延迟：先发一个不计时的预热请求，每次使用新的提示，使前缀缓存无法代答。选项：`--url`/`-u`、`--model`/`-m`、`--prompt`（32 token）、`--max-tokens`（64）、`--requests`/`-n`（10）。 |
 | `throughput` | 对运行中服务器测量吞吐量。选项：`--url`/`-u`、`--model`/`-m`、`--concurrency`/`-c`（4）、`--requests`/`-n`（20）、`--max-tokens`（128）。 |
 
-`roofline`、`memory` 和 `inference` 会在本地运行 MLX 并使用 GPU；服务器正忙于实际工作时请勿运行。
+`roofline` 和 `inference` 会在本地运行 MLX 并使用 GPU；服务器正忙于实际工作时请勿运行。
 
 ### `yunshu statusline`
 
@@ -259,7 +272,7 @@ CLI 对回环地址（`127.0.0.0/8`、`::1`、`localhost`）的请求不会经�
 
 ## 推理命令
 
-这些命令向运行中的服务器发送单个请求（`--url`/`-u`，默认 `http://localhost:8000`）。它们是非交互式的，可配合 `--json`。`--model`/`-m` 默认为 `local`，在单模型模式下可被接受。
+这些命令向运行中的服务器发送单个请求（`--url`/`-u`，默认 `http://localhost:8000`）。它们是非交互式的，可配合 `--json`。不指定 `--model`/`-m` 时使用服务器上适合该任务的模型，优先已加载的。
 
 | 命令 | 请求 | 备注 |
 |---|---|---|
@@ -271,10 +284,10 @@ CLI 对回环地址（`127.0.0.0/8`、`::1`、`localhost`）的请求不会经�
 | `classify TEXT LABEL...` | `POST /v1/classify` | 针对给定标签的零样本分类。 |
 | `score TEXT1 TEXT2` | `POST /v1/score` | `--type` 为 `cosine`（默认）、`dot` 或 `euclidean`。 |
 | `transcribe FILE` | `POST /v1/audio/transcriptions` | `--language`/`-l`；`--translate` 改用 `POST /v1/audio/translations`。 |
-| `speak TEXT` | `POST /v1/audio/speech` | 必须指定 `--out`/`-o`（.wav 或 .mp3）；`--voice`（默认 `ethan`）。 |
+| `speak TEXT` | `POST /v1/audio/speech` | 必须指定 `--out`/`-o`（.wav 或 .mp3）；`--voice`（默认由服务器决定）。 |
 | `voices` | `GET /v1/audio/voices` | 列出 `speak` 可用的声音。 |
 | `ocr FILE` | `POST /v1/ocr` | 从图片文件提取文本。 |
-| `image PROMPT` | `POST /v1/images/generations` | 必须指定 `--out`/`-o`；`--model`/`-m`（默认 `Z-Image-Turbo-MLX-4bit`）、`--size`（`1024x1024`）、`--steps`（4）。 |
+| `image PROMPT` | `POST /v1/images/generations` | 必须指定 `--out`/`-o`；`--model`/`-m`、`--size`（`1024x1024`）、`--steps`（4）。 |
 | `image-edit FILE PROMPT` | `POST /v1/images/edits` | 必须指定 `--out`/`-o`；`--model`/`-m`、`--steps`、`--strength`（0.8）。 |
 | `image-variations FILE` | `POST /v1/images/variations` | 必须指定 `--out`/`-o`；`--model`/`-m`、`--steps`。 |
 | `cancel [REQUEST_ID]` | `POST /v1/cancel` | 取消单个生成，或以 `--all` 取消全部。 |

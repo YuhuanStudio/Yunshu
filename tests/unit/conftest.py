@@ -66,6 +66,33 @@ def _tiny_fixture_models_are_silu(request, monkeypatch):
     monkeypatch.setattr(probe, "_gate_activation", lambda cfg: real(cfg) or "silu")
 
 
+@pytest.fixture(autouse=True)
+def _flashnext_kernels_stay_with_their_test():
+    """A Flash-Next load installs its kernels process-wide. Two of them change what a later test of the worker
+    computes on upstream or stand-in classes, so a test that installed one puts it back: the fused
+    hyper-connection loop (stand-in models then take the kernel path) and the fused RMS norm (the upstream side
+    of the attention prologue comparison rounds differently, B-524). One installed by a wider-scoped fixture is
+    already on before this runs and stays."""
+    import sys
+
+    prefix = "yunshu_engine.arch.qwen4.kernels."
+
+    def installed(module) -> bool:
+        if module is None:
+            return False
+        if hasattr(module, "_STATE"):
+            return bool(module._STATE["installed"])
+        return bool(module._PATCHES._saved)
+
+    names = [prefix + "tf_hc_forward", prefix + "fused_rms_norm"]
+    was = {name: installed(sys.modules.get(name)) for name in names}
+    yield
+    for name in names:
+        module = sys.modules.get(name)
+        if installed(module) and not was[name]:
+            module.uninstall()
+
+
 def _fake_originals() -> dict[str, list[str]]:
     """Registered PatchSets that still hold, as "the value to restore", a callable defined outside mlx / yunshu_engine (a test's fake
     that was monkeypatched onto the class the kernel then patched over): module name -> ["Class.attr (fake from tests.x)", ...]."""
@@ -277,6 +304,9 @@ def _no_user_config(tmp_path, monkeypatch):
     monkeypatch.setattr(
         settings, "user_config_path", lambda: tmp_path / "user-config.toml"
     )
+    # and never the values an earlier test's file left in the cache
+    for name in ("_file_values", "_file_path_loaded", "_file_checked"):
+        monkeypatch.setattr(settings, name, None)
 
 
 @pytest.fixture(autouse=True)

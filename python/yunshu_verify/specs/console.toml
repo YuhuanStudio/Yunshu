@@ -50,7 +50,7 @@ files = ["tests/admin-settings.test.ts"]
 
 [cell.console_client_models]
 tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
-covers = ["ui:api/admin-models-api.parseDownloads", "ui:api/admin-models-api.diskShortfall", "ui:api/admin-models-api.parsePatterns", "ui:api/admin-models-api.parseLocal", "ui:api/admin-models-api.parseFit"]
+covers = ["ui:api/admin-models-api.parseDownloads", "ui:api/admin-models-api.parseRepoFit", "ui:api/admin-models-api.diskShortfall", "ui:api/admin-models-api.parsePatterns", "ui:api/admin-models-api.parseLocal", "ui:api/admin-models-api.parseFit"]
 level = "L0"
 kind = "node_test"
 files = ["tests/admin-models-cache.test.ts"]

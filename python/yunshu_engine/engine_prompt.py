@@ -23,6 +23,7 @@ from . import (
     answer_now,
 )
 from .arch import registry
+from .chat_profile import template_text as chat_template_text
 from .special_tokens import neutralize_special_text
 
 logger = logging.getLogger("yunshu_engine.engine")
@@ -93,12 +94,13 @@ class _VLMTextPromptCache:
     def _compute_messages_hash(
         messages: list[dict], enable_thinking: bool | None = None
     ) -> str:
-        """Stable hash of message content for cache keying."""
+        """Stable hash of message content for cache keying. Key order is kept: a template writes a
+        dict (tool arguments, a schema) in its own order, so two orders are two prompts."""
         import hashlib
         import json
 
         h = hashlib.blake2b(digest_size=16)
-        h.update(json.dumps(messages, sort_keys=True, ensure_ascii=False).encode())
+        h.update(json.dumps(messages, ensure_ascii=False).encode())
         if enable_thinking is not None:
             h.update(str(enable_thinking).encode())
         return h.hexdigest()
@@ -605,7 +607,15 @@ class PromptMixin:
             from yunshu_engine.message_adapter import adapt_messages
 
             if registry.traits(self._config.get("model_type")).adapt_messages:
-                messages = adapt_messages(messages, self.model_name)
+                messages = adapt_messages(
+                    messages,
+                    self.model_name,
+                    chat_template_text(
+                        getattr(self, "_tokenizer", None),
+                        getattr(self, "_processor", None),
+                    ),
+                    str(self._config.get("model_type") or ""),
+                )
         except Exception:
             logger.debug("VLM message adapter failed", exc_info=True)
         from .text_utils import close_dangling_think
@@ -777,7 +787,7 @@ class PromptMixin:
             enable_thinking,
         )
         if template_extra:
-            cache_key = f"{cache_key}|{json.dumps(template_extra, sort_keys=True)}"
+            cache_key = f"{cache_key}|{json.dumps(template_extra)}"
 
         cached_ids = self._text_prompt_cache.get_token_ids(cache_key)
         if cached_ids is not None:
@@ -828,8 +838,8 @@ class PromptMixin:
                 truncates to 1 image but messages may contain multiple image_url
                 entries.
         """
-        # Build cache key from messages + template kwargs
-        key_parts = [json.dumps(messages, sort_keys=True, ensure_ascii=False)]
+        # Build cache key from messages + template kwargs, key order included: a template writes it
+        key_parts = [json.dumps(messages, ensure_ascii=False)]
         if enable_thinking is not None:
             key_parts.append(f"thinking={enable_thinking}")
         if num_audios > 0:
@@ -840,7 +850,7 @@ class PromptMixin:
             key_parts.append(f"frames={frame_counts}")
         extra = template_extra or {}
         if extra:
-            key_parts.append(json.dumps(extra, sort_keys=True))
+            key_parts.append(json.dumps(extra))
         cache_key = hashlib.blake2b(
             "|".join(key_parts).encode(),
             digest_size=16,

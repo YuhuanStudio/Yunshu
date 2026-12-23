@@ -2,50 +2,133 @@
 
 from __future__ import annotations
 
+import ipaddress
+
 from fastapi import Request
 
-from .net.loopback import is_loopback_peer
+from .net.loopback import is_this_machine_name, is_this_machine_peer
+
+_READS = frozenset({"GET", "HEAD", "OPTIONS"})
+CROSS_ORIGIN_MESSAGE = (
+    "Refused: this page was not served from the address it is writing to (its Origin differs from Host), so it "
+    "does not count as the person at this Mac. Use the console's own page, or send an admin key."
+)
+
+
+def cross_origin_write(conn) -> bool:
+    """A write (or a socket, which can write) sent by a page of another origin, e.g. a local web app on another
+    port. A program that is not a browser sends no Origin."""
+    from urllib.parse import urlsplit
+
+    scope = getattr(conn, "scope", None) or {}
+    if scope.get("type") != "websocket" and getattr(conn, "method", "GET") in _READS:
+        return False
+    origin = conn.headers.get("origin")
+    if not origin:
+        return False
+    return bool(urlsplit(origin).netloc.lower() != conn.headers.get("host", "").lower())
 
 
 def local_operator(request: Request) -> bool:
-    """The caller is the person at this machine, as far as one can tell without a token.
+    """The person at this machine (``this_machine``), and not a page of another origin writing."""
+    return this_machine(request) and not cross_origin_write(request)
 
-    True only for a direct loopback socket peer whose forwarded-for chain (the console process adds
-    the browser's address), Host and Origin (a page on another site, or a DNS-rebound name) are all
-    loopback. A LAN or remote browser behind the console, or a hostile web page, is not."""
+
+def this_machine(request: Request) -> bool:
+    """The caller is on this machine, as far as one can tell without a token.
+
+    True only when the socket peer is this machine (loopback, or one of its own addresses: its browser using the
+    LAN address), every address of the forwarded-for chain (the console process adds the browser's) is too, and
+    Host and Origin name this machine. A LAN or remote browser behind the console, or a hostile web page, is not.
+    No header can turn a remote peer into this machine."""
     from urllib.parse import urlsplit
 
     client = getattr(request, "client", None)
-    if client is None or not is_loopback_peer(client.host):
+    if client is None or not is_this_machine_peer(client.host):
         return False
     headers = request.headers
     xff = headers.get("x-forwarded-for")
-    if xff and not all(is_loopback_peer(h) for h in xff.split(",")):
+    if xff and not all(is_this_machine_peer(h.strip()) for h in xff.split(",")):
         return False
     real = headers.get("x-real-ip")
-    if headers.get("forwarded") or (real and not is_loopback_peer(real)):
+    if headers.get("forwarded") or (real and not is_this_machine_peer(real)):
         return False
     host = headers.get("host", "")
-    if host:
-        name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
-        if not is_loopback_peer(name):
-            return False
-    origin = headers.get("origin")
-    if origin and origin != "null":
-        if not is_loopback_peer(urlsplit(origin).hostname):
-            return False
-    elif origin == "null":
+    if host and not is_this_machine_name(host):
         return False
-    return True
+    origin = headers.get("origin")
+    if origin == "null":
+        return False
+    return not origin or is_this_machine_name(urlsplit(origin).netloc)
 
 
+# what the console's pages call: its own routes, model loading, diagnostics (reads) and request cancel. Managing
+# model files (``/api/copy|delete|pull``) asks for a key: any program on this Mac can reach a loopback port.
 _CONSOLE_PREFIXES = ("/v1/yunshu/", "/v1/models/load", "/v1/models/unload/")
+
+
+def is_console_path(path: str, method: str = "GET") -> bool:
+    if path.startswith(_CONSOLE_PREFIXES):
+        return True
+    if path.startswith("/debug/"):
+        return method in ("GET", "HEAD")
+    return method == "DELETE" and path.startswith("/v1/requests/")
+
+
+ADMIN_KEY_MESSAGE = (
+    "An admin API key exists, so keys, settings, CORS and model registration ask for it on this Mac too. "
+    "Send it as a bearer token (the console asks for it); `yunshu keys create NAME --scope admin` makes a new one."
+)
+
+
+def is_guarded_write(path: str, method: str) -> bool:
+    """A write that decides who else may call the engine and what it runs. Any local program reaches a loopback
+    port, so it takes the caller's own admin credential as soon as one exists."""
+    if method in _READS:
+        return False
+    path = path.rstrip("/")
+    if method == "POST" and path == "/v1/yunshu/downloads":
+        guarded = True  # a finished download registers the model by itself
+    elif path in ("/v1/yunshu/config", "/v1/yunshu/cors"):
+        guarded = True
+    else:
+        guarded = any(
+            path == p or path.startswith(p + "/")
+            for p in ("/v1/yunshu/keys", "/v1/yunshu/models/register")
+        )
+    return guarded
+
+
+def needs_admin_key(path: str, method: str) -> bool:
+    """``is_guarded_write`` with a working admin key on this server: no longer free for this Mac."""
+    if not is_guarded_write(path, method):
+        return False
+    from .security import key_store
+
+    return key_store.get_store().has_admin_key()
 
 
 def local_console_route(request: Request, auth_token: str) -> bool:
     """Stored keys alone switch auth on, but must not lock the person at this machine out of the
     console (which has no key until they type one): a credential-less loopback caller reaches the
     console's own routes. Inference stays key-gated, and a static token gates everything."""
-    if auth_token or not request.url.path.startswith(_CONSOLE_PREFIXES):
+    if auth_token or not is_console_path(
+        request.url.path, getattr(request, "method", "GET")
+    ):
+        return False
+    if needs_admin_key(request.url.path, getattr(request, "method", "GET")):
         return False
     return local_operator(request)
+
+
+def remote_caller(request) -> bool:
+    """A caller known to be elsewhere (or a page this Mac was tricked into): it has a network address and is not
+    ``local_operator``. An in-process or Unix-socket caller has no address and counts as local."""
+    client = getattr(request, "client", None)
+    if client is None:
+        return False
+    try:
+        ipaddress.ip_address(client.host.split("%")[0])
+    except ValueError:
+        return False
+    return not this_machine(request)

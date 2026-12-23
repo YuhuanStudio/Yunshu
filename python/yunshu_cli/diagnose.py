@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 
 # `yunshu doctor` is the system check; `diagnose system` stays as its alias.
+from yunshu_engine.settings import mask_url_userinfo
+
 from .doctor import doctor as _doctor  # noqa: E402
 
 diagnose_app.command("system", hidden=True)(_doctor)
@@ -27,7 +29,7 @@ diagnose_app.command("system", hidden=True)(_doctor)
 
 @diagnose_app.command("gpu")
 def diagnose_gpu():
-    """Detailed GPU information and Metal capabilities."""
+    """Matrix-multiply speed of this Mac's GPU. The server's memory: `yunshu bench memory`."""
     import time
 
     from ._output import emit, fail, is_json
@@ -37,11 +39,6 @@ def diagnose_gpu():
     except ImportError:
         fail("MLX is not installed.", code=1)
 
-    memory = {
-        "active_bytes": mx.get_active_memory(),
-        "peak_bytes": mx.get_peak_memory(),
-        "cache_bytes": mx.get_cache_memory(),
-    }
     gemm = []
     for size in [256, 512, 1024, 2048, 4096]:
         a = mx.random.normal((size, size))
@@ -57,18 +54,11 @@ def diagnose_gpu():
         gemm.append({"size": size, "tflops": 2.0 * size**3 * iters / elapsed / 1e12})
 
     if is_json():
-        emit({"memory": memory, "gemm": gemm})
+        emit({"gemm": gemm})
         return
 
     console.print("[bold]Apple GPU Diagnostics[/]\n")
-    table = Table(title="GPU Memory")
-    table.add_column("Metric", style="bold")
-    table.add_column("Value", justify="right")
-    table.add_row("Active", _fmt(memory["active_bytes"]))
-    table.add_row("Peak", _fmt(memory["peak_bytes"]))
-    table.add_row("Cache", _fmt(memory["cache_bytes"]))
-    console.print(table)
-    console.print("\n[bold]Quick GEMM Benchmark[/]")
+    console.print("[bold]Quick GEMM Benchmark[/]")
     for g in gemm:
         console.print(f"  {g['size']:5d}×{g['size']:5d}: {g['tflops']:.2f} TFLOPS")
     console.print()
@@ -89,7 +79,12 @@ def diagnose_server(
     from ._output import emit, fail, is_json
 
     gw = Gateway(url)
-    info: dict = {"url": url, "healthy": False, "engine": {}, "models": []}
+    info: dict = {
+        "url": mask_url_userinfo(url),
+        "healthy": False,
+        "engine": {},
+        "models": [],
+    }
     try:
         data = gw.health()
     except GatewayError as e:
@@ -108,7 +103,7 @@ def diagnose_server(
         emit(info)
         return
 
-    console.print(f"[bold]Server Diagnostics[/] — {url}\n")
+    console.print(f"[bold]Server Diagnostics[/] — {mask_url_userinfo(url)}\n")
     if info["healthy"]:
         console.print(f"[green]✓ Server healthy[/] — status: {info.get('status')}")
         if info["engine"]:

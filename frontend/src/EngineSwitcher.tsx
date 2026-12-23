@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@yuhuanowo/yunui";
 import { StatusIslandCard } from "@yuhuanowo/yunui/patterns";
 import {
+  ApiError,
   fetchEngines,
   pinEngine,
   type Connection,
   type EngineList,
 } from "./api";
 import { t } from "./i18n/index.ts";
+import { restartPushStream } from "./push";
 import { shortModelName } from "./status-island";
 import { uptimeText } from "./footer-status";
 
@@ -19,10 +21,16 @@ import { uptimeText } from "./footer-status";
 export function useEngineList(connection: Connection): {
   list: EngineList | null;
   pause: EngineList["pause"];
+  /** The list was refused (401 / 403): an admin credential is needed, it is not empty. */
+  denied: boolean;
+  unread: boolean;
   pin: (url: string | null) => Promise<void>;
 } {
   const [list, setList] = useState<EngineList | null>(null);
   const [pause, setPause] = useState<EngineList["pause"]>(null);
+  const [denied, setDenied] = useState(false);
+  // the list could not be read (not refused): said, so that a vanished switcher is not "one engine"
+  const [unread, setUnread] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -35,11 +43,17 @@ export function useEngineList(connection: Connection): {
         if (!controller.signal.aborted) {
           setList(next.mode === "auto" ? next : null);
           setPause(next.pause ?? null);
+          setDenied(false);
+          setUnread(false);
         }
-      } catch {
+      } catch (e) {
         if (!controller.signal.aborted) {
           setList(null);
           setPause(null);
+          const status = e instanceof ApiError ? e.status : undefined;
+          setDenied(status === 401 || status === 403);
+          // 404: no console process in front, so there is no list to miss
+          setUnread(status !== 401 && status !== 403 && status !== 404);
         }
       }
       if (!controller.signal.aborted)
@@ -56,13 +70,15 @@ export function useEngineList(connection: Connection): {
       try {
         const next = await pinEngine(connection, url);
         setList(next.mode === "auto" ? next : null);
+        // the open change feed still belongs to the engine we were following
+        restartPushStream(connection);
       } catch {
         // The next poll shows the truth (the engine may have just gone away).
       }
     },
     [connection],
   );
-  return { list, pause, pin };
+  return { list, pause, denied, unread, pin };
 }
 
 /** Compact engine switcher: the engine being followed, the others discovered, pin / follow newest. */
@@ -139,6 +155,20 @@ export function EngineSwitcher({
           {t("shell.engines.unpin")}
         </Button>
       )}
+    </StatusIslandCard>
+  );
+}
+
+/** Shown when the console may not list engines with this credential: not the same as having none. */
+export function EnginesDenied({ unread = false }: { unread?: boolean }) {
+  return (
+    <StatusIslandCard
+      title={t("shell.engines.title")}
+      data-testid="island-engines-denied"
+    >
+      <div className="text-[13px] text-muted-foreground" role="status">
+        {unread ? t("shell.engines.unread") : t("shell.engines.denied")}
+      </div>
     </StatusIslandCard>
   );
 }

@@ -14,10 +14,12 @@ import subprocess
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from yunshu_common import process_group
+from yunshu_engine import paths
 
 Emit = Callable[[dict[str, Any]], None]
 
@@ -36,6 +38,7 @@ class Detection:
         None  # the command to show the user; the console never runs it
     )
     note: str | None = None
+    searched_path: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -47,6 +50,7 @@ class Detection:
             "via": self.via,
             "install": self.install,
             "note": self.note,
+            "searched_path": self.searched_path,
         }
 
 
@@ -64,7 +68,7 @@ class SessionSpec:
     max_output: int = 32768
     reasoning: bool = False
     tools: bool = True
-    home: Path = field(default_factory=lambda: Path.home() / ".yunshu" / "agent")
+    home: Path = field(default_factory=lambda: paths.home() / "agent")
 
 
 class HarnessProcess(ABC):
@@ -114,11 +118,15 @@ class Adapter(ABC):
 
     def executable(self) -> tuple[list[str], str | None]:
         """The argv prefix that runs the harness and how it was found (``path`` / ``npx`` / None)."""
-        found = shutil.which(self.binary)
+        found = shutil.which(self.binary, path=search_path())
         if found:
             return [found], "path"
-        if self.package and shutil.which("npx"):
-            return ["npx", "--yes", self.package], "npx"
+        if self.package and shutil.which("npx", path=search_path()):
+            return [
+                shutil.which("npx", path=search_path()) or "npx",
+                "--yes",
+                self.package,
+            ], "npx"
         return [], None
 
     def detect(self) -> Detection:
@@ -132,6 +140,7 @@ class Adapter(ABC):
                 argv[0],
                 "path",
                 None,
+                searched_path=search_path(),
             )
         if via == "npx":
             # Not installed: usable through npx (downloaded on first run), which is offered, never done silently.
@@ -144,6 +153,7 @@ class Adapter(ABC):
                 "npx",
                 self.install_hint(),
                 "Not installed. npx can fetch it on first use.",
+                search_path(),
             )
         return Detection(
             self.name,
@@ -154,7 +164,36 @@ class Adapter(ABC):
             None,
             self.install_hint(),
             "Not installed.",
+            search_path(),
         )
+
+
+@lru_cache(maxsize=1)
+def search_path() -> str:
+    """Resolve the login shell PATH once, with a bounded wait and useful fallbacks."""
+    shell_path = ""
+    shell = os.environ.get("SHELL", "/bin/sh")
+    try:
+        result = subprocess.run(
+            [shell, "-lc", 'printf "\\n__YUNSHU_PATH__%s\\n" "$PATH"'],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=True,
+        )
+        shell_path = result.stdout.rsplit("__YUNSHU_PATH__", 1)[-1].splitlines()[0]
+    except (OSError, subprocess.SubprocessError, IndexError):
+        pass
+    home = Path.home()
+    parts = [
+        *shell_path.split(os.pathsep),
+        *os.environ.get("PATH", "").split(os.pathsep),
+        "/opt/homebrew/bin",
+        str(home / ".local/bin"),
+        str(home / ".npm-global/bin"),
+        str(home / ".bun/bin"),
+    ]
+    return os.pathsep.join(dict.fromkeys(p for p in parts if p))
 
 
 def _version(argv: list[str]) -> str | None:
@@ -189,6 +228,7 @@ _KEEP = (
 
 def clean_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env = {k: os.environ[k] for k in _KEEP if k in os.environ}
+    env["PATH"] = search_path()
     env.setdefault("TERM", "dumb")
     env["NO_COLOR"] = "1"
     if extra:

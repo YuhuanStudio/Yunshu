@@ -1,9 +1,14 @@
+import { RestartControl } from "./Service";
+import { reloadModel } from "./admin-settings-api";
 import { pairText } from "./pair-text.ts";
+import { EngineWaits } from "./EngineWaits";
+import { LeaseRows } from "./LeaseRows";
+import { ScrollTabs } from "./ScrollTabs";
 import {
   Button,
   Card,
+  ConfirmModal,
   EmptyState,
-  NavTabs,
   SegmentedBar,
   StableHeight,
   StatusIndicator,
@@ -132,6 +137,10 @@ const groupIcon: Record<Group, LucideIcon> = {
   decode: Cpu,
   memory: MemoryStick,
 };
+/** The read was refused (the credential lacks the admin scope), not broken. */
+const denied = (reason: string | null | undefined) =>
+  reason === "HTTP 401" || reason === "HTTP 403";
+
 /** Health checks derived only from /yunshu/status and the /debug/system reply. */
 export function healthChecks(
   status: EngineStatus | null,
@@ -167,14 +176,20 @@ export function healthChecks(
           key === "memory" ? { value: 0, total: 1, tone: "accent" } : undefined,
       });
   } else {
-    const running = ["running", "ready"].includes(status.state);
+    const paused = status.serving_paused;
+    const running = !paused && ["running", "ready"].includes(status.state);
     rows.push({
       key: "engine",
       name: t("diagnostics.health.engine.name"),
       status: status.load_error ? "offline" : running ? "online" : "away",
-      value: stateLabel(status.state),
+      value: paused
+        ? t("diagnostics.health.engine.paused")
+        : stateLabel(status.state),
       hint:
         status.load_error ??
+        (paused
+          ? t("diagnostics.health.engine.pausedHint", { reason: paused.reason })
+          : undefined) ??
         t("diagnostics.health.engine.versionHint", {
           version: status.version,
           uptime: elapsed(status.uptime_s),
@@ -186,8 +201,9 @@ export function healthChecks(
       name: t("diagnostics.health.models.name"),
       status: loaded > 0 ? "online" : "neutral",
       value: pairText(loaded, status.models.length),
-      hint:
-        loaded > 0
+      hint: paused
+        ? t("diagnostics.health.models.hintPaused")
+        : loaded > 0
           ? t("diagnostics.health.models.hintLoaded")
           : t("diagnostics.health.models.hintNone"),
     });
@@ -255,10 +271,12 @@ export function healthChecks(
       hint:
         systemState === "error" && calm
           ? t(`diagnostics.calm.${calm}.hint`)
-          : systemState === "error"
-            ? t("diagnostics.health.debug.hintError") +
-              (systemReason ? ` (${systemReason})` : "")
-            : t("diagnostics.health.debug.hintOk"),
+          : systemState === "error" && denied(systemReason)
+            ? `${t("diagnostics.health.debug.hintDenied")} (${systemReason})`
+            : systemState === "error"
+              ? t("diagnostics.health.debug.hintError") +
+                (systemReason ? ` (${systemReason})` : "")
+              : t("diagnostics.health.debug.hintOk"),
     });
   const cpu = metric(at(system, "cpu", "percent"));
   // The CPU row arrives with /debug/system, after the page is already on screen: its place is held until then (and when the read fails)
@@ -279,9 +297,12 @@ export function healthChecks(
       status: cpu > 90 ? "away" : "online",
       value: `${number(cpu)}%`,
       bar: { value: cpu, total: 100, tone: cpu > 90 ? "warning" : "accent" },
-      hint: t("diagnostics.health.cpu.hint", {
-        n: metric(at(system, "cpu", "logical_cores")) ?? 0,
-      }),
+      hint:
+        metric(at(system, "cpu", "logical_cores")) == null
+          ? ""
+          : t("diagnostics.health.cpu.hint", {
+              n: metric(at(system, "cpu", "logical_cores"))!,
+            }),
     });
   return rows;
 }
@@ -316,6 +337,23 @@ export function Diagnostics({
   engine: Engine;
 }) {
   const status = engine.status;
+  const [repairModel, setRepairModel] = useState<string | null>(null);
+  const [repairState, setRepairState] = useState<
+    "idle" | "busy" | "done" | "failed"
+  >("idle");
+  async function repair() {
+    if (!repairModel) return;
+    const id = repairModel;
+    setRepairModel(null);
+    setRepairState("busy");
+    try {
+      await reloadModel(connection, id);
+      setRepairState("done");
+      void engine.refresh();
+    } catch {
+      setRepairState("failed");
+    }
+  }
   const [group, setGroup] = useState<Group>("system"),
     [refresh, setRefresh] = useState(0),
     [results, setResults] = useState<Result[]>([]),
@@ -465,6 +503,14 @@ export function Diagnostics({
   // The resource tiles hold their place while /debug/system is still being read (and when the read fails): they arrived with the data
   // before and pushed the health checks 178 px down on every first load. Only a /debug that is switched off has no tiles.
   const hasSystem = system !== undefined || !debugOff;
+  const refused = systemState === "error" && denied(systemReason);
+  // Under a tile with no number: refused and unreadable are different answers, and neither is zero.
+  const unread =
+    systemState === "error"
+      ? denied(systemReason)
+        ? t("diagnostics.stat.denied")
+        : t("diagnostics.stat.unread")
+      : "—";
   return (
     <DashboardPage data-testid="diagnostics">
       <PageHead
@@ -508,7 +554,19 @@ export function Diagnostics({
           },
         ]}
       />
+      <ConfirmModal
+        isOpen={repairModel !== null}
+        variant="warning"
+        title={t("diagnostics.repair.title")}
+        message={t("diagnostics.repair.message", { model: repairModel ?? "" })}
+        confirmText={t("settings.config.reloadModel")}
+        cancelText={t("settings.admin.cancel")}
+        onConfirm={() => void repair()}
+        onClose={() => setRepairModel(null)}
+      />
       <RealtimeHealth connection={connection} />
+      <EngineWaits status={status} />
+      <LeaseRows connection={connection} />
       <SupportBundlePreview endpoints={results.map((r) => r.path)} />
       {bundle.state !== "idle" && bundle.state !== "busy" && (
         <p
@@ -534,14 +592,22 @@ export function Diagnostics({
               icon={Cpu}
               label="CPU"
               value={
-                <StatValue
-                  text={number(metric(at(system, "cpu", "percent")))}
-                  unit="%"
-                />
+                refused ? (
+                  t("diagnostics.stat.noAccess")
+                ) : (
+                  <StatValue
+                    text={number(metric(at(system, "cpu", "percent")))}
+                    unit="%"
+                  />
+                )
               }
-              subtext={t("diagnostics.stat.cpuCores", {
-                n: metric(at(system, "cpu", "logical_cores")) ?? 0,
-              })}
+              subtext={
+                metric(at(system, "cpu", "logical_cores")) != null
+                  ? t("diagnostics.stat.cpuCores", {
+                      n: metric(at(system, "cpu", "logical_cores"))!,
+                    })
+                  : unread
+              }
             />
           )}
           {hasSystem && (
@@ -550,14 +616,22 @@ export function Diagnostics({
               icon={Activity}
               label={t("diagnostics.stat.unifiedMemory")}
               value={
-                <StatValue
-                  text={number(metric(at(system, "memory", "percent")))}
-                  unit="%"
-                />
+                refused ? (
+                  t("diagnostics.stat.noAccess")
+                ) : (
+                  <StatValue
+                    text={number(metric(at(system, "memory", "percent")))}
+                    unit="%"
+                  />
+                )
               }
-              subtext={t("diagnostics.stat.memoryUsed", {
-                value: number(gb(at(system, "memory", "used_bytes"))),
-              })}
+              subtext={
+                gb(at(system, "memory", "used_bytes")) != null
+                  ? t("diagnostics.stat.memoryUsed", {
+                      value: number(gb(at(system, "memory", "used_bytes"))),
+                    })
+                  : unread
+              }
             />
           )}
           <StatCard
@@ -664,6 +738,32 @@ export function Diagnostics({
                   {check.value}
                 </span>
               </div>
+              {check.key === "engine" && status && check.status === "offline" && (
+                <div className="mt-2 pl-4">
+                  <RestartControl connection={connection} />
+                </div>
+              )}
+              {check.key === "models" &&
+                status?.models
+                  .filter((m) => m.error && !m.loading)
+                  .map((m) => (
+                    <div key={m.id} className="mt-2 pl-4">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={repairState === "busy"}
+                        onClick={() => setRepairModel(m.id)}
+                      >
+                        {t("settings.config.reloadModel")}: {m.id}
+                      </Button>
+                    </div>
+                  ))}
+              {check.key === "models" && repairState === "failed" && (
+                <p role="alert">{t("settings.config.reloadFailed")}</p>
+              )}
+              {check.key === "models" && repairState === "done" && (
+                <p role="status">{t("settings.config.reloaded")}</p>
+              )}
               {check.bar && (
                 <SegmentedBar
                   className="mt-2 pl-4"
@@ -718,7 +818,7 @@ export function Diagnostics({
             }
           />
           <div>
-            <NavTabs
+            <ScrollTabs
               ariaLabel={t("diagnostics.tabs.aria")}
               activeKey={group}
               onChange={(value) => setGroup(value as Group)}

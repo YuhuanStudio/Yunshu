@@ -141,6 +141,57 @@ real-model smoke in `scripts/dev/transport_smoke.py`). Known differences from ap
 
 The experimental ATD converter requires a user-supplied Fish Audio checkpoint; Yunshu does not bundle Fish weights or select them by default. Converted checkpoints retain the source licence and Notice. Fish Audio's Hosted-Service restriction applies: running a model for your own use is distinct from making it available to other people; serving others may require a separate Fish licence. Consult the licence accompanying your checkpoint, including its permitted uses and exceptions. Do not use Fish model outputs as training or RSI data.
 
+#### Switching the Fish stack on
+
+Each part is separate; use any subset. You supply the checkpoints. `scripts/` means a source checkout.
+
+| Part | What it does | Convert | Weights on disk |
+|---|---|---|---|
+| ATD (turn detector) | `semantic_vad` turn start / end, backchannels, held drafts | `python scripts/convert_fish_atd.py <realtime1-mini-atd> --output <models>/atd-8` (`--bits 8`, default; `4` and `bf16` are options) | 4.7 GiB (8-bit) |
+| Drama-3 (voice) | Text to speech | `python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4` (needs PyTorch) | 21 GiB |
+| Thinker (experimental: parity and prefix reuse are not finished) | Answers from audio or text in `/v1/chat/completions` | `python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4` | about 22 GiB |
+
+Serve and switch on (one `--models-dir` holding the chat model, an ASR model and the voice):
+
+```bash
+yunshu serve --models-dir <models> --set YUNSHU_REALTIME_TURN_MODEL=<models>/atd-8
+```
+
+Then in the Realtime session use `turn_detection: {"type": "semantic_vad"}`. Keep the ATD directory outside the models
+directory if you do not want it listed as a model.
+
+Limits:
+
+- **Drama-3 voices.** It has no named voices (`voice` is `alloy`, omitted, or a saved voice). Delivery cues go
+  inside the text (`[whispers]`); `instruct` and `speed` are not supported by the model. One request is synthesised
+  at a time.
+- **A fixed voice.** Enroll a recording you have consent to use with `/v1/audio/voice_consents` and
+  `/v1/audio/voices` (send `ref_text`, its transcript), then name the returned id: `"voice": "voice_..."` (or
+  `{"id": "voice_..."}`) in `/v1/audio/speech` and in the Realtime session (`session.audio.output.voice`). Without
+  one, a Realtime session keeps the speaker of its first spoken sentences (1 to 60 s of audio).
+- **Audio straight to the model (opt-in).** `YUNSHU_REALTIME_AUDIO_INPUT=direct`, or `input_audio_mode: "direct"`
+  in `session.update`, gives a chat model that declares audio input (the Thinker, Gemma 4 E2B, ...) the committed turn
+  as audio instead of an ASR transcript. The default `auto` is `transcript` until a measurement supports hearing;
+  text-only models keep the ASR cascade either way. With
+  `input_audio_transcription` set and an ASR model loaded, the transcript events follow after the reply. A session
+  keeps about 20 minutes of audio (six `YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES`); older turns fall back to their
+  transcript. Earlier clips are reused from the prefix cache where the model passes the load-time audio probe.
+- **Turn model capacity.** No limit by default. With `YUNSHU_REALTIME_TURN_SESSIONS` set, the sessions beyond it
+  use the energy VAD, receive a `session.updated` with `x_yunshu_notice`, and take the next free place; a session
+  that leaves `semantic_vad` or ends frees its place.
+- **The Thinker is experimental.** Its layer-by-layer parity is not finished, and short voice conversations often
+  reuse no prefix (every turn is prefilled again).
+- The Thinker's mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships none).
+- **Memory.** Weights add up: about 48 GiB for all three, plus the ASR and any other model you keep loaded.
+- A Realtime reply is spoken sentence by sentence while it is still being written (the first one also at a clause).
+  Thinking, tool calls, code blocks, markdown signs and URLs are not said; the transcript keeps the whole text.
+
+**Built with Fish Audio.** These Fish Audio Materials are licensed under the Fish Audio Community License
+(Version 1.1 for the Thinker and ATD; the Drama-3 weights ship Version 1.0). Copyright © 39 AI, INC. All Rights
+Reserved. Research and non-commercial use is free, commercial use only under USD 500,000 annual revenue. No Hosted
+Service without a separate licence from Fish Audio (business@fish.audio): running the models for yourself is fine,
+letting other people use them through this endpoint is not. Outputs must not be used to train any model.
+
 ### WebRTC (optional)
 
 Install `uv pip install 'yunshu[webrtc]'`. `POST /v1/realtime/calls` accepts an SDP
@@ -164,6 +215,21 @@ management and a monitoring sideband WebSocket are not provided.
 CPU evidence: SDK SDP create through ASGI/TestClient, two real aiortc peers exchanging
 session events and audio frames, PCM framing, queue bounds and cleanup in
 `tests/unit/test_respfeat.py`. M5 tiny real-server probe: `scripts/research/respfeat_routes.py --device m5` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)).
+
+### Which speech engines send audio while they generate
+
+Every other mlx-audio family sends each segment when it is complete; several of them can stream upstream and have not
+been measured here yet. A `speed` the model does not apply itself (all of these but Kokoro) also gives whole segments.
+
+| Engine | Streamed audio | Why |
+| --- | --- | --- |
+| Qwen3-TTS | every `YUNSHU_TTS_STREAM_INTERVAL` seconds | the model's streaming vocoder; samples differ slightly from the one-pass decode |
+| Orpheus | every `YUNSHU_TTS_STREAM_INTERVAL` seconds | the codec decodes windows with their neighbours and keeps no state |
+| CSM | every `YUNSHU_TTS_STREAM_INTERVAL` seconds, one request at a time | the Mimi decoder keeps its state between chunks; its default voices need access to `sesame/csm-1b`, otherwise send `ref_audio` |
+| Drama-3 | every `YUNSHU_TTS_STREAM_INTERVAL` seconds, one request at a time | built to stream |
+| Kokoro | per sentence, the first one alone | not autoregressive: a sentence is decoded as a whole |
+| Chatterbox | per segment | the Turbo vocoder renders the whole utterance anew, with new noise, for every chunk, so chunks would not join; its first audio comes later than in earlier versions. The other model cannot stream |
+| Echo-TTS, Irodori, Higgs Audio v3, MOSS-TTS-Nano | per segment | upstream has not implemented streaming |
 
 ## 4. Unix domain socket
 

@@ -448,8 +448,8 @@ def test_engine_error_reaches_openai_streams(engine, path):
     assert "template exploded" in r.text
 
 
-def test_large_tool_input_streams_in_large_json_deltas(engine):
-    """A 60 KB Write body used to go out as ~7500 eight-character input_json_delta frames."""
+def test_large_tool_input_streams_as_it_is_written(engine):
+    """A 60 KB Write body goes out in order while it is written, no frame empty."""
     body = "x" * 60_000
     call = (
         "<tool_call>\n<function=Bash>\n<parameter=command>\n"
@@ -463,7 +463,7 @@ def test_large_tool_input_streams_in_large_json_deltas(engine):
         if n == "content_block_delta" and d["delta"]["type"] == "input_json_delta"
     ]
     assert json.loads("".join(parts)) == {"command": body}
-    assert len(parts) <= 60_000 // 1024
+    assert all(parts) and len(parts) > 2  # not held until the end
     names = [n for n, _ in events]
     assert names.index("content_block_start") < names.index("content_block_delta")
     assert names[-3:] == ["content_block_stop", "message_delta", "message_stop"]

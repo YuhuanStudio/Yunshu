@@ -96,12 +96,14 @@ function PillText({ pill: p }: { pill: FooterPill }) {
       <HeldText text={p.value} />
     )
   ) : null;
+  // a model name is the one part with no bound: it is cut, so the band stays one row
+  const cut = p.plain ? "max-w-56 truncate align-bottom" : "";
   return (
     <span className="inline-block whitespace-nowrap">
       {p.label}
       {value != null ? (
         <span
-          className="ml-1.5 font-mono font-medium tabular-nums"
+          className={`ml-1.5 inline-block font-mono font-medium tabular-nums ${cut}`}
           style={{ color: TONE_COLOR[p.tone] }}
         >
           {value}
@@ -116,6 +118,12 @@ function PillText({ pill: p }: { pill: FooterPill }) {
  * At phone width it is one row (dot and the current phase) that opens a sheet
  * with every pill, so it never wraps into a third of the screen.
  */
+/** Readings the band drops first when the window is too narrow to hold them on one row. */
+const NARROW_HIDES: Record<string, string> = {
+  gpu: "max-[1439px]:hidden",
+  swap: "max-[1439px]:hidden",
+  load: "max-[1199px]:hidden",
+};
 export function FooterStatus({
   engine,
   connection,
@@ -261,7 +269,8 @@ export function FooterStatus({
               card grows out of the capsule that was tapped. */}
           <StatusPillBar
             ariaLabel={t("shell.footer.ariaLabel")}
-            className="gap-2 px-0 pb-0 pt-0"
+            // one row always: the page reserves one row under itself, so a second would cover its text
+            className="flex-nowrap gap-2 px-0 pb-0 pt-0"
           >
             {pills.map((p, i) => (
               <StatusPill
@@ -288,7 +297,7 @@ export function FooterStatus({
                 tone={p.tone}
                 dot={p.dot}
                 help={p.help}
-                className={`${ISLAND_CAPSULE} transition-[translate,box-shadow] duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-px hover:shadow-[0_10px_24px_-8px_rgb(0_0_0/0.4)] ${open && openKey === p.key ? "-translate-y-px" : ""}`}
+                className={`${NARROW_HIDES[p.key] ?? ""} ${ISLAND_CAPSULE} transition-[translate,box-shadow] duration-(--dur-fast) ease-(--ease-standard) hover:-translate-y-px hover:shadow-[0_10px_24px_-8px_rgb(0_0_0/0.4)] ${open && openKey === p.key ? "-translate-y-px" : ""}`}
               />
             ))}
           </StatusPillBar>

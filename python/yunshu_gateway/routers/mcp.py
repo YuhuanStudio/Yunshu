@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import threading
+import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -53,6 +54,22 @@ def _truncate_tool_result(text: str, max_bytes: int = _MAX_TOOL_RESULT_BYTES) ->
         return text
     truncated = encoded[:max_bytes].decode("utf-8", errors="replace")
     return truncated + f"\n... [truncated, {len(encoded)} bytes total]"
+
+
+# Images and speech are returned whole or not at all (cut base64 does not decode).
+_MAX_MEDIA_BYTES = 32 * 1024 * 1024
+
+
+def _media_too_large(data: bytes, what: str, req_id: int | str | None) -> dict | None:
+    if len(data) <= _MAX_MEDIA_BYTES:
+        return None
+    message = (
+        f"The {what} is {len(data)} bytes, over the {_MAX_MEDIA_BYTES} a tool result holds; "
+        "ask for a smaller image or shorter text."
+    )
+    return _rpc_response(
+        {"content": [{"type": "text", "text": message}], "isError": True}, req_id
+    )
 
 
 # ── MCP Data Model (Phase 3) ──
@@ -264,6 +281,7 @@ async def _tool_generate(
     from ..wire.parsers.sampled import SAMPLING_KEYS
     from ..wire.parsers.sampled import parse as parse_sampled
     from ..wire.request import to_engine_kwargs
+    from ..x_yunshu import account_tokens, reserve_quota
 
     _smp: dict[str, Any] = {f: args.get(f) for f in SAMPLING_KEYS}
     fill_sampling(_smp, model_path_for(registry, model))
@@ -307,22 +325,31 @@ async def _tool_generate(
                 JSONRPCError.INTERNAL_ERROR, "No engine available", req_id
             )
 
+        reserve_quota(max_tokens)  # the key's daily tokens, as on the chat route
         state = await engine.generate(
             prompt=messages,
             **to_engine_kwargs(creq, cancel_event=_cancel_event.get()),
         )
+        account_tokens(
+            state.get("prompt_tokens") or 0, state.get("completion_tokens") or 0
+        )
         text = state.get("text", "")
 
+        content = [{"type": "text", "text": _truncate_tool_result(text)}]
+        if state.get("finish_reason") == "length":
+            note = f"[cut off at max_tokens={max_tokens}; ask for more to get the rest]"
+            content.append({"type": "text", "text": note})
+
         return _rpc_response(
-            {
-                "content": [
-                    {"type": "text", "text": _truncate_tool_result(text)},
-                ],
-                "isError": False,
-            },
+            {"content": content, "isError": False},
             req_id,
         )
 
+    except HTTPException as e:  # the key has no room: say so
+        return _rpc_response(
+            {"content": [{"type": "text", "text": str(e.detail)}], "isError": True},
+            req_id,
+        )
     except Exception as e:
         logger.error(f"MCP generate error: {e}", exc_info=True)
         return _rpc_response(
@@ -380,14 +407,9 @@ async def _tool_synthesize_speech(
 
         voice = args.get("voice", "alloy")
         wav_bytes = await tts_engine.synthesize(text=text, voice=voice)
-        audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
-
-        # Truncate oversized base64 audio to prevent response explosion
-        audio_data = (
-            audio_b64
-            if len(audio_b64) <= _MAX_TOOL_RESULT_BYTES
-            else audio_b64[:_MAX_TOOL_RESULT_BYTES] + "... [truncated]"
-        )
+        if refused := _media_too_large(wav_bytes, "audio", req_id):
+            return refused
+        audio_data = base64.b64encode(wav_bytes).decode("ascii")
 
         return _rpc_response(
             {
@@ -492,13 +514,9 @@ async def _tool_generate_image(
 
         import base64
 
-        b64 = base64.b64encode(png_bytes).decode("ascii")
-        # Truncate oversized base64 image to prevent response explosion
-        image_data = (
-            b64
-            if len(b64) <= _MAX_TOOL_RESULT_BYTES
-            else b64[:_MAX_TOOL_RESULT_BYTES] + "... [truncated]"
-        )
+        if refused := _media_too_large(png_bytes, "image", req_id):
+            return refused
+        image_data = base64.b64encode(png_bytes).decode("ascii")
         return _rpc_response(
             {
                 "content": [
@@ -724,8 +742,31 @@ _METHODS["prompts/get"] = _handle_prompts_get
 # ── Endpoint ──
 
 
+# The 2024-11-05 HTTP+SSE transport: a GET opens the stream and names the URL to post to,
+# and every reply to a message posted there travels on that stream.
+_SSE_SESSIONS: dict[str, tuple[str, asyncio.Queue]] = {}
+
+
 @router.post("/mcp", response_model=None)
 async def mcp_endpoint(request: Request):
+    """MCP over one POST (the reply in its response), or a message of an SSE session."""
+    session_id = getattr(request, "query_params", {}).get("session")
+    if session_id is None:
+        return await _mcp_message(request)
+    from ..auth_guard import resolve_owner
+
+    session = _SSE_SESSIONS.get(session_id)
+    if session is None or session[0] != resolve_owner(request):
+        return Response(status_code=404)
+    reply = await _mcp_message(request)
+    if reply.status_code >= 400:
+        return reply  # refused: the caller reads it here
+    if reply.body:
+        await session[1].put(bytes(reply.body).decode())
+    return Response(status_code=202)
+
+
+async def _mcp_message(request: Request):
     """MCP JSON-RPC endpoint.
 
     Per JSON-RPC 2.0 spec, notifications (requests without an 'id') MUST NOT
@@ -924,25 +965,39 @@ async def mcp_sse_endpoint(request: Request):
 
     _check_permission(request, "can_infer")
 
+    from ..auth_guard import resolve_owner
+
+    owner = resolve_owner(request)
+
     async def _event_stream():
-        # Send initial connection event
-        yield "event: endpoint\ndata: /v1/mcp\n\n"
-        loop = asyncio.get_running_loop()
-        last_ping = loop.time()
-        while True:
-            # Poll for disconnect every 5s
-            await asyncio.sleep(5)
-            try:
-                if await request.is_disconnected():
+        session_id = uuid.uuid4().hex
+        replies: asyncio.Queue = asyncio.Queue()
+        _SSE_SESSIONS[session_id] = (owner, replies)
+        try:
+            yield f"event: endpoint\ndata: /v1/mcp?session={session_id}\n\n"
+            loop = asyncio.get_running_loop()
+            last_ping = loop.time()
+            while True:
+                try:
+                    reply = await asyncio.wait_for(replies.get(), 5)
+                    yield f"event: message\ndata: {reply}\n\n"
+                    continue
+                except TimeoutError:
+                    pass
+                # Poll for disconnect every 5s
+                try:
+                    if await request.is_disconnected():
+                        break
+                except Exception:
+                    logger.debug("SSE disconnect check failed", exc_info=True)
                     break
-            except Exception:
-                logger.debug("SSE disconnect check failed", exc_info=True)
-                break
-            # Send keepalive ping every 15s
-            now = loop.time()
-            if now - last_ping >= 15:
-                last_ping = now
-                yield "event: ping\ndata: {}\n\n"
+                # Send keepalive ping every 15s
+                now = loop.time()
+                if now - last_ping >= 15:
+                    last_ping = now
+                    yield "event: ping\ndata: {}\n\n"
+        finally:
+            _SSE_SESSIONS.pop(session_id, None)
 
     return StreamingResponse(
         _event_stream(),

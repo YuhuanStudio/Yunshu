@@ -19,6 +19,7 @@ from rich.tree import Tree
 
 from yunshu_engine import model_discovery as discovery
 from yunshu_engine import paths
+from yunshu_engine.settings import mask_url_userinfo
 
 from ._client import http_kwargs
 from ._output import auth_headers, emit, fail, is_json
@@ -68,7 +69,7 @@ def list_models(
         try:
             resp = httpx.get(
                 f"{url.rstrip('/')}/v1/models",
-                headers=auth_headers(),
+                headers=auth_headers(url),
                 timeout=5,
                 **http_kwargs(url),
             )
@@ -84,7 +85,7 @@ def list_models(
         if not models:
             console.print("[dim]No models reported by the server.[/]")
             return
-        table = Table(title=f"Models on {url}")
+        table = Table(title=f"Models on {mask_url_userinfo(url)}")
         table.add_column("ID", style="bold cyan")
         table.add_column("Owned By", style="dim")
         table.add_column("Object")
@@ -95,7 +96,9 @@ def list_models(
                 str(m.get("object", "")),
             )
         console.print(table)
-        console.print(f"\n[dim]Total: {len(models)} models on {url}[/]")
+        console.print(
+            f"\n[dim]Total: {len(models)} models on {mask_url_userinfo(url)}[/]"
+        )
         return
 
     base = Path(models_dir).expanduser() if models_dir else _get_models_dir()
@@ -131,25 +134,23 @@ def list_models(
 def starters():
     """Models that passed the real-server receipt, and which of them fit this Mac's memory."""
     from yunshu_gateway.diagnostics.common import _sysctl
-
-    from .starters import starters_for
+    from yunshu_gateway.starters import starters_for
 
     total = int(_sysctl("hw.memsize") or 0)
     ram = total / 1024**3 if total else None
-    rows = starters_for(ram)
+    rows = starters_for()
     if is_json():
         emit({"ram_gb": ram, "starters": rows})
         return
     table = Table(title="Starter models")
-    for col in ("Model", "Role", "Weights", "Needs", "Fits"):
+    for col in ("Model", "Role", "Weights", "Fits"):
         table.add_column(col)
     for r in rows:
-        fits = {True: "yes", False: "no", None: "?"}[r["fits"]]
+        fits = {"fits": "yes", "tight": "tight", "wont_fit": "no"}[r["verdict"]]
         table.add_row(
             r["repo"],
-            r["role"],
+            r["role"] + (" (recommended)" if r["recommended"] else ""),
             f"{r['weights_gb']:.1f} GB",
-            f"{r['min_ram_gb']} GB",
             fits,
         )
     console.print(table)
@@ -202,8 +203,8 @@ def pull(
     force: bool = typer.Option(
         False,
         "--force",
-        help="Download even if the model is already on disk. Only missing or "
-        "changed files are fetched; nothing is deleted.",
+        help="Download even if the model is already on disk, or does not fit this Mac. Only "
+        "missing or changed files are fetched; nothing is deleted.",
     ),
 ):
     """Download a model from Hugging Face into the models directory.
@@ -249,6 +250,7 @@ def pull(
             )
             return
 
+    fit = _check_fit(repo_id, revision, target, force)
     if not is_json():
         verb = "Resuming" if target.exists() else "Downloading"
         console.print(f"[bold]{verb}[/] {repo_id} → {target}")
@@ -266,6 +268,7 @@ def pull(
     emit(
         {
             "status": "downloaded",
+            "fit": fit,
             "revision": revision,
             "path": str(target),
             "repo_id": repo_id,
@@ -276,6 +279,40 @@ def pull(
             f"Serve it with: [bold]yunshu serve -m {target}[/]"
         ),
     )
+
+
+def _check_fit(
+    repo_id: str, revision: str | None, target: Path, force: bool
+) -> dict | None:
+    """Say the size and whether the model fits before downloading; stop when it cannot work."""
+    from yunshu_gateway.model_fit import describe, remote_fit
+
+    try:
+        fit = remote_fit(repo_id, revision, target)
+    except Exception as e:  # noqa: BLE001 - the download itself reports what is wrong
+        logger.debug("could not check %s before downloading", repo_id, exc_info=True)
+        if not is_json():
+            console.print(
+                f"[yellow]Could not check the size of {repo_id}: {type(e).__name__}[/]"
+            )
+        return None
+    if not is_json():
+        console.print(describe(fit), markup=False, soft_wrap=True)
+    if not fit["disk_ok"]:
+        fail(
+            f"Not enough disk space for {repo_id}: {fit['disk_needed_bytes'] / 1024**3:.1f} GiB "
+            f"needed, {fit['disk_free_bytes'] / 1024**3:.1f} GiB free.",
+            code=1,
+            fit=fit,
+        )
+    if not force and (fit.get("memory") or {}).get("verdict") == "wont_fit":
+        fail(
+            f"{repo_id} does not fit this Mac: {fit['memory']['reason']}. Pick a smaller or more "
+            "quantized model (`yunshu model starters`), or pass --force to download it anyway.",
+            code=1,
+            fit=fit,
+        )
+    return fit
 
 
 # `yunshu pull` is the command; `yunshu model download` stays as its alias.
@@ -477,7 +514,7 @@ def benchmark_model(
             prompt_tokens // 10 + 1
         )
 
-    console.print(f"[bold]Benchmarking[/] {model} at {url}")
+    console.print(f"[bold]Benchmarking[/] {model} at {mask_url_userinfo(url)}")
     stamp = int(time.time())
     for i in range(warmup):
         measure_turn(url, model, prompt_of(stamp * 1000 + i), 16)

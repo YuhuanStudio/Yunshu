@@ -79,6 +79,7 @@ const shell: Shape<typeof zh> = {
   "nav.section.models": "模型",
   "nav.section.develop": "开发",
   "page.overview": "引擎总览",
+  newVersion: "有新版本，请重新加载。",
   "page.diagnostics": "引擎诊断",
   "page.models": "模型库",
   "page.requests": "请求与性能",
@@ -143,14 +144,16 @@ const shell: Shape<typeof zh> = {
   "alert.watch.errors.why": "最近 1 分钟内完成的请求，至少 5% 以错误结束。",
   "alert.watch.errors.title": "请求正在失败",
   "alert.watch.footprint.action": "打开诊断",
-  "alert.watch.footprint.why": "近 15–30 分钟内，内存占用每小时增加超过 1 GiB。缓存本来就会增长，所以这是提醒，不是泄漏的判定。",
+  "alert.watch.footprint.why":
+    "近 15–30 分钟内，内存占用每小时增加超过 1 GiB。缓存本来就会增长，所以这是提醒，不是泄漏的判定。",
   "alert.watch.footprint.title": "引擎内存持续增加",
   "notif.view": "查看",
   "notif.markAll": "全部标为已读",
   "notif.kind.model.loaded.title": "模型已加载",
   "notif.kind.model.loaded.body": "{model}",
   "notif.kind.model.failed.title": "模型加载失败",
-  "notif.kind.model.failed.body": "{model} 没有加载成功。打开模型库查看原因后再试一次。",
+  "notif.kind.model.failed.body":
+    "{model} 没有加载成功。打开模型库查看原因后再试一次。",
   "notif.kind.download.done.title": "下载完成",
   "notif.kind.download.done.body": "{model}",
   "notif.kind.download.failed.title": "下载失败",
@@ -158,13 +161,16 @@ const shell: Shape<typeof zh> = {
   "notif.kind.engine.restart.title": "引擎已重新启动 · {time}",
   "notif.kind.engine.restart.body": "正在执行的请求已被中断，请重新发送。",
   "notif.kind.engine.offline.title": "引擎无法连接",
-  "notif.kind.engine.offline.body": "{time} 起没有响应。控制台会持续重试，请确认引擎仍在运行。",
+  "notif.kind.engine.offline.body":
+    "{time} 起没有响应。控制台会持续重试，请确认引擎仍在运行。",
   "notif.kind.engine.back.title": "引擎已恢复连接",
   "notif.kind.engine.back.body": "{time} 恢复。",
   "notif.kind.memory.warn.title": "内存压力偏高",
-  "notif.kind.memory.warn.body": "内存已用 {pct}%。在开始使用 swap 之前，请卸载用不到的模型或清除缓存。",
+  "notif.kind.memory.warn.body":
+    "内存已用 {pct}%。在开始使用 swap 之前，请卸载用不到的模型或清除缓存。",
   "notif.kind.fivexx.burst.title": "服务器错误增多",
-  "notif.kind.fivexx.burst.body": "近 1 分钟有 {n} 条服务器错误，打开请求页查看是哪些。",
+  "notif.kind.fivexx.burst.body":
+    "近 1 分钟有 {n} 条服务器错误，打开请求页查看是哪些。",
   "keys.close": "关闭",
   "keys.title": "键盘快捷键",
   "keys.desc": "在输入框之外按下即可使用。",
@@ -234,5 +240,8 @@ const shell: Shape<typeof zh> = {
   "side.railIdle": "空闲",
   "side.railMore": "还有 {n} 个",
   "engine.live.seconds": "{n} 秒",
+  "footer.engine.pausedHelp": "服务已暂停（{reason}）：推理请求一律拒绝。",
+  "engines.denied": "此密钥无法列出引擎，需要 admin 权限。",
+  "engines.unread": "读取不到引擎列表。",
 };
 export default shell;

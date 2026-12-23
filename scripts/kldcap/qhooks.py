@@ -153,14 +153,11 @@ class Recorder:
 
     def note_counters(self) -> None:
         """The server's engagement counters of optimizations a candidate swaps in (``yunshu_counters`` in ``_engage.json``): the
-        proof that e.g. the fused Qwen4 prefill ran in the arm, not only that the arm differs."""
+        proof that e.g. the fused Qwen4 prefill ran in the arm, not only that the arm differs. Every counter: a filter here hid that both
+        counters SPEC-67 added read 0 (``ran.py`` keeps them per request group)."""
         from yunshu_engine import engagement
 
-        got = {
-            k: v["count"]
-            for k, v in engagement.snapshot().items()
-            if k.startswith(("qwen4_hc_prefill", "apc_shared_restore"))
-        }
+        got = {k: v["count"] for k, v in engagement.snapshot().items()}
         with self.lock:
             if got and self.engage.get("yunshu_counters") != got:
                 self.engage["yunshu_counters"] = got
@@ -254,6 +251,9 @@ SCORED_PREFILL = {
     "apclong": "apc_long_prefill",
     "apcssd": "apc_ssd_prefill",
     "ref": "ref",
+    "shortcold": "short_cold",
+    "shortturn": "short_turn",
+    "shortagain": "short_restore",
 }
 SCORED_DECODE = {
     "plain": "decode",
@@ -264,6 +264,12 @@ SCORED_DECODE = {
     "apclong": "apc_long_decode",
     "apcssd": "apc_ssd_decode",
     "apcshare": "apc_shared_decode",
+    "shortcold": "short_cold_decode",
+    "shortturn": "short_turn_decode",
+    "shortagain": "short_restore_decode",
+    "shortreject": "short_reject_decode",
+    "shortbusy": "short_busy_decode",
+    "shortafter": "short_after_decode",
 }
 
 
@@ -280,6 +286,26 @@ class RowTap:
         self.step = 0
         self.done = False
         self.parts: dict = {}
+        self.wrong = path == "short_reject_decode"  # drafts with one wrong token
+        self.keep: int | None = None  # window rows the target keeps of such a draft
+
+    def draft(self) -> list[int]:
+        """The next window's draft: the true continuation, or that with one wrong token (``qask.wrong_draft``)."""
+        widths = self.req["spec_widths"]
+        turn = self.step + (self.cut if self.wrong else 0)
+        self.step += 1
+        k = min(widths[turn % len(widths)] - 1, len(self.forced) - 1 - self.i - 1)
+        self.keep = None
+        if k <= 0:
+            return []
+        out = self.forced[self.i + 1 : self.i + 1 + k]
+        if self.wrong:
+            from kldcap import qask  # the server runs this file as a script
+
+            out, self.keep = qask.wrong_draft(
+                self.forced, self.i, k, turn // len(widths) + self.step
+            )
+        return out
 
 
 def cache_offset(cache) -> int | None:
@@ -306,6 +332,8 @@ def install(
     install_prefill(rec, arch)
     install_decode(rec)
     install_chunk(rec)
+    install_no_replay(rec)
+    install_eviction_count(rec)
     apply_mode(mode, rec)
     return rec
 
@@ -360,6 +388,39 @@ def install_prefill(rec: Recorder, arch: str) -> None:
         return out
 
     gen._call = hooked
+
+
+def install_no_replay(rec: Recorder) -> None:
+    """A prompt sent again may skip the forward of its last tokens (``round_driver/replay.py`` writes back the block the same forward left). The short
+    suite records that forward, so it always runs there."""
+    from yunshu_engine.round_driver import replay
+
+    original = replay.lookup
+
+    def lookup(*args, **kwargs):
+        if rec.plan.group().startswith("short"):
+            rec.note("replays_refused")
+            return None
+        return original(*args, **kwargs)
+
+    replay.lookup = lookup
+
+
+def install_eviction_count(rec: Recorder) -> None:
+    """How many checkpoints the cache dropped from memory (``ram_evictions``): the busy server's proof that its budget was too small."""
+    from yunshu_engine import apc_manager
+
+    table = getattr(apc_manager, "_SpillingDict", None)
+    if table is None:
+        return  # an older tree: the busy server's check then fails its capture
+    original = table.popitem
+
+    def popitem(self, *args, **kwargs):
+        out = original(self, *args, **kwargs)
+        rec.note("ram_evictions")
+        return out
+
+    table.popitem = popitem
 
 
 def install_chunk(rec: Recorder) -> None:
@@ -451,6 +512,11 @@ def install_decode(rec: Recorder) -> None:
                 out.append(d)
                 continue
             n_use = min(n, len(tap.forced) - 1 - i)
+            if tap.keep is not None and n > tap.keep:  # rows are really taken back
+                n_use = min(n_use, tap.keep)
+                rec.note("rejected_windows")
+                rec.note("rejected_rows", n - n_use)
+            tap.keep = None
             nxt = tap.forced[i + 1 : i + 1 + n_use]
             res = topk_rows(
                 lg[o : o + n_use].astype(mx.float32),
@@ -474,9 +540,13 @@ def install_decode(rec: Recorder) -> None:
                 rec.write(tap.path, tap.req["wid"], tap.parts)
                 rec.note(f"{tap.path}_windows")
                 tap.done = True
-            out.append(
-                (it, mx.array(tap.forced[i + 1 : i + 1 + n], dtype=mx.int32), d[2])
-            )
+            told = mx.array(tap.forced[i + 1 : i + 1 + n], dtype=mx.int32)
+            if told.size < n:
+                # the text ends inside this window (the row's own draft can be longer than what is left): the driver
+                # needs a token for every window row, so the rest are the model's own
+                own = d[1].reshape(-1).astype(mx.int32)
+                told = mx.concatenate([told, own[told.size : n]])
+            out.append((it, told, d[2]))
         if live > 1:
             rec.note("rows_shared_steps")
         return out or draws
@@ -492,10 +562,7 @@ def install_decode(rec: Recorder) -> None:
         tap = tap_of(row)
         if tap is None or not tap.spec or tap.done:
             return forced_window(self, row, width)
-        w = tap.req["spec_widths"][tap.step % len(tap.req["spec_widths"])]
-        tap.step += 1
-        k = min(w - 1, len(tap.forced) - 1 - tap.i - 1)
-        return tap.forced[tap.i + 1 : tap.i + 1 + k] if k > 0 else []
+        return tap.draft()
 
     def no_pipeline(self):
         if any(
@@ -520,6 +587,14 @@ def round_mantissa(x, bits: int):
     e = mx.floor(mx.log2(mx.maximum(mx.abs(f), 1e-30)))
     step = mx.power(2.0, e - bits)
     return mx.where(f == 0, f, mx.round(f / step) * step).astype(x.dtype)
+
+
+def flip_ulps(x, seed: int, share: float = 1 / 64):
+    """A 16-bit float array with the last mantissa bit of a random ``share`` of its entries flipped (one unit in the last place, up or down)."""
+    import mlx.core as mx
+
+    hit = mx.random.bernoulli(share, x.shape, key=mx.random.key(seed))
+    return mx.bitwise_xor(x.view(mx.uint16), hit.astype(mx.uint16)).view(x.dtype)
 
 
 def _lm_of_first_prefill(fn):
@@ -559,6 +634,28 @@ def apply_mode(mode: str, rec: Recorder) -> None:
         from yunshu_engine.blocks import linear as lin
 
         lin.LaneLinear.sk = int(arg)
+    elif name == "n-ulp":
+        # rounding noise in every layer: it moves most tokens a little, where a lane split or a chunk size moves a handful
+        import mlx.core as mx
+        from mlx.utils import tree_flatten, tree_unflatten
+
+        seed = int(arg or 1)
+
+        def patch(lm):
+            n = 0
+            for i, layer in enumerate(lm.model.layers):
+                changed = [
+                    (k, flip_ulps(v, seed * 1_000_003 + i * 1009 + j))
+                    for j, (k, v) in enumerate(tree_flatten(layer.parameters()))
+                    if k.split(".")[-1] in ("scales", "biases")
+                    and v.dtype in (mx.bfloat16, mx.float16)
+                ]
+                layer.update(tree_unflatten(changed))
+                mx.eval([v for _, v in changed])
+                n += len(changed)
+            rec.note("ulp_arrays_flipped", n)
+
+        _lm_of_first_prefill(patch)
     elif name == "c-eps":
         value = float(arg or 1e-3)
 
@@ -602,11 +699,18 @@ def serve_main(argv: list[str]) -> int:
     """``qhooks serve ARM ARCH MODE VARIANTS <yunshu serve args>``: the hooked server."""
     arm, arch, mode, variants = argv[:4]
     outdir = Path(os.environ["QG_DIR"])
-    install(arm, arch, outdir, tuple(variants.split(",")), mode)
-    from yunshu_cli import main as cli
+    import ran  # this file's directory is sys.path[0] of the server process
 
-    sys.argv = [sys.argv[0], *argv[4:]]
-    cli()
+    tracer = ran.Tracer(Path(os.environ["QG_TREE"]), outdir)
+    tracer.start()  # before the engine is imported: its import is phase "load"
+    try:
+        install(arm, arch, outdir, tuple(variants.split(",")), mode)
+        from yunshu_cli import main as cli
+
+        sys.argv = [sys.argv[0], *argv[4:]]
+        cli()
+    finally:
+        tracer.flush()  # what the shutdown ran (checkpoints persisted at the stop)
     return 0
 
 

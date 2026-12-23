@@ -131,6 +131,7 @@ def test_lanes_concurrent_any_once(queue, monkeypatch):
         job.update(state="done", rc=0, ended=time.time())
         queue._write(path, job)
 
+    monkeypatch.setenv("GPUQ_M3_IDLE_S", "0")  # no question to the real laptop
     monkeypatch.setattr(queue, "_execute", execute)
     monkeypatch.setattr(queue, "POLL_S", 0.01)
     monkeypatch.setattr(queue, "IDLE_EXIT_S", 0.03)
@@ -1291,3 +1292,24 @@ def test_job_env_drops_agent_session_credentials():
         }
     )
     assert env == {"PATH": "/bin", "HF_TOKEN": "keep"}
+
+
+def test_failed_remote_collection_still_records_device(queue, monkeypatch, tmp_path):
+    import json
+
+    from gpuq_remote import Remote
+
+    output = tmp_path / "output"
+    output.mkdir()
+    job = dict(id="failed-fetch", cwd=MAIN_CHECKOUT, cmd=["true"], env={}, timeout_s=60)
+    remote = Remote(job, queue.paths.jobs / "failed-fetch.json", queue, None)
+
+    def offline(*args, **kwargs):
+        raise OSError("offline")
+
+    monkeypatch.setattr("subprocess.check_output", offline)
+    with pytest.raises(RuntimeError, match="offline"):
+        remote.collect(outputs=[(str(output), "/remote/output")])
+    receipt = json.loads((output / "gpuq_device.json").read_text())
+    assert receipt["job_id"] == "failed-fetch"
+    assert receipt["device"] == "m3" and receipt["files"] == []

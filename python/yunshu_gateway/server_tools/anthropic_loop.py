@@ -36,7 +36,9 @@ from yunshu_engine.mcp_connection import McpError
 from yunshu_engine.sse_frames import SSEFramer
 
 from ..auth_guard import is_admin as _is_admin
+from ..security import outward
 from ..x_yunshu import stamp_event
+from . import replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_BASH_DESC,
@@ -53,11 +55,15 @@ from .runtime import (
     decode_result,
     encode_result,
     format_search_text,
+    hosted_name_clash,
+    mcp_args,
+    mcp_fname,
     mcp_tool_to_def,
     parse_tool_args,
     python_tool_description,
     run_all,
     safe_fname,
+    unused_fname,
     web_search_desc,
 )
 from .search import Passage, SearchResult
@@ -65,12 +71,20 @@ from .search import Passage, SearchResult
 logger = logging.getLogger(__name__)
 
 
+def _complete(text: str) -> bool:
+    try:
+        json.loads(text or "{}")
+    except ValueError:
+        return False
+    return True
+
+
 async def engine_round(req, request) -> RoundStream:
     """Start one streaming generation round for ``req`` (a function-tools Messages request)."""
     from ..error_envelope import EngineStreamError
     from ..memory_refusal import anthropic_prompt_too_long
     from ..routers.anthropic import anthropic_round
-    from ..streaming import with_sse_keepalive
+    from ..streaming import anthropic_ping, with_sse_keepalive
 
     rnd = await anthropic_round(req, request)
     if rnd.response is not None:
@@ -109,7 +123,10 @@ async def engine_round(req, request) -> RoundStream:
             }
 
     kept = with_sse_keepalive(
-        source(), http_request=request, cancel_event=cast(Any, rnd.meta).cancel_event
+        source(),
+        http_request=request,
+        cancel_event=cast(Any, rnd.meta).cancel_event,
+        keepalive=anthropic_ping,
     )
     return RoundStream(kept, rnd=rnd)
 
@@ -276,12 +293,17 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 )
             )
     servers = list(getattr(req, "mcp_servers", None) or [])
+    if servers and not outward.outward_allowed():
+        return _err(403, "permission_error", outward.REFUSED)
     if servers and not settings.get("YUNSHU_MCP_CONNECTOR"):
         return _err(
             400,
             "invalid_request_error",
             "The MCP connector is disabled (YUNSHU_MCP_CONNECTOR=0).",
         )
+    clash = hosted_name_clash(s.defs, s.client_tools)
+    if clash:
+        return _err(400, "invalid_request_error", clash)
     s.rt = ServerToolRuntime(
         s.defs, request.app.state.registry if request is not None else None
     )
@@ -334,9 +356,14 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 on = on and t.name in allowed
             if t.name in configs and "enabled" in configs[t.name]:
                 on = bool(configs[t.name]["enabled"])
-            if not on:
+            if not on or any(
+                (d.server_name, d.tool_name) == (name, t.name) for d in s.defs
+            ):
                 continue
-            fname = safe_fname(f"{name}__{t.name}")
+            fname = unused_fname(
+                safe_fname(f"{name}__{t.name}"),
+                {c.get("name") for c in s.client_tools} | s.rt.defs.keys(),
+            )
             d = mcp_tool_to_def(name, t, fname)
             s.defs.append(d)
             s.rt.defs[fname] = d
@@ -348,6 +375,8 @@ def _setup_code(req, s: _Setup) -> JSONResponse | None:
     from ..ownership import may_access
     from ..sandbox import ContainerError, SandboxUnavailableError, get_executor
 
+    if not outward.outward_allowed():
+        return _err(403, "permission_error", outward.REFUSED)
     if not settings.get("YUNSHU_CODE_EXECUTION"):
         return _err(
             400,
@@ -562,21 +591,25 @@ def replay_search_results(block: dict) -> list[SearchResult]:
     return results
 
 
-def _result_text(block: dict, start: int = 1) -> str:
+def _result_text(block: dict, start: int = 1, query: str | None = None) -> str:
     c = block.get("content")
     ty = block.get("type")
     if ty == "web_search_tool_result":
         if isinstance(c, dict):
             return f"Error: web search failed ({c.get('error_code', 'unavailable')})"
         return format_search_text(
-            "(earlier search)", replay_search_results(block), start=start
+            query or "(earlier search)", replay_search_results(block), start=start
         )
     if ty == "web_fetch_tool_result":
         if isinstance(c, dict) and c.get("type") == "web_fetch_tool_result_error":
             return f"Error: could not fetch ({c.get('error_code')})"
         doc = (c or {}).get("content") or {}
         src = doc.get("source") or {}
-        return f"Fetched {(c or {}).get('url', '')}\n\n{src.get('data', '')}"
+        url, title = (c or {}).get("url", ""), doc.get("title")
+        head = f"Fetched {url}" + (
+            f"\nTitle: {title}" if title and title != url else ""
+        )
+        return f"{head}\n\n{src.get('data', '')}"
     if ty in CODE_RESULT_TYPES:
         if isinstance(c, dict):
             ct = str(c.get("type") or "")
@@ -654,13 +687,18 @@ def drop_programmatic_calls(messages: list) -> list:
 
 
 def normalize_history(
-    messages: list, sources: list[SearchResult] | None = None
+    messages: list,
+    sources: list[SearchResult] | None = None,
+    owner: str | None = None,
+    defs: dict | None = None,
 ) -> list[dict]:
     """Assistant turns that carry server_tool_use / mcp_tool_use plus their results become the
     plain sequence the model saw: assistant(text, tool_use) -> user(tool_result) -> assistant(rest)."""
     out: list[dict] = []
     if sources is None:
         sources = []
+    owner = owner or replay_texts.actor()
+    queries: dict[str, str] = {}
     messages = drop_programmatic_calls(messages)
     for m in messages:
         d = m.model_dump() if hasattr(m, "model_dump") else dict(m)
@@ -692,13 +730,15 @@ def normalize_history(
             if ty in ("server_tool_use", "mcp_tool_use"):
                 if pending:
                     flush()
+                queries[b.get("id")] = (b.get("input") or {}).get("query", "")
                 cur.append(
                     {
                         "type": "tool_use",
                         "id": b.get("id"),
                         "name": b.get("name")
                         if ty == "server_tool_use"
-                        else safe_fname(f"{b.get('server_name')}__{b.get('name')}"),
+                        else mcp_fname(defs or {}, b.get("server_name"), b.get("name"))
+                        or safe_fname(f"{b.get('server_name')}__{b.get('name')}"),
                         "input": b.get("input", {}),
                     }
                 )
@@ -711,17 +751,33 @@ def normalize_history(
                 start = len(sources) + 1
                 if ty == "web_search_tool_result":
                     sources.extend(replay_search_results(b))
+                tid = b.get("tool_use_id")
+                content = b.get("content")
+                failed = bool(b.get("is_error")) or (
+                    isinstance(content, dict)
+                    and str(content.get("type", "")).endswith("_error")
+                )
+                kept = replay_texts.get(owner, tid)
+                if kept is not None and kept.mark != replay_texts.block_mark(content):
+                    kept = None  # the client edited or cleared the result: use its own
                 pending.append(
                     {
                         "type": "tool_result",
-                        "tool_use_id": b.get("tool_use_id"),
-                        "content": _result_text(b, start=start),
-                        "is_error": bool(b.get("is_error")),
+                        "tool_use_id": tid,
+                        "content": kept.text
+                        if kept
+                        else _result_text(b, start=start, query=queries.get(tid)),
+                        "is_error": kept.is_error if kept else failed,
                     }
                 )
             else:
                 if pending:
                     flush()
+                # the live history holds each round's text stripped
+                if ty == "text":
+                    if not (b.get("text") or "").strip():
+                        continue
+                    b = {**b, "text": b["text"].strip()}
                 cur.append(b)
         flush()
     return out
@@ -754,6 +810,17 @@ class _Usage:
             v = (u or {}).get(k)
             if isinstance(v, int):
                 self.d[k] += v
+
+
+def _citation(index: int, citation: dict) -> bytes:
+    return _sse(
+        "content_block_delta",
+        {
+            "type": "content_block_delta",
+            "index": index,
+            "delta": {"type": "citations_delta", "citation": citation},
+        },
+    )
 
 
 def _sources_for(text: str, sources: list[SearchResult]) -> list[dict]:
@@ -846,7 +913,10 @@ def _render_result_block(d: ServerToolDef, tool_id: str, out: ToolOutcome) -> di
                     "citations": {"enabled": False},
                     "source": {
                         "type": "text",
-                        "media_type": f.media_type,
+                        # the source is the extracted text, also of a PDF
+                        "media_type": "text/plain"
+                        if f.media_type == "application/pdf"
+                        else f.media_type,
                         "data": f.text,
                     },
                 },
@@ -920,6 +990,18 @@ def _render_result_block(d: ServerToolDef, tool_id: str, out: ToolOutcome) -> di
     }
 
 
+def _keep(owner: str, tool_id: str, out: ToolOutcome, block: dict) -> None:
+    replay_texts.put(
+        owner,
+        tool_id,
+        replay_texts.Replay(
+            out.text,
+            is_error=out.is_error,
+            mark=replay_texts.block_mark(block.get("content")),
+        ),
+    )
+
+
 def _ptc_events(
     srv_id: str, calls: list[dict], caller: str, out_index: int, mapping: dict
 ):
@@ -986,12 +1068,16 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
         for d in setup.defs
     ]
     sources: list[SearchResult] = []
-    history = normalize_history(setup.messages or req.messages, sources=sources)
+    owner = replay_texts.actor()
+    history = normalize_history(
+        setup.messages or req.messages, sources=sources, owner=owner, defs=rt.defs
+    )
     rt.note_messages(setup.messages or req.messages)
     total = _Usage()
     out_index = 0
     started = False
     stop_reason = "end_turn"
+    turn_sequence: str | None = None
     stats: dict[str, Any] = {"rounds": 0, "tools": [], "round_usage": []}
     msg_id = _new_id("msg_")
     paused = False
@@ -1032,6 +1118,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 stop_reason, paused = "tool_use", True
             else:
                 block = _render_result_block(d, rs["srv_id"], oc)
+                _keep(owner, rs["srv_id"], oc, block)
                 yield _sse(
                     "content_block_start",
                     {
@@ -1120,17 +1207,24 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             blocks_map: dict[int, int] = {}
             text_acc: dict[int, str] = {}
             text_pending: dict[int, str] = {}
+            thinking_blocks: dict[int, dict] = {}
+            cited: dict[int, int] = {}  # citations already sent, by block
             tool_blocks: dict[int, dict] = {}
             model_turn: list[
                 dict
             ] = []  # blocks as the model produced them (for the next round)
-            turn_stop = "end_turn"
+            turn_stop, turn_sequence = "end_turn", None
             round_usage: dict = {}
             async for name, ev in src:
                 if name == "__comment__":
                     yield (ev + "\n\n").encode()
                     continue
                 t = ev.get("type")
+                if (
+                    t == "ping"
+                ):  # the round is silent (queue, prefill): so is the client
+                    yield _sse("ping", ev)
+                    continue
                 if t == "message_start":
                     m = ev.get("message", {})
                     round_usage.update(m.get("usage") or {})
@@ -1161,6 +1255,8 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                         text_pending[i] = ""
                         continue
                     blocks_map[i] = out_index
+                    if cb.get("type") == "thinking":
+                        thinking_blocks[i] = dict(cb)
                     if cb.get("type") == "tool_use" and cb.get("name") in rt.defs:
                         d = rt.defs[cb["name"]]
                         sid = _new_id("mcptoolu_" if d.kind == "mcp" else "srvtoolu_")
@@ -1230,6 +1326,11 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                                 },
                             )
                             dl = {"type": "text_delta", "text": pend.lstrip()}
+                    if i in thinking_blocks:
+                        if dl.get("type") == "thinking_delta":
+                            thinking_blocks[i]["thinking"] += dl.get("thinking", "")
+                        elif dl.get("type") == "signature_delta":
+                            thinking_blocks[i]["signature"] = dl.get("signature", "")
                     if dl.get("type") == "input_json_delta" and i in tool_blocks:
                         tool_blocks[i]["json"] += dl.get("partial_json", "")
                     if i not in blocks_map:
@@ -1242,28 +1343,32 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                             "delta": dl,
                         },
                     )
+                    # a source mark just closed: its citation goes out with the text
+                    if i in text_acc and sources and "]" in dl.get("text", ""):
+                        if _MARK.search(text_acc[i]):
+                            for c in _sources_for(text_acc[i], sources)[
+                                cited.get(i, 0) :
+                            ]:
+                                cited[i] = cited.get(i, 0) + 1
+                                yield _citation(blocks_map[i], c)
                 elif t == "content_block_stop":
                     i = ev["index"]
+                    if i in thinking_blocks:
+                        model_turn.append(thinking_blocks[i])
                     if i in text_acc and text_acc[i].strip():
                         model_turn.append({"type": "text", "text": text_acc[i].strip()})
                     if i not in blocks_map:
                         continue  # a blank text block that was never opened
                     if i in text_acc and text_acc[i] and sources:
-                        for c in _sources_for(text_acc[i], sources):
-                            yield _sse(
-                                "content_block_delta",
-                                {
-                                    "type": "content_block_delta",
-                                    "index": blocks_map[i],
-                                    "delta": {"type": "citations_delta", "citation": c},
-                                },
-                            )
+                        for c in _sources_for(text_acc[i], sources)[cited.get(i, 0) :]:
+                            yield _citation(blocks_map[i], c)
                     yield _sse(
                         "content_block_stop",
                         {"type": "content_block_stop", "index": blocks_map[i]},
                     )
                 elif t == "message_delta":
                     turn_stop = ev.get("delta", {}).get("stop_reason") or turn_stop
+                    turn_sequence = ev.get("delta", {}).get("stop_sequence")
                     round_usage.update(ev.get("usage") or {})
                 elif t == "error":
                     yield _sse("error", ev)
@@ -1283,6 +1388,13 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             )
             # blocks of this model turn -> assistant message for history; run server calls
             calls = []
+            if turn_stop == "max_tokens":
+                # an input the reply stopped inside never parses: it is not run or waited for
+                tool_blocks = {
+                    i: tb
+                    for i, tb in tool_blocks.items()
+                    if tb["json"] and _complete(tb["json"])
+                }
             for tb in tool_blocks.values():
                 try:
                     args = json.loads(tb["json"]) if tb["json"] else {}
@@ -1291,7 +1403,9 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                 tb["args"] = args
                 # what the tool runs on: tolerant of truncated / bare-string arguments
                 tb["exec_args"] = (
-                    args
+                    mcp_args(tb["json"])
+                    if tb["server"] and tb["def"].kind == "mcp"
+                    else args
                     if isinstance(args, dict) and args
                     else parse_tool_args(tb["json"])
                 )
@@ -1340,6 +1454,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     }
                 )
                 block = _render_result_block(d, tb["id"], oc)
+                _keep(owner, tb["id"], oc, block)
                 yield _sse(
                     "content_block_start",
                     {
@@ -1409,7 +1524,10 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             st["web_fetch_requests"] = rt.counts["web_fetch"]
         if st:
             usage["server_tool_use"] = st
-        delta: dict[str, Any] = {"stop_reason": stop_reason, "stop_sequence": None}
+        delta: dict[str, Any] = {
+            "stop_reason": stop_reason,
+            "stop_sequence": turn_sequence if stop_reason == "stop_sequence" else None,
+        }
         if rt.container is not None:
             from datetime import datetime
 
@@ -1580,8 +1698,10 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
         elif t == "content_block_stop":
             i = ev["index"]
             if jbuf.get(i):
-                with contextlib.suppress(ValueError):
+                if _complete(jbuf[i]):
                     blocks[i]["input"] = json.loads(jbuf[i])
+                else:  # the reply stopped inside it: not a call, so not in the body
+                    del blocks[i]
         elif t == "message_delta":
             if ev["delta"].get("container"):
                 msg["container"] = ev["delta"]["container"]
@@ -1591,6 +1711,11 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
             extra = ev.get("x_yunshu", {})
     if error is not None:
         raise error
+    if msg.get("stop_reason") == "max_tokens":
+        # a tool_use that never received its input was cut right after its name
+        for i in [i for i, b in blocks.items() if "tool_use" in b["type"]]:
+            if not jbuf.get(i):
+                del blocks[i]
     for (i, key), chunks in parts.items():
         blocks[i][key] = blocks[i].get(key, "") + "".join(chunks)
     msg["content"] = [blocks[i] for i in sorted(blocks)]

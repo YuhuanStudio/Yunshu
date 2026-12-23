@@ -546,11 +546,12 @@ test("api access leads with the launch one-liner and one token variable", async 
   await expect(page.getByTestId("launch-claude-code")).toContainText(
     "yunshu launch claude",
   );
+  // the client's variable, as `yunshu launch` sets it; YUNSHU_AUTH_TOKEN is the server's
   await expect(page.getByTestId("integration-codex")).toContainText(
-    "YUNSHU_AUTH_TOKEN",
+    "YUNSHU_API_KEY",
   );
   await expect(page.getByTestId("integrations")).not.toContainText(
-    "YUNSHU_API_KEY",
+    "YUNSHU_AUTH_TOKEN",
   );
 });
 

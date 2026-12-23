@@ -1,6 +1,7 @@
 import { pushedPayload } from "./push.ts";
 import { readGb } from "./byte-format.ts";
 import { failureMessage, statusMessage } from "./errors.ts";
+import { isAdminWrite, withAdminKey } from "./admin-key.ts";
 import { t } from "./i18n/index.ts";
 /** Small, typed client for Yunshu's same-origin `/v1` control/status routes. */
 export interface Connection {
@@ -109,6 +110,14 @@ export interface EngineStatus {
   /** True when the engine runs in observe mode (YUNSHU_OBSERVE): every observability feature is on. */
   observe?: boolean;
   load_error: string | null;
+  /** A maintenance pause in force: inference is refused with 503. Null or absent (older engine) otherwise. */
+  serving_paused?: {
+    reason: string;
+    since: number;
+    retry_after_s: number;
+  } | null;
+  /** The address the engine was told to listen on; null or absent when it does not say. */
+  bind_host?: string | null;
   models: EngineModelStatus[];
   memory: EngineMemoryStatus;
   requests: {
@@ -150,7 +159,7 @@ export interface RequestOptions {
   /** A multipart body (file upload); sent as is, without a JSON content type. */
   form?: FormData;
   /** Query parameters, kept apart from the path so the path stays validated. */
-  search?: Readonly<Record<string, string>>;
+  search?: Readonly<Record<string, string | readonly string[]>>;
   /** Receives the response headers of a successful call (e.g. to learn the answer came from the console process). */
   onHeaders?: (headers: Headers) => void;
 }
@@ -259,10 +268,23 @@ function publicHttpMessage(
 }
 
 /** Fetch and parse one JSON API response with bearer auth, timeout and public errors. */
-export async function requestJson<T>(
+export function requestJson<T>(
   connection: Connection,
   path: string,
   options: RequestOptions = {},
+): Promise<T> {
+  return withAdminKey(
+    connection,
+    isAdminWrite(options.method ?? "GET", path),
+    (c) => requestOnce<T>(c, path, options),
+  );
+}
+
+/** `requestJson` for one attempt; a refused change is asked about and sent again by the caller. */
+async function requestOnce<T>(
+  connection: Connection,
+  path: string,
+  options: RequestOptions,
 ): Promise<T> {
   if (!options.method || options.method === "GET") {
     // The change feed already holds the answer: no request (see push.ts).
@@ -274,7 +296,7 @@ export async function requestJson<T>(
   }
   const url = buildUrl(connection, path);
   for (const [k, v] of Object.entries(options.search ?? {}))
-    url.searchParams.set(k, v);
+    for (const each of [v].flat()) url.searchParams.append(k, each);
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let didTimeout = false;

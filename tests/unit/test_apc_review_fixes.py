@@ -131,6 +131,7 @@ def test_a_row_of_a_failed_step_keeps_no_point_and_no_cache(failed):
     driver = SimpleNamespace(
         rows=[row],
         _deferred_apcs=[],
+        _pending_join=[],
         dflash=None,
         _drop_ahead=lambda gone: None,
         _release=lambda gone: released.extend(gone),
@@ -256,7 +257,7 @@ def test_admission_settles_the_adoption_after_the_lookup(monkeypatch, adopts, me
     )
     r = BatchRunner.__new__(BatchRunner)
     r.driver = _Driver(manager, adopts)
-    r._aux_driver = r.drafter = None
+    r._background_driver = r.drafter = None
     r.apc_manager = manager
     r._driver_jobs = {}
     r._vocab_owner = None
@@ -315,6 +316,7 @@ def test_a_finished_slot_row_of_a_failed_step_is_not_stored_by_the_real_release(
     driver = SimpleNamespace(
         rows=[row],
         _deferred_apcs=[],
+        _pending_join=[],
         dflash=None,
         head=None,
         copy_rows=SimpleNamespace(drop=lambda rows: None),

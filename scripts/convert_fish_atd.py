@@ -15,12 +15,14 @@ from pathlib import Path
 def convert(source: Path, destination: Path, bits: int | None) -> None:
     import mlx.core as mx
 
-    for volume, minimum in (
-        (Path("/Volumes/Micron"), 70),
-        (Path("/Volumes/P5Plus"), 110),
-    ):
-        if shutil.disk_usage(volume).free < minimum * 1024**3:
-            raise RuntimeError(f"{volume} has less than {minimum} GiB free")
+    # room for the output on the volume it goes to: the source at the target width, and a margin
+    weights = sum(f.stat().st_size for f in source.glob("*.safetensors"))
+    need = weights * ((bits or 16) + 2) // 16 + 2 * 1024**3
+    parent = next(p for p in destination.resolve().parents if p.exists())
+    if shutil.disk_usage(parent).free < need:
+        raise RuntimeError(
+            f"{parent} needs {need / 1024**3:.0f} GiB free for the converted checkpoint"
+        )
     config = json.loads((source / "config.json").read_text())
     td = config["turn_detection"]
     ids = list(

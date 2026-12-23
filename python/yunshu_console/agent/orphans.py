@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from yunshu_engine import paths
 from yunshu_gateway.stores._jsonstore import atomic_write_json
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ _lock = threading.Lock()  # sessions start and stop on worker threads
 
 
 def default_path() -> Path:
-    return Path.home() / ".yunshu" / "agent" / "running.json"
+    return paths.home() / "agent" / "running.json"
 
 
 def _started(pid: int) -> str | None:

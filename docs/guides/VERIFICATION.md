@@ -821,7 +821,7 @@ not fail. One command decides:
 
 ```bash
 yunshu-verify quality <model-dir> --base <git ref> --cand <git ref or checkout>   # PASS 0 / FAIL 1 / INCONCLUSIVE 2 / jobs still pending 3 (--no-wait)
-yunshu-verify quality <model-dir> --base <ref> --calibrate                         # the neutral arms and the critical value for (model, corpus), once
+yunshu-verify quality <model-dir> --base <ref> --calibrate                         # the neutral arms: does the verdict rule hold on this model, once
 yunshu-verify quality <model-dir> --base <ref> --controls                          # positive / negative controls: the detection power
 ```
 
@@ -846,14 +846,15 @@ therefore changes four things at the root.
    mean and a few windows cannot own it the way they own a raw upper quantile; the quantiles themselves are reported). Per-domain means of KLD and regret
    too. A cell exists only when the tokens behind it can decide it (means 1,500 tokens, p99 8,000, p99.9 50,000, at least 6 blocks); a path without a
    testable cell is INCONCLUSIVE, never PASS.
-3. **The threshold is calibrated, not chosen.** Each cell is standardized, `t = difference / bootstrap SE` (worse direction positive, so an improvement is negative
-   and passes). Arithmetic-only variants of the base (lane K splits, the ragged attention chunk, the prefill attention and matmul kernels, dense QSA prefill) are equal quality by construction; every ordered pair among them and the base is a draw of
-   "a change that only reorders arithmetic", and the critical value `c` is the largest family-wide maximum of `t` (over all cells of all paths) among those pairs,
-   inflated by the factor that lets each neutral arm, left out in turn and compared with the base, pass at the remaining pairs' maximum. A family-wide maximum
-   is calibrated, not a per-cell level, so adding cells does not add false FAILs. A candidate passes a path when the maximum `t` of its cells is at most `c`.
-4. **Power is measured, not assumed.** `--controls` runs the positive controls (they must FAIL) and negative controls (they must PASS, each judged by the
-   critical value of the OTHER arms, so the check is not circular) and prints, per control, the paths it fails on. The detection power table below is the
-   last measurement.
+3. **A FAIL needs significance and size.** Each cell is standardized, `t = difference / bootstrap SE` (worse direction positive, so an improvement is negative and
+   passes). A path fails when a cell is worse by `t > 3.5` **and** by at least 0.3 % of the path's mean KLD. `t` alone says nothing about size: a variant that moves 0.5 % of
+   the tokens by 1e-8 nats still has cells at `t` = 4.
+4. **A PASS needs power.** "No significant loss seen" in too few tokens is INCONCLUSIVE. A path passes only when the 95 % upper limit of its loss, in KLD and in top-1
+   agreement, is under the path's margin, and the single-row decode paths that differ must also pass together under a tighter one. Every verdict prints both limits: what
+   it excludes, and the smallest loss it would have failed four times in five.
+5. **Every verdict carries its own positive controls**, computed from the base's stored records (no GPU): logits x 0.985 and x 0.97 on the prefill paths, logits
+   x 0.95 on the decode paths together (+10 % KLD, the margin), and another first choice on 2 % of the tokens of both. They must FAIL. If one does not, the comparison
+   could not have seen such a loss, and it is INCONCLUSIVE. Concurrent rows and the cache paths have no control of their own; there only the margin protects.
 
 A path whose records are bit-identical to the base's passes as such (no NaN from a zero variance).
 
@@ -875,39 +876,160 @@ A path whose records are bit-identical to the base's passes as such (no NaN from
 The reference is the base tree's own engine with dense fp32 attention and an exact fp32 per-token GatedDeltaNet recurrence (independent of both trees),
 every window cold and in one piece, scored at every position; every path joins it by `(window, absolute position)` and the input token must equal the
 reference's (a retokenized prompt is an error, not a silent mismatch). The capture hooks (`scripts/kldcap/qhooks.py`) force the true continuation as every
-draw, so rows and verify windows are teacher-forced; engagement counters (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
-show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier), on rows decoding together in the concurrent cell, and, on a tree that has `YUNSHU_SHARED_PREFIX`, on the shared-restore counter being above zero; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
+draw, so rows and verify windows are teacher-forced; engagement checks (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
+show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier) and on rows decoding together in the concurrent cell; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
+
+### Short prompts: a restore against the same prompt in one span
+
+The other cache paths restore 832 tokens or more of plain text and compute about 1,000 behind the cut. An everyday turn restores a system prompt or a tool list and computes 1 to
+300 tokens. There a prompt computed in two spans gave another first token than in one span (B-522), in every version, and every verdict was a PASS: a verdict compares two
+versions, and both had it. `scripts/kldcap/qshort.py` asks 96 conversations of three turns (`scripts/data/quality_short.jsonl`, 80 to 3,800 tokens, half with tool definitions),
+once cold and once through a prefix cache set up as in production: each turn, then the same turn again. The server chooses the cuts. They are judged twice:
+
+* **candidate against base**: `short_cold`, `short_restore` (the same prompt again), `short_turn` (the next turn), `short_decode`, `short_reject`, `short_busy`;
+  and `short_cold:answer`, `short_restore:answer`, `short_turn:answer`, the first token of each answer alone: a restore that ruins it in 5 % of the prompts hardly shows among
+  the tokens behind the cut;
+* **each arm against itself**: what was computed behind a cut against the same positions in one span, both against fp32. `:span` is the mean over all tokens behind the cut
+  (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
+  conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
+
+**For now this suite does not decide a change.** Until it is calibrated, the verdict on a change is that of the main paths; what the short suite refuses is printed under `SHORT
+SUITE, READ BY HAND`. A change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review whatever the verdict says. `--level release` counts
+the suite. `--skip-short` leaves its captures out.
+A capture of it that fails is listed there as well and stops nothing, and what only its captures ran is no evidence that the change ran: the report names those blocks and asks for
+their tests.
+
+**Rejected drafts.** The `spec` path drafts the true text, so every draft is accepted there. Here each reply is decoded once more with one wrong token in every draft: the
+server verifies the window, keeps the rows before that token and takes back the rest, and every later token is scored, against the reference and against the same arm's
+decode without drafts (`short_reject:decode`). Every second conversation decodes its three turns in one batch, so rows of one step keep different lengths. A capture with
+fewer than 200 such windows fails. The drafts come from the text, not from the MTP or DFlash head: how often a real head is right is a matter of speed, not of accuracy.
+
+**A busy cache.** A third server has room for a few checkpoints only. The three turns of a conversation arrive at once, beside a request that continues the conversation and
+whose client leaves, once after the first tokens and once while its prompt is computed; then the three turns are asked again. Their replies are scored against the reference and
+against the same reply decoded alone (`short_busy:decode`). A cache object that two owners write to (SPEC-67 passed 13 of 13 paths with one) has to show here. A capture
+without 24 clients that left, 24 evictions and restores in half of the second requests fails.
+
+The errors of this suite are wider than the bootstrap says: Student's tails for 96 conversations, and 1.6 for `short_reject` and `short_busy`, whose concurrent rows
+join at another step in every run (the factor of `rows`). The short paths keep 25 % / 2 points at `--level release` too. The replay of a repeated prompt's last tokens, which
+production uses, is switched off in this suite: a fault there is not seen here.
+
+**The teacher of this suite is exact float32** (`scripts/kldcap/teacher.py`): the served checkpoint with every floating parameter in float32, scales and biases included, through
+the stock `mlx_vlm` forward and with `MLX_ENABLE_TF32=0`, because an M5 computes a float32 matmul in a reduced precision by default. The reference arm of the main paths widens only
+the attention and the GDN recurrence. It does not depend on the base commit: one capture serves every verdict on a checkpoint.
+
+It also runs every window with the input moved by one float32 unit. Where that alone moves the first answer token by more than 0.02 nats, the model does not fix the answer and no
+arithmetic is right: the prompt is left out of the `:answer` paths, and the report says how many were. With fewer than 60 prompts left there is no verdict on them. On
+Qwen4-35B-A3B-oQ4e-mtp these are 16 of 288 prompts, with and without a thought alike: exact float32 fixes almost every answer, in one span or in two. The served bf16 arithmetic is what
+moves them. It costs about 0.13 nats and 14 % of the first choices at the first answer token, against 0.02 nats and 5 % on plain text.
+
+`yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice and one neutral arm. It says whether sound arms pass and how far two runs of one commit
+lie apart.
+
+`scripts/kldcap/qask.py` holds everything that changes a capture of this suite (texts, groups, settings, drafts, when a client leaves). Its source is the fingerprint: after an edit
+both arms are captured again.
+
+Three more capture jobs per arm and two for the teacher, in directories of their own: the captures of the other paths are not repeated.
+
+### The change must have run
+
+A verdict over captures that never entered the change says nothing about it: SPEC-67 passed 13 of 13 paths, 12 bit-identical, while neither of its two
+new code paths ran once. The capture servers therefore record, per request group, every source line of the candidate's packages they ran and every
+engagement counter (`_ran.json`, `scripts/kldcap/ran.py`; what loading and the warm-up request ran is kept apart), and the verdict holds the diff
+between the two trees against it (`python/yunshu_verify/diffrun.py`). PASS becomes INCONCLUSIVE when:
+
+* the change adds engagement counters and one of them is 0 (all of them: the change did not run; some: name the test of each with `--covered-elsewhere`), or
+* a changed block never ran. A block is the changed statements of one suite: a function's body, one branch of an `if`, a loop's body. This needs no
+  counter, so it is also the rule for a change that adds none. A block counts as run when any of its changed statements did. New suites that only
+  raise, return a constant or log, and `except` handlers, are listed in the result file and not required; a changed `return` is. A changed constant or setting needs a function that names it to have run; a changed file that is not Python counts
+  only when a scored path differs from the base; or
+* the change holds something executed lines cannot show. The report lists each as `not judged`: statements in another order or under another branch, a
+  name imported from another module, a class's bases, another `except` type or a new handler around old code, a function, constant or file taken away,
+  a new module-level call; or
+* the candidate changes no engine code at all: there is nothing to judge.
+
+`--covered-elsewhere FUNCTION=tests/unit/test_x.py` (repeatable) names the test that covers what the captures cannot:
+
+* a block the gate's requests do not reach: another modality, an eviction under memory pressure;
+* code that runs only while the server loads or warms up: kernel installers, builders that cache their result, a body `mx.compile` traces once. Loading
+  never counts as run, because the load probes and the warm-up request score nothing; the report says `ran only while loading or warming up`;
+* every `not judged` change. A name the candidate no longer has is written `module:name`, and the test must mention the module.
+
+The file must exist in the candidate and mention the function. It is printed and stored with the verdict, and it never excuses counters that are all 0. Comments, docstrings, formatting and a function moved unchanged are not changes. FAIL stands whatever ran.
+
+A candidate captured by an older tool has records but no trace: it is captured again beside them, in `<key>.ran`. The old directory is never changed
+(it can be another verdict's base), and bases and references are reused as they are. Every result file names the model, both commits, the plan, the noise check and the time.
 
 ### Calibration, power, cost
 
-Measured on Qwen4-35B-A3B oQ4e (base 2802ed91c; the first model calibrated; other models need their own `--calibrate`). Neutral arms that
-move this model: lane K splits 2 / 4 / 8 and the dense-QSA prefill (the ragged-attention chunk, lane split 1, stock prefill attention and the lane prefill
-matmul are bit-identical to the base on Flash-Next and are reported as not engaging; at least four arms must differ from the base or the calibration is
-INCONCLUSIVE). Critical value **c = 2.77** (largest family-wide max t among 90 null pairs, leave-one-arm-out inflation 1.00).
+The rule is `scripts/kldcap/qrule.py`. Measured on stored captures of Qwen4-35B-A3B oQ4e (12-05 to 12-22).
 
-| negative control (neutral variant vs base, c from the other arms) | max t | c without it | verdict |
-|---|---|---|---|
-| n-lanesk2 / n-lanesk4 / n-lanesk8 | 1.60 / 1.26 / 1.48 | 2.77 / 2.77 / 3.30 | PASS |
-| n-qsa-dense | 2.14 | 2.34 | PASS |
-| ragged 64 / 256, lane split 1, stock prefill attention, lane prefill matmul | 0 (identical) | 2.77 | PASS |
-
-| positive control | max t (x c) | paths FAILed |
+| | significance | margin of a PASS (KLD / top-1 points) |
 |---|---|---|
-| logits x 0.97 | 18.0 (6.5) | 7 of 9 |
-| logits x 0.985 | 5.7 (2.1) | 4 of 9 (prefill, chunk, long_prefill, long_decode) |
-| logits x 0.995 | 0.6 (0.2) | 0: below the detection floor (reported, not enlarged) |
-| tie order reversed on equal top logits | 7.6 (2.7) | 6 of 9 |
-| logits rounded to a 0.25 grid (ties) | 34.0 (12.2) | 9 of 9 |
-| every norm eps 1e-3 | 3031 (1092) | 9 of 9 |
-| one middle layer's scales / biases rounded to 3 mantissa bits | 27.8 (10.0) | 9 of 9 |
+| prefill-type paths | t > 3.5 | 10 % / 1.0 |
+| single-row decode paths, each | t > 3.5 | 25 % / 2.0 |
+| single-row decode paths that differ, together (`decode_pooled`) | t > 3.5 | 10 % / 1.0 |
+| `rows`, `apc_shared_decode` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
 
-Detection floor: a logit scale of about 0.985 (1.5 %) is seen on the prefill-type paths and 0.97 on nearly all; 0.995 is not. The decode-type paths hold only 1.5K to 8K tokens each, so their tail cells are not tested (p99 needs 8,000 tokens, p99.9 50,000) and their power is lower than prefill's. The calibration rests on six engaged neutral arms: a synthetic Monte Carlo of this pipeline (`scripts/kldcap/qmontecarlo.py`) gives a false-FAIL rate of a neutral candidate of about 9 % on average (up to 37 % for an unlucky calibration) with five arms, so more neutral arms tighten it. Cost on a 35B-A3B: three capture jobs per arm of about 125 s, 83 s and 36 s (about 4 minutes), so a warm candidate is under 5 minutes.
+* **3.5.** About 110 cells at a 5 % false-FAIL rate need 3.3 if they are normal. In practice a change that moves every token fails about 1 time in 10 without being
+  worse (0.1 to 2.7 % per path), one that moves few tokens almost never. On 420 ordered pairs of 21 neutral arms per path, 18 of 3,780 path comparisons fail (at
+  most 8 of 420 on one path, `apc_prefill`), and all 43 stored neutral captures pass every path against their base.
+* **SE x 1.6 for concurrent rows.** Which decode step the four rows join varies from run to run: 101 captures that agree bit for bit on the other paths hold 50 different
+  `rows` records, and two source trees captured twice gave two records each. The spread of their differences is up to 1.6 times the bootstrap SE. Of 2,450 such pairs none
+  fails and 84 are INCONCLUSIVE.
+* **What a PASS on one decode path means: no broad loss of 25 %.** A loss that sits in a few texts can hide: with a true loss at the margin a path still passes in 9 to 18 %
+  of cases when it is all in 1 % of the tokens, and in 19 to 41 % when it is all in one stretch of text in ten (prefill paths 0 to 9 %). What the texts do not
+  contain cannot be seen. The decode paths together (6 and 14 %) and the release level (more texts) are the protection.
+* **The margins are a decision**, not a measurement: what a PASS promises. For scale, one middle layer's scales rounded to 3 mantissa bits costs 22 to 43 % KLD and 0.3 to 1.4 points.
+
+Until 12-22 the threshold was a critical value taken from the neutral arms: the largest `t` of any pair, times a factor computed from that same pair. One `rows` record that
+happened to score better than usual, used as the base, gave 4.81 x 1.79 = 8.63 for every path; this guide still said 2.77. Of the 26 PASS verdicts given at 8.63 none had a cell
+above 2.67, and all of them pass the statistics of the present rule.
+
+What a change that perturbs every token (another attention kernel, another numeric path) must lose to be failed four times in five, with the present number of tokens:
+
+| path | tokens | KLD | top-1 points |
+|---|---|---|---|
+| `long_prefill`, `apc_long_prefill`, `apc_ssd_prefill` | 80,462 / 40,462 | 5 to 6 % | 0.3 |
+| `prefill` | 53,732 | 8 % | 0.4 |
+| `chunk` | 24,564 | 12 % | 0.5 |
+| `apc_prefill` | 13,044 | 18 % | 0.7 |
+| `rows` | 8,192 | 17 % | 1.1 |
+| `spec` | 4,608 | 17 % | 1.1 |
+| `decode` | 3,584 | 34 % | 1.5 |
+| `long_decode` | 1,536 | 28 % | 2.1 |
+| `apc_decode` | 1,536 | 37 % | 2.4 |
+| `decode_pooled` | the above that differ | 10 to 13 % | 0.8 |
+
+A change that only reorders a reduction moves far fewer tokens and is seen at well under 1 %. More decode tokens (more windows, not more steps of the same two texts) are what
+lowers the decode rows of this table.
+
+**Two levels.** `--level release` scores 6,000 to 20,000 decode tokens per path (more steps, more windows, the 65K window cut at five depths) and holds every single decode
+path to 10 % / 1 point. It costs about 15 GPU minutes per arm on Qwen4-35B-A3B instead of 7; the reference serves both levels.
+
+**The long-term anchor.** Each change is compared with the one before it, so losses under the limit could add up. Every verdict therefore also compares the candidate
+with one arm that does not move (`scripts/data/quality_anchor.json`: 2026-12-10, `b783ed4f9c84`), on the positions both scored, at no GPU cost. Worse than the anchor means
+no PASS. A release needs the comparison, and it must exclude a loss too. The anchor's records are checked against a digest; moving the anchor is a commit.
+
+| positive control | paths FAILed |
+|---|---|
+| logits x 0.97 | 6 of 9, and pooled |
+| logits x 0.985 | `prefill`, `long_prefill`. It is hardly a loss (mean KLD -0.2 % on `prefill`, +0.5 % on `long_prefill`): it shows precision, not power |
+| tie order reversed on equal top logits | `prefill`, `chunk`, `long_prefill`, and pooled |
+| logits rounded to a 0.25 grid | 9 of 9 |
+| one middle layer's scales / biases rounded to 3 mantissa bits | 8 of 9; `apc_decode` INCONCLUSIVE |
+| every norm eps 1e-3 | 9 of 9 |
+
+`--calibrate` checks the rule on another model: no neutral arm may FAIL, and at least one must move half of its tokens, or the model's noise is unknown and its verdicts are
+INCONCLUSIVE. `python -m kldcap.qrule` does the same on captures that are already stored. On Qwen3.8-Flash-Next the check does not hold yet (one arm, dense QSA prefill,
+fails `prefill` at t 3.6): it needs more neutral arms before that model can PASS. A synthetic Monte Carlo of the statistics is `scripts/kldcap/qmontecarlo.py`.
+
+Cost on a 35B-A3B: six capture jobs per candidate; the statistics take about ten seconds of CPU.
 
 ### Rules
 
-* PASS needs every path PASS. FAIL when any path's maximum `t` exceeds `c`. INCONCLUSIVE (does not ship) on a missing or contended or failed job, a missing
-  calibration, a path that did not engage, too few tokens, or a reference that is missing. Exit codes 0 / 1 / 2 (3: jobs still pending with `--no-wait`).
+* PASS needs every path PASS. FAIL when any path fails. INCONCLUSIVE (does not ship) on a loss that is not excluded, a missing or failed job, a missing or failed
+  noise check, a path that did not engage, too few tokens, or a reference that is missing. Exit codes 0 / 1 / 2 (3: jobs still pending with `--no-wait`).
 * Cost: six capture jobs per arm (A: plain / rows / chunk, B: long / spec, C: apc, D / E / F: the long APC cells above), each under 20 minutes; the reference (5 shards) and the base are cached
-  per (source key, checkpoint, runtime, corpus) and the calibration per (model, corpus), so a warm candidate pays only its own three jobs.
+  per (source key, checkpoint, runtime, corpus) and the noise check per (model, corpus), so a warm candidate pays only its own three jobs.
 * A candidate that is a patch of the base (a probe) is passed as `--cand base-ref --cand-mode MODE` (`scripts/kldcap/qhooks.py`).
 * The corpus is `scripts/data/quality_corpus.jsonl` (`scripts/data/build_quality_corpus.py`): 28 windows of 2,048 tokens and two long windows.

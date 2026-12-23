@@ -248,6 +248,26 @@ def test_unreachable_is_idle_but_errors_are_busy(q):
         srv.shutdown()
 
 
+def test_serving_probes_mark_internal(q, monkeypatch):
+    import io
+    import urllib.request
+
+    seen = []
+
+    def urlopen(request, timeout):
+        seen.append((request.full_url, request.get_header("X-yunshu-internal")))
+        return io.BytesIO(b'{"requests": {}, "paused": false}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    serving = sys.modules["gpuq_serving"]
+    assert serving._fetch_busy("http://127.0.0.1:1234", None) is False
+    assert serving._fetch_off("http://127.0.0.1:1234", None) is False
+    assert seen == [
+        ("http://127.0.0.1:1234/v1/yunshu/status", "1"),
+        ("http://127.0.0.1:1234/v1/yunshu/maintenance", "1"),
+    ]
+
+
 def test_preempt_pause_resume_and_intervals(q, prod):
     g = _gate(q, prod)
     job, path = _job(q, ["sleep", "30"], timeout_s=30)
@@ -495,6 +515,7 @@ def test_status_labels(q):
 
 
 def test_pauser_only_signals_job_group(q, monkeypatch):
+    monkeypatch.setattr(q.gpuq_process, "job_owned", lambda job: True)
     sent = []
     monkeypatch.setattr(q.os, "killpg", lambda pid, sig: sent.append((pid, sig)))
     job, path = _job(q, ["true"], pid=4242)
@@ -592,6 +613,7 @@ def test_priority_pause_drains_all_high_jobs_before_resuming(q, monkeypatch):
 
 
 def test_priority_pause_waits_for_pending_then_resumes_on_cancel(q, monkeypatch):
+    monkeypatch.setattr(q.gpuq_process, "job_owned", lambda job: True)
     # Requeues exhausted: a stopped backlog job keeps its pause while p0 waits.
     low, path = _job(
         q, ["true"], priority=-1, pid=4242, state="running", requeues=q.MAX_REQUEUES
@@ -639,7 +661,7 @@ def test_adoption_closes_open_pause_file(q, monkeypatch):
         paused=True,
         pause_reason="priority",
     )
-    monkeypatch.setattr(q, "_alive", lambda _: False)
+    monkeypatch.setattr(q, "job_alive", lambda _: False)
     q._adopt(job, path)
     saved = json.loads((q.paths.logs / (job["id"] + ".pauses.json")).read_text())
     assert saved["pauses"][0][1] is not None
@@ -650,6 +672,7 @@ def test_adoption_closes_open_pause_file(q, monkeypatch):
 def test_priority_holds_pause_during_serving_start_window(
     q, monkeypatch, already_paused
 ):
+    monkeypatch.setattr(q.gpuq_process, "job_owned", lambda job: True)
     monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 100.0)
     signals = []
     monkeypatch.setattr(q.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
@@ -789,3 +812,24 @@ def test_timing_jobs_keep_the_strict_clock(q):
     assert g.is_busy(strict=True) and not g.is_busy(strict=False)
     assert srv.timing_job({"quiet": True}) and srv.timing_job({"label": "x-speed"})
     assert not srv.timing_job({"label": "quality-ref0"})
+
+
+def test_an_idle_servers_model_is_not_free_memory(monkeypatch):
+    """Inactive pages are what programs hold but do not use just now; granted to a job, they are compressed."""
+    sys.path.insert(0, str(REPO / "scripts" / "dev"))
+    import gpuq_serving
+
+    text = (
+        "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+        "Pages free:                                   1000.\n"
+        "Pages inactive:                            3000000.\n"
+        "Pages speculative:                              50.\n"
+        "Pages purgeable:                                10.\n"
+        "File-backed pages:                             200.\n"
+    )
+    monkeypatch.setattr(
+        gpuq_serving.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=text),
+    )
+    assert gpuq_serving.free_memory_gb() == (1000 + 200 + 10) * 16384 / 1e9

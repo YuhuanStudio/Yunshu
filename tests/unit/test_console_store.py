@@ -189,6 +189,8 @@ def test_requests_hold_metadata_only(tmp_path):
             "images",
             "docs",
             "pages",
+            "class",
+            "internal",
         ]
     )
     s = mk(tmp_path)
@@ -365,3 +367,31 @@ def test_per_model_series_persist_roll_up_and_survive_a_restart(tmp_path):
     old = again.read(T0 + 6990, T0 + 7200, step=60)["models"]
     assert len(old["t"]) >= 1 and old["series"]["llm"]["mem_gb"][0] == 1.5
     again.close()
+
+
+def test_a_clock_far_ahead_at_start_expires_nothing_until_it_has_settled(
+    tmp_path, monkeypatch
+):
+    from yunshu_console import store as st
+
+    path = tmp_path / "w.sqlite"
+    first = HistoryStore(path, FIELDS, clock=Clock(T0 + 7200))
+    first.add_event(T0, "started")
+    first.add_request({"request_id": "r1", "t": T0})
+    first.flush()
+    first.close()
+
+    def rows(s):
+        return s._db.execute("SELECT COUNT(*) FROM requests").fetchone()[0]
+
+    later = HistoryStore(path, FIELDS, clock=Clock(T0 + 400 * 86400))
+    later.add_event(T0 + 400 * 86400, "again")
+    later.flush()
+    assert rows(later) == 1
+    monkeypatch.setattr(
+        st.time, "monotonic", lambda: later._opened + st.CLOCK_SETTLE_S + 1
+    )
+    later.add_event(T0 + 400 * 86400, "still")
+    later.flush()
+    assert rows(later) == 0  # it stayed late: retention applies
+    later.close()

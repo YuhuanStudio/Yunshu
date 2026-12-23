@@ -25,6 +25,7 @@ def test_models_readiness_request_is_get(monkeypatch):
 
 def test_a_dry_run_can_never_authorize_a_27b_sweep():
     receipt = {
+        "device": "m5",
         "complete": True,
         "smoke": True,
         "dry_run": True,
@@ -122,6 +123,7 @@ def test_flag_census_covers_all_current_experiments():
 
 def test_a_failed_tiny_token_parity_cannot_authorize_27b():
     receipt = {
+        "device": "m5",
         "complete": True,
         "smoke": True,
         "dry_run": False,

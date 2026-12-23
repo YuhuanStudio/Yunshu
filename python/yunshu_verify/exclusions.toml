@@ -260,17 +260,19 @@ tests = ["tests/unit/test_ple_ssd.py::test_default_rows_dir_is_under_the_yunshu_
 
 [[exclude]]
 id = "setting:YUNSHU_CACHE_RESERVE_GB=*"
-kind = "unimplemented-gap"
-reason = "no test sets the cache reserve or asserts the eviction it changes; an engaged cell needs a cache-pressure executor"
+kind = "unit-tested"
+reason = "a larger free-space reserve shrinks the effective cap of the SSD cache"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_cache_media.py::test_the_free_space_reserve_shrinks_what_the_cache_may_hold"]
 
 [[exclude]]
 id = "setting:YUNSHU_CACHE_STALE_DAYS=*"
-kind = "unimplemented-gap"
-reason = "no test ages a cache entry past the stale-days setting; an engaged cell needs an aged SSD entry"
+kind = "unit-tested"
+reason = "a namespace aged past the setting is reported stale, one within it is not"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_cache_media.py::test_stale_days_decide_what_gc_calls_stale"]
 
 [[exclude]]
 id = "setting:YUNSHU_ANE_FFN_CACHE=*"
@@ -474,10 +476,11 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_MEDIA_MAX_VIDEO_BYTES=*"
-kind = "unimplemented-gap"
-reason = "no test sets the video byte cap; needs a cell that sends a video over the cap"
+kind = "unit-tested"
+reason = "the value is the byte cap the video download is given"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_cache_media.py::test_video_download_cap"]
 
 [[exclude]]
 id = "setting:YUNSHU_QUANT_CONFIG=*"
@@ -1499,7 +1502,7 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:qwen4_moe_prefill_fused@batch"
+id = "feature:moe_prefill_grouped@batch"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
 owner = "rsi-1"
@@ -1507,7 +1510,7 @@ expires = 2027-01-31
 tests = ["tests/unit/test_qwen4_moe_prefill.py::test_full_block_path_is_bit_identical_to_the_stock_call", "tests/unit/test_qwen4_moe_prefill.py::test_gather_identities_at_the_served_geometry"]
 
 [[exclude]]
-id = "feature:qwen4_moe_prefill_fused@arch:flashnext"
+id = "feature:moe_prefill_grouped@arch:flashnext"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
 owner = "rsi-1"
@@ -4918,73 +4921,83 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_MLX_MAX_OPS_PER_BUFFER=default"
-kind = "unimplemented-gap"
-reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+kind = "unit-tested"
+reason = "the value is the buffer cap the process exports before the first GPU op"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_metal_buffer_caps"]
 
 [[exclude]]
 id = "setting:YUNSHU_MLX_MAX_OPS_PER_BUFFER=min"
-kind = "unimplemented-gap"
-reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+kind = "unit-tested"
+reason = "the value is the buffer cap the process exports before the first GPU op"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_metal_buffer_caps"]
 
 [[exclude]]
 id = "setting:YUNSHU_MLX_MAX_MB_PER_BUFFER=default"
-kind = "unimplemented-gap"
-reason = "new 2026-12-05: the settings tests cover the registry entry only; the A/B (omlx-gap study) set the env var, no served verify cell sets the setting"
+kind = "unit-tested"
+reason = "the value is the buffer cap the process exports before the first GPU op"
 owner = "line-spec-suffix"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_metal_buffer_caps"]
 
 [[exclude]]
 id = "setting:YUNSHU_MLX_MAX_MB_PER_BUFFER=min"
-kind = "unimplemented-gap"
-reason = "new 2026-12-05: the settings tests cover the registry entry only; the A/B (omlx-gap study) set the env var, no served verify cell sets the setting"
+kind = "unit-tested"
+reason = "the value is the buffer cap the process exports before the first GPU op"
 owner = "line-spec-suffix"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_metal_buffer_caps"]
 
 [[exclude]]
 id = "setting:YUNSHU_VIDEO_FPS=default"
-kind = "unimplemented-gap"
-reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+kind = "unit-tested"
+reason = "the sampling rate and both frame ceilings reach the frame loader"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_video_sampling_bounds"]
 
 [[exclude]]
 id = "setting:YUNSHU_VIDEO_FPS=min"
-kind = "unimplemented-gap"
-reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+kind = "unit-tested"
+reason = "the sampling rate and both frame ceilings reach the frame loader"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_video_sampling_bounds"]
 
 [[exclude]]
 id = "setting:YUNSHU_VIDEO_MAX_FRAMES=default"
-kind = "unimplemented-gap"
-reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+kind = "unit-tested"
+reason = "the sampling rate and both frame ceilings reach the frame loader"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_video_sampling_bounds"]
 
 [[exclude]]
 id = "setting:YUNSHU_VIDEO_MAX_FRAMES=min"
-kind = "unimplemented-gap"
-reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+kind = "unit-tested"
+reason = "the sampling rate and both frame ceilings reach the frame loader"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_video_sampling_bounds"]
 
 [[exclude]]
 id = "setting:YUNSHU_VIDEO_DECODE_MB=default"
-kind = "unimplemented-gap"
-reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+kind = "unit-tested"
+reason = "the sampling rate and both frame ceilings reach the frame loader"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_video_sampling_bounds"]
 
 [[exclude]]
 id = "setting:YUNSHU_VIDEO_DECODE_MB=min"
-kind = "unimplemented-gap"
-reason = "new 2026-11-24: the settings tests cover the registry entry only; no served cell sets it and asserts its effect (the video cells run with the defaults)"
+kind = "unit-tested"
+reason = "the sampling rate and both frame ceilings reach the frame loader"
 owner = "line-verify2"
 expires = 2027-01-31
+tests = ["tests/unit/test_settings_take_effect.py::test_video_sampling_bounds"]
 
 [[exclude]]
 id = "feature:special_token_text@omni_speech"
@@ -5531,22 +5544,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_apc_prefetch.py::test_ready_is_false_until_the_read_finishes_then_true"]
 
 [[exclude]]
-id = "setting:YUNSHU_SHARED_PREFIX=true"
-kind = "unit-tested"
-reason = "a restored row reads the stored checkpoint's K/V rows through one pointer and its own tail through a second: same bits, judged by the equality tests and the evict-while-aliased tests; concurrent-prefix cells and the quality gate are pending (SPEC-32)"
-owner = "sonnet-sp"
-expires = 2027-01-31
-tests = ["tests/unit/test_apc_shared_restore.py::test_restore_shares_rows_and_counts", "tests/unit/test_apc_shared_restore.py::test_evicting_the_source_while_rows_alias_it_changes_nothing", "tests/unit/test_qsa_shared_prefix.py::test_restore_reads_the_source_rows_and_copies_the_indexer"]
-
-[[exclude]]
-id = "setting:YUNSHU_SHARED_PREFIX=false"
-kind = "unit-tested"
-reason = "off restores a private padded copy per row, as main does"
-owner = "sonnet-sp"
-expires = 2027-01-31
-tests = ["tests/unit/test_apc_shared_restore.py::test_flag_off_restores_a_private_padded_copy"]
-
-[[exclude]]
 id = "legacy:realmodel.check_fish_*"
 kind = "legacy-exempt"
 reason = "Fish ATD / Thinker / Drama-3 checkpoint checks run on a user-supplied converted Fish checkpoint (never bundled); each is a gpuq job of the fish-realtime line and the M3 parity test skips when the checkpoint is absent"
@@ -5581,3 +5578,46 @@ reason = "conversation-activity bound for the APC eviction guard (SPEC-67 B2, SG
 owner = "rsi-2"
 expires = 2027-01-31
 tests = ["tests/unit/test_apc_fresh_tip_and_queued_wait.py::test_manager_records_and_ages_fresh_tips", "tests/unit/test_apc_adoption_billing.py::test_the_probe_records_its_verdict_and_decline_reason", "tests/unit/test_apc_supersede_retention.py::test_the_newest_older_prefix_is_kept_while_the_conversation_is_active"]
+
+[[exclude]]
+id = "setting:YUNSHU_VISION_CACHE_GB=default"
+kind = "unit-tested"
+reason = "the default byte bound follows the feature width of the loaded model and a new turn encodes only its new image"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = [
+  "tests/unit/test_vision_feature_cache.py::test_the_default_bound_follows_the_models_feature_width",
+  "tests/unit/test_vision_feature_cache.py::test_a_new_turn_encodes_only_its_new_image",
+]
+
+[[exclude]]
+id = "setting:YUNSHU_VISION_CACHE_GB=min"
+kind = "unit-tested"
+reason = "zero keeps no features: the store is bounded in bytes and gives back the oldest first"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_vision_feature_cache.py::test_the_store_is_bounded_in_bytes_and_gives_back_oldest_first"]
+
+[[exclude]]
+id = "kernel:moe_prefill"
+kind = "unit-tested"
+reason = "the route floor, the load self-test's verdicts and which module takes the path; the engaged kernels run on NAX hardware (scripts/research/moe_grouped_probe.py, job 1223-014226)"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_moe_prefill_shared.py::test_certify_passes_only_a_bit_identical_path", "tests/unit/test_moe_prefill_shared.py::test_only_a_certified_module_takes_the_long_path_and_rows_come_back_in_route_order"]
+
+[[exclude]]
+id = "kernel:moe_grouped_gemm"
+kind = "unit-tested"
+reason = "the grouped GEMM against mlx's sorted gather, bit for bit, where the hardware admits it"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_qwen4_moe_prefill.py::test_grouped_gemm_is_bit_exact_vs_sorted_gather", "tests/unit/test_qwen4_moe_prefill.py::test_grouped_decline_matrix"]
+
+[[exclude]]
+id = "feature:moe_prefill_grouped@omni_speech"
+kind = "unit-tested"
+reason = "Qwen3-Omni's thinker takes the path by structure through the same install; served with identical output through Engine (job 1223-013214), no speech request made"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_moe_prefill_shared.py::test_a_module_is_found_by_its_shape_and_another_activation_takes_the_grouped_path"]

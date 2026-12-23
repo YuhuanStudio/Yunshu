@@ -16,6 +16,8 @@ working unchanged:
 - ``X-Yunshu-Deadline-Ms: N`` is a per-request wall-clock deadline from arrival, queue wait
   included: past it the generation is cancelled and the client gets a 504 (or, once a stream has
   started, one terminal error event), never a hang.
+- ``X-Yunshu-Class: background`` marks a request that yields to interactive ones (``request_class.py``);
+  ``x_yunshu.class`` says which class a request ran as.
 - ``X-Yunshu-Cache-Store: off`` lets a one-shot request (summary, title, classifier) reuse any
   cached prefix but keep its own prompt out of the APC / prefix cache (omlx c4bb311e).
 - ``x_yunshu.cancelled`` (``X-Yunshu-Cancelled: true``) marks an answer cut short by a cancel
@@ -54,6 +56,8 @@ from yunshu_engine.request_tracker import current_request_id, current_request_in
 from yunshu_engine.serving.work_scheduler import POLICY
 
 from . import modality_metrics
+from .draft_watch import watch as draft_watch
+from .net.loopback import is_internal_probe
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -201,6 +205,9 @@ class RequestInfo:
     engine_request_id: str | None = None
     stream: bool = False
     status: int = 0
+    internal: bool = False  # our own probe (``loopback.is_internal_probe``)
+    # the family of the sending program (serve_log.client_family)
+    client: str | None = None
     t_first_chunk: float | None = None  # first content event seen on the wire
     t_done: float | None = None
     stats_sent: bool = False  # the stream carried the x_yunshu stats already
@@ -217,7 +224,13 @@ class RequestInfo:
     context_policy: dict | None = None
     # Generations in flight (this one included) when it was admitted; serve log only.
     scheduling_priority: int = 0
-    auxiliary_kind: str | None = None
+    # why it is background ("key", "header" or the recognized client request); None: interactive
+    background_reason: str | None = None
+    # a client's subagent sent it: admitted after other waiting interactive requests (``Policy.admission_order``)
+    subagent: bool = False
+    presence: Any = field(
+        default=None, repr=False
+    )  # counts as interactive work until released
     concurrency_start: int = 0
     # The token budget when the prompt left less room than max_tokens asked for
     # (``token_budget.TokenBudget.report``); None when the request fit.
@@ -231,6 +244,8 @@ class RequestInfo:
     # yielded no call (counts only; set by yunshu_engine.tool_format.record_tool_outcome).
     tool_calls_parsed: int | None = None
     tool_markup_failed: int | None = None
+    # why a call the model wrote did not reach the client (x_yunshu.tool_calls_not_delivered)
+    tool_calls_not_delivered: list[str] | None = None
     # The engines of the app serving it (None for a record built outside the middleware).
     registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
@@ -249,6 +264,12 @@ class RequestInfo:
     def actor(self) -> str | None:
         """Who made the request (``owner`` or ``key:<id>``); None until the auth layer has run."""
         return (self.scope_state or {}).get("actor")
+
+    def lower_to_background(self, reason: str) -> None:
+        self.scheduling_priority = POLICY.BACKGROUND_PRIORITY
+        self.background_reason = reason
+        if self.presence is not None:
+            self.presence.leave()
 
 
 # Identifies this process: a reader that follows the finished-request ring by sequence number
@@ -342,7 +363,7 @@ class _Registry:
         modalities report their latest through each model's ``activity``."""
         with self._lock:
             for e in reversed(self._recent):
-                if e.get("modality") in (None, "text"):
+                if e.get("modality") in (None, "text") and not e.get("internal"):
                     return dict(e)
         return None
 
@@ -398,6 +419,19 @@ class _Registry:
 
 
 registry = _Registry()
+
+
+def cancel_by_id(request_id: str) -> str | None:
+    """Cancel a generation by its ``X-Request-Id`` (or engine id): ``"cancelled"``, ``"cancelling"`` (admitted but not yet
+    handed to the engine: tokenizing, loading media), or None when it is unknown or finished."""
+    from yunshu_engine.request_tracker import get_request_tracker
+
+    if get_request_tracker().cancel(request_id):
+        return "cancelled"
+    if (info := registry.get(request_id)) is None:
+        return None
+    info.cancel_requested = True
+    return "cancelling"
 
 
 # ── queue / progress ────────────────────────────────────────────────────
@@ -465,6 +499,7 @@ def progress_payload(info: RequestInfo) -> dict:
     st = info.stats
     out: dict[str, Any] = {
         "request_id": info.request_id,
+        "class": POLICY.class_of(info.scheduling_priority),
         "elapsed_s": round(now - info.arrived, 2),
     }
     if st is None:
@@ -729,11 +764,12 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
                 "rounds": st.spec_copy_rounds,
                 "tokens": st.spec_copy_tokens,
             }
-    out = {
+    out: dict[str, Any] = {
         "request_id": info.request_id,
         "model": served_model(
             info.registry, getattr(info.gen, "model", None) or info.model
         ),
+        "class": POLICY.class_of(info.scheduling_priority),
         "reasons": {
             "cache": getattr(st, "cache_reason", None),
             "spec": _spec_reason(st),
@@ -833,6 +869,10 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         out["deadline_ms"] = info.deadline_ms
     if info.ignored_fields:
         out["ignored_fields"] = list(info.ignored_fields)
+    if info.tool_calls_not_delivered:
+        out["tool_calls_not_delivered"] = info.tool_calls_not_delivered
+    if getattr(st, "stopped_by", None):
+        out["stopped_by"] = st.stopped_by
     return out
 
 
@@ -894,6 +934,11 @@ def account_tokens(prompt: int = 0, completion: int = 0) -> None:
 
 
 _ROUNDS = "yunshu_usage_rounds"
+
+
+def request_state() -> dict:
+    """The ASGI state of the request being served (empty outside one)."""
+    return _scope_state.get() or {}
 
 
 def note_round(state: Any, *, charge_prompt: bool = True) -> None:
@@ -975,12 +1020,24 @@ def queue_headers(info: RequestInfo) -> list[tuple[bytes, bytes]]:
     ]
 
 
+def finish_of(run_stats) -> str | None:
+    """Why the generation ended, for logs. A stop string ends it above the runner, which then
+    drops the row and records no reason of its own."""
+    if getattr(run_stats, "stop_string_hit", False):
+        return "stop"
+    return getattr(run_stats, "finish_reason", None)
+
+
 def record_done(info: RequestInfo, stats: dict) -> None:
     from yunshu_engine.telemetry.sampler import get as get_telemetry
 
     telemetry = get_telemetry()
     if telemetry is not None:
         telemetry.record(stats.get("energy") or {})
+    draft_watch.observe(
+        served_model(info.registry, getattr(info.gen, "model", None) or info.model),
+        stats.get("speculative"),
+    )
     registry.record_done(
         {
             "t": time.time(),
@@ -991,6 +1048,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "model_alias": (getattr(info.gen, "model", None) or info.model),
             # whose request it was: the requests view shows a key only its own
             "actor": info.actor,
+            "class": stats.get("class"),
             "speculative": stats.get("speculative"),
             "turn_stages_ms": stats.get("turn_stages_ms"),
             "itl_ms": stats.get("itl_ms"),
@@ -1011,9 +1069,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             # enums only, never prompt text.
             "path": info.path,
             "status": info.status or None,
-            "finish_reason": getattr(
-                getattr(info.gen, "stats", None), "finish_reason", None
-            ),
+            "finish_reason": finish_of(getattr(info.gen, "stats", None)),
             "stream": info.stream,
             "tool_calls_parsed": info.tool_calls_parsed,
             "tool_markup_failed": info.tool_markup_failed,
@@ -1023,6 +1079,8 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "cancelled": bool(stats.get("cancelled")),
             "latency": stats.get("latency"),
             "energy": stats.get("energy"),
+            # our own probe: listed like any request, left out of latency and hit rate figures
+            **({"internal": True} if info.internal else {}),
         }
     )
     with contextlib.suppress(Exception):
@@ -1033,7 +1091,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "tool_calls_parsed=%s tool_markup_failed=%s",
             info.path,
             info.stream,
-            getattr(getattr(info.gen, "stats", None), "finish_reason", None),
+            finish_of(getattr(info.gen, "stats", None)),
             stats.get("completion_tokens") or 0,
             info.tool_calls_parsed,
             info.tool_markup_failed,
@@ -1171,11 +1229,17 @@ class YunshuExtensionsMiddleware:
             else None
         )
         info = RequestInfo(request_id, scope.get("method", ""), path)
+        info.internal = is_internal_probe(scope)
         info.scope_state = scope.setdefault("state", {})
         info.registry = (
             getattr(scope["app"].state, "registry", None) if "app" in scope else None
         )
         if tracked:
+            from .serve_log import client_family
+
+            info.client = client_family(
+                raw_headers.get(b"user-agent", b"").decode("latin-1")
+            )
             info.cache_store = not cache_store_off(
                 raw_headers.get(CACHE_STORE_HEADER.lower().encode())
             )
@@ -1259,6 +1323,7 @@ class YunshuExtensionsMiddleware:
         a malformed deadline header (400), a full server (429) or memory pressure (503)."""
         from .admission import DEADLINE_HEADER, admit, parse_deadline_ms
         from .error_envelope import format_error_response
+        from .request_class import says_background
 
         rid = {REQUEST_ID_HEADER: info.request_id}
         try:
@@ -1274,8 +1339,15 @@ class YunshuExtensionsMiddleware:
                 request_id=info.request_id,
                 extra_headers=rid,
             )
+        # the queue limit holds for each class on its own (a key's class is not known before auth)
+        background = says_background(raw_headers)
         ahead, wait_ms = queue_snapshot(info)
-        refusal = admit(len(registry.active()), wait_ms)
+        peers = [
+            i
+            for i in registry.active()
+            if POLICY.is_background(i.scheduling_priority) == background
+        ]
+        refusal = admit(len(peers), wait_ms, background=background)
         if refusal is None:
             return None
         return format_error_response(

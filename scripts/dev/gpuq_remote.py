@@ -11,7 +11,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from gpuq_contention import job_lock  # noqa: E402
+from gpuq_process import proc_start  # noqa: E402
+
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
 BUILD = str(host.BUILD_ROOT)
@@ -504,10 +508,11 @@ class Remote:
             env=env,
             start_new_session=True,
         )
-        self.job["pid"] = proc.pid
-        if self.api._read(self.path).get("cancel"):
-            self.job["cancel"] = True
-        self.api._write(self.path, self.job)
+        self.job.update(pid=proc.pid, pid_start=proc_start(proc.pid), starting=False)
+        with job_lock(self.path):  # a cancel written meanwhile is kept
+            if self.api._read(self.path).get("cancel"):
+                self.job["cancel"] = True
+            self.api._write(self.path, self.job)
         while proc.poll() is None:
             now = time.monotonic()
             size = os.fstat(self.log.fileno()).st_size
@@ -517,7 +522,7 @@ class Remote:
                 self.reason = "cancelled"
             elif now > self.deadline:
                 self.reason = "timeout"
-            elif now - self.last_growth > self.job.get("stall_s", 600):
+            elif 0 < self.job.get("stall_s", 600) < now - self.last_growth:
                 self.reason = "stalled"
             if self.reason:
                 os.killpg(proc.pid, signal.SIGKILL)
@@ -552,7 +557,15 @@ class Remote:
             self.call(cmd)
 
     def stop(self):
-        script = f'touch {shlex.quote(self.pidfile + ".cancel")}; if [ -f {shlex.quote(self.pidfile)} ]; then p=$(cat {shlex.quote(self.pidfile)}); kill -TERM -- -"$p" 2>/dev/null || true; sleep 2; kill -KILL -- -"$p" 2>/dev/null || true; fi'
+        # The pid file outlives a laptop reboot: the group is signalled only while its leader is this job's supervisor (its argv
+        # holds the pid file's path), never a process that got the number later.
+        f = shlex.quote(self.pidfile)
+        mine = f'ps -ww -o command= -p "$p" 2>/dev/null | grep -qF -- {f}'
+        script = (
+            f"touch {shlex.quote(self.pidfile + '.cancel')}; if [ -f {f} ]; then p=$(cat {f}); "
+            f'if {mine}; then kill -TERM -- -"$p" 2>/dev/null || true; sleep 2; fi; '
+            f'if {mine}; then kill -KILL -- -"$p" 2>/dev/null || true; fi; fi'
+        )
         result = subprocess.run(
             self.ssh_cmd(script), stdout=self.log, stderr=subprocess.STDOUT, timeout=20
         )
@@ -602,9 +615,17 @@ class Remote:
                     self.sync(self.host + ":" + remote + "/", local + "/", back=True)
                 else:
                     self.sync(self.host + ":" + remote, local, back=True)
-                stamp_output(local, "m3", self.host, before=before)
+                stamp_output(
+                    local, "m3", self.host, before=before, job_id=self.job.get("id")
+                )
             except Exception as exc:
                 errors.append(str(exc))
+                try:
+                    stamp_output(
+                        local, "m3", self.host, before=before, job_id=self.job.get("id")
+                    )
+                except Exception as receipt_exc:
+                    errors.append(f"receipt for {local}: {receipt_exc}")
         if errors:
             raise RuntimeError("; ".join(errors))
 
@@ -670,7 +691,7 @@ class Remote:
                     "-c",
                     "user.name=yuhuanowo",
                     "-c",
-                    "user.email=huhu11256@gmail.com",
+                    "user.email=gpuq@localhost",
                     "commit-tree",
                     tree,
                     "-p",

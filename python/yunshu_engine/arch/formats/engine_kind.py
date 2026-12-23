@@ -7,6 +7,8 @@ check compares the raw config value), and nothing here changes that.
 
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
 from typing import Any
 
 # mlx-lm's MODEL_REMAPPING (subset we need to replicate for probing): model_type -> the name mlx-lm / mlx-vlm import.
@@ -69,6 +71,11 @@ ASSISTANT_VLM_MARKER = "assistant"
 # Embedding model_type -> (module, class) of the engine that serves it; the module is imported when the engine is built.
 EMBEDDING_ENGINES: dict[str, tuple[str, str]] = {
     "embedding_gemma2": ("gemma_embedding_engine", "GemmaEmbeddingEngine"),
+    # sentence encoders (bge, e5, MiniLM, gte); a checkpoint with a classification head is routed before this table
+    **dict.fromkeys(
+        ("bert", "roberta", "xlm-roberta", "xlm_roberta", "modernbert"),
+        ("encoder_embedding_engine", "EncoderEmbeddingEngine"),
+    ),
 }
 
 # --- modality classification (the kind names are ModelType member names; model_manager maps them) ----------------------
@@ -97,8 +104,9 @@ VIDEO_NAME_HINTS: tuple[str, ...] = ("wan2.", "-wan-", "ltx-video", "ltxvideo")
 
 # Directory-name rules (lower-cased name), first match wins. A checkpoint with no config.json:
 NAME_RULES_NO_CONFIG: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("vae",), "IMAGE_GEN"),
-    (("depth", "depth_anything"), "IMAGE_GEN"),
+    # a bare VAE or a depth estimator generates no image on its own
+    (("vae", "depth_anything", "depth-anything", "da3nested"), "ENCODER"),
+    (("depth",), "IMAGE_GEN"),
     (("tts", "voice"), "TTS"),
     (("asr", "whisper"), "ASR"),
     (("vision", "vlm", "omni"), "VLM"),
@@ -107,8 +115,9 @@ NAME_RULES_NO_CONFIG: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 # ... and a config whose model_type neither mlx-lm nor mlx-vlm knows:
 NAME_RULES_UNSUPPORTED: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("vae",), "IMAGE_GEN"),
-    (("depth", "depth_anything"), "IMAGE_GEN"),
+    # a bare VAE or a depth estimator generates no image on its own
+    (("vae", "depth_anything", "depth-anything", "da3nested"), "ENCODER"),
+    (("depth",), "IMAGE_GEN"),
     (("tts", "voice"), "TTS"),
     (("asr", "whisper"), "ASR"),
     (("ocr",), "OCR"),
@@ -158,6 +167,9 @@ CARD_KIND_FOR_TYPE: dict[str, str] = {
     "RERANKER": "reranker",
     "CLASSIFIER": "classifier",
     "DECISION": "decision",
+    # not servable on their own: a client that offers chat models must not offer these
+    "DRAFTER": "drafter",
+    "ENCODER": "encoder",
 }
 
 # ModelType.name -> the directory-scan label (model_discovery); a type with no row is "llm"
@@ -276,12 +288,45 @@ def speech_kind_from_architectures(architectures: Any) -> str | None:
     return None
 
 
+_AUDIO_KINDS = {"tts": "TTS", "stt": "ASR", "sts": "STS"}
+
+
+def chat_library_loads(model_type: str) -> bool:
+    """True when mlx-lm or mlx-vlm has a model class for ``model_type`` (read from their directories, nothing is
+    imported)."""
+    name = remap(model_type)
+    for library in ("mlx_vlm", "mlx_lm"):
+        spec = importlib.util.find_spec(library)
+        if spec is None or not spec.origin:
+            continue
+        models = Path(spec.origin).parent / "models"
+        if (models / name).is_dir() or (models / f"{name}.py").is_file():
+            return True
+    return False
+
+
+def audio_library_kind(model_type: str) -> str | None:
+    """What the installed mlx-audio serves ``model_type`` as (its registry is import-free), so a new family needs no
+    list here. None for a type the chat libraries load (the config's architectures decide those: glm, mimo,
+    lfm3_audio), and for codecs, VAD and the other helper kinds."""
+    if not model_type or chat_library_loads(model_type):
+        return None
+    try:
+        from mlx_audio.registry import classify_model
+    except ImportError:
+        return None
+    return _AUDIO_KINDS.get(classify_model(model_type))
+
+
 def kind_from_model_type(model_type: str) -> str | None:
-    """Speech / video kind from the (normalised) config model_type: exact names, then keyword rules, then video."""
+    """Speech / video kind from the (normalised) config model_type: exact names, mlx-audio's registry, then keyword
+    rules, then video."""
     if model_type in ASR_TYPES:
         return "ASR"
     if model_type in TTS_TYPES:
         return "TTS"
+    if (kind := audio_library_kind(model_type)) is not None:
+        return kind
     for keywords, kind in TYPE_KEYWORD_RULES:
         if any(k in model_type for k in keywords):
             return kind
@@ -343,3 +388,7 @@ def image_layout_blocker(model_path: Any) -> str | None:
         "checkpoint); the image engine loads only the Z-Image pipeline layout (transformer/, text_encoder/, "
         "vae/), so it cannot be served yet."
     )
+
+
+# Aliases accepted by mlx-vlm encoder loading.
+ENCODER_MODEL_REMAP = {"roberta": "xlm_roberta", "xlm-roberta": "xlm_roberta"}

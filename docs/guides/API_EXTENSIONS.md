@@ -23,7 +23,7 @@ The extensions are tested with a fake engine in `tests/unit/test_api_extensions.
 | Ollama | Per-response `total_duration`, `load_duration`, `prompt_eval_count/duration`, `eval_count/duration`; `keep_alive` on requests; `/api/ps` with `expires_at` | Same measurements (as `x_yunshu.timings`, in ms rather than ns); `keep_alive` with Ollama's grammar (`"5m"`, `300`, `-1`, `0`) on chat and completions; `expires_in_s` per model in the status endpoint | Nanosecond fields: the Ollama layer (`/api/*`) keeps its own timings. Ollama's default of unloading after 5 minutes: a single-node engine that is slow to load should keep its model unless told otherwise (`YUNSHU_MODEL_TTL_SECONDS`). |
 | llama.cpp `llama-server` | `timings` object (`prompt_n`, `prompt_ms`, `prompt_per_second`, `predicted_*`, `cache_n`) in every response; `return_progress` sends `prompt_progress` (total / cache / processed / time_ms) while prefilling; `/props`, `/slots` (per-slot state), `/health` | `timings` with the same key names inside `x_yunshu` (tools that read them find them); prefill progress with total / processed / cached, plus %, tokens/s and ETA; `/v1/requests` is the analogue of `/slots` | Progress as a JSON `data:` chunk (`return_progress`): a strict OpenAI client would parse it as a chat chunk with no `choices`. We send an SSE comment instead. `n_probs` is not exposed here. `/props` now provides minimal loaded-model properties; `/v1/models` and `/api/show` carry the model contract. |
 | vLLM | `/metrics` (Prometheus), `/health`, `X-Request-Id` support (`--enable-request-id-headers`), `/tokenize`, `/detokenize`, abort-on-disconnect | Request ids on by default; `/metrics`, `/tokenize` already exist; disconnect aborts already exist | Continuous-batching scheduler stats (waiting / running per step): not a goal of a single-node engine. |
-| LM Studio | `stats` block per response (`tokens_per_second`, `time_to_first_token`, `generation_time`, `stop_reason`); `/api/v0/*` REST with model state | The same numbers in `x_yunshu` (`ttft_ms`, `decode_tps`, ...) | A separate `/api/v0` namespace: the additive fields on the standard routes reach existing clients with no code change. |
+| LM Studio | `stats` block per response (`tokens_per_second`, `time_to_first_token`, `generation_time`, `stop_reason`); `/api/v0/*` REST with model state | The same numbers in `x_yunshu` (`ttft_ms`, `decode_tps`, ...) | Its `stats` block on the standard routes: ours are additive fields that existing clients ignore. the LM Studio namespace itself is served (see API_SURFACE.md). |
 | OpenRouter | `GET /generation?id=` (cost, tokens, latency by generation id); provider error metadata (`error.metadata.provider_name`, raw upstream error); `X-Request-Id`-style ids | `GET /v1/requests/{id}` by the id the client chose; `error.x_yunshu` next to the OpenAI error object, with the id and the fix | Cost accounting and a persistent generation log: no billing on a local engine. |
 
 ## What was built
@@ -68,12 +68,12 @@ prompts.
 
 ### Overload, deadlines and cancel
 
-Nothing waits without bound. A generation request (chat, completions, messages, responses) that
-arrives while `YUNSHU_QUEUE_LIMIT` (default 64) requests are in flight gets `429` at once, with
+Nothing interactive waits without bound. A generation request (chat, completions, messages, responses) that
+arrives while `YUNSHU_QUEUE_LIMIT` (default 64) requests of its class are in flight gets `429` at once, with
 `Retry-After` (the queue's estimated wait, 1-60 s) and `error.x_yunshu` = `{reason: "queue_full",
 queue_depth, queue_limit, retry_after_s}`; while MLX memory is above `YUNSHU_MEMORY_PRESSURE_REJECT`
 (default 0.95 of the Metal working set) *and other requests are running* it gets `503`
-(`memory_pressure`). An idle server never refuses on memory: waiting would not help. Image, speech and embedding requests (not generation) that wait 120 s behind running work get `503` `memory_busy` with `Retry-After: 5` and `error.x_yunshu` `{reason: "memory_busy", retry_after_s}`. Each dialect
+(`memory_pressure`). (That pressure ratio never refuses on an idle server. Admission does: a request the host cannot hold there waits 5 s and gets `503` `memory_busy`.) Image, speech and embedding requests (not generation) that wait 120 s behind running work get `503` `memory_busy` with `Retry-After: 5` and `error.x_yunshu` `{reason: "memory_busy", retry_after_s}`. Each dialect
 gets its own error type (`rate_limit_error` / `overloaded_error` on Messages; `rate_limit_error` /
 `server_error` with `code` on the OpenAI routes), and the OpenAI / Anthropic SDKs already retry both
 statuses and honour `Retry-After`.
@@ -85,6 +85,10 @@ header next to `X-Request-Id`. Past the deadline the generation is cancelled and
 terminal error event (`data: {"error": ...}` + `[DONE]`, `event: error`) ends it. The existing
 `timeout` field is different: it ends *generation* with a partial answer (`finish_reason: "length"`,
 `stop_reason: "max_tokens"`, `status: "incomplete"`).
+
+`X-Yunshu-Class: background` marks a request that runs only while no interactive request is served
+([Request classes](REQUEST_CLASSES.md)). It can only lower a request; an unknown value is a `400`.
+`x_yunshu.class` reports the class.
 
 `X-Yunshu-Cache-Store: off` (any case) is for one-shot callers (summaries, titles, classifiers) whose
 prompt is never resent: the request still reuses any cached prefix, but its own prompt is not stored
@@ -187,6 +191,9 @@ a real prefill (at least 512 uncached tokens, and at least as many uncached as r
 that prefilled a few hundred tokens after a restore is excluded, because its prefill time is mostly restore (see
 `ttft_ms` for the warm cost). Each model's `activity` rates (`prefill_tps`, `decode_tps`) use the same rule.
 
+With the admin scope the reply also has `optimizations` (how often each faster path ran) and `fallbacks` (how often
+a step down to a slower one happened, by kind); a key without it sees both empty.
+
 ### keep_alive and warmup
 
 `keep_alive` on `/v1/chat/completions` and `/v1/completions` (and on the warmup call) follows Ollama:
@@ -219,7 +226,12 @@ it, and pass a longer `max_s` for a long job. A server started by `yunshu serve`
 posted. `GET /v1/yunshu/maintenance` shows the pause in force. Like
 model load and unload, it needs the operator's access (a token, or the console on this machine).
 Batches wait out a pause (and any other `503` / `529` with `Retry-After`): no line is started while serving is paused,
-the batch stays `in_progress`, and it can still be cancelled or expire.
+the batch stays `in_progress`, and it can still be cancelled or expire. Outside a pause, a line that still gets `503` /
+`529` after 15 minutes is recorded as failed. An OpenAI batch whose result
+files cannot be stored (file store full, result over the file limit, disk full) stays `finalizing` with the reason in
+`errors` and is retried; cancelling it gives the results up.
+Batches and their results are kept for ever unless `YUNSHU_FILES_TTL_DAYS` is set: then a finished batch (Message
+Batches included, whose results exist nowhere else) is deleted with its results that many days after it ended.
 
 ### Errors that say what to do
 
@@ -252,6 +264,10 @@ Responses object (`response.completed` / the JSON body) reports what the server-
 
 While such a stream waits (queue, prefill, a running tool) it keeps sending events (`response.in_progress` on
 Responses, `ping` on Messages while a tool runs), since some clients ignore SSE comments in their idle timers.
+
+On a later turn the model reads each hosted result exactly as it did the first time, also when the client sends the
+call back without it (Responses with `store: false`, matched by item id) or as result blocks (Messages).
+The texts are held in memory per API key; after a restart they are rebuilt from what the client sends.
 
 `GET /v1/models` items carry `yunshu.server_tools` (`web_search.available` / `provider` / `setup`, `web_fetch`,
 `mcp_connector`) so a client or `yunshu launch` knows what the server can run before it sends a request.

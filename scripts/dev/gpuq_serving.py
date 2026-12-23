@@ -78,6 +78,7 @@ def _fetch_busy(
     Connection refused = server down = nobody is being served = idle. Any other failure (timeout, 5xx, bad
     JSON) is treated as busy: an unresponsive server may well be mid-request, so fail closed."""
     req = urllib.request.Request(url.rstrip("/") + "/v1/yunshu/status")
+    req.add_header("X-Yunshu-Internal", "1")
     if key:
         req.add_header("Authorization", f"Bearer {key}")
     try:
@@ -97,6 +98,25 @@ def _fetch_busy(
         return True
 
 
+def _fetch_off(url: str, key: str | None, timeout: float = 2.0) -> bool:
+    """True when this production server gives the machine away: paused for maintenance (a speed window) or not running at all.
+    Anything unclear is False."""
+    req = urllib.request.Request(url.rstrip("/") + "/v1/yunshu/maintenance")
+    req.add_header("X-Yunshu-Internal", "1")
+    if key:
+        req.add_header("Authorization", f"Bearer {key}")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return bool(json.loads(r.read()).get("paused"))
+    except urllib.error.URLError as e:
+        return isinstance(e.reason, ConnectionRefusedError)
+    except Exception:  # noqa: BLE001 - unknown state: no window
+        return False
+
+
+OFF_CACHE_S = 5.0
+
+
 class ServingGate:
     """Tracks whether every production server has been idle, and for how long."""
 
@@ -104,6 +124,8 @@ class ServingGate:
         self.cfg: dict = {}
         self.cpu = None
         self.fetch = fetch or _fetch_busy
+        self.fetch_off = _fetch_off
+        self._off: tuple[float, bool] = (float("-inf"), False)
         self.idle_since: float | None = None
         # idle clock that ignores the background actors (worker agents); equals idle_since without a list
         self.fg_idle_since: float | None = None
@@ -170,6 +192,15 @@ class ServingGate:
             self.fg_idle_since = now
         return busy
 
+    def production_off(self, now: float | None = None) -> bool:
+        """Every production server is paused or down (asked at most every OFF_CACHE_S; only the admission of a window job asks)."""
+        now = clock.now() if now is None else now
+        urls = self.cfg.get("urls") or []
+        if not 0 <= now - self._off[0] < OFF_CACHE_S:
+            key = self.cfg.get("api_key")
+            self._off = (now, bool(urls) and all(self.fetch_off(u, key) for u in urls))
+        return self._off[1]
+
     def acknowledge(self, safe: bool) -> None:
         """Fresh ticket acknowledgement, only after research is observed stopped."""
         if not safe:
@@ -216,13 +247,11 @@ class ServingGate:
 
 
 def free_memory_gb() -> float | None:
-    """Memory a new job could use without squeezing the production server (GB), or None if unknown."""
-    try:
-        import psutil  # type: ignore[import-not-found,unused-ignore]
+    """Memory a new job could use without squeezing the production server (GB), or None if unknown.
 
-        return float(psutil.virtual_memory().available) / 1e9
-    except Exception:  # noqa: BLE001
-        pass
+    Free, file-backed (speculative pages are among them) and purgeable pages. Not the inactive ones, which psutil's
+    ``available`` counts: an idle server's model is inactive memory, and a job that took that room had it compressed;
+    the next chat then waited 16 s for its first token."""
     try:
         out = subprocess.run(
             ["vm_stat"], capture_output=True, text=True, timeout=5, check=True
@@ -231,12 +260,7 @@ def free_memory_gb() -> float | None:
         for line in out.splitlines():
             if "page size of" in line:
                 page = int(line.split("page size of")[1].split()[0])
-            for k in (
-                "Pages free",
-                "Pages inactive",
-                "Pages speculative",
-                "Pages purgeable",
-            ):
+            for k in ("Pages free", "File-backed pages", "Pages purgeable"):
                 if line.startswith(k):
                     pages += int(line.split(":")[1].strip().rstrip("."))
         return pages * page / 1e9

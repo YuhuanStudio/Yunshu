@@ -124,3 +124,69 @@ test("voice: the probe reports availability and a session connects", async ({ pa
   await expect(page.getByTestId("voice-hangup")).toBeVisible();
   await expect(page.getByTestId("voice-talk")).toBeEnabled();
 });
+
+test("voice: letting go before the microphone prompt answers leaves it off (FE-05)", async ({
+  page,
+}) => {
+  await installStudio(page);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __stops: number; __grant: () => void };
+    w.__stops = 0;
+    navigator.mediaDevices.getUserMedia = () =>
+      new Promise((resolve) => {
+        w.__grant = () => {
+          const stream = new AudioContext().createMediaStreamDestination().stream;
+          for (const track of stream.getTracks()) {
+            const stop = track.stop.bind(track);
+            track.stop = () => {
+              w.__stops++;
+              stop();
+            };
+          }
+          resolve(stream);
+        };
+      });
+  });
+  await open(page, "voice");
+  await page.getByTestId("voice-connect").click();
+  await expect(page.getByTestId("voice-hangup")).toBeVisible();
+  await page.getByTestId("voice-talk").dispatchEvent("keydown", { key: " " });
+  await page.getByTestId("voice-talk").dispatchEvent("keyup", { key: " " });
+  await page.waitForFunction(() => "__grant" in window);
+  await page.evaluate(() => (window as unknown as { __grant: () => void }).__grant());
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __stops: number }).__stops))
+    .toBe(1);
+});
+
+test("changing the Studio tab keeps a generation in progress (FE-01)", async ({
+  page,
+}) => {
+  const mock = await installStudio(page);
+  mock.hangImages = true;
+  await open(page, "image");
+  await page.getByTestId("image-prompt").fill("still working");
+  await page.getByTestId("image-go").click();
+  await expect(page.getByTestId("studio-cancel")).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/studio/speech"));
+  await expect(page.getByTestId("speech-text")).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/studio/image"));
+  await expect(page.getByTestId("studio-cancel")).toBeVisible();
+  await expect(page.getByTestId("image-result")).not.toContainText("已取消");
+  await expect(page.getByTestId("image-prompt")).toHaveValue("still working");
+});
+
+test("leaving the Studio keeps a generation in progress", async ({ page }) => {
+  const mock = await installStudio(page);
+  mock.hangImages = true;
+  await open(page, "image");
+  await page.getByTestId("image-prompt").fill("keep going");
+  await page.getByTestId("image-go").click();
+  await expect(page.getByTestId("studio-cancel")).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/overview"));
+  await expect(page.getByTestId("overview")).toBeVisible();
+  await expect(page.getByTestId("studio")).toBeHidden();
+  await page.evaluate(() => (location.hash = "#/studio/image"));
+  await expect(page.getByTestId("studio-cancel")).toBeVisible();
+  await expect(page.getByTestId("image-result")).not.toContainText("已取消");
+});

@@ -9,10 +9,14 @@ import asyncio
 import logging
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
+
+from fastapi import HTTPException
 
 from yunshu_engine import settings
 from yunshu_engine.engine_protocols import ModelPool
+from yunshu_engine.exceptions import ServingPausedError
+from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_engine.model_manager import ModelManager
 
 logger = logging.getLogger(__name__)
@@ -88,6 +92,38 @@ class EngineRegistry:
             _discover_models(self.model_manager, models_dir)
         return self.model_manager
 
+    def engine_if_loaded(self, model_id: str | None) -> Engine | None:
+        """The engine serving ``model_id`` without loading one: the loaded entry of a
+        multi-model server, else the pinned engine."""
+        manager = self.model_manager
+        if manager is not None and model_id:
+            entry = manager.get_entry(self.canonical_id(model_id))
+            if entry is not None and entry.is_loaded and entry.engine is not None:
+                return cast("Engine", entry.engine)
+        return self.get_engine()
+
+    def canonical_id(self, model_id: str) -> str:
+        """The registered name a request's ``model`` means (aliases, case, provider prefix);
+        the name as asked when the manager serves none."""
+        manager = self.model_manager
+        if manager is None or not model_id:
+            return model_id
+        return manager.resolve_model_id(model_id) or model_id
+
+    def resolution_error(self, model_id: str, exc: BaseException) -> HTTPException:
+        """Why :meth:`get_engine_for_model` failed: an unknown name is 404 (retrying will not
+        help), a model that could not be loaded is 503. The exception's own text (local paths)
+        stays in the server log; only a memory refusal's words are shown. A paused server and a
+        load that waited for room in vain raise through to their own handlers, which keep ``Retry-After``."""
+        if isinstance(exc, (ServingPausedError, MemoryBusyError)):
+            raise exc
+        logger.warning("model %s could not be loaded: %s", model_id, exc)
+        manager = self.model_manager
+        if manager is None or manager.resolve_model_id(model_id) is None:
+            return HTTPException(404, f"Model '{model_id}' not found")
+        why = f": {exc}" if isinstance(exc, MemoryError) else "; see the server log"
+        return HTTPException(503, f"Model '{model_id}' failed to load{why}")
+
     async def get_engine_for_model(self, model_id: str) -> Engine:
         """Acquire/start a model and record the lease boundary for both serving modes."""
         from yunshu_engine.request_tracker import current_request_info
@@ -105,26 +141,12 @@ class EngineRegistry:
         """Resolution order: the ModelManager (aliases, case, provider prefix), else the single engine."""
         manager = self.model_manager
         if manager is not None:
-            if manager.get_entry(model_id) is not None:
-                engine = await manager.get_engine(model_id)
-                await self._ensure_started(engine)
-                return engine
-
-            # Case-insensitive + prefix stripping fallback
-            lower = model_id.lower()
-            for entry in manager.list_entries():
-                if entry.model_id.lower() == lower:
-                    engine = await manager.get_engine(entry.model_id)
-                    await self._ensure_started(engine)
-                    return engine
-                if "/" in model_id:
-                    stripped = model_id.rsplit("/", 1)[-1]
-                    if entry.model_id.lower() == stripped.lower():
-                        engine = await manager.get_engine(entry.model_id)
-                        await self._ensure_started(engine)
-                        return engine
-
-            raise KeyError(f"Model '{model_id}' not found in model manager")
+            resolved = manager.resolve_model_id(model_id)
+            if resolved is None:
+                raise KeyError(f"Model '{model_id}' not found in model manager")
+            engine = await manager.get_engine(resolved)
+            await self._ensure_started(engine)
+            return engine
 
         # Single-engine fallback
         engine = self.engine

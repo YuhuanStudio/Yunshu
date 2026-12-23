@@ -30,7 +30,16 @@ from starlette.responses import JSONResponse, Response
 from yunshu_common.token_compare import tokens_equal
 from yunshu_engine import settings
 from yunshu_gateway.error_envelope import ANTHROPIC_PATHS, format_error_response
-from yunshu_gateway.local_operator import local_console_route
+from yunshu_gateway.local_operator import (
+    ADMIN_KEY_MESSAGE,
+    CROSS_ORIGIN_MESSAGE,
+    cross_origin_write,
+    is_console_path,
+    local_console_route,
+    local_operator,
+    needs_admin_key,
+    this_machine,
+)
 from yunshu_gateway.middleware import auth_lockout as lockout
 from yunshu_gateway.middleware.body import (
     BODY_KEY,
@@ -39,13 +48,14 @@ from yunshu_gateway.middleware.body import (
     read_body,
     replay_receive,
 )
-from yunshu_gateway.security import key_store
+from yunshu_gateway.security import key_store, outward
 from yunshu_gateway.security.principal import (
     ADMIN_TOKEN,
     INTERNAL_HEADER,
     INTERNAL_KEY_HEADER,
     INTERNAL_SECRET,
     AuthFailureError,
+    Principal,
     QuotaExceededError,
 )
 
@@ -154,7 +164,9 @@ def _auth_failed(
 
 def _stamp_identity(request: Request, principal=None) -> None:
     """Record who the request is (see the module docstring); ``None`` = the local owner."""
-    if principal is not None and principal.key_id:
+    if getattr(principal, "kind", None) == "anonymous":
+        actor, role = principal.name, "anonymous"
+    elif principal is not None and principal.key_id:
         actor = f"key:{principal.key_id}"
         role = "admin" if "admin" in principal.scopes else "key"
     else:
@@ -242,10 +254,19 @@ class AuthMiddleware:
         if request.method == "OPTIONS":
             return None, None
 
-        # Check if auth is enabled; without it the one local user is the owner.
+        # Check if auth is enabled; without it the one local user is the owner, and a caller from
+        # the network is someone else (security/outward.py).
         if not self._is_auth_enabled():
-            _stamp_identity(request)
+            lan = outward.lan_in_open_mode(request)
+            outward.mark(lan)
+            if lan:
+                _stamp_identity(
+                    request, Principal("anonymous", frozenset(), None, outward.ACTOR)
+                )
+            else:
+                _stamp_identity(request)
             return None, None
+        outward.mark(False)
 
         auth_token = settings.get("YUNSHU_AUTH_TOKEN") or ""
         # A queued job's line (batches) runs as the key that submitted it.
@@ -299,10 +320,22 @@ class AuthMiddleware:
         elif local_console_route(request, auth_token):
             _stamp_identity(request)
             return None, None
+        elif (
+            not auth_token
+            and is_console_path(path, request.method)
+            and cross_origin_write(request)
+            and this_machine(request)
+        ):
+            return _auth_failed(request, CROSS_ORIGIN_MESSAGE, 403, count=False), None
         else:
-            return _auth_failed(
-                request, "Missing or invalid Authorization header", count=False
-            ), None
+            message = "Missing or invalid Authorization header"
+            if (
+                not auth_token
+                and needs_admin_key(path, request.method)
+                and this_machine(request)
+            ):
+                message = ADMIN_KEY_MESSAGE
+            return _auth_failed(request, message, count=False), None
 
         if path == "/v1/realtime/calls" and request.method == "POST":
             from ..realtime.client_secrets import lookup
@@ -361,6 +394,13 @@ class AuthMiddleware:
             request.state.principal = principal
             request.state.api_key_id = principal.key_id
             _stamp_identity(request, principal)
+            if (
+                "admin" in principal.scopes
+                and is_console_path(path, request.method)
+                and local_operator(request)
+            ):
+                # the person at this Mac was the owner here without a key; asking for one takes nothing away
+                request.state.role = "owner"
             if internal:
                 return None, None
             return None, principal.key_id

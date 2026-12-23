@@ -18,6 +18,8 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
+from . import apc_chunks
+
 logger = logging.getLogger(__name__)
 
 READ_BLOCK = 16 << 20
@@ -81,7 +83,10 @@ def warm_files(files: Sequence[Path]) -> int:
 class DiskPrefetcher:
     """One worker thread (the SSD is one device) and a table of prefetches keyed by their file list."""
 
-    def __init__(self, ttl: float = READY_TTL_S) -> None:
+    def __init__(self, discard=None, ttl: float = READY_TTL_S) -> None:
+        # ``discard(path, stat)`` of the store: every file the restore is about to take is checked (once per
+        # process, resident or not; the restore itself only checks shapes) and a damaged one is handed to it
+        self._discard = discard
         self._pool = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="apc-prefetch"
         )
@@ -121,7 +126,13 @@ class DiskPrefetcher:
     def _run(self, key: tuple) -> int:
         t0 = time.perf_counter()
         try:
-            n = warm_files(key)
+            n = 0
+            for path in key:
+                n += warm_files([path])
+                if self._discard is not None:
+                    seen = apc_chunks.damaged(Path(path))
+                    if seen is not None:
+                        self._discard(Path(path), seen)
         except Exception:
             logger.warning("APC prefetch failed", exc_info=True)
             return 0

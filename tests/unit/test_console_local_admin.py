@@ -103,7 +103,7 @@ async def test_owner_sees_and_writes_every_setting_but_the_config_pointer():
             "settings"
         ]
         locked = {r["name"] for r in rows if r["read_only"]}
-        assert locked == {"YUNSHU_CONFIG"}
+        assert locked == {"YUNSHU_CONFIG", "YUNSHU_HOME"}
         for name in ("YUNSHU_MODELS_DIR", "YUNSHU_MCP_SERVERS", "YUNSHU_MODEL"):
             assert name in {r["name"] for r in rows}
         r = await c.patch(
@@ -119,10 +119,10 @@ async def test_owner_sees_and_writes_every_setting_but_the_config_pointer():
 
 
 @pytest.mark.asyncio
-async def test_managed_admin_key_sees_host_settings_read_only():
+async def test_an_admin_key_from_the_network_sees_host_settings_read_only():
     store = key_store.get_store()
     _, secret = store.create("adm", ["admin"])
-    async with _client() as c:
+    async with _client(peer="203.0.113.9", host="engine.lan:8000") as c:
         h = {"Authorization": f"Bearer {secret}"}
         rows = (await c.get("/v1/yunshu/config", headers=h)).json()["settings"]
         ro = {r["name"] for r in rows if r["read_only"]}

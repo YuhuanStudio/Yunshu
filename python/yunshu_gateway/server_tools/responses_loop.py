@@ -35,7 +35,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
+from ..security import outward
 from ..x_yunshu import stamp_event
+from . import replay_texts
 from .round_stream import RoundStream
 from .runtime import (
     CODE_INTERPRETER_DESC,
@@ -50,10 +52,14 @@ from .runtime import (
     ServerToolDef,
     ServerToolRuntime,
     format_search_text,
+    hosted_name_clash,
+    mcp_args,
+    mcp_fname,
     mcp_tool_to_def,
     parse_tool_args,
     run_all,
     safe_fname,
+    unused_fname,
     web_action,
     web_search_desc,
 )
@@ -232,6 +238,31 @@ def _json_text(v: Any) -> str:
     return v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)
 
 
+def _mcp_result(item: dict) -> str:
+    if item.get("error"):
+        return f"Error: {_json_text(item['error'])}"
+    return _json_text(item.get("output") if item.get("output") is not None else "")
+
+
+def _as_listed(item, defs: dict) -> list:
+    """A replayed ``mcp_call`` whose tool this request lists under another name (it carries a suffix)
+    becomes the call and result under that name; every other item is left as it is."""
+    from ..wire.parsers.responses import ResponseInputText
+
+    d = item.model_dump() if hasattr(item, "model_dump") else item
+    if not isinstance(d, dict) or d.get("type") != "mcp_call" or not d.get("name"):
+        return [item]
+    label, name = d.get("server_label"), d["name"]
+    fname = mcp_fname(defs, label, name)
+    if fname is None or fname == safe_fname(f"{label or ''}__{name}"):
+        return [item]
+    args = _json_text(d.get("arguments") or "{}")
+    return [
+        ResponseInputText(**i)
+        for i in _pair(d.get("id") or _new_id("mcp_"), fname, args, _mcp_result(d))
+    ]
+
+
 def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
     """Chat messages for a Responses item that is not a plain message / function_call(_output):
     a ``web_search_call`` / ``mcp_call`` / custom tool call becomes an assistant tool call plus its
@@ -256,6 +287,11 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
             {"role": "tool", "tool_call_id": iid, "content": result},
         ]
 
+    if ty in replay_texts.ITEM_TYPES:
+        hit = replay_texts.get(replay_texts.actor(), iid) if iid else None
+        if hit is not None and hit.mark == replay_texts.item_mark(item):
+            iid = hit.call_id
+            return pair(hit.name, hit.args, hit.text)
     if ty == "computer_call":
         computer_args = {
             "actions": item.get("actions")
@@ -339,13 +375,7 @@ def input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]:
         if not name:
             return []
         fname = safe_fname(f"{item.get('server_label') or ''}__{name}")
-        if item.get("error"):
-            res = f"Error: {_json_text(item['error'])}"
-        else:
-            res = _json_text(
-                item.get("output") if item.get("output") is not None else ""
-            )
-        return pair(fname, _json_text(item.get("arguments") or "{}"), res)
+        return pair(fname, _json_text(item.get("arguments") or "{}"), _mcp_result(item))
     if ty == "code_interpreter_call":
         code = item.get("code")
         if not code:
@@ -646,6 +676,8 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             s.mcp_specs[label] = t
         else:
             s.client_tools.append(t)
+    if s.mcp_specs and not outward.outward_allowed():
+        return _err(403, outward.REFUSED, "lan_tools_disabled", "tools")
     if s.mcp_specs and not settings.get("YUNSHU_MCP_CONNECTOR"):
         return _err(400, "The MCP tool is disabled (YUNSHU_MCP_CONNECTOR=0).")
     s.rt = ServerToolRuntime(
@@ -656,6 +688,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         if refused is not None:
             await s.rt.aclose()
             return refused
+    clash = hosted_name_clash(s.defs, s.client_tools)
+    if clash:
+        await s.rt.aclose()
+        return _err(400, clash, "invalid_value", "tools")
     for label, t in s.mcp_specs.items():
         try:
             conn = await s.rt.mcp_connect(
@@ -684,7 +720,12 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         for mt in tools_:
             if allowed is not None and mt.name not in allowed:
                 continue
-            fname = safe_fname(f"{label}__{mt.name}")
+            if any((d.server_name, d.tool_name) == (label, mt.name) for d in s.defs):
+                continue
+            fname = unused_fname(
+                safe_fname(f"{label}__{mt.name}"),
+                {c.get("name") for c in s.client_tools} | s.rt.defs.keys(),
+            )
             d = mcp_tool_to_def(label, mt, fname)
             d.spec = t
             s.defs.append(d)
@@ -714,6 +755,8 @@ def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | No
         get_manager,
     )
 
+    if not outward.outward_allowed():
+        return _err(403, outward.REFUSED, "lan_tools_disabled", "tools")
     if not settings.get("YUNSHU_CODE_EXECUTION"):
         return _err(
             400,
@@ -1029,6 +1072,15 @@ class _Run:
                 r["incomplete_details"] = {"reason": self.incomplete_reason}
         return r
 
+    def history_pair(
+        self, item: dict, call_id: str, name: str, args: str, text: str
+    ) -> list[dict]:
+        """The call and result the model reads next, kept for the turns that send ``item`` back."""
+        mark = replay_texts.item_mark(item)
+        entry = replay_texts.Replay(text, call_id, name, args, mark=mark)
+        replay_texts.put(replay_texts.actor(), item["id"], entry)
+        return _pair(call_id, name, args, text)
+
     def add_item(self, item: dict) -> int:
         self.output.append(item)
         return len(self.output) - 1
@@ -1092,12 +1144,14 @@ def _inner_request(
     tools: list[dict],
     first: bool,
     used_output: int = 0,
+    defs: dict | None = None,
 ):
     from ..wire.parsers.responses import ResponseInputText, ResponseTool
 
     base = list(req.input) if isinstance(req.input, list) else None
     if base is None:
         base = [ResponseInputText(type="message", role="user", content=req.input)]
+    base = [x for item in base for x in _as_listed(item, defs or {})]
     tc = req.tool_choice
     # SPEC-63 (lead 12-19): no server-invented forcing — the client's tool_choice is the only
     # forcing channel (rsi/STUDY-63.md §7: no reference engine forces a tool call).
@@ -1184,7 +1238,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
         for dec in decisions:
             r = dec["request"]
             label, tname = r.get("server_label"), r.get("name")
-            fname = safe_fname(f"{label}__{tname}")
+            listed_as = mcp_fname(rt.defs, label, tname)
+            fname = listed_as or safe_fname(f"{label}__{tname}")
             call = {
                 "id": _new_id("mcp_"),
                 "type": "mcp_call",
@@ -1201,7 +1256,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             yield run.ev(
                 "response.mcp_call.in_progress", item_id=call["id"], output_index=idx
             )
-            if dec["approve"] and fname in rt.defs:
+            if dec["approve"] and listed_as:
                 async for b in _finish_mcp(run, rt, idx, call, fname, cap):
                     yield b
             else:
@@ -1214,8 +1269,12 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     why = f"{why} Reason: {dec['reason']}"
                 async for b in _fail_mcp(run, idx, call, why):
                     yield b
-            hist += _pair(
-                call["id"], fname, call["arguments"], run.tool_texts[call["id"]]
+            hist += run.history_pair(
+                run.output[idx],
+                call["id"],
+                fname,
+                call["arguments"],
+                run.tool_texts[call["id"]],
             )
 
         for rnd in range(max_iter):
@@ -1243,6 +1302,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 tools,
                 first=(rnd == 0 and not hist),
                 used_output=used,
+                defs=rt.defs,
             )
             with contextlib.suppress(Exception):
                 request.state._forced_response_id = run.id
@@ -1271,7 +1331,10 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             swallowed: dict[int, dict] = {}
             ann_stash: dict[tuple[int, int], list[dict]] = {}
             round_text = ""
+            round_reasoning: list[dict] = []
             client_call = False
+            # a stream's logprobs ride on the deltas; the finished message item holds none
+            logprobs: dict[tuple[int, int], list] = {}
             round_status = "completed"
             failed_ev = None
             try:
@@ -1334,6 +1397,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                             run.output.append({})
                         ev = {**ev, "output_index": omap[i]}
                     oi = ev.get("output_index")
+                    if t == "response.output_text.delta" and ev.get("logprobs"):
+                        key = (oi, ev.get("content_index", 0))
+                        logprobs.setdefault(key, []).extend(ev["logprobs"])
                     if t == "response.output_text.done" and (run.sources or rt.created):
                         anns = all_annotations(
                             ev.get("text", ""), run.sources, rt.created
@@ -1362,6 +1428,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                         ev = {**ev, "part": part}
                     elif t == "response.output_item.done":
                         it = dict(ev.get("item") or {})
+                        if it.get("type") == "reasoning":
+                            round_reasoning.append(it)
                         if it.get("type") == "message":
                             parts = []
                             for ci, p in enumerate(it.get("content") or []):
@@ -1377,6 +1445,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                                                 rt.created,
                                             ),
                                         }
+                                if (oi, ci) in logprobs:
+                                    p = {**p, "logprobs": logprobs[(oi, ci)]}
                                 parts.append(p)
                             it["content"] = parts
                         ev = {**ev, "item": it}
@@ -1401,6 +1471,15 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 return
             if round_status == "incomplete":
                 run.status = "incomplete"
+                # a call the reply stopped inside is not part of the response
+                run.output[:] = [
+                    it
+                    for it in run.output
+                    if not (
+                        it.get("type") == "function_call"
+                        and it.get("status") != "completed"
+                    )
+                ]
                 break
             calls = [swallowed[k] for k in sorted(swallowed)]
             has_client_call = client_call
@@ -1411,6 +1490,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 break
 
             # ── announce, execute, finish this round's server calls ──────────────────────
+            hist.extend(round_reasoning)
             if round_text.strip():
                 hist.append(
                     {
@@ -1423,7 +1503,9 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             running: list[dict] = []
             for c in calls:
                 d: ServerToolDef = c["def"]
-                args = _parse_args(c["args"])
+                args = (
+                    mcp_args(c["args"]) if d.kind == "mcp" else _parse_args(c["args"])
+                )
                 c["args_obj"] = args
                 if d.kind in ("code_interpreter", "shell"):
                     try:
@@ -1866,7 +1948,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                         **({"hint": oc.hint} if oc.hint else {}),
                     }
                 )
-                hist += _pair(
+                hist += run.history_pair(
+                    run.output[c["idx"]],
                     item.get("call_id") or item["id"],
                     d.fname,
                     _args_str(c["args_obj"]),
@@ -1889,7 +1972,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                     item = {**item, "status": "failed", "error": msg}
                 run.output[idx] = item
                 yield run.ev("response.output_item.done", output_index=idx, item=item)
-                hist += _pair(item["id"], c["def"].fname, "{}", msg)
+                hist += run.history_pair(item, item["id"], c["def"].fname, "{}", msg)
 
             if paused or has_client_call:
                 break
@@ -1924,7 +2007,7 @@ async def _finish_mcp(run: _Run, rt, idx: int, call: dict, fname: str, cap):
         async for b in _fail_mcp(run, idx, call, "max_tool_calls was reached"):
             yield b
         return
-    [oc] = await run_all(rt, [(fname, _parse_args(call["arguments"]))])
+    [oc] = await run_all(rt, [(fname, mcp_args(call["arguments"]))])
     run.total_calls += 1
     call = {
         **call,

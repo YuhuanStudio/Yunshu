@@ -149,13 +149,13 @@ def parse(
         logprobs=req.logprobs,
         top_logprobs=req.top_logprobs,
         spec_decode=req.spec_decode,
-        priority=req.priority,
         timeout=req.timeout,
         json_schema=resolve_json_schema(req),
         tool_kwargs=native_kwargs(req),
         extra={
             "logits_processors": req.logits_processors,
             "lora_adapter": lora_adapter,
+            "cache_salt": req.cache_salt or None,
             **cache_kwargs(
                 engine, prompt_cache_plan=getattr(req, "_prompt_cache_plan", None)
             ),
@@ -230,6 +230,9 @@ class AnthropicMessagesRequest(RequestCommon):
 
     # ── Yunshu-extended fields (forwarded to engine) ──
     lora_adapter: str | None = None
+    cache_salt: str | None = Field(
+        default=None, max_length=256
+    )  # vLLM: separates the prefix cache
     min_p: float = Field(default=None, ge=0.0, le=1.0)  # type: ignore[assignment]  # None until resolve_sampling
     repetition_penalty: float = Field(default=None, ge=0.0, le=2.0)  # type: ignore[assignment]  # None until resolve_sampling
     frequency_penalty: float = Field(default=None, ge=-2.0, le=2.0)  # type: ignore[assignment]  # None until resolve_sampling
@@ -248,7 +251,6 @@ class AnthropicMessagesRequest(RequestCommon):
     min_tokens: int = Field(default=0, ge=0)
     ignore_eos: bool = False
     suppress_tokens: list[int] | None = None
-    priority: int = Field(default=0, ge=0, le=100)
     json_schema: dict | None = None
     logprobs: bool = False
     top_logprobs: int | None = Field(default=None, ge=0, le=20)

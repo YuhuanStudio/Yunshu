@@ -16,7 +16,7 @@ import hashlib
 import json
 import time
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
@@ -50,6 +50,14 @@ def error_response(status: int, message: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": message})
 
 
+def _expires_at(manager, entry) -> str:
+    """When the idle unload frees a loaded model; far ahead for one that stays (Ollama clients
+    read that as "forever")."""
+    left = manager.expires_in(entry) if manager is not None and entry else None
+    ahead = timedelta(days=365 * 100) if left is None else timedelta(seconds=left)
+    return (datetime.now(UTC) + ahead).isoformat().replace("+00:00", "Z")
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
@@ -66,9 +74,14 @@ def _client(request: Request) -> httpx.AsyncClient:
     if request.headers.get("x-api-key"):
         headers["x-api-key"] = request.headers["x-api-key"]
     from ..loopback import self_base
+    from ..request_class import CLASS_HEADER
+    from ..security import outward
     from ..security.principal import INTERNAL_HEADER, INTERNAL_SECRET
 
     headers[INTERNAL_HEADER] = INTERNAL_SECRET
+    headers.update(outward.forward_headers())
+    if named := request.headers.get(CLASS_HEADER):
+        headers[CLASS_HEADER] = named
     return httpx.AsyncClient(base_url=self_base(request), headers=headers, timeout=None)
 
 
@@ -465,7 +478,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
                 f"{', '.join(unsupported)} is not supported: the chat template of the "
                 "checkpoint is used (send raw: true to bypass it)",
             )
-        if body.get("raw") or body.get("suffix"):
+        if body.get("raw") or body.get("suffix") is not None:
             return await _run_completion(request, body, model, bool(stream))
         msgs: list[dict] = []
         if body.get("system"):
@@ -607,7 +620,11 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
                 "done_reason": _done_reason(finish),
                 **_timing(t0, usage, t_first, None),
             }
-            yield _ndjson(shape("", "", tcs, True, extra))
+            if (
+                tcs and not generate
+            ):  # Ollama streams the calls in a chunk of their own, then done
+                yield _ndjson(shape("", "", tcs, False, {}))
+            yield _ndjson(shape("", "", [], True, extra))
         except Exception as e:  # noqa: BLE001
             # The chat stream failed after its headers: Ollama's terminal error is a
             # {"error": ...} line, never a "done" line that reads as a clean finish.
@@ -788,6 +805,7 @@ async def ps(request: Request):
     loaded = (
         {e.model_id for e in manager.list_entries() if e.is_loaded} if manager else None
     )
+    entries = {e.model_id: e for e in manager.list_entries()} if manager else {}
     out = []
     for m in await _list_models(request):
         if loaded is not None and m["id"] not in loaded:
@@ -803,7 +821,7 @@ async def ps(request: Request):
                 "size": size,
                 "digest": _digest(mid),
                 "details": details,
-                "expires_at": "0001-01-01T00:00:00Z",
+                "expires_at": _expires_at(manager, entries.get(mid)),
                 "size_vram": size,
             }
         )

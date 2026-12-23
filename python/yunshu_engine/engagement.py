@@ -18,19 +18,20 @@ _counts: dict[str, int] = {}
 _last: dict[str, float] = {}
 
 # Family counters the round driver feeds without importing a family: a family module appends its callback when it
-# is imported. step: (rows,) once per decode step; request_end: (mtp, tokens) when rows finish.
+# is imported. step: (rows, batch) once per decode step; request_end: (mtp, tokens, batch) when rows finish. ``batch`` is
+# the driver's decode set: a family counts its own rows only.
 STEP_HOOKS: list = []
 REQUEST_END_HOOKS: list = []
 
 
-def step(rows: int) -> None:
+def step(rows: int, batch=None) -> None:
     for hook in STEP_HOOKS:
-        hook(rows)
+        hook(rows, batch)
 
 
-def request_end(*, mtp: bool, tokens: int) -> None:
+def request_end(*, mtp: bool, tokens: int, batch=None) -> None:
     for hook in REQUEST_END_HOOKS:
-        hook(mtp=mtp, tokens=tokens)
+        hook(mtp=mtp, tokens=tokens, batch=batch)
 
 
 def count(name: str, n: int = 1) -> None:
@@ -66,6 +67,17 @@ def cheap(name: str) -> list[int]:
     """The one-element counter cell of ``name`` (created once; the caller keeps it and does ``cell[0] += 1``)."""
     with _lock:
         return _cheap.setdefault(name, [0])
+
+
+def bump(name: str, n: int = 1) -> None:
+    """``cheap(name)[0] += n``: a counter for a site that does not keep its cell."""
+    (_cheap.get(name) or cheap(name))[0] += n
+
+
+def value(name: str) -> int:
+    """What the cheap counter ``name`` counted since the last ``reset``."""
+    cell = _cheap.get(name)
+    return 0 if cell is None else cell[0] - _cheap_base.get(name, 0)
 
 
 def snapshot() -> dict[str, dict]:
@@ -110,4 +122,4 @@ def untraced():
             _ms.clear()
             _ms.update(saved[2])
             for k, cell in _cheap.items():
-                cell[0] = saved[3].get(k, cell[0])
+                cell[0] = saved[3].get(k, 0)

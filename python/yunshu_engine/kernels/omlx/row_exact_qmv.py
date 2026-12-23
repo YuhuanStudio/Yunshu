@@ -1071,8 +1071,9 @@ def _group_plan(linears, x: mx.array, rows: int, geometry=None) -> _GroupPlan | 
                 int(first.bits), int(first.group_size), rows, k, x.dtype,
             ):
                 plan = _GroupPlan(linears, x, rows, (geometry[0], geometry[1], False))
-        plans[key] = plan
-    return cast("_GroupPlan | None", plans[key])
+        # the linears beside their ids: none of the key's addresses can be given to another projection
+        plans[key] = (tuple(linears), plan)
+    return cast("_GroupPlan | None", plans[key][1])
 
 
 def quantized_linears(linears, x: mx.array) -> tuple:

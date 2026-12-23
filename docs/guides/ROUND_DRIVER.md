@@ -124,8 +124,9 @@ same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden state
   the text WebSocket keeps `YUNSHU_WS_MAX_INFLIGHT`.
 - Memory admission (`YUNSHU_MEMORY_ADMISSION`, on) is one ledger for every host, not only the LLM / VLM runner: the image,
   speech, ASR, embedding and rerank engines go through it too. A held request's reason is in `x_yunshu.reasons.queue`, the
-  console queue and `/metrics`; the first request of an idle server is always admitted. At load the APC budget shrinks to
+  console queue and `/metrics`; an idle server follows the same rule: what does not fit releases the idle caches, waits 5 s for memory other programs hold and is refused as `503` `memory_busy` (a prompt over the working set is refused as too long, at once). At load the APC budget shrinks to
   fit weights + reserve + minimum KV, and a load that cannot fit even then is refused with the reason. A non-LLM request that has waited 120 s (`MemoryLedger.HOLD_MAX_S`) for memory still held by running work is refused with `503` `memory_busy` and `Retry-After: 5` (`error.x_yunshu` `{reason, retry_after_s}`; `overloaded_error` on Messages routes) instead of waiting without end. The LLM runner reports the KV its running requests have not yet materialized, so an image / speech / embedding request admitted next to them waits for that room (one direction only: the LLM runner's own admission does not count another host's reserved-but-unallocated workspace). `GET /v1/yunshu/memory` `admission` counts verdicts per request (`admit`, `hold`, `refuse`; a re-check of a held request is not counted again).
+- A request held for memory for 10 s is not overtaken: later arrivals wait behind it (a held title-class request blocks nobody). An interactive request still held after 600 s is refused with `503` `memory_busy` and `Retry-After`.
 - A held reply cache (the previous turn's decode cache kept for an immediate follow-up) is released when a request needs
   the room and releasing it makes the request fit; the idle timer holds a token, not the caches, so the release frees them.
 - Prefill order: prompts at most `SHORT_FIRST` (512) rows from their end run first, and a prompt up to 3x shorter than the
@@ -391,7 +392,7 @@ repetitive cases and reporting decode tok/s and whether the text was exactly equ
 ## Draft LM and Gemma-4 assistant on the generic layer
 
 Two model drafters plug in where the n-gram drafter does (`round_driver/draftlm.py`; same window, same
-verify, same lone-row / rollback-capable cache / greedy scope, same APC namespace and back-off):
+verify, same lone-row / rollback-capable cache / row scope, same APC namespace and back-off):
 
 - `YUNSHU_DRAFT_MODEL=<mlx-lm checkpoint>`: a separate draft LM (same vocabulary as the target) drafts up to
   5 tokens greedily from its own per-row KV cache.
@@ -402,7 +403,8 @@ verify, same lone-row / rollback-capable cache / greedy scope, same APC namespac
 Both are used for requests with `spec_decode: true`; the assistant wins over a draft LM when both are set,
 and either wins over n-gram. Gemma-4's sliding-window cache rotates; a rotating cache rolls back by a cache transaction (`generic.rolls_back`,
 see the n-gram section), so a row keeps drafting once its context passes the window (512).
-Sampled (temperature > 0) rows decode plain on this layer.
+Sampled (temperature > 0) rows draft too: the keyed sampler keeps a drafted token only when the row's own draw picks it, so the
+stream equals plain sampled decode for the same seed (XTC and mirostat rows decode plain).
 
 ## Checkpoint draft head on the generic layer (DeepSeek-V4-Flash DSpark)
 
@@ -413,7 +415,7 @@ generic layer loads it (`arch/deepseek/dspark.py`, in the checkpoint's own quant
 it: the layer captures those layers' hidden states for every committed position (`GenericBatch.taps`; the
 prompt's last 128 positions at the end of prefill), the row's drafter keeps them in its own sliding ring
 (rejected draft positions never enter it, so it has nothing to roll back), and each round proposes up to 4
-tokens after the pending token. Same window, verify, greedy scope and APC namespace as the n-gram drafter;
+tokens after the pending token. Same window, verify, row scope and APC namespace as the n-gram drafter;
 rows draft side by side. The setting is `stable` and off by default (restart-required). The head is memory-blocked on 128 GB machines: the load refuses when the head does not fit under the memory reserve (`arch/deepseek/dspark.py`), and a head that fails to load raises `RuntimeError` naming `YUNSHU_GENERIC_HEAD` (`draftlm.py`) instead of running without it.
 
 ## Row-invariant decode windows on the generic layer

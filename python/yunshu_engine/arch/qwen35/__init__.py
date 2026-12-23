@@ -97,6 +97,13 @@ BLOCKS: dict[B, Support] = {
 }
 
 
+def install_mlx_vlm_model() -> None:
+    """The one model_type of this family that mlx-vlm does not ship (``fish_thinker``)."""
+    from .. import fish_omni
+
+    fish_omni.install()
+
+
 def tokenizer_fence_classes() -> tuple[type, ...]:
     from transformers.models.qwen3_5.tokenization_qwen3_5 import Qwen3_5Tokenizer
 

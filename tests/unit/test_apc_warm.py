@@ -55,7 +55,7 @@ def _same(a, b):
 
 
 def _mgr(mode="lossless", warm_mb=64, hot_entries=1, disk=None, **kw):
-    return YunshuAPCManager(
+    manager = YunshuAPCManager(
         num_blocks=8,
         block_size=16,
         disk=disk,
@@ -66,6 +66,10 @@ def _mgr(mode="lossless", warm_mb=64, hot_entries=1, disk=None, **kw):
         warm_bytes=warm_mb << 20,
         **kw,
     )
+    # These tests exercise tier behavior, not the helper's fluctuating free RAM.
+    # Explicit rejection cases patch _make_room themselves.
+    manager._memory_headroom = lambda: 64 << 30
+    return manager
 
 
 def _toks(n, seed):
@@ -355,3 +359,30 @@ def prompt_checkpoints_only(monkeypatch):
     # These tests compare prompt checkpoints with cold prefill. Reply-cache
     # reuse has its own tests and can supersede those checkpoints at finish.
     monkeypatch.setenv("YUNSHU_NEXT_TURN_PREFILL", "off")
+
+
+def _shape_tree(state):
+    if isinstance(state, (list, tuple)):
+        return [_shape_tree(v) for v in state]
+    return getattr(state, "shape", state)
+
+
+@pytest.mark.parametrize("mode", ["lossless", "int8", "int4"])
+@pytest.mark.parametrize("kind", ["qsa", "minimax-m3"])
+def test_states_that_are_not_only_arrays_are_demoted_and_restored(mode, kind):
+    """QSA's state carries an int and MiniMax M3's nests the K/V state: the tier sized and staged every item as an array,
+    so it never held either cache (B-474)."""
+    from tests.support.cache_cells import contents, make
+
+    w = WarmTier(mode, 64 << 20)
+    src = make(kind)
+    entry = SimpleNamespace(token_ids=(1, 2, 3), extra_hash=0, prompt_cache=src)
+    assert w.demote(1, entry), "the tier refused the entry"
+    w.wait_idle()
+    w.drain()
+    cache, _ent = w.take(1)
+    assert [type(c) for c in cache] == [type(c) for c in src]
+    assert [_shape_tree(c.state) for c in cache] == [_shape_tree(c.state) for c in src]
+    if mode == "lossless":
+        assert contents(cache) == contents(src)
+    w.close()

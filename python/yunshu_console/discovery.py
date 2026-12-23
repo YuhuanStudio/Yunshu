@@ -160,7 +160,7 @@ class Discovery:
         candidates: list[str],
         *,
         default_url: str = "http://127.0.0.1:8000",
-        token: str | None = None,
+        token: Any = None,  # a string, or callable(engine url, path)
         interval_s: float = 2.0,
         timeout_s: float = 0.8,
         client: httpx.AsyncClient | None = None,
@@ -197,7 +197,9 @@ class Discovery:
     # ── probing ────────────────────────────────────────────────────────
     async def _probe(self, url: str) -> dict | None:
         try:
-            r = await self._client.get(url + "/health")
+            r = await self._client.get(
+                url + "/health", headers={"X-Yunshu-Internal": "1"}
+            )
             if r.status_code != 200:
                 return None
             body = r.json()
@@ -224,8 +226,13 @@ class Discovery:
         """Model ids from GET /v1/models, at most every 10 s per engine (auth failures leave it empty)."""
         url = info["url"]
         at, model, models = self._models.get(url, (0.0, None, []))
-        if self._clock() - at >= 10.0 or (not models and self._clock() - at >= 2.0):
-            headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        if url not in self._models or self._clock() - at >= 10.0:
+            token = (
+                self.token(url, "/v1/models") if callable(self.token) else self.token
+            )
+            headers = {"X-Yunshu-Internal": "1"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
             try:
                 r = await self._client.get(url + "/v1/models", headers=headers)
                 ids = (

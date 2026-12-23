@@ -30,6 +30,7 @@ from .models import check_model_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -379,6 +380,12 @@ async def embed_and_format(registry: EngineRegistry, req: EmbeddingRequest) -> d
     except MemoryError:
         logger.error("Embedding generation OOM", exc_info=True)
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
+    except CannotEmbedError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Model '{req.model}' cannot produce embeddings; load an embedding model "
+            "and name it in `model`",
+        ) from None
     except Exception as e:
         logger.error(f"Embedding error: {e}", exc_info=True)
         raise HTTPException(
@@ -619,6 +626,10 @@ def _record_embedding_metrics(prompt_tokens: int) -> None:
         pass
 
 
+class CannotEmbedError(RuntimeError):
+    """The served model has neither an embedder nor hidden states to pool."""
+
+
 async def _resolve_embedding_engine(registry: EngineRegistry, model_id: str):
     """Find an embedding engine for the given model."""
 
@@ -631,19 +642,10 @@ async def _resolve_embedding_engine(registry: EngineRegistry, model_id: str):
             return entry.engine
 
         # Try loading
-        try:
-            engine = await manager.get_engine(model_id)
+        # a registered model that fails to load raises: another model's vectors would be silently wrong
+        engine = await load_media_engine(manager, model_id)
+        if engine is not None:
             return engine
-        except KeyError:
-            logger.debug(f"Model not registered: {model_id}")
-            # Not registered — fall through to single-engine only if manager
-            # has no entries at all (single-engine mode with manager stub)
-        except Exception:
-            logger.warning(f"Failed to load engine for {model_id}", exc_info=True)
-            # Do NOT fall through to single-engine — the user asked for a
-            # specific model via the manager, and serving embeddings from a
-            # different model would be silently incorrect.
-            return None
 
     # Single engine
     engine = registry.get_engine()
@@ -685,6 +687,18 @@ async def _native_embeddings(engine, texts: list[str]) -> list[list[float]] | No
     return out
 
 
+def _workspace(engine, texts: list[str]) -> int:
+    """What the engine says a slice of ``texts`` needs beyond its weights, for the memory ledger (0: no estimate)."""
+    estimate = getattr(engine, "workspace_bytes", None)
+    return estimate("embed", {"texts": texts}) if callable(estimate) else 0
+
+
+async def _release_batch(engine) -> None:
+    release = getattr(engine, "release_batch", None)
+    if callable(release):
+        await engine_run_on_mlx(engine, release)
+
+
 async def _generate_embeddings(
     engine, texts: list[str], model_id: str = "", pooling_type: str | None = None
 ) -> list[list[float]]:
@@ -701,7 +715,18 @@ async def _generate_embeddings(
     """
     # ── Explicit pooling override → engine.pool() (skips ANE/embed auto-detect) ──
     if pooling_type and hasattr(engine, "pool"):
-        vecs = await engine_run_on_mlx(engine, lambda: engine.pool(texts, pooling_type))
+        # one engine task per slice, as embed(): a large batch must not hold the main model until it is done
+        from yunshu_engine.engine_work import run_sliced
+
+        try:
+            vecs = await run_sliced(
+                engine,
+                lambda part: engine.pool(part, pooling_type),
+                texts,
+                workspace=_workspace(engine, texts),
+            )
+        finally:
+            await _release_batch(engine)
         # pool() returns UN-normalized vectors, but embed() (the
         # auto-detect path) returns L2-normalized ones and the OpenAI/vLLM
         # contract is unit vectors. L2-normalize here so the override doesn't
@@ -723,13 +748,19 @@ async def _generate_embeddings(
         # embed() is synchronous and does GPU work: run on the MLX thread
         from yunshu_engine.engine_work import run_sliced
 
-        return cast(list[list[float]], await run_sliced(engine, engine.embed, texts))
+        try:
+            out = await run_sliced(
+                engine, engine.embed, texts, workspace=_workspace(engine, texts)
+            )
+        finally:
+            await _release_batch(engine)
+        return cast(list[list[float]], out)
 
     # Fallback: pooled hidden states of the served language model (no dedicated embedder).
     tokenizer = getattr(engine, "_tokenizer", None)
     model = getattr(engine, "_model", None)
     if tokenizer is None or model is None:
-        raise RuntimeError("Engine does not support embedding generation")
+        raise CannotEmbedError("Engine does not support embedding generation")
 
     from yunshu_engine.hidden_pooling import pooled_embeddings
 

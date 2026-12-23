@@ -174,6 +174,8 @@ def _header(snap: top_data.Snapshot, st: ViewState, width: int) -> Text:
     t.append(f"  v{s.get('version', '?')}")
     state = s.get("state", "?")
     t.append(f"  {state}", style="green" if state == "running" else "yellow")
+    if s.get("serving_paused"):
+        t.append("  SERVING PAUSED", style="bold red")
     t.append(f"  up {human_secs(s.get('uptime_s'))}")
     if s.get("observe"):
         t.append("  observe")

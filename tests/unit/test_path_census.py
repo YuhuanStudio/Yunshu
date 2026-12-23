@@ -85,12 +85,12 @@ REAL_DIFFERENCES: dict[str, tuple[str, str, str]] = {
     ),
     "yunshu_engine/kernels/omlx/gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
-        "the launcher of the Qwen3.5 snapshot's own Metal kernel: its source is rendered with the project's gdn_qk_eps (the omlx_q4 launcher, textually identical, dispatches a kernel with the unrendered stock eps), so the two launchers run different arithmetic (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
+        "the launcher of the Qwen3.5 snapshot's own Metal kernel: its source is rendered with the project's gdn_qk_eps (the omlx_q4 tree dispatches a kernel with the fixed eps); the dispatch itself is gdn_msl.launch_prework, these two names only bind each tree's kernel (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
         "tests/unit/test_gdn_prework_trees.py",
     ),
     "yunshu_engine/kernels/omlx_q4/gdn_prework.py::gdn_prework_fused": (
         "2 gdn",
-        "the launcher of the Flash-Next snapshot's own Metal kernel (stock eps, no gdn_qk_eps render); same pin as the omlx launcher (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
+        "the launcher of the Flash-Next snapshot's own Metal kernel (fixed eps, no gdn_qk_eps render); same pin as the omlx launcher (test_gdn_prework_trees::test_the_fused_prework_launchers_dispatch_different_kernel_sources)",
         "tests/unit/test_gdn_prework_trees.py",
     ),
     "yunshu_engine/blocks/linear.py::row_exact": (
@@ -364,7 +364,8 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/blocks/mlp_experts.py": "3 moe",
     "yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "3 moe",  # oMLX routed-decode + HC v2 decode (Qwen4 plain decode, YUNSHU_QWEN4_OMLX_DECODE); shares its MoE Metal header with kernels/omlx/moe_verify_gather.py (COPIES)
     "yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py": "3 moe",  # Rapid-MLX-derived counting-sort MoE prefill installed on the served Qwen4 block call (qwen4_moe_prefill_fused)
-    "yunshu_engine/arch/qwen4/kernels/qwen4_moe_grouped_gemm.py": "3 moe",  # the M5 grouped GEMM of that feature (same mechanism, second file)
+    "yunshu_engine/kernels/moe_grouped_gemm.py": "3 moe",  # the M5 grouped GEMM of that feature, shared by every routed module
+    "yunshu_engine/kernels/moe_prefill.py": "3 moe",  # its counting sort, admission and load-time self-test (moe_prefill_grouped)
     "yunshu_engine/arch/qwen4/kernels/omlx_counters.py": "other",  # engagement counters of the oMLX decode path (infrastructure, no kernel)
     "yunshu_engine/kernels/group_sums.py": "other",  # clear_group_sums: verify-kernel scratch reset (no arithmetic)
     "yunshu_engine/kernels/select.py": "other",  # kernel selector: eligibility predicates behind one door with counted decline reasons (MODM B1, no arithmetic)
@@ -656,12 +657,12 @@ COPIES: dict[tuple[str, str], tuple[int, str]] = {
         "TRACKED: both are verbatim oMLX hc_fused Metal sources (the decode v2 kernels and the NAX prefill kernels share the HC header and rinv helpers); unify behind one header module once the decode stack is the default",
     ),
     ("kernels/omlx/gdn_prework.py", "kernels/omlx_q4/gdn_prework.py"): (
-        78,
-        "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the fused launcher and the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",
+        76,
+        "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
-        52,
-        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (54 -> 52: SPEC-39 replaced the Flash-Next selector with depth_table.py; 49 -> 54: the Flash-Next lane's plain-or-lane mode and its ring catch-up keep the same segment / profile marks and join / leave bodies as the Qwen3.5 batch, C40; 53 -> 49: the copy block (blocks/copy_draft.py) replaced both drafters' copy code; 63 -> 53 by main's own edits, measured by the scan at modm12; 57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c; temporary: the duplicate goes away with the shared speculative block, MS-182)",
+        43,
+        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (48 -> 43: the grammar mask of the tree draw moved into driver.tree_targets; 50 -> 48: merged with the shared window store of one-path-2; 52 -> 50: B-009, the tree target draw of both is driver.tree_targets; 54 -> 52: SPEC-39 replaced the Flash-Next selector with depth_table.py; 49 -> 54: the Flash-Next lane's plain-or-lane mode and its ring catch-up keep the same segment / profile marks and join / leave bodies as the Qwen3.5 batch, C40; 53 -> 49: the copy block (blocks/copy_draft.py) replaced both drafters' copy code; 63 -> 53 by main's own edits, measured by the scan at modm12; 57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c; temporary: the duplicate goes away with the shared speculative block, MS-182)",
     ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (
         50,

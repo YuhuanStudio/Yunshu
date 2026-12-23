@@ -7,13 +7,14 @@ Starts the inference server in single-model or multi-model mode.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 console = Console()
 
@@ -132,6 +133,8 @@ def _flag_overrides(
             close = settings.close_matches(name)
             hint = f" (did you mean {', '.join(close)}?)" if close else ""
             fail(f"--set {item!r}: unknown setting{hint}", code=2)
+        if name in settings.ENV_ONLY:
+            fail(f"--set {item!r}: {settings.ENV_ONLY[name]}", code=2)
         overrides[name] = value
     return overrides
 
@@ -171,7 +174,8 @@ def serve(
         None,
         "--model",
         "-m",
-        help="Model path or HuggingFace ID (single-model mode).",
+        help="Model path or HuggingFace ID (single-model mode). Without a model, every model in "
+        "the models directory is served and loaded on its first request.",
     ),
     models_dir: str | None = typer.Option(
         None,
@@ -193,11 +197,17 @@ def serve(
         help="Serve on this Unix domain socket instead of TCP (same app; "
         "curl --unix-socket PATH http://localhost/v1/models). --host/--port are ignored.",
     ),
-    workers: int = typer.Option(1, "--workers", "-w", help="Number of workers."),
+    workers: int = typer.Option(
+        1,
+        "--workers",
+        "-w",
+        help="Only 1: each worker would load its own copy of the model. Concurrent requests are "
+        "batched inside the one process.",
+    ),
     max_memory: str | None = typer.Option(
         None,
         "--max-memory",
-        help="Max GPU memory for models (e.g., 32GB, 'disabled'). Default: 80%% of system.",
+        help="Max GPU memory for models (e.g., 32GB, 'disabled'). Default: 80% of system.",
     ),
     auth_token: str | None = typer.Option(
         None,
@@ -313,6 +323,12 @@ def serve(
             code=2,
         )
     model = model_ref or model
+    if workers != 1:
+        fail(
+            f"--workers {workers} is not supported: every worker would load its own copy of the model "
+            "and prefix cache. One server already batches concurrent requests.",
+            code=2,
+        )
 
     auth_token, _generated_token = expand_auto_token(auth_token)
     if _generated_token:
@@ -391,16 +407,12 @@ def serve(
 
     effective_model = settings.get("YUNSHU_MODEL")
     effective_dir = settings.get("YUNSHU_MODELS_DIR")
-    if (
-        not effective_model
-        and not effective_dir
-        and not settings.get_bool("YUNSHU_MULTI_MODEL")
-    ):
-        from .setup import select_model
-
-        effective_model = select_model()
-        settings.set_override("YUNSHU_MODEL", effective_model)
-        env["YUNSHU_MODEL"] = effective_model
+    if not effective_model:
+        # No model named: serve the models directory, each model loaded on its first request.
+        settings.set_override("YUNSHU_MULTI_MODEL", True)
+        env["YUNSHU_MULTI_MODEL"] = "1"
+        effective_dir = effective_dir or str(paths.models_dir())
+        _print_found_models(Path(effective_dir).expanduser())
     if effective_model:
         from yunshu_engine.model_discovery import resolve_model_ref
 
@@ -416,9 +428,7 @@ def serve(
         _preflight_model(effective_model)
     for warning in auth_startup_warnings(host, settings.get("YUNSHU_AUTH_TOKEN")):
         console.print(f"[yellow]Warning:[/] {warning}")
-    is_multi = not effective_model and (
-        effective_dir is not None or settings.get_bool("YUNSHU_MULTI_MODEL")
-    )
+    is_multi = not effective_model
 
     # Native speech-to-speech is automatic: serving an omni model (one that has a
     # Talker) lights up the voice path by REUSING that same loaded model — no flag,
@@ -457,13 +467,6 @@ def serve(
     if not uds and not settings.get("YUNSHU_UDS"):
         _start_console_sibling(host, port, env)
 
-    # Warn if reload=True with workers>1 (uvicorn ignores workers in reload mode)
-    if reload and workers > 1:
-        console.print(
-            "[yellow]Warning:[/] --reload with --workers > 1 is not supported by uvicorn. Using workers=1."
-        )
-        workers = 1
-
     uds_path = settings.get("YUNSHU_UDS")
     if uds_path:
         console.print(f"[bold]Unix socket:[/] {uds_path}")
@@ -494,7 +497,6 @@ def serve(
     uvicorn.run(
         "yunshu_gateway.main:app",
         **({"uds": uds_path} if uds_path else {"host": host, "port": port}),
-        workers=workers,
         log_level=log_level,
         reload=reload,
         factory=False,
@@ -626,6 +628,47 @@ def _preflight_model(model: str) -> None:
             )
         if c.status == "warn":
             console.print(f"[yellow]Warning:[/] {c.detail}. {c.fix}")
+
+
+def _print_found_models(directory: Path) -> None:
+    """What a server started without a model will offer (the server's own discovery: the models
+    directory and, unless turned off, the Hugging Face cache), or how to get a model."""
+    from yunshu_engine.model_discovery import (
+        discover_hf_cache_models,
+        discover_models,
+        weights_complete,
+    )
+
+    found = discover_models(directory) if directory.is_dir() else {}
+    where = str(directory)
+    if settings.get_bool("YUNSHU_HF_CACHE_MODELS"):
+        found = discover_hf_cache_models(found)
+        where += " and the Hugging Face cache"
+    if not found:
+        from yunshu_gateway.starters import recommended
+
+        pick = recommended()
+        example = pick["repo"] if pick else "mlx-community/Qwen3.5-0.8B-MLX-bf16"
+        console.print(
+            f"No model in {where} yet. Get one with `yunshu pull <org/name>` (for this Mac: "
+            f"`yunshu pull {example}`), `yunshu setup`, or the console's Models page.",
+            markup=False,
+            soft_wrap=True,
+        )
+        return
+    console.print(
+        f"Serving {len(found)} model{'s' if len(found) > 1 else ''} from {where}, "
+        "each loaded on its first request:",
+        markup=False,
+        soft_wrap=True,
+    )
+    for name, info in found.items():
+        partial = (
+            ""
+            if weights_complete(Path(info.model_path))[0]
+            else " (download incomplete)"
+        )
+        console.print(f"  {name}{partial}", markup=False)
 
 
 def _print_startup_banner(

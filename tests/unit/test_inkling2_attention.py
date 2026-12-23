@@ -18,7 +18,7 @@ def _gpu() -> bool:
 @pytest.mark.parametrize("sliding", [0, 24])
 def test_the_sink_column_kernel_equals_the_stock_mask_plus_concatenate(sliding):
     if not _gpu():
-        return  # the kernels are Metal-only; the owned module falls back to upstream without it
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm.models.inkling.language import banded_additive_mask
 
     from yunshu_engine.arch.inkling2.attn_relbias import banded_sink_mask
@@ -51,8 +51,10 @@ def _tiny_dir() -> Path | None:
 
 def test_the_owned_attention_forward_is_bit_identical_to_the_stock_forward():
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return  # no tiny checkpoint on this machine, or no Metal
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
 
     from yunshu_engine import engagement
@@ -105,7 +107,7 @@ def test_the_owned_attention_forward_is_bit_identical_to_the_stock_forward():
 @pytest.mark.parametrize("n_queries", [1, 3])
 def test_the_attention_residual_kernel_matches_the_stock_function(n_queries, normalize):
     if not _gpu():
-        return
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm.models.inkling2.language import _attention_residual
 
     from yunshu_engine.arch.inkling2.attn_residual import attn_residual, supported
@@ -146,8 +148,10 @@ def test_the_attention_residual_kernel_matches_the_stock_function(n_queries, nor
 
 def test_the_owned_residual_keeps_the_tiny_greedy_tokens():
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
 
     from yunshu_engine import engagement
@@ -186,8 +190,10 @@ def test_the_owned_residual_keeps_the_tiny_greedy_tokens():
 
 def test_the_four_kernel_moe_matches_the_stock_block_and_its_expert_choice():
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
     from mlx_vlm.models.inkling2 import language as lang
 
@@ -214,8 +220,10 @@ def test_the_four_kernel_moe_matches_the_stock_block_and_its_expert_choice():
 
 def test_the_owned_moe_keeps_the_tiny_greedy_tokens():
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
 
     from yunshu_engine.arch.inkling2 import moe as moe_mod
@@ -242,8 +250,10 @@ def test_the_owned_moe_keeps_the_tiny_greedy_tokens():
 
 def test_the_decode_side_copies_are_lossy_but_close_and_dropping_them_restores_the_dense_decode():
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
 
     from yunshu_engine.arch.inkling2 import attention

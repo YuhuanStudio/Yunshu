@@ -11,7 +11,7 @@ from yunshu_engine.request_tracker import get_request_tracker
 from ...audit import resolve_actor
 from ...auth_guard import check_permission as _check_permission
 from ...auth_guard import is_admin
-from ...x_yunshu import progress_payload, registry, served_model
+from ...x_yunshu import cancel_by_id, progress_payload, registry, served_model
 from .snapshot import _requests
 
 router = APIRouter(tags=["yunshu"])
@@ -69,12 +69,8 @@ async def cancel_request(request_id: str, request: Request) -> dict:
         raise HTTPException(
             status_code=403, detail="cannot cancel another user's request"
         )
-    if tracker.cancel(request_id):
-        return {"object": "yunshu.request", "id": request_id, "status": "cancelled"}
-    if info is not None:
-        # Admitted but not yet handed to the engine (tokenizing, loading media).
-        info.cancel_requested = True  # type: ignore[attr-defined]
-        return {"object": "yunshu.request", "id": request_id, "status": "cancelling"}
+    if (status := cancel_by_id(request_id)) is not None:
+        return {"object": "yunshu.request", "id": request_id, "status": status}
     raise HTTPException(
         status_code=404,
         detail=f"Request '{request_id}' not found or already completed",

@@ -2,9 +2,20 @@ import type zh from "../zh-TW/errors.ts";
 import type { Shape } from "../../types.ts";
 
 const errors: Shape<typeof zh> = {
+  "adminKey.title": "This change needs an admin key",
+  "adminKey.body": "The server refused it with this connection's access. Create a key on the server's Mac, or take the server's access token, then paste it here. This browser tab keeps it until it is refused or the connection changes.",
+  "adminKey.field": "Admin key",
+  "adminKey.submit": "Send again",
+  "adminKey.cancel": "Cancel",
+  "adminKey.refused": "That key was refused. It may be a different key or lack the admin scope.",
   "status.401": "Authentication failed. Check the access token.",
   "status.403": "You do not have permission for this action.",
   "status.404": "Not found. This engine version may not offer this endpoint.",
+  "status.missing": "The engine does not have the requested model or interface.",
+  "status.413": "The request is too large. Shorten it or remove an attachment.",
+  "status.503": "The engine cannot take the request right now. You can try again.",
+  "status.507": "Not enough memory or storage for this request. Shorten it or unload another model, then retry.",
+  "status.retryAfter": "Retry in {s} s.",
   "status.409":
     "The action conflicts with the engine's current state. Check and try again.",
   "status.429": "Too many requests or the engine is busy. Try again shortly.",

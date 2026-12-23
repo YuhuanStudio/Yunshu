@@ -34,9 +34,15 @@ caller keeps the per-row path; it never changes what a row attends to by declini
 from __future__ import annotations
 
 import logging
+from functools import partial
 from typing import Any, cast
 
 import mlx.core as mx
+
+from yunshu_engine import engagement
+from yunshu_engine.kernels import select
+
+_C_QSA_SCORE_SLOTS_CALLS = engagement.cheap("qsa.score_slots.calls")
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +58,6 @@ MAX_T = (
 HEADS = 4  # indexer heads (config indexer_n_heads)
 DIM = 128  # indexer head dim (config indexer_head_dim)
 
-COUNTS: dict = {"calls": 0, "slots": {}, "declines": {}}
 _KERNELS: dict[int, Any] = {}
 
 _HEADER = """
@@ -136,6 +141,9 @@ _SOURCE = """
 """
 
 
+_decline = partial(select.count_decline, "qsa", "score_slots")
+
+
 def _kernel(t: int) -> Any:
     kernel = _KERNELS.get(t)
     if kernel is None:
@@ -164,10 +172,6 @@ def _kernel(t: int) -> Any:
             header=_HEADER,
         )
     return kernel
-
-
-def _decline(reason: str) -> None:
-    COUNTS["declines"][reason] = COUNTS["declines"].get(reason, 0) + 1
 
 
 def score_slots(queries: mx.array, banks: list, nbs: list) -> mx.array | None:
@@ -220,9 +224,9 @@ def score_slots(queries: mx.array, banks: list, nbs: list) -> mx.array | None:
             nb_max, nb
         )  # the sheet is as wide as the largest bank; every bank fits
 
-    COUNTS["calls"] += 1
-    COUNTS["slots"][c] = COUNTS["slots"].get(c, 0) + 1
-    if COUNTS["calls"] == 1:
+    _C_QSA_SCORE_SLOTS_CALLS[0] += 1
+    engagement.bump(f"qsa.score_slots.slots.{c}")
+    if _C_QSA_SCORE_SLOTS_CALLS[0] == 1:
         logger.info(
             "QSA decode block scoring runs as one per-slot kernel (slots<=%d, bf16 banks in place)",
             MAX_SLOTS,

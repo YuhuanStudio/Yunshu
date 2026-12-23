@@ -24,6 +24,14 @@ class Event:
     finish: str | None = None
     cached_tokens: int = 0
     prompt_logprobs: list | None = None
+    # this token is not a reply token: the request fails here, after the events in front of it
+    fault: BaseException | None = None
+    # why a finish other than the request's own limits happened ("repeat": the loop watch)
+    stopped_by: str | None = None
+
+
+# ``chunk_gate``'s third answer beside None (run) and an exception (refuse): leave the row out of this step
+CHUNK_WAIT = object()
 
 
 class PerRow(list):

@@ -21,7 +21,7 @@ uv tool install "yunshu[vision]" --python 3.13
 yunshu --version
 ```
 
-The `vision` extra installs `mlx-vlm`. You need it for the Qwen3.5 / 3.6 / 3.8 families and for every vision-language model; it also serves text requests to those models. The base install (without extras) serves text-only `mlx-lm` models.
+The `vision` extra adds Pillow for image input. `mlx-vlm` is part of the base install: it loads every language and vision-language model, text-only ones included.
 
 To upgrade later:
 
@@ -45,7 +45,7 @@ Yunshu is published in the shared tap `YuhuanStudio/homebrew-tap`:
 brew install yuhuanstudio/tap/yunshu
 ```
 
-The formula builds a Python 3.13 virtual environment and installs the package with the `vision` extra. It requires Apple Silicon and macOS Sonoma or newer. The formula does not define a Homebrew service; to run Yunshu in the background use [`yunshu service`](/docs/getting-started/service), which is the same for every install method.
+The formula builds a Python 3.14 virtual environment and installs the package with the `vision` extra. It requires Apple Silicon and macOS Sonoma or newer. The formula does not define a Homebrew service; to run Yunshu in the background use [`yunshu service`](/docs/getting-started/service), which is the same for every install method.
 
 ## Optional extras
 
@@ -53,15 +53,16 @@ Install extras by name, for example `uv tool install "yunshu[vision,audio]" --py
 
 | Extra | Adds | Needed for |
 |---|---|---|
-| `vision` | `mlx-vlm`, Pillow | Qwen3.5 / 3.6 / 3.8 and other vision-language models, image and video input |
+| `vision` | Pillow | Image and video input to vision-language models |
 | `audio` | `mlx-audio` | Speech-to-text, text-to-speech, and the Realtime voice WebSocket |
 | `omni` | `mlx-vlm`, torch, torchvision, Pillow | Native speech-to-speech with Qwen3-Omni |
 | `embeddings` | `mlx-embeddings` | `POST /v1/embeddings` |
-| `generation` | diffusers, torch, torchvision, Pillow | Image generation. Without it, `POST /v1/images/generations` returns 503. |
+| `generation` | torch, torchvision, Pillow | Image generation |
+| `imagegen` | `mflux` | Qwen-Image-2.1 text-to-image and reference edits (the weights are under the Qwen Research License) |
 | `compression` | zstandard, lz4 | Optional codecs for the prefix cache SSD tiers |
 | `webrtc` | aiortc | Realtime over WebRTC (`POST /v1/realtime/calls`) |
 | `web-render` | playwright | Browser rendering for web fetch (needs an installed browser) |
-| `all` | `vision`, `audio`, `omni`, `embeddings`, `generation`, `compression` | Every modality above |
+| `all` | `vision`, `audio`, `omni`, `embeddings`, `generation`, `compression` | Those six; `imagegen`, `webrtc` and `web-render` are installed by name |
 
 ## Check the installation
 

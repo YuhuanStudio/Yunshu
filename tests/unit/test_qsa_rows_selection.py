@@ -17,6 +17,9 @@ equivalence is the quality gate's.
 
 import pytest
 
+from yunshu_engine import engagement
+from yunshu_engine.kernels import select
+
 mx = pytest.importorskip("mlx.core")
 
 from types import SimpleNamespace  # noqa: E402
@@ -43,6 +46,14 @@ SPARSE_START = (
 DIM, HEADS, KV_HEADS = 128, 4, 1
 QK_DIM = (HEADS + KV_HEADS) * DIM
 EPS = 1e-6
+
+
+def _declines(who: str) -> dict[str, int]:
+    return {
+        r: n
+        for (op, impl, r), n in select.declines().items()
+        if (op, impl) == ("qsa", who)
+    }
 
 
 class IdentityRotary:
@@ -249,10 +260,10 @@ def test_declines_keep_the_base_flow(cpu):
         ("shape", [3000], 1, {}),  # a lone row
         ("shape", [3000] * 13, 1, {}),  # more rows than the kernel's named banks
         ("projections", [2600, 3400], 1, {"dtype": mx.float32}),
-        ("row contract", [2600, 3400], 1, {"mask_row": 1}),
-        ("row contract", [2600, 3400], 1, {"pos3d_row": 1}),
-        ("row contract", [2600, 3400], 1, {"none_pos_row": 0}),
-        ("row contract", [2600, 3400], 1, {"foreign_row": 1}),
+        ("row contract: mask", [2600, 3400], 1, {"mask_row": 1}),
+        ("row contract: positions", [2600, 3400], 1, {"pos3d_row": 1}),
+        ("row contract: positions", [2600, 3400], 1, {"none_pos_row": 0}),
+        ("row contract: cache type", [2600, 3400], 1, {"foreign_row": 1}),
         ("left padding", [2600, 3400], 1, {"pad_row": 1}),
         # the sparse-start split: the base flow reads the offset before its own append, the
         # plan's row loop reads it after pass 1 appended width keys -- either reading splitting
@@ -276,8 +287,8 @@ def test_declines_keep_the_base_flow(cpu):
             caches[mutation["foreign_row"]] = object()
         if "pad_row" in mutation:
             caches[mutation["pad_row"]].left_padding = mx.array([2])
-        before = dict(fused.PLANNED["declines"])
-        calls_before = fused.PLANNED["calls"]
+        before = dict(_declines("planned"))
+        calls_before = engagement.value("qsa.planned.calls")
         shadow = fused.plan_rows_selection(
             SimpleNamespace(indexer=_indexer()),
             projected,
@@ -288,10 +299,8 @@ def test_declines_keep_the_base_flow(cpu):
             {},
         )
         assert shadow is None, reason
-        assert fused.PLANNED["declines"].get(reason, 0) == before.get(reason, 0) + 1, (
-            reason
-        )
-        assert fused.PLANNED["calls"] == calls_before, reason
+        assert _declines("planned").get(reason, 0) == before.get(reason, 0) + 1, reason
+        assert engagement.value("qsa.planned.calls") == calls_before, reason
         # no cache was touched: the decline happens before pass 1
         for c, n in zip(caches, lengths, strict=True):
             if isinstance(c, QSAKVCache):
@@ -306,16 +315,16 @@ def test_plan_matches_the_per_row_flow(cpu):
         lengths = [1500, 2600, 3400]  # the dense row, two sparse rows
         projected, _, _, keys = _batch(lengths, width)
         indexer, base_sels, base_caches = _base_arm(lengths, width, keys, projected)
-        calls_before = fused.PLANNED["calls"]
-        rows_before = fused.PLANNED["rows"]
-        dense_before = fused.PLANNED["dense_rows"]
+        calls_before = engagement.value("qsa.planned.calls")
+        rows_before = engagement.value("qsa.planned.rows")
+        dense_before = engagement.value("qsa.planned.dense_rows")
         plan_sels, plan_caches = _plan_arm(lengths, width, keys, projected, indexer)
-        assert fused.PLANNED["calls"] == calls_before + 1
+        assert engagement.value("qsa.planned.calls") == calls_before + 1
         assert (
-            fused.PLANNED["dense_rows"] == dense_before + 1
+            engagement.value("qsa.planned.dense_rows") == dense_before + 1
         )  # the width-1/2 dense row
         assert (
-            fused.PLANNED["rows"] == rows_before + 2
+            engagement.value("qsa.planned.rows") == rows_before + 2
         )  # the two sparse rows scored batched
         assert (
             plan_sels[0] is None
@@ -331,7 +340,7 @@ def test_the_score_decline_falls_back_to_the_per_row_scoring(cpu):
     lengths = [2600, 3400]
     projected, _, _, keys = _batch(lengths, 1, projected=_projected(2, 1, 9))
     indexer, base_sels, base_caches = _base_arm(lengths, 1, keys, projected)
-    fallback_before = fused.PLANNED["fallback"]
+    fallback_before = engagement.value("qsa.planned.fallback")
     import yunshu_engine.arch.qwen4.kernels.qsa_score_slots as slots
 
     original = slots.score_slots
@@ -340,7 +349,7 @@ def test_the_score_decline_falls_back_to_the_per_row_scoring(cpu):
         plan_sels, plan_caches = _plan_arm(lengths, 1, keys, projected, indexer)
     finally:
         slots.score_slots = original
-    assert fused.PLANNED["fallback"] == fallback_before + 2
+    assert engagement.value("qsa.planned.fallback") == fallback_before + 2
     _assert_same(base_sels, plan_sels, base_caches, plan_caches)
 
 
@@ -438,10 +447,10 @@ def test_qsa_rows_wires_the_shadow_and_tears_it_down(cpu):
     dense row's answer is None, the sparse rows' are namespaces, and the shadow is gone after."""
     lengths = [1500, 2600, 3400]
     on_before = flashnext._SEL_ON[0]
-    calls_before = fused.PLANNED["calls"]
+    calls_before = engagement.value("qsa.planned.calls")
     out, fwd, attention, caches = _qsa_rows_run(lengths, 1)
     assert flashnext._SEL_ON[0] == on_before + 1
-    assert fused.PLANNED["calls"] == calls_before + 1
+    assert engagement.value("qsa.planned.calls") == calls_before + 1
     assert fwd.shadow_live == [True, True, True]
     assert out[0] is None  # the dense row: planned None, the verify-discard branch
     for ns in out[1:]:

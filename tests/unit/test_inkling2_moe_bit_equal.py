@@ -70,8 +70,10 @@ def _twins():
 
 def test_the_fused_moe_block_is_bit_equal_to_the_stock_block(record_property):
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
     from mlx_vlm.models.inkling2 import language as lang
 
@@ -110,8 +112,10 @@ def test_the_fused_moe_block_is_bit_equal_to_the_stock_block(record_property):
 def test_stage_report(record_property):
     """Which stage differs: the gate + up + activation kernel, or the down + combine kernel (each fed the stock ids / weights / activation)."""
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
     from mlx_vlm.models.inkling2 import language as lang
 
@@ -177,8 +181,10 @@ def test_stage_report(record_property):
 def test_projection_stage_report():
     """gather_qmm's gate / up bf16 outputs against the kernel's dots, (the kernels' safe math mode)."""
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
     from mlx_vlm.models.inkling2 import language as lang
 
@@ -238,8 +244,10 @@ def test_projection_stage_report():
 def test_down_projection_stage_report():
     """gather_qmm's per-route down outputs against the kernel's per-route dots (before the weighted sum)."""
     path = _tiny_dir()
-    if path is None or not _gpu():
-        return
+    if path is None:
+        pytest.skip("no tiny Inkling-2 checkpoint on this machine")
+    if not _gpu():
+        pytest.skip("the kernels need the Metal GPU as default device")
     from mlx_vlm import load
     from mlx_vlm.models.inkling2 import language as lang
 

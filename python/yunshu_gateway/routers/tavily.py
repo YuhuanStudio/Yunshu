@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import ValidationError
 
 from yunshu_engine import settings
+from yunshu_gateway.security import outward
 from yunshu_gateway.tavily.models import (
     CompatRequest,
     CrawlRequest,
@@ -35,6 +36,10 @@ _caller_auth: ContextVar[dict[str, str] | None] = ContextVar(
 
 
 def _internal_headers() -> dict[str, str]:
+    return {**_caller_headers(), **outward.forward_headers()}
+
+
+def _caller_headers() -> dict[str, str]:
     caller = _caller_auth.get()
     if caller:
         # the outer request holds the key's concurrency slot: the nested call is admitted and accounted, not refused
@@ -120,7 +125,7 @@ def service(request):
             headers = _internal_headers()
             # In-process ASGI dispatch reuses leases, cancellation, admission and JSON decoding.
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app),
+                transport=httpx.ASGITransport(app=app, client=outward.IN_PROCESS),
                 base_url="http://yunshu.internal",
             ) as client:
                 response = await client.post(
@@ -175,7 +180,7 @@ def service(request):
             }
             # VLM media preparation already performs checked/pinned redirects and byte caps.
             async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app),
+                transport=httpx.ASGITransport(app=app, client=outward.IN_PROCESS),
                 base_url="http://yunshu.internal",
             ) as client:
                 response = await client.post(

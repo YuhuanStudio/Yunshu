@@ -78,7 +78,8 @@ def run_shell(name: str, command: str, env: dict) -> subprocess.CompletedProcess
 
 
 def get(path: str) -> tuple[int, str]:
-    with urllib.request.urlopen(URL + path, timeout=30) as resp:
+    request = urllib.request.Request(URL + path, headers={"X-Yunshu-Internal": "1"})
+    with urllib.request.urlopen(request, timeout=30) as resp:
         return resp.status, resp.read().decode()
 
 

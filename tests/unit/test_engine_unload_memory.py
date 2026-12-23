@@ -77,3 +77,21 @@ def test_stop_returns_the_weights():
     assert second[2] <= first[2] + ALLOWANCE, (
         "a second load/unload cycle grew the resident memory"
     )
+
+
+def test_stop_drops_the_pooled_buffers_of_finished_replies():
+    """The restore pool is process-wide and only the idle trim emptied it: after an unload it kept a reply's K/V
+    (32 MiB for a 0.8B model on every other reload cycle)."""
+    from yunshu_engine.engine import Engine
+    from yunshu_engine.kernels import buffer_cache
+
+    path = build_qwen3_dir(session_dir("qwen3-pool"), vocab_size=151936)
+
+    async def cycle() -> int:
+        eng = Engine(str(path))
+        await eng.start()
+        buffer_cache._RESTORE_BUFFERS.append(mx.zeros((1024, 1024)))
+        await eng.stop()
+        return buffer_cache.restore_buffer_bytes()
+
+    assert asyncio.run(cycle()) == 0

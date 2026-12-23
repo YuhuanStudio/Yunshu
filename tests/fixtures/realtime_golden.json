@@ -976,11 +976,6 @@
      {
       "text": "Checking.",
       "type": "text"
-     },
-     {
-      "arguments": "{\"city\": \"Rome\"}",
-      "name": "get_weather",
-      "type": "function_call"
      }
     ],
     "id": "item_ID",
@@ -997,11 +992,6 @@
      {
       "text": "Checking.",
       "type": "text"
-     },
-     {
-      "arguments": "{\"city\": \"Rome\"}",
-      "name": "get_weather",
-      "type": "function_call"
      }
     ],
     "id": "item_ID",
@@ -1073,11 +1063,6 @@
        {
         "text": "Checking.",
         "type": "text"
-       },
-       {
-        "arguments": "{\"city\": \"Rome\"}",
-        "name": "get_weather",
-        "type": "function_call"
        }
       ],
       "id": "item_ID",
@@ -1188,11 +1173,6 @@
      {
       "text": "",
       "type": "text"
-     },
-     {
-      "arguments": "{\"city\": \"Paris\"}",
-      "name": "get_weather",
-      "type": "function_call"
      }
     ],
     "id": "item_ID",
@@ -1209,11 +1189,6 @@
      {
       "text": "",
       "type": "text"
-     },
-     {
-      "arguments": "{\"city\": \"Paris\"}",
-      "name": "get_weather",
-      "type": "function_call"
      }
     ],
     "id": "item_ID",
@@ -1285,11 +1260,6 @@
        {
         "text": "",
         "type": "text"
-       },
-       {
-        "arguments": "{\"city\": \"Paris\"}",
-        "name": "get_weather",
-        "type": "function_call"
        }
       ],
       "id": "item_ID",

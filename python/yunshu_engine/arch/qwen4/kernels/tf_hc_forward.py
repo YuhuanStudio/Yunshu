@@ -20,12 +20,11 @@ Everything else in the layer (attention, gated delta net, MoE, PLE) is upstream'
 
 from __future__ import annotations
 
-import contextlib
 from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, module_cache
 from yunshu_engine.arch.qwen4.kernels.tf_flash_next.base import MAX_ROWS
 
 # Per-call telemetry of the GDN fused wrappers (~31/step on the packed decode path): engagement's
@@ -35,10 +34,11 @@ _GDN_FUSED_CELL = engagement.cheap("qwen4_gdn_fused")
 # qwen4_exp had no _gated_delta of its own before GDNWindowRecurrence.install(cache_replay=True)
 _INHERITED = object()
 
+# where each module keeps its kernel inputs (``module_cache``)
+_PLAN, _MOE, _ELIGIBLE = "_yunshu_tf_hc", "_yunshu_tf_moe", "_yunshu_tf_hc_eligible"
 _STATE: dict[str, Any] = {
     "original": None,
     "installed": False,
-    "modules": {},
     "moe": True,
     "gdn_original": None,
 }
@@ -79,8 +79,7 @@ def _plan(module: Any) -> Any:
     )
     from yunshu_engine.arch.qwen4.kernels.tf_flash_next.inputs import floats
 
-    key = id(module)
-    plan = _STATE["modules"].get(key)
+    plan = module_cache.get(module, _PLAN)
     if plan is not None:
         return plan if plan != "ineligible" else None
     try:
@@ -91,9 +90,10 @@ def _plan(module: Any) -> Any:
             else None
         )
         for lin in linears + ([inject] if inject is not None else []):
+            # a float Linear has neither: it is not affine
             if (
                 getattr(lin, "mode", "affine") != "affine"
-                or lin.bits not in AFFINE_BITS
+                or getattr(lin, "bits", None) not in AFFINE_BITS
             ):
                 raise ValueError("not affine")
         down = QWeights.of(
@@ -120,10 +120,9 @@ def _plan(module: Any) -> Any:
         )
     except Exception as exc:  # noqa: BLE001 - any odd pack keeps the upstream path
         _note_fallback("tf_hc_plan", module, exc)
-        _STATE["modules"][key] = "ineligible"
+        module_cache.put(module, _PLAN, "ineligible")
         return None
-    _STATE["modules"][key] = plan
-    return plan
+    return module_cache.put(module, _PLAN, plan)
 
 
 def _dense_rows(linear: Any) -> Any:
@@ -141,8 +140,7 @@ def _dense_rows(linear: Any) -> Any:
 
 def _moe_plan(mlp: Any) -> Any:
     """Router rows (experts + shared gate) and projections for the fused MoE kernels, or None."""
-    key = ("moe", id(mlp))
-    plan = _STATE["modules"].get(key)
+    plan = module_cache.get(mlp, _MOE)
     if plan is not None:
         return plan if plan != "ineligible" else None
     try:
@@ -172,9 +170,9 @@ def _moe_plan(mlp: Any) -> Any:
         }
     except Exception as exc:  # noqa: BLE001 - any odd format keeps the upstream MoE for that layer
         _note_fallback("tf_moe_plan", mlp, exc)
-        _STATE["modules"][key] = "ineligible"
+        module_cache.put(mlp, _MOE, "ineligible")
         return None
-    _STATE["modules"][key] = plan
+    module_cache.put(mlp, _MOE, plan)
     return plan
 
 
@@ -323,15 +321,14 @@ def _point_gated_delta() -> bool:
 
 def eligible(model: Any) -> bool:
     """Every layer's two HC modules have affine weights the kernels read (decided once per model)."""
-    key = ("model", id(model))
-    found = _STATE["modules"].get(key)
+    found = module_cache.get(model, _ELIGIBLE)
     if found is None:
         found = all(
             _plan(getattr(layer, name)) is not None
             for layer in model.layers
             for name in ("attn_hyper_connection", "mlp_hyper_connection")
         )
-        _STATE["modules"][key] = found
+        module_cache.put(model, _ELIGIBLE, found)
     return bool(found)
 
 
@@ -492,20 +489,10 @@ def install() -> bool:
 
 
 def forget(model) -> None:
-    """Drop the plans of one model's modules (they hold its weights) when its engine stops.
-
-    Plans are keyed by ``id()``, so a stale entry could also alias a later module at the same
-    address.
-    """
-    plans = _STATE["modules"]
-    if not plans or model is None:
-        return
-    ids = {id(model)}
-    with contextlib.suppress(Exception):
-        ids.update(id(m) for m in model.modules())
-    for key in list(plans):
-        if (key[1] if isinstance(key, tuple) else key) in ids:
-            del plans[key]
+    """Drop the plans of one model's modules (they hold its weights) when its engine stops, at once rather than when the
+    modules are collected."""
+    if model is not None:
+        module_cache.drop(model, _PLAN, _MOE, _ELIGIBLE)
 
 
 def uninstall() -> None:
@@ -515,7 +502,11 @@ def uninstall() -> None:
 
     language = qwen4_first_module("language")
     assert language is not None
-    language.Qwen4ExpBatchInvariantForward._model = _STATE["original"]
+    cls = language.Qwen4ExpBatchInvariantForward
+    if (
+        cls.__dict__.get("_model") is _tf_model
+    ):  # else someone already put their own back
+        cls._model = _STATE["original"]
     saved = _STATE["gdn_original"]
     if "_gated_delta_rows" in language.Qwen4ExpBatchInvariantForward.__dict__:
         del language.Qwen4ExpBatchInvariantForward._gated_delta_rows
@@ -525,4 +516,3 @@ def uninstall() -> None:
         language.Qwen4ExpBatchInvariantForward._gated_delta = saved
     _STATE["gdn_original"] = None
     _STATE["installed"] = False
-    _STATE["modules"].clear()

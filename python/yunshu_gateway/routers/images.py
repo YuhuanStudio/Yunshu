@@ -19,6 +19,7 @@ from ._limits import require_text
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +137,11 @@ class ImageGenerateRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
+    # OpenAI fields: png is the only file written; no partial images are streamed
+    output_format: str | None = None
+    stream: bool | None = None
+    partial_images: int | None = None
+    quality: str | None = None
     num_inference_steps: int | None = Field(
         default=None, ge=1, le=100
     )  # None = the engine's default_steps
@@ -158,6 +164,14 @@ class ImageGenerateRequest(BaseModel):
     @model_validator(mode="after")
     def validate_request(self):
         require_text("prompt", self.prompt)
+        if self.size == "auto":
+            self.size = "1024x1024"
+        if self.stream:
+            raise ValueError("stream: image streaming is not supported; omit it")
+        if self.output_format not in (None, "png"):
+            raise ValueError(
+                f"output_format: only 'png' is written, got '{self.output_format}'"
+            )
         if self.background not in ("auto", "transparent", "opaque"):
             raise ValueError(
                 f"background: must be 'auto', 'transparent' or 'opaque', got '{self.background}'"
@@ -172,6 +186,9 @@ class ImageGenerateRequest(BaseModel):
 @router.post("/images/generations")
 async def create_image(req: ImageGenerateRequest, request: Request) -> JSONResponse:
     """Generate images from text prompt (OpenAI /v1/images/generations compatible)."""
+    from ..x_yunshu import note_ignored
+
+    note_ignored(req, ("quality", "partial_images"))
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
 
@@ -188,12 +205,9 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
 
     if img_engine is None:
         # Try loading by model name
-        try:
-            engine = await manager.get_engine(req.model)
-            if isinstance(engine, ImageGenEngine):
-                img_engine = engine
-        except (KeyError, Exception):
-            logger.debug(f"failed to load image engine for {req.model}", exc_info=True)
+        engine = await load_media_engine(manager, req.model) if manager else None
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
 
     if img_engine is None:
         raise HTTPException(
@@ -241,8 +255,8 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
         ) from None
     images_data = []
     _steps = req.num_inference_steps or getattr(img_engine, "default_steps", 4)
-    # client-disconnect cancellation for the control-image branch (the plain t2i
-    # branch is fast 4-step and left as-is). Register once; unregister in finally.
+    # client-disconnect cancellation: a many-step model and ``n`` pictures are not computed for nobody.
+    # Register once; unregister in finally.
     from ..modality_metrics import note
 
     note(model=req.model)
@@ -272,14 +286,21 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                 if png_bytes is None:  # client disconnected → stop the n-loop
                     break
             else:
-                png_bytes = await img_engine.generate_image(
-                    prompt=req.prompt,
-                    width=width,
-                    height=height,
-                    num_inference_steps=_steps,
-                    seed=_seed,
-                    background=req.background,
+                png_bytes = await run_with_disconnect_guard(
+                    request,
+                    img_engine.generate_image(
+                        prompt=req.prompt,
+                        width=width,
+                        height=height,
+                        num_inference_steps=_steps,
+                        seed=_seed,
+                        background=req.background,
+                        cancel_event=_img_cancel,
+                    ),
+                    cancel_event=_img_cancel,
                 )
+                if png_bytes is None:  # client disconnected → stop the n-loop
+                    break
 
             b64 = base64.b64encode(png_bytes).decode("ascii")
             if req.response_format == "b64_json":
@@ -350,12 +371,9 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
 
     if img_engine is None:
         # Try loading by model name
-        try:
-            engine = await manager.get_engine(req.model)
-            if isinstance(engine, ImageGenEngine):
-                img_engine = engine
-        except (KeyError, Exception):
-            logger.debug(f"failed to load image engine for {req.model}", exc_info=True)
+        engine = await load_media_engine(manager, req.model) if manager else None
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
 
     if img_engine is None:
         raise HTTPException(
@@ -415,6 +433,7 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
             or getattr(img_engine, "default_steps", 4),
             seed=_stream_seed,
             preview_interval=req.preview_interval,
+            cancel_event=_cancel_event,
         ):
             if _cancel_event is not None and _cancel_event.is_set():
                 yield f"data: {json.dumps({'type': 'cancelled'})}\n\n"
@@ -433,6 +452,10 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
                 yield f"data: {json.dumps({'step': chunk['step'], 'total_steps': chunk['total_steps'], 'progress': chunk['progress'], 'image': b64, 'is_final': False, 'is_preview': True})}\n\n"
             elif not chunk.get("is_final"):
                 yield f"data: {json.dumps({'step': chunk['step'], 'total_steps': chunk['total_steps'], 'progress': chunk['progress'], 'is_final': False})}\n\n"
+        # cancelled between two steps: the engine ends without another chunk
+        if _cancel_event is not None and _cancel_event.is_set():
+            yield f"data: {json.dumps({'type': 'cancelled'})}\n\n"
+            yield "data: [DONE]\n\n"
 
     from ..streaming import with_sse_keepalive
 
@@ -495,7 +518,8 @@ class ImageVariationsRequest(BaseModel):
 async def _image_request(request: Request, cls):
     """Body of an image edit / variation: multipart/form-data like the OpenAI API and its SDKs send
     (`image` file, `prompt`, `n`, `size`, ...), or JSON with a base64 `image` (Yunshu's original
-    shape). The mask and other files are ignored."""
+    shape). No served model inpaints with a ``mask``, so one is refused (400) rather than dropped:
+    the reply would change the parts it was meant to keep."""
     import base64
 
     from fastapi.exceptions import RequestValidationError
@@ -527,6 +551,14 @@ async def _image_request(request: Request, cls):
             raise HTTPException(status_code=400, detail="invalid JSON body") from None
         if not isinstance(data, dict):
             raise HTTPException(status_code=400, detail="body must be a JSON object")
+    if data.get("mask") or (
+        ctype.startswith("multipart/form-data") and "mask" in await request.form()
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="mask is not supported: this server edits the whole image and cannot keep "
+            "the parts outside a mask. Send the edit without it.",
+        )
     try:
         return cls.model_validate(data)
     except ValidationError as exc:
@@ -572,6 +604,12 @@ async def create_image_variation(request: Request) -> JSONResponse:
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
     img_engine = _select_image_engine(registry, manager, req.model)
+    if img_engine is None and manager is not None:
+        from yunshu_engine.image_engine import ImageGenEngine
+
+        engine = await load_media_engine(manager, req.model)
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
     from ..modality_metrics import note as _note_image
 
     _note_image(model=req.model)
@@ -661,6 +699,12 @@ async def create_image_variation(request: Request) -> JSONResponse:
         )
     except MemoryError:
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e)) from None
+    except ValueError as e:  # e.g. more reference images than the model takes
+        # an internal ValueError looks the same to the caller: keep where it came from
+        logger.warning("image request refused: %s", e, exc_info=True)
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
         logger.error(f"Image variation error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Image variation failed") from None
@@ -739,6 +783,12 @@ async def create_image_edit(request: Request) -> JSONResponse:
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
     img_engine = _select_image_engine(registry, manager, req.model)
+    if img_engine is None and manager is not None:
+        from yunshu_engine.image_engine import ImageGenEngine
+
+        engine = await load_media_engine(manager, req.model)
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
     from ..modality_metrics import note as _note_image
 
     _note_image(model=req.model)
@@ -833,6 +883,12 @@ async def create_image_edit(request: Request) -> JSONResponse:
         )
     except MemoryError:
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e)) from None
+    except ValueError as e:  # e.g. more reference images than the model takes
+        # an internal ValueError looks the same to the caller: keep where it came from
+        logger.warning("image request refused: %s", e, exc_info=True)
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
         logger.error(f"Image edit error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Image edit failed") from None

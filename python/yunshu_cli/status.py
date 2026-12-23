@@ -9,8 +9,11 @@ import logging
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
+
+from yunshu_engine.settings import mask_url_userinfo
 
 console = Console()
 # No `no_args_is_help` — status has a single invoke_without_command callback, so bare
@@ -36,97 +39,108 @@ def status(
 
     gw = Gateway(url)
 
-    # Health
-    engine_loaded = False
     try:
         body = gw.health()
     except GatewayError:
         unreachable(url)
-    healthy = body is not None
-    if body is not None:
-        engine_loaded = bool((body.get("engine") or {}).get("loaded"))
 
-    status_color = "green" if healthy else "red"
-    status_text = "Healthy" if healthy else "Unhealthy"
-
-    # System stats
-    sys_data = {}
+    data: dict = {}
+    refused = None  # why the details are missing
     try:
-        sys_data = gw.get("/debug/system", timeout=5)
-    except Exception:
-        logger.debug("failed to fetch system stats", exc_info=True)
+        data = gw.get("/v1/yunshu/status", timeout=5)
+    except GatewayError as exc:
+        logger.debug("failed to fetch status", exc_info=True)
+        refused = (
+            f"the server refused the key ({exc.status}); set YUNSHU_API_KEY"
+            if exc.status in (401, 403)
+            else str(exc)
+        )
 
-    # Engine stats
-    eng_data = {}
+    listed = []
     try:
-        eng_data = gw.get("/debug/engine", timeout=5)
-    except Exception:
-        logger.debug("failed to fetch engine stats", exc_info=True)
-
-    # Models
-    models_data = []
-    try:
-        models_data = gw.models()
-    except Exception:
+        listed = gw.models()
+    except GatewayError:
         logger.debug("failed to fetch models", exc_info=True)
+    rows = data.get("models") or []
+
+    pause = data.get("serving_paused") or (
+        {} if (body or {}).get("serving") == "paused" else None
+    )
+    healthy = (
+        body is not None and pause is None
+    )  # a paused server refuses every request
 
     if is_json():
         emit(
             {
                 "healthy": healthy,
-                "url": url,
-                "system": sys_data,
-                "engine": eng_data,
-                "models": [m.get("id") for m in models_data],
+                "url": mask_url_userinfo(url),
+                "serving_paused": pause,
+                "details_error": refused,
+                "status": data,
+                "models": [m.get("id") for m in listed],
             }
         )
         return
 
-    # Summary panel
-    lines = [f"Status: [{status_color}]{status_text}[/]"]
-    lines.append(f"URL: {url}")
-
-    if sys_data:
-        # Keys match /debug/system: gpu.total_uma_bytes (unified memory),
-        # cpu.percent (nested), mlx_version lives under gpu.
-        gpu = sys_data.get("gpu", {})
-        if gpu:
-            lines.append(
-                f"GPU: {_fmt(gpu.get('active_bytes', 0))} / {_fmt(gpu.get('total_uma_bytes', 0))} ({gpu.get('utilization_pct', 0):.0f}%)"
+    if pause is not None:
+        color, state = "yellow", "Paused: every inference request is refused"
+    elif body is not None and refused:
+        color, state = "yellow", "Answering, but its state could not be read"
+    elif body is not None:
+        color, state = "green", "Healthy"
+    else:
+        color, state = "red", "Unhealthy"
+    lines = [f"Status: [{color}]{state}[/]"]
+    if pause:
+        lines.append(
+            f"Pause: {escape(str(pause.get('reason', '')))}"
+            + (
+                f" (retry after {pause['retry_after_s']}s)"
+                if pause.get("retry_after_s")
+                else ""
             )
-            if gpu.get("mlx_version"):
-                lines.append(f"MLX: {gpu['mlx_version']}")
-        cpu = sys_data.get("cpu", {})
-        if cpu.get("percent") is not None:
-            lines.append(f"CPU: {cpu['percent']:.1f}%")
-        mem = sys_data.get("memory", {})
-        if mem.get("used_bytes") is not None:
-            lines.append(
-                f"RAM: {_fmt(mem.get('used_bytes', 0))} / {_fmt(mem.get('total_bytes', 0))} ({mem.get('percent', 0):.0f}%)"
-            )
-
-    if eng_data:
-        lines.append(f"Requests: {eng_data.get('requests_processed', 0)}")
-        lines.append(f"Active: {eng_data.get('active_requests', 0)}")
+        )
+    lines.append(f"URL: {escape(mask_url_userinfo(url))}")
+    if refused:
+        lines.append(f"[red]Details unavailable:[/] {escape(refused)}")
+    for d in data.get("drafter_alarms") or []:
+        lines.append(
+            f"[yellow]Drafter:[/] {escape(str(d.get('model')))} ({d.get('mode')}) accepted "
+            f"{d.get('acceptance', 0):.0%} of drafts, usually {d.get('baseline', 0):.0%}: slower than it was"
+        )
+    if data.get("load_error"):
+        lines.append(f"[red]Load error:[/] {escape(str(data['load_error']))}")
+    memory = data.get("memory") or {}
+    if memory.get("active_bytes") is not None:
+        lines.append(
+            f"GPU memory: {_fmt(memory['active_bytes'])} / {_fmt(memory.get('total_bytes') or 0)}"
+        )
+    reqs = data.get("requests")
+    if reqs:
+        lines.append(
+            f"Requests: {reqs.get('active', 0)} active, {reqs.get('queued', 0)} queued"
+        )
 
     console.print(
-        Panel(
-            "\n".join(lines), title="[bold]Yunshu Server[/]", border_style=status_color
-        )
+        Panel("\n".join(lines), title="[bold]Yunshu Server[/]", border_style=color)
     )
 
-    # Models table
-    if models_data:
+    shown = rows or listed
+    if shown:
         table = Table(title="Models")
         table.add_column("ID", style="cyan")
         table.add_column("Status", justify="center")
-
-        for m in models_data:
-            mid = m.get("id", "unknown")
-            # Single-model mode lists one model without a per-model flag.
-            loaded = m.get("loaded", engine_loaded and len(models_data) == 1)
-            table.add_row(mid, "[green]Loaded[/]" if loaded else "[dim]Registered[/]")
-
+        for m in shown:
+            loaded = m.get("loaded")
+            table.add_row(
+                escape(str(m.get("id", "unknown"))),
+                "[dim]Unknown[/]"
+                if loaded is None
+                else "[green]Loaded[/]"
+                if loaded
+                else "[dim]Registered[/]",
+            )
         console.print(table)
 
 

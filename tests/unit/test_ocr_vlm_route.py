@@ -343,3 +343,20 @@ def test_instantiate_ocr_engine_reuses_the_shared_vlm(monkeypatch):
         instantiate_engine(ModelType.OCR, "/models/GLM-OCR-bf16", shared_vlm=shared)
     )
     assert engine._vlm is shared and engine.is_loaded
+
+
+@pytest.mark.parametrize(
+    ("reply", "page"),
+    [
+        ("<think>look at the page</think>INVOICE <think> 7", "INVOICE <think> 7"),
+        ("<think>still planning when the cap", ""),
+        ("INVOICE 2026", "INVOICE 2026"),
+    ],
+)
+def test_a_reasoning_block_is_not_page_text_and_the_cut_is_reported(
+    tmp_path, reply, page
+):
+    vlm = _FakeVLM(reply)
+    result = asyncio.run(_engine(vlm).extract_text(_png(tmp_path)))
+    assert result["text"] == page
+    assert result["finish_reason"] == "stop"

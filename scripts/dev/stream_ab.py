@@ -646,7 +646,7 @@ def serve(pydir, model, port):
             return p
         except Exception:
             if p.poll() is not None:
-                raise SystemExit("server died on start")
+                raise SystemExit("server died on start") from None
             time.sleep(1)
     p.terminate()
     raise SystemExit("server start timeout")
@@ -716,11 +716,11 @@ def main():
     bad = 0
     if a.dump:
         os.makedirs(a.dump, exist_ok=True)
-        for n, (x, y) in enumerate(zip(base, cand)):
+        for n, (x, y) in enumerate(zip(base, cand, strict=False)):
             for tag, t in (("base", x), ("cand", y)):
                 with open(os.path.join(a.dump, f"{n:03d}.{tag}.txt"), "w") as f:
                     f.write(t)
-    for n, (c, x, y) in enumerate(zip(CASES, base, cand)):
+    for n, (c, x, y) in enumerate(zip(CASES, base, cand, strict=False)):
         done = (
             ("[DONE]" in y)
             or ("message_stop" in y)
@@ -747,7 +747,7 @@ def main():
         )
         if not ok:
             i = next(
-                (k for k, (a, b) in enumerate(zip(x, y)) if a != b), min(len(x), len(y))
+                (k for k, (a, b) in enumerate(zip(x, y, strict=False)) if a != b), min(len(x), len(y))
             )
             print("  first diff at", i)
             print("  base:", x[max(0, i - 80) : i + 160].replace("\n", "|"))

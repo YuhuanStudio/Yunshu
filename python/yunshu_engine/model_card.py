@@ -485,6 +485,8 @@ def _kind_for(model_path: Path, config: dict, model_type_name: str | None) -> st
         except Exception:
             model_type_name = "LLM"
     kind = engine_kind.CARD_KIND_FOR_TYPE.get(model_type_name, "chat")
+    if engine_kind.is_assistant_vlm(str(config.get("model_type") or "")):
+        kind = "drafter"  # loaded beside its target model by spec decode, never chatted with
     if (
         kind == "classifier"
         and config.get("num_labels", len(config.get("id2label", {})) or 2) == 1
@@ -543,8 +545,11 @@ def _modalities(
             isinstance(config.get("audio_config"), dict)
             and config.get("audio_token_id") is not None
         )
+        # a config whose only tower is the audio one takes no images
+        sighted = _has_vision({k: v for k, v in config.items() if k != "audio_config"})
         return (
-            ["text", "image"]
+            ["text"]
+            + (["image"] if sighted or not has_audio else [])
             + (["audio"] if has_audio else [])
             + (["video"] if has_video else []),
             ["text"],

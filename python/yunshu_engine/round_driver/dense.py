@@ -281,7 +281,6 @@ class DenseBatch(DecodeSet):
         self.time_rows = False
         self.row_s: list = []
         # id(row) -> its window length in the last forward
-        self._window: dict[int, int] = {}
         # keys stored per row, optimistic: the driver's lone-row pipelining builds step k + 1 before step k commits
         self._len: dict[int, int] = {}
         self.head = head_linear(self.body, self.top)
@@ -374,6 +373,7 @@ class DenseBatch(DecodeSet):
         row.cache = cache
 
     def leave(self, gone: list) -> None:
+        self.close_windows(gone)
         ids = {id(r) for r in gone}
         for r in gone:
             self._len.pop(id(r), None)
@@ -413,7 +413,8 @@ class DenseBatch(DecodeSet):
         T = max(lens)
         if T > MAX_WINDOW:
             raise ValueError("decode window longer than the tile window")
-        self._window = {id(r): n for r, n in zip(self.rows, lens, strict=True)}
+        for r, n in zip(self.rows, lens, strict=True):
+            self.hold(r, n)
         self.hidden = None
         self.row_s = [None] * len(lens)
         n0 = [self._len[id(r)] for r in self.rows]
@@ -477,19 +478,18 @@ class DenseBatch(DecodeSet):
             logits = mx.take(logits, mx.array(keep, dtype=mx.int32), axis=0)
         return cast(mx.array, logits)
 
-    def begin_window(self, row: Any, n: int) -> None:
-        return None
+    # -- the open window of a row (DecodeSet): its length, held by ``forward`` when the positions are counted ----
 
-    def abort_window(self, row: Any) -> None:
-        return None
+    def _abort_window(self, row: Any, handle: int) -> None:
+        """Forget the window's positions: the forward counts them before the layers run."""
+        if id(row) in self._len:
+            self._len[id(row)] = int(row.n)
 
-    def commit_window(self, row: Any, path: Any) -> None:
+    def _commit_window(self, row: Any, handle: int, path: Any) -> None:
         u = len(path)
-        n = self._window[id(row)]
         row.n += u
-        self._len[id(row)] -= (
-            n - u
-        )  # a rejected window tail: the next step overwrites its keys
+        # a rejected window tail: the next step overwrites its keys
+        self._len[id(row)] -= handle - u
 
 
 __all__ = ["DenseBatch", "rows_exact", "supports", "unsupported", "why_not"]

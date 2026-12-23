@@ -290,10 +290,12 @@ def test_mutations_need_admin_reads_do_not(tmp_path, monkeypatch):
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(am.router, prefix="/v1")
-    c = TestClient(app)
+    c = TestClient(app, client=("192.0.2.9", 50000))
     assert c.post("/v1/yunshu/downloads", json={"repo": "org/x"}).status_code == 401
     assert c.delete("/v1/yunshu/downloads/dl_x").status_code == 401
-    assert c.get("/v1/yunshu/downloads").status_code == 200
+    assert c.get("/v1/yunshu/downloads").status_code == 401
+    here = TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1")
+    assert here.get("/v1/yunshu/downloads").status_code == 200
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "tok")
     assert c.get("/v1/yunshu/downloads").status_code == 401
     ok = c.post(
@@ -524,11 +526,11 @@ def test_fit_wont_fit_when_the_budget_is_too_small(fit_client):
     client, h = fit_client
     h["m"] = _fit_manager(10 * GB, [("org/huge", 40 * GB, False, 0)])
     j = client.get("/v1/yunshu/models/org/huge/fit").json()
-    assert j["verdict"] == "wont_fit" and "needs 50.0 GB" in j["reason"]
+    assert j["verdict"] == "wont_fit" and "needs 46.6 GiB" in j["reason"]
 
 
-def test_fit_agrees_with_the_real_load_path(fit_client):
-    """Verdict wont_fit <=> _ensure_memory_available raises; fits/tight <=> it succeeds."""
+def test_fit_agrees_with_the_real_load_path(fit_client, monkeypatch):
+    """Verdict wont_fit <=> the load's room check raises; fits/tight <=> it finds room."""
     import asyncio
 
     client, h = fit_client
@@ -538,7 +540,11 @@ def test_fit_agrees_with_the_real_load_path(fit_client):
         verdict = client.get("/v1/yunshu/models/org/m/fit").json()["verdict"]
 
         async def load(m=m):
-            await m._ensure_memory_available(int(20 * GB * 1.25))
+            from yunshu_engine.model_manager import _RoomWait
+
+            # the budget only, not this Mac's memory
+            monkeypatch.setattr(m._ledger, "load_shortfall", lambda n: 0)
+            assert await m._make_room(m._entries["org/m"], _RoomWait()) is None
 
         if expect_ok:
             asyncio.run(load())
@@ -762,3 +768,47 @@ def test_hub_search_failure_is_a_clear_502(env):
     client, *_ = env
     r = client.get("/v1/yunshu/downloads/search", params={"q": "boom"})
     assert r.status_code == 502 and "cannot search the hub" in r.json()["detail"]
+
+
+def test_pause_keeps_the_job_and_resume_finishes_it(env):
+    client, hub, reg, tmp = env
+    hub.hold_after_first = True
+    job = client.post("/v1/yunshu/downloads", json={"repo": "org/tiny"}).json()
+    assert hub.first_chunk.wait(5)
+    client.post(f"/v1/yunshu/downloads/{job['id']}/pause")
+    hub.gate.set()
+    paused = wait_state(client, job["id"], ("paused",))
+    assert (
+        paused["finished"] is not None and paused["bytes_done"] < paused["bytes_total"]
+    )
+    written = hub.written
+    client.post(f"/v1/yunshu/downloads/{job['id']}/resume")
+    done = wait_state(client, job["id"], ("done",))
+    assert done["bytes_done"] == done["bytes_total"]
+    # the large file continued from its partial (the fake writes the finished config.json again, the hub does not)
+    assert hub.written == sum(len(b) for b in hub.files.values()) + len(CONFIG)
+    assert written < hub.written
+
+
+def test_a_waiting_download_can_be_made_next_and_cancelled_while_paused(env):
+    client, hub, reg, tmp = env
+    hub.hold_after_first = True
+    ids = [
+        client.post("/v1/yunshu/downloads", json={"repo": f"org/{n}"}).json()["id"]
+        for n in ("a", "b", "c")
+    ]
+    assert hub.first_chunk.wait(5)
+    get = lambda i: client.get(f"/v1/yunshu/downloads/{i}").json()
+    assert [get(i)["queue_position"] for i in ids] == [None, 0, 1]
+    client.post(f"/v1/yunshu/downloads/{ids[2]}/first")
+    assert [get(i)["queue_position"] for i in ids] == [None, 1, 0]
+    assert (
+        client.post(f"/v1/yunshu/downloads/{ids[1]}/pause").json()["state"] == "paused"
+    )
+    assert (
+        client.delete(f"/v1/yunshu/downloads/{ids[1]}").json()["state"] == "cancelled"
+    )
+    hub.gate.set()
+    for i in (ids[0], ids[2]):
+        wait_state(client, i, ("done",))
+    assert client.post("/v1/yunshu/downloads/nope/pause").status_code == 404

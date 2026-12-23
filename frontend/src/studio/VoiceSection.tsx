@@ -29,6 +29,16 @@ interface Turn {
 export function VoiceSection({ connection, engine }: { connection: Connection; engine: Engine }) {
   const models = useStudioModels(engine, KINDS.voice);
   const [model, setModel] = useChosenModel(models);
+  // A speech model talks by itself. A text or vision model needs speech recognition and a voice beside it.
+  const all = engine.status?.models ?? [];
+  const chosen = models.find((m) => m.id === model);
+  const cascade =
+    !!chosen && chosen.kind !== "omni" && !all.some((m) => m.kind === "omni" && m.loaded);
+  const helpers = cascade ? (["asr", "tts"] as const).map((kind) => ({
+    kind,
+    model: all.filter((m) => m.kind === kind).sort((a, b) => Number(b.loaded) - Number(a.loaded))[0],
+  })) : [];
+  const missing = helpers.filter((h) => !h.model).map((h) => h.kind);
   const [probe, setProbe] = useState<RealtimeProbe>(IDLE_PROBE);
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -38,6 +48,8 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
   const ws = useRef<WebSocket | null>(null);
   const player = useRef<StreamPlayer | null>(null);
   const mic = useRef<{ stop: () => void } | null>(null);
+  // True from the press until release, hang-up or leaving: the permission prompt may answer later.
+  const wanted = useRef(false);
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
   const history = useStudioHistory("voice");
@@ -57,6 +69,7 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
   }, [history, model]);
 
   const hangUp = useCallback(() => {
+    wanted.current = false;
     mic.current?.stop();
     mic.current = null;
     player.current?.stop();
@@ -73,6 +86,8 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
     setConnecting(true);
     try {
       await ensureLoaded(connection, models, model);
+      // the server only uses recognition and voices that are loaded
+      for (const h of helpers) if (h.model) await ensureLoaded(connection, all, h.model.id);
       const target = realtimeTarget(connection);
       const sock = new WebSocket(`${target.url}?model=${encodeURIComponent(model)}`, target.protocols);
       ws.current = sock;
@@ -123,8 +138,14 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
       setError(t("studio.rec.insecure"));
       return;
     }
+    wanted.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // nobody is holding the button any more (a short tap, hang-up, another page): the microphone goes off
+      if (!wanted.current || mic.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       const ctx = new AudioContext({ sampleRate: 24000 });
       const src = ctx.createMediaStreamSource(stream);
       const proc = ctx.createScriptProcessor(4096, 1, 1);
@@ -148,6 +169,7 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
     }
   }
   function release() {
+    wanted.current = false;
     if (!talking) return;
     mic.current?.stop();
     mic.current = null;
@@ -160,6 +182,14 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
   const controls = (
     <>
       <StudioModelField models={models} value={model} onChange={setModel} label={t("studio.model")} />
+      {missing.map((kind) => (
+        <p key={kind} className="text-sm text-warning" data-testid={`voice-missing-${kind}`}>
+          {t(kind === "asr" ? "studio.voice.needAsr" : "studio.voice.needTts")}{" "}
+          <a className="underline" href="#/downloads">
+            {t("studio.voice.download")}
+          </a>
+        </p>
+      ))}
       <Field label={t("studio.voice.status")}>
         <p className="text-sm" data-testid="voice-probe">
           {probe.state === "connecting" || probe.state === "idle"
@@ -175,7 +205,7 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
           {t("studio.voice.hangUp")}
         </Button>
       ) : (
-        <Button className="w-full" disabled={!model || connecting || (unavailable && probe.firstEventMs == null)} onClick={() => void connect()} data-testid="voice-connect">
+        <Button className="w-full" disabled={!model || connecting || missing.length > 0 || (unavailable && probe.firstEventMs == null)} onClick={() => void connect()} data-testid="voice-connect">
           <Plug className="size-4" />
           {connecting ? t("studio.working") : t("studio.voice.connect")}
         </Button>

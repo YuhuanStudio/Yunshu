@@ -207,6 +207,9 @@ export function SectionCard({
 }
 export const supportsChat = (model: Pick<Model, "kind"> | undefined) =>
   !!model && /llm|vlm|batched|omni/i.test(model.kind);
+/** A drafter or an encoder is part of another model: it is never loaded or picked on its own. */
+export const runsAlone = (model: Pick<Model, "kind">) =>
+  model.kind !== "drafter" && model.kind !== "encoder";
 // YunUI's ModelIcon and its developer table are loaded only when a page shows
 // a model icon, so the shell does not ship them.
 const LazyModelIcon = lazyPart(() => import("./LocalModelIcon"));
@@ -343,12 +346,15 @@ export function CopyField({
       <label className="block text-xs text-muted-foreground">
         {label}
         <div className="mt-1.5 flex items-center gap-2">
-          <Input
-            readOnly
-            className="min-w-0 flex-1 font-mono text-sm"
-            value={value}
-            onFocus={(e) => e.currentTarget.select()}
-          />
+          {/* the input's own wrapper is what the row sizes: without this the value is cut with room to spare */}
+          <div className="min-w-0 flex-1">
+            <Input
+              readOnly
+              className="w-full font-mono text-sm"
+              value={value}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </div>
           <Button
             size="sm"
             variant="secondary"

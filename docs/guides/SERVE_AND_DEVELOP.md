@@ -53,6 +53,31 @@ like several arguments (one part starts with `-` or `/`, a part is purely numeri
 e.g. `--engine "yunshu-tf4 1024"` from an unsplit `$VAR` under zsh. Prompts such as `"hello world"` pass.
 `--allow-spaced-args` submits such an element as one argument on purpose.
 
+## One owner: the server's leases
+
+With `"ledger": true` in `serving.json` the queue no longer judges memory and traffic itself. The first server in `urls`
+does: it counts what each job may still take together with its own requests, stops a job while a user's request is served
+and ends it when such a request needs its memory. The queue then puts a fresh copy of the job in line.
+
+* A job's process stops before its first command and goes on when the server has granted it `mem_gb`.
+* `wait-mem`: it does not fit beside the server's work now. `wait-idle`: a request was served in the last 30 s (60 s without
+  any request for a `--quiet` job). `wait-server`: the server does not answer. Nothing starts without it.
+* `--serving-ok` jobs are counted, but not stopped while requests are served.
+* A `--quiet` job that met a request is marked contended.
+* `idle_start_s`, `idle_resume_s`, `reserve_gb` and `background_actors` do not count for what the server decides.
+* A job larger than this Mac can ever give fails at once. One that was ended for requests three times says so.
+* A `--quiet` job needs 60 s without any request, batch lines included: beside a running batch none starts.
+* A window that shuts the server down leaves nobody to grant anything, so nothing runs in it. With the switch on, open windows by
+  the maintenance pause. Turn the switch off before you go back to a server without these routes.
+* With API keys on the server, `api_key` has to be an admin key.
+* Without any key on the server, every program on this Mac may ask for a lease in the name of any process of your user, and
+  the server stops or ends that process when a request needs the room. It is the same trust the other local admin calls
+  have; create an admin key to close it. Other machines can never ask.
+* A job that has waited an hour is listed in `long_waits` of `GET /v1/yunshu/status` and gets one warning in the server log.
+
+Change the switch when no job runs. A job keeps the way it was started with until it ends. If the server dies, a running
+job goes on under its last grant, and one it had stopped is continued after 60 s.
+
 ## Submit labels and bounded waits
 
 An active label (pending, running, or paused) is exclusive. Concurrent submissions with the same active label
@@ -180,7 +205,7 @@ Agents must run CPU-only test suites and builds directly under `nice -n 15`:
 
 ```bash
 PYTHONPATH=python nice -n 15 \
-  /Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python \
+  ~/Yunshu/.venv/bin/python \
   -m pytest tests/unit -q -p no:cacheprovider
 nice -n 15 uv run --no-sync ruff check python tests
 nice -n 15 npm run build
@@ -259,6 +284,21 @@ the PID holding `daemon.lock`, and start the replacement with `/usr/bin/python3`
 log, lock, and output files in place. These commands are for the lead to execute; workers must not restart the
 live daemon during measurement.
 
+`gpuq hold --until HH:MM [--reason TEXT]` keeps the GPU free for something else (a demo, a manual measurement): nothing new starts on
+either lane until that time (the next one on the clock), running jobs go on and are named, and submissions are still accepted.
+`gpuq status` shows the hold with its end; `gpuq release` ends it early. A time more than 12 hours away needs `--tomorrow`. A script
+passes `--owner NAME` to both commands: it then never replaces or releases a hold that is not its own (exit code 3). A hold survives a daemon restart and needs no process.
+
+While a speed window is open (jobs raised to p9 and production off), the next job is chosen in this order: the job ids in
+`$GPUQ_DIR/WINDOW_FIRST`, one per line, in that order (another file: `"window_first": "/path"` in `serving.json`); then new work, that
+is, jobs whose own priority is 0 or more and that were submitted within 12 hours, raised or not; then the backlog. After three picks of
+new work the oldest backlog job that fits runs. The file is read at every admission, so a line added while the window is open counts at
+the next job; `gpuq status` names ids in it that the queue does not know.
+
+Memory is planned from what was asked for (`mem_requested_gb` in the record; editing `mem_gb` by hand has no effect) and from measured
+peaks of the last 30 days: runs with the same arguments, else runs of the same workload; the largest of the newest eight, or of all when
+they are more than 1.5x apart.
+
 `gpuq restart` drains first (nothing new starts) and waits only for running **local** jobs: unpaused ones with a live pid. While it
 waits, `gpuq status` prints how long the drain has lasted and names each job the restart waits for with its label and run time. A
 running laptop (m3) job is not waited for, because its worker thread, ssh session and result rsync live in the daemon and the
@@ -266,7 +306,7 @@ replacement daemon's adoption would stop it and mark it lost. The restart theref
 the drain file is written; `gpuq restart --abandon-remote` restarts anyway and loses those jobs.
 
 ```bash
-cd /Users/yuhuan/Documents/YuhuanStudio/Yunshu
+cd ~/Yunshu
 export GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq
 scripts/dev/gpuq status                    # inspect running/paused jobs (adopted after restart)
 GPUQ_DAEMON_PID="$(lsof -t "$GPUQ_DIR/daemon.lock")"

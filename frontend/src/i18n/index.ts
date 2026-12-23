@@ -81,15 +81,41 @@ async function load(next: Locale) {
   flats.set(next, flatten(mod));
 }
 
-// Settings owns the generated `settingdesc` namespace and the Studio owns `studio`; each loads before its route's
-// first render and before an already-open page changes to another locale, so neither sits in the entry chunk.
-type LazyNamespace = "settingdesc" | "studio";
+// Settings owns the generated `settingdesc` namespace and `service`, the Playground `playground` and the Studio `studio`; each loads before
+// its route's first render and before an already-open page changes to another locale, so none sits in the entry chunk.
+type LazyNamespace =
+  "agent" | "logs" | "playground" | "qa" | "service" | "settingdesc" | "studio";
 const lazyUsed = new Set<LazyNamespace>();
 const lazyLoads = new Map<string, Promise<void>>();
 const lazyLoaders: Record<
   LazyNamespace,
   Record<Locale, () => Promise<{ default: object }>>
 > = {
+  agent: {
+    "zh-TW": () => import("./locales/zh-TW/agent.ts"),
+    "zh-CN": () => import("./locales/zh-CN/agent.ts"),
+    en: () => import("./locales/en/agent.ts"),
+  },
+  logs: {
+    "zh-TW": () => import("./locales/zh-TW/logs.ts"),
+    "zh-CN": () => import("./locales/zh-CN/logs.ts"),
+    en: () => import("./locales/en/logs.ts"),
+  },
+  playground: {
+    "zh-TW": () => import("./locales/zh-TW/playground.ts"),
+    "zh-CN": () => import("./locales/zh-CN/playground.ts"),
+    en: () => import("./locales/en/playground.ts"),
+  },
+  qa: {
+    "zh-TW": () => import("./locales/zh-TW/qa.ts"),
+    "zh-CN": () => import("./locales/zh-CN/qa.ts"),
+    en: () => import("./locales/en/qa.ts"),
+  },
+  service: {
+    "zh-TW": () => import("./locales/zh-TW/service.ts"),
+    "zh-CN": () => import("./locales/zh-CN/service.ts"),
+    en: () => import("./locales/en/service.ts"),
+  },
   settingdesc: {
     "zh-TW": () => import("./locales/zh-TW/settingdesc.ts"),
     "zh-CN": () => import("./locales/zh-CN/settingdesc.ts"),
@@ -122,8 +148,14 @@ async function loadLazy(ns: LazyNamespace): Promise<void> {
   lazyUsed.add(ns);
   await Promise.all([loadLazyFor(ns, locale), loadLazyFor(ns, DEFAULT_LOCALE)]);
 }
-export const loadSettingsMessages = () => loadLazy("settingdesc");
+export const loadSettingsMessages = async () => {
+  await Promise.all([loadLazy("settingdesc"), loadLazy("service")]);
+};
+export const loadPlaygroundMessages = () => loadLazy("playground");
 export const loadStudioMessages = () => loadLazy("studio");
+export const loadAgentMessages = () => loadLazy("agent");
+export const loadLogsMessages = () => loadLazy("logs");
+export const loadQaMessages = () => loadLazy("qa");
 
 function apply(next: Locale) {
   locale = next;
@@ -138,6 +170,8 @@ export async function initI18n(): Promise<void> {
   const next = detectLocale();
   try {
     await load(next);
+    // a page opened by its address asked for its texts before the language was known
+    for (const ns of lazyUsed) await loadLazyFor(ns, next);
     apply(next);
   } catch {
     apply(DEFAULT_LOCALE);

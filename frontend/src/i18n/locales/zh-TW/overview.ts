@@ -22,6 +22,8 @@ const overview = {
   "phase.running": "執行",
   "phase.idle": "閒置",
   "activity.rowActive": "活動請求",
+  "lane.cancel": "取消",
+  "lane.cancelFailed": "無法取消請求。",
   "lane.waiting": "等待輪到預填 · 前面還有 {ahead} 個",
   "lane.phases": "排隊 {queue} · 預填 {prefill} · 快取 {cached}",
   "speed.live": "即時合計",
@@ -58,12 +60,11 @@ const overview = {
   "tip.prefill":
     "預填速度：最近一次真正預填（未命中快取的 token 至少 256 個）的 tok/s。沒有就顯示 —，不用平均值。",
   "tip.ttft":
-    "首 token 延遲：最近一筆已結束請求，從收到到第一個 token 的時間；下方標示它是多久以前。",
+    "主控台保有的已完成文字請求的首字延遲中位數。不計刻意排隊的背景請求與內部探測。與「請求」頁是同一個數字。",
   "tip.hit":
     "前綴命中率：主控台持有的已結束請求中，由快取提供的輸入 token 占比。與請求頁使用同一個範圍。",
   "tip.metal":
     "Metal 記憶體：目前被 MLX 使用的統一記憶體；下方是總量與本次峰值。",
-  "stats.latestAge": "最近一筆 · {age}前",
   "stats.ageShort": "{age}前",
   "stats.prefixRate": "前綴命中率",
   "stats.metal": "Metal 記憶體",
@@ -330,12 +331,18 @@ const overview = {
   "speed.windowNone": "{s} 秒內沒有解碼",
   "lane.prefilling": "預填中",
   "stats.noneYet": "尚無完成請求",
-  "stats.notReported": "未回報",
   "stats.ttftFills": "有請求完成後顯示",
   "health.paused": "已暫停",
   "health.reconnecting": "重新連線中",
   "health.pausedDetail": "主控台因量測暫停；恢復後會重新判斷健康狀態。",
   "health.reconnectingDetail": "引擎沒有回應；恢復連線後會重新判斷健康狀態。",
   "speed.prefillNone": "尚無預填",
+  "health.reason.servingPaused": "推論請求一律拒絕（{reason}）",
+  "resume.action": "恢復服務",
+  "resume.title": "要恢復服務嗎？",
+  "resume.description": "這是有人刻意暫停的，通常是為了量測或升級。恢復後會中斷該工作，並重新載入暫停前的模型。",
+  "resume.keep": "保持暫停",
+  "resume.failed": "無法恢復服務",
+  "models.metalGb": "Metal 記憶體（GB）",
 };
 export default overview;

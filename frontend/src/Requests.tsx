@@ -1,6 +1,12 @@
+import { requestTime } from "./i18n/format.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
-import { prefixHit, prefixHitWindow } from "./request-kpi";
+import {
+  prefixHit,
+  prefixHitWindow,
+  ttftSummary,
+  ttftWindow,
+} from "./request-kpi";
 import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
 import { ModelFilter, UnitRateText, UnitsText } from "./RequestParts";
@@ -20,6 +26,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  useSyncExternalStore,
 } from "react";
 import { useFlip } from "./motion/flip";
 import { useCoalescedRows } from "./motion/useCoalescedRows";
@@ -57,6 +64,7 @@ import {
   StatGrid,
   TableState,
   WorkspaceLayout,
+  Banner,
 } from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
@@ -87,7 +95,6 @@ import {
   StageRail,
   finishedFromHistory,
   isLive,
-  median,
   phaseLabel,
   prefillPercent,
   speculativeText,
@@ -110,7 +117,12 @@ import {
   StatValue,
 } from "./ui";
 import type { Perform } from "./Models";
-import { finishLabel, outcomeLabel } from "./recentRequests";
+import {
+  finishLabel,
+  historyLimited,
+  historyMissed,
+  outcomeLabel,
+} from "./recentRequests";
 import { useSignals } from "./signals";
 import { isCalm } from "./outage-view";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
@@ -235,6 +247,21 @@ function SortTh({
 
 const hasTrend = (data: number[]) => data.length >= 5 && new Set(data).size > 1;
 
+/** "Background", and why a queued request is not running yet. */
+const waitLabel = (row: Row) =>
+  [
+    row.class === "background" ? t("requests.list.classBackground") : null,
+    row.phase !== "queued"
+      ? null
+      : row.queue_reason === "memory"
+        ? t("requests.list.waitMemory")
+        : row.queue_reason === "background"
+          ? t("requests.list.waitPerson")
+          : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 export function Requests({
   engine,
   connection,
@@ -248,6 +275,7 @@ export function Requests({
 }) {
   const [filterChoice, setFilterChoice] = useState<string | null>(null),
     [outcome, setOutcome] = useState("all"),
+    [who, setWho] = useState("all"),
     [speed, setSpeed] = useState("all"),
     [sort, setSort] = useState<SortState>({ key: "time", dir: "desc" }),
     [limit, setLimit] = useState(PAGE),
@@ -258,6 +286,10 @@ export function Requests({
     [cancel, setCancel] = useState<Row | null>(null),
     opener = useRef<HTMLButtonElement | null>(null),
     detailOpener = useRef<HTMLButtonElement | null>(null);
+  // Requests whose end the detail poll found: the last sample of their phase is no longer true.
+  const [over, setOver] = useState<ReadonlyMap<string, "ended" | "unknown">>(
+    new Map(),
+  );
   const [detailError, setDetailError] = useState<string | null>(null),
     [detailUpdated, setDetailUpdated] = useState<number | null>(null);
   useEffect(() => {
@@ -278,16 +310,27 @@ export function Requests({
         if (controller.signal.aborted) return;
         if (value.request_id !== id)
           throw Error(t("requests.detail.idMismatch"));
+        // "done": finished, but the response is still draining. Nothing more will change here.
+        ended = value.phase === "done";
+        setDetailUpdated(Date.now());
+        if (ended) {
+          setOver((m) => new Map(m).set(id, "ended"));
+          setDetailError(t("requests.detail.ended"));
+          return;
+        }
         setDetail((current) =>
           current?.id === id ? ({ ...current, ...value, id } as Row) : current,
         );
         setDetailError(null);
-        setDetailUpdated(Date.now());
       } catch (e) {
         if (controller.signal.aborted) return;
-        ended = e instanceof ApiError && e.status === 404;
+        // Gone (404) and refused (401 / 403) do not change by asking again.
+        ended =
+          e instanceof ApiError && [401, 403, 404].includes(e.status ?? 0);
+        // gone or refused: the end was not seen, so the phase is unknown
+        if (ended) setOver((m) => new Map(m).set(id, "unknown"));
         setDetailError(
-          ended
+          e instanceof ApiError && e.status === 404
             ? t("requests.detail.ended")
             : e instanceof Error
               ? e.message
@@ -318,6 +361,12 @@ export function Requests({
     () => (recent.supported ? [...archive.rows].reverse() : sampled),
     [recent.supported, archive.rows, sampled],
   );
+  // The open request has finished and its record arrived: show that, not the last live sample.
+  useEffect(() => {
+    if (!detail || detail.phase === "complete") return;
+    const record = finished.find((r) => r.id === detail.id);
+    if (record) setDetail(record);
+  }, [finished, detail?.id, detail?.phase]);
   // The first tab is decided once from what is running, so it never flips under the reader:
   // 進行中 when something runs, otherwise the finished requests (the thing to investigate).
   useEffect(() => {
@@ -339,7 +388,7 @@ export function Requests({
   const reserved = busyNow || Date.now() < reserveUntil;
   const filter = filterChoice ?? "complete",
     setFilter = setFilterChoice;
-  useEffect(() => setLimit(PAGE), [filter, outcome, query, speed, sort]);
+  useEffect(() => setLimit(PAGE), [filter, outcome, who, query, speed, sort]);
   const rows = useMemo(() => {
     const observed = new Map<string, Row>();
     for (const row of finished) observed.set(row.id, row);
@@ -349,8 +398,12 @@ export function Requests({
         id: row.request_id,
         t0_wall: (engine.updatedAt ?? Date.now()) / 1000 - (row.elapsed_s ?? 0),
       } as Row);
+    for (const [id, phase] of over) {
+      const row = observed.get(id);
+      if (row && row.phase !== "complete") observed.set(id, { ...row, phase });
+    }
     return [...observed.values()].reverse();
-  }, [finished, engine.status, engine.updatedAt]);
+  }, [finished, engine.status, engine.updatedAt, over]);
   const scoped = rows.filter(
     (row) =>
       (filter === "all" ||
@@ -359,6 +412,8 @@ export function Requests({
           : row.phase === "complete")) &&
       (outcome === "all" ||
         (row.phase === "complete" && row.outcome === outcome)) &&
+      (who === "all" ||
+        (row.class === "background") === (who === "background")) &&
       (modelsOn.length === 0 ||
         (!!row.model && modelsOn.includes(row.model))) &&
       `${row.id} ${row.model ?? ""} ${row.model ? modelLabel(row.model) : ""}`
@@ -393,7 +448,7 @@ export function Requests({
     [rows],
   );
   const lanes = useRef<(Row | null)[]>([]);
-  const laneScope = `${filter}/${outcome}/${query}/${speed}/${sort.key}/${sort.dir}`;
+  const laneScope = `${filter}/${outcome}/${who}/${query}/${speed}/${sort.key}/${sort.dir}`;
   const previousScope = useRef(laneScope);
   if (previousScope.current !== laneScope) lanes.current = [];
   previousScope.current = laneScope;
@@ -422,10 +477,7 @@ export function Requests({
   });
   // The KPIs below are the text engine's: an embedding or speech request has no TTFT and no prompt to cache.
   const textFinished = finished.filter((r) => !r.modality);
-  const ttfts = textFinished.flatMap((r) =>
-    r.ttft_ms == null ? [] : [r.ttft_ms],
-  );
-  const ttftMedian = ttfts.length ? median(ttfts) : null;
+  const ttft = ttftSummary(finished);
   const hits = textFinished.flatMap((r) =>
     (r.prompt_tokens ?? 0) > 0
       ? [((r.cached_tokens ?? 0) / (r.prompt_tokens ?? 1)) * 100]
@@ -472,20 +524,10 @@ export function Requests({
     },
     {
       label: t("requests.tile.ttftLabel"),
-      value: ttftMedian != null ? durationValue(ttftMedian) : "—",
-      unit: ttftMedian != null ? durationUnit(ttftMedian) : undefined,
-      hint: ttfts.length
-        ? t(
-            recent.supported
-              ? "requests.tile.ttftServer"
-              : "requests.tile.ttftPage",
-            {
-              count: number(ttfts.length, 0),
-              last: formatMs(ttfts.at(-1) ?? 0),
-            },
-          )
-        : t("requests.tile.noFinished"),
-      data: rollingMedian(ttfts),
+      value: ttft.median != null ? durationValue(ttft.median) : "—",
+      unit: ttft.median != null ? durationUnit(ttft.median) : undefined,
+      hint: ttftWindow(ttft, recent.supported === true, formatMs),
+      data: rollingMedian(ttft.values),
       tone: "accent" as const,
       name: t("requests.tile.ttftName"),
       icon: Timer,
@@ -541,7 +583,7 @@ export function Requests({
       ),
     [finished],
   );
-  const view =
+  const sample =
     (detail &&
       finished.find(
         (r) =>
@@ -553,6 +595,8 @@ export function Requests({
     detail ||
     // Nothing chosen on a wide screen: the details column shows the newest finished request, not a blank card.
     (inline && !busyNow ? newestFinished : null);
+  const gone = sample && sample.phase !== "complete" && over.get(sample.id);
+  const view = sample && gone ? { ...sample, phase: gone } : sample;
   const done = view?.phase === "complete";
   const copyId = (id: string) => {
     void copyText(id).then(() => {
@@ -671,7 +715,7 @@ export function Requests({
         className="space-y-3"
         aria-label={t("requests.detail.stagesLabel")}
       >
-        {!done && <StageRail phase={view.phase} />}
+        {!done && !gone && <StageRail phase={view.phase} />}
         {view.phase === "queued" && (
           <div className="grid grid-cols-2 gap-5">
             <Readout
@@ -748,8 +792,19 @@ export function Requests({
     </div>
   ) : null;
   // The trend slot is reserved only once some tile has a trend to draw; before that the cards stay compact.
+  const partial = useSyncExternalStore(
+    historyLimited.subscribe,
+    historyLimited.get,
+  );
+  const unrecorded = useSyncExternalStore(
+    historyMissed.subscribe,
+    historyMissed.get,
+  );
   return (
     <DashboardPage width="7xl" data-testid="requests">
+      {partial && (
+        <Banner tone="warning" title={t("requests.history.limited")} />
+      )}
       <PageHead
         title={t("requests.page.title")}
         description={t("requests.page.description")}
@@ -892,6 +947,23 @@ export function Requests({
               ]}
             />
           </div>
+          {/* offered only once there is background work to tell apart */}
+          {(who !== "all" || rows.some((r) => r.class === "background")) && (
+            <CustomSelect
+              className="w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs"
+              aria-label={t("requests.list.classAria")}
+              value={who}
+              onChange={setWho}
+              options={[
+                { value: "all", label: t("requests.list.classAll") },
+                { value: "person", label: t("requests.list.classPerson") },
+                {
+                  value: "background",
+                  label: t("requests.list.classBackground"),
+                },
+              ]}
+            />
+          )}
           {filter !== "active" && (
             <>
               <CustomSelect
@@ -1156,7 +1228,9 @@ export function Requests({
                                 ) : (
                                   <Tooltip>
                                     <TooltipTrigger asChild>
-                                      <span tabIndex={0}>{clock(when)}</span>
+                                      <span tabIndex={0}>
+                                        {requestTime(when, now)}
+                                      </span>
                                     </TooltipTrigger>
                                     <TooltipContent>
                                       {t("requests.list.clockTitle", {
@@ -1195,9 +1269,11 @@ export function Requests({
                                         : t("requests.list.modelUnknown")
                                     }
                                     badges={
-                                      <span className="md:hidden">
-                                        {statusNode}
-                                      </span>
+                                      <>
+                                        <span className="md:hidden">
+                                          {statusNode}
+                                        </span>
+                                      </>
                                     }
                                     id={
                                       <span className="flex w-[calc(8ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
@@ -1206,11 +1282,21 @@ export function Requests({
                                       </span>
                                     }
                                   />
+                                  {/* its own line: beside the name it pushed the name out of the column */}
+                                  {(row.class === "background" ||
+                                    row.queue_reason === "memory") && (
+                                    <p
+                                      className="mt-0.5 break-words text-xs text-muted-foreground"
+                                      data-testid="request-class"
+                                    >
+                                      {waitLabel(row)}
+                                    </p>
+                                  )}
                                   <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground md:hidden">
                                     {/* The time column is gone on phones; the time rides on this line. */}
                                     {when != null && (
                                       <span className="sm:hidden">
-                                        {clock(when)}
+                                        {requestTime(when, now)}
                                         {" · "}
                                       </span>
                                     )}
@@ -1505,6 +1591,25 @@ export function Requests({
                           capacity: number(recent.capacity, 0),
                         })
                       : t("requests.footer.loading")}
+                  </p>
+                )}
+                {recent.missed > 0 && (
+                  <p data-testid="missed-requests">
+                    {t("requests.footer.missed", {
+                      count: number(recent.missed, 0),
+                    })}
+                  </p>
+                )}
+                {recent.missedUncounted && (
+                  <p data-testid="missed-uncounted">
+                    {t("requests.footer.missedUncounted")}
+                  </p>
+                )}
+                {unrecorded > 0 && (
+                  <p data-testid="unrecorded-requests">
+                    {t("requests.footer.unrecorded", {
+                      count: number(unrecorded, 0),
+                    })}
                   </p>
                 )}
                 {recent.supported && (

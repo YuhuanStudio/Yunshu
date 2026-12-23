@@ -1,7 +1,9 @@
 import { IconConnection } from "./icon-connection";
+import { ScrollTabs } from "./ScrollTabs";
 import {
   Fragment,
   Suspense,
+  useSyncExternalStore,
   useEffect,
   useRef,
   useState,
@@ -21,7 +23,6 @@ import {
   CommandPalette,
   IconButton,
   Kbd,
-  NavTabs,
   Spinner,
   Toaster,
   useCommandPaletteShortcut,
@@ -72,6 +73,10 @@ import {
   LOCALES,
   loadSettingsMessages,
   loadStudioMessages,
+  loadAgentMessages,
+  loadPlaygroundMessages,
+  loadLogsMessages,
+  loadQaMessages,
   LOCALE_NAMES,
   has,
   setLocale,
@@ -102,7 +107,13 @@ import {
   routeHref,
   type Page,
 } from "./route";
-const AskAI = lazyPart(() => import("./docs/AskAI"));
+const AskAI = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./docs/AskAI"),
+    loadPlaygroundMessages(),
+  ]);
+  return module;
+});
 const DocsNav = lazyPart(() => import("./docs/DocsNav"));
 const ShortcutsSheet = lazyPage(() =>
   import("./Shortcuts").then((m) => ({ default: m.ShortcutsSheet })),
@@ -116,6 +127,16 @@ const ModelRail = lazyPart(() =>
 const Dashboard = lazyPage(() =>
   import("./Dashboard").then((m) => ({ default: m.Dashboard })),
 );
+const AdminKeyDialog = lazyPart(() => import("./AdminKeyDialog"));
+/** The dialog's code is fetched when a change is first refused. */
+function AdminKeyPrompt() {
+  const request = useSyncExternalStore(subscribeKeyRequest, pendingKeyRequest);
+  return request ? (
+    <Suspense fallback={null}>
+      <AdminKeyDialog />
+    </Suspense>
+  ) : null;
+}
 const Models = lazyPage(() =>
   import("./Models").then((m) => ({ default: m.Models })),
 );
@@ -132,16 +153,30 @@ const Settings = lazyPage(async () => {
 const ApiView = lazyPage(() =>
   import("./ApiAccess").then((m) => ({ default: m.ApiView })),
 );
+import {
+  pendingKeyRequest,
+  signOutAdminKeys,
+  subscribeKeyRequest,
+} from "./admin-key.ts";
 import { operationResult } from "./operation-result";
 const Diagnostics = lazyPage(() =>
   import("./Diagnostics").then((m) => ({ default: m.Diagnostics })),
 );
-const Playground = lazyPage(() =>
-  import("./Playground").then((m) => ({ default: m.Playground })),
-);
-const Agent = lazyPage(() =>
-  import("./Agent").then((m) => ({ default: m.Agent })),
-);
+const Playground = lazyPage(async () => {
+  const [module] = await Promise.all([
+    import("./Playground"),
+    loadPlaygroundMessages(),
+  ]);
+  return { default: module.Playground };
+});
+const Agent = lazyPage(async () => {
+  const [module] = await Promise.all([
+    import("./Agent"),
+    loadAgentMessages(),
+    loadPlaygroundMessages(),
+  ]);
+  return { default: module.Agent };
+});
 const Studio = lazyPage(async () => {
   const [module] = await Promise.all([
     import("./Studio"),
@@ -153,8 +188,14 @@ const Downloads = lazyPage(() => import("./Downloads"));
 const Cache = lazyPage(() => import("./Cache"));
 const Keys = lazyPage(() => import("./Keys"));
 const Docs = lazyPage(() => import("./Docs"));
-const Logs = lazyPage(() => import("./Logs"));
-const Qa = lazyPage(() => import("./Qa"));
+const Logs = lazyPage(async () => {
+  const [module] = await Promise.all([import("./Logs"), loadLogsMessages()]);
+  return { default: module.default };
+});
+const Qa = lazyPage(async () => {
+  const [module] = await Promise.all([import("./Qa"), loadQaMessages()]);
+  return { default: module.default };
+});
 // A deep link (`#/requests`) starts its page chunk now, while the language and the shell are still loading, so the
 // page area is not an empty box for the length of a chunk fetch after the shell paints.
 ({
@@ -236,6 +277,10 @@ const adapters = {
     return fn;
   },
 };
+/** The scrolling area of a page. */
+const PAGE_SCROLL =
+  "relative mb-(--alert-reserve,0px) min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+1rem)] pt-[calc(var(--bar-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)] lg:pt-[calc(var(--bar-clear)+1.5rem)]";
+
 /**
  * A new page starts at its top. The scroller outlives the route (React keeps it, hidden, while a lazy
  * page loads, and the browser then restores its old offset), so the reset happens when the new page's own
@@ -311,7 +356,7 @@ function PageTabs({
       : "connection";
     return (
       <div className="mb-4" data-testid="page-tabs">
-        <NavTabs
+        <ScrollTabs
           ariaLabel={t("shell.nav.tabs")}
           activeKey={page === "settings" ? section : page}
           onChange={(key) =>
@@ -341,7 +386,7 @@ function PageTabs({
   }
   return (
     <div className="mb-4" data-testid="page-tabs">
-      <NavTabs
+      <ScrollTabs
         ariaLabel={t("shell.nav.tabs")}
         activeKey={page}
         onChange={navigate}
@@ -387,6 +432,11 @@ export default function App() {
       null,
     ),
     [testModel, setTestModel] = useState("");
+  // Once opened, the Playground stays mounted: leaving it must not abort the answer or drop the chat.
+  const [playgroundSeen, setPlaygroundSeen] = useState(false);
+  // The Studio too: a generation or a video job goes on while another page is read.
+  const [studioSeen, setStudioSeen] = useState(false);
+  const studioSub = useRef<string | null>(null);
   const engine = useEngine(connection);
   // Errors raised while the engine is away on purpose (a measurement pause, a restart) say so calmly.
   const outageKind = engine.outage.kind;
@@ -699,6 +749,11 @@ export default function App() {
     model: modelLabel,
   });
   const deep = crumbs.length > 1;
+  if (page === "playground" && !playgroundSeen) setPlaygroundSeen(true);
+  if (page === "studio") {
+    studioSub.current = sub;
+    if (!studioSeen) setStudioSeen(true);
+  }
   const routeRef = useRef({ page, sub });
   const [leaving, setLeaving] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -805,6 +860,8 @@ export default function App() {
   /** False when the change was refused (the engine is busy): nothing was applied. */
   function save(next: Connection): boolean {
     if (busy) return false;
+    if (next.baseUrl !== connection.baseUrl || next.token !== connection.token)
+      signOutAdminKeys();
     setConnection(next);
     setRevision((v) => v + 1);
     setNotice(null);
@@ -821,485 +878,579 @@ export default function App() {
   }
   return (
     <IconConnection.Provider value={connection}>
-    <YunUIProvider adapters={adapters}>
-      <SignalsProvider value={signals}>
-        <Toaster position="bottom-center" offset={56} />
-        <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
-          <a href="#main-content" className="skip-link" onClick={skipToMain}>
-            {t("shell.nav.skip")}
-          </a>
-          <Sidebar
-            appName="Yunshu"
-            logoSrc={BRAND_MARK_SRC}
-            className="pt-[env(safe-area-inset-top)]"
-            ariaLabel={t("shell.nav.ariaLabel")}
-            currentPath={"/" + topPage(page)}
-            isOpen={menu}
-            onClose={() => setMenu(false)}
-            closeLabel={t("shell.nav.collapse")}
-            onNavigate={(href) => navigate(href.replace(/^\//, ""))}
-            homeHref="/overview"
-            collapsed={collapsed}
-            onToggleCollapse={() => setCollapsed((v) => !v)}
-            loading={engine.phase === "connecting" && !engine.status}
-            // On a docs page the console's own nav is the docs tree (the phone drawer too).
-            {...(page === "docs"
-              ? {
-                  children: (
-                    <Suspense fallback={null}>
-                      <DocsNav
-                        slug={sub || "index"}
-                        onNavigate={() => setMenu(false)}
-                      />
-                    </Suspense>
-                  ),
-                }
-              : {})}
-            sections={[
-              {
-                title: t("shell.nav.section.monitor"),
-                items: [
-                  {
-                    label: t("shell.page.overview"),
-                    href: "/overview",
-                    icon: Gauge,
-                  },
-                  {
-                    label: t("shell.page.requests"),
-                    href: "/requests",
-                    icon: Activity,
-                  },
-                  {
-                    label: t("shell.page.diagnostics"),
-                    href: "/diagnostics",
-                    icon: Stethoscope,
-                  },
-                ],
-              },
-              {
-                title: t("shell.nav.section.models"),
-                items: [
-                  { label: t("shell.page.models"), href: "/models", icon: Box },
-                ],
-              },
-              {
-                title: t("shell.nav.section.develop"),
-                items: [
-                  {
-                    label: t("shell.page.playground"),
-                    href: "/playground",
-                    icon: MessageSquare,
-                  },
-                  {
-                    label: t("shell.page.studio"),
-                    href: "/studio",
-                    icon: Sparkles,
-                  },
-                  {
-                    label: t("shell.page.agent"),
-                    href: "/agent",
-                    icon: Bot,
-                  },
-                  // wide screens have the docs link in the top bar
-                  ...(wide
-                    ? []
-                    : [
-                        {
-                          label: t("shell.page.docs"),
-                          href: "/docs",
-                          icon: BookOpen,
-                        },
-                      ]),
-                ],
-              },
-              {
-                title: t("shell.nav.section.manage"),
-                items: [
-                  {
-                    label: t("shell.page.settings"),
-                    href: "/settings",
-                    icon: SettingsIcon,
-                  },
-                ],
-              },
-            ]}
-            footer={
-              <div className="safe-bottom">
-                <div className="mb-3 flex items-center justify-between gap-2 sm:hidden">
-                  <LanguageSwitch variant="pill" />
-                  <div className="flex items-center gap-1.5">
-                    <IconButton
-                      className="card inline-flex size-8 items-center justify-center rounded-full"
-                      icon={<Search size={15} />}
-                      label={t("shell.top.search")}
-                      onClick={() => {
-                        setMenu(false);
-                        openPalette();
-                      }}
-                    />
-                    {!wide && <NotificationCenter />}
-                    <span data-theme-toggle>
-                      <ThemeToggle variant="pill" align="left" />
-                    </span>
-                  </div>
-                </div>
-                <Suspense fallback={null}>
-                  <ModelRail
-                    models={loadedModels}
-                    pending={engine.status == null}
-                    note={engine.status ? staleText(engine) : null}
-                  />
-                </Suspense>
-              </div>
-            }
-          />
-          <div
-            className={`relative flex h-dvh min-w-0 flex-col shell-column [--island-clear:0px] sm:[--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
-          >
-            <header
-              className={`shell-bar safe-top-4 safe-x pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-4 pt-4 transition-[left] duration-(--dur-slow) ease-(--ease-standard) sm:gap-4 lg:px-6 [&>*]:pointer-events-auto ${collapsed ? "lg:left-0" : "lg:left-64"}`}
-              style={{ right: scrollbarW }}
+      <YunUIProvider adapters={adapters}>
+        <SignalsProvider value={signals}>
+          <Toaster position="bottom-center" offset={56} />
+          <AdminKeyPrompt />
+          {engine.newConsoleBuild && (
+            <div
+              role="status"
+              className="text-center text-xs text-muted-foreground"
             >
-              <span className="relative inline-flex lg:hidden">
-                <IconButton
-                  className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
-                  icon={<Menu size={20} />}
-                  label={t("shell.nav.open")}
-                  onClick={() => setMenu(true)}
-                />
-                {!wide && signals.unread > 0 && (
-                  <span
-                    aria-hidden="true"
-                    data-testid="menu-unread-dot"
-                    className="pointer-events-none absolute right-1.5 top-1.5 size-2 rounded-full bg-(--error)"
+              {t("shell.newVersion")}
+            </div>
+          )}
+          <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
+            <a href="#main-content" className="skip-link" onClick={skipToMain}>
+              {t("shell.nav.skip")}
+            </a>
+            <Sidebar
+              appName="Yunshu"
+              logoSrc={BRAND_MARK_SRC}
+              className="pt-[env(safe-area-inset-top)]"
+              ariaLabel={t("shell.nav.ariaLabel")}
+              currentPath={"/" + topPage(page)}
+              isOpen={menu}
+              onClose={() => setMenu(false)}
+              closeLabel={t("shell.nav.collapse")}
+              onNavigate={(href) => navigate(href.replace(/^\//, ""))}
+              homeHref="/overview"
+              collapsed={collapsed}
+              onToggleCollapse={() => setCollapsed((v) => !v)}
+              loading={engine.phase === "connecting" && !engine.status}
+              // On a docs page the console's own nav is the docs tree (the phone drawer too).
+              {...(page === "docs"
+                ? {
+                    children: (
+                      <Suspense fallback={null}>
+                        <DocsNav
+                          slug={sub || "index"}
+                          onNavigate={() => setMenu(false)}
+                        />
+                      </Suspense>
+                    ),
+                  }
+                : {})}
+              sections={[
+                {
+                  title: t("shell.nav.section.monitor"),
+                  items: [
+                    {
+                      label: t("shell.page.overview"),
+                      href: "/overview",
+                      icon: Gauge,
+                    },
+                    {
+                      label: t("shell.page.requests"),
+                      href: "/requests",
+                      icon: Activity,
+                    },
+                    {
+                      label: t("shell.page.diagnostics"),
+                      href: "/diagnostics",
+                      icon: Stethoscope,
+                    },
+                  ],
+                },
+                {
+                  title: t("shell.nav.section.models"),
+                  items: [
+                    {
+                      label: t("shell.page.models"),
+                      href: "/models",
+                      icon: Box,
+                    },
+                  ],
+                },
+                {
+                  title: t("shell.nav.section.develop"),
+                  items: [
+                    {
+                      label: t("shell.page.playground"),
+                      href: "/playground",
+                      icon: MessageSquare,
+                    },
+                    {
+                      label: t("shell.page.studio"),
+                      href: "/studio",
+                      icon: Sparkles,
+                    },
+                    {
+                      label: t("shell.page.agent"),
+                      href: "/agent",
+                      icon: Bot,
+                    },
+                    // wide screens have the docs link in the top bar
+                    ...(wide
+                      ? []
+                      : [
+                          {
+                            label: t("shell.page.docs"),
+                            href: "/docs",
+                            icon: BookOpen,
+                          },
+                        ]),
+                  ],
+                },
+                {
+                  title: t("shell.nav.section.manage"),
+                  items: [
+                    {
+                      label: t("shell.page.settings"),
+                      href: "/settings",
+                      icon: SettingsIcon,
+                    },
+                  ],
+                },
+              ]}
+              footer={
+                <div className="safe-bottom">
+                  <div className="mb-3 flex items-center justify-between gap-2 sm:hidden">
+                    <LanguageSwitch variant="pill" />
+                    <div className="flex items-center gap-1.5">
+                      <IconButton
+                        className="card inline-flex size-8 items-center justify-center rounded-full"
+                        icon={<Search size={15} />}
+                        label={t("shell.top.search")}
+                        onClick={() => {
+                          setMenu(false);
+                          openPalette();
+                        }}
+                      />
+                      {!wide && <NotificationCenter />}
+                      <span data-theme-toggle>
+                        <ThemeToggle variant="pill" align="left" />
+                      </span>
+                    </div>
+                  </div>
+                  <Suspense fallback={null}>
+                    <ModelRail
+                      models={loadedModels}
+                      pending={engine.status == null}
+                      note={engine.status ? staleText(engine) : null}
+                    />
+                  </Suspense>
+                </div>
+              }
+            />
+            <div
+              className={`relative flex h-dvh min-w-0 flex-col shell-column [--island-clear:0px] sm:[--island-clear:3.75rem] transition-[padding] duration-(--dur-slow) ease-(--ease-standard) ${collapsed ? "lg:pl-0" : "lg:pl-64"}`}
+            >
+              <header
+                className={`shell-bar safe-top-4 safe-x pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-2 px-4 pt-4 transition-[left] duration-(--dur-slow) ease-(--ease-standard) sm:gap-4 lg:px-6 [&>*]:pointer-events-auto ${collapsed ? "lg:left-0" : "lg:left-64"}`}
+                style={{ right: scrollbarW }}
+              >
+                <span className="relative inline-flex lg:hidden">
+                  <IconButton
+                    className="card bar-pill-icon inline-flex items-center justify-center rounded-full"
+                    icon={<Menu size={20} />}
+                    label={t("shell.nav.open")}
+                    onClick={() => setMenu(true)}
                   />
-                )}
-              </span>
-              {/* Reopen button: inert while the sidebar is open so the collapsed
+                  {!wide && signals.unread > 0 && (
+                    <span
+                      aria-hidden="true"
+                      data-testid="menu-unread-dot"
+                      className="pointer-events-none absolute right-1.5 top-1.5 size-2 rounded-full bg-(--error)"
+                    />
+                  )}
+                </span>
+                {/* Reopen button: inert while the sidebar is open so the collapsed
                 animation (max-w-0, opacity-0) cannot leave an invisible tab stop. */}
-              <Button
-                variant="ghost"
-                type="button"
-                inert={!collapsed || undefined}
-                onClick={() => setCollapsed(false)}
-                aria-label={t("shell.nav.expand")}
-                className={`hidden shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[max-width,margin,padding,opacity,background-color,color] duration-(--dur-base) ease-(--ease-standard) hover:bg-muted hover:text-foreground lg:flex ${collapsed ? "card -ml-2 max-w-12 p-2 opacity-100" : "pointer-events-none -ml-4 max-w-0 overflow-hidden p-0 opacity-0"}`}
-              >
-                <PanelLeftOpen size={18} className="shrink-0" />
-              </Button>
-              <Breadcrumb
-                aria-label={t("shell.nav.breadcrumb")}
-                className={`card bar-pill flex w-fit items-center overflow-hidden whitespace-nowrap px-3 max-sm:hidden ${deep ? "min-w-0" : "shrink-0"}`}
-              >
-                <BreadcrumbList className="flex-nowrap gap-2 overflow-hidden sm:gap-2">
-                  <BreadcrumbItem className="shrink-0">
-                    <BreadcrumbLink href="#/overview">
-                      {t("shell.brand.name")}
-                    </BreadcrumbLink>
-                  </BreadcrumbItem>
-                  <BreadcrumbSeparator />
-                  {crumbs.map((c, i) => (
-                    <Fragment key={`${i}:${c.label}`}>
-                      {i > 0 && <BreadcrumbSeparator />}
-                      <BreadcrumbItem className={deep ? "min-w-0" : "shrink-0"}>
-                        {c.href ? (
-                          <BreadcrumbLink href={c.href}>
-                            {c.label}
-                          </BreadcrumbLink>
-                        ) : (
-                          <BreadcrumbPage className="truncate">
-                            {c.label}
-                          </BreadcrumbPage>
-                        )}
-                      </BreadcrumbItem>
-                    </Fragment>
-                  ))}
-                </BreadcrumbList>
-              </Breadcrumb>
-              {/* the title keeps its width: when the status pill beside it grows with its detail, flex shrinking the title moved the
-                  pill's left edge (and the title's right edge) by up to 3.5 px under a burst; only the pill's own detail gives room */}
-              <span className="flex min-w-0 shrink-0 sm:hidden">
-                <span
-                  className="card bar-pill inline-flex min-w-0 items-center rounded-full px-3 text-sm font-semibold"
-                  data-testid="mobile-title"
-                >
-                  {pageTitle(page)}
-                </span>
-              </span>
-              {/* Phone: the status pill follows the title pill, as the live pill follows the breadcrumb on a desktop:
-                  its left edge is fixed, so a changing text only moves its right edge. */}
-              {!wide && (
-                <span className="flex min-w-0">
-                  <FooterStatus engine={engine} connection={connection} />
-                </span>
-              )}
-              {page === "docs" && !wide && (
                 <Button
                   variant="ghost"
                   type="button"
-                  data-testid="docs-ask-open"
-                  aria-label={t("docs.ask.title")}
-                  onClick={() => dispatchEvent(new Event("yunshu-docs-ask"))}
-                  className="card bar-pill-icon ml-auto shrink-0 rounded-full"
+                  inert={!collapsed || undefined}
+                  onClick={() => setCollapsed(false)}
+                  aria-label={t("shell.nav.expand")}
+                  className={`hidden shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-[max-width,margin,padding,opacity,background-color,color] duration-(--dur-base) ease-(--ease-standard) hover:bg-muted hover:text-foreground lg:flex ${collapsed ? "card -ml-2 max-w-12 p-2 opacity-100" : "pointer-events-none -ml-4 max-w-0 overflow-hidden p-0 opacity-0"}`}
                 >
-                  <Sparkles size={14} aria-hidden="true" />
+                  <PanelLeftOpen size={18} className="shrink-0" />
                 </Button>
-              )}
-              {/* The pill sits left, right after the breadcrumb: its width follows its text and only its
+                <Breadcrumb
+                  aria-label={t("shell.nav.breadcrumb")}
+                  className={`card bar-pill flex w-fit items-center overflow-hidden whitespace-nowrap px-3 max-sm:hidden ${deep ? "min-w-0" : "shrink-0"}`}
+                >
+                  <BreadcrumbList className="flex-nowrap gap-2 overflow-hidden sm:gap-2">
+                    <BreadcrumbItem className="shrink-0">
+                      <BreadcrumbLink href="#/overview">
+                        {t("shell.brand.name")}
+                      </BreadcrumbLink>
+                    </BreadcrumbItem>
+                    <BreadcrumbSeparator />
+                    {crumbs.map((c, i) => (
+                      <Fragment key={`${i}:${c.label}`}>
+                        {i > 0 && <BreadcrumbSeparator />}
+                        <BreadcrumbItem
+                          className={deep ? "min-w-0" : "shrink-0"}
+                        >
+                          {c.href ? (
+                            <BreadcrumbLink href={c.href}>
+                              {c.label}
+                            </BreadcrumbLink>
+                          ) : (
+                            <BreadcrumbPage className="truncate">
+                              {c.label}
+                            </BreadcrumbPage>
+                          )}
+                        </BreadcrumbItem>
+                      </Fragment>
+                    ))}
+                  </BreadcrumbList>
+                </Breadcrumb>
+                {/* the title keeps its width: when the status pill beside it grows with its detail, flex shrinking the title moved the
+                  pill's left edge (and the title's right edge) by up to 3.5 px under a burst; only the pill's own detail gives room */}
+                <span className="flex min-w-0 shrink-0 sm:hidden">
+                  <span
+                    className="card bar-pill inline-flex min-w-0 items-center rounded-full px-3 text-sm font-semibold"
+                    data-testid="mobile-title"
+                  >
+                    {pageTitle(page)}
+                  </span>
+                </span>
+                {/* Phone: the status pill follows the title pill, as the live pill follows the breadcrumb on a desktop:
+                  its left edge is fixed, so a changing text only moves its right edge. */}
+                {!wide && (
+                  <span className="flex min-w-0">
+                    <FooterStatus engine={engine} connection={connection} />
+                  </span>
+                )}
+                {page === "docs" && !wide && (
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    data-testid="docs-ask-open"
+                    aria-label={t("docs.ask.title")}
+                    onClick={() => dispatchEvent(new Event("yunshu-docs-ask"))}
+                    className="card bar-pill-icon ml-auto shrink-0 rounded-full"
+                  >
+                    <Sparkles size={14} aria-hidden="true" />
+                  </Button>
+                )}
+                {/* The pill sits left, right after the breadcrumb: its width follows its text and only its
                   right edge moves, so nothing shifts when the phase or the numbers change. */}
-              {wide && (
-                <LivePill
-                  phase={engine.phase}
-                  status={engine.status}
-                  outage={engine.outage.kind}
-                />
-              )}
-              {wide && (
-                <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {page === "docs" && (
+                {wide && (
+                  <LivePill
+                    phase={engine.phase}
+                    status={engine.status}
+                    outage={engine.outage.kind}
+                  />
+                )}
+                {wide && (
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                    {page === "docs" && (
+                      <Button
+                        variant="ghost"
+                        type="button"
+                        data-testid="docs-ask-open"
+                        onClick={() =>
+                          dispatchEvent(new Event("yunshu-docs-ask"))
+                        }
+                        className="card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        <Sparkles size={13} aria-hidden="true" />
+                        {t("docs.ask.title")}
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       type="button"
-                      data-testid="docs-ask-open"
-                      onClick={() =>
-                        dispatchEvent(new Event("yunshu-docs-ask"))
-                      }
+                      onClick={() => navigate("docs")}
+                      data-testid="docs-link"
+                      className={`card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs transition-colors hover:text-foreground ${page === "docs" ? "text-foreground" : "text-muted-foreground"}`}
+                    >
+                      <BookOpen size={13} />
+                      <span className="max-xl:sr-only">
+                        {t("shell.page.docs")}
+                      </span>
+                    </Button>
+                    <NotificationCenter />
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      onClick={openPalette}
                       className="card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
                     >
-                      <Sparkles size={13} aria-hidden="true" />
-                      {t("docs.ask.title")}
+                      <Search size={13} />
+                      <span className="max-xl:sr-only">
+                        {t("shell.top.search")}
+                      </span>
+                      <Kbd className="max-xl:hidden">⌘K</Kbd>
                     </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    onClick={() => navigate("docs")}
-                    data-testid="docs-link"
-                    className={`card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs transition-colors hover:text-foreground ${page === "docs" ? "text-foreground" : "text-muted-foreground"}`}
-                  >
-                    <BookOpen size={13} />
-                    <span className="max-xl:sr-only">
-                      {t("shell.page.docs")}
+                    <span className="bar-pill inline-flex items-center">
+                      <LanguageSwitch variant="pill" />
                     </span>
-                  </Button>
-                  <NotificationCenter />
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    onClick={openPalette}
-                    className="card bar-pill inline-flex items-center gap-1.5 rounded-full px-3 py-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    <Search size={13} />
-                    <span className="max-xl:sr-only">
-                      {t("shell.top.search")}
+                    <span
+                      data-theme-toggle
+                      className="bar-pill inline-flex items-center"
+                    >
+                      <ThemeToggle variant="pill" />
                     </span>
-                    <Kbd className="max-xl:hidden">⌘K</Kbd>
-                  </Button>
-                  <span className="bar-pill inline-flex items-center">
-                    <LanguageSwitch variant="pill" />
-                  </span>
-                  <span
-                    data-theme-toggle
-                    className="bar-pill inline-flex items-center"
+                  </div>
+                )}
+              </header>
+              <AlertLayer
+                engine={engine}
+                showConnection={page !== "docs"}
+                busyText={busy ? busyAction(busy) : null}
+                notice={notice}
+                onDismissNotice={() => setNotice(null)}
+                onConfigure={() => navigate("settings")}
+                onToken={unlock}
+                onLoadAnother={
+                  page === "models"
+                    ? null
+                    : () => go(routeHref("models", { action: "load" }))
+                }
+                stale={
+                  engine.phase === "offline" &&
+                  engine.status != null &&
+                  ENGINE_PAGES.has(page)
+                    ? Math.max(
+                        0,
+                        (staleNow - (engine.updatedAt ?? staleNow)) / 1000,
+                      )
+                    : null
+                }
+              />
+              <main
+                id="main-content"
+                tabIndex={-1}
+                className="flex min-h-0 flex-1 flex-col outline-none"
+              >
+                {(playgroundSeen || page === "playground") && (
+                  <div
+                    className={
+                      page === "playground"
+                        ? "flex min-h-0 flex-1 flex-col pt-(--bar-clear)"
+                        : "hidden"
+                    }
                   >
-                    <ThemeToggle variant="pill" />
-                  </span>
-                </div>
-              )}
-            </header>
-            <AlertLayer
-              engine={engine}
-              showConnection={page !== "docs"}
-              busyText={busy ? busyAction(busy) : null}
-              notice={notice}
-              onDismissNotice={() => setNotice(null)}
-              onConfigure={() => navigate("settings")}
-              onToken={unlock}
-              onLoadAnother={
-                page === "models"
-                  ? null
-                  : () => go(routeHref("models", { action: "load" }))
-              }
-              stale={
-                engine.phase === "offline" &&
-                engine.status != null &&
-                ENGINE_PAGES.has(page)
-                  ? Math.max(
-                      0,
-                      (staleNow - (engine.updatedAt ?? staleNow)) / 1000,
-                    )
-                  : null
-              }
-            />
-            <main
-              id="main-content"
-              tabIndex={-1}
-              className="flex min-h-0 flex-1 flex-col outline-none"
-            >
-              <div key={revision} className="flex min-h-0 flex-1 flex-col">
-                <PageBoundary page={page} onDocs={() => navigate("docs")}>
-                  <Suspense fallback={<PageFallback title={pageTitle(page)} />}>
-                    {page === "agent" ? (
-                      <Agent connection={connection} />
-                    ) : page === "playground" ? (
-                      <div className="flex min-h-0 flex-1 flex-col pt-(--bar-clear)">
+                    <PageBoundary
+                      page="playground"
+                      onDocs={() => navigate("docs")}
+                    >
+                      <Suspense
+                        fallback={
+                          <PageFallback title={pageTitle("playground")} />
+                        }
+                      >
                         <Playground
+                          key={connection.baseUrl}
+                          active={page === "playground"}
                           connection={connection}
                           engine={engine}
                           initialModel={testModel}
+                          onInitialModel={() => setTestModel("")}
                         />
-                      </div>
-                    ) : (
-                      <ScrollFade
-                        ref={setPageScroller}
-                        data-testid="page-scroll"
-                        className="relative mb-(--alert-reserve,0px) min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+1rem)] pt-[calc(var(--bar-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)] lg:pt-[calc(var(--bar-clear)+1.5rem)]"
+                      </Suspense>
+                    </PageBoundary>
+                  </div>
+                )}
+                {(studioSeen || page === "studio") && (
+                  <div
+                    className={
+                      page === "studio"
+                        ? "flex min-h-0 flex-1 flex-col"
+                        : "hidden"
+                    }
+                  >
+                    <PageBoundary page="studio" onDocs={() => navigate("docs")}>
+                      <Suspense
+                        fallback={<PageFallback title={pageTitle("studio")} />}
                       >
-                        <div
-                          key={page}
-                          data-page-wrap=""
-                          onAnimationEnd={(e) => {
-                            if (
-                              e.target === e.currentTarget &&
-                              e.animationName === "yunui-exit"
-                            )
-                              finishLeave();
-                          }}
-                          ref={startAtTop}
-                          data-stale={
-                            engine.phase === "offline" && DIM_PAGES.has(page)
-                              ? ""
-                              : undefined
+                        <ScrollFade
+                          ref={page === "studio" ? setPageScroller : undefined}
+                          data-testid={
+                            page === "studio" ? "page-scroll" : undefined
                           }
-                          className={`${leaving ? "motion-exit" : "yunui-fade-in"} mx-auto w-full max-w-7xl ${
-                            engine.phase === "offline" &&
-                            engine.status != null &&
-                            DIM_PAGES.has(page)
-                              ? "opacity-60"
-                              : ""
-                          }`}
+                          className={PAGE_SCROLL}
                         >
-                          <PageTabs page={page} sub={sub} navigate={navigate} />
-                          {page === "diagnostics" && (
-                            <Diagnostics
-                              connection={connection}
-                              engine={engine}
-                            />
-                          )}
-                          {page === "studio" && (
+                          <div
+                            data-page-wrap={page === "studio" ? "" : undefined}
+                            onAnimationEnd={(e) => {
+                              if (
+                                e.target === e.currentTarget &&
+                                e.animationName === "yunui-exit"
+                              )
+                                finishLeave();
+                            }}
+                            className={`${leaving && page === "studio" ? "motion-exit" : "yunui-fade-in"} mx-auto w-full max-w-7xl`}
+                          >
                             <Studio
+                              key={connection.baseUrl}
+                              visible={page === "studio"}
                               connection={connection}
                               engine={engine}
+                              sub={studioSub.current}
+                              navigate={navigate}
+                            />
+                          </div>
+                        </ScrollFade>
+                      </Suspense>
+                    </PageBoundary>
+                  </div>
+                )}
+                <div
+                  key={revision}
+                  className={
+                    page === "playground" || page === "studio"
+                      ? "hidden"
+                      : "flex min-h-0 flex-1 flex-col"
+                  }
+                >
+                  <PageBoundary page={page} onDocs={() => navigate("docs")}>
+                    <Suspense
+                      fallback={<PageFallback title={pageTitle(page)} />}
+                    >
+                      {page === "agent" ? (
+                        <Agent connection={connection} />
+                      ) : page === "playground" || page === "studio" ? null : (
+                        <ScrollFade
+                          ref={setPageScroller}
+                          data-testid="page-scroll"
+                          className={PAGE_SCROLL}
+                        >
+                          <div
+                            key={page}
+                            data-page-wrap=""
+                            onAnimationEnd={(e) => {
+                              if (
+                                e.target === e.currentTarget &&
+                                e.animationName === "yunui-exit"
+                              )
+                                finishLeave();
+                            }}
+                            ref={startAtTop}
+                            data-stale={
+                              engine.phase === "offline" && DIM_PAGES.has(page)
+                                ? ""
+                                : undefined
+                            }
+                            className={`${leaving ? "motion-exit" : "yunui-fade-in"} mx-auto w-full max-w-7xl ${
+                              engine.phase === "offline" &&
+                              engine.status != null &&
+                              DIM_PAGES.has(page)
+                                ? "opacity-60"
+                                : ""
+                            }`}
+                          >
+                            <PageTabs
+                              page={page}
                               sub={sub}
                               navigate={navigate}
                             />
-                          )}
-                          {page === "overview" && (
-                            <Dashboard
-                              engine={engine}
-                              connection={connection}
-                              navigate={navigate}
-                            />
-                          )}
-                          {page === "models" && (
-                            <Models
-                              engine={engine}
-                              connection={connection}
-                              perform={perform}
-                              busy={busy}
-                              selected={sub}
-                              open={(id) => navigate("models", id)}
-                              test={(id) => {
-                                setTestModel(id);
-                                navigate("playground");
-                              }}
-                            />
-                          )}
-                          {page === "requests" && (
-                            <Requests
-                              engine={engine}
-                              connection={connection}
-                              perform={perform}
-                              busy={busy}
-                            />
-                          )}
-                          {page === "settings" && (
-                            <Settings
-                              section={sub}
-                              connection={connection}
-                              save={save}
-                              disabled={!!busy}
-                              engine={engine}
-                              perform={perform}
-                            />
-                          )}
-                          {page === "api" && (
-                            <ApiView connection={connection} engine={engine} />
-                          )}
-                          {page === "logs" && <Logs connection={connection} />}
-                          {page === "qa" && <Qa connection={connection} />}
-                          {page === "keys" && <Keys connection={connection} />}
-                          {page === "docs" && <Docs sub={sub} />}
-                          {page === "cache" && (
-                            <Cache connection={connection} engine={engine} />
-                          )}
-                          {page === "downloads" && (
-                            <Downloads
-                              connection={connection}
-                              engine={engine}
-                            />
-                          )}
-                        </div>
-                      </ScrollFade>
-                    )}
-                  </Suspense>
-                </PageBoundary>
-              </div>
-            </main>
-            {/* The status island floats over the page bottom instead of taking a row: pages keep their full
+                            {page === "diagnostics" && (
+                              <Diagnostics
+                                connection={connection}
+                                engine={engine}
+                              />
+                            )}
+                            {page === "overview" && (
+                              <Dashboard
+                                engine={engine}
+                                connection={connection}
+                                navigate={navigate}
+                              />
+                            )}
+                            {page === "models" && (
+                              <Models
+                                engine={engine}
+                                connection={connection}
+                                perform={perform}
+                                busy={busy}
+                                selected={sub}
+                                open={(id) => navigate("models", id)}
+                                test={(id) => {
+                                  setTestModel(id);
+                                  navigate("playground");
+                                }}
+                              />
+                            )}
+                            {page === "requests" && (
+                              <Requests
+                                engine={engine}
+                                connection={connection}
+                                perform={perform}
+                                busy={busy}
+                              />
+                            )}
+                            {page === "settings" && (
+                              <Settings
+                                section={sub}
+                                connection={connection}
+                                save={save}
+                                disabled={!!busy}
+                                engine={engine}
+                                perform={perform}
+                              />
+                            )}
+                            {page === "api" && (
+                              <ApiView
+                                connection={connection}
+                                engine={engine}
+                              />
+                            )}
+                            {page === "logs" && (
+                              <Logs connection={connection} />
+                            )}
+                            {page === "qa" && <Qa connection={connection} />}
+                            {page === "keys" && (
+                              <Keys connection={connection} />
+                            )}
+                            {page === "docs" && <Docs sub={sub} />}
+                            {page === "cache" && (
+                              <Cache connection={connection} engine={engine} />
+                            )}
+                            {page === "downloads" && (
+                              <Downloads
+                                connection={connection}
+                                engine={engine}
+                              />
+                            )}
+                          </div>
+                        </ScrollFade>
+                      )}
+                    </Suspense>
+                  </PageBoundary>
+                </div>
+              </main>
+              {/* The status island floats over the page bottom instead of taking a row: pages keep their full
                 height (the Playground panel reaches the bottom) and clear it with --island-clear. */}
-            <footer
-              className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 transition-[left] duration-(--dur-slow) ease-(--ease-standard) [&>*]:pointer-events-auto ${collapsed ? "lg:left-0" : "lg:left-64"}`}
-              data-testid="status-band"
-            >
-              {wide && <FooterStatus engine={engine} connection={connection} />}
-            </footer>
+              <footer
+                className={`pointer-events-none absolute inset-x-0 bottom-0 z-20 transition-[left] duration-(--dur-slow) ease-(--ease-standard) [&>*]:pointer-events-auto ${collapsed ? "lg:left-0" : "lg:left-64"}`}
+                data-testid="status-band"
+              >
+                {wide && (
+                  <FooterStatus engine={engine} connection={connection} />
+                )}
+              </footer>
+            </div>
+            {askMounted && (
+              <Suspense fallback={null}>
+                <AskAI
+                  initialQuestion={askSeed}
+                  open={askOpen}
+                  onClose={() => setAskOpen(false)}
+                  connection={connection}
+                />
+              </Suspense>
+            )}
+            {(helpSeen || help) && (
+              <Suspense fallback={null}>
+                <ShortcutsSheet open={help} onClose={() => setHelp(false)} />
+              </Suspense>
+            )}
+            <CommandPalette
+              open={palette}
+              onClose={closePalette}
+              query={query}
+              onQueryChange={setQuery}
+              items={shown}
+              labels={{
+                placeholder: t("shell.cmd.placeholder"),
+                title: t("shell.cmd.title"),
+                close: t("shell.nav.close"),
+              }}
+              empty={
+                <p className="p-4 text-sm text-muted-foreground">
+                  {t("shell.cmd.empty")}
+                </p>
+              }
+            />
           </div>
-          {askMounted && (
-            <Suspense fallback={null}>
-              <AskAI
-                initialQuestion={askSeed}
-                open={askOpen}
-                onClose={() => setAskOpen(false)}
-                connection={connection}
-              />
-            </Suspense>
-          )}
-          {(helpSeen || help) && (
-            <Suspense fallback={null}>
-              <ShortcutsSheet open={help} onClose={() => setHelp(false)} />
-            </Suspense>
-          )}
-          <CommandPalette
-            open={palette}
-            onClose={closePalette}
-            query={query}
-            onQueryChange={setQuery}
-            items={shown}
-            labels={{
-              placeholder: t("shell.cmd.placeholder"),
-              title: t("shell.cmd.title"),
-              close: t("shell.nav.close"),
-            }}
-            empty={
-              <p className="p-4 text-sm text-muted-foreground">
-                {t("shell.cmd.empty")}
-              </p>
-            }
-          />
-        </div>
-      </SignalsProvider>
-    </YunUIProvider>
+        </SignalsProvider>
+      </YunUIProvider>
     </IconConnection.Provider>
   );
 }

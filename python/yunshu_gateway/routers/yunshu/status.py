@@ -8,12 +8,15 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, fallbacks, settings
 from yunshu_engine.version import yunshu_version
 
 from ...auth_guard import actor as _caller
 from ...auth_guard import check_permission as _check_permission
+from ...auth_guard import is_admin
 from ...console_contracts import HistoryPage, SpecAggregate
+from ...draft_watch import watch as draft_watch
+from ...job_leases import long_waits
 from ...ownership import may_access
 from ...x_yunshu import BOOT_ID, live_decode_rate, recent_rates, registry
 from .snapshot import (
@@ -68,10 +71,23 @@ async def status(request: Request) -> dict:
     }
     live_ids = {i.request_id for i in registry.active()}
     last = registry.last()
-    return {
+    manager = engine_registry.model_manager
+    paused = getattr(manager, "paused", None)
+    view = {
         "object": "yunshu.status",
         "version": yunshu_version(),
+        # The finished-request ring's cursor: a reader asks ``requests/recent`` only when it moved.
+        "boot_id": BOOT_ID,
+        "requests_seq": registry.latest_seq,
         "state": str(getattr(state, "value", state)),
+        # A maintenance pause: the process is up but every inference request is refused with 503.
+        "serving_paused": {k: paused[k] for k in ("reason", "since", "retry_after_s")}
+        if paused
+        else None,
+        # The address this server was told to bind; null when nothing said (then it is not known here).
+        "bind_host": settings.get("YUNSHU_HOST")
+        if settings.is_set("YUNSHU_HOST")
+        else None,
         "uptime_s": round(time.monotonic() - STARTED, 1),
         "pid": os.getpid(),
         "observe": _observe_on(),
@@ -94,11 +110,19 @@ async def status(request: Request) -> dict:
             ],
             "finished_dropped": registry.dropped,
         },
+        # background work that has made no progress for an hour (job_leases.long_waits)
+        "long_waits": long_waits(leases.jobs)
+        if (leases := getattr(request.app.state, "job_leases", None))
+        else [],
         "last": last if last and may_access(last.get("actor"), caller, admin) else None,
         "orphans": _orphans(),
+        "drafter_alarms": draft_watch.alarms(),
         "gpu": _gpu_busy(engine_registry),
         # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
         "optimizations": engagement.snapshot(),
+        # {kind: count} of every step down to a slower path, admin only. The first cause stays out: an exception text can
+        # hold a schema, a file name or a path of the user (it is in the log and /monitoring/kernel-fallbacks)
+        "fallbacks": {k: v["count"] for k, v in fallbacks.counts().items()},
         "throughput": {
             "window_s": 60,
             "requests": len(window),
@@ -108,6 +132,27 @@ async def status(request: Request) -> dict:
             "cold_prefill_tps": rates["prefill_tps"],
             "window_decode_tps": rates["decode_tps"],
         },
+    }
+    return view if is_admin(request) else _for_client(view)
+
+
+def _for_client(view: dict) -> dict:
+    """What a key without the admin scope needs: the models, the load and its own requests. Not the machine's
+    process id, addresses, engine internals or error texts (they carry paths)."""
+    failed = "a model failed to load"
+    return {
+        **view,
+        "pid": None,
+        "bind_host": None,
+        "orphans": {},
+        "gpu": {},
+        "optimizations": {},
+        "fallbacks": {},
+        "long_waits": [],
+        "load_error": failed if view["load_error"] else None,
+        "models": [
+            {**m, "error": failed} if m.get("error") else m for m in view["models"]
+        ],
     }
 
 
@@ -138,7 +183,9 @@ async def recent_requests(
         # Finished rows pushed out of the full ring since start (oldest dropped first).
         "dropped": registry.dropped,
         # Rows between the reader's ``after_seq`` and the oldest row still in the ring: lost to this reader.
-        "missed": registry.missed_since(after_seq),
+        "missed": registry.missed_since(after_seq)
+        if admin and model is None and since is None
+        else None,
         # The cursor: a reader keeps ``latest_seq`` and asks for ``after_seq`` next time;
         # a changed ``boot_id`` means the engine restarted and the sequence started over.
         "boot_id": BOOT_ID,
@@ -154,7 +201,7 @@ async def history(
 ) -> dict:
     """Columnar samples (``t`` epoch seconds plus one array per field), oldest first. ``since``
     keeps rows newer than that epoch; ``step`` averages them into buckets of that many seconds."""
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     from ... import history as _history
 
     sampler = _history.get()
@@ -175,7 +222,7 @@ async def memory_ledger(request: Request) -> dict:
     """Unified memory by owner (weights, prefix cache, MLX cache, residual), peak, limits and
     OS pressure / swap. Every figure comes from a counter; unknown is null."""
     engine_registry = request.app.state.registry
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     from ... import memory_ledger as _ledger
 
     return _ledger.collect(
@@ -197,7 +244,7 @@ async def host(request: Request) -> dict:
 
     # A read like status/memory/config: open on the loopback console with no token configured,
     # token-gated once one is set (it used to 401 every poll for a token-less console).
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     return await asyncio.to_thread(snapshot)
 
 

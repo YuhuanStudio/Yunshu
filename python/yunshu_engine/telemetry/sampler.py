@@ -12,6 +12,7 @@ import math
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from typing import Any
 
 from . import apple
@@ -71,6 +72,7 @@ class _Sensor:
     def __init__(self, factory) -> None:
         self.factory = factory
         self.value: Any = None
+        self.failures = 0  # consecutive failed readings
         self.reason: str | None = None
         self._delay = RETRY_FIRST_S
         self._not_before = 0.0
@@ -81,6 +83,7 @@ class _Sensor:
                 self.value = self.factory()
                 self.reason = None
                 self._delay = RETRY_FIRST_S
+                self.failures = 0
             except Exception as exc:
                 self.reason = str(exc)
                 self._not_before = now + self._delay
@@ -90,6 +93,7 @@ class _Sensor:
     def drop(self, now: float) -> str | None:
         """Close the reader so a later ``get`` opens a new one; returns a close error."""
         value, self.value = self.value, None
+        self.failures = 0
         self._not_before = now + self._delay
         self._delay = min(self._delay * 2, RETRY_MAX_S)
         if value is None:
@@ -107,7 +111,7 @@ class HostSampler:
         interval: float = 1.0,
         energy_factory=apple.EnergySampler,
         temperature_factory=apple.TemperatureSampler,
-        table_factory=apple.gpu_frequency_table_mhz,
+        table_factory: Callable[[], list[int]] = apple.gpu_frequency_table_mhz,
     ):
         if not math.isfinite(interval) or interval < 0.1:
             raise ValueError("interval must be finite and >= 0.1")
@@ -143,18 +147,14 @@ class HostSampler:
     def _run(self) -> None:
         energy = _Sensor(self._energy_factory)
         temperature = _Sensor(self._temperature_factory)
-        table: list[int] = []
+        table = _Sensor(self._frequency_table)
         failures = 0
         try:
             while True:
                 now = time.monotonic()
                 reader = energy.get(now)
                 temperature.get(now)
-                if not table:
-                    try:
-                        table = self._table_factory()
-                    except Exception:
-                        table = []  # frequency reports its own reason
+                frequencies = table.get(now) or []  # frequency reports its own reason
                 if reader is None:
                     self._fail(energy.reason or "energy reader unavailable")
                 if self._stop.wait(self.interval):
@@ -164,7 +164,9 @@ class HostSampler:
                 try:
                     reading = reader.read()
                     end = getattr(reading, "t_end", 0.0) or time.perf_counter()
-                    self.publish(reading, end, self._temperatures(temperature), table)
+                    self.publish(
+                        reading, end, self._temperatures(temperature), frequencies
+                    )
                     failures = 0
                 except Exception as exc:
                     self._fail(str(exc))
@@ -182,6 +184,13 @@ class HostSampler:
                     with self._lock:
                         self._snapshot = unknown(f"native cleanup failed: {error}")
 
+    def _frequency_table(self) -> list[int]:
+        """An empty table is a failed read, so it is asked for again with the sensors' growing delay."""
+        table = self._table_factory()
+        if not table:
+            raise ValueError("no GPU frequency table")
+        return table
+
     def _fail(self, reason: str) -> None:
         with self._lock:
             self._snapshot = unknown(reason)
@@ -195,7 +204,12 @@ class HostSampler:
         try:
             summary = sensor.value.die_summary()
         except Exception as exc:
+            sensor.failures += 1
+            if sensor.failures >= READ_FAILURES_BEFORE_REOPEN:
+                sensor.reason = str(exc)
+                sensor.drop(time.monotonic())
             return unknown(str(exc))
+        sensor.failures = 0
         if summary.get("die_max_c") is None:
             return unknown("no HID die sensors")
         return {"state": "ok", **summary}

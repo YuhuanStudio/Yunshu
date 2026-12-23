@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from ..auth_guard import check_permission as _check_permission
+from ..auth_guard import is_admin, resolve_owner
 from ..event_hub import Hub, Topic
 from ..x_yunshu import BOOT_ID, registry
 
@@ -24,7 +25,7 @@ _busy_until = 0.0
 
 
 def _status_interval(payload: Any) -> float:
-    """4 Hz while a request runs (and for a moment after), 1 Hz otherwise."""
+    """4 Hz while a request runs (and for a moment after), slower when idle."""
     global _busy_until
     now = time.monotonic()
     try:
@@ -32,7 +33,7 @@ def _status_interval(payload: Any) -> float:
             _busy_until = now + _BUSY_LINGER_S
     except (KeyError, TypeError):
         pass
-    return 0.25 if now < _busy_until else 1.0
+    return 0.25 if now < _busy_until else 5.0
 
 
 async def _status(request: Any) -> Any:
@@ -67,11 +68,20 @@ async def _downloads(request: Any) -> Any:
     return await list_downloads(request)
 
 
+def _requests_interval(_payload: Any) -> float:
+    """2 Hz while a request runs (its token count moves without a registry change), slow when idle: a
+    registry change wakes the sampler at once."""
+    return 0.5 if registry.active() else 5.0
+
+
 def _downloads_interval(payload: Any) -> float:
     try:
         return 1.5 if payload and payload.get("active") else 4.0
     except AttributeError:
         return 4.0
+
+
+_CLIENT_TOPICS = frozenset({"status", "requests"})
 
 
 def build_hub() -> Hub:
@@ -81,7 +91,7 @@ def build_hub() -> Hub:
     )
     hub.register(Topic("host", _host, lambda _p: 2.0, volatile=frozenset()))
     hub.register(Topic("memory", _memory, lambda _p: 2.0))
-    hub.register(Topic("requests", _requests, lambda _p: 0.5))
+    hub.register(Topic("requests", _requests, _requests_interval))
     hub.register(Topic("downloads", _downloads, _downloads_interval))
     return hub
 
@@ -109,14 +119,24 @@ async def events(
     topics: str = Query("status", max_length=200),
 ) -> StreamingResponse:
     _check_permission(request, "can_infer")
+    admin = is_admin(request)
     hub = get_hub()
     wanted = [t.strip() for t in topics.split(",") if t.strip()]
     unknown = [t for t in wanted if t not in hub.topics]
     if not wanted or unknown:
         raise HTTPException(400, f"unknown topics {unknown or topics!r}")
+    if not admin:  # the machine's topics are the operator's
+        wanted = [t for t in wanted if t in _CLIENT_TOPICS]
+        if not wanted:
+            raise HTTPException(403, "These topics need the admin scope.")
     return StreamingResponse(
         hub.subscribe(
-            wanted, request, boot_id=BOOT_ID, is_disconnected=request.is_disconnected
+            wanted,
+            request,
+            boot_id=BOOT_ID,
+            is_disconnected=request.is_disconnected,
+            # a sample is taken with one subscriber's eyes: never shared between viewers
+            view="admin" if admin else resolve_owner(request),
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

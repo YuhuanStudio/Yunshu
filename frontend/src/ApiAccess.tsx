@@ -9,10 +9,7 @@ import {
   SelectValue,
 } from "@yuhuanowo/yunui";
 import { CodeBlock } from "./LazyCodeBlock";
-import {
-  DashboardPage,
-  SectionRow,
-} from "@yuhuanowo/yunui/patterns";
+import { DashboardPage, SectionRow } from "@yuhuanowo/yunui/patterns";
 import {
   Bot,
   Code2,
@@ -21,16 +18,22 @@ import {
   Terminal,
   type LucideIcon,
 } from "lucide-react";
-import type { Connection } from "./api";
+import { requestJson, type Connection } from "./api";
 import { ApiCatalog } from "./ApiCatalog";
 import { t, useLocale } from "./i18n/index.ts";
 import {
   LAUNCH_COMMAND,
   TOKEN_ENV,
   buildIntegrations,
-  serviceRoot,
+  engineRoot,
 } from "./integrations";
-import { CopyField, SectionCard, modelLabel, type Engine } from "./ui";
+import {
+  CopyField,
+  SectionCard,
+  modelLabel,
+  supportsChat,
+  type Engine,
+} from "./ui";
 
 const integrationIcon: Record<string, LucideIcon> = {
   "claude-code": Bot,
@@ -48,28 +51,69 @@ export function ApiView({
   connection: Connection;
   engine: Engine;
 }) {
-  const root = serviceRoot(connection.baseUrl),
+  // the console process says which engine it fronts; without one the address in use is the engine's
+  const [engineUrl, setEngineUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    requestJson<{ engine_url?: unknown }>(connection, "/yunshu/console", {
+      signal: controller.signal,
+    }).then(
+      (body) =>
+        setEngineUrl(
+          typeof body.engine_url === "string" ? body.engine_url : null,
+        ),
+      () => setEngineUrl(null),
+    );
+    return () => controller.abort();
+  }, [connection]);
+  const root = engineRoot(connection.baseUrl, engineUrl),
     [models, setModels] = useState<string[]>([]),
     [model, setModel] = useState("");
   const status = engine.status;
   useEffect(() => {
     if (!status) return;
-    const ids = status.models.map((item) => item.id);
+    // only a model that can hold a chat goes into a client's setup: not a speech or image one
+    const chat = status.models.filter(supportsChat);
+    const ids = chat.map((item) => item.id);
     setModels(ids);
     setModel(
       (current) =>
         (ids.includes(current) ? current : undefined) ??
-        status.models.find((item) => item.loaded)?.id ??
+        chat.find((item) => item.loaded)?.id ??
         ids[0] ??
         "",
     );
   }, [status]);
+  const [card, setCard] = useState<{
+    id: string;
+    max_input_tokens?: number;
+    context_length?: number;
+    max_tokens?: number;
+    yunshu?: { max_output_tokens?: number; context?: { length?: number } };
+  } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    setCard(null);
+    requestJson<{ data: NonNullable<typeof card>[] }>(connection, "/models", {
+      signal: controller.signal,
+    }).then(
+      (body) => setCard(body.data.find((item) => item.id === model) ?? null),
+      () => setCard(null),
+    );
+    return () => controller.abort();
+  }, [connection, model]);
   const locale = useLocale();
   // The descriptions are translated inside buildIntegrations, so the language is a dependency.
+  const context =
+    card?.max_input_tokens ??
+    card?.context_length ??
+    card?.yunshu?.context?.length ??
+    status?.models.find((m) => m.id === model)?.context_length;
+  const output = card?.max_tokens ?? card?.yunshu?.max_output_tokens;
   const integrations = useMemo(
-    () => buildIntegrations(root, model),
+    () => buildIntegrations(root, model, context, output),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [root, model, locale],
+    [root, model, context, output, locale],
   );
   return (
     <DashboardPage data-testid="api">

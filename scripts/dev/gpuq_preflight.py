@@ -20,6 +20,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+from gpuq_process import proc_start  # noqa: E402
+
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 from yunshu_verify.psrun import ps_run  # noqa: E402
 
@@ -362,8 +364,9 @@ def learned_timeout(
     cmd: list | None = None,
 ) -> tuple[float, str | None]:
     """Raise ``requested_s`` to 1.5x the longest active run of the same kind of job
-    in the last 7 days when it is below 1.3x of it (a timed-out run counts as 1.5x
-    what it got). A history job that runs another program than ``cmd`` is a different
+    in the last 7 days when it is below 1.3x of it. Without a finished run a timed-out one raises it once, to twice what
+    that run got; a run whose limit had been raised already does not raise it further (20 min grew to 1191 in six resubmits
+    of a job that hung). A history job that runs another program than ``cmd`` is a different
     kind of work whatever its label tokens share (a 57 min verify session once raised
     every 9 min refequiv of the same model to 86 min, out of the short lane).
     Returns (timeout_s, note or None)."""
@@ -390,12 +393,18 @@ def learned_timeout(
         if mine and theirs and mine != theirs:
             continue
         secs = active_seconds(j)
-        if secs and state == "timeout":
-            secs *= 1.5  # it needed more than it got
+        if state == "timeout" and "raised from" in (j.get("timeout_note") or ""):
+            continue
         if secs and secs > best[state][0]:
             best[state] = (secs, j.get("id"))
     longest, source = best["done"] if best["done"][0] else best["timeout"]
     if longest and requested_s < 1.3 * longest:
+        if not best["done"][0]:
+            new = max(requested_s, 2.0 * longest)
+            return (
+                new,
+                f"raised from {requested_s / 60:g} min to {new / 60:.0f}, once: {source} timed out after {longest / 60:.1f} min",
+            )
         new = float(int(1.5 * longest / 60 + 1) * 60)
         return (
             new,
@@ -427,6 +436,7 @@ def leftover_pids(rc_path: str, exclude: set[int] | None = None) -> list[int]:
 def reap(rc_path: str, grace_s: float = 10.0) -> list[int]:
     """SIGTERM (then SIGKILL) every process left behind by a finished job."""
     pids = leftover_pids(rc_path)
+    started = {p: proc_start(p) for p in pids}
     for p in pids:
         for sig in (signal.SIGCONT, signal.SIGTERM):
             with contextlib.suppress(OSError):
@@ -437,6 +447,8 @@ def reap(rc_path: str, grace_s: float = 10.0) -> list[int]:
         time.sleep(0.2)
         alive = [p for p in alive if _alive(p)]
     for p in alive:
+        if proc_start(p) != started[p]:
+            continue  # it ended meanwhile and the pid is somebody else's
         with contextlib.suppress(OSError):
             os.kill(p, signal.SIGKILL)
     return pids

@@ -4,18 +4,7 @@ import math
 
 import pytest
 
-
-def _compute_similarity(a, b, method="cosine"):
-    """Reference similarity computation."""
-    if method == "cosine":
-        dot = sum(x * y for x, y in zip(a, b, strict=False))
-        na = math.sqrt(sum(x * x for x in a))
-        nb = math.sqrt(sum(x * x for x in b))
-        return dot / (na * nb) if na and nb else 0.0
-    elif method == "dot":
-        return sum(x * y for x, y in zip(a, b, strict=False))
-    elif method == "euclidean":
-        return -math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b, strict=False)))
+from yunshu_gateway.routers.scoring import _compute_similarity
 
 
 class TestSimilarityComputation:
@@ -141,53 +130,8 @@ class TestClassifyRequest:
             ClassifyRequest(model="test", input="hello", labels=["only_one"])
 
 
-class TestClassifyTemperature:
-    """Verify that temperature-scaled softmax produces well-separated probabilities."""
-
-    def test_softmax_with_temperature(self):
-        """Cosine similarities with temperature=0.07 should produce sharp distribution."""
-        import math
-
-        # Simulate cosine similarities for 3 labels
-        cos_sims = [0.8, 0.3, -0.1]
-        temperature = 0.07
-
-        scores = [s / temperature for s in cos_sims]
-        max_score = max(scores)
-        exp_scores = [math.exp(s - max_score) for s in scores]
-        total = sum(exp_scores)
-        probs = [e / total for e in exp_scores]
-
-        # Should be well-separated, not near-uniform
-        assert probs[0] > 0.99  # Best match should dominate
-        assert sum(probs) == pytest.approx(1.0)
-
-    def test_softmax_without_temperature_uniform(self):
-        """Without temperature, softmax on cosines is too flat."""
-        import math
-
-        cos_sims = [0.8, 0.3, -0.1]
-
-        max_score = max(cos_sims)
-        exp_scores = [math.exp(s - max_score) for s in cos_sims]
-        total = sum(exp_scores)
-        probs = [e / total for e in exp_scores]
-
-        # Without temperature, distribution is much flatter
-        assert probs[0] < 0.6  # Not dominating enough
-
-
 class TestRerankScoring:
     """Verify rerank relevance score computation."""
-
-    def test_cosine_to_relevance_range(self):
-        """Cosine similarity should be mapped to [0, 1]."""
-        # cos=1 -> relevance=1.0
-        assert (1.0 + 1.0) / 2.0 == 1.0
-        # cos=-1 -> relevance=0.0
-        assert (-1.0 + 1.0) / 2.0 == 0.0
-        # cos=0 -> relevance=0.5
-        assert (0.0 + 1.0) / 2.0 == 0.5
 
     def test_similarity_empty_vectors(self):
         """Empty vectors should return 0.0."""
@@ -241,41 +185,6 @@ class TestDimensionMismatch:
         assert isinstance(result, float)
 
 
-class TestClassifySoftmaxOverflow:
-    """Verify classify endpoint handles softmax edge cases."""
-
-    def test_softmax_underflow_uniform_fallback(self):
-        """When all exp scores underflow to 0, uniform distribution is returned."""
-        import math
-
-        # Extreme negative scores that cause exp to underflow
-        scores = [-1e308, -1e308, -1e308]
-        max_score = max(scores)
-        exp_scores = [math.exp(s - max_score) for s in scores]
-        total = sum(exp_scores)
-        if total == 0:
-            n = len(exp_scores)
-            probs = [1.0 / n] * n
-        else:
-            probs = [e / total for e in exp_scores]
-        assert len(probs) == 3
-        assert sum(probs) == pytest.approx(1.0)
-        assert probs[0] == pytest.approx(1.0 / 3)
-
-    def test_softmax_normal_case(self):
-        """Normal softmax should not trigger the underflow fallback."""
-        import math
-
-        scores = [0.8 / 0.07, 0.3 / 0.07, -0.1 / 0.07]
-        max_score = max(scores)
-        exp_scores = [math.exp(s - max_score) for s in scores]
-        total = sum(exp_scores)
-        assert total > 0
-        probs = [e / total for e in exp_scores]
-        assert sum(probs) == pytest.approx(1.0)
-        assert probs[0] > 0.99
-
-
 class TestScoreRequestEmptyStrings:
     """Verify score endpoint handles edge cases with inputs."""
 
@@ -290,11 +199,52 @@ class TestScoreRequestEmptyStrings:
         assert len(req.text_1) == 1
         assert len(req.text_2) == 3
 
-    def test_score_request_mismatched_non_broadcastable(self):
-        """Two lists of different lengths > 1 should not broadcast."""
-        texts_a = ["a", "b"]
-        texts_b = ["x", "y", "z"]
-        # This would trigger the 400 error in the endpoint
-        assert len(texts_a) != len(texts_b)
-        assert len(texts_a) != 1
-        assert len(texts_b) != 1
+
+@pytest.fixture
+def classify(monkeypatch):
+    """/v1/classify over an embedding stand-in: label "b" points the same way as the input."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from tests.support.gateway_registry import registry
+    from yunshu_gateway.routers import scoring
+
+    vectors = {
+        "in": [1.0, 0.0],
+        "a": [0.0, 1.0],
+        "b": [1.0, 0.1],
+        "bad": [float("nan"), 0.0],
+    }
+
+    async def resolve(_registry, _model):
+        return object()
+
+    async def embed(_engine, texts, **kw):
+        return [vectors[t] for t in texts]
+
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    monkeypatch.setattr(scoring, "_resolve_engine", resolve)
+    monkeypatch.setattr(scoring, "get_embeddings", embed)
+    app = FastAPI()
+    app.state.registry = registry()
+    app.include_router(scoring.router, prefix="/v1")
+    client = TestClient(app)
+
+    def post(**body):
+        resp = client.post("/v1/classify", json={"model": "m", "input": "in", **body})
+        assert resp.status_code == 200, resp.text
+        return {r["label"]: r["score"] for r in resp.json()["results"]}
+
+    return post
+
+
+def test_classify_temperature_sharpens_the_distribution(classify):
+    sharp = classify(labels=["a", "b"])
+    flat = classify(labels=["a", "b"], temperature=10.0)
+    assert sharp["b"] > 0.99 and flat["b"] < 0.6
+    assert abs(sum(flat.values()) - 1.0) < 1e-5
+
+
+def test_classify_one_non_finite_label_does_not_poison_the_others(classify):
+    scores = classify(labels=["a", "b", "bad"])
+    assert scores["bad"] == 0.0 and scores["b"] > 0.99

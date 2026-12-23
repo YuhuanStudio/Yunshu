@@ -49,7 +49,7 @@ def install() -> None:
         return original(path, *args, **kwargs)
 
     setattr(get_cached_module_file, _FLAG, True)
-    dyn.get_cached_module_file = get_cached_module_file
+    setattr(dyn, "get_cached_module_file", get_cached_module_file)  # noqa: B010 - replaces a typed upstream function
 
 
 def _gate_decision(dyn: Any) -> None:

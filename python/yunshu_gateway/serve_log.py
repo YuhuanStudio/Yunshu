@@ -2,7 +2,8 @@
 
 One JSON line per finished generation request: timestamps, route and dialect, model id,
 token counts, TTFT, decode speed, speculative mode and acceptance, cache tier, finish reason,
-concurrency at start and end, the arm label (for a future A/B) and the engine build id.
+concurrency at start and end, the arm label (for a future A/B), the engine build id and, for
+long prompts, hashes of the prompt's prefix under a key only this installation holds.
 
 Privacy is structural, not a filter: :func:`event_from_stats` builds the event from a fixed
 whitelist of numeric fields and short enumerated / sanitised labels. Prompts, outputs, token
@@ -95,6 +96,22 @@ def _num(value: Any, nd: int | None = None) -> float | int | None:
     return round(value, nd) if nd is not None and isinstance(value, float) else value
 
 
+def _hashes(value: Any) -> dict[str, str] | None:
+    """``token_prefix.prefix_hashes`` output, and nothing else: digit keys, 16 hex digits."""
+    if not isinstance(value, dict):
+        return None
+    out = {
+        k: v
+        for k, v in value.items()
+        if isinstance(k, str)
+        and k.isdigit()
+        and isinstance(v, str)
+        and len(v) == 16
+        and set(v) <= set("0123456789abcdef")
+    }
+    return out or None
+
+
 def ctx_bucket(prompt_tokens: int | None) -> str | None:
     """Context-size bucket (``<=1k`` ... ``>64k``): a workload class that carries no content."""
     if prompt_tokens is None:
@@ -103,6 +120,25 @@ def ctx_bucket(prompt_tokens: int | None) -> str | None:
         if prompt_tokens <= edge:
             return name
     return "<=64k" if prompt_tokens <= 65536 else ">64k"
+
+
+# user-agent prefixes of the clients seen against this server; anything else is "other"
+CLIENTS = (
+    ("claude-cli", "claude-code"),
+    ("codex", "codex"),
+    ("opencode", "opencode"),
+    ("anthropic", "anthropic-sdk"),
+    ("openai", "openai-sdk"),
+    ("curl", "curl"),
+)
+
+
+def client_family(user_agent: str) -> str | None:
+    """Which program sent the request, from a fixed list: the header text itself is never logged."""
+    agent = user_agent.strip().lower()
+    if not agent:
+        return None
+    return next((name for prefix, name in CLIENTS if agent.startswith(prefix)), "other")
 
 
 def event_from_stats(stats: dict, ctx: dict) -> dict:
@@ -124,12 +160,14 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "t_end": _num(ctx.get("t_end"), 3),
         "route": label(ctx.get("route")),
         "dialect": label(ctx.get("dialect")),
+        "client": label(ctx.get("client")),
         "stream": bool(ctx.get("stream")),
         "model": label(ctx.get("model")),
         "prompt_tokens": prompt,
         "completion_tokens": _num(stats.get("completion_tokens")),
         "cached_tokens": _num(stats.get("cached_tokens")),
         "ctx_bucket": ctx_bucket(int(prompt)) if prompt is not None else None,
+        "class": label(stats.get("class")),
         "queue_wait_ms": _num(stats.get("queue_wait_ms")),
         "ttft_ms": _num(stats.get("ttft_ms")),
         "prefill_ms": _num(stats.get("prefill_ms")),
@@ -146,6 +184,7 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "concurrency_end": _num(ctx.get("concurrency_end")),
         "arm": label(ctx.get("arm")),
         "build": label(ctx.get("build")),
+        "prefix_hash": _hashes(ctx.get("prefix_hash")),
     }
 
 
@@ -163,9 +202,11 @@ def history_row(raw: dict) -> dict:
             "model",
             "route",
             "dialect",
+            "client",
             "spec_mode",
             "cache_tier",
             "finish_reason",
+            "class",
             "arm",
             "build",
         ):
@@ -382,7 +423,7 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
     log = get_log()
     if log is None:
         return
-    from .x_yunshu import dialect
+    from .x_yunshu import dialect, finish_of
 
     st = getattr(info, "stats", None)
     gen = getattr(info, "gen", None)
@@ -394,12 +435,14 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
         "t_end": time.time(),
         "route": path,
         "dialect": dialect(path),
+        "client": getattr(info, "client", None),
         "stream": getattr(info, "stream", False),
         "model": getattr(gen, "model", None),
-        "finish_reason": getattr(st, "finish_reason", None),
+        "finish_reason": finish_of(st),
         "concurrency_start": getattr(info, "concurrency_start", None),
         "concurrency_end": concurrency_end,
         "arm": current_arm(),
         "build": build_id(),
+        "prefix_hash": (getattr(st, "extra", None) or {}).get("prefix_hash"),
     }
     log.append(event_from_stats(stats, ctx))

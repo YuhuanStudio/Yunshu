@@ -52,6 +52,20 @@ def new_cache(lm: Any) -> list:
     return cast(list[Any], vlm_cache.make_prompt_cache(lm))
 
 
+def _row_per_visual_token(deep: Any, visual: int, length: int) -> bool:
+    """True for DeepStack features with one row per VISUAL token: a list of ``[rows, hidden]`` layers or a
+    ``[layers, rows, hidden]`` array. Other forms have a row per prompt position (cut as every sequence-aligned input
+    is) or carry their own position mask; they go on as they came."""
+    if visual == length:
+        return False
+    if isinstance(deep, list | tuple):
+        return all(
+            isinstance(x, mx.array) and x.ndim == 2 and x.shape[0] == visual
+            for x in deep
+        )
+    return isinstance(deep, mx.array) and deep.ndim == 3 and deep.shape[1] == visual
+
+
 class PromptFeatures:
     """A prompt's model inputs: the embeddings of every prompt token (``get_input_embeddings`` of the
     runner, text prompts too) and the model's other prompt kwargs (mRoPE positions, deepstack features,
@@ -91,8 +105,32 @@ class PromptFeatures:
     def span(self, start: int, end: int) -> dict:
         """The upstream call's keyword arguments for prompt positions ``[start, end)``."""
         out = dict(self.kwargs)
+        deep = self.kwargs.get("deepstack_visual_embeds")
+        mask = self.kwargs.get("visual_pos_masks")
+        whole_visual = (
+            isinstance(deep, mx.array)
+            and deep.ndim == 3
+            and deep.shape[1] == self.length
+        )
         for k in self.aware:
+            if whole_visual and k in ("visual_pos_masks", "deepstack_visual_embeds"):
+                continue
             out[k] = self._slice(k, out[k], start=start, stop=end)
+        if (
+            deep is not None
+            and mask is not None
+            and mask.shape[-1] == self.length
+            and _row_per_visual_token(deep, int(mask.sum().item()), self.length)
+        ):
+            # upstream moves these rows to the window only while the mask still has the whole prompt's length, which
+            # the span's no longer has; without this a later image got the first image's rows
+            before = int(mask[:, :start].sum().item())
+            count = int(mask[:, start:end].sum().item())
+            out["deepstack_visual_embeds"] = (
+                [layer[before : before + count] for layer in deep]
+                if isinstance(deep, list | tuple)
+                else deep[:, before : before + count]
+            )
         return out
 
     @property
@@ -626,11 +664,6 @@ class GenericBatch(DecodeSet):
         self.want_hidden = False
         # per row of the last forward: (1, T, D) normed hidden of the row's window (None: not wanted)
         self.hiddens: list = []
-        # per row of the last forward: the cache transaction of a window whose rejected tail trim cannot cut
-        self._txns: dict[
-            int, Any
-        ] = {}  # id(row) -> open cache transaction of its window
-        self._open: dict[int, int] = {}  # id(row) -> window length n of the open window
         # per row of the last forward: the tap hiddens of every window position (block drafters), [n, D]
         self.taps: list = []
         # ``time_rows``: evaluate and time the forward of every row with a drafter, so ``row_s[i]`` is that
@@ -836,6 +869,9 @@ class GenericBatch(DecodeSet):
             for name, value in before.items():
                 setattr(self.lm, name, value)
 
+    def leave(self, gone: list) -> None:
+        super().leave(gone)
+
     def can_trim(self, extra: int = 0, row: Any = None) -> bool:
         """Every cache of ``row`` (default: of the whole decode batch) can cut ``extra`` more window positions
         after appending them: by ``trim`` (plain KV) or by a cache transaction (sliding window, pooled KV,
@@ -843,25 +879,23 @@ class GenericBatch(DecodeSet):
         rows = self.rows if row is None else [row]
         return bool(rows) and all(rolls_back(c, extra) for r in rows for c in r.cache)
 
-    # -- WindowTransaction (blocks/speculative.py): one open window per row ----------------------------
+    # -- the open window of a row (DecodeSet): (window length, cache transaction or None) ---------------
 
-    def begin_window(self, row: Any, n: int) -> None:
-        """Open the window of ``n`` appended positions: a cache that cannot trim (sliding window, pooled KV,
-        recurrent state) takes a speculative cache transaction, a plain KV cache rolls back by ``trim``."""
+    def _open_window(self, row: Any, n: int) -> tuple:
+        """A cache that cannot trim (sliding window, pooled KV, recurrent state) takes a speculative cache
+        transaction, a plain KV cache rolls back by ``trim``."""
         from mlx_vlm.speculative.cache_state import start_speculative_cache
 
-        if id(row) in self._open:
-            return
-        self._open[id(row)] = n
+        txn = None
         if n > 1 and not all(_trimmable(c, n) for c in row.cache):
-            self._txns[id(row)] = start_speculative_cache(row.cache, n)
+            txn = start_speculative_cache(row.cache, n)
+        return n, txn
 
-    def commit_window(self, row: Any, path: Any) -> None:
+    def _commit_window(self, row: Any, handle: tuple | None, path: Any) -> None:
         """Keep the first ``len(path)`` window positions and cut the rest."""
         used = len(path)
         row.n += used
-        n = self._open.pop(id(row), used)
-        txn = self._txns.pop(id(row), None)
+        n, txn = handle or (used, None)
         if txn is not None:
             from ..kernels import window_rows
 
@@ -877,16 +911,21 @@ class GenericBatch(DecodeSet):
                     )
                 c.trim(n - used)
 
-    def abort_window(self, row: Any) -> None:
-        """Undo the row's open window (a failed forward leaves its cache as before it)."""
-        self._open.pop(id(row), None)
-        txn = self._txns.pop(id(row), None)
+    def _abort_window(self, row: Any, handle: tuple) -> None:
+        """The row's caches hold ``row.n`` positions again. A cache that advanced and can do neither (recurrent
+        state outside a transaction) marks the row ``broken``: it must not be stepped again."""
+        txn = handle[1]
         if txn is not None:
             txn.abort()
-
-    def end_window(self) -> None:
-        self._open.clear()
-        self._txns.clear()
+            return
+        for c in row.cache or ():
+            offset = getattr(c, "offset", None)  # a CacheList has none
+            if offset is None or not c.is_trimmable():
+                row.broken = True
+                continue
+            extra = int(offset) - int(row.n)
+            if extra > 0:
+                c.trim(extra)
 
 
 __all__ = [

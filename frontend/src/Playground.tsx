@@ -1,7 +1,14 @@
 import { useSiteIcons } from "./icon-connection";
 import { lazyPart } from "./lazy-page";
 import { createDeltaBatcher } from "./delta-batch.ts";
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   CustomSelect,
   SegmentedTray,
@@ -83,6 +90,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  MemoryBusy,
   describeStreamError,
   streamCompletion,
   type CompletionBody,
@@ -97,11 +105,7 @@ import {
   documentMime,
   withMime,
 } from "./playground-files";
-import {
-  mergeSearch,
-  mergeSources,
-  sourceHost,
-} from "./web-search";
+import { mergeSearch, mergeSources, sourceHost } from "./web-search";
 import { ModelSelect } from "@yuhuanowo/yunui/pickers";
 import { composerModelItems, selectModelOptions } from "./chat/model-items";
 import { ErrorNote } from "./error-note";
@@ -127,26 +131,11 @@ import {
 import { isCalm } from "./outage-view.ts";
 import { compareOutputs, runStats, type RunTiming } from "./playground-metrics";
 import { ocrCapable } from "./ocr-capable";
-import { saveBlob } from "./save-blob";
-import { readStoredLibrary, writeStoredLibrary } from "./library-store";
+import type { LibrarySync } from "./library-sync";
 import {
-  deleteHistory,
-  deletePreset,
-  loadLibrary,
-  reconcile,
-  branchEntry,
-  exportLibrary,
-  mergeLibraries,
-  parseExport,
-  updatePreset,
-  removeLocalLibrary,
   newId,
-  saveLibrary,
-  savePreset,
+  sentHistory,
   upsertHistory,
-  renameHistory,
-  conversationMarkdown,
-  conversationExport,
   MAX_BRANCHES,
   BUILTIN_PRESETS,
   type HistoryBranch,
@@ -155,6 +144,10 @@ import {
   type Library,
   type Preset,
 } from "./playground-library.ts";
+import PlaygroundSampling from "./PlaygroundSampling";
+import PlaygroundModelDefault from "./PlaygroundModelDefault";
+import { readDefault } from "./playground-defaults.ts";
+import { wireSampling, type Sampling } from "./playground-sampling.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
@@ -623,15 +616,43 @@ function writeWebSearchFlag(on: boolean) {
   }
 }
 
-export function Playground({
-  connection,
-  engine,
-  initialModel,
-}: {
+type PlaygroundProps = {
+  /** False while another page is shown: the chat stays mounted so a running answer goes on. */
+  active: boolean;
   connection: Connection;
   engine: Engine;
   initialModel: string;
-}) {
+  onInitialModel: () => void;
+};
+/** Hidden pages are not re-rendered by the engine polls (their own stream still updates them). */
+/** Export, import and branching: fetched when the library dialog asks. */
+const transfer = () => import("./playground-transfer");
+const OPEN_KEY = "yunshu.console.playground.open:";
+/** The conversation on screen, per service address and browser tab: a reload comes back to it. */
+function openConversation(baseUrl: string, id?: string | null): string | null {
+  try {
+    if (id === null) sessionStorage.removeItem(OPEN_KEY + baseUrl);
+    else if (id) sessionStorage.setItem(OPEN_KEY + baseUrl, id);
+    return sessionStorage.getItem(OPEN_KEY + baseUrl);
+  } catch {
+    return null;
+  }
+}
+/** How often a running answer is written to history. */
+const SAVE_EVERY_MS = 1000;
+export const Playground = memo(
+  PlaygroundPage,
+  (before, after) => !before.active && !after.active,
+);
+function PlaygroundPage({
+  active,
+  connection,
+  engine,
+  initialModel,
+  onInitialModel,
+}: PlaygroundProps) {
+  const activeRef = useRef(active);
+  activeRef.current = active;
   useLocale();
   const siteIcon = useSiteIcons();
   const wide = useMinWidth(1280);
@@ -664,6 +685,7 @@ export function Playground({
     [branches, setBranches] = useState<Record<string, Branch>>({}),
     [editingId, setEditingId] = useState<string | null>(null),
     [maxTokens, setMaxTokens] = useState<number | null>(null),
+    [sampling, setSampling] = useState<Sampling>({}),
     [thinking, setThinking] = useState("auto"),
     [jsonMode, setJsonMode] = useState("text"),
     [logprobs, setLogprobs] = useState(false),
@@ -677,9 +699,7 @@ export function Playground({
     [readingImage, setReadingImage] = useState(false),
     [libraryOpen, setLibraryOpen] = useState(false),
     [toolsOpen, setToolsOpen] = useState(false),
-    [library, setLibrary] = useState<Library>(() =>
-      loadLibrary(connection.baseUrl),
-    ),
+    [library, setLibrary] = useState<Library>({ presets: [], history: [] }),
     [libraryStored, setLibraryStored] = useState(true);
   // Compare columns: column 0 is `model`, the others are `extraModels` (column 1 is the old "B").
   const colModels = [model, ...extraModels];
@@ -718,6 +738,7 @@ export function Playground({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
+        !activeRef.current ||
         e.key !== "Escape" ||
         !controller.current ||
         e.defaultPrevented ||
@@ -727,14 +748,29 @@ export function Playground({
       stopRun();
     };
     addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (!active) {
+      setLibraryOpen(false);
+      setToolsOpen(false);
+      setOcrOpen(false);
+      setCodeOpen(false);
+      return;
+    }
     if (matchMedia("(pointer: fine)").matches)
       document
         .querySelector<HTMLTextAreaElement>(
           '[data-testid="playground"] textarea',
         )
         ?.focus({ preventScroll: true });
-    return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [active]);
+  // "Test this model" from the library: taken once, also when the page was already mounted.
+  useEffect(() => {
+    if (!initialModel) return;
+    setModel(initialModel);
+    onInitialModel();
+  }, [initialModel]);
   const [loadingModels, setLoadingModels] = useState<ReadonlySet<string>>(
     new Set(),
   );
@@ -847,7 +883,11 @@ export function Playground({
               problem ||= t("playground.error.imageType");
               continue;
             }
-            added.push({ kind: "image", name: file.name, url: await readDataUrl(file) });
+            added.push({
+              kind: "image",
+              name: file.name,
+              url: await readDataUrl(file),
+            });
           } else {
             const mime = documentMime(file);
             if (!mime || file.size > DOCUMENT_MAX_BYTES) {
@@ -856,7 +896,11 @@ export function Playground({
                 : t("playground.error.docType");
               continue;
             }
-            added.push({ kind: "doc", name: file.name, url: await readDataUrl(file, mime) });
+            added.push({
+              kind: "doc",
+              name: file.name,
+              url: await readDataUrl(file, mime),
+            });
           }
         } catch (e) {
           problem ||=
@@ -914,24 +958,28 @@ export function Playground({
         ...(system ? [{ role: "system", content: system }] : []),
         ...history.map((m) => ({
           role: m.role,
-          content:
-            m.files?.length
-              ? [
-                  { type: "text" as const, text: m.content },
-                  ...m.files.filter((f) => f.kind === "doc").map((f) => ({
+          content: m.files?.length
+            ? [
+                { type: "text" as const, text: m.content },
+                ...m.files
+                  .filter((f) => f.kind === "doc")
+                  .map((f) => ({
                     type: "file" as const,
                     file: { filename: f.name, file_data: f.url },
                   })),
-                  ...m.files.filter((f) => f.kind === "image").map((f) => ({
+                ...m.files
+                  .filter((f) => f.kind === "image")
+                  .map((f) => ({
                     type: "image_url" as const,
                     image_url: { url: f.url },
                   })),
-                ]
-              : m.content,
+              ]
+            : m.content,
         })),
       ],
       temperature: cfg.temperature,
       ...(maxTokens != null ? { max_tokens: maxTokens } : {}),
+      ...wireSampling(sampling),
       stream_options: { include_usage: true },
       ...(thinking !== "auto" ? { enable_thinking: thinking === "on" } : {}),
       ...(jsonMode === "json"
@@ -945,6 +993,29 @@ export function Playground({
       ...(webFetch && dialect === "messages" ? { webFetch: true } : {}),
       ...(codeTool && dialect !== "chat" ? { codeInterpreter: true } : {}),
     };
+  }
+  const [memoryWait, setMemoryWait] = useState(0);
+  /** Count the seconds down; a stop ends the wait with the abort. */
+  async function waitForMemory(seconds: number, signal: AbortSignal) {
+    try {
+      for (let left = Math.ceil(seconds); left > 0; left--) {
+        setMemoryWait(left);
+        await new Promise<void>((resolve, reject) => {
+          const stopped = () => {
+            clearTimeout(id);
+            reject(signal.reason);
+          };
+          const id = setTimeout(() => {
+            signal.removeEventListener("abort", stopped);
+            resolve();
+          }, 1000);
+          signal.addEventListener("abort", stopped, { once: true });
+          if (signal.aborted) stopped();
+        });
+      }
+    } finally {
+      setMemoryWait(0);
+    }
   }
   /** Stream one reply; `patch` updates the owning Run state. Never throws on abort. */
   async function execute(
@@ -993,8 +1064,8 @@ export function Playground({
     );
     const requestId = randomId();
     inflightId.current = requestId;
-    try {
-      await streamCompletion(
+    const attempt = () =>
+      streamCompletion(
         connection,
         requestBody(cfg, history),
         (delta) => {
@@ -1027,6 +1098,15 @@ export function Playground({
         dialect,
         requestId,
       );
+    try {
+      try {
+        await attempt();
+      } catch (e) {
+        // no memory yet and nothing answered: wait as long as the engine asks, then ask once more
+        if (!(e instanceof MemoryBusy) || timing.chunks > 0) throw e;
+        await waitForMemory(e.retryAfterS, c.signal);
+        await attempt();
+      }
       batcher.flush();
       timing.endAt = performance.now();
       if (timing.thinkStart != null) timing.thinkEnd ??= timing.endAt;
@@ -1074,7 +1154,7 @@ export function Playground({
     const at = messages.map((m) => m.role).lastIndexOf("user");
     if (at < 0) return;
     // The reply being replaced stays reachable as an earlier version.
-    if (messages[at + 1]) openBranch(at + 1);
+    if (messages[at + 1]?.content) openBranch(at + 1);
     await start({ ...messages[at], model, temperature }, messages.slice(0, at));
   }
   /** A place's versions are keyed by the message before it, so they survive switching an earlier place and back. */
@@ -1093,13 +1173,20 @@ export function Playground({
     const key = branchKey(i),
       slot = branches[key];
     if (!slot || !slot.list[to]) return;
-    const list = slot.list.map((v, j) => (j === slot.at ? messages.slice(i) : v));
+    const list = slot.list.map((v, j) =>
+      j === slot.at ? messages.slice(i) : v,
+    );
     setBranches({ ...branches, [key]: { list, at: to } });
     setMessages([...messages.slice(0, i), ...list[to]]);
   }
   /** Resend the prompt at `i` with new text; the old prompt and its replies stay as a version. */
   async function editResend(i: number, text: string) {
-    if (!canSend || controller.current || compare || messages[i]?.role !== "user")
+    if (
+      !canSend ||
+      controller.current ||
+      compare ||
+      messages[i]?.role !== "user"
+    )
       return;
     openBranch(i);
     await start(
@@ -1140,7 +1227,7 @@ export function Playground({
         }
       } else {
         const id = randomId(),
-          history = [...base.filter((m) => !m.incomplete), user];
+          history = sentHistory([...base, user]);
         setMessages([
           ...base,
           user,
@@ -1219,7 +1306,7 @@ export function Playground({
   );
   const codeRequest = (() => {
     const text = draft.trim() || "Hello";
-    const past = messages.filter((m) => !m.incomplete);
+    const past = sentHistory(messages);
     const pending: Message = {
       id: "code",
       role: "user",
@@ -1240,48 +1327,81 @@ export function Playground({
     };
   })();
   // Presets and history: browser-local, per service address, never required.
-  function updateLibrary(next: Library) {
+  /** The newest library this tab holds: changes are written as the difference from it. */
+  const libraryRef = useRef(library);
+  /** The stored side of it (IndexedDB, loaded after the page). */
+  const sync = useRef<Promise<LibrarySync> | null>(null);
+  function showLibrary(next: Library) {
+    libraryRef.current = next;
     setLibrary(next);
-    const base = connection.baseUrl;
-    // IndexedDB first (no 5 MB cap); the localStorage copy is only the fallback when it refuses.
-    void writeStoredLibrary(base, next).then((ok) => {
-      if (ok) {
-        removeLocalLibrary(base);
-        setLibraryStored(true);
-      } else setLibraryStored(saveLibrary(base, next));
-    });
+  }
+  function updateLibrary(next: Library, chat?: string) {
+    const before = libraryRef.current;
+    showLibrary(next);
+    void sync.current?.then(
+      (s) => s.save(before, next, chat),
+      () => setLibraryStored(false),
+    );
   }
   useEffect(() => {
-    // After upgrading, the localStorage copy moves to IndexedDB once; afterwards the store wins.
-    let live = true;
     const base = connection.baseUrl;
-    void readStoredLibrary(base).then((stored) => {
-      if (!live) return;
-      const { library: next, migrate } = reconcile(loadLibrary(base), stored);
-      setLibrary(next);
-      if (migrate)
-        void writeStoredLibrary(base, next).then(
-          (ok) => ok && removeLocalLibrary(base),
-        );
-    });
+    let restored = false;
+    const made = import("./library-sync").then(({ librarySync }) =>
+      librarySync(base, {
+        show: (next) => {
+          showLibrary(next);
+          const wanted = openConversation(base);
+          const open = next.history.find((h) => h.id === wanted);
+          if (!restored && open && !untouched.current.messages)
+            restore.current(open);
+          restored = true;
+        },
+        stored: setLibraryStored,
+        forked: ({ from, entry }) => {
+          if (conversationId.current !== from) return;
+          conversationId.current = entry.id;
+          openConversation(base, entry.id);
+          toast.info(t("playground.library.history.forked"));
+        },
+      }),
+    );
+    // without the store nothing is saved: the page must not say otherwise
+    made.catch(() => setLibraryStored(false));
+    sync.current = made;
     return () => {
-      live = false;
+      void made.then(
+        (s) => s.close(),
+        () => {},
+      );
+      sync.current = null;
     };
   }, [connection.baseUrl]);
+  const savedAt = useRef(0);
   useEffect(() => {
-    // Keep a finished, non-empty chat in the history list (compare runs and partial replies are not kept).
-    if (loading || compare) return;
-    const done = messages.filter((m) => !m.incomplete && m.content.trim());
-    if (done.length < 2) return;
-    const kept = library.history.find((h) => h.id === conversationId.current);
+    // Keep the chat in the history list: the prompt as it is sent, the answer as it grows (compare runs are not kept).
+    if (compare) return;
+    if (loading && performance.now() - savedAt.current < SAVE_EVERY_MS) return;
+    const running = loading ? messages.at(-1) : undefined;
+    const done = messages.filter((m) => m.content.trim());
+    if (!done.length) return;
+    savedAt.current = performance.now();
+    const current = libraryRef.current;
+    const kept = current.history.find((h) => h.id === conversationId.current);
     // Versions: the one on screen is read from the live messages; the others were stored when switched away from.
     const toStored = (list: Message[]): HistoryMessage[] =>
       list
-        .filter((m) => !m.incomplete && m.content.trim())
-        .map((m) => ({ id: m.id, role: m.role, content: m.content }));
+        .filter((m) => m.content.trim())
+        .map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          ...(m.incomplete || m === running ? { incomplete: true } : {}),
+          ...(m.files?.length ? { files: m.files } : {}),
+        }));
     const stored: Record<string, HistoryBranch> = {};
     for (const [key, slot] of Object.entries(branches).slice(0, MAX_BRANCHES)) {
-      const i = key === "root" ? 0 : messages.findIndex((m) => m.id === key) + 1;
+      const i =
+        key === "root" ? 0 : messages.findIndex((m) => m.id === key) + 1;
       const list = slot.list.map((v, j) =>
         j === slot.at && (key === "root" || i > 0)
           ? toStored(messages.slice(i))
@@ -1290,32 +1410,76 @@ export function Playground({
       if (list.length > 1 && list[slot.at]?.length)
         stored[key] = { at: slot.at, list };
     }
-    updateLibrary({
-      ...library,
-      history: upsertHistory(library.history, {
+    const chat = toStored(done);
+    // Opening a conversation is not a change: writing it again would look like one to the other tabs.
+    if (
+      kept &&
+      !loading &&
+      JSON.stringify(kept.messages) === JSON.stringify(chat)
+    )
+      return;
+    const next = {
+      ...current,
+      history: upsertHistory(current.history, {
         id: conversationId.current,
         at: Date.now(),
         model,
-        messages: toStored(done),
+        messages: chat,
+        settings: {
+          system,
+          temperature,
+          maxTokens,
+          sampling,
+          thinking: thinking === "on" || thinking === "off" ? thinking : "auto",
+          format: jsonMode === "json" ? "json" : "text",
+        },
         ...(kept?.custom ? { title: kept.title, custom: true } : {}),
         ...(Object.keys(stored).length ? { branches: stored } : {}),
       }),
-    });
+    };
+    const dropped = current.history.filter(
+      (h) => !next.history.some((n) => n.id === h.id),
+    ).length;
+    if (dropped)
+      toast.info(t("playground.library.history.trimmed", { count: dropped }));
+    updateLibrary(next, conversationId.current);
+    openConversation(connection.baseUrl, conversationId.current);
     // The list is read, not watched: only a changed conversation writes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, loading]);
+  /** A change the library dialog asks for, made with the helpers it loads. */
+  const edit = (
+    change: (x: Awaited<ReturnType<typeof transfer>>, now: Library) => Library,
+  ) =>
+    void transfer().then((x) => updateLibrary(change(x, libraryRef.current)));
   const currentPreset = (): Omit<Preset, "id" | "name"> => ({
     system,
     temperature,
     maxTokens,
+    sampling,
     thinking: thinking === "on" || thinking === "off" ? thinking : "auto",
     format: jsonMode === "json" ? "json" : "text",
     model,
   });
+  // A model brings its saved parameters, except when a preset or a kept chat brought its own.
+  const keepSettings = useRef<string | null>(null);
+  useEffect(() => {
+    const keep = keepSettings.current === model;
+    keepSettings.current = null;
+    const saved =
+      !keep && model ? readDefault(connection.baseUrl, model) : null;
+    if (!saved) return;
+    setTemperature(saved.temperature);
+    setMaxTokens(saved.maxTokens);
+    setSampling(saved.sampling ?? {});
+    setThinking(saved.thinking);
+  }, [model, connection.baseUrl]);
   function applyPreset(p: Omit<Preset, "id" | "name">, name: string) {
     setSystem(p.system);
     setTemperature(p.temperature);
     setMaxTokens(p.maxTokens);
+    setSampling(p.sampling ?? {});
+    if (p.model && p.model !== model) keepSettings.current = p.model;
     setThinking(p.thinking);
     setJsonMode(p.format);
     if (p.model && models.some((m) => m.id === p.model)) setModel(p.model);
@@ -1324,18 +1488,38 @@ export function Playground({
   }
   function resume(entry: HistoryEntry) {
     if (loading) return;
+    // an Undo of "New test" offered before this would now write over the resumed conversation
+    toast.dismiss(UNDO_TOAST_ID);
     conversationId.current = entry.id;
+    openConversation(connection.baseUrl, entry.id);
+    void sync.current?.then(
+      (s) => s.open(entry.id, entry.at),
+      () => {},
+    );
     setMode("chat");
     setPair([null, null]);
     setPairPrompt(null);
     setError("");
     setEditingId(null);
+    const kept = entry.settings;
+    // a chat saved before settings were stored must not inherit the previous chat's system prompt
+    if (!kept) setSystem("");
+    if (kept) {
+      setSystem(kept.system);
+      setTemperature(kept.temperature);
+      setMaxTokens(kept.maxTokens);
+      setSampling(kept.sampling ?? {});
+      setThinking(kept.thinking);
+      setJsonMode(kept.format);
+    }
     const asMessage = (m: HistoryMessage): Message => ({
       id: m.id ?? newId(),
       role: m.role,
       content: m.content,
       model: entry.model || model,
-      temperature,
+      temperature: kept?.temperature ?? temperature,
+      ...(m.incomplete ? { incomplete: true } : {}),
+      ...(m.files ? { files: m.files } : {}),
     });
     setBranches(
       Object.fromEntries(
@@ -1345,20 +1529,21 @@ export function Playground({
         ]),
       ),
     );
-    if (entry.model && models.some((m) => m.id === entry.model))
+    if (entry.model && models.some((m) => m.id === entry.model)) {
+      if (entry.model !== model) keepSettings.current = entry.model;
       setModel(entry.model);
-    setMessages(
-      entry.messages.map((m) => ({
-        id: m.id ?? newId(),
-        role: m.role,
-        content: m.content,
-        model: entry.model || model,
-        temperature,
-      })),
-    );
+    }
+    setMessages(entry.messages.map(asMessage));
     setLibraryOpen(false);
   }
+  // What the async library read may still overwrite: nothing once the user has started a chat.
+  const untouched = useRef({ messages: 0 });
+  untouched.current.messages = messages.length;
+  const restore = useRef(resume);
+  restore.current = resume;
   function newTest() {
+    // One chat is one state: messages, its other versions and its place in history leave and return together.
+    const id = conversationId.current;
     if (messages.length || pairPrompt)
       toast.info(t("playground.header.cleared"), undefined, {
         id: UNDO_TOAST_ID,
@@ -1366,6 +1551,9 @@ export function Playground({
         action: {
           label: t("playground.header.undo"),
           onClick: () => {
+            conversationId.current = id;
+            openConversation(connection.baseUrl, id);
+            setBranches(branches);
             setMessages(messages);
             setPair(pair);
             setPairPrompt(pairPrompt);
@@ -1373,10 +1561,13 @@ export function Playground({
         },
       });
     setMessages([]);
+    setBranches({});
+    setEditingId(null);
     setPair([null, null]);
     setPairPrompt(null);
     setError("");
     conversationId.current = newId();
+    openConversation(connection.baseUrl, null);
   }
   const suggestions = (["a", "b", "c"] as const).map((k) =>
     tr(`playground.empty.example.${k}`),
@@ -1751,7 +1942,9 @@ export function Playground({
                 onClick={tool.onClick}
               >
                 {tool.icon}
-                <span className="max-w-full truncate">{tool.label}</span>
+                <span className="max-w-full whitespace-normal text-center leading-tight">
+                  {tool.label}
+                </span>
               </Button>
             ))}
           </div>
@@ -1772,13 +1965,13 @@ export function Playground({
         <div className="space-y-4">
           <div>
             <div className="mb-2 flex items-center justify-between text-xs">
-              <span>Temperature</span>
+              <span>{t("playground.params.temperature")}</span>
               <span className="tabular-nums text-muted-foreground">
                 {fixed(temperature, 1)}
               </span>
             </div>
             <Slider
-              label="Temperature"
+              label={t("playground.params.temperature")}
               value={[temperature]}
               onValueChange={(v) => setTemperature(v[0])}
               min={0}
@@ -1795,7 +1988,7 @@ export function Playground({
               type="number"
               min={1}
               max={32768}
-              className="h-8 w-28 text-right text-xs"
+              className="h-8 w-36 text-right text-xs"
               placeholder={t("playground.params.maxTokensAuto")}
               value={maxTokens ?? ""}
               onChange={(e) =>
@@ -1807,6 +2000,7 @@ export function Playground({
               }
             />
           </div>
+          <PlaygroundSampling value={sampling} onChange={setSampling} />
           <div className="space-y-1.5">
             <p className="text-xs">{t("playground.params.thinking")}</p>
             <SegmentedTray
@@ -1857,6 +2051,19 @@ export function Playground({
               </p>
             )}
           </div>
+          {model && !compare && (
+            <PlaygroundModelDefault
+              baseUrl={connection.baseUrl}
+              model={model}
+              current={{
+                temperature,
+                maxTokens,
+                ...(Object.keys(sampling).length ? { sampling } : {}),
+                thinking:
+                  thinking === "on" || thinking === "off" ? thinking : "auto",
+              }}
+            />
+          )}
           {wide && compareSampling}
           {wide && specNote}
         </div>,
@@ -1894,18 +2101,22 @@ export function Playground({
   );
   /** One row under the answer, as in YunUI's streaming text: copy and retry, then the "N sources" control. */
   const replyActions = (m: Message) => {
-    if (!m.content || (loading && lastId === m.id)) return undefined;
+    const retry = !m.content && m.incomplete && lastId === m.id;
+    if ((!m.content && !retry) || (loading && lastId === m.id))
+      return undefined;
     const buttons = (
       <>
-        <IconButton
-          icon={<Copy size={14} />}
-          label={t("playground.reply.copy")}
-          onClick={() =>
-            void copyText(m.content)
-              .then(() => toast.success(t("playground.reply.copied")))
-              .catch(() => {})
-          }
-        />
+        {!retry && (
+          <IconButton
+            icon={<Copy size={14} />}
+            label={t("playground.reply.copy")}
+            onClick={() =>
+              void copyText(m.content)
+                .then(() => toast.success(t("playground.reply.copied")))
+                .catch(() => {})
+            }
+          />
+        )}
         {lastId === m.id && (
           <IconButton
             icon={<RefreshCw size={14} />}
@@ -1965,7 +2176,9 @@ export function Playground({
             })()}
         </>
       ),
-      reply: run ? replyProps(run, loading && !run.timing?.endAt, siteIcon) : undefined,
+      reply: run
+        ? replyProps(run, loading && !run.timing?.endAt, siteIcon)
+        : undefined,
       placeholder: loading
         ? t("playground.compare.queued")
         : t("playground.compare.notRun"),
@@ -2351,7 +2564,9 @@ export function Playground({
               : {
                   meta: t("playground.composer.documentMeta"),
                   icon: <FileText size={16} />,
-                  status: readingImage ? ("loading" as const) : ("idle" as const),
+                  status: readingImage
+                    ? ("loading" as const)
+                    : ("idle" as const),
                 })}
             actions={
               <IconButton
@@ -2412,6 +2627,15 @@ export function Playground({
   };
   const dockNotices = (
     <>
+      {memoryWait > 0 && (
+        <p
+          className="mb-2 text-xs text-warning"
+          role="status"
+          data-testid="memory-wait"
+        >
+          {t("playground.error.memoryWait", { s: memoryWait })}
+        </p>
+      )}
       {error && (
         <ErrorNote
           className="mb-2"
@@ -2473,8 +2697,14 @@ export function Playground({
     </>
   );
   const dockFootnote = (
-    <p className="mt-1.5 truncate text-center text-[11px] text-muted-foreground">
-      {t("playground.composer.note")}
+    <p
+      role={libraryStored ? undefined : "alert"}
+      // wraps on a phone: a note cut in half says nothing
+      className={`mt-1.5 text-center text-[11px] ${libraryStored ? "text-muted-foreground" : "text-error"}`}
+    >
+      {libraryStored
+        ? t("playground.composer.note")
+        : t("playground.composer.unstored")}
     </p>
   );
   return (
@@ -2618,6 +2848,7 @@ export function Playground({
                   system: "",
                   temperature: b.temperature,
                   maxTokens,
+                  sampling,
                   thinking: "auto",
                   format: b.format,
                   model: "",
@@ -2627,120 +2858,62 @@ export function Playground({
             }}
             onApply={(p) => applyPreset(p, p.name)}
             onSave={(p) => {
-              updateLibrary({
-                ...library,
-                presets: savePreset(library.presets, p),
-              });
+              edit((x, now) => ({
+                ...now,
+                presets: x.savePreset(now.presets, p),
+              }));
               toast.success(
                 t("playground.library.preset.saved", { name: p.name }),
               );
             }}
             onDeletePreset={(id) =>
-              updateLibrary({
-                ...library,
-                presets: deletePreset(library.presets, id),
-              })
+              edit((x, now) => ({
+                ...now,
+                presets: x.deletePreset(now.presets, id),
+              }))
             }
             onRename={(id, name) => {
-              updateLibrary({
-                ...library,
-                presets: updatePreset(library.presets, id, { name }),
-              });
+              edit((x, now) => ({
+                ...now,
+                presets: x.updatePreset(now.presets, id, { name }),
+              }));
               toast.success(t("playground.library.preset.updated", { name }));
             }}
             onOverwrite={(id) => {
               const name = library.presets.find((p) => p.id === id)?.name ?? "";
-              updateLibrary({
-                ...library,
-                presets: updatePreset(library.presets, id, currentPreset()),
-              });
+              const values = currentPreset();
+              edit((x, now) => ({
+                ...now,
+                presets: x.updatePreset(now.presets, id, values),
+              }));
               toast.success(t("playground.library.preset.updated", { name }));
             }}
-            onBranch={(entry, keep) => {
-              const branch = branchEntry(entry, keep);
-              updateLibrary({
-                ...library,
-                history: upsertHistory(library.history, {
-                  ...branch,
-                  title: t("playground.library.history.branchTitle", {
-                    title: entry.title,
-                  }),
-                }),
-              });
-              toast.success(t("playground.library.history.branched"));
-            }}
-            onRenameHistory={(id, title) =>
-              updateLibrary({
-                ...library,
-                history: renameHistory(library.history, id, title),
-              })
+            onBranch={(entry, keep) =>
+              edit((x, now) => x.branchInto(now, entry, keep))
             }
-            onExportConversation={(entry, format) => {
-              const base = `yunshu-chat-${new Date(entry.at).toISOString().slice(0, 10)}-${entry.id.slice(-4)}`;
-              if (format === "md")
-                saveBlob(
-                  `${base}.md`,
-                  new Blob(
-                    [
-                      conversationMarkdown(entry, {
-                        you: t("playground.export.you"),
-                        assistant: entry.model || t("playground.export.assistant"),
-                      }),
-                    ],
-                    { type: "text/markdown" },
-                  ),
-                );
-              else
-                saveBlob(
-                  `${base}.json`,
-                  new Blob(
-                    [JSON.stringify(conversationExport(entry), null, 2)],
-                    { type: "application/json" },
-                  ),
-                );
-            }}
+            onRenameHistory={(id, title) =>
+              edit((x, now) => ({
+                ...now,
+                history: x.renameHistory(now.history, id, title),
+              }))
+            }
+            onExportConversation={(entry, format) =>
+              void transfer().then((x) => x.downloadConversation(entry, format))
+            }
             onExport={() =>
-              saveBlob(
-                "yunshu-playground.json",
-                new Blob([JSON.stringify(exportLibrary(library), null, 2)], {
-                  type: "application/json",
-                }),
+              void transfer().then((x) => x.downloadLibrary(library))
+            }
+            onImport={(file) =>
+              void transfer().then((x) =>
+                x.importLibrary(file, () => libraryRef.current, updateLibrary),
               )
             }
-            onImport={(file) => {
-              void file
-                .text()
-                .then((text) => parseExport(JSON.parse(text)))
-                .catch(() => null)
-                .then((imported) => {
-                  if (!imported) {
-                    toast.error(t("playground.library.transfer.rejected"));
-                    return;
-                  }
-                  const before = library;
-                  updateLibrary(mergeLibraries(library, imported));
-                  toast.info(
-                    t("playground.library.transfer.imported", {
-                      presets: imported.presets.length,
-                      history: imported.history.length,
-                    }),
-                    undefined,
-                    {
-                      duration: UNDO_WINDOW_MS,
-                      action: {
-                        label: t("playground.library.transfer.undo"),
-                        onClick: () => updateLibrary(before),
-                      },
-                    },
-                  );
-                });
-            }}
             onResume={resume}
             onDeleteHistory={(id) =>
-              updateLibrary({
-                ...library,
-                history: deleteHistory(library.history, id),
-              })
+              edit((x, now) => ({
+                ...now,
+                history: x.deleteHistory(now.history, id),
+              }))
             }
             onClearHistory={() => updateLibrary({ ...library, history: [] })}
           />

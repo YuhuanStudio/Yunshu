@@ -19,6 +19,7 @@ Pure numpy and file I/O: the writer thread never runs an MLX op.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import struct
@@ -34,6 +35,7 @@ CHUNK_TOKENS = 16384
 SUFFIX = ".apcchunk"
 META_KEY = "yunshu_chunks"
 PREFIX = "chunk_"
+DATA_HASH = "yunshu_data_hash"
 
 _ST_DTYPE = {
     "bfloat16": "BF16",
@@ -130,7 +132,13 @@ def write_safetensors(
         }
         offset += data.nbytes
     if metadata:
-        header["__metadata__"] = metadata
+        # the checkpoint's own file has no name to check it by: its data hash goes into the header
+        import xxhash
+
+        data_hash = xxhash.xxh3_128()
+        for name in order:
+            data_hash.update(memoryview(tensors[name][2]).cast("B"))
+        header["__metadata__"] = {**metadata, DATA_HASH: data_hash.hexdigest()}
     raw = json.dumps(header, separators=(",", ":")).encode()
     raw += b" " * (-len(raw) % 8)
     tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
@@ -143,6 +151,9 @@ def write_safetensors(
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+        if is_chunk(path):
+            st = path.stat()  # its name is the hash of the bytes just written
+            _VERIFIED.add((str(path), st.st_ino, st.st_size))
     finally:
         tmp.unlink(missing_ok=True)
     return 8 + len(raw) + offset
@@ -223,6 +234,112 @@ def read_failure_report(
     except (OSError, ValueError, ImportError):
         pass
     return "\n".join(lines)
+
+
+# chunks whose bytes were hashed against their name in this process: (path, inode, size)
+_VERIFIED: set[tuple[str, int, int]] = set()
+
+
+def damaged(path: Path) -> os.stat_result | None:
+    """The stat of the file when it was read and does not hold the bytes its name (a chunk) or its header's hash
+    (a checkpoint file) says; None when it is whole, carries no hash, is missing or unreadable (an unplugged drive
+    is not damage)."""
+    try:
+        seen = path.stat()
+        ok = (
+            _proof(path, path.name[len(PREFIX) : -len(SUFFIX)], None)
+            if is_chunk(path)
+            else _data_matches(path)
+        )
+    except OSError:
+        return None
+    return None if ok else seen
+
+
+def _data_matches(path: Path) -> bool:
+    """False only for a file that carries a data hash its data does not have (a broken header is the restore's to
+    report)."""
+    import xxhash
+
+    with open(path, "rb") as f:
+        try:
+            (hlen,) = struct.unpack("<Q", f.read(8))
+            meta = json.loads(f.read(hlen)).get("__metadata__") or {}
+            want = meta.get(DATA_HASH)
+        except (struct.error, ValueError, AttributeError, OverflowError):
+            return True
+        if want is None:
+            return True
+        data_hash = xxhash.xxh3_128()
+        while block := f.read(16 << 20):
+            data_hash.update(block)
+    return bool(data_hash.hexdigest() == want)
+
+
+def remove_if_same(path: Path, seen: os.stat_result) -> bool:
+    """Delete ``path`` only if it is still the file ``seen`` was taken from. A store may rewrite a damaged file
+    under the same name at any moment, so the name is moved aside first (atomic) and what was moved is looked at;
+    a newer file is put back."""
+    aside = path.with_name(f"{path.name}.damaged.tmp")
+    try:
+        os.rename(path, aside)
+        same = aside.stat().st_ino == seen.st_ino
+        if not same:
+            with contextlib.suppress(FileExistsError):
+                os.link(aside, path)
+        aside.unlink()
+    except OSError:
+        return False
+    return same
+
+
+def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:
+    """True when the chunk file may be referenced again: whole by its own header, and holding the bytes its name
+    says. A truncated or corrupt chunk that merely exists must be written again.
+
+    Only its bytes prove the content, so a chunk this process did not write is read once; ``reads`` (one-element
+    counter) limits how many such reads one store makes, the rest pass on their header and are read by later
+    stores. A rewrite replaces the file of the same name, so a late find still repairs every checkpoint."""
+    try:
+        return _proof(path, cid, reads)
+    except OSError:
+        return False
+
+
+def _proof(path: Path, cid: str, reads: list[int] | None) -> bool:
+    try:
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            (hlen,) = struct.unpack("<Q", f.read(8))
+            if hlen > st.st_size:
+                return False
+            header = json.loads(f.read(hlen))
+            header.pop("__metadata__", None)
+            end = max((int(v["data_offsets"][1]) for v in header.values()), default=0)
+            if st.st_size != 8 + hlen + end:
+                return False
+            key = (str(path), st.st_ino, st.st_size)
+            if key in _VERIFIED:
+                return True
+            if reads is not None:
+                if reads[0] <= 0:
+                    return True
+                reads[0] -= 1
+            data = np.frombuffer(f.read(end), dtype=np.uint8)
+        tensors = {}
+        for name, v in header.items():
+            start, stop = v["data_offsets"]
+            tensors[name] = (v["dtype"], v["shape"], data[start:stop])
+        ok = chunk_id(tensors) == cid
+    except (struct.error, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    if ok:
+        _VERIFIED.add(key)
+    elif reads is not None:
+        reads[0] += (
+            1  # damage found: the write path must find it again, not pass it on its header
+        )
+    return ok
 
 
 class ChunkLineage:

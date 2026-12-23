@@ -19,7 +19,7 @@
       "id": "text-speculation",
       "group": "inference",
       "title": "Text-model speculation",
-      "summary": "n-gram / suffix and Gemma 4 assistant drafting for mlx-lm models (external-draft experiments stay experimental)",
+      "summary": "n-gram / suffix and Gemma 4 assistant drafting for text-only models (external-draft experiments stay experimental)",
       "doc": "docs/guides/INFERENCE.md",
       "status": "stable"
     },
@@ -112,6 +112,14 @@
       "status": "stable"
     },
     {
+      "id": "fill-in-the-middle",
+      "group": "apis",
+      "title": "Fill-in-the-middle",
+      "summary": "`suffix` on `/v1/completions` for models whose tokenizer declares FIM tokens",
+      "doc": "docs/guides/API_SURFACE.md",
+      "status": "stable"
+    },
+    {
       "id": "anthropic",
       "group": "apis",
       "title": "Anthropic API",
@@ -200,6 +208,14 @@
       "status": "stable"
     },
     {
+      "id": "embedded-agent",
+      "group": "agents",
+      "title": "Agent page",
+      "summary": "opencode, pi, Codex or DeepSeek Harness in a project folder from the console, asking before changes",
+      "doc": "docs/guides/EMBEDDED_AGENT.md",
+      "status": "stable"
+    },
+    {
       "id": "web-search",
       "group": "agents",
       "title": "Web search and fetch",
@@ -280,6 +296,22 @@
       "status": "stable"
     },
     {
+      "id": "qwen-image",
+      "group": "multimodal",
+      "title": "Qwen-Image-2.1",
+      "summary": "text-to-image, edits with up to 10 reference images and transparent PNG (`imagegen` extra; research licence)",
+      "doc": "docs/guides/IMAGE.md",
+      "status": "stable"
+    },
+    {
+      "id": "video-generation",
+      "group": "multimodal",
+      "title": "Video generation",
+      "summary": "MiniMax-H3 text-to-video with stereo audio on the Videos API (community licence with territory limits)",
+      "doc": "docs/guides/VIDEO.md",
+      "status": "partial"
+    },
+    {
       "id": "embeddings-rerank",
       "group": "multimodal",
       "title": "Embeddings, rerank, score, classify",
@@ -352,6 +384,14 @@
       "status": "stable"
     },
     {
+      "id": "starter-models",
+      "group": "ops",
+      "title": "Starter models",
+      "summary": "`yunshu model starters` lists checked models and whether they fit this Mac",
+      "doc": "docs/guides/CLI.md",
+      "status": "stable"
+    },
+    {
       "id": "service",
       "group": "ops",
       "title": "Login service",
@@ -408,11 +448,11 @@
       "status": "stable"
     },
     {
-      "id": "auxiliary-scheduling",
+      "id": "request-classes",
       "group": "agents",
-      "title": "Qualified auxiliary scheduling",
-      "summary": "Captured opencode title fingerprints yield to interactive VLM turns with APC isolation; unknown requests retain normal priority",
-      "doc": "docs/guides/AUXILIARY_SCHEDULING.md",
+      "title": "Request classes",
+      "summary": "Background requests (a key's class, a header, batches, evals) run only while nothing interactive is served, and give their memory up to it",
+      "doc": "docs/guides/REQUEST_CLASSES.md",
       "status": "stable"
     },
     {

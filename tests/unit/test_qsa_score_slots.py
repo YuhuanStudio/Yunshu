@@ -21,13 +21,23 @@ import math
 import mlx.core as mx
 import pytest
 
+from yunshu_engine import engagement
 from yunshu_engine.arch.qwen4.kernels import qsa_score_slots as ss
 from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import select_blocks
+from yunshu_engine.kernels import select
 
 pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs a Metal GPU")
 
 DIVISOR = math.sqrt(ss.DIM)
 TOP_K = 512
+
+
+def _declines(who: str) -> dict[str, int]:
+    return {
+        r: n
+        for (op, impl, r), n in select.declines().items()
+        if (op, impl) == ("qsa", who)
+    }
 
 
 def _rand(shape, seed):
@@ -147,7 +157,7 @@ def test_per_position_complete_masks_the_earlier_position():
 def test_declines_keep_the_caller_on_the_per_row_path():
     good_q = mx.zeros((2, ss.HEADS, 1, ss.DIM)).astype(mx.bfloat16)
     good_bank = mx.zeros((64, ss.DIM)).astype(mx.bfloat16)
-    before = dict(ss.COUNTS["declines"])
+    before = dict(_declines("score_slots"))
 
     def declined(queries, banks, nbs):
         return ss.score_slots(queries, banks, nbs) is None
@@ -176,16 +186,15 @@ def test_declines_keep_the_caller_on_the_per_row_path():
         [64, 64],
     )  # T == 0
     assert declined(good_q, [good_bank], [])  # length mismatch
-    after = ss.COUNTS["declines"]
-    assert sum(after.values()) - sum(before.values()) == 8
+    assert sum(_declines("score_slots").values()) - sum(before.values()) == 8
 
 
 def test_engagement_counts_calls_and_slots():
     queries = mx.zeros((3, ss.HEADS, 1, ss.DIM)).astype(mx.bfloat16)
     banks = [mx.zeros((64, ss.DIM)).astype(mx.bfloat16) for _ in range(3)]
-    calls_before = ss.COUNTS["calls"]
+    calls_before = engagement.value("qsa.score_slots.calls")
     sheet = ss.score_slots(queries, banks, [64, 64, 64])
     assert sheet is not None
     mx.eval(sheet)
-    assert ss.COUNTS["calls"] == calls_before + 1
-    assert ss.COUNTS["slots"].get(3, 0) >= 1
+    assert engagement.value("qsa.score_slots.calls") == calls_before + 1
+    assert engagement.value("qsa.score_slots.slots.3") >= 1

@@ -43,7 +43,9 @@ def test_flash_next_overrides_only_what_differs():
         over - base
         == {
             "positions",
-            "_copyable",
+            # one answer per row per round for the forced window and the copy proposal
+            "_forced",
+            "_copied",
             "_chain",
             "_queue_next",
             # the plain-or-lane mode and the drafter ring's deferred catch-up (a plain step drafts nothing)
@@ -62,8 +64,8 @@ def test_flash_next_overrides_only_what_differs():
         }
     )  # new in Flash-Next
     assert over & base == {
-        "abort_window",
-        "commit_window",
+        "_abort_window",
+        "_commit_window",
         "__init__",
         "join",
         "leave",

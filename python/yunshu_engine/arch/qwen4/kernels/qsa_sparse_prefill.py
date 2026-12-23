@@ -20,7 +20,12 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe
+
+_C_QSA_SPARSE_PREFILL_ENGAGED = engagement.cheap("qsa.sparse_prefill.engaged")
+_C_QSA_SPARSE_PREFILL_FALLBACK = engagement.cheap("qsa.sparse_prefill.fallback")
+_C_QSA_SPARSE_PREFILL_SEGMENTED = engagement.cheap("qsa.sparse_prefill.segmented")
 
 logger = logging.getLogger(__name__)
 
@@ -235,12 +240,6 @@ _TWO_SEG = """
   #define VLOAD(key, c) ((key) < P ? Vh[long(key) * VROW + (c)] : Vt[long((key) - P) * VROW2 + (c)])
 """
 
-COUNTS = {
-    "engaged": 0,
-    "segmented": 0,
-    "fallback": 0,
-    **{f"engaged_h{h}": 0 for h in SUPPORTED_HEADS},
-}
 _KERNELS: dict[int, Any] = {}
 _READY: list[bool] = []
 
@@ -378,7 +377,7 @@ def attend_segments(
     bi = mx.contiguous(mx.sort(block_indices.astype(mx.int32), axis=-1))
     nsel = mx.sum((bi >= 0).astype(mx.int32), axis=-1)
     qe = mx.contiguous(query_ends.astype(mx.int32))
-    COUNTS["segmented"] += 1
+    _C_QSA_SPARSE_PREFILL_SEGMENTED[0] += 1
     out = _kernel(int(queries.shape[1]), True)(
         inputs=[
             mx.contiguous(queries),
@@ -420,13 +419,13 @@ def install() -> bool:
             and not kw.get("allow_sparse_decode")
             and eligible(queries, keys, values, block_indices, kw["block_size"])
         ):
-            if not COUNTS["engaged"]:
+            if not _C_QSA_SPARSE_PREFILL_ENGAGED[0]:
                 logger.info(
                     "QSA sparse prefill attention engaged (tensor-unit kernel, %d query rows)",
                     queries.shape[2],
                 )
-            COUNTS["engaged"] += 1
-            COUNTS[f"engaged_h{int(queries.shape[1])}"] += 1
+            _C_QSA_SPARSE_PREFILL_ENGAGED[0] += 1
+            engagement.bump(f"qsa.sparse_prefill.engaged_h{int(queries.shape[1])}")
             return attend(
                 queries, keys, values, block_indices, query_ends, float(kw["scale"])
             )
@@ -435,7 +434,9 @@ def install() -> bool:
             and not kw.get("allow_sparse_decode")
             and queries.shape[2] > 2
         ):
-            COUNTS["fallback"] += 1  # a prefill-shaped call that kept upstream's kernel
+            _C_QSA_SPARSE_PREFILL_FALLBACK[0] += (
+                1  # a prefill-shaped call that kept upstream's kernel
+            )
             from yunshu_engine import fallbacks
 
             fallbacks.record(
@@ -447,6 +448,7 @@ def install() -> bool:
         return original(queries, keys, values, block_indices, query_ends, **kw)
 
     dispatch._yunshu_sparse_prefill = True  # type: ignore[attr-defined]
+    dispatch._yunshu_inner = original  # type: ignore[attr-defined]
     # ModuleType's stub does not declare this attribute; a module's attribute store is its __dict__
     lang.__dict__["dispatch_qsa_attention"] = dispatch
     return True

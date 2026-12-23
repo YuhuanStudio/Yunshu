@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 
 logger = logging.getLogger(__name__)
 
@@ -15,10 +16,34 @@ from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
 from rich.table import Table
 
+from yunshu_engine.settings import mask_url_userinfo
+
 from ._client import http_kwargs, unreachable
 from ._output import auth_headers, fail
 
 console = Console()
+
+
+def _fresh_prompt(words: int) -> str:
+    """About ``words`` tokens whose first ones no earlier request had, so the server's prefix
+    cache cannot answer for the prompt: a benchmark measures the prefill too."""
+    return f"{uuid.uuid4().hex} " + "hello " * words
+
+
+def _named(url: str, model: str | None) -> str:
+    """``model``, else the chat model the server has loaded or lists."""
+    from ._client import Gateway, check_url
+
+    check_url(url)
+    found = model or Gateway(url).default_model()
+    if not found:
+        fail(
+            "No model to benchmark: name one with --model (is the server running?).",
+            code=1,
+        )
+    return found
+
+
 bench_app = typer.Typer(help="Run benchmarks.", no_args_is_help=True)
 
 
@@ -134,14 +159,29 @@ def bench_latency(
 
     import httpx
 
-    from ._client import check_url
-
-    check_url(url)
-    prompt = "Hello! " * (prompt_tokens // 7 + 1)
-
+    model = _named(url, model)
     latencies = []
+    # one unmeasured request first: it loads the model and builds its kernels
+    try:
+        httpx.post(
+            f"{url}/v1/chat/completions",
+            json={
+                "model": model,
+                "messages": [{"role": "user", "content": _fresh_prompt(prompt_tokens)}],
+                "max_tokens": 1,
+            },
+            headers=auth_headers(url),
+            timeout=600,
+            **http_kwargs(url),
+        )
+    except httpx.ConnectError:
+        unreachable(url)
+    except httpx.HTTPError:
+        logger.debug("warm-up request failed", exc_info=True)
 
-    console.print(f"[bold]Latency Benchmark[/] — {num_requests} requests to {url}")
+    console.print(
+        f"[bold]Latency Benchmark[/] — {num_requests} requests to {mask_url_userinfo(url)}"
+    )
 
     with Progress(
         SpinnerColumn(),
@@ -152,8 +192,8 @@ def bench_latency(
 
         for i in range(num_requests):
             payload = {
-                "model": model or "default",
-                "messages": [{"role": "user", "content": prompt}],
+                "model": model,
+                "messages": [{"role": "user", "content": _fresh_prompt(prompt_tokens)}],
                 "max_tokens": max_tokens,
                 "stream": False,
             }
@@ -163,7 +203,7 @@ def bench_latency(
                 resp = httpx.post(
                     f"{url}/v1/chat/completions",
                     json=payload,
-                    headers=auth_headers(),
+                    headers=auth_headers(url),
                     timeout=120,
                     **http_kwargs(url),
                 )
@@ -262,6 +302,7 @@ def bench_throughput(
 
     import httpx
 
+    model = _named(url, model)
     console.print(
         f"[bold]Throughput Benchmark[/] — {num_requests} requests, {concurrency} concurrent"
     )
@@ -279,11 +320,11 @@ def bench_throughput(
                 nonlocal completed, total_tokens
                 async with semaphore:
                     payload = {
-                        "model": model or "default",
+                        "model": model,
                         "messages": [
                             {
                                 "role": "user",
-                                "content": f"Tell me about topic {idx % 10}.",
+                                "content": f"{uuid.uuid4().hex}: tell me about topic {idx}.",
                             }
                         ],
                         "max_tokens": max_tokens,
@@ -293,7 +334,7 @@ def bench_throughput(
                         resp = await client.post(
                             f"{url}/v1/chat/completions",
                             json=payload,
-                            headers=auth_headers(),
+                            headers=auth_headers(url),
                         )
                         if resp.status_code == 200:
                             data = resp.json()
@@ -323,6 +364,7 @@ def bench_throughput(
             {
                 "total_time_s": elapsed,
                 "completed": completed,
+                "failed": num_requests - completed,
                 "tokens_per_sec": throughput,
                 "requests_per_sec": rps,
                 "concurrency": concurrency,
@@ -335,6 +377,7 @@ def bench_throughput(
     table.add_column("Value", justify="right")
     table.add_row("Total time", f"{elapsed:.2f}s")
     table.add_row("Completed", str(completed))
+    table.add_row("Failed", str(num_requests - completed))
     table.add_row("Tokens/sec", f"{throughput:.1f}")
     table.add_row("Requests/sec", f"{rps:.2f}")
     table.add_row("Concurrency", str(concurrency))
@@ -342,71 +385,43 @@ def bench_throughput(
 
 
 @bench_app.command("memory")
-def bench_memory():
-    """Show current Apple Silicon memory layout and MLX allocation."""
-    import mlx.core as mx
-
-    console.print("[bold]Memory Information[/]\n")
-
-    # System memory
-    try:
-        import subprocess
-
-        result = subprocess.run(
-            ["sysctl", "-n", "hw.memsize"], capture_output=True, text=True
-        )
-        total_mem = int(result.stdout.strip())
-    except Exception:
-        logger.debug("Failed to read system memory via sysctl", exc_info=True)
-        total_mem = 0
-
-    active_mem = mx.get_active_memory()
-    peak_mem = mx.get_peak_memory()
-    cache_mem = mx.get_cache_memory()
-
+def bench_memory(
+    url: str = typer.Option(
+        "http://localhost:8000",
+        "--url",
+        "-u",
+        envvar="YUNSHU_GATEWAY_URL",
+        help="Server URL.",
+    ),
+):
+    """Show the running server's memory (this command's own process holds no model)."""
+    from ._client import Gateway, GatewayError
     from ._output import emit, is_json
 
+    try:
+        memory = Gateway(url).get("/v1/yunshu/status", timeout=5).get("memory") or {}
+    except GatewayError as exc:
+        if exc.connect:
+            unreachable(url)
+        fail(f"The server did not give its memory: {exc.detail}", code=1)
+
     if is_json():
-        emit(
-            {
-                "total_unified_bytes": total_mem,
-                "mlx_active_bytes": active_mem,
-                "mlx_peak_bytes": peak_mem,
-                "mlx_cache_bytes": cache_mem,
-            }
-        )
+        emit(memory)
         return
 
-    table = Table(show_lines=True)
+    table = Table(title="Server memory", show_lines=True)
     table.add_column("Category", style="bold")
     table.add_column("Value", justify="right")
-
-    table.add_row("Total Unified Memory", _fmt_bytes(total_mem))
-    table.add_row("MLX Active", _fmt_bytes(active_mem))
-    table.add_row("MLX Peak", _fmt_bytes(peak_mem))
-    table.add_row("MLX Cache", _fmt_bytes(cache_mem))
-    if total_mem > 0:
-        table.add_row("MLX Active %", f"{active_mem / total_mem * 100:.1f}%")
-        table.add_row("Available", _fmt_bytes(total_mem - active_mem))
-
+    for label, key in (
+        ("Unified memory", "total_bytes"),
+        ("MLX active", "active_bytes"),
+        ("MLX peak", "peak_bytes"),
+        ("MLX cache", "cache_bytes"),
+        ("Server process footprint", "footprint_bytes"),
+    ):
+        value = memory.get(key)
+        table.add_row(label, "-" if value is None else _fmt_bytes(value))
     console.print(table)
-
-    # GPU info
-    console.print("\n[bold]GPU Information[/]")
-    try:
-        result = subprocess.run(
-            ["system_profiler", "SPDisplaysDataType"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        for line in result.stdout.split("\n"):
-            line = line.strip()
-            if any(k in line for k in ("Chipset", "VRAM", "Metal", "Total", "Cores")):
-                console.print(f"  {line}")
-    except Exception:
-        logger.debug("Failed to query GPU info via system_profiler", exc_info=True)
-        console.print("  [dim]Unable to query GPU info[/]")
 
 
 def _fmt_bytes(b: int) -> str:

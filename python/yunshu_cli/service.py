@@ -71,7 +71,13 @@ def _plist() -> Path:
 
 # Passed through to the service when set in the installing shell, so the
 # service finds the same Hugging Face cache and endpoint.
-_PASSTHROUGH_ENV = ("HF_HOME", "HF_HUB_CACHE", "HF_ENDPOINT", "HF_HUB_OFFLINE")
+_PASSTHROUGH_ENV = (
+    "HF_HOME",
+    "HF_HUB_CACHE",
+    "HF_ENDPOINT",
+    "HF_HUB_OFFLINE",
+    "YUNSHU_HOME",  # read from the environment only: the job must get it too
+)
 _PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
@@ -107,6 +113,13 @@ def _console_target() -> str:
     return f"{_domain()}/{_console_label()}"
 
 
+def _python() -> str:
+    """The interpreter the plists name. A Homebrew one lives in a directory named after the
+    version, which an upgrade removes; its ``opt`` link stays."""
+    stable = re.sub(r"/Cellar/([^/]+)/[^/]+/", r"/opt/\1/", sys.executable)
+    return stable if os.path.exists(stable) else sys.executable
+
+
 def serve_args(
     model: str | None,
     models_dir: str | None,
@@ -120,7 +133,7 @@ def serve_args(
     # "python -m" puts the cwd first on sys.path, where a stray module shadows the venv's
     # (splash 344c0999's class).
     args = [
-        sys.executable,
+        _python(),
         "-I",
         "-m",
         "yunshu_cli",
@@ -148,7 +161,7 @@ def console_args(
     """The console job: it watches this engine over localhost and serves the web console."""
     engine_host = "127.0.0.1" if host in ("0.0.0.0", "") else host
     args = [
-        sys.executable,
+        _python(),
         "-I",  # keep the job's working directory off sys.path (splash 344c0999)
         "-m",
         "yunshu_console",
@@ -190,7 +203,8 @@ def write_private(path: Path, data: bytes) -> None:
 def ensure_console_token() -> Path | None:
     """Give the console a credential for a keyed engine, without the user copying a secret.
 
-    The key file holds only hashes, so a new admin-scope key named ``console`` is created and its secret is written
+    The key file holds only hashes, so a new infer-scope key named ``console`` (what this Mac's browser and the
+    console's agent are lent; the collector makes its own admin key) is created and its secret is written
     to a 0600 file beside the key file (never into a plist), which the console reads at start. Returns the file when
     one was written; None when the engine has no keys or the file's key still works."""
     from yunshu_common.keys import (
@@ -205,11 +219,11 @@ def ensure_console_token() -> Path | None:
     if not reader.has_keys() or reader.locked:  # never write over a damaged key file
         return None
     existing = read_console_token(path)
-    if existing and reader.has_scope(existing, "admin"):
+    if existing and reader.is_valid(existing):
         return None
     from yunshu_gateway.security.key_store import KeyStore
 
-    _, secret = KeyStore(path).create("console", scopes=["admin"])
+    _, secret = KeyStore(path).create("console", scopes=["infer"])
     dest = console_token_path(path)
     dest.parent.mkdir(parents=True, exist_ok=True)
     write_private(dest, (secret + "\n").encode())
@@ -382,7 +396,10 @@ def _installed_address(plist_path: Path) -> tuple[str, int] | None:
 @service_app.command("install")
 def install(
     model: str | None = typer.Option(
-        None, "--model", "-m", help="Model path or Hugging Face repo id to serve."
+        None,
+        "--model",
+        "-m",
+        help="Model path or Hugging Face repo id to serve. Default: every model in the models directory.",
     ),
     models_dir: str | None = typer.Option(
         None, "--models-dir", "-d", help="Serve every model in this directory."
@@ -471,13 +488,6 @@ def install(
         values[settings._normalize_key(key)] = value
     on = ("1", "true", "yes", "on")
     served = model or values.get("YUNSHU_MODEL")
-    multi = values.get("YUNSHU_MULTI_MODEL", "").lower() in on
-    if not (served or models_dir or values.get("YUNSHU_MODELS_DIR") or multi):
-        fail(
-            "Say what to serve: --model <path or repo id> or --models-dir <dir> "
-            "(or put YUNSHU_MODEL in the --config file).",
-            code=2,
-        )
     if served:
         from .doctor import check_model
 
@@ -740,14 +750,21 @@ def stop():
 
 
 @service_app.command("restart")
-def restart():
-    """Restart the engine (e.g. after changing its config file). The console job keeps running
-    and records the restart as a gap."""
+def restart(
+    engine_only: bool = typer.Option(
+        False,
+        "--engine-only",
+        help="Leave the console job running (it records the restart as a gap).",
+    ),
+):
+    """Restart the engine and the console, e.g. after an upgrade or after changing the config file."""
     if not _loaded():
         fail("The service is not running. Use `yunshu service start`.")
-    r = _launchctl("kickstart", "-k", _target())
-    if r.returncode != 0:
-        fail(f"launchctl: {r.stderr.strip()}")
+    targets = [] if engine_only or not _console_loaded() else [_console_target()]
+    for target in [*targets, _target()]:
+        r = _launchctl("kickstart", "-k", target)
+        if r.returncode != 0:
+            fail(f"launchctl: {r.stderr.strip()}")
     _done("restarted", "Restarted")
 
 
@@ -824,7 +841,13 @@ def _healthy(url: str) -> bool:
         from ._client import http_kwargs
 
         return (
-            httpx.get(f"{url}/health", timeout=2, **http_kwargs(url)).status_code == 200
+            httpx.get(
+                f"{url}/health",
+                timeout=2,
+                headers={"X-Yunshu-Internal": "1"},
+                **http_kwargs(url),
+            ).status_code
+            == 200
         )
     except Exception:  # noqa: BLE001
         return False

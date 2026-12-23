@@ -274,22 +274,24 @@ def apply_previous_response_chain(req, messages: list[dict], request) -> list[di
                 # Replay the prior tool call (stored as a top-level item with no
                 # "role") so a chained agent loop remembers it requested the
                 # tool — previously dropped, breaking multi-turn tool use.
-                _turn.append(
-                    {
-                        "role": "assistant",
-                        "content": "",
-                        "tool_calls": [
-                            {
-                                "id": out.get("call_id", "") or out.get("id", "") or "",
-                                "type": "function",
-                                "function": {
-                                    "name": out.get("name", "") or "",
-                                    "arguments": out.get("arguments", "") or "{}",
-                                },
-                            }
-                        ],
-                    }
-                )
+                _call = {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": out.get("call_id", "") or out.get("id", "") or "",
+                            "type": "function",
+                            "function": {
+                                "name": out.get("name", "") or "",
+                                "arguments": out.get("arguments", "") or "{}",
+                            },
+                        }
+                    ],
+                }
+                if _rs_pending:  # it thought, then called: the call keeps the thought
+                    _call["reasoning_content"] = "\n".join(_rs_pending)
+                    _rs_pending = []
+                _turn.append(_call)
         chain[0:0] = _turn
         _prev_id = _prev.get("previous_response_id")
     else:
@@ -479,11 +481,11 @@ def chat_request_from_responses(req, messages, logit_bias) -> ChatCompletionRequ
         xtc_threshold=req.xtc_threshold,
         **sampler_extras(req),
         lora_adapter=req.lora_adapter,
-        priority=req.priority,
         user=req.user,
         timeout=req.timeout,
         grammar=req.grammar,
         prompt_cache_key=req.prompt_cache_key,
+        cache_salt=req.cache_salt,
         prompt_cache_retention=req.prompt_cache_retention,
         prompt_cache_options=req.prompt_cache_options,
     )
@@ -1039,6 +1041,7 @@ def tool_streamer_for(req, engine: GatewayEngine):
         allow_parallel=req.parallel_tool_calls,
         max_calls=req.max_tool_calls,
         tools=req.tools,
+        incremental=bool(req.stream),
     )
 
 
@@ -1083,6 +1086,11 @@ def queued_payload(req, response_id: str, owner: str) -> dict:
         "output": [],
         "metadata": req.metadata,
         "_owner": owner,
+        **(
+            {"conversation": {"id": getattr(c, "get", lambda _: c)("id")}}
+            if (c := req.conversation)
+            else {}
+        ),
     }
 
 

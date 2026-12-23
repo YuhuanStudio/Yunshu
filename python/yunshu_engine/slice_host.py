@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 class SliceHost:
     """Slice loop, busy meter, idle memory and wired hold of one runner."""
 
+    #: how long a runner whose slice found nothing it may run (every request held or paused) leaves the MLX thread
+    #: to the others before it looks again; the slice says so with ``_resting``
+    REST_S = 0.02
+
     def __init__(self, executor: Any = None, *, model: Any = None):
         # The serialized MLX executor the slices run on (None: the caller drives slices inline).
         self._executor = executor
@@ -36,6 +40,8 @@ class SliceHost:
         self.model = model
         self._lock = threading.Lock()
         self._driving = False
+        self._resting = False
+        self._rest: threading.Timer | None = None
         self.clear_on_idle = False
         # The process memory ledger: one busy flag over every host and the one idle-return timer.
         self.ledger = get_ledger()
@@ -75,6 +81,24 @@ class SliceHost:
         return True
 
     def _schedule(self) -> None:
+        if not self.__dict__.pop("_resting", False):
+            self._submit_slice()
+            return
+        with self._lock:
+            rest = threading.Timer(self.REST_S, self._wake)
+            self._rest = rest
+        rest.daemon = True
+        rest.start()
+
+    def _wake(self) -> None:
+        """End a rest (its timer, or a new request): exactly one of them queues the next slice."""
+        with self._lock:
+            rest, self._rest = self.__dict__.get("_rest"), None
+        if rest is not None:
+            rest.cancel()
+            self._submit_slice()
+
+    def _submit_slice(self) -> None:
         try:
             self._executor.submit(self._drive_slice)
         except Exception as exc:
@@ -88,6 +112,9 @@ class SliceHost:
         """One scheduling slice on the MLX thread, timed into ``busy_meter``."""
         try:
             with self.busy_meter.span():
+                # every slice: a request queued as the last one ended had its hold released by that slice
+                with contextlib.suppress(Exception):
+                    self.ledger.idle().keep_awake()
                 self._hold_wired_limit()
                 self._drive_slice_body(resubmit)
         except Exception as exc:
@@ -97,6 +124,8 @@ class SliceHost:
                 "batch runner slice crashed outside its handler; failing all requests"
             )
             self._fail_all(exc)
+            with contextlib.suppress(Exception):
+                self.ledger.drained()  # nothing left: the sleep assertion and the idle timers
             with contextlib.suppress(Exception):
                 fallbacks.record("runner_slice_crashed", repr(exc))
             if not resubmit:
@@ -139,9 +168,8 @@ class SliceHost:
             hold_wired_for_generation("generation (weights resident between turns)")
             engagement.count("wired_limit_generation")
         except Exception as exc:  # noqa: BLE001
-            logger.warning(
-                "wired limit hold failed (%s)", type(exc).__name__, exc_info=True
-            )
+            # counted each time, warned once per process, as text: a log record that keeps the exception keeps
+            # its traceback, and with it this runner, the engine and the weights
             fallbacks.record("wired_hold_failed", repr(exc))
 
     def _drained(self) -> None:

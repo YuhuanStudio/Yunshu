@@ -13,6 +13,9 @@ per-slot meta; the buffer budget: 4 non-contiguous pointers per slot x 2 buffers
 
 import pytest
 
+from yunshu_engine import engagement
+from yunshu_engine.kernels import select
+
 mx = pytest.importorskip("mlx.core")
 
 from yunshu_engine.arch.qwen4.kernels import qsa_attn_slots as slots  # noqa: E402
@@ -29,6 +32,14 @@ from yunshu_engine.utils.hardware import is_paravirtual_metal  # noqa: E402
 
 # the paravirtual runner caps a threadgroup at 896 threads; the slots kernel launches 1024 (0.1.9 release run)
 METAL = mx.metal.is_available() and not is_paravirtual_metal()
+
+
+def _declines(who: str) -> dict[str, int]:
+    return {
+        r: n
+        for (op, impl, r), n in select.declines().items()
+        if (op, impl) == ("qsa", who)
+    }
 
 
 def _rand(shape, seed):
@@ -131,13 +142,16 @@ def test_slots_are_bit_identical_to_the_per_row_kernel(width):
             (9, 5, 4),
         ]
         queries, keys, values, ends, picks = _build(rows, width, 31)
-        calls_before, chunks_before = slots.COUNTS["calls"], slots.COUNTS["chunks"]
+        calls_before, chunks_before = (
+            engagement.value("qsa.attn_slots.calls"),
+            engagement.value("qsa.attn_slots.chunks"),
+        )
         got = _batched(queries, keys, values, ends, picks, width)
         assert got is not None
         mx.eval(got)
-        assert slots.COUNTS["calls"] == calls_before + 1
+        assert engagement.value("qsa.attn_slots.calls") == calls_before + 1
         assert (
-            slots.COUNTS["chunks"] == chunks_before + 3
+            engagement.value("qsa.attn_slots.chunks") == chunks_before + 3
         )  # 7 rows: chunks of 3, 3 and 1
         report = []
         for b in range(len(rows)):
@@ -164,7 +178,7 @@ def test_declines_keep_the_caller_on_the_per_row_path():
     def call(q=queries, k=keys, v=values, b=bi, e=qe, scale=SCALE, block=BLOCK):
         return slots.attend_slots(q, k, v, b, e, scale=scale, block_size=block)
 
-    before = sum(slots.COUNTS["declines"].values())
+    before = sum(_declines("attn_slots").values())
     assert call(q=queries.astype(mx.float32)) is None  # dtype
     assert call(k=keys + [keys[0]], v=values) is None  # slot count vs values
     assert call(b=bi[:1]) is None  # block_indices rows
@@ -181,13 +195,13 @@ def test_declines_keep_the_caller_on_the_per_row_path():
         )
         is None
     )  # an empty prefix declines: a zero-element pointer would not bind
-    assert sum(slots.COUNTS["declines"].values()) > before
+    assert sum(_declines("attn_slots").values()) > before
     # the device decline: off Metal nothing launches
     previous = mx.default_device()
     mx.set_default_device(mx.cpu)
     try:
         assert call() is None
-        assert slots.COUNTS["declines"].get("device", 0) >= 1
+        assert _declines("attn_slots").get("device", 0) >= 1
     finally:
         mx.set_default_device(previous)
 

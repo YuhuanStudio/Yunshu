@@ -1,6 +1,7 @@
 """m3run's stall guard and status parser, with a fake queue and clock (no ssh, no helper, no real waiting)."""
 
 import io
+import itertools
 import queue
 import sys
 from pathlib import Path
@@ -335,3 +336,107 @@ def test_exit_0_without_a_pytest_summary_is_nothing_ran():
         )
         is None
     )
+
+
+# ---- a pipe or a wrapper hides pytest's own exit status (R2-TRUST T9, R3-TOOLING T3-02) ----
+
+PIPED = ["sh", "-c", "python -m pytest tests/unit | tail"]
+
+
+def _by_position():
+    """Ids without the case's text: a test named "3 failed" in the durations list reads as a failure to m3run itself."""
+    n = itertools.count()
+    return lambda _tail: f"case{next(n)}"
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "=== 3 failed, 27100 passed in 201.30s (0:03:21) ===\n",
+        "3 failed, 27100 passed, 4 xfailed in 201.30s\n",
+        "27100 passed, 2 errors in 201.30s\n",
+        "FAILED tests/unit/test_a.py::test_b - assert 1 == 2\n5 passed in 1.0s\n",
+        "ERROR tests/unit/test_a.py::test_b\n5 passed in 1.0s\n",
+        "5 passed in 3s\nSKIP BUDGET EXCEEDED: 400 > 369\n",
+        "1 failed, 5 passed in 1s\n==== 7 passed in 2s ====\n",
+    ],
+    ids=_by_position(),
+)
+def test_failures_behind_a_zero_exit_are_not_a_pass(tail, tmp_path, capsys):
+    msg = g.nothing_ran_error(PIPED, 0, tail)
+    assert msg and "HIDDEN" in msg
+    f = tmp_path / "tail"
+    f.write_text(tail)
+    rc = g.main(["nothing-ran", "--rc", "0", "--tail-file", str(f), "--", *PIPED])
+    assert rc != 0 and "HIDDEN" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "5 passed in 1s\n",
+        "=== 5 passed, 1 xfailed, 2 xpassed, 3 skipped in 1.20s ===\n",
+        "captured: job 7 failed twice, then retried\n5 passed in 1s\n",
+        "0 failed, 5 passed in 1s\n",
+    ],
+    ids=_by_position(),
+)
+def test_a_real_pass_stays_a_pass(tail):
+    assert g.nothing_ran_error(PIPED, 0, tail) is None
+
+
+def test_a_nonzero_exit_is_reported_as_it_is():
+    assert g.nothing_ran_error(PIPED, 1, "3 failed, 5 passed in 1s\n") is None
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "ERROR: file or directory not found: missing\n\nno tests collected in 0.00s\n",
+        "ERROR tests/unit/test_a.py - ImportError\n12 tests collected, 1 error in 2.10s\n",
+        "",
+        "tests/unit/test_a.py::test_b\n",
+        "Interrupted: 1 error during collection\n",
+    ],
+    ids=_by_position(),
+)
+def test_a_wrapped_collect_only_needs_a_clean_collection_summary(tail):
+    argv = ["sh", "-c", "pytest --collect-only tests/unit | cat"]
+    assert g.nothing_ran_error(argv, 0, tail)
+
+
+def test_a_clean_collect_only_passes_wrapped_or_not():
+    argv = ["sh", "-c", "pytest --collect-only -q tests/unit | cat"]
+    for tail in (
+        "a::b\n\n12 tests collected in 0.10s\n",
+        "=== 1 test collected in 0.10s ===\n",
+        "3/12 tests collected (9 deselected) in 0.1s\n",
+    ):
+        assert g.nothing_ran_error(argv, 0, tail) is None, tail
+    # -qq prints no summary: pytest's own exit status is trusted only when nothing stands between
+    assert (
+        g.nothing_ran_error(PYTEST + ["--collect-only", "-qq"], 0, "a.py: 3\n") is None
+    )
+
+
+def _verdict(tmp_path, argv, text):
+    f = tmp_path / "tail"
+    f.write_text(text)
+    return g.main(["nothing-ran", "--rc", "0", "--tail-file", str(f), "--", *argv])
+
+
+def test_a_script_that_runs_pytest_inside_cannot_hide_failures(tmp_path, capsys):
+    """12-22, m3_l-batch.out: two pytest runs in one job, 8 and 14 failed, RESULT exit=0 (PASS)."""
+    out = "14 failed, 22 passed, 4 skipped, 14 warnings in 14.78s\nPRE_RC=1\n"
+    assert _verdict(tmp_path, ["bash", "run_tests.sh"], out) != 0
+    assert "HIDDEN" in capsys.readouterr().err
+    # a command that is no test run is not held to words in its output
+    other = "ERROR retrying once\nFAILED jobs so far: 0\n"
+    assert _verdict(tmp_path, ["bash", "sync.sh"], other) == 0
+
+
+def test_a_failure_far_above_the_end_of_the_output_is_seen(tmp_path):
+    out = (
+        "8 failed, 40 passed in 247.56s\n" + "log line\n" * 5000 + "9 passed in 1.0s\n"
+    )
+    assert _verdict(tmp_path, PIPED, out) != 0

@@ -25,8 +25,9 @@ def _dir(tmp_path, name, config=None):
 @pytest.mark.parametrize(
     ("name", "kind"),
     [
-        ("vae-x", "IMAGE_GEN"),
-        ("depth-anything", "IMAGE_GEN"),
+        ("vae-x", "ENCODER"),
+        ("depth-anything", "ENCODER"),
+        ("flux-depth", "IMAGE_GEN"),
         ("foo-tts", "TTS"),
         ("voice-x", "TTS"),
         ("asr-x", "ASR"),

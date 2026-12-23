@@ -82,7 +82,7 @@ class Feed:
         self._pool.shutdown(wait=False, cancel_futures=True)
 
     def _get(self, path: str) -> Any:
-        return self.gw.get(path, timeout=self.timeout)
+        return self.gw.get(path, timeout=self.timeout, internal=True)
 
     def poll(self) -> Snapshot:
         snap = Snapshot(t=time.time())

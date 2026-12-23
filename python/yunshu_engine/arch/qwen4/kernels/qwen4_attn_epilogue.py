@@ -20,14 +20,16 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine import engagement
 from yunshu_engine.blocks import attn_chain
 from yunshu_engine.kernels import gdn_flavor, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
+_C_ATTN_CHAIN_EPILOGUE = engagement.cheap("attn_chain.epilogue")
+
 _PATCHES = PatchSet()
 
 logger = logging.getLogger(__name__)
-COUNTS = {"dense": 0, "sparse": 0}
 ORIGINAL: dict[
     str, Any
 ] = {}  # the upstream functions install() replaced (tests compare against them)
@@ -107,11 +109,11 @@ def gated(output: mx.array, q_proj: mx.array, attention: Any, branch: str) -> mx
         return output.transpose(0, 2, 1, 3).reshape(
             output.shape[0], output.shape[2], -1
         ) * mx.sigmoid(ref.array())
-    before = attn_chain.STATS["epilogue"]
+    before = _C_ATTN_CHAIN_EPILOGUE[0]
     result = attn_chain.gated_output(output, ref)
-    if attn_chain.STATS["epilogue"] > before:
-        COUNTS[branch] += 1
-        if COUNTS[branch] == 1:
+    if _C_ATTN_CHAIN_EPILOGUE[0] > before:
+        engagement.bump(f"qsa.epilogue.{branch}")
+        if engagement.value(f"qsa.epilogue.{branch}") == 1:
             logger.info(
                 "Qwen4 attention epilogue fused (%s attention: transpose + sigmoid gate, one launch)",
                 branch,

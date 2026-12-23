@@ -7,6 +7,7 @@ import os
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from yunshu_engine import settings
@@ -112,20 +113,24 @@ def config_set(
     name = _name(key)
     if settings.REGISTRY[name].type == "path":
         value = os.path.abspath(os.path.expanduser(value))
+    secret = settings.REGISTRY[name].secret
     try:
         target = settings.write_config_value(name, value, file)
     except (settings.SettingError, OSError) as exc:
+        if secret and value:
+            exc = type(exc)(str(exc).replace(value, "***"))
         fail(
             f"{exc}. Check the value, path and permissions; see `yunshu config --all`.",
             code=2,
         )
+    shown = (
+        "***" if secret else settings.mask_url_userinfo(value)
+    )  # never on the screen or in scrollback
     emit(
-        {
-            "name": name,
-            "value": "***" if settings.REGISTRY[name].secret else value,
-            "path": str(target),
-        },
-        human=lambda: console.print(f"{name} = {value}  [dim]({target})[/]"),
+        {"name": name, "value": shown, "path": str(target)},
+        human=lambda: console.print(
+            f"{name} = {escape(shown)}  [dim]({escape(str(target))})[/]", soft_wrap=True
+        ),
     )
     if name in os.environ:
         console.print(

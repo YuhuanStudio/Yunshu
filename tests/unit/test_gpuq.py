@@ -17,7 +17,7 @@ def gpuq(tmp_path, monkeypatch):
     # A private clock: patching sleep/monotonic on the shared time module would also patch other threads.
     module.time = types.SimpleNamespace(**vars(time))
     monkeypatch.setattr(module.paths, "logs", tmp_path)
-    monkeypatch.setattr(module, "_alive", lambda pid: False)
+    monkeypatch.setattr(module, "job_alive", lambda job: False)
     return module
 
 
@@ -113,11 +113,13 @@ def test_adopted_job_ignoring_sigint_is_killed_after_grace(gpuq, tmp_path, monke
     )
     monkeypatch.setattr(gpuq.os, "killpg", lambda pid, sig: sent.append(sig))
     monkeypatch.setattr(
-        gpuq, "_alive", lambda pid: signal.SIGKILL not in sent and clock[0] < 1500
+        gpuq, "job_alive", lambda job: signal.SIGKILL not in sent and clock[0] < 1500
     )
+    monkeypatch.setattr(gpuq, "job_owned", lambda job: True)
     job = {
         "id": "stuck",
         "pid": 123,
+        "pid_start": 900.0,
         "started": 900,
         "state": "running",
         "cancel": True,

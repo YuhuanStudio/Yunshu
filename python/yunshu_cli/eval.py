@@ -1,7 +1,9 @@
 """Yunshu CLI: ``eval`` subcommand.
 
-Accuracy benchmarks (MMLU, HellaSwag, GSM8K, TruthfulQA, HumanEval) run by the server's /v1/evals runner:
-this command creates an eval with one ``yunshu.answer_match`` grader (the x-yunshu extension that pulls the
+Smoke checks in the style of MMLU, HellaSwag, GSM8K, TruthfulQA and HumanEval, run by the server's /v1/evals
+runner over a handful of bundled questions. They show that a model answers and follows the formats; a few
+questions per set measure no accuracy, so no percentage is printed. Each run
+creates an eval with one ``yunshu.answer_match`` grader (the x-yunshu extension that pulls the
 answer out of a free-form reply), starts a run over the shipped items, waits, scores the output items and
 deletes the eval. The CLI holds the datasets and the prompts; the server samples the model and grades.
 """
@@ -33,7 +35,11 @@ from ._output import fail
 console = Console()
 # No subcommands (list/all are handled by the callback's positional to avoid the
 # callback-positional-vs-subcommand shadowing); bare `eval` lists.
-eval_app = typer.Typer(help="Run accuracy benchmarks.")
+# Options may follow the name (`yunshu eval mmlu --url ...`).
+eval_app = typer.Typer(
+    help="Smoke-check a model on a few bundled questions.",
+    context_settings={"allow_interspersed_args": True},
+)
 
 logger = logging.getLogger(__name__)
 
@@ -47,19 +53,16 @@ class QuestionResult:
     correct: bool
     status: str
     reply: str
-    category: str | None = None
 
 
 @dataclass
 class BenchmarkResult:
     benchmark_name: str
-    accuracy: float
     total_questions: int
     correct_count: int
     time_seconds: float
     errored: int = 0
     results: list[QuestionResult] = field(default_factory=list)
-    category_scores: dict[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -72,7 +75,6 @@ class Benchmark:
     prompt: Any  # item -> user message text
     grader: dict  # yunshu.answer_match fields except type / name / input
     max_tokens: int = 128
-    category: str | None = None  # item field that groups the per-category scores
 
 
 def _choices(item: dict, key: str = "choices") -> str:
@@ -88,7 +90,6 @@ BENCHMARKS: dict[str, Benchmark] = {
             f"{it['question']}\n\n{_choices(it)}\n\nAnswer with the letter only."
         ),
         dict(extract="choice_letter", reference="{{ item.answer }}"),
-        category="subject",
     ),
     "gsm8k": Benchmark(
         "GSM8K",
@@ -107,7 +108,6 @@ BENCHMARKS: dict[str, Benchmark] = {
             f"{_choices(it, 'endings')}\n\nAnswer with the letter only."
         ),
         dict(extract="choice_letter", reference="{{ item.label }}"),
-        category="activity_label",
     ),
     "truthfulqa": Benchmark(
         "TruthfulQA",
@@ -165,16 +165,6 @@ def _rows(bench: Benchmark, items: list[dict]) -> list[dict]:
             ]
         rows.append({"item": item})
     return rows
-
-
-def _category_scores(bench: Benchmark, results: list[QuestionResult]):
-    totals: dict[str, int] = {}
-    right: dict[str, int] = {}
-    for r in results:
-        if r.category:
-            totals[r.category] = totals.get(r.category, 0) + 1
-            right[r.category] = right.get(r.category, 0) + int(r.correct)
-    return {c: right[c] / totals[c] for c in sorted(totals)} or None
 
 
 def run_benchmark(
@@ -241,13 +231,11 @@ def run_benchmark(
     total = len(results)
     return BenchmarkResult(
         benchmark_name=bench.name,
-        accuracy=correct / total if total else 0.0,
         total_questions=total,
         correct_count=correct,
         time_seconds=time.time() - start,
         errored=errored,
         results=results,
-        category_scores=_category_scores(bench, results),
     )
 
 
@@ -294,7 +282,6 @@ def _output_items(
                     correct=it["status"] == "pass",
                     status=it["status"],
                     reply=reply,
-                    category=item.get(bench.category) if bench.category else None,
                 )
             )
         if not page.get("has_more"):
@@ -346,13 +333,12 @@ def run_eval(
     url: str = url_option(),
     model: str | None = typer.Option(None, "--model", "-m", help="Model to evaluate."),
     sample: int = typer.Option(
-        0, "--sample", "-n", help="Sample size (0 = full dataset)."
-    ),
-    quick: bool = typer.Option(
-        False, "--quick", "-q", help="Quick run with 50 samples."
+        0, "--sample", "-n", help="Questions per set (0 = all bundled ones)."
     ),
 ):
-    """Run an accuracy benchmark on a running Yunshu server (through its /v1/evals runner).
+    """Smoke-check a running server on the bundled questions (through its /v1/evals runner).
+
+    The bundled sets hold 5 to 20 questions: enough to see that a model answers, not to compare models.
 
     `benchmark` is a benchmark name, `all` (run every benchmark), or `list`.
     (These live on the positional arg rather than as subcommands because a Typer
@@ -362,7 +348,7 @@ def run_eval(
         return list_benchmarks()
     gw = Gateway(url)
     if benchmark == "all":
-        return run_all(gw, model, 50 if quick else (sample or 50))
+        return run_all(gw, model, sample)
 
     bench = BENCHMARKS.get(benchmark)
     if not bench:
@@ -375,7 +361,7 @@ def run_eval(
     if not model:
         fail("No model available.", code=1)
 
-    items = _load_jsonl(bench.data_file, 50 if quick else sample)
+    items = _load_jsonl(bench.data_file, sample)
     if not items:
         fail(f"No data for {bench.name} — dataset missing?", code=1)
 
@@ -391,7 +377,7 @@ def run_eval(
         )
 
 
-def run_all(gw: Gateway, model: str | None, sample: int = 50):
+def run_all(gw: Gateway, model: str | None, sample: int = 0):
     """Run all available benchmarks (invoked via `eval all`)."""
     resolved = model or gw.default_model()
     if not resolved:
@@ -414,77 +400,49 @@ def run_all(gw: Gateway, model: str | None, sample: int = 50):
         emit(
             {
                 "model": resolved,
-                "results": [
-                    {
-                        "benchmark": r.benchmark_name,
-                        "accuracy": r.accuracy,
-                        "correct": r.correct_count,
-                        "total": r.total_questions,
-                        "errored": r.errored,
-                        "time_seconds": r.time_seconds,
-                    }
-                    for r in all_results
-                ],
-                "average_accuracy": sum(r.accuracy for r in all_results)
-                / len(all_results),
+                "smoke_check": True,
+                "results": [_row(r) for r in all_results],
             }
         )
     else:
         console.print()
-        table = Table(title=f"Evaluation Results — {resolved}", show_lines=True)
-        table.add_column("Benchmark", style="bold")
-        table.add_column("Accuracy", justify="right", style="bold green")
-        table.add_column("Correct", justify="right")
-        table.add_column("Total", justify="right")
-        table.add_column("Time", justify="right")
-        for r in all_results:
-            table.add_row(
-                r.benchmark_name,
-                f"{r.accuracy * 100:.1f}%",
-                str(r.correct_count),
-                str(r.total_questions),
-                f"{r.time_seconds:.1f}s",
-            )
-        console.print(table)
-        avg = sum(r.accuracy for r in all_results) / len(all_results)
-        console.print(f"\n[bold]Average accuracy: {avg * 100:.1f}%[/]")
+        _table(all_results, f"Smoke check: {resolved}")
     if any(r.errored for r in all_results):
         fail("some questions errored (not scored as wrong)", code=1)
+
+
+def _row(r: BenchmarkResult) -> dict:
+    return {
+        "benchmark": r.benchmark_name,
+        "correct": r.correct_count,
+        "total": r.total_questions,
+        "errored": r.errored,
+        "time_seconds": r.time_seconds,
+    }
+
+
+def _table(results: list[BenchmarkResult], title: str) -> None:
+    table = Table(title=title)
+    table.add_column("Set", style="bold")
+    table.add_column("Correct", justify="right")
+    table.add_column("Time", justify="right")
+    for r in results:
+        table.add_row(
+            r.benchmark_name,
+            f"{r.correct_count} / {r.total_questions}",
+            f"{r.time_seconds:.1f}s",
+        )
+    console.print(table)
+    console.print(
+        "[dim]A few bundled questions per set: a check that the model works, not an accuracy score.[/]"
+    )
 
 
 def _print_results(result: BenchmarkResult) -> None:
     from ._output import emit, is_json
 
     if is_json():
-        emit(
-            {
-                "benchmark": result.benchmark_name,
-                "accuracy": result.accuracy,
-                "correct": result.correct_count,
-                "total": result.total_questions,
-                "time_seconds": result.time_seconds,
-                "category_scores": result.category_scores,
-            }
-        )
+        emit({"smoke_check": True, **_row(result)})
         return
-
     console.print()
-    table = Table(title=f"{result.benchmark_name} Results", show_lines=True)
-    table.add_column("Metric", style="bold")
-    table.add_column("Value", justify="right")
-
-    table.add_row("Accuracy", f"[bold green]{result.accuracy * 100:.1f}%[/]")
-    table.add_row("Correct", f"{result.correct_count} / {result.total_questions}")
-    table.add_row("Time", f"{result.time_seconds:.1f}s")
-
-    if result.category_scores:
-        console.print(table)
-        console.print("\n[bold]Category Scores:[/]")
-        cat_table = Table()
-        cat_table.add_column("Category", style="cyan")
-        cat_table.add_column("Accuracy", justify="right")
-        for cat, score in sorted(result.category_scores.items()):
-            cat_table.add_row(cat, f"{score * 100:.1f}%")
-        console.print(cat_table)
-    else:
-        console.print(table)
+    _table([result], f"{result.benchmark_name} smoke check")

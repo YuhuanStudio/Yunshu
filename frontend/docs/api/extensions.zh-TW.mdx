@@ -84,7 +84,9 @@ curl -X DELETE http://localhost:8000/v1/requests/job-7             # cancel it
 
 `percent` 只計算實際運算的 token；前綴快取命中的部分以 `cached_tokens` 回報。非串流請求無法在處理途中回報進度，請用你送出的 id 輪詢 `GET /v1/requests/{request_id}`。
 
-過載時會直接拒絕，而不是無上限地排隊。當處理中的請求已達 `YUNSHU_QUEUE_LIMIT`（預設 64，`0` 表示不限）時，新抵達的 Chat、Completions、Messages、Responses 請求會得到 `429`，帶有 `Retry-After`，以及 `error.x_yunshu` 內容 `{"reason": "queue_full", "queue_depth", "queue_limit", "retry_after_s"}`。當 MLX 記憶體超過 `YUNSHU_MEMORY_PRESSURE_REJECT`（預設為 Metal 工作集的 0.95）且仍有其他請求在執行時，新的生成請求會得到 `503`，reason 為 `memory_pressure`。圖像、語音與嵌入請求（非生成）若在執行中的工作後面等待 120 秒，會得到 `503`，reason 為 `memory_busy`、`Retry-After: 5`，以及 `error.x_yunshu` 內容 `{"reason": "memory_busy", "retry_after_s"}`。閒置的伺服器不會因為記憶體而拒絕請求。
+過載時會直接拒絕，而不是無上限地排隊。當處理中的同等級請求已達 `YUNSHU_QUEUE_LIMIT`（預設 64，`0` 表示不限）時，新抵達的 Chat、Completions、Messages、Responses 請求會得到 `429`，帶有 `Retry-After`，以及 `error.x_yunshu` 內容 `{"reason": "queue_full", "queue_depth", "queue_limit", "retry_after_s"}`。當 MLX 記憶體超過 `YUNSHU_MEMORY_PRESSURE_REJECT`（預設為 Metal 工作集的 0.95）且仍有其他請求在執行時，新的生成請求會得到 `503`，reason 為 `memory_pressure`。圖像、語音與嵌入請求（非生成）若在執行中的工作後面等待 120 秒，會得到 `503`，reason 為 `memory_busy`、`Retry-After: 5`，以及 `error.x_yunshu` 內容 `{"reason": "memory_busy", "retry_after_s"}`。閒置的伺服器不會因為記憶體而拒絕請求。
+
+`X-Yunshu-Class: background` 把請求標為背景，只在沒有互動請求時執行，見[請求等級](/docs/developers/request-classes)。它只能降低等級，未知的值會得到 `400`。
 
 `X-Yunshu-Deadline-Ms: N`（1 到 86,400,000）是你願意等待的牆鐘時間，從抵達起算，含排隊時間。超過後生成會被取消，用戶端收到 `504` 與 code `deadline_exceeded`（Messages 為 `timeout_error`）；若串流已開始，則以一個終止錯誤事件結束。這和請求本文的 `timeout` 欄位不同，後者是讓生成以部分答案結束。
 

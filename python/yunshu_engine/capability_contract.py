@@ -141,6 +141,23 @@ def build_contract(card: Any) -> dict:
     }
 
 
+def _asked_outputs(body: dict):
+    """``(request field, card flag)`` of every constrained form ``body`` asks for."""
+    form = body.get("response_format")
+    kind = form.get("type") if isinstance(form, dict) else None
+    if kind in ("json_object", "json_schema", "regex", "choice", "grammar"):
+        yield f"response_format.type={kind}", kind
+    for field, flag in (
+        ("guided_json", "json_schema"),
+        ("guided_regex", "regex"),
+        ("guided_choice", "choice"),
+        ("guided_grammar", "grammar"),
+        ("grammar", "grammar"),
+    ):
+        if body.get(field):
+            yield field, flag
+
+
 def has_evidence(card: Any) -> bool:
     return bool(card.family or card.architecture)
 
@@ -152,9 +169,23 @@ def unsupported(card: Any, body: dict) -> list[str]:
     out: list[str] = []
     text = card.kind in _TEXT_KINDS
     if not text:
+        if body.get("_generate_text"):
+            out.append(f"a {card.kind} model does not generate text")
         for f in _CONSTRAINT_FIELDS + ("logprobs",):
             if body.get(f):
                 out.append(f"{f}: a {card.kind} model does not generate text")
+    else:
+        # the flags the card advertises are the ones the request is held to
+        flags = build_contract(card)["structured_output"]
+        for field, flag in _asked_outputs(body):
+            have = flags[flag]
+            if not (have["supported"] if isinstance(have, dict) else have):
+                why = (
+                    "" if flag != "grammar" or _llguidance() else " (needs llguidance)"
+                )
+                out.append(f"{field}: {flag} output is not available{why}")
+        if body.get("logprobs") and not (card.logprobs or {}).get("supported"):
+            out.append("logprobs: this model reports none")
     wants_audio = "audio" in (body.get("modalities") or []) or bool(body.get("audio"))
     if wants_audio and "audio" not in set(card.output_modalities):
         out.append("modalities: this model does not produce audio output")
