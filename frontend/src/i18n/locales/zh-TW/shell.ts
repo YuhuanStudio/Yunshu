@@ -77,6 +77,8 @@ const shell = {
   "nav.section.models": "模型",
   "nav.section.develop": "開發",
   "page.overview": "引擎總覽",
+  staleBuild:
+    "這個主控台是用比目前原始碼舊的版本建置的：請執行 pnpm build 後重新整理。",
   newVersion: "有新版本，請重新載入。",
   "page.diagnostics": "引擎診斷",
   "page.models": "模型庫",

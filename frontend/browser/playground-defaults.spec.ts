@@ -53,3 +53,34 @@ test("a memory_busy refusal is waited out once", async ({ page }) => {
     ),
   ).toBe(2);
 });
+
+test("the exported file carries the per-model defaults and import restores them", async ({
+  page,
+}) => {
+  await installEngine(page);
+  await page.goto("/console/#/playground");
+  await page.getByRole("button", { name: /更多取樣參數/ }).click();
+  await page.getByLabel("Top P").fill("0.8");
+  await page.getByRole("button", { name: "設為此模型預設" }).click();
+  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "匯出", exact: true }).click();
+  const file = await (await download).path();
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await page
+    .getByTestId("library-transfer")
+    .locator('input[type="file"]')
+    .setInputFiles(file);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.entries(localStorage)
+          .filter(([k]) => k.startsWith("yunshu.console.playground.defaults:"))
+          .map(([, v]) => v)
+          .join(),
+      ),
+    )
+    .toContain('"topP":0.8');
+});
