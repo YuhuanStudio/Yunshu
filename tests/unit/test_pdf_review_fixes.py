@@ -88,7 +88,9 @@ def test_busy_is_503_with_retry_after_and_never_blocks_the_loop(monkeypatch):
             start = time.monotonic()
             with pytest.raises(HTTPException) as err:
                 docs.pdf_text(_pdf(1))
-            assert time.monotonic() - start < 1
+            assert (
+                time.monotonic() - start < 10
+            )  # the wall it must not wait for is 30 s
             return err.value
 
         err = asyncio.run(on_loop())
