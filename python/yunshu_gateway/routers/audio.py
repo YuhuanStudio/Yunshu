@@ -671,7 +671,8 @@ async def stream_speech(req: TTSRequest, request: Request):
     # Check before the streaming response commits its status.
     try:
         if hasattr(tts_engine, "prepare_language"):
-            await tts_engine.prepare_language(req.input, req.voice, req.language)
+            # resolve_voice converts custom voice objects to a named voice above.
+            await tts_engine.prepare_language(req.input, cast(str, req.voice), req.language)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ImportError as exc:
