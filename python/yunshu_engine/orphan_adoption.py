@@ -118,10 +118,11 @@ def request_key(model: str, messages: Any, params: dict[str, Any]) -> str | None
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def history_of(model: str, messages: Any) -> list[str]:
-    """A conversation as comparable parts: the model, then one string per message."""
+def history_of(model: str, messages: Any, *owner: Any) -> list[str]:
+    """A conversation as comparable parts: whose it is (the model and ``owner``: API key, adapter, cache salt),
+    then one string per message. Only requests of the same owner are the same conversation."""
     return [
-        model,
+        json.dumps([model, *owner], default=repr),
         *(json.dumps(m, sort_keys=True, default=repr) for m in messages or []),
     ]
 

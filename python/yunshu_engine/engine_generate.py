@@ -33,6 +33,7 @@ from .memory_admission import (
     refusal_text,
 )
 from .request import RequestOutput
+from .request_tracker import current_actor
 from .serving.work_scheduler import POLICY
 
 logger = logging.getLogger("yunshu_engine.engine")
@@ -393,6 +394,13 @@ class GenerateMixin:
             getattr(cancel_event, "scheduling_priority", 0)
         ) or not getattr(cancel_event, "cache_store", True)
 
+        # whose conversation this is, read now: an orphan is detached after the request's context is gone
+        owner = (
+            current_actor.get(),
+            kwargs.get("lora_adapter"),
+            kwargs.get("cache_salt"),
+        )
+
         async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
             orphan_adoption.run(
                 key,
@@ -406,7 +414,9 @@ class GenerateMixin:
                 else None,
                 history=None
                 if side
-                else (lambda: orphan_adoption.history_of(self.model_name, msgs)),
+                else (
+                    lambda: orphan_adoption.history_of(self.model_name, msgs, *owner)
+                ),
             )
         ) as stream:
             # Every request counts exactly once, however it ends (finished, error,

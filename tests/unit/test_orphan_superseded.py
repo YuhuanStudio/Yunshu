@@ -26,6 +26,11 @@ def test_what_counts_as_moving_on():
     assert not oa.superseded(old, _h(SYSTEM, _user("another")))  # a sibling subagent
     assert not oa.superseded(old, _h(SYSTEM))
     assert not oa.superseded(old, oa.history_of("other", [SYSTEM, U1, A1]))
+    for owner in (("key:2", None, None), (None, "adapter", None), (None, None, "salt")):
+        assert not oa.superseded(
+            oa.history_of("m", [SYSTEM, U1], None, None, None),
+            oa.history_of("m", [SYSTEM, U1, A1], *owner),
+        ), "another owner's equal history ended the reply"
     later = _h(SYSTEM, U1, A1, _user("two"))
     assert oa.superseded(later, _h(SYSTEM, U1, A1, _user("two, rephrased")))
     assert not oa.superseded(later, _h(SYSTEM, _user("fresh"), A1, _user("two")))
