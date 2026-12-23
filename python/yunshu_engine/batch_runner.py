@@ -3258,7 +3258,7 @@ class BatchRunner(SliceHost):
         key = (id(producer), n, self._producer_dead(producer))
         if key not in asked:
             asked[key] = bool(ready(_keys(producer)[:n], producer.apc_salt))
-        return asked[key]
+        return bool(asked[key])
 
     def _reads_checkpoints_of(self, job: _Job, producer: _Job) -> bool:
         """Whether ``job``'s lookup will use the cache namespace ``producer`` publishes into. The namespace follows
@@ -3284,7 +3284,7 @@ class BatchRunner(SliceHost):
             memo["_wait_salt"] = driver.apc_salt(
                 int(self._driver_extra_hash(job)), drafting, bool(job.ngram)
             )
-        return memo["_wait_salt"] == producer.apc_salt
+        return bool(memo["_wait_salt"] == producer.apc_salt)
 
     def _track_prefix_producer(self, job: _Job):
         if not job.stats.used_apc or not job.cache_store:

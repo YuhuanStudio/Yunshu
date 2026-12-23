@@ -1897,7 +1897,7 @@ class RoundDriver:
             if r.req.handle is not handle:
                 continue
             if r.reference_point is not None and r.reference_point[0] == n:
-                return r.reference_point[4]
+                return cast("str | None", r.reference_point[4])
             if n == r.inline_at:
                 return None  # stored the ordinary way, at the first token
             min_gb = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB"))
@@ -1906,7 +1906,7 @@ class RoundDriver:
             size = 0.0
             for c in self.layer.apc_view(r.cache) if r.cache is not None else []:
                 keys, values = getattr(c, "keys", None), getattr(c, "values", None)
-                if hasattr(keys, "nbytes") and hasattr(values, "nbytes"):
+                if isinstance(keys, mx.array) and isinstance(values, mx.array):
                     size += (keys.nbytes + values.nbytes) * n / max(1, keys.shape[-2])
             if size < min_gb * (1 << 30):
                 return None

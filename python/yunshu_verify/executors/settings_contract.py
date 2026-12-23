@@ -118,7 +118,9 @@ def check_setting(st, s, wanted: set[str], home: Path) -> list[str]:
     if name == "YUNSHU_CONFIG":
         return problems  # the pointer to the config file: its own precedence is the mechanism under test
     sample = _sample(s)
-    if name in st.ENV_ONLY:  # the config file and the console refuse it, with the reason
+    if (
+        name in st.ENV_ONLY
+    ):  # the config file and the console refuse it, with the reason
         try:
             st.write_config_values({name: sample}, home / "config.toml")
             problems.append(f"{name}: environment only, but a config file takes it")
