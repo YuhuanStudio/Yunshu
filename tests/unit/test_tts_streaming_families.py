@@ -96,3 +96,15 @@ def test_orpheus_is_asked_to_stream_whatever_its_config_calls_it():
     model = Orpheus("something_else")
     _first_chunks(_engine(model))
     assert model.asked["stream"] is True
+
+
+def test_csm_streams_one_request_at_a_time():
+    class Sesame(_Model):
+        pass
+
+    Sesame.__module__ = "mlx_audio.tts.models.sesame.sesame"
+    model = Sesame("csm")
+    engine = _engine(model)
+    _first_chunks(engine)
+    assert model.asked["stream"] is True
+    assert isinstance(engine._one_at_a_time(), asyncio.Lock)
