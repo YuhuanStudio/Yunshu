@@ -650,7 +650,8 @@ class HostAdmission:
             return 0
         short = max(0, self.reserve - (host.available + self._reclaimable()))
         if host.level >= LEVEL_WARN:
-            short = max(short, self.reserve // 2)
+            # the kernel is short now: what is missing is wanted back, whatever the caches could still give
+            short = max(short, self.reserve - host.available)
         return short
 
     def snapshot(self) -> dict:

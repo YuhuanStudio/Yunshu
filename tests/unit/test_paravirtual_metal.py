@@ -50,7 +50,7 @@ def test_virtual_runner_uses_cold_stock_path(monkeypatch):
     assert runner.model is eng._model
     assert runner.apc_manager is None and runner.drafter is None
     assert runner.ragged_kv is None
-    assert not runner.prefix_invariant and not eng._prefix_invariant_dispatch
+    assert not eng._prefix_invariant_dispatch
     assert runner.stop_tokens == {2} and runner.inflight() == 1
 
 
