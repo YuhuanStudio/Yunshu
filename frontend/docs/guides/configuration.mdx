@@ -76,7 +76,6 @@ The descriptions below come straight from the settings registry and are in Engli
 | `YUNSHU_MODELS_DIR` | path | unset | platform: unset = ~/.yunshu/models (home-dir convention) | restart | Directory of model folders for multi-model mode (each folder name is a model id). Unset: ~/.yunshu/models (also where `yunshu pull` downloads to). |
 | `YUNSHU_HF_CACHE_MODELS` | bool | on | design: offer already-downloaded HF cache models; models dir wins on clash | live | Multi-model mode: also offer models already in the Hugging Face cache (the models directory wins on name clashes). `yunshu serve -m org/name` uses a cached copy either way. |
 | `YUNSHU_MODEL_TTL_SECONDS` | float | unset | off: unset = never unload | restart | Multi-model mode: unload a model idle for this many seconds. Unset: never. |
-| `YUNSHU_ALLOW_AUTO_LOAD` | bool | off | off: off by default (audio requests rejected) | live | Multi-model mode: let audio requests load a model that is not loaded yet (otherwise they are rejected). |
 | `YUNSHU_MAX_LORAS` | int | 4 |  | reload | Maximum LoRA adapters kept loaded (text models). |
 | `YUNSHU_TRUST_REMOTE_CODE` | bool | off | off: off by default (safety) | reload | Allow Hugging Face tokenizers/processors that need trust_remote_code. |
 | `YUNSHU_WARM_PROMPTS` | str | unset | off: unset = no warmup | reload | Prompts prefilled at startup to warm the prefix cache: '\|\|'-separated text or file paths. |
