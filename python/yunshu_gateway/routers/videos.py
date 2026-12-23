@@ -21,7 +21,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -47,6 +47,8 @@ router = APIRouter(tags=["videos"])
 
 DEFAULT_SIZE = "768x448"
 KEEP_FINISHED = 20  # finished videos (and their files) kept; the oldest go first
+# a video no job names (an earlier process wrote it) is removed once this old
+ORPHAN_AFTER_S = 24 * 3600
 
 
 class VideoCreateRequest(BaseModel):
@@ -114,6 +116,7 @@ class VideoStore:
         self._jobs: dict[str, VideoJob] = {}
         self._root = root
         self._lock: asyncio.Lock | None = None
+        self._swept = False
 
     @property
     def lock(self) -> asyncio.Lock:
@@ -127,7 +130,19 @@ class VideoStore:
 
             self._root = os.path.join(media_dir(), "videos")
         os.makedirs(self._root, exist_ok=True)
+        if not self._swept:
+            self._swept = True
+            self._remove_orphans()
         return self._root
+
+    def _remove_orphans(self) -> None:
+        """Jobs live in memory, so the videos of an earlier process are reachable by nobody. Only old ones go: another
+        server sharing the media directory may still serve a recent one."""
+        limit = time.time() - ORPHAN_AFTER_S
+        for path in Path(cast(str, self._root)).glob("video_*.mp4"):
+            with contextlib.suppress(OSError):
+                if path.stem not in self._jobs and path.stat().st_mtime < limit:
+                    path.unlink()
 
     def add(self, job: VideoJob) -> None:
         self._jobs[job.id] = job

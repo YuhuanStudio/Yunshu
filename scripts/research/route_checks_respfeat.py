@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import base64
 import io
 import json
 import wave
@@ -72,6 +71,8 @@ def sample():
     "POST /v1/audio/voices",
     "POST /v1/audio/voice_consents",
     "GET /v1/audio/voices",
+    "DELETE /v1/audio/voices/{voice_id}",
+    "DELETE /v1/audio/voice_consents/{consent_id}",
     served=True,
 )
 def voices(c: Ctx):
@@ -91,15 +92,14 @@ def voices(c: Ctx):
     expect(voice.object == "audio.voice" and voice.type == "audio_sample", str(voice))
     listed = c.req("GET", "/v1/audio/voices")
     expect(any(v["id"] == voice.id for v in listed.json()["data"]), listed.text[:500])
-    # Clean both metadata and recordings through the bounded Files store.
-    for identifier in (voice.id, consent.json()["id"]):
-        fid = "file_" + identifier.split("_", 1)[1]
-        content = c.req("GET", f"/v1/files/{fid}/content")
-        expect(content.status_code == 200, content.text[:100])
-        recording = content.json()["_recording"]
-        for file_id in (recording, fid):
-            deleted = c.req("DELETE", f"/v1/files/{file_id}")
-            expect(deleted.status_code == 200, deleted.text[:100])
+    for kind, identifier in (
+        ("voices", voice.id),
+        ("voice_consents", consent.json()["id"]),
+    ):
+        deleted = c.req("DELETE", f"/v1/audio/{kind}/{identifier}")
+        expect(deleted.status_code == 200 and deleted.json()["deleted"], deleted.text)
+        again = c.req("DELETE", f"/v1/audio/{kind}/{identifier}")
+        expect(again.status_code == 404, again.text[:100])
 
 
 @check("respfeat-webrtc", "POST /v1/realtime/calls", served=True)

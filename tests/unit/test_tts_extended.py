@@ -6,10 +6,9 @@ class TestTTSRequestExtended:
         from yunshu_gateway.routers.audio import TTSRequest
 
         req = TTSRequest(model="test", input="hello")
-        assert req.top_k == 50
-        assert req.top_p == 0.95
-        assert req.repetition_penalty == 1.0
-        assert req.max_tokens == 4096
+        # unset: the checkpoint's own sampling
+        assert req.top_k is None and req.top_p is None
+        assert req.repetition_penalty is None and req.max_tokens is None
         assert req.ref_audio is None
         assert req.ref_text is None
         assert req.segment_size == 300
