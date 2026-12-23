@@ -72,3 +72,49 @@ def test_wait_until_swallows_probe_errors_then_succeeds():
 
     serverlaunch.wait_until(check, timeout=5, poll=0.01)
     assert len(calls) == 3
+
+
+def test_readiness_probe_marks_internal_request(monkeypatch):
+    seen = {}
+
+    def get(url, timeout, headers):
+        seen.update(headers)
+        return 200, b'{"ready": true}'
+
+    monkeypatch.setattr(serverlaunch, "http_get", get)
+    assert serverlaunch._ready_check("http://127.0.0.1/health/ready")()
+    assert seen == {"X-Yunshu-Internal": "1"}
+
+
+def test_server_readiness_marks_health_and_model_reads(monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from yunshu_verify import target
+
+    server = target.Server.__new__(target.Server)
+    server.model_dir = Path("/unused")
+    server._env = {"YUNSHU_AUTH_TOKEN": "test-token"}
+    server.url = "http://127.0.0.1:12345"
+    server.proc = SimpleNamespace(poll=lambda: None)
+    server.port = 12345
+    server._owns_port = lambda: True
+    server._read_effective = lambda: {}
+    seen = []
+
+    def get(url, **kwargs):
+        seen.append((url, kwargs["headers"]))
+        body = (
+            {"ready": True}
+            if url.endswith("/health/ready")
+            else {"data": [{"id": "m"}]}
+        )
+        return SimpleNamespace(json=lambda: body)
+
+    monkeypatch.setattr(target.httpx, "get", get)
+    server.wait_ready(timeout=5)
+    assert len(seen) == 2
+    assert all(
+        headers == {"X-Yunshu-Internal": "1", "Authorization": "Bearer test-token"}
+        for _, headers in seen
+    )

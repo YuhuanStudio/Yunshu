@@ -478,7 +478,7 @@ async def _run_chat(request: Request, body: dict, *, generate: bool):
                 f"{', '.join(unsupported)} is not supported: the chat template of the "
                 "checkpoint is used (send raw: true to bypass it)",
             )
-        if body.get("raw") or body.get("suffix"):
+        if body.get("raw") or body.get("suffix") is not None:
             return await _run_completion(request, body, model, bool(stream))
         msgs: list[dict] = []
         if body.get("system"):

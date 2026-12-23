@@ -45,12 +45,6 @@
   "legacy:verify.verify_controlnet",
   "legacy:verify.verify_image_lora",
   "legacy:verify.verify_prompt_weighting",
-  "legacy:verify.verify_responses_api",
-  "route:DELETE /v1/yunshu/leases/{lease_id}",
-  "route:GET /v1/yunshu/leases",
-  "route:GET /v1/yunshu/leases/check",
-  "route:GET /v1/yunshu/leases/{lease_id}",
-  "route:POST /v1/yunshu/leases",
-  "route:PUT /v1/yunshu/leases/{lease_id}/hold"
+  "legacy:verify.verify_responses_api"
  ]
 }

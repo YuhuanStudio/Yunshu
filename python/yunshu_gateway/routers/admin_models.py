@@ -343,7 +343,7 @@ def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
 async def starter_models(request: Request) -> dict[str, Any]:
     """Models known to work, with whether each fits this Mac; ``recommended`` marks one to start with."""
     _check_permission(request, "can_manage_models")
-    from yunshu_cli.starters import starters_for
+    from ..starters import starters_for
 
     return {"object": "list", "data": await asyncio.to_thread(starters_for)}
 

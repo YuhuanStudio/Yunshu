@@ -256,7 +256,7 @@ function RequestLane({
             </Slot>
             <span
               title={row.request_id}
-              className="min-w-0 max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground"
+              className="hidden min-w-[10ch] max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground sm:block"
             >
               {row.request_id}
             </span>

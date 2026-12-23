@@ -134,8 +134,7 @@ def list_models(
 def starters():
     """Models that passed the real-server receipt, and which of them fit this Mac's memory."""
     from yunshu_gateway.diagnostics.common import _sysctl
-
-    from .starters import starters_for
+    from yunshu_gateway.starters import starters_for
 
     total = int(_sysctl("hw.memsize") or 0)
     ram = total / 1024**3 if total else None

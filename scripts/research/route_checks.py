@@ -1360,6 +1360,98 @@ def _maintenance_pause(c: Ctx):
     expect(ch.choices, "chat after resume")
 
 
+@check(
+    "job_leases",
+    "GET /v1/yunshu/leases",
+    "POST /v1/yunshu/leases",
+    "GET /v1/yunshu/leases/check",
+    "GET /v1/yunshu/leases/{lease_id}",
+    "PUT /v1/yunshu/leases/{lease_id}/hold",
+    "DELETE /v1/yunshu/leases/{lease_id}",
+    served=True,
+)
+def _job_leases(ctx):
+    """A job outside the server through its life: would it fit, ask, granted, stopped and let go on, given back; and
+    one that dies takes its lease with it."""
+    import subprocess
+    import sys
+
+    import psutil
+
+    def sleeper():
+        return subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(120)"],
+            start_new_session=True,
+        )
+
+    def until(state, lease, within=20.0):
+        end = time.monotonic() + within
+        while lease["state"] != state:
+            expect(time.monotonic() < end, f"still {lease['state']}: {lease['reason']}")
+            r = ctx.req(
+                "GET",
+                f"{base}/{lease['id']}",
+                params={"wait": 2, "seen": lease["mark"]},
+            )
+            expect(r.status_code == 200, f"lease {r.status_code}: {r.text[:200]}")
+            lease = r.json()
+        return lease
+
+    def process_is(state):
+        end = time.monotonic() + 5
+        while (now := psutil.Process(one.pid).status()) != state:
+            if state == "running" and now != psutil.STATUS_STOPPED:
+                return
+            expect(time.monotonic() < end, f"the process is {now}, not {state}")
+            time.sleep(0.05)
+
+    base = "/v1/yunshu/leases"
+    size = (
+        64 << 20
+    )  # more than an idle Python uses: the grant is raised to what a job is seen using
+    one, two = sleeper(), sleeper()
+    try:
+        fits = ctx.req("GET", f"{base}/check", params={"bytes": size}).json()
+        expect(fits["granted"] is True, f"64 MiB does not fit: {fits}")
+        never = ctx.req("GET", f"{base}/check", params={"bytes": 10**13}).json()
+        expect(never["never"] and "never fits" in never["reason"], f"10 TB: {never}")
+
+        body = {"label": "route check", "bytes": size, "pid": one.pid}
+        r = ctx.req("POST", base, json=body)
+        expect(r.status_code == 201, f"ask {r.status_code}: {r.text[:200]}")
+        lease = until("granted", r.json())
+        expect(lease["grant_bytes"] == size, f"grant {lease}")
+        listed = [x["id"] for x in ctx.req("GET", base).json()["data"]]
+        expect(lease["id"] in listed, f"{lease['id']} not in the list")
+        expect(
+            ctx.req("POST", base, json=body).status_code == 400,
+            "one process got two leases",
+        )
+        for on, state in (("true", psutil.STATUS_STOPPED), ("false", "running")):
+            r = ctx.req("PUT", f"{base}/{lease['id']}/hold", params={"on": on})
+            expect(
+                r.status_code == 200 and r.json()["stopped"] is (on == "true"),
+                f"hold {on}: {r.status_code} {r.text[:200]}",
+            )
+            process_is(state)
+        r = ctx.req("DELETE", f"{base}/{lease['id']}")
+        expect(r.json()["state"] == "ended", f"given back: {r.text[:200]}")
+        expect(one.poll() is None, "giving a lease back ended the job")
+
+        r = ctx.req("POST", base, json={**body, "pid": two.pid})
+        other = until("granted", r.json())
+        two.kill()
+        two.wait(10)
+        gone = until("ended", other)
+        expect(gone["reason"] == "exited", f"the job died: {gone}")
+        expect(ctx.req("GET", f"{base}/lease_nope").status_code == 404, "unknown lease")
+    finally:
+        for p in (one, two):
+            if p.poll() is None:
+                p.kill()
+            p.wait(10)
+
+
 @check("models_admin_denied", "POST /v1/models/load", served=False)
 def _models_denied(c: Ctx):
     request = c.http.build_request("POST", "/v1/models/load", json={"model": c.model})

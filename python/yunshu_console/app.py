@@ -575,7 +575,11 @@ def create_app(
             headers.append(("authorization", f"Bearer {_value(engine_token)}"))
         stream_switch = switched
         base = discovery.current_url if discovery is not None else engine_url
-        url = proxy_url(base, path, request.url.query.encode())
+        raw_path = request.scope.get("raw_path", request.url.path.encode())
+        query = request.scope.get("query_string", b"")
+        url = httpx.URL(base).copy_with(
+            raw_path=raw_path + (b"?" + query if query else b"")
+        )
         has_body = (
             request.method not in ("GET", "HEAD", "OPTIONS")
             or "content-length" in request.headers
@@ -693,9 +697,11 @@ async def _proxy_websocket(
     import websockets
     from websockets.typing import Subprotocol
 
-    ws_url = engine_url.replace("http", "ws", 1) + "/" + path
-    if websocket.url.query:
-        ws_url += "?" + websocket.url.query
+    raw_path = websocket.scope.get("raw_path", ("/" + path).encode()).decode("ascii")
+    ws_url = engine_url.replace("http", "ws", 1).rstrip("/") + raw_path
+    query = websocket.scope.get("query_string", b"")
+    if query:
+        ws_url += "?" + query.decode("ascii")
     wanted = websocket.headers.get("sec-websocket-protocol")
     subprotocols = [p.strip() for p in wanted.split(",")] if wanted else None
     extra = {

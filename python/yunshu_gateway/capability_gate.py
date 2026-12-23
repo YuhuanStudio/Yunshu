@@ -49,6 +49,7 @@ def enforce_anthropic(registry: EngineRegistry, req: Any) -> None:
         registry,
         req.model,
         {
+            "_generate_text": True,
             "messages": _dump(req.messages),
             "tools": _dump(req.tools),
             "tool_choice": req.tool_choice,
@@ -64,6 +65,7 @@ def enforce_responses(registry: EngineRegistry, req: Any) -> None:
         registry,
         req.model,
         {
+            "_generate_text": True,
             "messages": _dump(items),
             "tools": _dump(req.tools),
             "tool_choice": req.tool_choice,

@@ -152,6 +152,8 @@ def unsupported(card: Any, body: dict) -> list[str]:
     out: list[str] = []
     text = card.kind in _TEXT_KINDS
     if not text:
+        if body.get("_generate_text"):
+            out.append(f"a {card.kind} model does not generate text")
         for f in _CONSTRAINT_FIELDS + ("logprobs",):
             if body.get(f):
                 out.append(f"{f}: a {card.kind} model does not generate text")

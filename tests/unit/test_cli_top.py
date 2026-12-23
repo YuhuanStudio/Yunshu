@@ -194,6 +194,7 @@ class Fake:
         self.deny: set[str] = {"/debug/kv-cache", "/v1/yunshu/spec-decode"}
         self.fail_status = False
         self.hits: list[str] = []
+        self.internal_headers: list[str | None] = []
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -203,6 +204,7 @@ class Fake:
             def do_GET(self):  # noqa: N802
                 u = urlparse(self.path)
                 fake.hits.append(self.path)
+                fake.internal_headers.append(self.headers.get("X-Yunshu-Internal"))
                 if u.path in fake.deny or (
                     fake.fail_status and u.path == "/v1/yunshu/status"
                 ):
@@ -591,3 +593,13 @@ def test_cli_unreachable_exits_2_with_hint():
 def test_cli_rejects_unknown_sort(fake):
     r = runner.invoke(app, ["top", "--once", "--sort", "nope", "--url", fake.url])
     assert r.exit_code == 2
+
+
+def test_feed_marks_monitoring_reads_internal(fake):
+    feed = top_data.Feed(top_data.Gateway(fake.url))
+    try:
+        feed.poll()
+        assert fake.internal_headers
+        assert all(value == "1" for value in fake.internal_headers)
+    finally:
+        feed.close()
