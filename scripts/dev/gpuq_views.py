@@ -13,7 +13,15 @@ from gpuq_jobs import FINAL, SHORT_MIN, _archived, _jobs, _lane_short, _run_s
 from gpuq_policy import SHORT_SHARE, _eff_priority, _waiting_top, interleave_budget
 from gpuq_process import _draining, job_alive
 from gpuq_serving import load_serving_config
-from gpuq_state import POLL_S, _daemon_running, _read, clock, job_path, paths
+from gpuq_state import (
+    POLL_S,
+    _daemon_running,
+    _read,
+    clock,
+    hold_state,
+    job_path,
+    paths,
+)
 
 _NOISE = ("gpuq:", "[transformers]", "Traceback", "  File ")
 
@@ -267,6 +275,21 @@ def drain_line(jobs: list[dict], now: float) -> str:
     return head + "; the restart waits for " + ", ".join(parts)
 
 
+def hold_line(jobs: list[dict], now: float) -> str:
+    """The operator's hold in one line, with what still runs; '' without one."""
+    held = hold_state(now)
+    if not held:
+        return ""
+    running = [
+        j["id"] for j in jobs if j["state"] == "running" and not j.get("paused")
+    ]
+    until = time.strftime("%m-%d %H:%M", time.localtime(held["until"]))
+    left = (held["until"] - now) / 60
+    why = f" ({held['reason']})" if held.get("reason") else ""
+    line = f"HOLD until {until}, {left:.0f} min left{why}: nothing new starts; `gpuq release` ends it"
+    return line + (f"; still running: {', '.join(running)}" if running else "")
+
+
 def prio_note(j: dict, now: float, wt: int) -> str:
     """'(eff pN)' on a pending job whose effective priority differs from the declared one (a lead cap)."""
     if j.get("state") != "pending":
@@ -288,6 +311,8 @@ def status() -> None:
         print("daemon is down: run `gpuq restart` (or submit a job) to start it")
     if _draining():
         print(drain_line(rows, now))
+    if held := hold_line(rows, now):
+        print(held)
     idle = (
         _read(paths.root / "m3-idle.json")
         if (paths.root / "m3-idle.json").exists()

@@ -12,6 +12,7 @@ without polling anything else.
     gpuq run [opts] -- cmd ...   # submit + wait (drop-in for the old gpu_run.sh)
     gpuq status                  # queue table (paused / waiting-idle / waiting-mem columns)
     gpuq log ID                  # print a job's log
+    gpuq hold --until HH:MM [--reason TEXT]  # start nothing new until then (running jobs go on); `gpuq release` ends it
     gpuq cancel ID               # drop a pending job or stop a running one
     gpuq digest [--label-prefix X] [--since 6h] [--peek]  # jobs finished since the last digest, failures and empty outputs flagged
 
@@ -107,13 +108,14 @@ from gpuq_policy import (  # noqa: E402
 from gpuq_process import (  # noqa: E402
     Pauser,
     _alive,  # noqa: F401  (tests read it via gpuq)
-    _draining,
+    _draining,  # noqa: F401  (tests read it via gpuq)
     _footprint_gb,
     _signal_tree,
     _sweep_group,
     job_alive,
     job_owned,
     proc_start,
+    start_block,
 )
 from gpuq_serving import (  # noqa: E402
     ServingGate,
@@ -499,8 +501,8 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
         return False
     if pauser.job.get("requeued_as"):
         return False  # being stopped for a requeue: the cancel path finishes it
-    if _draining():
-        return False  # a restart is waiting: start nothing new
+    if start_block():
+        return False  # a restart is waiting or the operator holds the queue: start nothing new
     jobs = all_jobs or [j for j in _jobs() if j.get("device", "m5") in {"m5", "any"}]
     yielding = yielding or waiting_parent(pauser.job, jobs)
     pending = _preempting(jobs, jobs)
@@ -1169,6 +1171,49 @@ def _m3_owner_idle(now: float | None = None, probe=None) -> bool:
     return ok
 
 
+def hold_until(text: str, now: float) -> float:
+    """HH:MM as the next such time (epoch seconds)."""
+    try:
+        hour, minute = (int(x) for x in text.split(":"))
+        day = time.localtime(now)
+        at = time.mktime(
+            (day.tm_year, day.tm_mon, day.tm_mday, hour, minute, 0, 0, 0, -1)
+        )
+    except ValueError:
+        raise ValueError(f"--until {text!r}: write HH:MM, for example 14:30") from None
+    if not (0 <= hour < 24 and 0 <= minute < 60):
+        raise ValueError(f"--until {text!r}: write HH:MM, for example 14:30")
+    if at <= now:
+        t = time.localtime(now)
+        at = time.mktime(
+            (t.tm_year, t.tm_mon, t.tm_mday + 1, hour, minute, 0, 0, 0, -1)
+        )
+    return at
+
+
+def hold(until: str, reason: str = "") -> int:
+    """Start nothing new until the given time. What runs keeps running and is named; paused jobs stay paused or continue as
+    production allows. A second hold replaces the first; `release` or the time ends it."""
+    now = clock.now()
+    try:
+        at = hold_until(until, now)
+    except ValueError as e:
+        print(f"gpuq: {e}", file=sys.stderr)
+        return 2
+    paths.root.mkdir(parents=True, exist_ok=True)
+    _write(paths.root / "hold.json", {"until": at, "since": now, "reason": reason})
+    print(gpuq_views.hold_line(_jobs(), now))
+    return 0
+
+
+def release() -> int:
+    held = gpuq_views.hold_state()
+    (paths.root / "hold.json").unlink(missing_ok=True)
+    print("gpuq: released" if held else "gpuq: there was no hold")
+    _poke_daemon()
+    return 0
+
+
 def restart(max_wait_s: float = 4 * 3600, abandon_remote: bool = False) -> int:
     """Restart the daemon without touching a timing measurement: stop dispatching,
     wait until no unpaused local job is running, then replace the daemon. Restarting under
@@ -1390,7 +1435,7 @@ def daemon() -> None:
                 lane in workers
                 or lane == "m3"
                 and (paths.root / "m3-quarantine.json").exists()
-                or _draining()
+                or start_block()
             ):
                 continue
             if lane == "m3" and not _m3_owner_idle():
@@ -1538,6 +1583,14 @@ def main() -> int:
     rp = sub.add_parser("reprioritize")
     rp.add_argument("id")
     rp.add_argument("priority", type=int)
+    hp = sub.add_parser(
+        "hold", help="start nothing new until a time; running jobs go on"
+    )
+    hp.add_argument(
+        "--until", required=True, metavar="HH:MM", help="the next such time"
+    )
+    hp.add_argument("--reason", default="", help="shown in status")
+    sub.add_parser("release", help="end the hold now")
     sub.add_parser("_daemon")
     sub.add_parser("digest", add_help=False)  # flags handled by gpuq_digest.py
     sub.add_parser("report", add_help=False)  # flags handled by gpuq_report.py
@@ -1628,6 +1681,10 @@ def main() -> int:
         print(f"archived {archive_old(days=a.days)} finished jobs into {paths.archive}")
     elif a.op == "restart":
         sys.exit(restart(abandon_remote=a.abandon_remote))
+    elif a.op == "hold":
+        return hold(a.until, a.reason)
+    elif a.op == "release":
+        return release()
     elif a.op == "cancel":
         path = job_path(a.id)
         _patch_job(path, cancel=True)
