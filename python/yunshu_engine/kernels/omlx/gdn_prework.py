@@ -64,38 +64,10 @@ def _kernel():
 
 
 def gdn_prework_fused(qkv, conv_state, conv_w, q_scale, k_scale, hk, hv, dk, dv):
-    """One fused dispatch. qkv [B,S,C], conv_state [B,3,C], conv_w [C,4,1].
-
-    The Qwen3.5 RMS scaling; the kernel source keeps its L2 branch (template L2=0 here) because the source text is
-    pinned byte for byte by the parity fixture.
-    """
-    batch_size = qkv.shape[0]
-    s_len = qkv.shape[1]
-    c_dim = qkv.shape[2]
-    outs = _kernel()(
-        inputs=[qkv, conv_state, conv_w, q_scale, k_scale],
-        template=[
-            ("T", qkv.dtype),
-            ("HK", hk),
-            ("HV", hv),
-            ("DK", dk),
-            ("DV", dv),
-            ("NKEEP", 3),
-            ("C", c_dim),
-            ("S", s_len),
-            ("L2", 0),
-        ],
-        grid=(32, batch_size * s_len, 2 * hk + hv),
-        threadgroup=(32, 1, 1),
-        output_shapes=[
-            (batch_size, s_len, hk, dk),
-            (batch_size, s_len, hk, dk),
-            (batch_size, s_len, hv, dv),
-            (batch_size, 3, c_dim),
-        ],
-        output_dtypes=[qkv.dtype] * 4,
+    """This tree's kernel on the shared launcher (Qwen3.5 RMS scaling, L2=0)."""
+    return gdn_msl.launch_prework(
+        _kernel(), qkv, conv_state, conv_w, q_scale, k_scale, hk, hv, dk, dv
     )
-    return outs
 
 
 def _qwen35_decode_eligible(module, inputs, mask, cache) -> bool:

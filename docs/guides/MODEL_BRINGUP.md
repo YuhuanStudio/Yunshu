@@ -118,12 +118,12 @@ CHECKPOINT_ALIASES = {
    - `adapt_messages`: `False` skips the generic message adapter when the encoder owns message shaping
      (`engine.py:~4468`). DeepSeek-V4 sets it.
    - `thinking_default`: reasoning default when the request does not set one (`engine.py:~3780`). Gemma 4 sets `False`.
-   - `name_hints`: model-name substrings that also select the traits when the `model_type` matches nothing
-     (`registry.traits(model_type, model_name)`).
+   - `name_hints`: model-name substrings that select the traits when no `model_type` matches. Only for a checkpoint that
+     declares nothing else (Qwen3 embedding conversions); never use it when the config or chat template tells.
    - `assistant_setting`: names the setting that selects the family's assistant drafter (Gemma 4: `YUNSHU_GEMMA4_ASSISTANT`).
    - `mtp_head`: the checkpoint's own MTP head (`MtpHead`), loaded as a row drafter by `YUNSHU_GENERIC_HEAD` (GLM-5.3).
-   - `joint_head`, `embedding_instruction`, `tool_format`, `prefill_step_setting`, `draft_block_offset`: see `Traits`.
-   Today `TRAITS` in `arch/generic/__init__.py` declares `qwen3-embedding`, `glm`, `qwen3_5`, `deepseek_v4`, `gemma4` and
+   - `joint_head`, `embedding_instruction`, `prefill_step_setting`, `draft_block_offset`: see `Traits`.
+   Today `TRAITS` in `arch/generic/__init__.py` declares `qwen3-embedding`, `qwen3_5`, `deepseek_v4`, `gemma4` and
    `glm5_next`; `arch/qwen4/__init__.py` declares the Flash-Next ones (prefill step setting, draft block offset 1).
 5. **Single-image models.** `single_image_only_types()` (arch package) lists `model_type`s whose processor takes one image.
    `engine` keeps the first image for them (`engine.py:~4823`). Add the family there, not in engine code.
@@ -234,7 +234,7 @@ The generic layer's memory numbers are measured on the real model, not read only
   prefill-only expansion, plus the chunk workspace.
 - **Decision.** `MemoryGate.decide` (`:549`): with no active row, refuse when the estimate exceeds the free Metal working
   set; otherwise hold while headroom is short, pressure is critical, or swap grew by more than `SWAP_GROWTH_BYTES`
-  (`:43`, 512 MiB). An idle server always admits its first request. Refusals carry `memory_limit` / `prompt_too_long`.
+  (`:43`, 512 MiB). An idle server follows the same rule; a shortage other programs cause ends in `503` `memory_busy` after 5 s. Refusals carry `memory_limit` / `prompt_too_long`.
 - **APC reserve from the same numbers.** Unless `YUNSHU_APC_RESERVE_GB` is set, the gate's
   `apc_reserve_bytes` (`:468`) sets the store reserve: the next request's estimate at the checkpoint's context, less the
   checkpoint's own KV. It is None when the workspace was not measured, and the static reserve applies.

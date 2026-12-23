@@ -96,6 +96,12 @@ def test_qwen_capacity_gate_preserves_existing_partial_prefix():
         _exact_cache={1: entry},
     )
     assert engine._apc_capacity_allows(mx.arange(32226))
+    # the round driver stores under its row salt, not the semantic hash: that entry keeps the cache on too (a 64K 27B turn
+    # with a stored 32K checkpoint and no SSD tier prefilled cold)
+    entry.extra_hash = 999
+    assert engine._apc_capacity_allows(mx.arange(32226))
+    entry.token_ids = tuple(range(1, 1025))  # not a prefix of the prompt
+    assert not engine._apc_capacity_allows(mx.arange(32226))
 
 
 def test_split_prefill_namespace_includes_attention_and_alignment(monkeypatch):

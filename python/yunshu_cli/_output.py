@@ -14,6 +14,7 @@ from typing import Any, Never
 
 from rich.console import Console
 
+from yunshu_common.local_address import is_this_machine
 from yunshu_engine import settings
 
 console = Console()
@@ -35,11 +36,32 @@ def set_json_mode(enabled: bool) -> None:
         sys.stdout = sys.stderr
 
 
-def auth_headers() -> dict[str, str]:
-    """Authorization header from ``YUNSHU_AUTH_TOKEN`` so the CLI can reach the gateway's
-    token-gated monitoring endpoints. Empty when no token is set (open server)."""
+def client_key(url: str, api_key: str | None = None) -> str:
+    """The key to send to ``url``: the one given, else ``YUNSHU_API_KEY``, else, for a server on
+    this Mac only, its ``YUNSHU_AUTH_TOKEN`` (the admin token never leaves the machine by itself)."""
+    key = api_key or settings.get("YUNSHU_API_KEY")
+    if (
+        not key
+        and (token := settings.get("YUNSHU_AUTH_TOKEN"))
+        and is_this_machine(url)
+    ):
+        key = token
+    return key or ""
 
-    tok = settings.get("YUNSHU_AUTH_TOKEN")
+
+def token_withheld(url: str, api_key: str | None = None) -> str:
+    """Why no key is sent although ``YUNSHU_AUTH_TOKEN`` is set; "" when that is not the case."""
+    if client_key(url, api_key) or not settings.get("YUNSHU_AUTH_TOKEN"):
+        return ""
+    return (
+        "YUNSHU_AUTH_TOKEN is this Mac's server token and is not sent to another machine; "
+        "pass --api-key or export YUNSHU_API_KEY."
+    )
+
+
+def auth_headers(url: str, api_key: str | None = None) -> dict[str, str]:
+    """``Authorization`` for a request to ``url``; empty when there is no key for it."""
+    tok = client_key(url, api_key)
     return {"Authorization": f"Bearer {tok}"} if tok else {}
 
 
@@ -70,6 +92,9 @@ def fail(message: str, code: int = 1, **extra: Any) -> Never:
     """
     import typer
 
+    # an address may carry user:password
+    message = settings.mask_url_userinfo(message)
+    extra = {k: settings.mask_url_userinfo(v) for k, v in extra.items()}
     if _json_mode:
         print(
             json.dumps({"error": message, **extra}, ensure_ascii=False, default=str),

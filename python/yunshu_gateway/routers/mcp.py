@@ -55,6 +55,22 @@ def _truncate_tool_result(text: str, max_bytes: int = _MAX_TOOL_RESULT_BYTES) ->
     return truncated + f"\n... [truncated, {len(encoded)} bytes total]"
 
 
+# Images and speech are returned whole or not at all (cut base64 does not decode).
+_MAX_MEDIA_BYTES = 32 * 1024 * 1024
+
+
+def _media_too_large(data: bytes, what: str, req_id: int | str | None) -> dict | None:
+    if len(data) <= _MAX_MEDIA_BYTES:
+        return None
+    message = (
+        f"The {what} is {len(data)} bytes, over the {_MAX_MEDIA_BYTES} a tool result holds; "
+        "ask for a smaller image or shorter text."
+    )
+    return _rpc_response(
+        {"content": [{"type": "text", "text": message}], "isError": True}, req_id
+    )
+
+
 # ── MCP Data Model (Phase 3) ──
 
 
@@ -313,13 +329,13 @@ async def _tool_generate(
         )
         text = state.get("text", "")
 
+        content = [{"type": "text", "text": _truncate_tool_result(text)}]
+        if state.get("finish_reason") == "length":
+            note = f"[cut off at max_tokens={max_tokens}; ask for more to get the rest]"
+            content.append({"type": "text", "text": note})
+
         return _rpc_response(
-            {
-                "content": [
-                    {"type": "text", "text": _truncate_tool_result(text)},
-                ],
-                "isError": False,
-            },
+            {"content": content, "isError": False},
             req_id,
         )
 
@@ -380,14 +396,9 @@ async def _tool_synthesize_speech(
 
         voice = args.get("voice", "alloy")
         wav_bytes = await tts_engine.synthesize(text=text, voice=voice)
-        audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
-
-        # Truncate oversized base64 audio to prevent response explosion
-        audio_data = (
-            audio_b64
-            if len(audio_b64) <= _MAX_TOOL_RESULT_BYTES
-            else audio_b64[:_MAX_TOOL_RESULT_BYTES] + "... [truncated]"
-        )
+        if refused := _media_too_large(wav_bytes, "audio", req_id):
+            return refused
+        audio_data = base64.b64encode(wav_bytes).decode("ascii")
 
         return _rpc_response(
             {
@@ -492,13 +503,9 @@ async def _tool_generate_image(
 
         import base64
 
-        b64 = base64.b64encode(png_bytes).decode("ascii")
-        # Truncate oversized base64 image to prevent response explosion
-        image_data = (
-            b64
-            if len(b64) <= _MAX_TOOL_RESULT_BYTES
-            else b64[:_MAX_TOOL_RESULT_BYTES] + "... [truncated]"
-        )
+        if refused := _media_too_large(png_bytes, "image", req_id):
+            return refused
+        image_data = base64.b64encode(png_bytes).decode("ascii")
         return _rpc_response(
             {
                 "content": [

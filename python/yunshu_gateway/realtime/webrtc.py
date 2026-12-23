@@ -123,6 +123,13 @@ class ChannelSocket:
             self.incoming.get_nowait()
         self.incoming.put_nowait(None)
 
+    def audio_pending(self) -> bool:
+        """Reply audio queued on the media track and not yet played."""
+        return bool(self.output.buffer)
+
+    async def drained(self) -> None:
+        await self.output.drained()
+
     async def receive_text(self):
         message = await self.incoming.get()
         if message is None:
@@ -164,6 +171,11 @@ def output_track():
                     self.space.clear()
                     await self.space.wait()
                 self.buffer.extend(pcm[offset : offset + 960])
+
+        async def drained(self):
+            while self.buffer:
+                self.space.clear()
+                await self.space.wait()
 
         def clear(self):
             self.buffer.clear()

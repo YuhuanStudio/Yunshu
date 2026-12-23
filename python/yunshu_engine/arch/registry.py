@@ -42,7 +42,8 @@ class ArchEntry:
 # Order matters only for pairs (checked first). generic is the fallback; it also serves the families it declares
 # checkpoint aliases for (glm5_next), which it runs through its own upstream forward.
 ENTRIES: tuple[ArchEntry, ...] = (
-    ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe")),
+    # fish_thinker: the Qwen3.5-MoE layers behind an audio tower (arch/fish_omni holds that wrapper)
+    ArchEntry("qwen35", ("qwen3_5", "qwen3_6", "qwen3_5_moe", "fish_thinker")),
     ArchEntry("qwen4", _qwen4_types),
     ArchEntry("yunmo_next", ("yunmo_next",)),
     ArchEntry("generic", ("glm5_next",)),
@@ -223,7 +224,11 @@ def declares(model_type: object, model_name: str = "") -> bool:
 
 
 def traits(model_type: object, model_name: str = "") -> Traits:
-    """Declared ``Traits`` of a config ``model_type`` or model name; the all-default ``Traits()`` when none."""
+    """Declared ``Traits`` of a config ``model_type`` or model name; the all-default ``Traits()`` when none.
+
+    Pass the CHECKPOINT's ``model_type`` (its ``config.json``, the engine's ``_config``), never the loaded model's: a
+    family loader may hand mlx-vlm another name (a ``qwen4_moe`` checkpoint loads as ``qwen4_exp``), and a declaration
+    asked by that name is silently off."""
     found = _declared(model_type, model_name)
     return found[1] if found else Traits()
 

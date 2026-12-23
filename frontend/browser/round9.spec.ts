@@ -121,8 +121,8 @@ const sampleTelemetry = (over: Record<string, unknown> = {}) => ({
   state: "ok",
   sampled_at: Date.now() / 1000,
   interval_s: 1.0,
-  watts: { cpu: 5.0, gpu: 30.5, ane: 0.0, dram: 2.0, package: 37.5 },
-  gpu: { frequency_mhz: 900.0, active_ratio: 0.75 },
+  watts: { cpu: 5.0, gpu: 30.5, ane: 0.0, dram: 2.0, reported_domains_sum: 37.5 },
+  gpu: { frequency_mhz: 900.0, active_residency_ratio: 0.75 },
   temperature: {
     state: "ok",
     die_max_c: 70.0,
@@ -158,7 +158,7 @@ test("host panel: a missing counter is a dash with its reason, never 0", async (
     hostBody(
       sampleTelemetry({
         state: "partial",
-        watts: { cpu: 5.0, gpu: 30.5, ane: null, dram: null, package: null },
+        watts: { cpu: 5.0, gpu: 30.5, ane: null, dram: null, reported_domains_sum: null },
         reasons: {
           "watts.dram": "counter missing",
           "watts.ane": "no ANE channel",

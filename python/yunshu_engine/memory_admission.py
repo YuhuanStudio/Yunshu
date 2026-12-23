@@ -7,8 +7,8 @@ Three pieces, all scheduling only (no output ever changes, only when and where w
   message only when even the minimum does not fit.
 * :class:`MemoryGate` - per-request admission against the *live* host headroom (macOS free +
   inactive + purgeable pages, MLX's reclaimable buffer cache, the kernel pressure level and
-  swap growth). A request that does not fit waits in the queue with a reason; the first request
-  of an idle server is always admitted (nothing to wait for).
+  swap growth). One rule, idle or busy: a request that does not fit waits in the queue with a reason.
+  With nothing running, a shortage other programs cause ends in a retryable refusal after ``IDLE_WAIT_S``.
 * the pressure signal that tells the runner to shed APC RAM entries (to SSD where configured)
   before the kernel starts swapping.
 """
@@ -346,7 +346,11 @@ def plan_load(
 # ---------------------------------------------------------------- admission gate
 MEMORY_LIMIT_MARK = "[memory_limit] "
 PROMPT_TOO_LONG_MARK = "[prompt_too_long] "
+MEMORY_BUSY_MARK = "[memory_busy] "
+# seconds a client waits before retrying a prompt that other work's memory kept out
+BUSY_RETRY_S = 5
 STOPPED_MARK = "[engine_stopped] "
+MEMORY_OTHER_MARK = "[memory_other] "
 
 
 def memory_limit_error(text: str) -> Exception | None:
@@ -356,6 +360,12 @@ def memory_limit_error(text: str) -> Exception | None:
         return EngineStoppedError(text[len(STOPPED_MARK) :])
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
+    if text.startswith(MEMORY_OTHER_MARK):
+        nbytes, _, detail = text[len(MEMORY_OTHER_MARK) :].partition(" ")
+        return OtherModelMemoryError(int(nbytes), detail)
+    if text.startswith(MEMORY_BUSY_MARK):
+        seconds, _, detail = text[len(MEMORY_BUSY_MARK) :].partition(" ")
+        return MemoryBusyError(detail, int(seconds))
     if text.startswith(PROMPT_TOO_LONG_MARK):
         parts = text[len(PROMPT_TOO_LONG_MARK) :].split(" ", 2)
         n, m = int(parts[0]), int(parts[1])
@@ -369,6 +379,10 @@ def refusal_text(exc: BaseException) -> str:
         return STOPPED_MARK + str(exc)
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
+    if isinstance(exc, OtherModelMemoryError):
+        return f"{MEMORY_OTHER_MARK}{exc.other_bytes} {exc.detail}"
+    if isinstance(exc, MemoryBusyError):
+        return f"{MEMORY_BUSY_MARK}{exc.retry_after_s} {exc}"
     return MEMORY_LIMIT_MARK + str(exc)
 
 
@@ -398,6 +412,18 @@ class MemoryAdmissionError(MemoryError):
     Metal memory and take every running request with it): refused with the numbers."""
 
 
+class OtherModelMemoryError(MemoryAdmissionError):
+    """A prompt that fits only without another loaded, idle model. ``str`` is what any caller may
+    read; who may unload a model is also told how much it holds (``wire.errors``)."""
+
+    def __init__(self, other_bytes: int, detail: str = "") -> None:
+        super().__init__(
+            "the server is short of memory for this prompt; shorten it or try later"
+        )
+        self.other_bytes = other_bytes
+        self.detail = detail
+
+
 class MemoryBusyError(MemoryAdmissionError):
     """A non-LLM request waited ``MemoryLedger.HOLD_MAX_S`` for headroom that running work still holds: refused so the
     client can retry (503 + ``Retry-After``), not a request that can never fit."""
@@ -424,7 +450,18 @@ class Decision:
     detail: str = ""
     refuse: bool = False
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
+    idle: bool = False  # held with nothing of ours running: the bounded wait counts
+    busy: bool = False  # a refusal because other programs hold the memory: retry (503), never "prompt too long"
+    short_bytes: int = 0  # held with nothing of ours running: bytes short (release idle caches, then re-judge)
 
+
+# How long a request with nothing else of ours running waits for memory another program holds before it is refused as
+# busy. Our own caches are released at once, so this covers memory being given back right now (a job that is exiting).
+IDLE_WAIT_S = 5.0
+
+# Longest an interactive request is held for memory running requests hold before it is refused as busy (503). The longest
+# wait in a week of production was 473 s (lead/DESIGN_WORKSTATION_CORE.md, decision 3).
+HELD_MAX_S = 600.0
 
 # Flush bytes per prompt token as a multiple of the KV bytes per token. The end-of-prefill flush copies the checkpoint below
 # the final one as well as the final one (the near-final skip is gone): Qwen3.8-27B memory_ladder, peak above the active
@@ -503,6 +540,11 @@ class HostAdmission:
         need = int(estimate * (1 + ESTIMATE_MARGIN))
         return hard is not None and held > 0 and hard - held < need <= hard
 
+    @property
+    def read_at(self) -> float:
+        """When the cached host reading was taken."""
+        return self._cached_at
+
     def forget(self) -> None:
         """Read the host again at the next look: something was just allocated or released."""
         with self._lock:
@@ -520,9 +562,13 @@ class HostAdmission:
             limits.append(cap)
         return min(limits) if limits else None
 
-    def decide(self, estimate: int, committed: int, any_active: bool) -> Decision:
-        """Admit the request or hold it. ``committed`` is the not-yet-materialized part of the
-        requests already running (their KV will still grow into the headroom)."""
+    def decide(
+        self, estimate: int, committed: int, any_active: bool, waited_s: float = 0.0
+    ) -> Decision:
+        """One rule, idle or busy: admit what leaves the reserve free on a calm host, else hold. ``committed`` is the
+        not-yet-materialized part of what is already admitted anywhere in this process. With nothing running a prompt
+        over the working set is refused at once; a shortage other programs cause is held for ``IDLE_WAIT_S``
+        (``waited_s``) and then refused as busy."""
         host = self.host()
         avail = self.available()
         hard = self.hard_free()
@@ -538,10 +584,17 @@ class HostAdmission:
                 refuse=True,
                 limit_bytes=hard,
             )
-        if avail is None or (not any_active):
-            self.last = {"available": avail, "estimate": estimate, "idle_admit": True}
+        if avail is None:
+            self.last = {"available": avail, "estimate": estimate, "unread": True}
             return Decision(True)
         live = avail - committed
+        self.last = {"available": avail, "committed": committed, "estimate": estimate}
+        if not any_active:
+            # nothing of ours is running: waiting can only help a request that does not fit, so what fits (without the
+            # reserve, whatever pressure and swap say) is served at once, as an idle server always served it
+            if estimate <= live:
+                return Decision(True)
+            return self._idle_short(estimate, live, waited_s)
         why = None
         if host is not None and host.level >= LEVEL_CRITICAL:
             why = "host memory pressure is critical"
@@ -556,11 +609,38 @@ class HostAdmission:
                 f"needs {estimate / GIB:.2f} GiB, headroom {max(0, live) / GIB:.2f} GiB "
                 f"(keeping {self.reserve / GIB:.1f} GiB free)"
             )
-        self.last = {"available": avail, "committed": committed, "estimate": estimate}
         if why is None:
             return Decision(True)
         self.hold_checks += 1
         return Decision(False, "memory", why)
+
+    def _idle_short(self, estimate: int, live: int, waited_s: float) -> Decision:
+        """A request that does not fit what is free while nothing of ours runs: release what we keep (``short_bytes``),
+        wait ``IDLE_WAIT_S`` for other programs, then refuse as busy."""
+        self.hold_checks += 1
+        short = estimate - live
+        why = f"needs {estimate / GIB:.2f} GiB, {max(0, live) / GIB:.2f} GiB free"
+        if waited_s < IDLE_WAIT_S:
+            return Decision(
+                False,
+                "memory",
+                f"{why}; waiting up to {IDLE_WAIT_S:.0f} s for other programs",
+                idle=True,
+                short_bytes=short,
+            )
+        # what fits once our own releasable caches go (another host's admission releases them after the verdict)
+        if short <= max(0, int(self.apc_resident())) + self.held_bytes():
+            return Decision(True)
+        return Decision(
+            False,
+            "memory_busy",
+            f"{why} after waiting {IDLE_WAIT_S:.0f} s; other programs hold the memory, "
+            "retry when they are done",
+            refuse=True,
+            idle=True,
+            busy=True,
+            short_bytes=short,
+        )
 
     def pressure_shortfall(self) -> int:
         """Bytes to free from reclaimable caches so the host is back above its reserve (0 when
@@ -780,6 +860,53 @@ class MemoryGate(HostAdmission):
             else:
                 hi = mid - 1
         return lo
+
+
+def prompt_refusal(
+    gate: MemoryGate,
+    prompt_tokens: int,
+    max_tokens: int,
+    limit_bytes: int,
+    other_bytes: int,
+    detail: str,
+    needed_bytes: int | None = None,
+    other_running: bool = False,
+) -> MemoryAdmissionError:
+    """What a refused LLM request is told. "Too long" makes an agent compact its conversation,
+    which cannot be undone, so it is said only when the prompt is too large for this model by
+    itself. ``other_bytes`` is what other models and running work hold, ``needed_bytes`` what
+    this request was actually billed (its estimate may leave out a flush copy or adopted bytes).
+
+    A request that fits without the others is answered "busy, retry" only while something of
+    theirs is running (``other_running``); a model that merely stays loaded will not go away by
+    waiting, so that is a plain memory refusal that says what to unload. A shortage no shorter
+    prompt would cure is the plain refusal too."""
+    other = max(0, other_bytes)
+    fits_alone = needed_bytes is not None and needed_bytes <= limit_bytes + other
+    if not fits_alone:
+        if (
+            gate.max_prompt_tokens(prompt_tokens, max_tokens, limit_bytes)
+            >= prompt_tokens
+        ):
+            return MemoryAdmissionError(detail)
+        alone = gate.max_prompt_tokens(
+            prompt_tokens + 1, max_tokens, limit_bytes + other
+        )
+        if alone < prompt_tokens:
+            return (
+                PromptTooLongError(prompt_tokens, alone, detail)
+                if alone > 0
+                else MemoryAdmissionError(detail)
+            )
+    if not other:
+        return MemoryAdmissionError(detail)
+    if other_running:
+        return MemoryBusyError(
+            f"other models or requests hold the memory this prompt needs ({detail}); "
+            f"retry in {BUSY_RETRY_S} s",
+            BUSY_RETRY_S,
+        )
+    return OtherModelMemoryError(other, detail)
 
 
 # ---------------------------------------------------------------- engine glue

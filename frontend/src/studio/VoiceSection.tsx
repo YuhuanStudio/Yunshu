@@ -38,6 +38,8 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
   const ws = useRef<WebSocket | null>(null);
   const player = useRef<StreamPlayer | null>(null);
   const mic = useRef<{ stop: () => void } | null>(null);
+  // True from the press until release, hang-up or leaving: the permission prompt may answer later.
+  const wanted = useRef(false);
   const turnsRef = useRef(turns);
   turnsRef.current = turns;
   const history = useStudioHistory("voice");
@@ -57,6 +59,7 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
   }, [history, model]);
 
   const hangUp = useCallback(() => {
+    wanted.current = false;
     mic.current?.stop();
     mic.current = null;
     player.current?.stop();
@@ -123,8 +126,14 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
       setError(t("studio.rec.insecure"));
       return;
     }
+    wanted.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // nobody is holding the button any more (a short tap, hang-up, another page): the microphone goes off
+      if (!wanted.current || mic.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
       const ctx = new AudioContext({ sampleRate: 24000 });
       const src = ctx.createMediaStreamSource(stream);
       const proc = ctx.createScriptProcessor(4096, 1, 1);
@@ -148,6 +157,7 @@ export function VoiceSection({ connection, engine }: { connection: Connection; e
     }
   }
   function release() {
+    wanted.current = false;
     if (!talking) return;
     mic.current?.stop();
     mic.current = null;

@@ -65,6 +65,11 @@ def reset() -> None:
     _began = None
 
 
+def overdue() -> bool:
+    """True when a stop is under way and has passed its bound."""
+    return _began is not None and time.monotonic() > _began + total_seconds()
+
+
 def limit(seconds: float) -> float:
     """``seconds``, cut to what is left of the whole stop when one is under way."""
     if _began is None:

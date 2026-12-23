@@ -206,7 +206,7 @@ const shell = {
   "island.mem.reserveTip":
     "Metal 已向系統保留、目前閒置的記憶體，可重用，也會在壓力大時釋放。",
   "island.host.busy": "GPU 忙碌",
-  "island.host.power": "GPU / 合計功耗",
+  "island.host.power": "GPU / 四域合計",
   "island.nav.requests": "請求",
   "island.nav.requestsActive": "{n} 個進行中",
   "island.nav.models": "模型庫",
@@ -232,5 +232,7 @@ const shell = {
   "side.railIdle": "閒置",
   "side.railMore": "還有 {n} 個",
   "engine.live.seconds": "{n} 秒",
+  "footer.engine.pausedHelp": "服務已暫停（{reason}）：推論請求一律拒絕。",
+  "engines.denied": "此金鑰無法列出引擎，需要 admin 權限。",
 };
 export default shell;

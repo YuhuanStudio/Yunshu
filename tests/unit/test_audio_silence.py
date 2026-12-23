@@ -75,7 +75,15 @@ class _Manager:
 
     _entries = {"asr": object()}
 
-    async def get_engine(self, *a, **k):
+    def get_entry(self, model):
+        return self._entries.get(model)
+
+    def resolve_model_id(self, model_id):
+        return None if model_id == "nope" else model_id
+
+    async def get_engine(self, model, *a, **k):
+        if model not in self._entries:
+            raise KeyError(model)
         raise AssertionError("a silent upload must not load the model")
 
 
@@ -108,7 +116,7 @@ def test_a_digitally_silent_upload_returns_empty_without_loading_the_model(clien
 def test_quiet_speech_still_goes_to_the_model(client):
     # the load is attempted (the manager refuses it here): the silent shortcut was not taken
     r = _post(client, _wav(_speechlike(-42)))
-    assert r.status_code == 404  # get_engine's AssertionError becomes "model not found"
+    assert r.status_code == 503  # the load failed, and says so (media routes, as chat)
 
 
 def test_silence_for_an_unknown_model_keeps_the_error(client):

@@ -99,10 +99,16 @@ def main():
     p.add_argument("receipt", type=Path)
     p.add_argument("--baseline", default="main")
     a = p.parse_args()
+    from device_evidence import evidence_device
+
+    records = [json.loads(s) for s in a.results.read_text().splitlines()]
+    device = evidence_device(a.results)
+    for record in records:
+        record.setdefault("device", device)
     print(
         json.dumps(
             summarize(
-                [json.loads(s) for s in a.results.read_text().splitlines()],
+                records,
                 json.loads(a.receipt.read_text()),
                 baseline=a.baseline,
             ),

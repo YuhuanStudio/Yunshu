@@ -109,6 +109,11 @@ class OmniChunk:
     elapsed_s: float = 0.0
 
 
+def cut_at_limit(generated: list[int], limit: int, stops: set[int]) -> bool:
+    """The Thinker used its whole token budget without reaching a stop token."""
+    return len(generated) >= limit and generated[-1] not in stops
+
+
 class OmniEngine:
     """Loads ONE unified omni model (e.g. Qwen3-Omni) resident and streams
     Thinker text + Talker audio. Turns run as round-driver rows."""
@@ -424,11 +429,14 @@ class OmniEngine:
         start = loop.time()
         first_audio: float | None = None
         audio_samples = 0
+        finish_reason = "stop"
         async for kind, data in self._iter_materialized(
             conv, spk, tmax, cancel, cache_store, sampling
         ):
             now = loop.time() - start
-            if kind == "text":
+            if kind == "cut":
+                finish_reason = "length"
+            elif kind == "text":
                 if data:
                     yield OmniChunk("text", data, now)
             elif kind == "audio":
@@ -442,6 +450,7 @@ class OmniEngine:
                 "first_audio_s": first_audio,
                 "audio_seconds": audio_samples / self.sample_rate,
                 "total_s": loop.time() - start,
+                "finish_reason": finish_reason,
             },
             loop.time() - start,
         )
@@ -655,6 +664,8 @@ class OmniEngine:
             generated = await think
             if event.is_set() or (cancel is not None and cancel.is_set()):
                 return
+            if cut_at_limit(generated, tmax, stops):
+                yield ("cut", None)
             generated = thinker_ids(generated, tmax, eos, stops)
             engagement.count("omni_thinker_on_driver")
             self._prev_text_ids = list(generated)

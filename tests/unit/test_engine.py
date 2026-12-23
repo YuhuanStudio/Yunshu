@@ -719,3 +719,16 @@ class TestProcessorThatCountsAudiosItself:
             engine._apply_vlm_template_with_cache(messages, num_audios=1)
             == "tpl audios=1"
         )
+
+
+def test_messages_that_differ_only_in_key_order_render_apart():
+    from yunshu_engine.engine_prompt import _VLMTextPromptCache
+
+    def turn(args):
+        return [
+            {"role": "assistant", "tool_calls": [{"function": {"arguments": args}}]}
+        ]
+
+    one = _VLMTextPromptCache._compute_messages_hash(turn({"a": 1, "b": 2}))
+    two = _VLMTextPromptCache._compute_messages_hash(turn({"b": 2, "a": 1}))
+    assert one != two

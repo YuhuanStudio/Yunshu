@@ -79,6 +79,13 @@ def store_response(response_id: str, payload: dict) -> None:
     size = _payload_bytes(payload)
     cap = _max_bytes()
     with _response_store_lock:
+        before = _response_store.get(response_id)
+        if (
+            before is not None
+            and before.get("status") == "cancelled"
+            and payload.get("status") != "cancelled"
+        ):
+            return  # a cancel is final: the generation ending later does not overwrite it
         _drop(response_id)
         _response_store[response_id] = payload
         _response_store.move_to_end(response_id)

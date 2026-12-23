@@ -208,7 +208,7 @@ const shell: Shape<typeof zh> = {
   "island.mem.reserveTip":
     "Metal 已向系统保留、当前空闲的内存，可复用，压力大时也会释放。",
   "island.host.busy": "GPU 忙碌",
-  "island.host.power": "GPU / 合计功耗",
+  "island.host.power": "GPU / 四域合计",
   "island.nav.requests": "请求",
   "island.nav.requestsActive": "{n} 个进行中",
   "island.nav.models": "模型库",
@@ -234,5 +234,7 @@ const shell: Shape<typeof zh> = {
   "side.railIdle": "空闲",
   "side.railMore": "还有 {n} 个",
   "engine.live.seconds": "{n} 秒",
+  "footer.engine.pausedHelp": "服务已暂停（{reason}）：推理请求一律拒绝。",
+  "engines.denied": "此密钥无法列出引擎，需要 admin 权限。",
 };
 export default shell;

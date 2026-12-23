@@ -364,14 +364,24 @@ def _delivered(dialect: str, stream: bool, response) -> tuple[list, str | None]:
             else:
                 item = ev.get("item") or {}
                 if (
-                    ev["type"].startswith("response.output_item")
+                    ev["type"] == "response.output_item.done"
                     and item.get("type") == "function_call"
                 ):
                     opened[ev["output_index"]] = [item["name"], item["arguments"]]
                 if ev["type"] in ("response.completed", "response.incomplete"):
                     ending = ev["response"]["status"]
-        calls = [tuple(v) for _, v in sorted(opened.items())]
+        # arguments are sent while they are written: what does not parse is a call
+        # that was never completed, and a client that reads it fails instead of running it
+        calls = [tuple(v) for _, v in sorted(opened.items()) if _parses(v[1])]
     return [(n, json.loads(a)) for n, a in calls], ending
+
+
+def _parses(text):
+    try:
+        json.loads(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _script(text, finish):
@@ -405,7 +415,8 @@ async def _over_http(make_app, name, dialect, stream, where, finish):
     r, calls, ending = await _reply(make_app, eng, name, dialect, stream)
     assert calls == [FIRST]
     assert ending == CUT_STOP[dialect]
-    assert "/w/b" not in r.text  # nothing of the dropped call reaches the client
+    if not stream:  # a stream has sent the start of the dropped call, never its end
+        assert "/w/b" not in r.text
 
 
 @pytest.mark.parametrize("where", ["name", "parameter", "string", "between"])
@@ -464,3 +475,24 @@ async def test_a_stop_string_between_parameters_sends_no_half_call(
     eng = _StopStringEngine(_script(text, "stop"))
     _, calls, _ = await _reply(make_app, eng, "upstream:qwen3_coder", dialect, stream)
     assert calls == []
+
+
+# A broken block beside a good call, at the model's own stop: the good call must still be run.
+BROKEN = '<tool_call>\n{"oops": [1, 2\n</tool_call>\n'
+GOOD = '<tool_call>{"name": "Read", "arguments": {"path": "/w/a.py"}}</tool_call>'
+TOOL_END = {"openai": "tool_calls", "anthropic": "tool_use", "responses": "completed"}
+
+
+@pytest.mark.parametrize("finish", ["stop", "length"])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])
+async def test_a_delivered_call_keeps_the_tool_ending(
+    make_app,
+    dialect,
+    stream,
+    finish,  # noqa: F811
+):
+    eng = FakeEngine(_script(BROKEN + GOOD, finish))
+    _, calls, ending = await _reply(make_app, eng, "hermes", dialect, stream)
+    assert calls == [FIRST]
+    assert ending == (TOOL_END if finish == "stop" else CUT_STOP)[dialect]

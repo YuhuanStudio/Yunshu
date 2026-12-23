@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import functools
 import logging
-from typing import Any
+from typing import Any, cast
 
 import mlx.core as mx
+
+from yunshu_engine import module_cache
 
 logger = logging.getLogger(__name__)
 
@@ -268,8 +270,20 @@ def verify_dispatch_mode() -> str:
     return "per_row" if _verify_restack_unprofitable() else "batched"
 
 
-# layer id -> {slot: (per-row slices handed to the row caches, the stacked array they slice)}
-_STACKS: dict[int, dict[int, tuple[list, Any]]] = {}
+# on each layer (``module_cache``): {slot: (per-row slices handed to the row caches, the stacked array they slice)}
+_STACKS = "_yunshu_gdn_stacks"
+
+
+def _memo(layer: Any) -> dict[int, tuple[list, Any]]:
+    memo = module_cache.get(layer, _STACKS)
+    if memo is None:
+        memo = module_cache.put(layer, _STACKS, {})
+    return cast("dict[int, tuple[list, Any]]", memo)
+
+
+def forget(model: Any) -> None:
+    """Drop the stacked row states of one model's layers when its engine stops."""
+    module_cache.drop(model, _STACKS)
 
 
 def _stacked(layer: Any, slot: int, caches: list, tag: str = "") -> Any:
@@ -281,7 +295,7 @@ def _stacked(layer: Any, slot: int, caches: list, tag: str = "") -> Any:
     every such round re-concatenates the rows' states — the miss rate times the state size is the re-stack cost
     the batched paths pay over the per-row loop (SPEC-27 lever d diagnostics)."""
     parts = [c[slot] for c in caches]
-    memo = _STACKS.get(id(layer), {}).get(slot)
+    memo = _memo(layer).get(slot)
     hit = (
         memo is not None
         and len(memo[0]) == len(parts)
@@ -351,7 +365,7 @@ def _batched_decode(
         dk,
         dv,
     )
-    memo = _STACKS.setdefault(id(layer), {})
+    memo = _memo(layer)
     for slot, stacked in ((0, conv_out), (1, state_out)):
         parts = [stacked[i : i + 1] for i in range(rows)]
         memo[slot] = (parts, stacked)
@@ -448,7 +462,7 @@ def _batched_verify(
         dv,
         not deferred,
     )
-    memo = _STACKS.setdefault(id(layer), {})
+    memo = _memo(layer)
     for slot, stacked in ((0, conv_out), (1, state_out)):
         parts = [stacked[i : i + 1] for i in range(rows)]
         memo[slot] = (parts, stacked)

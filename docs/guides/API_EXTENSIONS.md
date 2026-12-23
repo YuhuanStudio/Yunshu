@@ -73,7 +73,7 @@ arrives while `YUNSHU_QUEUE_LIMIT` (default 64) requests are in flight gets `429
 `Retry-After` (the queue's estimated wait, 1-60 s) and `error.x_yunshu` = `{reason: "queue_full",
 queue_depth, queue_limit, retry_after_s}`; while MLX memory is above `YUNSHU_MEMORY_PRESSURE_REJECT`
 (default 0.95 of the Metal working set) *and other requests are running* it gets `503`
-(`memory_pressure`). An idle server never refuses on memory: waiting would not help. Image, speech and embedding requests (not generation) that wait 120 s behind running work get `503` `memory_busy` with `Retry-After: 5` and `error.x_yunshu` `{reason: "memory_busy", retry_after_s}`. Each dialect
+(`memory_pressure`). (That pressure ratio never refuses on an idle server. Admission does: a request the host cannot hold there waits 5 s and gets `503` `memory_busy`.) Image, speech and embedding requests (not generation) that wait 120 s behind running work get `503` `memory_busy` with `Retry-After: 5` and `error.x_yunshu` `{reason: "memory_busy", retry_after_s}`. Each dialect
 gets its own error type (`rate_limit_error` / `overloaded_error` on Messages; `rate_limit_error` /
 `server_error` with `code` on the OpenAI routes), and the OpenAI / Anthropic SDKs already retry both
 statuses and honour `Retry-After`.
@@ -219,7 +219,12 @@ it, and pass a longer `max_s` for a long job. A server started by `yunshu serve`
 posted. `GET /v1/yunshu/maintenance` shows the pause in force. Like
 model load and unload, it needs the operator's access (a token, or the console on this machine).
 Batches wait out a pause (and any other `503` / `529` with `Retry-After`): no line is started while serving is paused,
-the batch stays `in_progress`, and it can still be cancelled or expire.
+the batch stays `in_progress`, and it can still be cancelled or expire. Outside a pause, a line that still gets `503` /
+`529` after 15 minutes is recorded as failed. An OpenAI batch whose result
+files cannot be stored (file store full, result over the file limit, disk full) stays `finalizing` with the reason in
+`errors` and is retried; cancelling it gives the results up.
+Batches and their results are kept for ever unless `YUNSHU_FILES_TTL_DAYS` is set: then a finished batch (Message
+Batches included, whose results exist nowhere else) is deleted with its results that many days after it ended.
 
 ### Errors that say what to do
 
@@ -252,6 +257,10 @@ Responses object (`response.completed` / the JSON body) reports what the server-
 
 While such a stream waits (queue, prefill, a running tool) it keeps sending events (`response.in_progress` on
 Responses, `ping` on Messages while a tool runs), since some clients ignore SSE comments in their idle timers.
+
+On a later turn the model reads each hosted result exactly as it did the first time, also when the client sends the
+call back without it (Responses with `store: false`, matched by item id) or as result blocks (Messages).
+The texts are held in memory per API key; after a restart they are rebuilt from what the client sends.
 
 `GET /v1/models` items carry `yunshu.server_tools` (`web_search.available` / `provider` / `setup`, `web_fetch`,
 `mcp_connector`) so a client or `yunshu launch` knows what the server can run before it sends a request.

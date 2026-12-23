@@ -409,3 +409,72 @@ def test_runner_holders_are_released_by_the_runners_service(monkeypatch):
     monkeypatch.setattr(replay, "clear", lambda: calls.append("replay"))
     assert batch_runner.release_idle_holders() == 42
     assert calls == ["ane", "replay", "spares"]
+
+
+def test_recommended_wired_limit_asks_the_gpu_even_when_the_default_device_is_the_cpu(
+    monkeypatch,
+):
+    """A CPU default device reports no working set (the zero-adapt census runs on it): the GPU's figure is the one asked for."""
+    import mlx.core as mx
+
+    from yunshu_engine import idle_memory
+
+    def info(device=None):
+        if device is mx.gpu:
+            return {"max_recommended_working_set_size": 123}
+        return {"architecture": "x"}  # the CPU default: no working-set keys
+
+    monkeypatch.setattr(mx, "device_info", info, raising=False)
+    assert idle_memory.recommended_wired_limit() == 123
+
+
+def test_the_mac_is_kept_awake_from_the_first_request_until_drained(monkeypatch):
+    from yunshu_engine.power import SleepGuard
+
+    log = []
+    guard = SleepGuard(
+        take=lambda: log.append("take") or 7,
+        give=lambda i: log.append(f"give {i}"),
+    )
+    idle = _make({"busy": False}, [])
+    idle._awake = guard
+    idle.activity()
+    idle.activity()
+    idle.drained()
+    idle.drained()
+    assert log == ["take", "give 7"]
+    idle.activity()
+    idle.close()
+    assert log[-2:] == ["take", "give 7"]
+
+    monkeypatch.setenv("YUNSHU_PREVENT_SLEEP", "0")
+    log.clear()
+    guard.hold()
+    assert log == []
+
+
+def test_a_refused_request_and_a_crashed_slice_leave_no_assertion_behind(monkeypatch):
+    from types import SimpleNamespace
+
+    from yunshu_engine.batch_runner import BatchRunner
+    from yunshu_engine.power import SleepGuard
+
+    log = []
+    runner = BatchRunner(SimpleNamespace(language_model=None), None)
+    guard = SleepGuard(
+        take=lambda: log.append("take") or 7, give=lambda i: log.append("give")
+    )
+    monkeypatch.setattr(runner.ledger.idle(), "_awake", guard)
+    runner._emit = lambda job, item: None
+    runner._stopping = True
+    runner._submit(SimpleNamespace(cancel_event=None))
+    assert log == []
+    runner._stopping = False
+
+    def boom(resubmit):
+        raise ValueError("slice")
+
+    runner._drive_slice_body = boom
+    runner._hold_wired_limit = lambda: None
+    runner._drive_slice()
+    assert log == ["take", "give"]

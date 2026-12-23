@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from yunshu_common import process_group
+from yunshu_engine import paths
 
 Emit = Callable[[dict[str, Any]], None]
 
@@ -64,7 +65,7 @@ class SessionSpec:
     max_output: int = 32768
     reasoning: bool = False
     tools: bool = True
-    home: Path = field(default_factory=lambda: Path.home() / ".yunshu" / "agent")
+    home: Path = field(default_factory=lambda: paths.home() / "agent")
 
 
 class HarnessProcess(ABC):

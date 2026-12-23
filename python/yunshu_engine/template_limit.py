@@ -115,4 +115,4 @@ def install() -> None:
         return _DeadlineTemplate(original(chat_template))
 
     setattr(_compile_jinja_template, _FLAG, True)
-    ctu._compile_jinja_template = _compile_jinja_template
+    setattr(ctu, "_compile_jinja_template", _compile_jinja_template)  # noqa: B010 - wraps upstream cache

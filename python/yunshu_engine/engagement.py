@@ -68,6 +68,17 @@ def cheap(name: str) -> list[int]:
         return _cheap.setdefault(name, [0])
 
 
+def bump(name: str, n: int = 1) -> None:
+    """``cheap(name)[0] += n``: a counter for a site that does not keep its cell."""
+    (_cheap.get(name) or cheap(name))[0] += n
+
+
+def value(name: str) -> int:
+    """What the cheap counter ``name`` counted since the last ``reset``."""
+    cell = _cheap.get(name)
+    return 0 if cell is None else cell[0] - _cheap_base.get(name, 0)
+
+
 def snapshot() -> dict[str, dict]:
     """``{name: {count, last_ms}}``; ``last_ms`` is the last ``timed`` duration, else null."""
     with _lock:

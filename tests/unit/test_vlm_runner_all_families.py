@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import mlx.core as mx
 import mlx.nn as nn
+import numpy as np
 
 from tests.support.async_events import agen, drain
 from yunshu_engine.batch_runner import BatchRunner, RunStats
@@ -225,15 +226,9 @@ def test_restorable_sliding_window_family_gets_checkpoint_apc(monkeypatch):
     eng._executor.shutdown()
 
 
-def test_media_salt_includes_geometry_and_audio_mask_but_not_text_length(monkeypatch):
+def test_media_keys_follow_the_media_and_not_the_text_length(monkeypatch):
     utils = importlib.import_module("mlx_vlm.utils")
-    raw = {
-        "input_ids": mx.array([[1, 2, 3]]),
-        "pixel_values": mx.ones((16, 8)),
-        "image_grid_thw": mx.array([[1, 4, 4]]),
-        "input_features": mx.ones((1, 4, 8)),
-        "feature_attention_mask": mx.array([[1, 1, 1, 0]]),
-    }
+    raw = {"input_ids": mx.array([[1, 2, 3]]), "image_grid_thw": mx.array([[1, 4, 4]])}
     monkeypatch.setattr(utils, "prepare_inputs", lambda *a, **k: dict(raw))
     model = SimpleNamespace(
         config=SimpleNamespace(image_token_index=None),
@@ -241,15 +236,18 @@ def test_media_salt_includes_geometry_and_audio_mask_but_not_text_length(monkeyp
         get_input_embeddings=lambda *a, **k: SimpleNamespace(to_dict=lambda: {}),
     )
     runner = BatchRunner(model, processor=object(), apc_manager=object())
-    salt = runner.prepare_media("one turn")[2]
-    assert runner.prepare_media("same image with additional text")[2] == salt
+    runner._proc_fp = "processor"
+
+    def keys(audio=(0.0, 1.0)):
+        return runner.prepare_media("p", audio=[np.array(audio)])[1]["yunshu_key_ids"]
+
+    first = keys()
+    assert first[0] < 0 and keys() == first
     raw["input_ids"] = mx.array([[1, 2, 3, 4]])
-    assert runner.prepare_media("longer turn")[2] == salt
+    assert keys()[:3] == first  # more text behind the same media
+    assert keys(audio=(0.0, 2.0))[0] != first[0]
     raw["image_grid_thw"] = mx.array([[1, 2, 8]])
-    assert runner.prepare_media("different grid, identical patch pixels")[2] != salt
-    raw["image_grid_thw"] = mx.array([[1, 4, 4]])
-    raw["feature_attention_mask"] = mx.array([[1, 1, 0, 0]])
-    assert runner.prepare_media("different valid audio features")[2] != salt
+    assert keys()[0] != first[0]
 
 
 def test_media_ids_include_wrapper_config_and_native_audio():
@@ -370,7 +368,6 @@ def test_an_image_the_processor_drops_fails_closed(monkeypatch):
         get_input_embeddings=lambda *a, **k: None,
     )
     runner = BatchRunner(model, processor=object())
-    runner._source_image_key_async = lambda paths, idx: None
     with pytest.raises(ValueError, match="no image inputs"):
         runner.prepare_media("<image> read this", image_paths=["page.png"])
 

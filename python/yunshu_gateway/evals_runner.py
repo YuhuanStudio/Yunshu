@@ -24,6 +24,7 @@ from .evals_answer_match import answer_match
 from .evals_grading import lexical, lookup, render
 from .evals_store import EvalStore, get_store, new_id, stored_completions
 from .file_refs import text_of
+from .security import outward
 
 _tasks: dict[str, asyncio.Task] = {}
 _cpu_pool: ThreadPoolExecutor | None = None
@@ -360,7 +361,7 @@ async def process(store: EvalStore, rid: str, app, headers: dict):
         rec["status"] = "in_progress"
         await asyncio.to_thread(store.save_progress, rec)
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app),
+            transport=httpx.ASGITransport(app=app, client=outward.IN_PROCESS),
             base_url="http://yunshu.local",
             headers=headers,
             timeout=None,

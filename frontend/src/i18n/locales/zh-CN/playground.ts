@@ -96,7 +96,8 @@ const playground: Shape<typeof zh> = {
   "doc.hint":
     "PDF、TXT、MD、CSV、JSON，最大 20 MB。PDF 会提取文字；视觉模型另外收到页面图片。",
   "error.docType": "请选择 20 MB 以下的 PDF、TXT、MD、CSV 或 JSON 文件。",
-  "composer.note": "内容只保留在此页。离开测试页会停止生成。",
+  "composer.unstored": "最后的更改尚未保存：浏览器拒绝写入，稍后会重试。",
+  "composer.note": "对话保存在这个浏览器。离开此页时，回复会继续生成。",
   "params.close": "关闭生成参数",
   "panel.toggle": "设置面板",
   "panel.tools": "工具",
@@ -308,6 +309,8 @@ const playground: Shape<typeof zh> = {
   "message.editSave": "保存并发送",
   "message.editCancel": "取消",
   "composer.drop": "拖放图片或文档以附加",
+  "library.history.trimmed": "记录已满：已移除最早的 {count} 段对话",
+  "library.history.forked": "这段对话在别处也被修改；你的版本已另存一份。",
   "library.history.search": "搜索对话",
   "library.history.noMatch": "没有符合的对话。",
   "library.history.rename": "重命名 {title}",

@@ -5,6 +5,11 @@ const errors: Shape<typeof zh> = {
   "status.401": "Authentication failed. Check the access token.",
   "status.403": "You do not have permission for this action.",
   "status.404": "Not found. This engine version may not offer this endpoint.",
+  "status.missing": "The engine does not have the requested model or interface.",
+  "status.413": "The request is too large. Shorten it or remove an attachment.",
+  "status.503": "The engine cannot take the request right now. You can try again.",
+  "status.507": "Not enough memory or storage for this request. Shorten it or unload another model, then retry.",
+  "status.retryAfter": "Retry in {s} s.",
   "status.409":
     "The action conflicts with the engine's current state. Check and try again.",
   "status.429": "Too many requests or the engine is busy. Try again shortly.",

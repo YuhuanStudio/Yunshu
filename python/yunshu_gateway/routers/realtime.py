@@ -11,8 +11,10 @@ from fastapi import APIRouter, WebSocket
 from yunshu_engine import settings
 
 from .. import auth_guard
+from ..audit import resolve_actor
 from ..realtime import client_secrets, events, wire_ga
 from ..realtime.session import RealtimeSession
+from ..security import outward
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -37,12 +39,19 @@ class SessionBindError(Exception):
 class SessionBinding:
     """Who a realtime session runs as and on what, resolved once for a WebSocket upgrade or a WebRTC call."""
 
-    def __init__(self, *, key_id, kind, secret, model, engine):
+    def __init__(self, *, key_id, kind, secret, model, engine, admin=False):
+        self.admin = admin
         self.key_id, self.kind, self.secret = key_id, kind, secret
         self.model, self.engine = model, engine
 
     def apply(self, session: RealtimeSession) -> None:
         session._key_id = self.key_id
+        # whose stored files (saved voices) this session may use, as an HTTP request of the same key would
+        if self.key_id:
+            owner = f"key:{self.key_id}"
+        else:
+            owner = outward.ACTOR if outward.is_lan() else resolve_actor(None)
+        session._access = (owner, self.admin)
         if self.kind is not None:
             session._secret_kind = self.kind
         if self.secret is not None:
@@ -102,8 +111,14 @@ async def resolve_binding(
                 status=500,
                 close_code=1011,
             ) from None
+    admin = secret is None and "admin" in getattr(principal, "scopes", ())
     return SessionBinding(
-        key_id=key_id, kind=kind, secret=secret, model=model, engine=engine
+        key_id=key_id,
+        kind=kind,
+        secret=secret,
+        model=model,
+        engine=engine,
+        admin=admin,
     )
 
 
@@ -119,6 +134,7 @@ async def realtime_endpoint(ws: WebSocket):
     rejected client sees an HTTP 403 handshake failure like on api.openai.com.
     """
     registry = ws.app.state.registry
+    outward.mark(outward.lan_in_open_mode(ws))  # the auth layer does not see sockets
     if not auth_guard.ws_origin_allowed(ws):
         await ws.close(code=1008)
         return

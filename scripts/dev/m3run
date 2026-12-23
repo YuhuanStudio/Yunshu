@@ -10,7 +10,7 @@
 # (client-gone, every 2 s) is the second line of defence when the wrapper is SIGKILLed.
 #
 # The current tree (HEAD plus uncommitted tracked changes) is pushed to the helper's Yunshu checkout and checked
-# out in a detached worktree under .m3-wt/<name>; CMD runs there with that checkout's .venv first on PATH (use
+# out in a detached worktree under .m3-wt/<name>; CMD runs there with the environment of its uv.lock (.m3-home/venvs) first on PATH (use
 # `python -m pytest ...`, not `uv run`), HOME and UV_CACHE_DIR inside the checkout (git-excluded), and
 # M3_MODELS pointing at the synced small models. --model rsyncs a model directory once (kept for later runs);
 # a model path in CMD must use $M3_MODELS/<basename>. Runs are serialized with a lock unless --no-lock (CPU-only).
@@ -315,11 +315,18 @@ run() {
   disown "\$wpid"   # its end (killed by the EXIT trap on a normal finish) is not a job-control message
   git worktree add -q --detach "\$wt" $sha
   $extra_add
-  if [ ! -e .venv/.m5-lock-sha ] || [ "\$(cat .venv/.m5-lock-sha)" != "\$(git rev-parse $sha:uv.lock)" ]; then
-    HOME=\$PWD/.m3-home UV_CACHE_DIR=\$PWD/.uv-cache UV_PROJECT_ENVIRONMENT=\$PWD/.venv \\
-      ~/.local/bin/uv sync -q --frozen --all-extras --dev --project "\$wt"
-    git rev-parse $sha:uv.lock > .venv/.m5-lock-sha
+  # One environment per uv.lock. 12-23: a single .venv was synced to the lock of whichever job came last, also by a --no-lock job while
+  # another one was running: mlx was replaced under a full suite (14 false failures).
+  blob=\$(git rev-parse $sha:uv.lock)
+  venv=\$top/.m3-home/venvs/\${blob:0:16}
+  if [ ! -e "\$venv/.ready" ]; then
+    mkdir -p "\$top/.m3-home/venvs"
+    HOME=\$top/.m3-home UV_CACHE_DIR=\$top/.uv-cache UV_PROJECT_ENVIRONMENT=\$venv /usr/bin/lockf -k "\$top/.m3-home/venvs.lock" /bin/bash -c \\
+      '[ -e "\$1/.ready" ] || { "\$2" sync -q --frozen --all-extras --dev --python 3.13 --project "\$3" && : > "\$1/.ready"; }' _ "\$venv" ~/.local/bin/uv "\$top/\$wt" \\
+      || { echo "m3run: the environment for this uv.lock could not be built" >&2; exit 78; }
   fi
+  touch "\$venv/.ready"
+  find "\$top/.m3-home/venvs" -mindepth 2 -maxdepth 2 -name .ready -mtime +3 -exec dirname {} \; | while read -r old; do rm -rf -- "\$old"; done
   cd "\$wt"
   # byte-code cache across worktrees (m3run_pyc.py): without it every job re-runs pytest's assertion rewrite for every test file
   pycseed=\$top/.m3-home/pyc-seed
@@ -332,7 +339,7 @@ run() {
   export YUNSHU_CACHE_RESERVE_PCT=3 YUNSHU_CACHE_RESERVE_GB=20
   [ ! -x $(q1 "$REPO")/.m3-home/srt/node_modules/.bin/srt ] || export YUNSHU_TEST_SRT_BIN=$(q1 "$REPO")/.m3-home/srt/node_modules/.bin PATH=$(q1 "$REPO")/.m3-home/srt/node_modules/.bin:\$PATH   # scripts/dev/m3_provision_srt.sh: srt + a standalone node
   [ ! -f $(q1 "$REPO")/.m3-home/vocab/ggml-vocab-qwen2.gguf ] || export QWEN_VOCAB_GGUF=$(q1 "$REPO")/.m3-home/vocab/ggml-vocab-qwen2.gguf   # scripts/dev/m3_provision_srt.sh: the vocab the CPU-lane tests build their tokenizer from
-  export PATH=$(q1 "$REPO")/.venv/bin:\$PATH PYTHONPATH=\$PWD/python
+  export PATH=\$venv/bin:\$PATH VIRTUAL_ENV=\$venv PYTHONPATH=\$PWD/python
   t_cmd0=\$(date +%s)
   rc=0
   $(q "$@") || rc=\$?

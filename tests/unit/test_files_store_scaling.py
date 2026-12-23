@@ -92,3 +92,13 @@ def test_a_same_size_rewrite_is_never_served_stale(tmp_path):
     f.write_text(f.read_text().replace('"n": 2', '"n": 3'))
     os.utime(f, ns=(m, m))  # mtime put back: only the ctime shows the change
     assert s.list_batches("openai")[0]["n"] == 3
+
+
+def test_upload_quota_includes_batch_files(tmp_path):
+    from yunshu_gateway.files_store import FileStoreError
+
+    s = FileStore(tmp_path, 1000)
+    s.max_total_bytes = 10
+    s.write_batch_input("batch_000000000000000000000001", b"12345678")
+    with pytest.raises(FileStoreError):
+        s.put(b"123", "upload")

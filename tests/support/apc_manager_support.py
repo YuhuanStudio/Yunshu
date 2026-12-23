@@ -20,7 +20,11 @@ def _cache(n: int):
     rec = ArraysCache(2)
     rec.cache = [mx.ones((1, 4, 8)), mx.ones((1, 2, 3)) * n]
     kv = KVCache()
-    kv.update_and_fetch(mx.ones((1, 1, n, 4)), mx.ones((1, 1, n, 4)))
+    # every cell names its position and dimension, and V differs from K: a wrong slice, donor or swap changes bits.
+    # Position only (not n), so two lengths agree on their shared prefix.
+    keys = (mx.arange(n)[:, None] * 4 + mx.arange(4)[None, :]).astype(mx.float32)
+    keys = keys.reshape(1, 1, n, 4)
+    kv.update_and_fetch(keys, -keys - 0.5)
     mx.eval(rec.cache, kv.keys, kv.values)
     return [rec, kv]
 

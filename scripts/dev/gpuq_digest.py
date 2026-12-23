@@ -98,7 +98,14 @@ def output_problem(path: Path, expect_complete: bool = False) -> Optional[str]:
         if path.is_dir():
             if expect_complete:
                 return "complete requires a file"
-            return None if any(q.is_file() for q in path.rglob("*")) else "empty dir"
+            return (
+                None
+                if any(
+                    q.is_file() and q.name != "gpuq_device.json"
+                    for q in path.rglob("*")
+                )
+                else "empty dir"
+            )
         if not path.exists():
             return "missing"
         if path.stat().st_size == 0:
@@ -194,11 +201,15 @@ def collect(root: Path, since: float, until: float, label_prefix: str = "") -> d
             issues.append(
                 "contended: CPU timing is not trustworthy; rerun after contention"
             )
-        peak, declared = float(j.get("peak_gb") or 0), float(j.get("mem_requested_gb") or j.get("mem_gb") or 0)
+        peak, declared = (
+            float(j.get("peak_gb") or 0),
+            float(j.get("mem_requested_gb") or j.get("mem_gb") or 0),
+        )
         if declared > 0 and peak > declared + 1:
             issues.append(
                 "memory under-declared: peak %.1f GB > declared %.1f GB (wait-mem plans from the declaration; "
-                "raise the submitter's mem_gb to >= %d)" % (peak, declared, int(peak + 3.999))
+                "raise the submitter's mem_gb to >= %d)"
+                % (peak, declared, int(peak + 3.999))
             )
         issues.extend(output_issues(j))
         entry = {

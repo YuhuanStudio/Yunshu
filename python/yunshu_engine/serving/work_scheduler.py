@@ -117,6 +117,12 @@ class Policy:
         return priority >= 0 or not interactive_present or waited_s >= AGING_S
 
     @staticmethod
+    def blocks_later(priority: int, held_s: float) -> bool:
+        """An interactive request held for memory for ``AGING_S`` is not overtaken: no later arrival is admitted
+        until it is. A held auxiliary request blocks nobody."""
+        return priority >= 0 and held_s >= AGING_S
+
+    @staticmethod
     def interactive_present(priorities: Iterable[int], preparing: bool = False) -> bool:
         """True when any interactive request is queued or running; a call still preparing (no row yet) counts
         as interactive until its metadata arrives."""

@@ -9,7 +9,7 @@ import struct
 from typer.testing import CliRunner
 
 from yunshu_cli import cache as cache_cli
-from yunshu_engine.apc import cache_gc, cache_report
+from yunshu_engine.apc import cache_gc, cache_report, disk_budget
 
 
 def _st(path, payload=b"x" * 64, meta=None, cut=0, extra=b""):
@@ -23,6 +23,8 @@ def _st(path, payload=b"x" * 64, meta=None, cut=0, extra=b""):
     raw += b" " * ((8 - len(raw) % 8) % 8)
     blob = struct.pack("<Q", len(raw)) + raw + payload + extra
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent.name == "ns":  # a namespace of ours carries the marker
+        disk_budget.write_marker(path.parent, None, None)
     path.write_bytes(blob[: len(blob) - cut] if cut else blob)
     return path
 

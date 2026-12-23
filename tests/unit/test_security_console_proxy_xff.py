@@ -86,7 +86,7 @@ async def test_a_proxy_in_front_of_the_console_keeps_the_real_client_visible():
         ("http://evil.example", False),
         ("null", False),
         ("http://127.0.0.1:8100", True),
-        ("http://localhost:8100", True),
+        ("http://localhost:8100", False),  # another origin than the Host it wrote to
         (None, True),
     ],
 )

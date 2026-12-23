@@ -145,6 +145,39 @@ export type Drafts = Record<string, unknown>;
 const same = (a: unknown, b: unknown) =>
   JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/** A list is edited as `a, b`: the items the server gets. */
+export const listItems = (text: string): string[] =>
+  text
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+/** How a row's value reads in its text box. */
+export const fieldText = (value: unknown): string =>
+  value == null
+    ? ""
+    : typeof value === "string"
+      ? value
+      : Array.isArray(value)
+        ? value.join(", ")
+        : JSON.stringify(value);
+
+/** Drafts as the server takes them: a list's typed text becomes an array. */
+export function draftsToSend(
+  rows: readonly ConfigRow[],
+  drafts: Drafts,
+): Drafts {
+  const lists = new Set(
+    rows.filter((r) => r.type === "list").map((r) => r.name),
+  );
+  return Object.fromEntries(
+    Object.entries(drafts).map(([name, v]) => [
+      name,
+      lists.has(name) && typeof v === "string" ? listItems(v) : v,
+    ]),
+  );
+}
+
 /** Set or clear one draft; a draft equal to the current value is not a change. */
 export function withDraft(
   drafts: Drafts,
@@ -153,6 +186,8 @@ export function withDraft(
 ): Drafts {
   const next = { ...drafts };
   const kind = fieldKind(row);
+  if (row.type === "list" && typeof value === "string")
+    value = same(listItems(value), row.value ?? []) ? row.value : value;
   // An empty text box over an unset value is not a change.
   const blank = kind === "text" && value === "" && (row.value ?? "") === "";
   const unchanged =

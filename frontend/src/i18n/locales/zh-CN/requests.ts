@@ -6,6 +6,8 @@ const requests: Shape<typeof zh> = {
   "phase.starting": "准备中",
   "phase.prefill": "预填充",
   "phase.decode": "解码",
+  "phase.ended": "已结束",
+  "phase.unknown": "状态不明",
   "phase.complete": "已结束",
   "outcome.completed": "完成",
   "outcome.cancelled": "已取消",
@@ -398,5 +400,6 @@ const requests: Shape<typeof zh> = {
   "tile.calmPaused": "暂停中",
   "tile.calmRestarting": "引擎重启中",
   "footer.calm": "{state}，结束后自动更新。",
+  "history.limited": "历史不完整：这个控制台只能读到引擎上自己的请求。要记录全部，请给它管理员密钥（YUNSHU_CONSOLE_ENGINE_TOKEN）。",
 };
 export default requests;

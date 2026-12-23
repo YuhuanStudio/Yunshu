@@ -23,7 +23,7 @@ comment. Summary of upstreams and licenses:
 | waybarrios/vllm-mlx | Apache-2.0 | inspired warm-prompt preloading (`warm_prompts.py`) |
 | incoai/splash | Apache-2.0 | inspired lossless (batch-invariant) speculative decoding; credited inside the vendored oMLX kernels |
 | bstnxbt/dflash-mlx, youssofal/MTPLX | Apache-2.0 | credited inside the vendored oMLX kernels |
-| raullenchai/Rapid-MLX | Apache-2.0 | derived `arch/qwen4/kernels/qwen4_moe_prefill.py`, `qwen4_moe_grouped_gemm.py` (Qwen4 MoE prefill: counting sort, fused combine, M5 grouped GEMM for the affine q4 experts) |
+| raullenchai/Rapid-MLX | Apache-2.0 | derived `kernels/moe_prefill.py`, `kernels/moe_grouped_gemm.py`, `arch/qwen4/kernels/qwen4_moe_prefill.py` (Qwen4 MoE prefill: counting sort, fused combine, M5 grouped GEMM for the affine q4 experts) |
 
 Release builds also distribute `mlx` wheels (MIT, Apple copyright; the wheel carries mlx's own LICENSE) built unmodified from the upstream commit pyproject.toml pins, by `scripts/release/pinned_wheels.py`; no source patch is applied by the build.
 
@@ -296,7 +296,7 @@ United Kingdom, the Republic of Korea and the United States of America; the text
 See `docs/guides/VIDEO.md` for what the licence asks of an operator. `appautomaton/mlx-h3` (no licence file) was used only as
 a numerical oracle in a parity script and no code of it is in this repository.
 
-## Rapid-MLX MoE prefill — `python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py` and `qwen4_moe_grouped_gemm.py`
+## Rapid-MLX MoE prefill — `python/yunshu_engine/kernels/moe_prefill.py`, `moe_grouped_gemm.py` and `arch/qwen4/kernels/qwen4_moe_prefill.py`
 
 Derived from https://github.com/raullenchai/Rapid-MLX (Apache-2.0; per-file commits in `vendor.json`):
 `rapid_mlx/kernels/qwen4_moe_prefill.py` @ ebfc1dcc (the 256-bin counting sort that replaces the
@@ -323,6 +323,7 @@ copy of the upstream license text.
 |---|---|---|---|
 | `tests/fixtures/priorfix/qwen3_reranker.jinja` (line 373), `reference/Qwen3-Reranker-0.6B-4bit` (line 3968) | `mlx-community/Qwen3-Reranker-0.6B-4bit`: MLX 4-bit conversion of Qwen/Qwen3-Reranker-0.6B; the vendored file is its `chat_template.jinja` | Apache-2.0 | `vendor.json` entry field; Hugging Face model card `License: apache-2.0` (both repos) |
 | `https://huggingface.co/openjev/openjev-MLX` (line 4313) | `openjev/openjev-MLX`: 8-bit MLX conversion of openjev/openjev, text-only, about 27 GB | cc-by-nc-4.0 (non-commercial) | `vendor.json` entry field; model card `License: cc-by-nc-4.0`. Kind `discovery-only`: nothing is copied into the repo |
+| `tests/fixtures/chat_templates/glm_ocr.json` | the `chat_template.jinja` of `mlx-community/GLM-OCR-bf16` (MLX conversion of zai-org/GLM-OCR), in the fixture JSON | MIT | `vendor.json` entry field; Hugging Face model card `license: mit` |
 | spark-bench | no source in the repo or `vendor.json` | unknown | none. The owner must name the upstream (task row: find the upstream, then add it to `vendor.json` with its license) |
 
 The Qwen3-Reranker license (Apache-2.0) is reproduced by the upstream repository; the vendored chat template keeps its

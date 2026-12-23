@@ -39,6 +39,7 @@ from tests.support.cache_cells import (
     isolated,
     make,
 )  # noqa: E402
+from tests.support.qsa_segments import install_reader  # noqa: E402
 from yunshu_engine import apc_manager as apm  # noqa: E402
 from yunshu_engine import apc_reference, settings  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity as cap  # noqa: E402
@@ -112,6 +113,7 @@ def env(tmp_path, monkeypatch):
         ("seg_rows_max", 2),
     ):
         monkeypatch.setattr(cap, name, value)
+    install_reader(monkeypatch)
     installed = getattr(
         cap._language().QSAKVCache.__dict__.get("update_indexer"),
         "_yunshu_index_capacity",
@@ -679,19 +681,9 @@ M1 = "SPEC-67 M1: a row served from an in-flight write shares state lists and ar
 M2 = "SPEC-67 M2: the SSD writer reads the very cells an adopted tip's row steps"
 KNOWN_DEFECTS: list[tuple[str, set[str], str]] = [
     (
-        "reference_quantized",
-        PLAIN,
-        "the reference checkpoint of an int8 row is built without its scales: the store raises and the checkpoint is lost",
-    ),
-    (
         "reference_snapshot",
         SPLIT,
         "apc_reference.snapshot aliases the QSA tail buffer, which the row rewrites after a merge (no engine caller)",
-    ),
-    (
-        "warm_demotion",
-        {"qsa", "qsa-spare", *SPLIT, "hybrid-qsa", "minimax-m3"},
-        "YUNSHU_APC_WARM cannot size this class (prompt_cache_nbytes raises), so the tier never holds it",
     ),
 ]
 KNOWN = {(h, k): why for h, kinds, why in KNOWN_DEFECTS for k in kinds}
@@ -751,14 +743,17 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:SpillDiskStore.write_now": "queued_write",
     "apc_manager:YunshuAPCManager._apply_inflight_serve": "inflight_serve",
     "apc_manager:YunshuAPCManager._bill_shared_restores.restore_bytes": READS,
+    "apc_manager:YunshuAPCManager._covered_elsewhere": READS,
     "apc_manager:YunshuAPCManager._drain_unpersisted_locked": "ram_lookup",
     "apc_manager:YunshuAPCManager._drop_anchor": DROPS,
+    "apc_manager:YunshuAPCManager._hand_off": "queued_write",
     "apc_manager:YunshuAPCManager._persist_behind": "ram_lookup",
     "apc_manager:YunshuAPCManager._queue_before_adoption": "adoption",
     "apc_manager:SpillDiskStore._serve_capture": "inflight_serve",
     "apc_manager:_owned_cells": "queued_write",
     "apc_manager:own_cache": "queued_write",
-    "apc_manager:own_cache.own": "queued_write",
+    "apc_manager:_own_value": "queued_write",
+    "apc_manager:_pinned_beyond_views": READS,
     "apc_manager:detach_for_writer": "queued_write",
     "apc_manager:YunshuAPCManager._promote_warm": "warm_demotion",
     "apc_manager:YunshuAPCManager._settle_warm": DROPS,

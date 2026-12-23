@@ -178,5 +178,12 @@ const diagnostics: Shape<typeof zh> = {
   "realtime.serverMissing": "The engine does not report this, so none is shown.",
   "realtime.note": "This browser opens /v1/realtime once over {scheme} and waits for the first event. It sends no audio and uses no GPU. It measures the path from this browser to the engine, not speech inference latency.",
   "verdict.waiting": "Waiting for the engine",
+  "health.engine.paused": "Paused",
+  "health.engine.pausedHint": "Serving is paused ({reason}): inference requests get 503.",
+  "health.models.hintPaused": "Models are unloaded while serving is paused.",
+  "health.debug.hintDenied": "/debug/system was refused: this key needs the admin scope. It does not count toward health.",
+  "stat.noAccess": "No access",
+  "stat.denied": "Not allowed: needs the admin scope",
+  "stat.unread": "Could not be read",
 };
 export default diagnostics;

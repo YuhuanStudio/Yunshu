@@ -22,7 +22,8 @@ CONSOLE_SERVICE_LABEL = "com.yuhuanstudio.yunshu.console"
 
 
 def home() -> Path:
-    return Path.home() / ".yunshu"
+    """The state directory (``YUNSHU_HOME``, from the environment only; else ``~/.yunshu``)."""
+    return settings.state_dir()
 
 
 def models_dir() -> Path:

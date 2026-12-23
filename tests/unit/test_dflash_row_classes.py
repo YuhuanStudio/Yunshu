@@ -44,6 +44,9 @@ def test_flash_next_overrides_only_what_differs():
         == {
             "positions",
             "_copyable",
+            # one answer per row per round for the forced window and the copy proposal
+            "_forced",
+            "_copied",
             "_chain",
             "_queue_next",
             # the plain-or-lane mode and the drafter ring's deferred catch-up (a plain step drafts nothing)

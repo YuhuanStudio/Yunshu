@@ -26,6 +26,7 @@
    "_build_qwen4_decode_plan",
    "_build_qwen4_verify_plan",
    "_canonical_projection",
+   "_count_verify_decline",
    "_gdn_dims",
    "_is_qwen4_gdn",
    "_kernel",

@@ -23,9 +23,9 @@ def test_power_frequency_and_snapshot_copy():
     host = sampler.HostSampler()
     host.publish(reading(), 10, {"die_max_c": 70.0}, [300, 600])
     snap = host.snapshot()
-    assert snap["watts"]["package"] == 18
+    assert snap["watts"]["reported_domains_sum"] == 18
     assert snap["gpu"]["frequency_mhz"] == 500
-    assert snap["gpu"]["active_ratio"] == 0.75
+    assert snap["gpu"]["active_residency_ratio"] == 0.75
     snap["watts"]["gpu"] = 100
     assert host.snapshot()["watts"]["gpu"] == 10
     assert sampler.frequency(reading().gpu_states, [300])[0] is None
@@ -291,7 +291,7 @@ def test_invalid_gpu_residency_is_unknown_with_reason(states):
     invalid.gpu_states = states
     host.publish(invalid, 10, {}, [300])
     gpu = host.snapshot()["gpu"]
-    assert gpu["frequency_mhz"] is None and gpu["active_ratio"] is None
+    assert gpu["frequency_mhz"] is None and gpu["active_residency_ratio"] is None
     assert gpu["reason"]
     assert host.snapshot()["watts"]["gpu"] == 10
 
@@ -367,9 +367,116 @@ def test_top_power_line_shows_the_measured_values():
     host = {
         "telemetry": {
             "watts": {"cpu": 3.24, "gpu": 12.5},
-            "gpu": {"frequency_mhz": 1296, "active_ratio": 0.85},
+            "gpu": {"frequency_mhz": 1296, "active_residency_ratio": 0.85},
             "temperature": {"die_max_c": 61.2},
         }
     }
     (line,) = top_view._power(top_data.Snapshot(t=0.0, host=host), 120)
     assert line.plain == "Power   CPU 3.2W GPU 12.5W  gpu 1296 MHz 85%  die 61.2C"
+
+
+def test_sampler_reopens_a_sensor_that_failed_to_open_or_stopped_reading(monkeypatch):
+    from yunshu_engine.telemetry import sampler as sm
+
+    monkeypatch.setattr(sm, "RETRY_FIRST_S", 0.0)
+    opened, closed, published = [], [], []
+
+    class Reader:
+        def __init__(self, broken):
+            self.broken = broken
+
+        def read(self):
+            if self.broken:
+                raise OSError("subscription lost")
+            return object()
+
+        def close(self):
+            closed.append(self)
+
+    def energy():
+        opened.append(1)
+        if len(opened) == 1:
+            raise OSError("IOReport not ready")
+        return Reader(broken=len(opened) == 2)
+
+    def temperature():
+        raise OSError("no HID")
+
+    def table():
+        raise OSError("no pmgr")
+
+    host = sm.HostSampler(0.1, energy, temperature, table)
+
+    def publish(reading, end, temps, freq):
+        published.append((temps, freq))
+        host._stop.set()
+
+    host.publish = publish
+    waits = []
+    monkeypatch.setattr(
+        host._stop, "wait", lambda t: waits.append(t) or host._stop.is_set()
+    )
+    host._run()
+
+    assert len(opened) == 3  # failed open, broken reader, working reader
+    assert len(closed) == 2  # the broken one after its failures, the good one at exit
+    assert waits.count(0.1) == len(waits) >= sm.READ_FAILURES_BEFORE_REOPEN + 2
+    assert published == [({"state": "unknown", "reason": "no HID"}, [])]
+
+
+def test_sampler_retry_delay_doubles_up_to_the_cap():
+    from yunshu_engine.telemetry import sampler as sm
+
+    opened_at = []
+    clock = [0.0]
+
+    def factory():
+        opened_at.append(clock[0])
+        raise OSError("down")
+
+    sensor = sm._Sensor(factory)
+    while clock[0] < 400:
+        assert sensor.get(clock[0]) is None and sensor.reason == "down"
+        clock[0] += 1.0
+    gaps = [b - a for a, b in zip(opened_at, opened_at[1:], strict=False)]
+    assert gaps[:7] == [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0]
+    assert set(gaps[6:]) == {sm.RETRY_MAX_S}
+
+
+def test_a_temperature_reader_that_breaks_after_opening_is_opened_again(monkeypatch):
+    from yunshu_engine.telemetry import sampler as sm
+
+    monkeypatch.setattr(sm, "RETRY_FIRST_S", 0.0)
+    opened, closed = [], []
+
+    class Reader:
+        def die_summary(self):
+            if len(opened) == 1:
+                raise OSError("HID client lost")
+            return {"die_max_c": 50.0}
+
+        def close(self):
+            closed.append(self)
+
+    def factory():
+        opened.append(1)
+        return Reader()
+
+    sensor = sm._Sensor(factory)
+    readings = []
+    for _ in range(sm.READ_FAILURES_BEFORE_REOPEN + 1):
+        sensor.get(time.monotonic())  # the clock drop() reads
+        readings.append(sm.HostSampler._temperatures(sensor))
+    assert len(opened) == 2 and len(closed) == 1
+    assert readings[-1] == {"state": "ok", "die_max_c": 50.0}
+
+
+def test_an_empty_frequency_table_is_not_asked_for_again_every_tick():
+    from yunshu_engine.telemetry import sampler as sm
+
+    asked = []
+    host = sm.HostSampler(0.1, table_factory=lambda: asked.append(1) or [])
+    table = sm._Sensor(host._frequency_table)
+    for tick in range(100):
+        assert table.get(tick * 1.0) is None
+    assert len(asked) == 7  # 0, 1, 3, 7, 15, 31, 63 seconds

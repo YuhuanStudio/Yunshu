@@ -45,6 +45,19 @@ def _is_loopback_request(request: Request) -> bool:
     return is_loopback_peer(request.client.host if request.client else "")
 
 
+def _keyed_console_request(request: Request, auth_token: str | None) -> bool:
+    """The console on this Mac, on an engine with stored keys: no credential, as for its other pages."""
+    from ..local_operator import local_console_route
+    from ..security import key_store
+
+    return (
+        key_store.get_store().has_keys()
+        and not request.headers.get("authorization")
+        and not request.headers.get("x-api-key")
+        and local_console_route(request, auth_token or "")
+    )
+
+
 def _check_permission(request: Request) -> None:
     """Check auth on monitoring endpoints (deny-by-default).
 
@@ -61,6 +74,8 @@ def _check_permission(request: Request) -> None:
     if principal is not None and "admin" in principal.scopes:
         return  # the auth layer admitted an admin-scope key (or the static token)
     auth_token = settings.get("YUNSHU_AUTH_TOKEN")
+    if principal is None and _keyed_console_request(request, auth_token):
+        return
     if (
         not auth_token
         and settings.get_bool("YUNSHU_OBSERVE")
@@ -514,6 +529,7 @@ _APC_GAUGES = (
     ("entries", "apc_entries"),
     ("head_checkpoints", "apc_head_checkpoints"),
     ("disk_bytes", "apc_disk_bytes"),
+    ("disk_written_today_bytes", "apc_disk_written_today_bytes"),
     ("disk_max_bytes", "apc_disk_max_bytes"),
     ("disk_pending_bytes", "apc_disk_pending_bytes"),
     ("warm_bytes", "apc_warm_bytes"),
@@ -772,6 +788,7 @@ async def ssd_cache_stats(request: Request) -> dict[str, Any]:
                         "disk_pending_bytes",
                         "disk_hits",
                         "disk_writes",
+                        "disk_written_today_bytes",
                         "storage_tiers",
                     )
                 },

@@ -145,8 +145,14 @@ const settingdesc = {
     "RAM budget (GiB) for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each). On a prefix hit the drafter starts with the stored window, restoring its acceptance. Lossless: the target verifies every draft. 0 disables.",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "How long a conversation stays active protects its newest checkpoint (tip) from APC budget eviction: the conversation's last store or exact serve refreshes the bound. Default 1800 s covers production turn gaps of 3-17 min; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_PREVENT_SLEEP:
+    "Keeps the Mac from idle-sleeping while a reply is being generated, so that a remote client's reply is not cut off. The display may still sleep. 0 turns it off.",
+  YUNSHU_VISION_CACHE_GB:
+    "RAM for the encoded features of images, kept by content: a turn of a conversation with images encodes only the new ones. Unset: room for 64 screenshots of the loaded model, at most 2% of the Mac's RAM. Given back first under memory pressure. 0 encodes every image in every request.",
+  YUNSHU_TTS_CACHE_DIR:
+    "Folder for the language data a speech model needs (Kokoro's English reader). It is downloaded once, before the first English speech.",
   YUNSHU_APC_MEMORY_GB:
-    "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 32 GiB, and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
+    "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 1 GiB (32 GiB when the SSD tier is off or its volume is nearly full), and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
   YUNSHU_APC_DISK:
     "APC SSD tier: prefix checkpoints that RAM evicts (and, at shutdown, those still resident) are written to disk and read back instead of re-prefilling (bit-exact, lossless; a 27B checkpoint reloads about 20x faster than it prefills). Set 0 to keep the prefix cache in RAM only.",
   YUNSHU_APC_DISK_DIR:
@@ -277,6 +283,10 @@ const settingdesc = {
     "Silero VAD model id when `YUNSHU_REALTIME_VAD=silero`.",
   YUNSHU_REALTIME_TURN_MODEL:
     "Converted Fish ATD checkpoint: `semantic_vad` turn detection (turn start/end, backchannels, held drafts) uses it. Unset: `semantic_vad` runs on the energy VAD.",
+  YUNSHU_REALTIME_AUDIO_INPUT:
+    "Realtime cascade, for a chat model that declares audio input: `direct` sends it the committed audio, `transcript` the ASR model's words. `auto` is `transcript` until a measurement supports hearing. A session may override it with `input_audio_mode`.",
+  YUNSHU_REALTIME_TURN_SESSIONS:
+    "Realtime sessions that may use the turn model at once, 0 for no limit; a session beyond the limit uses the energy VAD, is told so, and takes the next free place. Each holds up to about 0.65 GB and runs every 320 ms on the shared GPU thread.",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime: largest buffered input audio, in bytes.",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
@@ -407,6 +417,12 @@ const settingdesc = {
     "Bind host of the console process. Unset: the engine's host for the sibling, 127.0.0.1 standalone (0.0.0.0 also serves the local network).",
   YUNSHU_CONSOLE_ENGINE:
     "Engine URL the console process watches and proxies to. Unset: the engine that started it, else http://127.0.0.1:8000.",
+  YUNSHU_HOME:
+    "State directory: API keys, console tokens, stored objects, logs and config. A second instance with its own value leaves the first one's alone. Unset: ~/.yunshu.",
+  YUNSHU_OPEN_LAN_TOOLS:
+    "With no token and no API key: let callers from other machines use paid web search, code execution and MCP servers. Off (default): this Mac only.",
+  YUNSHU_AGENT_FROM_LAN:
+    "Let another machine drive the console's coding agent with an admin credential. Off (default): the agent answers only this Mac, where it edits files and runs commands.",
   YUNSHU_AGENT_ROOTS:
     "Directories the console's embedded coding agent may work in, comma-separated (default ~/Projects). The agent opens a project inside one of them and can touch nothing outside; every file write and shell command asks first. Listing a directory lets any console user with the admin scope work under it.",
   YUNSHU_CONSOLE_ENGINE_TOKEN:

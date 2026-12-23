@@ -24,6 +24,16 @@ from yunshu_engine import settings
 from yunshu_gateway.realtime import session as rt
 from yunshu_gateway.routers import realtime as rt_router
 
+
+@pytest.fixture(autouse=True)
+def _a_speech_model_is_loaded(monkeypatch):
+    """These sessions speak through a stand-in; without a loaded speech model a session answers in text."""
+    monkeypatch.setattr(
+        "yunshu_gateway.realtime.session.RealtimeSession._voice_available",
+        lambda self: True,
+    )
+
+
 SCRIPT = (
     pathlib.Path(__file__).resolve().parents[2]
     / "scripts"

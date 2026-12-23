@@ -146,7 +146,8 @@ def main() -> int:
         mgr.media_restore_cost = trained
         rows.append(row)
     server.should_exit = True
-    json.dump({"model_dir": a.model_dir, "rows": rows}, open(a.out, "w"), indent=1)
+    with open(a.out, "w") as out:
+        json.dump({"model_dir": a.model_dir, "rows": rows}, out, indent=1)
     for row in rows:
         line = " | ".join(
             f"{r['name']}: cached {r['cached_tokens']}/{r['prompt_tokens']} ttft {r['ttft_s']:.3f}s" for r in row["requests"]

@@ -99,8 +99,25 @@ def check_file(path: Path) -> tuple[str | None, dict]:
     return None, meta
 
 
-def _is_tmp(name: str) -> bool:
-    return name.endswith(".tmp") or ".tmp." in name
+def _ours(root: Path, p: Path) -> bool:
+    """``p`` lies in a namespace of ours, or in a one-letter bucket of the removed text tier (only its own file
+    names are acted on there). Anything else under the cache directory belongs to someone else: never touched."""
+    from yunshu_engine.apc import disk_budget
+
+    parts = p.relative_to(root).parts
+    if len(parts) < 2:
+        return False
+    top = root / parts[0]
+    if top.is_symlink():
+        return False
+    if disk_budget.is_namespace(top):
+        return True
+    if len(parts) != 2 or not disk_budget._BUCKET.match(parts[0]):
+        return False
+    name = p.name.split(".")[0]
+    if len(name) == 64 and _HEX.match(name):
+        return True
+    return ".safetensors." in p.name and disk_budget.is_tmp(p.name)
 
 
 def scan(
@@ -124,7 +141,10 @@ def scan(
     for e in entries:
         rep.namespaces[e.ns] = rep.namespaces.get(e.ns, 0) + e.size
     dead: dict[str, str] = {}  # namespace -> reason
-    for ns in rep.namespaces:
+    # a namespace without a single checkpoint left is in no entry: list the directories too
+    names = set(rep.namespaces)
+    names.update(d.name for d in disk_budget.namespaces(root))
+    for ns in names:
         if ns == disk_budget.ROOT_NS or not disk_budget.removable_namespace(root / ns):
             continue
         reason = disk_budget.namespace_orphaned(root / ns)
@@ -145,11 +165,14 @@ def scan(
             continue
         if not p.is_file() or p.is_symlink():
             continue
+        if not _ours(root, p):
+            rep.unrecognized += p.suffix == SUFFIX  # reported, never acted on
+            continue
         try:
             st = p.stat()
         except OSError:
             continue
-        if _is_tmp(p.name):
+        if disk_budget.is_tmp(p.name):
             if now - st.st_mtime >= tmp_grace_s:
                 rep.findings.append(Finding(str(p), "tmp-orphan", st.st_size))
             continue

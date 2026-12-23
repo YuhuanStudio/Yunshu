@@ -23,17 +23,17 @@ and adds `telemetry` with an independent 1 Hz cache:
     "state": "ok",
     "sampled_at": 1791400000.0,
     "interval_s": 1.0,
-    "watts": {"cpu": 5.0, "gpu": 30.0, "ane": 0.0, "dram": 2.0, "package": 37.0},
-    "gpu": {"frequency_mhz": 900.0, "active_ratio": 0.75},
+    "watts": {"cpu": 5.0, "gpu": 30.0, "ane": 0.0, "dram": 2.0, "reported_domains_sum": 37.0},
+    "gpu": {"frequency_mhz": 900.0, "active_residency_ratio": 0.75},
     "temperature": {"state": "ok", "die_max_c": 70.0, "die_mean_c": 65.0, "battery_c": null},
     "reasons": {}
   }
 }
 ```
 
-Power is interval energy divided by elapsed seconds. Package watts is the sum of
-the reported CPU/GPU/ANE/DRAM channels, not wall-plug power. GPU MHz is weighted
-by active DVFS residency; active ratio includes idle residency in its denominator.
+Power is interval energy divided by elapsed seconds. `reported_domains_sum` adds the
+reported CPU/GPU/ANE/DRAM channels; it is neither SoC package power nor wall-plug power. GPU MHz is weighted
+by active DVFS residency; active residency ratio includes idle residency in its denominator.
 The frequency table is accepted only if it matches contiguous P1..Pn states.
 Missing counters are null with reasons, never invented zeroes. Unavailable,
 disabled, or stale telemetry returns `state: unknown` with `reason`. Partial
@@ -69,8 +69,8 @@ comparisons. Cancellation reports only observed engine timing, not a forecast.
 
 The existing authenticated `/metrics` scrape adds:
 
-- `yunshu_gpu_watts`, `yunshu_package_watts`
-- `yunshu_gpu_frequency_mhz`, `yunshu_gpu_active_ratio`
+- `yunshu_gpu_watts`, `yunshu_reported_domains_watts`
+- `yunshu_gpu_frequency_mhz`, `yunshu_gpu_active_residency_ratio`
 - `yunshu_die_temperature_celsius` (maximum die temperature)
 - `yunshu_request_energy_joules_total{phase="prefill|decode"}` (session sum of estimates)
 
