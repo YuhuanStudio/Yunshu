@@ -851,15 +851,21 @@ def build_from_settings(
     from yunshu_common.local_address import is_this_machine
 
     # The credential `yunshu service install` left for a keyed engine is the last resort.
-    token = (
-        settings.get("YUNSHU_CONSOLE_ENGINE_TOKEN")
-        or (settings.get("YUNSHU_AUTH_TOKEN") if is_this_machine(url) else None)
-        or (read_console_token() if is_this_machine(url) else None)
-    )
-    lent: Any = token
-    collector: Any = token
-    if is_this_machine(url):
-        creds = credentials.Credentials(token, settings.get("YUNSHU_AUTH_TOKEN"))
+    local = is_this_machine(url)
+
+    def token() -> str | None:
+        return (
+            settings.get("YUNSHU_CONSOLE_ENGINE_TOKEN")
+            or (settings.get("YUNSHU_AUTH_TOKEN") if local else None)
+            or (read_console_token() if local else None)
+        )
+
+    lent: Any = None if local else token()
+    collector: Any = lent
+    if local:
+        creds = credentials.Credentials(
+            token, lambda: settings.get("YUNSHU_AUTH_TOKEN")
+        )
         collector = creds.recorder
         lent = creds.lent
 
