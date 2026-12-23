@@ -157,8 +157,13 @@ name=$(basename "$top")
 # --also-tree is refused first, before the stash / tree hash / cache below touch the repository: a bad spec never costs more than three
 # cheap checks (the runner's 60 s timeout of test_m3run_refuses_a_bad_also_tree_before_it_touches_the_helper died inside those steps)
 # Files git does not know are not shipped: a new test file would not run and the pass count would not say so (R2-TRUST T12).
-new=$(git -C "$top" ls-files --others --exclude-standard -- python tests scripts | head -n 5)
-[ -z "$new" ] || { printf 'm3run: untracked files are not shipped; git add them (or remove them):\n%s\n' "$new" >&2; exit 2; }
+# The whole list first, cut afterwards: under pipefail `git ... | head` died of SIGPIPE on a long list and the refusal had no message (H32).
+new=$(git -C "$top" ls-files --others --exclude-standard -- python tests scripts)
+if [ -n "$new" ]; then
+  echo "m3run: $(wc -l <<<"$new" | tr -d ' ') untracked file(s) are not shipped; git add them (or remove them):" >&2
+  head -n 5 <<<"$new" >&2 || true
+  exit 2
+fi
 # Each ref is resolved once, here: the commit in the cache key is the commit that is pushed.
 xshas=() cacheargs=()
 for spec in "${alsos[@]+"${alsos[@]}"}"; do

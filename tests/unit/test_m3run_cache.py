@@ -299,6 +299,14 @@ def test_a_new_test_file_git_does_not_know_is_refused(tmp_path):
     for opts in ((), ("--committed",)):
         r = run(*opts)
         assert r.returncode == 2 and refused in r.stderr, r.stderr
+    # a long list still gets its message: `git ... | head` under pipefail died without one (H32)
+    for i in range(4000):
+        (repo / "tests" / f"test_generated_file_with_a_long_name_{i:05d}.py").touch()
+    r = run()
+    assert r.returncode == 2 and "4001 untracked file(s)" in r.stderr, r.stderr
+    assert r.stderr.count("tests/test_") <= 6
+    for f in (repo / "tests").glob("test_generated_*"):
+        f.unlink()
     (repo / "notes.txt").write_text("not shipped, not needed")
     (repo / refused).unlink()
     assert "notes.txt" not in run().stderr

@@ -88,6 +88,7 @@ def nothing_ran_error(
         bad = hidden_failure(output_tail, FAILED_COUNTS)
         return (
             f"{HIDDEN} (the command ran pytest and dropped its status) — this is not a pass\n  pytest: {bad}"
+            + WAY_OUT
             if bad
             else None
         )
@@ -98,13 +99,17 @@ def nothing_ran_error(
     if bad and (
         seen or not bad.startswith("ERROR: ")
     ):  # "ERROR: ": a usage error, so nothing ran
-        return f"{HIDDEN} (a pipe or a wrapper dropped pytest's status) — this is not a pass\n  pytest: {bad}"
+        return (
+            f"{HIDDEN} (a pipe or a wrapper dropped pytest's status) — this is not a pass\n  pytest: {bad}"
+            + WAY_OUT
+        )
     if not seen:
         return "m3run: NOTHING RAN (exit 0 but no pytest summary with passed tests in the output) — this is not a pass"
     return None
 
 
 HIDDEN = "m3run: FAILURES HIDDEN BY THE COMMAND'S EXIT 0"
+WAY_OUT = "\n  a run that is meant to fail, or an old log, must not print pytest's own lines: send them to a file"
 SUMMARY_LINE = re.compile(r"\b\d+ passed\b")
 COLLECTED_LINE = re.compile(
     r"^(?:=+ )?(?:\d+/)?[1-9]\d* tests? collected\b(?!.*\berrors?\b)"
