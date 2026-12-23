@@ -1,10 +1,10 @@
 """One real-server pass over the media changes of fix/media-r2 (H84), under gpuq.
 
-    python scripts/research/media_smoke.py <omni> <small vision> <image> <kokoro> <qwen3-asr> <port>
+    python scripts/research/media_smoke.py <omni> <small vision> <image> <kokoro> <qwen3-asr> <voxtral> <port>
 
 ``serve --models-dir`` over the checkpoints: speech as mp3 with a voice option refused and a hinted transcription
 (all loaded on demand), an image edit that loads its model, two spoken turns, unload and see the memory come back (and the
-next request refused, not served by the old model); one Realtime turn with a picture; one picture cancelled by a
+next request refused, not served by the old model); live transcription (Voxtral gives words while the speech goes on, Qwen3-ASR several deltas); one Realtime turn with a picture; one picture cancelled by a
 client that leaves. The server is killed on every exit path. Exits nonzero when a step fails.
 """
 
@@ -180,12 +180,12 @@ def leave_a_picture(port: int, model: str, after_s: float) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 6:
+    if len(argv) != 7:
         print(__doc__)
         return 2
-    dirs = [Path(a) for a in argv[:5]]
-    port = check_port(int(argv[5]))
-    omni, vision, image, tts, asr = (d.name for d in dirs)
+    dirs = [Path(a) for a in argv[:6]]
+    port = check_port(int(argv[6]))
+    omni, vision, image, tts, asr, voxtral = (d.name for d in dirs)
     failed: list[str] = []
 
     def step(name: str, ok: bool, detail: str) -> None:
@@ -267,6 +267,27 @@ def main(argv: list[str]) -> int:
                 code2 == 200 and b"ello" in heard,
                 f"{code2} {heard[:120]!r}",
             )
+            from live_transcript_probe import TEXT, transcribe_live
+
+            code2, pcm = server.call(
+                "/v1/audio/speech",
+                {
+                    "model": tts,
+                    "input": TEXT,
+                    "voice": "marin",
+                    "response_format": "pcm",
+                },
+            )
+            server.call("/v1/models/load", {"model": voxtral})
+            for name in (voxtral, asr):
+                got = transcribe_live(port, name, pcm)
+                live = got["before_end"] > 0 if name == voxtral else got["deltas"] > 1
+                step(
+                    f"live transcription {name}",
+                    live and "fox" in got["transcript"].lower(),
+                    json.dumps({k: v for k, v in got.items() if k != "window"}),
+                )
+            server.call(f"/v1/models/unload/{voxtral}", {})
             code2, raw = server.call(
                 "/v1/images/edits",
                 {
