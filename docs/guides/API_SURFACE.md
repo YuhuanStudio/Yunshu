@@ -244,6 +244,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | POST | `/v1/yunshu/downloads/{job_id}/resume` | Console | extension | Console backend; access: admin |
 | POST | `/v1/yunshu/downloads/{job_id}/first` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/downloads/search` | Console | extension | Console backend, read-only (asks the Hugging Face hub; nothing on the engine changes); access: admin |
+| GET | `/v1/yunshu/downloads/fit` | Console | extension | Console backend, read-only (asks the Hugging Face hub); access: admin |
+| GET | `/v1/yunshu/starters` | Console | extension | Console backend, read-only; access: admin |
 | GET | `/v1/yunshu/downloads/{job_id}` | Console | extension | Console backend, read-only; access: infer |
 | GET | `/v1/yunshu/events` | Yunshu | extension | Status and observability; access: infer |
 | GET | `/v1/yunshu/history` | Yunshu | extension | Status and observability; access: infer |

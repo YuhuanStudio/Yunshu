@@ -100,13 +100,16 @@ def _remote_checks(repo: str, info: dict) -> list[Check]:
     if not fit["disk_ok"]:
         status = "fail"
     else:
-        status = {"wont_fit": "fail", "tight": "warn"}.get(memory.get("verdict"), "ok")
+        status = {"wont_fit": "fail", "tight": "warn"}.get(
+            str(memory.get("verdict")), "ok"
+        )
     return [Check("model fits", status, describe(fit))]
 
 
 def _read_config(path: Path) -> dict:
     try:
-        return json.loads((path / "config.json").read_text())
+        config: dict = json.loads((path / "config.json").read_text())
+        return config
     except (OSError, ValueError):
         return {}
 

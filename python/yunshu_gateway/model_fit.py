@@ -79,7 +79,8 @@ def _hub_config(repo: str, revision: str | None) -> dict:
 
     try:
         path = hf_hub_download(repo, "config.json", revision=revision)
-        return json.loads(Path(path).read_text())
+        config: dict = json.loads(Path(path).read_text())
+        return config
     except Exception:  # noqa: BLE001 - a diffusion pipeline has no config.json at its root
         logger.debug("no config.json for %s", repo, exc_info=True)
         return {}
