@@ -939,3 +939,21 @@ def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
     assert u["input_tokens_details"]["cached_tokens"] == 1000
     sums = m["x_yunshu"]["server_tools"]
     assert (sums["input_tokens"], sums["cached_tokens"]) == (2200, 1900)
+
+
+def test_a_client_function_called_web_search_is_handed_back(make):
+    """The hosted tool moves to another name; the client's call is never run here (B-488)."""
+    fake = FakeSearch()
+    search.set_provider_for_tests(fake)
+    mine = {
+        "type": "function",
+        "name": "web_search",
+        "parameters": {"type": "object", "properties": {"q": {"type": "string"}}},
+    }
+    c, inner = make([[call("web_search", {"q": "my own"})]])
+    m = c.post("/v1/responses", json=body([WS, mine])).json()
+    assert [i["type"] for i in m["output"]] == ["function_call"]
+    assert m["output"][0]["name"] == "web_search"
+    assert not fake.calls
+    names = [t.name for t in inner.requests[0].tools]
+    assert sorted(names) == ["web_search", "web_search_2"]
