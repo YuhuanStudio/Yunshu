@@ -91,6 +91,7 @@ def test_changed_file_is_picked_up(gpuq):
 
 
 class Gate:
+    cfg: dict = {}
     enabled = False
     cfg: dict = {}
     reserve_gb = 0.0

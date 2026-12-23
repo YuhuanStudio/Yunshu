@@ -131,6 +131,10 @@ class Lease:
     used: int = 0  # resident bytes of the tree (footprint without what is swapped out)
     peak: int = 0  # largest footprint
     stopped: bool = False
+    held: bool = False  # its client wants it stopped (another job of the client runs)
+    waits: bool = (
+        False  # its process stopped itself before it asked: the grant continues it
+    )
     stopped_at: float | None = None  # wall clock
     contended_at: float | None = None  # a quiet lease met a request
     granted_at: float | None = None
@@ -230,6 +234,7 @@ class ExternalJobs:
         self._lock = threading.RLock()
         self._leases: dict[str, Lease] = {}
         self._seen = _Clock()
+        self._interactive = False
         self._term_at: dict[str, float] = {}
         self._came_back = False  # a job was revoked: the user is at work, so grants wait ``regrant_s``
         self.version = 0  # grows with every change a waiting client may care about
@@ -248,7 +253,14 @@ class ExternalJobs:
     # -- the client's calls ----------------------------------------------------------------------------
 
     def ask(
-        self, label: str, nbytes: int, pid: int, *, gpu: bool, quiet: bool = False
+        self,
+        label: str,
+        nbytes: int,
+        pid: int,
+        *,
+        gpu: bool,
+        quiet: bool = False,
+        waits: bool = False,
     ) -> Lease:
         """A queued lease for the process tree of ``pid``. ValueError for a process the server must not signal."""
         if nbytes < 0:
@@ -264,6 +276,7 @@ class ExternalJobs:
             bytes=int(nbytes),
             gpu=gpu or quiet,
             quiet=quiet,
+            waits=waits,
             members={pid: started},
             asked_at=time.time(),
         )
@@ -302,6 +315,21 @@ class ExternalJobs:
                 return True  # still being ended: its memory counts until it is gone
             self._continue(lease)
             self._end(lease, "released")
+            return True
+
+    def hold(self, lease_id: str, on: bool) -> bool:
+        """The client stops its job, or lets it go on. One owner sends every signal, so the two reasons to stop a job
+        (a request, the client's own order of work) cannot undo each other."""
+        with self._lock:
+            lease = self._leases.get(lease_id)
+            if lease is None or lease.state != GRANTED:
+                return False
+            lease.held = on
+            if on:
+                self._stop(lease)
+            elif self._may_run(lease, self.clock()):
+                self._continue(lease)
+            self._changed()
             return True
 
     def get(self, lease_id: str) -> Lease | None:
@@ -366,18 +394,24 @@ class ExternalJobs:
 
     def tick(self, host: Host) -> None:
         """Measure every job, then stop, continue, end and grant as ``host`` demands."""
+        self.note(host.interactive, host.any_request)
         seen = self._look()  # runs ``ps`` and ``footprint``: without the lock
         with self._lock:
             now = self.clock()
-            if host.interactive:
-                self._seen.interactive_at = now
-            if host.interactive or host.any_request:
-                self._seen.request_at = now
             self._take(seen)
             self._finish_revokes(now)
             self._share_gpu(host, now)
             self._grant(host, now)
             self._publish()
+
+    def note(self, interactive: bool, any_request: bool) -> None:
+        """What is served now. Told also while there is no job: the first one asks how long the server has been quiet."""
+        now = self.clock()
+        self._interactive = interactive
+        if interactive:
+            self._seen.interactive_at = now
+        if interactive or any_request:
+            self._seen.request_at = now
 
     def _look(self) -> dict[str, _Seen]:
         with self._lock:
@@ -476,21 +510,30 @@ class ExternalJobs:
 
     def _share_gpu(self, host: Host, now: float) -> None:
         for lease in self._active():
-            if lease.state != GRANTED or not lease.gpu:
+            if lease.state != GRANTED:
                 continue
             if lease.quiet and host.any_request and lease.contended_at is None:
                 lease.contended_at = time.time()
                 self._changed()
-            if host.interactive and not lease.stopped:
-                self._signal(lease, signal.SIGSTOP)
-                lease.stopped, lease.stopped_at = True, time.time()
-                self._changed()
-            elif (
-                lease.stopped
-                and not host.interactive
-                and now - self._seen.interactive_at >= self.resume_s
-            ):
+            if lease.held or (lease.gpu and host.interactive):
+                self._stop(lease)
+            elif self._may_run(lease, now):
                 self._continue(lease)
+
+    def _may_run(self, lease: Lease, now: float) -> bool:
+        return not lease.held and (
+            not lease.gpu
+            or (
+                not self._interactive
+                and now - self._seen.interactive_at >= self.resume_s
+            )
+        )
+
+    def _stop(self, lease: Lease) -> None:
+        if not lease.stopped:
+            self._signal(lease, signal.SIGSTOP)
+            lease.stopped, lease.stopped_at = True, time.time()
+            self._changed()
 
     def _continue(self, lease: Lease) -> None:
         if lease.stopped:
@@ -504,32 +547,14 @@ class ExternalJobs:
             return
         self._publish()  # what the look found is part of the room
         room = host.room()
-        quiet_since = now - self._seen.interactive_at
-        if quiet_since >= self.regrant_s:
+        if now - self._seen.interactive_at >= self.regrant_s:
             self._came_back = False
         for lease in sorted(self._active(), key=lambda x: x.asked_at):
             if lease.state != QUEUED:
                 continue
-            running = [x for x in self._active() if x.state in (GRANTED, REVOKING)]
-            gpu = [x for x in running if x.gpu]
-            why = None
-            if self._came_back or (lease.gpu and quiet_since < self.resume_s):
-                why = "an interactive request was served in the last moments"
-            elif lease.quiet and (
-                now - self._seen.request_at < self.regrant_s or host.any_request
-            ):
-                why = "waits for a quiet server"
-            elif lease.quiet and gpu:
-                why = f"waits for {gpu[0].label}"
-            elif lease.gpu and any(x.quiet for x in gpu):
-                why = "a timing measurement is running"
-            elif any(x.state == REVOKING for x in running):
-                why = "memory is being given back"
-            elif lease.bytes > room:
-                why = (
-                    f"needs {lease.bytes / 2**30:.1f} GiB, {max(0, room) / 2**30:.1f} GiB "
-                    "is free for background work"
-                )
+            why = self._why_not(
+                lease.bytes, lease.gpu, lease.quiet, room, host.any_request, now
+            )
             if why is not None:
                 if why != lease.reason:
                     lease.reason = why
@@ -539,6 +564,8 @@ class ExternalJobs:
             lease.grant = max(lease.bytes, lease.peak)
             lease.granted_at = time.time()
             room -= lease.promise
+            if lease.waits:
+                self._signal(lease, signal.SIGCONT)
             logger.info(
                 "Lease %s (%s) granted: %.1f GiB",
                 lease.id,
@@ -546,6 +573,45 @@ class ExternalJobs:
                 lease.grant / 2**30,
             )
             self._changed()
+
+    def _why_not(
+        self,
+        nbytes: int,
+        gpu: bool,
+        quiet: bool,
+        room: int,
+        any_request: bool,
+        now: float,
+    ) -> str | None:
+        """Why such a job gets no grant now; None: it does."""
+        running = [x for x in self._active() if x.state in (GRANTED, REVOKING)]
+        on_gpu = [x for x in running if x.gpu and not x.held]
+        since = now - self._seen.interactive_at
+        if self._came_back and since < self.regrant_s or gpu and since < self.resume_s:
+            return "an interactive request was served in the last moments"
+        if quiet and (now - self._seen.request_at < self.regrant_s or any_request):
+            return "waits for a quiet server"
+        if quiet and on_gpu:
+            return f"waits for {on_gpu[0].label}"
+        if gpu and any(x.quiet for x in on_gpu):
+            return "a timing measurement is running"
+        if any(x.state == REVOKING for x in running):
+            return "memory is being given back"
+        if nbytes > room:
+            return (
+                f"needs {nbytes / 2**30:.1f} GiB, {max(0, room) / 2**30:.1f} GiB "
+                "is free for background work"
+            )
+        return None
+
+    def check(self, nbytes: int, *, gpu: bool, quiet: bool, host: Host) -> str | None:
+        """Why a job like this would have to wait now (None: it would be granted), for a client that chooses which of its
+        jobs to start."""
+        self.note(host.interactive, host.any_request)
+        with self._lock:
+            return self._why_not(
+                nbytes, gpu or quiet, quiet, host.room(), host.any_request, self.clock()
+            )
 
     def _end(self, lease: Lease, reason: str) -> None:
         lease.state, lease.reason = ENDED, reason
@@ -608,6 +674,8 @@ class ExternalJobs:
                 self._let_go(row)
                 continue
             self._leases[lease.id] = lease
+            if lease.stopped:  # its client may have continued it while no server ran
+                self._signal(lease, signal.SIGSTOP)
         # a job stopped by the last server goes on by the usual rule, counted from now
         self._seen.interactive_at = self.clock()
 
@@ -622,7 +690,9 @@ class ExternalJobs:
                     self.processes.signal(int(pid), signal.SIGCONT)
 
     def close(self) -> None:
-        """The server stops: no job may stay stopped with nobody left to continue it."""
+        """The server stops: no job may stay stopped with nobody left to continue it. One its client holds stays so: another
+        job of the client runs in its place, and the client is there to let it go on."""
         with self._lock:
             for lease in self._active():
-                self._continue(lease)
+                if not lease.held:
+                    self._continue(lease)

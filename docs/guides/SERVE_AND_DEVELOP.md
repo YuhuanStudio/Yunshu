@@ -53,6 +53,31 @@ like several arguments (one part starts with `-` or `/`, a part is purely numeri
 e.g. `--engine "yunshu-tf4 1024"` from an unsplit `$VAR` under zsh. Prompts such as `"hello world"` pass.
 `--allow-spaced-args` submits such an element as one argument on purpose.
 
+## One owner: the server's leases
+
+With `"ledger": true` in `serving.json` the queue no longer judges memory and traffic itself. The first server in `urls`
+does: it counts what each job may still take together with its own requests, stops a job while a user's request is served
+and ends it when such a request needs its memory. The queue then puts a fresh copy of the job in line.
+
+* A job's process stops before its first command and goes on when the server has granted it `mem_gb`.
+* `wait-mem`: it does not fit beside the server's work now. `wait-idle`: a request was served in the last 30 s (60 s without
+  any request for a `--quiet` job). `wait-server`: the server does not answer. Nothing starts without it.
+* `--serving-ok` jobs are counted, but not stopped while requests are served.
+* A `--quiet` job that met a request is marked contended.
+* `idle_start_s`, `idle_resume_s`, `reserve_gb` and `background_actors` do not count for what the server decides.
+* A job larger than this Mac can ever give fails at once. One that was ended for requests three times says so.
+* A `--quiet` job needs 60 s without any request, batch lines included: beside a running batch none starts.
+* A window that shuts the server down leaves nobody to grant anything, so nothing runs in it. With the switch on, open windows by
+  the maintenance pause. Turn the switch off before you go back to a server without these routes.
+* With API keys on the server, `api_key` has to be an admin key.
+* Without any key on the server, every program on this Mac may ask for a lease in the name of any process of your user, and
+  the server stops or ends that process when a request needs the room. It is the same trust the other local admin calls
+  have; create an admin key to close it. Other machines can never ask.
+* A job that has waited an hour is listed in `long_waits` of `GET /v1/yunshu/status` and gets one warning in the server log.
+
+Change the switch when no job runs. A job keeps the way it was started with until it ends. If the server dies, a running
+job goes on under its last grant, and one it had stopped is continued after 60 s.
+
 ## Submit labels and bounded waits
 
 An active label (pending, running, or paused) is exclusive. Concurrent submissions with the same active label

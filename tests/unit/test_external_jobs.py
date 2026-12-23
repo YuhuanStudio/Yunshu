@@ -453,6 +453,58 @@ def test_parent_and_child_do_not_get_two_leases(book, start, first):
         book.ask("two", 1, two, gpu=False)
 
 
+def test_the_clients_hold_and_a_request_do_not_undo_each_other(book, start, clock):
+    p, _ = start(SLEEP)
+    lease = book.ask("job", 1 * GB, p.pid, gpu=True)
+    assert not book.hold(lease.id, True)  # not granted yet
+    book.tick(IDLE)
+    assert book.hold(lease.id, True)
+    until(lambda: stopped(p.pid))
+    book.tick(CHAT)
+    clock.now += 100
+    book.tick(IDLE)
+    assert stopped(p.pid)  # the request is over, the client still holds it
+    book.tick(CHAT)
+    book.hold(lease.id, False)
+    assert stopped(p.pid)  # the client is done, a request is served
+    clock.now += 100
+    book.tick(IDLE)
+    until(lambda: not stopped(p.pid))
+
+
+def test_a_measurement_may_run_over_a_held_job(book, start, clock):
+    held = book.ask("low", 1 * GB, start(SLEEP)[0].pid, gpu=True)
+    book.tick(IDLE)
+    assert book.check(1, gpu=True, quiet=True, host=IDLE) == "waits for low"
+    book.hold(held.id, True)
+    assert book.check(1, gpu=True, quiet=True, host=IDLE) is None
+
+
+def test_the_first_job_knows_when_the_last_request_was(book, start, clock):
+    """Nothing was noted while there was no job: it started into the pause between two turns."""
+    book.note(True, True)
+    clock.now += 5
+    assert "last moments" in book.check(1, gpu=True, quiet=False, host=IDLE)
+    assert book.check(1, gpu=False, quiet=False, host=IDLE) is None
+    clock.now += 30
+    assert book.check(1, gpu=True, quiet=False, host=IDLE) is None
+    assert "GiB" in book.check(200 * GB, gpu=True, quiet=False, host=IDLE)
+
+
+def test_the_grant_continues_a_process_that_stopped_itself(book, start):
+    p = subprocess.Popen(
+        ["/bin/sh", "-c", "kill -STOP $$; echo ran"],
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+    )
+    until(lambda: stopped(p.pid))
+    book.ask("job", 1 * GB, p.pid, gpu=False, waits=True)
+    book.tick(Host(room=lambda: 0, interactive=False))
+    assert stopped(p.pid)
+    book.tick(IDLE)
+    assert p.communicate(timeout=5)[0] == b"ran\n"
+
+
 def test_the_room_is_read_after_the_look_at_the_processes(tmp_path, clock, start):
     """A request admitted while ``ps`` ran was not seen: 40 GiB were granted with 20 free (review H77 C3)."""
     free = [60 * GB]
