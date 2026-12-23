@@ -20,6 +20,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Once an admin API key exists, creating or changing keys, settings, CORS and model registration ask for it on this Mac too (the console asks you to type it). Before, any program on the Mac could write them without a key. A lost key: `yunshu keys create me --scope admin` in a terminal.
 - A web page served from another address or port (a local web app on `http://localhost:3000`, say) can no longer change anything on the strength of running on this Mac: such a write is a 403 unless it carries an admin key. Programs without an `Origin` header and the console's own pages are unaffected. A local web app on another port that chats without a key uses the engine's port, not the console's. The Mac's Bonjour name (`<name>.local`) counts as this Mac.
 - Turning authentication off or changing the auth token through the settings API needs an admin key or the token, also on the Mac. In a terminal there, `yunshu config set` still works.
 - New: `yunshu keys list|create|revoke`.

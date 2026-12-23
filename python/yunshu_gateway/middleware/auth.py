@@ -31,10 +31,12 @@ from yunshu_common.token_compare import tokens_equal
 from yunshu_engine import settings
 from yunshu_gateway.error_envelope import ANTHROPIC_PATHS, format_error_response
 from yunshu_gateway.local_operator import (
+    ADMIN_KEY_MESSAGE,
     CROSS_ORIGIN_MESSAGE,
     cross_origin_write,
     is_console_path,
     local_console_route,
+    needs_admin_key,
     this_machine,
 )
 from yunshu_gateway.middleware import auth_lockout as lockout
@@ -325,9 +327,14 @@ class AuthMiddleware:
         ):
             return _auth_failed(request, CROSS_ORIGIN_MESSAGE, 403, count=False), None
         else:
-            return _auth_failed(
-                request, "Missing or invalid Authorization header", count=False
-            ), None
+            message = "Missing or invalid Authorization header"
+            if (
+                not auth_token
+                and needs_admin_key(path, request.method)
+                and this_machine(request)
+            ):
+                message = ADMIN_KEY_MESSAGE
+            return _auth_failed(request, message, count=False), None
 
         if path == "/v1/realtime/calls" and request.method == "POST":
             from ..realtime.client_secrets import lookup

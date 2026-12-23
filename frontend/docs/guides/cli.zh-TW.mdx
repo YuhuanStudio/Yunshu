@@ -168,6 +168,8 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 | `create 名稱 [--scope infer\|admin]` | 建立金鑰；密鑰只顯示一次。 |
 | `revoke ID或名稱` | 刪除金鑰。 |
 
+有了 admin 金鑰之後，透過 HTTP 修改金鑰、設定、CORS 與模型註冊都需要帶上它，本機也一樣。
+
 ### `yunshu config`
 
 顯示每個穩定設定的有效值與來源（`cli`、`env`、`file` 或 `default`），以及警告與網路搜尋供應商的健康狀態。
