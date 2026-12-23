@@ -107,6 +107,7 @@ def test_a_long_conversation_keeps_no_copy_per_turn(
         seen = asyncio.run(run())
     finally:
         gc.enable()
+    print("turn_memory", budget_gb, pause, [(t, u >> 20) for t, u, _ in seen])
     first = seen[1][1]  # after the second turn: every lazily built table exists
     for tokens, unknown, checkpoint in seen[2:]:
         assert unknown - first < checkpoint, (

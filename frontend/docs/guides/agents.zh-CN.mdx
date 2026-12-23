@@ -63,22 +63,19 @@ yunshu launch codex --dry-run           # 只印出配置，不写入任何文�
 </Tab>
 <Tab value="Codex">
 
-写入两个文件；既有的 `config.toml` 会先备份成同目录下带时间戳记的 `.<timestamp>.bak`。
+`~/.codex` 下不会写入任何文件，你的默认模型不变。启动时以命令行 `-c` 覆盖传入：`model_provider = "yunshu"`、`model_providers.yunshu.*`（`base_url = "<server>/v1"`、`env_key = "YUNSHU_API_KEY"`、`wire_api = "responses"`）、`model_context_window`、`model_auto_compact_token_limit`（窗口的 85%）、`web_search`，推理模型另有 `model_reasoning_summary = "auto"`。模型目录（真实的 context window、推理等级、输入模态、精简的 `base_instructions`）写在 `~/.yunshu/launch/codex-models.json`：Codex 不会向自定义供应商获取模型元数据。
 
-- `~/.codex/config.toml`：配置 `model`、`model_provider = "yunshu"`、`model_catalog_json`、`model_context_window`、`model_auto_compact_token_limit`（窗口的 85%）、`web_search`，推理模型另有 `model_reasoning_summary = "auto"`。并加入 `[model_providers.yunshu]` 表，内含 `base_url = "<server>/v1"`、`env_key = "YUNSHU_API_KEY"` 与 `wire_api = "responses"`。文件中的其他配置与表会保留。
-- `~/.codex/yunshu-models.json`：模型目录项目，包含真实的 context window、聊天模板接受的推理等级、输入模态，以及精简的 `base_instructions`。Codex 不会向自定义供应商获取模型中继数据；没有目录时会印出「Model metadata not found」，也不会提交推理强度。
-
-模型卡报告可使用服务器端网络搜索时，`web_search` 为 `"live"`，否则为 `"disabled"`。启动器会导出 `YUNSHU_API_KEY`（API key，或 `yunshu`），再运行 `codex -m <model>`。
+模型卡报告可使用服务器端网络搜索时，`web_search` 为 `"live"`，否则为 `"disabled"`。启动器导出 `YUNSHU_API_KEY`（API key，或 `yunshu`），再运行 `codex -m <model>`。
 
 </Tab>
 <Tab value="opencode">
 
-更新 `~/.config/opencode/opencode.json`（会保留一份带时间戳记的 `.bak`），加入 `provider.yunshu` 项目与 `"model": "yunshu/<id>"`。供应商使用 `@ai-sdk/openai-compatible`，`baseURL` 为 `<server>/v1`，模型项目带有 `tool_call`、`reasoning`、`limit.context`、`limit.output` 与 `modalities`。opencode 不会向自定义供应商获取 `/models`，所以 context 百分比与压缩时机就由这些上限决定。
+不写 `opencode.json`。启动时把 `provider.yunshu` 项目与 `"model": "yunshu/<id>"` 放进 `OPENCODE_CONFIG_CONTENT`，OpenCode 仅在这次运行中把它叠加在配置文件之上。供应商使用 `@ai-sdk/openai-compatible`，`baseURL` 为 `<server>/v1`，模型项目带有 `tool_call`、`reasoning`、`limit.context`、`limit.output` 与 `modalities`，context 百分比与压缩时机由它们决定。
 
 </Tab>
 <Tab value="Pi">
 
-更新 `~/.pi/agent/models.json`（供应商 `yunshu`、`api: "openai-completions"`、`baseUrl` 为 `<server>/v1`）与 `~/.pi/agent/settings.json`（`defaultProvider`、`defaultModel`），然后运行 `pi --model yunshu/<model>`。与其他三者不同，Pi 的项目不会带入模型卡的 context 与输出上限。
+Pi 没有单次启动的供应商选项，因此会新增或更新 `~/.pi/agent/models.json` 的 `providers.yunshu`，带上模型的 context window、输出上限、推理与图像支持。文件其余内容（含注释）保留（旧版本存为 `models.json.yunshu-bak`；无法解析的文件保持原样并停止启动）。不写 `settings.json`：模型用 `pi --model yunshu/<model>` 指定。
 
 </Tab>
 </Tabs>
@@ -195,6 +192,7 @@ codex
 - 请求模型已知的缺口：已弃用的 chat `functions` / `function_call` 字段、chat 中的 custom tools、Responses 的 `prompt` 范本，以及没有 `input` 的 Responses 请求。
 - Claude Code 的 `/model` 仍会列出它内置的模型列，那是客户端自己的目录。它实际使用的 context window 是真实值（可用 `/context` 确认）。
 - 代理每一轮都会提交大量重复的长提示。Yunshu 的前缀缓存会重用共同的部分，所以第一轮之后只需预填添加的 token。
+- 带图片的长会话也能像纯文本一样压缩：任务所依据的最新图片保留在提示中，图片和 PDF 按模型实际成本计入触发阈值。
 
 ## SDK 配置
 

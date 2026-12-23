@@ -64,12 +64,11 @@ const overview: Shape<typeof zh> = {
   "tip.prefill":
     "Prefill speed: tok/s of the last real prefill (at least 256 prompt tokens not served from cache). Otherwise a dash, never an average.",
   "tip.ttft":
-    "Time to first token of the last finished request, with how long ago it finished.",
+    "Median time to first token of the finished text requests the console holds. Background requests, which queue on purpose, and internal probes are not counted. Same figure as on the Requests page.",
   "tip.hit":
     "Prefix hit rate: the share of input tokens served from cache across the finished requests the console holds. Same window as the Requests page.",
   "tip.metal":
     "Metal memory: unified memory MLX holds now; below it the total and this run\u2019s peak.",
-  "stats.latestAge": "Last request · {age} ago",
   "stats.ageShort": "{age} ago",
   "stats.prefixRate": "Prefix hit rate",
   "stats.metal": "Metal memory",
@@ -346,7 +345,6 @@ const overview: Shape<typeof zh> = {
   "speed.windowNone": "No decode in {s}s",
   "lane.prefilling": "prefilling",
   "stats.noneYet": "No finished request",
-  "stats.notReported": "Not reported",
   "stats.ttftFills": "Appears when a request finishes",
   "health.paused": "Paused",
   "health.reconnecting": "Reconnecting",
@@ -359,5 +357,6 @@ const overview: Shape<typeof zh> = {
   "resume.description": "Someone paused it, usually for a measurement or an upgrade. Resuming ends that and reloads the models that were loaded.",
   "resume.keep": "Stay paused",
   "resume.failed": "Could not resume",
+  "models.metalGb": "Metal GB",
 };
 export default overview;

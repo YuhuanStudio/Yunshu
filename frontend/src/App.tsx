@@ -1,4 +1,5 @@
 import { IconConnection } from "./icon-connection";
+import { ScrollTabs } from "./ScrollTabs";
 import {
   Fragment,
   Suspense,
@@ -22,7 +23,6 @@ import {
   CommandPalette,
   IconButton,
   Kbd,
-  NavTabs,
   Spinner,
   Toaster,
   useCommandPaletteShortcut,
@@ -74,6 +74,7 @@ import {
   loadSettingsMessages,
   loadStudioMessages,
   loadAgentMessages,
+  loadPlaygroundMessages,
   loadLogsMessages,
   loadQaMessages,
   LOCALE_NAMES,
@@ -106,7 +107,13 @@ import {
   routeHref,
   type Page,
 } from "./route";
-const AskAI = lazyPart(() => import("./docs/AskAI"));
+const AskAI = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./docs/AskAI"),
+    loadPlaygroundMessages(),
+  ]);
+  return module;
+});
 const DocsNav = lazyPart(() => import("./docs/DocsNav"));
 const ShortcutsSheet = lazyPage(() =>
   import("./Shortcuts").then((m) => ({ default: m.ShortcutsSheet })),
@@ -155,11 +162,19 @@ import { operationResult } from "./operation-result";
 const Diagnostics = lazyPage(() =>
   import("./Diagnostics").then((m) => ({ default: m.Diagnostics })),
 );
-const Playground = lazyPage(() =>
-  import("./Playground").then((m) => ({ default: m.Playground })),
-);
+const Playground = lazyPage(async () => {
+  const [module] = await Promise.all([
+    import("./Playground"),
+    loadPlaygroundMessages(),
+  ]);
+  return { default: module.Playground };
+});
 const Agent = lazyPage(async () => {
-  const [module] = await Promise.all([import("./Agent"), loadAgentMessages()]);
+  const [module] = await Promise.all([
+    import("./Agent"),
+    loadAgentMessages(),
+    loadPlaygroundMessages(),
+  ]);
   return { default: module.Agent };
 });
 const Studio = lazyPage(async () => {
@@ -262,6 +277,10 @@ const adapters = {
     return fn;
   },
 };
+/** The scrolling area of a page. */
+const PAGE_SCROLL =
+  "relative mb-(--alert-reserve,0px) min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+1rem)] pt-[calc(var(--bar-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)] lg:pt-[calc(var(--bar-clear)+1.5rem)]";
+
 /**
  * A new page starts at its top. The scroller outlives the route (React keeps it, hidden, while a lazy
  * page loads, and the browser then restores its old offset), so the reset happens when the new page's own
@@ -337,7 +356,7 @@ function PageTabs({
       : "connection";
     return (
       <div className="mb-4" data-testid="page-tabs">
-        <NavTabs
+        <ScrollTabs
           ariaLabel={t("shell.nav.tabs")}
           activeKey={page === "settings" ? section : page}
           onChange={(key) =>
@@ -367,7 +386,7 @@ function PageTabs({
   }
   return (
     <div className="mb-4" data-testid="page-tabs">
-      <NavTabs
+      <ScrollTabs
         ariaLabel={t("shell.nav.tabs")}
         activeKey={page}
         onChange={navigate}
@@ -415,6 +434,9 @@ export default function App() {
     [testModel, setTestModel] = useState("");
   // Once opened, the Playground stays mounted: leaving it must not abort the answer or drop the chat.
   const [playgroundSeen, setPlaygroundSeen] = useState(false);
+  // The Studio too: a generation or a video job goes on while another page is read.
+  const [studioSeen, setStudioSeen] = useState(false);
+  const studioSub = useRef<string | null>(null);
   const engine = useEngine(connection);
   // Errors raised while the engine is away on purpose (a measurement pause, a restart) say so calmly.
   const outageKind = engine.outage.kind;
@@ -728,6 +750,10 @@ export default function App() {
   });
   const deep = crumbs.length > 1;
   if (page === "playground" && !playgroundSeen) setPlaygroundSeen(true);
+  if (page === "studio") {
+    studioSub.current = sub;
+    if (!studioSeen) setStudioSeen(true);
+  }
   const routeRef = useRef({ page, sub });
   const [leaving, setLeaving] = useState(false);
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -856,6 +882,14 @@ export default function App() {
         <SignalsProvider value={signals}>
           <Toaster position="bottom-center" offset={56} />
           <AdminKeyPrompt />
+          {engine.newConsoleBuild && (
+            <div
+              role="status"
+              className="text-center text-xs text-muted-foreground"
+            >
+              {t("shell.newVersion")}
+            </div>
+          )}
           <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
             <a href="#main-content" className="skip-link" onClick={skipToMain}>
               {t("shell.nav.skip")}
@@ -1203,10 +1237,54 @@ export default function App() {
                     </PageBoundary>
                   </div>
                 )}
+                {(studioSeen || page === "studio") && (
+                  <div
+                    className={
+                      page === "studio"
+                        ? "flex min-h-0 flex-1 flex-col"
+                        : "hidden"
+                    }
+                  >
+                    <PageBoundary page="studio" onDocs={() => navigate("docs")}>
+                      <Suspense
+                        fallback={<PageFallback title={pageTitle("studio")} />}
+                      >
+                        <ScrollFade
+                          ref={page === "studio" ? setPageScroller : undefined}
+                          data-testid={
+                            page === "studio" ? "page-scroll" : undefined
+                          }
+                          className={PAGE_SCROLL}
+                        >
+                          <div
+                            data-page-wrap={page === "studio" ? "" : undefined}
+                            onAnimationEnd={(e) => {
+                              if (
+                                e.target === e.currentTarget &&
+                                e.animationName === "yunui-exit"
+                              )
+                                finishLeave();
+                            }}
+                            className={`${leaving && page === "studio" ? "motion-exit" : "yunui-fade-in"} mx-auto w-full max-w-7xl`}
+                          >
+                            <Studio
+                              key={connection.baseUrl}
+                              visible={page === "studio"}
+                              connection={connection}
+                              engine={engine}
+                              sub={studioSub.current}
+                              navigate={navigate}
+                            />
+                          </div>
+                        </ScrollFade>
+                      </Suspense>
+                    </PageBoundary>
+                  </div>
+                )}
                 <div
                   key={revision}
                   className={
-                    page === "playground"
+                    page === "playground" || page === "studio"
                       ? "hidden"
                       : "flex min-h-0 flex-1 flex-col"
                   }
@@ -1217,11 +1295,11 @@ export default function App() {
                     >
                       {page === "agent" ? (
                         <Agent connection={connection} />
-                      ) : page === "playground" ? null : (
+                      ) : page === "playground" || page === "studio" ? null : (
                         <ScrollFade
                           ref={setPageScroller}
                           data-testid="page-scroll"
-                          className="relative mb-(--alert-reserve,0px) min-h-0 flex-1 overflow-y-scroll scroll-pt-(--bar-clear) p-4 pb-[calc(var(--island-clear)+1rem)] pt-[calc(var(--bar-clear)+1rem)] [scrollbar-gutter:stable] lg:p-6 lg:pb-[calc(var(--island-clear)+1rem)] lg:pt-[calc(var(--bar-clear)+1.5rem)]"
+                          className={PAGE_SCROLL}
                         >
                           <div
                             key={page}
@@ -1256,14 +1334,6 @@ export default function App() {
                               <Diagnostics
                                 connection={connection}
                                 engine={engine}
-                              />
-                            )}
-                            {page === "studio" && (
-                              <Studio
-                                connection={connection}
-                                engine={engine}
-                                sub={sub}
-                                navigate={navigate}
                               />
                             )}
                             {page === "overview" && (

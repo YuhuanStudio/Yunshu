@@ -49,6 +49,7 @@ import {
   fixed,
   LocalModelIcon,
   isOnline,
+  runsAlone,
   modelLabel,
   useMinWidth,
   useStoredChoice,
@@ -94,6 +95,7 @@ const ModelDetail = lazyPart(() =>
 );
 
 // The comparison opens on the first tick, never on first paint: its code loads then.
+const StarterModels = lazyPart(() => import("./StarterModels"));
 const ModelCompare = lazyPart(() =>
   import("./ModelCompare").then((m) => ({ default: m.ModelCompare })),
 );
@@ -221,6 +223,7 @@ export function Models({
     if (
       target &&
       intent.action === "load" &&
+      runsAlone(target) &&
       !target.loaded &&
       !target.loading
     ) {
@@ -370,6 +373,23 @@ export function Models({
                             modalities
                             className="wrap-name"
                           />
+                          {!model.loaded && !model.loading && fit && (
+                            <span
+                              data-testid={
+                                fit.verdict !== "unknown"
+                                  ? "fit-hint"
+                                  : undefined
+                              }
+                              data-verdict={
+                                fit.verdict !== "unknown"
+                                  ? fit.verdict
+                                  : undefined
+                              }
+                              className={`mt-0.5 block break-words text-xs ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
+                            >
+                              {fit.verdict !== "unknown" ? fit.text : ""}
+                            </span>
+                          )}
                           <FishAudioNotice model={model} />
                           {model.error && (
                             <p
@@ -416,21 +436,6 @@ export function Models({
                             className="tabular-nums text-xs text-muted-foreground"
                           >
                             <LoadingElapsed id={model.id} bare />
-                          </span>
-                        )}
-                        {!model.loaded && !model.loading && fit && (
-                          <span
-                            data-testid={
-                              fit.verdict !== "unknown" ? "fit-hint" : undefined
-                            }
-                            data-verdict={
-                              fit.verdict !== "unknown"
-                                ? fit.verdict
-                                : undefined
-                            }
-                            className={`absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap text-[10px] ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
-                          >
-                            {fit.verdict !== "unknown" ? fit.text : ""}
                           </span>
                         )}
                         {model.loading && (
@@ -739,6 +744,9 @@ export function Models({
                 )}
               </p>
             </Card>
+          )}
+          {engine.status && !engine.status.models.some(runsAlone) && (
+            <StarterModels connection={connection} />
           )}
           {!rows.length && !unregistered.length ? (
             <Card className="p-2">

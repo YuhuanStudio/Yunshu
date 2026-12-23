@@ -1,7 +1,12 @@
 import { ModelPicker } from "./LazyModelPicker";
 import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
-import { prefixHit, prefixHitWindow } from "./request-kpi";
+import {
+  prefixHit,
+  prefixHitWindow,
+  ttftSummary,
+  ttftWindow,
+} from "./request-kpi";
 import { gbTotalText } from "./byte-format";
 import { LiveNumber } from "./LiveNumber";
 import {
@@ -95,9 +100,11 @@ import {
   sizeGb,
   StaleStamp,
   supportsChat,
+  runsAlone,
   type Engine,
   StatValue,
 } from "./ui";
+import { lazyPart } from "./lazy-page";
 import { formatMs } from "./duration";
 import { phaseDurations } from "./request-phases";
 import { HostPanel } from "./HostPanel";
@@ -169,6 +176,8 @@ const LANE_AREA_PX = LANES_SHOWN * 65;
  */
 type LaneSlot = { row: RequestRow; until: number; appear: boolean | null };
 /** A lane fades in and out only while the screen is calm (BurstGovernor); in a burst it is drawn and dropped in place. */
+const StarterModels = lazyPart(() => import("./StarterModels"));
+
 function useLaneSlots(
   rows: readonly RequestRow[],
   n: number,
@@ -240,7 +249,7 @@ function RequestLane({
     >
       <div className="live-row-inner">
         <div
-          className={`${appear ? "live-appear " : ""}grid h-16 grid-cols-[minmax(0,1fr)_auto] grid-rows-[1.25rem_1rem] content-center items-center gap-x-4 gap-y-1`}
+          className={`${appear ? "live-appear " : ""}grid h-16 grid-cols-[minmax(0,1fr)_auto] grid-rows-[1.25rem_1rem] content-center items-center gap-x-4 gap-y-1 max-sm:gap-y-2`}
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <StatusIndicator className="shrink-0" status={phaseDot(phase)} />
@@ -252,7 +261,7 @@ function RequestLane({
             </Slot>
             <span
               title={row.request_id}
-              className="min-w-0 max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground"
+              className="hidden min-w-[10ch] max-w-[7rem] shrink truncate font-mono text-xs text-muted-foreground sm:block"
             >
               {row.request_id}
             </span>
@@ -299,6 +308,8 @@ function RequestLane({
               <Button
                 size="sm"
                 variant="secondary"
+                // on a phone the line under the row is close: the button stays within it
+                className="max-sm:h-6"
                 aria-label={t("overview.lane.cancel")}
                 onClick={() => {
                   void cancelRequest(connection, row.request_id).then(
@@ -543,6 +554,11 @@ export function Dashboard({
       ),
     [recentRequests.rows],
   );
+  // Same definition and rows as the Requests page, so the two pages show one number.
+  const ttft = useMemo(
+    () => ttftSummary(recentRequests.rows),
+    [recentRequests.rows],
+  );
   const heroData = useMemo(() => chartRows(heroPoints), [heroPoints]);
   // Idle sparkline only when the last five minutes actually carried decode traffic.
   const recent = heroData.some((p) => {
@@ -652,7 +668,7 @@ export function Dashboard({
           </Button>
         }
       />
-      {status?.models.length ? (
+      {status?.models.some(runsAlone) ? (
         <ModelsActivity
           status={status}
           onOpen={(id) => navigate("models", id)}
@@ -712,6 +728,10 @@ export function Dashboard({
         ]}
       />
       <StaleStamp engine={engine} />
+      {/* A machine with no model starts here. */}
+      {online && status && !status.models.some(runsAlone) && (
+        <StarterModels connection={connection} />
+      )}
       {/* One status block: verdict and version on top, the phase pipeline under it. */}
       <div className={dim} data-stale={stale ? "true" : undefined}>
         <StateStrip
@@ -818,29 +838,21 @@ export function Dashboard({
                   label={t("overview.stats.ttft")}
                   value={
                     <span title={t("overview.tip.ttft")}>
-                      {last?.ttft_ms == null ? (
+                      {ttft.median == null ? (
                         <EmptyValue
                           className="text-base font-semibold"
                           data-testid="ttft-none"
-                          label={
-                            <>
-                              {last
-                                ? t("overview.stats.notReported")
-                                : t("overview.stats.noneYet")}
-                            </>
-                          }
+                          label={<>{t("overview.stats.noneYet")}</>}
                         />
                       ) : (
-                        <StatValue text={formatMs(last.ttft_ms)} />
+                        <StatValue text={formatMs(ttft.median)} />
                       )}
                     </span>
                   }
                   subtext={
-                    last
-                      ? t("overview.stats.latestAge", {
-                          age: elapsed(Math.max(0, Date.now() / 1000 - last.t)),
-                        })
-                      : t("overview.stats.ttftFills")
+                    ttft.median == null
+                      ? t("overview.stats.ttftFills")
+                      : ttftWindow(ttft, recentRequests.supported === true, formatMs)
                   }
                 />
                 <StatCard
@@ -1233,7 +1245,7 @@ export function Dashboard({
                             className="w-[1%] whitespace-nowrap"
                             align="right"
                           >
-                            Metal GB
+                            {t("overview.models.metalGb")}
                           </Th>
                         </Tr>
                       </Thead>

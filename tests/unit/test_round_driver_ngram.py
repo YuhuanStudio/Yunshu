@@ -5,7 +5,7 @@ family without a packed layer. Greedy decoding of a random LM falls into short c
 exactly where prompt lookup wins. The guarantee pinned here is the old verifier's: kept tokens are the
 model's top-1 over the window, so on this tie-free model they equal the plain loop; cache offsets
 match after every rejected tail (trim); counters report the rounds; rows the drafter cannot serve
-(sampled, guided, prompt logprobs, concurrent rows, caches that cannot trim) decode plain.
+(XTC, guided, prompt logprobs, caches that cannot trim) decode plain.
 """
 
 from __future__ import annotations
@@ -85,10 +85,24 @@ def test_the_row_drafter_is_the_copy_lookup():
     assert drafter.propose([1, 2, 3, 4, 1, 2, 3], 5)[:1] == [4]
 
 
+def _xtc_params():
+    from yunshu_engine.batch_runner import RowParams
+
+    return RowParams(
+        temperature=1.0,
+        top_p=1.0,
+        top_k=0,
+        min_p=0.0,
+        seed=3,
+        xtc_probability=0.5,
+        xtc_threshold=0.1,
+    )
+
+
 @pytest.mark.parametrize(
     "extra",
     [
-        {"sampling": _params(seed=3)},
+        {"sampling": _xtc_params()},
         {"prompt_logprobs": 1},
     ],
 )
@@ -151,6 +165,21 @@ def test_each_concurrent_row_is_timed_on_its_own_forward(monkeypatch):
     assert len({i for i, _, _ in seen}) == 2
     assert all(s > 0 for _, _, s in seen)
     assert any(n > 1 for _, n, _ in seen), "no window was timed"
+
+
+def test_a_seeded_sampled_row_drafts_and_keeps_its_plain_stream():
+    """A keyed draw depends on the logits, the seed and the position only: drafting cannot move the stream. The
+    temperature is low so the random model still falls into the cycles prompt lookup finds (at 1.0 it never repeats)."""
+    from yunshu_engine.batch_runner import RowParams
+
+    cold = RowParams(temperature=0.05, top_p=1.0, top_k=0, min_p=0.0, seed=5)
+    lm = TinyLM()
+    ids = prompt(12)
+    plain_h, h = handle(), handle()
+    plain = run(make(lm), [req(lm, ids, 40, plain_h, ngram=False, sampling=cold)])
+    out = run(make(lm), [req(lm, ids, 40, h, sampling=cold)])
+    assert tokens(out, h) == tokens(plain, plain_h)
+    assert windows(), "a sampled row never drafted"
 
 
 def test_a_greedy_drafting_row_equals_solo_beside_a_seeded_sampled_row():

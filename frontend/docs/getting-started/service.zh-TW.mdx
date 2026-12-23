@@ -3,12 +3,15 @@ title: 服務
 description: 以 yunshu service 管理的使用者層級 launchd 代理程式，讓 Yunshu 在登入時於背景執行。
 ---
 
-`yunshu service` 在 macOS 上管理使用者層級的 launchd 代理程式（agent）。該 agent 會在你登入時啟動 Yunshu，當程序當機時重新啟動（正常停止則不會），並把輸出寫入會自動輪替的記錄檔。它以你的身分執行，不需要 root 權限，也不會動到下列兩個路徑以外的任何位置。
+`yunshu service` 在 macOS 上管理使用者層級的 launchd 代理程式（agent）。該 agent 會在你登入時啟動 Yunshu，當程序當機時重新啟動（正常停止則不會），並把輸出寫入會自動輪替的記錄檔。它以你的身分執行，不需要 root 權限，也不會動到下列檔案以外的任何位置。
 
 | 項目 | 位置 |
 |---|---|
 | launchd agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` |
+| 主控台 agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.console.plist` |
 | 記錄檔 | `~/Library/Logs/Yunshu/yunshu.log` |
+| 主控台記錄檔 | `~/Library/Logs/Yunshu/console.log` |
+| 主控台憑證 | `~/.yunshu/console-engine-token`（僅在引擎有 API 金鑰時） |
 
 此指令僅限 macOS。不論以 uv、pip 或 Homebrew 安裝，用法都相同；Homebrew formula 沒有另外定義 service。
 
@@ -35,9 +38,9 @@ yunshu service install -m mlx-community/Qwen3.5-9B-MLX-4bit
 | `--no-start` | 寫入 agent 但不立即啟動。 |
 | `--force` | 取代已安裝的 agent。 |
 
-你必須指明要服務什麼：傳入 `--model` 或 `--models-dir`，或已設定 `YUNSHU_MODEL`。`install` 會拒絕未通過 `yunshu doctor -m` 同一套模型檢查的模型（例如路徑不存在或下載不完整）。若已安裝 agent，除非加上 `--force`，否則 `install` 會報錯停止。
+不帶 `--model` 或 `--models-dir` 時，服務會提供模型目錄裡的所有模型，每個在第一次請求時載入。`install` 會拒絕未通過 `yunshu doctor -m` 同一套模型檢查的模型（例如路徑不存在或下載不完整）。若已安裝 agent，除非加上 `--force`，否則 `install` 會報錯停止。
 
-`install` 會寫入兩個 agent：引擎，以及獨立 job 的主控台程序（`com.yuhuanstudio.yunshu.console`，停止時一律重新啟動），所以引擎重新啟動或當機時，主控台仍持續服務與記錄。`--no-console` 只安裝引擎、`--console-port` 更換主控台連接埠（預設 8100），`yunshu service logs --console` 讀取它的記錄檔，`yunshu service restart` 只重新啟動引擎。引擎 agent 使用執行 `install` 的那個安裝環境所用的 Python 來執行 `python -m yunshu_cli serve --no-console ...`。在同一個環境升級 Yunshu 之後，請執行 `yunshu service restart`。若換到不同的環境，請重新執行 `yunshu service install --force ...`。
+`install` 會寫入兩個 agent：引擎，以及獨立 job 的主控台程序（`com.yuhuanstudio.yunshu.console`，停止時一律重新啟動），所以引擎重新啟動或當機時，主控台仍持續服務與記錄。`--no-console` 只安裝引擎、`--console-port` 更換主控台連接埠（預設 8100），`yunshu service logs --console` 讀取它的記錄檔，`yunshu service restart` 會同時重新啟動兩者（`--engine-only` 只重啟引擎）。引擎 agent 使用執行 `install` 的那個安裝環境所用的 Python 來執行 `python -m yunshu_cli serve --no-console ...`。在同一個環境升級 Yunshu 之後，請執行 `yunshu service restart`。若換到不同的環境，請重新執行 `yunshu service install --force ...`。
 
 **Console 憑證。** 引擎有 API key 時，`install` 會為 console 工作建立一把名為 `console` 的 admin key，並把密鑰存到 `~/.yunshu/console-engine-token`（權限 0600；密鑰不會寫進 launchd plist），讓 console 能向有 key 的引擎列出模型、讀取狀態。仍可使用的憑證在重新安裝時會保留，已被撤銷的則會換新。console 讀取的順序在 `YUNSHU_CONSOLE_ENGINE_TOKEN` 與 `YUNSHU_AUTH_TOKEN` 之後，因此設定其中任一個即可覆蓋它。安裝之後才新增的 key 不影響這項設定：執行 `yunshu service install --force` 即可更新。`--dry-run` 與 `--no-console` 會略過這一步。
 

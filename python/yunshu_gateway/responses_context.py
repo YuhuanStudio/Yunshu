@@ -464,6 +464,7 @@ async def summarize(
     model: str,
     messages: list[dict],
     tools: list[dict] | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[str, dict]:
     """Ask this server (loopback chat completions, same model) to summarize ``messages``
     (which already end with the summarize instruction)."""
@@ -482,6 +483,8 @@ async def summarize(
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "none"
+    if cache_salt:  # the history is the caller's: it is read and stored under the caller's salt only
+        body["cache_salt"] = cache_salt
     async with _client(request) as c:
         r = await c.post("/v1/chat/completions", json=body)
     if r.status_code != 200:
@@ -572,6 +575,7 @@ async def summarize_history(
     guidance: str | None = None,
     tools: list[dict] | None = None,
     progress: Callable[[int, int], None] | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[str, dict]:
     """Summary of ``entries``. One call when the whole history fits the model window (the
     messages are the prompt prefix, so the cache the conversation built is reused); otherwise
@@ -609,7 +613,8 @@ async def summarize_history(
             cut = bounds[lo - 1]
         if progress:
             progress(n, MAX_SUMMARY_PASSES)
-        text, u = await summarize(request, model, build(cut), ctools)
+        salted = {"cache_salt": cache_salt} if cache_salt else {}
+        text, u = await summarize(request, model, build(cut), ctools, **salted)
         _add_usage(usage, u)
         pending = pending[cut:]
         if not pending:
@@ -691,6 +696,7 @@ async def compact_entries(
     tools: list[dict] | None = None,
     progress: Callable[[int, int], None] | None = None,
     threshold: int | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[list[dict], dict]:
     """Kept user/developer messages and still-unanswered calls verbatim, then one ``compaction``
     item; plus the usage."""
@@ -712,7 +718,7 @@ async def compact_entries(
         model,
     )
     summary, usage = await summarize_history(
-        request, model, entries, instructions, guidance, tools, progress
+        request, model, entries, instructions, guidance, tools, progress, cache_salt
     )
     registry = request.app.state.registry
     pairs = latest_pairs(
@@ -732,12 +738,94 @@ async def compact_entries(
 # ---------------------------------------------------------------------------
 
 
+# Codex remote compaction v2: an input item asking this turn to answer with the compaction item only
+COMPACTION_TRIGGER = "compaction_trigger"
+
+
+async def _triggered_compaction(req, request: Request, items: list[dict]) -> Any:
+    """The response to a ``compaction_trigger``: its output is one ``compaction`` item of everything
+    before it (and of the ``previous_response_id`` chain); no reply is generated."""
+    items = [it for it in items if it.get("type") != COMPACTION_TRIGGER]
+    prev_id = req.previous_response_id
+    chain = stored_chain_messages(prev_id, request) if prev_id else []
+    entries = entries_from_messages(chain) + entries_from_items(
+        await _with_files(request, items)
+    )
+    if not entries:
+        raise ContextError(400, "nothing to compact", "invalid_value", "input")
+
+    def compact():
+        return compact_entries(
+            request,
+            req.model,
+            entries,
+            req.instructions,
+            tools=_tool_dicts(req),
+            cache_salt=req.cache_salt,
+        )
+
+    head = {
+        "id": f"resp_{secrets.token_hex(12)}",
+        "object": "response",
+        "created_at": int(time.time()),
+        "model": req.model,
+        "status": "in_progress",
+        "output": [],
+        "parallel_tool_calls": bool(req.parallel_tool_calls),
+        "tool_choice": "auto",
+        "tools": [],
+        "error": None,
+    }
+    if not req.stream:
+        out, usage = await compact()
+        return JSONResponse(
+            {**head, "status": "completed", "output": [out[-1]], "usage": usage}
+        )
+
+    async def gen() -> AsyncIterator[bytes]:
+        import asyncio
+
+        seq = 0
+
+        def ev(kind: str, **fields) -> bytes:
+            nonlocal seq
+            data = {"type": kind, "sequence_number": seq, **fields}
+            seq += 1
+            return f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode()
+
+        yield ev("response.created", response=head)
+        yield ev("response.in_progress", response=head)
+        task = asyncio.ensure_future(compact())
+        try:
+            while not task.done():  # a long summary: keep the connection from idling
+                await asyncio.wait({task}, timeout=_PROGRESS_SECONDS)
+                if not task.done():
+                    yield b": compacting\n\n"
+            out, usage = task.result()
+        except (ContextError, ConversationError) as exc:
+            yield _sse_failed(req, bytes(error_json(exc).body))
+            return
+        except BaseException:
+            task.cancel()
+            raise
+        item = out[-1]
+        yield ev("response.output_item.added", output_index=0, item=item)
+        yield ev("response.output_item.done", output_index=0, item=item)
+        yield ev(
+            "response.completed",
+            response={**head, "status": "completed", "output": [item], "usage": usage},
+        )
+        yield b"data: [DONE]\n\n"
+
+    return StreamingResponse(gen(), media_type="text/event-stream")
+
+
 def needs_state(req) -> bool:
     if getattr(req, "conversation", None) or getattr(req, "context_management", None):
         return True
     return isinstance(req.input, list) and any(
         (i.get("type") if isinstance(i, dict) else getattr(i, "type", None))
-        == "compaction"
+        in ("compaction", COMPACTION_TRIGGER)
         for i in req.input
     )
 
@@ -966,6 +1054,8 @@ async def run_stateful_response(req, request: Request, inner):
         items = _drop_covered(
             registry, conv_items + own_items, _threshold(req), req.model
         )
+        if any(it.get("type") == COMPACTION_TRIGGER for it in own_items):
+            return await _triggered_compaction(req, request, items)
         from .wire.parsers.responses_messages import extract_input_files
 
         await extract_input_files(items)  # before anything converts them on the loop
@@ -992,6 +1082,7 @@ async def run_stateful_response(req, request: Request, inner):
                     req.instructions,
                     tools=_tool_dicts(req),
                     threshold=thr,
+                    cache_salt=req.cache_salt,
                 )
                 compaction = out[-1]
                 items = out[:-1] + [
@@ -1056,6 +1147,7 @@ def _compacting_stream(
                 tools=_tool_dicts(req),
                 threshold=_threshold(req),
                 progress=lambda n, total: marks.append((n, total)),
+                cache_salt=req.cache_salt,
             )
         )
         yield b": compacting conversation\n\n"
@@ -1211,7 +1303,12 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
     # ``instructions`` is the conversation's own system prompt (as in POST /responses; Codex sends
     # its base instructions here), so it leads the summary request and shares the prefix cache.
     out, usage = await compact_entries(
-        request, model, entries, instructions, tools=tools
+        request,
+        model,
+        entries,
+        instructions,
+        tools=tools,
+        cache_salt=body.get("cache_salt"),
     )
     return {
         "id": f"resp_{secrets.token_hex(12)}",

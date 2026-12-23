@@ -74,6 +74,15 @@ export const clock = (t: number) =>
     minute: "2-digit",
     second: "2-digit",
   }).format(t);
+/** Show the date for request times outside the current local day. */
+export function requestTime(time: number, now = Date.now()): string {
+  const d = new Date(time), today = new Date(now);
+  return d.getFullYear() === today.getFullYear() &&
+    d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
+    ? clock(time)
+    : dateTime(time);
+}
+
 /** HH:MM, for events where the second adds nothing (a restart, a stale stamp). */
 export const clockShort = (t: number) =>
   dateFormat("clockShort", {

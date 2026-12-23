@@ -55,7 +55,7 @@ def _same(a, b):
 
 
 def _mgr(mode="lossless", warm_mb=64, hot_entries=1, disk=None, **kw):
-    return YunshuAPCManager(
+    manager = YunshuAPCManager(
         num_blocks=8,
         block_size=16,
         disk=disk,
@@ -66,6 +66,10 @@ def _mgr(mode="lossless", warm_mb=64, hot_entries=1, disk=None, **kw):
         warm_bytes=warm_mb << 20,
         **kw,
     )
+    # These tests exercise tier behavior, not the helper's fluctuating free RAM.
+    # Explicit rejection cases patch _make_room themselves.
+    manager._memory_headroom = lambda: 64 << 30
+    return manager
 
 
 def _toks(n, seed):

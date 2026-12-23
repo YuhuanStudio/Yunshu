@@ -36,6 +36,7 @@ description: 依領域列出 Yunshu 的每一項功能，附上狀態與涵蓋�
 | 功能 | 說明 | 狀態 | 文件 |
 |---|---|---|---|
 | OpenAI API | Chat、Completions、Responses（HTTP 與 WebSocket）、Embeddings、Models、Files、Batches、Conversations | 穩定 | [Chat Completions](/docs/api/chat-completions), [Responses](/docs/api/responses), [Embeddings](/docs/api/embeddings), [Models](/docs/api/models), [Files](/docs/api/files), [Batches](/docs/api/batches) |
+| Fill-in-the-middle | `/v1/completions` 的 `suffix`，限 tokenizer 宣告 FIM token 的模型 | 穩定 | [Chat Completions](/docs/api/chat-completions) |
 | Anthropic API | Messages、count_tokens、batches、thinking、tools、cache_control、文件與引用 | 穩定 | [Messages](/docs/api/messages), [Batches](/docs/api/batches) |
 | Ollama API | /api/chat、/api/generate 與原生模型管理（pull、copy、delete、show） | 穩定 | [Ollama](/docs/api/ollama) |
 | Responses 延伸功能 | 由用戶端執行的 computer 工具、conversations、compaction、previous_response_id | 穩定 | [Responses](/docs/api/responses) |
@@ -53,12 +54,13 @@ description: 依領域列出 Yunshu 的每一項功能，附上狀態與涵蓋�
 | 功能 | 說明 | 狀態 | 文件 |
 |---|---|---|---|
 | 程式碼 Agent | Claude Code、Codex 與 opencode 透過各自的 API 運作；`yunshu launch` | 穩定 | [Agent](/docs/guides/agents), [Agent 相容性](/docs/developers/agent-compat) |
+| 代理頁 | 在專案資料夾執行 opencode、pi、Codex 或 DeepSeek Harness，變更前先詢問 | 穩定 | [影片、圖片與代理頁](/docs/guides/media-and-agent) |
 | 網路搜尋與擷取 | 伺服器端 web_search / web_fetch 並附引用；DuckDuckGo、Wikipedia、SearXNG、Tavily、Serper、Perplexity | 穩定 | [網路搜尋](/docs/guides/web-search), [伺服器端工具](/docs/api/server-tools) |
 | 程式碼執行 | Anthropic code_execution（bash 加文字編輯器）在 sandbox-runtime 內於本機執行；需手動啟用，預設無網路 | 部分支援 | [程式碼執行](/docs/guides/code-execution), [程式碼執行沙箱](/docs/internals/code-execution-sandbox) |
 | Tavily 相容 API | search、extract、crawl、map、research 與 MCP，含提供者健康度退避 | 穩定 | [Tavily](/docs/guides/tavily) |
 | MCP | 原生 MCP 端點，以及請求中指名的遠端 MCP 伺服器 | 穩定 | [MCP](/docs/api/mcp) |
 | 用戶端設定 | curl、OpenAI 與 Anthropic SDK、Open WebUI | 穩定 | [用戶端](/docs/guides/clients) |
-| 合格的輔助請求排程 | 已擷取的 opencode 標題指紋讓位給互動式 VLM 回合並隔離 APC；未知請求維持正常優先度 | 穩定 | [輔助請求排程](/docs/developers/auxiliary-scheduling) |
+| 請求等級 | 背景請求（金鑰等級、標頭、批次、評測）只在沒有互動請求時執行，並在需要時讓出記憶體 | 穩定 | [請求等級](/docs/developers/request-classes) |
 
 ## 多模態
 
@@ -69,6 +71,8 @@ description: 依領域列出 Yunshu 的每一項功能，附上狀態與涵蓋�
 | Realtime 語音 | WebSocket 與選用的 WebRTC、伺服器端 VAD、打斷、短期 client secret、本機語音 | 穩定 | [Realtime](/docs/api/realtime) |
 | 語音轉文字、文字轉語音 | transcriptions、translations、speech 與 voices | 穩定 | [Audio](/docs/api/audio) |
 | OCR 與圖片生成 | GLM-OCR 文字擷取；圖片 generations、edits 與 variations | 穩定 | [OCR](/docs/api/ocr), [Images](/docs/api/images), [多模態](/docs/guides/multimodal) |
+| Qwen-Image-2.1 | 文生圖、最多 10 張參考圖編輯與透明 PNG（`imagegen` 額外套件；研究授權） | 穩定 | [影片、圖片與代理頁](/docs/guides/media-and-agent) |
+| 影片生成 | 以 Videos API 提供 MiniMax-H3 文生影片（含立體聲；授權有地域限制） | 部分 | [影片、圖片與代理頁](/docs/guides/media-and-agent) |
 | Embeddings、rerank、score、classify | 文字與多模態 embeddings、cross-encoder rerank、訓練好的分類 head | 穩定 | [Embeddings](/docs/api/embeddings), [Rerank](/docs/api/rerank) |
 
 ## 維運與主控台
@@ -82,6 +86,7 @@ description: 依領域列出 Yunshu 的每一項功能，附上狀態與涵蓋�
 | 設定與 CORS 編輯器 | 從主控台或 API 寫入引擎設定（需重啟的會提示）並編輯 CORS | 穩定 | [驗證、API 金鑰與 CORS](/docs/guides/auth-and-keys), [主控台](/docs/getting-started/console) |
 | 主機遙測 | 功耗、GPU 時脈、溫度、散熱與記憶體壓力、每個請求的能耗估計、Prometheus | 穩定 | [主機遙測與能耗](/docs/guides/telemetry) |
 | 命令列 | setup、doctor、models list/pull/rm/show、top、service、completions 與推論指令 | 穩定 | [CLI 參考](/docs/guides/cli) |
+| 入門模型 | `yunshu model starters` 列出檢查過的模型與是否放得進這台 Mac | 穩定 | [影片、圖片與代理頁](/docs/guides/media-and-agent) |
 | 登入服務 | launchd agent、重啟與日誌 | 穩定 | [服務](/docs/getting-started/service) |
 | 設定 | 單一設定註冊表：環境變數、TOML 檔或 `--set` | 穩定 | [設定](/docs/guides/configuration) |
 | 安全性 | 驗證 token、CORS 憑證規則、重新導向時剝除標頭、機密遮蔽、SSRF 防護 | 穩定 | [驗證、API 金鑰與 CORS](/docs/guides/auth-and-keys) |

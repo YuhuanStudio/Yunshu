@@ -14,6 +14,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from yunshu_engine import settings
 from yunshu_engine.paths import private_media_paths
 
 MIN_NODE = (22, 12)
@@ -111,7 +112,7 @@ def find_srt() -> SrtInfo | None:
     an ``SrtInfo`` with ``problem`` set when srt exists but cannot run."""
     srt = shutil.which("srt")
     if srt is None:
-        cand = Path.home() / ".yunshu" / "srt" / "node_modules" / ".bin" / "srt"
+        cand = settings.state_dir() / "srt" / "node_modules" / ".bin" / "srt"
         srt = str(cand) if cand.exists() else None
     if srt is None:
         return None
@@ -192,6 +193,11 @@ def host_allowed(host: str, patterns: list[str]) -> bool:
     return False
 
 
+def _readable_state_dir(roots: list[str]) -> list[str]:
+    state = settings.state_dir().resolve()
+    return [str(state)] if any(state.is_relative_to(r) for r in roots) else []
+
+
 def build_settings(
     container_dir: Path,
     *,
@@ -230,6 +236,8 @@ def build_settings(
             "denyRead": [
                 *DENY_READ_ROOTS,
                 str(container_dir.parent),
+                # keys and config: already denied by "/" unless they were put inside a readable root
+                *_readable_state_dir([*SYSTEM_READ_ROOTS, *interpreter_prefixes()]),
                 *private_media_paths(),
             ],
             "allowRead": allow_read,

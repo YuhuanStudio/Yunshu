@@ -20,16 +20,19 @@ def _rows(n):
 def test_a_leaving_flashnext_row_takes_its_transaction():
     batch = object.__new__(FlashNextBatch)
     a, b = _rows(2)
-    batch.rows, batch._last = [a, b], ["ta", "tb"]
+    aborted: list[str] = []
+    batch.rows = [a, b]
+    for row, name in ((a, "ta"), (b, "tb")):
+        batch.hold(row, SimpleNamespace(abort=lambda name=name: aborted.append(name)))
     batch.leave([a])
-    assert batch.rows == [b] and batch._last == ["tb"]
+    assert batch.rows == [b] and aborted == ["ta"] and list(batch.windows) == [id(b)]
     batch.leave([b])
-    assert batch._last is None
+    assert aborted == ["ta", "tb"] and not batch.windows
 
 
 def test_an_abort_before_anything_opened_keeps_the_real_error():
     batch = object.__new__(FlashNextBatch)
-    batch.rows, batch._last = _rows(1), None
+    batch.rows = _rows(1)
     batch.abort()  # was: AssertionError in place of the forward's error
 
 
@@ -37,9 +40,10 @@ def test_a_leaving_generic_row_leaves_no_window_behind():
     batch = object.__new__(GenericBatch)
     a, b = _rows(2)
     batch.rows = [a, b]
-    batch._open, batch._txns = {id(a): 3, id(b): 1}, {id(a): "cache of a"}
+    batch.hold(a, (3, "cache of a"))
+    batch.hold(b, (1, None))
     batch.leave([a])
-    assert batch._open == {id(b): 1} and batch._txns == {}
+    assert batch.windows == {id(b): (1, None)}
 
 
 def test_a_leaving_dflash_row_leaves_no_held_window():
@@ -47,11 +51,20 @@ def test_a_leaving_dflash_row_leaves_no_held_window():
     a, b = _rows(2)
     batch.rows, batch.copy_rows = [a, b], None
     batch.prof = SimpleNamespace(finish=lambda key: None)
-    for name in ("rings", "hidden", "tails", "walk_rows", "prebuilt", "budgets"):
+    for name in (
+        "rings",
+        "hidden",
+        "tails",
+        "walk_rows",
+        "prebuilt",
+        "budgets",
+        "stats",
+    ):
         setattr(batch, name, {})
-    batch._held = {id(a): ("result", None), id(b): ("result", None)}
+    for row in (a, b):
+        batch.hold(row, ("result", None))
     batch.leave([a])
-    assert list(batch._held) == [id(b)]
+    assert list(batch.windows) == [id(b)]
 
 
 def test_the_failure_handler_aborts_the_windows_before_the_rows_go():
@@ -100,7 +113,7 @@ def test_a_generic_abort_trims_what_the_failed_window_appended():
     batch = object.__new__(GenericBatch)
     # one layer had appended the 3-position window when the forward raised, the other had not
     row = SimpleNamespace(n=4, cache=[_Kv(7), _Kv(4)], broken=False)
-    batch._open, batch._txns = {id(row): 3}, {}
+    batch.hold(row, (3, None))
     batch.abort_window(row)
     assert [c.offset for c in row.cache] == [4, 4] and not row.broken
 
@@ -108,7 +121,7 @@ def test_a_generic_abort_trims_what_the_failed_window_appended():
 def test_a_generic_abort_marks_a_row_it_cannot_restore():
     batch = object.__new__(GenericBatch)
     row = SimpleNamespace(n=4, cache=[_Kv(5, trimmable=False)], broken=False)
-    batch._open, batch._txns = {id(row): 1}, {}
+    batch.hold(row, (1, None))
     batch.abort_window(row)
     assert row.broken
 
@@ -119,6 +132,7 @@ def test_a_dense_abort_forgets_the_failed_window():
     batch = object.__new__(DenseBatch)
     row = SimpleNamespace(n=4)
     batch._len = {id(row): 7}
+    batch.hold(row, 3)  # as forward holds the window whose positions it counted
     batch.abort_window(row)
     assert batch._len[id(row)] == 4
 

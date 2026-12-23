@@ -59,6 +59,8 @@ class HostMemory:
     available: int
     swap_used: int
     level: int = LEVEL_NORMAL
+    # bytes no program holds: ``available`` without the idle (inactive) memory of programs. None: not read
+    unclaimed: int | None = None
 
 
 def default_reserve_bytes(total: int) -> int:
@@ -154,9 +156,9 @@ class _VMStats64(ctypes.Structure):
 _HOST_VM_INFO64 = 4
 
 
-def available_bytes() -> int | None:
-    """``vm_stat``'s free + inactive + speculative + purgeable pages, read with host_statistics64 (a
-    few microseconds; ``vm_stat`` was a fork+exec of the serving process on every admission)."""
+def _vm_pages() -> tuple[_VMStats64, int] | None:
+    """The kernel's page counts and the page size (host_statistics64: a few microseconds; ``vm_stat`` was a fork+exec
+    of the serving process on every admission)."""
     global _libc
     try:
         if _libc is None:
@@ -172,20 +174,33 @@ def available_bytes() -> int | None:
         ):
             return None
         page = _sysctl_int("hw.pagesize") or _sysctl_int("vm.pagesize")
-        if not page:
-            return None
-        # vm_stat prints "Pages free" as free_count - speculative_count (speculative pages have their own
-        # line), so the free + inactive + speculative + purgeable sum must not count them twice
-        free = stats.free_count - stats.speculative_count
-        pages = (
-            free
-            + stats.inactive_count
-            + stats.speculative_count
-            + stats.purgeable_count
-        )
-        return int(pages) * int(page)
+        return (stats, int(page)) if page else None
     except Exception:
         return None
+
+
+def available_bytes() -> int | None:
+    """``vm_stat``'s free + inactive + speculative + purgeable pages."""
+    read = _vm_pages()
+    if read is None:
+        return None
+    stats, page = read
+    # vm_stat prints "Pages free" as free_count - speculative_count (speculative pages have their own
+    # line), so the free + inactive + speculative + purgeable sum must not count them twice
+    return int(stats.free_count + stats.inactive_count + stats.purgeable_count) * page
+
+
+def unclaimed_bytes() -> int | None:
+    """Free, file-backed and purgeable pages: what a new program can take without another program's memory being
+    compressed. An idle model's weights are inactive pages after the wired limit is released, so ``available_bytes``
+    counts them as room: a job granted that room pushed them out, and the next chat waited 16 s for its first token."""
+    read = _vm_pages()
+    if read is None:
+        return None
+    stats, page = read
+    # speculative pages are in free_count and are file-backed: counted once
+    free = stats.free_count - stats.speculative_count
+    return int(free + stats.external_page_count + stats.purgeable_count) * page
 
 
 def _available_from_vm_stat() -> int | None:
@@ -215,7 +230,9 @@ def read_host() -> HostMemory | None:
         )  # xsw_usage: total, avail, used (u64 x3)
         used = int.from_bytes(swap[16:24], "little") if swap and len(swap) >= 24 else 0
         level = _sysctl_int("kern.memorystatus_vm_pressure_level") or LEVEL_NORMAL
-        return HostMemory(int.from_bytes(total, "little"), available, used, level)
+        return HostMemory(
+            int.from_bytes(total, "little"), available, used, level, unclaimed_bytes()
+        )
     except Exception:
         logger.debug("host memory unreadable", exc_info=True)
         return None
@@ -343,10 +360,36 @@ def plan_load(
     return plan
 
 
+def plan_for_config(
+    config: dict,
+    weights_bytes: int,
+    apc_gb: float,
+    *,
+    total_bytes: int,
+    model_path: str | Path | None = None,
+) -> LoadPlan:
+    """``plan_load`` with the KV geometry of ``config`` and the reserve of the settings: what a load
+    does, and what a check before the download says."""
+    from . import settings
+
+    reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+    return plan_load(
+        total_bytes,
+        weights_bytes,
+        apc_gb,
+        kv_per_token=kv_bytes_per_token(config),
+        reserve_bytes=int(float(reserve) * GIB)
+        if reserve is not None
+        else default_reserve_bytes(total_bytes),
+        model_path=model_path,
+    )
+
+
 # ---------------------------------------------------------------- admission gate
 MEMORY_LIMIT_MARK = "[memory_limit] "
 PROMPT_TOO_LONG_MARK = "[prompt_too_long] "
 MEMORY_BUSY_MARK = "[memory_busy] "
+YIELDED_MARK = "[background_yielded] "
 # seconds a client waits before retrying a prompt that other work's memory kept out
 BUSY_RETRY_S = 5
 STOPPED_MARK = "[engine_stopped] "
@@ -358,6 +401,9 @@ def memory_limit_error(text: str) -> Exception | None:
     reports failures as text through its output queue)."""
     if text.startswith(STOPPED_MARK):
         return EngineStoppedError(text[len(STOPPED_MARK) :])
+    if text.startswith(YIELDED_MARK):
+        seconds, _, detail = text[len(YIELDED_MARK) :].partition(" ")
+        return BackgroundYieldedError(detail, int(seconds))
     if text.startswith(MEMORY_LIMIT_MARK):
         return MemoryAdmissionError(text[len(MEMORY_LIMIT_MARK) :])
     if text.startswith(MEMORY_OTHER_MARK):
@@ -377,6 +423,8 @@ def refusal_text(exc: BaseException) -> str:
     """The engine error string for an admission refusal or a stop (``memory_limit_error`` reads it back)."""
     if isinstance(exc, EngineStoppedError):
         return STOPPED_MARK + str(exc)
+    if isinstance(exc, BackgroundYieldedError):
+        return f"{YIELDED_MARK}{exc.retry_after_s} {exc}"
     if isinstance(exc, PromptTooLongError):
         return f"{PROMPT_TOO_LONG_MARK}{exc.prompt_tokens} {exc.fits_tokens} {exc}"
     if isinstance(exc, OtherModelMemoryError):
@@ -433,6 +481,11 @@ class MemoryBusyError(MemoryAdmissionError):
         self.retry_after_s = retry_after_s
 
 
+class BackgroundYieldedError(MemoryBusyError):
+    """A background request that had produced tokens gave its memory to an interactive one. The engine starts it again
+    by itself when its client has seen nothing yet (``GenerateMixin.generate_stream``)."""
+
+
 class PromptTooLongError(MemoryAdmissionError):
     """The prompt alone does not fit: ``fits_tokens`` is the longest prompt that would, with the
     same max_tokens. Clients see this as the spec's context overflow, not a memory error."""
@@ -474,6 +527,10 @@ class HostAdmission:
     """Host headroom arithmetic shared by every host that admits work: the live macOS available memory + reclaimable MLX buffers,
     the kernel pressure level, swap growth and the hard ceiling. ``MemoryGate`` (the LLM runner) adds the KV / prefill estimator on top;
     the ``MemoryLedger`` owns one for the non-LLM engines. One ``decide`` judges both."""
+
+    # bytes jobs outside the server were granted and have not taken yet: off this Mac's free memory, not off this
+    # process's own working set (set by the gateway's lease loop)
+    external_promise: Callable[[], int] = staticmethod(lambda: 0)
 
     def __init__(
         self,
@@ -556,7 +613,9 @@ class HostAdmission:
         host = self.host()
         limits = []
         if host is not None:
-            limits.append(host.available + self._reclaimable())
+            limits.append(
+                host.available + self._reclaimable() - self.external_promise()
+            )
         cap = self._ceiling_free()
         if cap is not None:
             limits.append(cap)

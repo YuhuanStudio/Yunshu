@@ -20,6 +20,8 @@ SERVER_CELLS = [c for c in load_cells() if "server" in c.target]
 # A whitespace tokenizer and no chat template cannot answer these; a model session does.
 MODEL_ONLY = {
     "tokenizer_wire",
+    # a server started with the setting, and a model that repeats itself
+    "setting_yunshu_repeat_stop_tokens_8",
     # countTokens renders the real chat template (generate / stream / error legs: tests/unit/test_gemini_api.py)
     "gemini_wire",
     "responses_input_tokens",
@@ -296,6 +298,9 @@ MODEL_ONLY |= {
     "mtp_spec_identity",
 }
 
+# the lease routes answer only a caller on this machine's own network address, which the test client does not have
+MODEL_ONLY |= {"job_leases"}
+
 # engagement cells read the real engine's counters, which the scripted engine does not have
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "engagement_case"}
 
@@ -339,10 +344,14 @@ def test_the_model_only_list_names_real_cells():
     assert {c.id for c in SERVER_CELLS} >= MODEL_ONLY
 
 
-def test_every_in_process_cell_passes_on_the_real_app():
+def test_every_in_process_cell_passes_on_the_real_app(monkeypatch):
     """What `yunshu-verify run` runs without a model, minus the console cells that need node or a browser."""
+    from yunshu_gateway.routers.yunshu import icons
     from yunshu_verify import coverage as cov
     from yunshu_verify import manifest, session
+
+    # an icon comes from the network on a fresh state directory; the unit tests have none
+    monkeypatch.setattr(icons, "_lookup", lambda kind, name: (b"\x89PNG", "image/png"))
 
     items = manifest.build()
     cells = [

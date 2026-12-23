@@ -62,7 +62,6 @@ def parse(
         # only the non-stream body carries prompt logprobs; a stream never reads them
         prompt_logprobs=None if req.stream else req.prompt_logprobs,
         spec_decode=req.spec_decode,
-        priority=req.priority,
         timeout=req.timeout,
         json_schema=json_schema,
         tool_kwargs=native_tool_kwargs(
@@ -74,6 +73,7 @@ def parse(
             "prompt_cache_options": req.prompt_cache_options,
             "chat_template_kwargs": req.chat_template_kwargs,
             "lora_adapter": req.lora_adapter or None,
+            "cache_salt": req.cache_salt or None,
         },
     )
 
@@ -92,6 +92,8 @@ class ChatCompletionRequest(RequestCommon):
     prediction: dict | None = None
     verbosity: str | None = None
     prompt_cache_key: str | None = None
+    # vLLM's field: requests with different salts share no prefix-cache entry
+    cache_salt: str | None = Field(default=None, max_length=256)
     prompt_cache_retention: str | None = None
     prompt_cache_options: dict | None = None
     temperature: float = Field(default=None, ge=0.0, le=2.0)  # type: ignore[assignment]  # None until resolve_sampling
@@ -140,7 +142,6 @@ class ChatCompletionRequest(RequestCommon):
     thinking_budget: int | None = Field(default=None, ge=1, le=MAX_THINKING_BUDGET)
     reasoning_effort: str | None = None
     stop_token_ids: list[int] | None = None
-    priority: int = Field(default=0, ge=0, le=100)
     xtc_probability: float = Field(default=0.0, ge=0.0, le=1.0)
     xtc_threshold: float = Field(
         default=0.0, ge=0.0, le=0.5
@@ -228,7 +229,10 @@ class ChatCompletionRequest(RequestCommon):
             }
         if not self.messages:
             raise ValueError("messages: field is required and cannot be empty")
-        # Reject system-only messages (no user message to respond to)
+        # A prompt of only system / developer text is what the user asks (OpenAI answers it);
+        # chat templates need a user turn, so the last one is that turn
+        if all(m.role in ("system", "developer") for m in self.messages):
+            self.messages[-1].role = "user"
         _user_roles = {"user"}
         _user_msgs = [m for m in self.messages if m.role in _user_roles]
         if not _user_msgs:

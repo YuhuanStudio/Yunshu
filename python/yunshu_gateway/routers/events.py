@@ -25,7 +25,7 @@ _busy_until = 0.0
 
 
 def _status_interval(payload: Any) -> float:
-    """4 Hz while a request runs (and for a moment after), 1 Hz otherwise."""
+    """4 Hz while a request runs (and for a moment after), slower when idle."""
     global _busy_until
     now = time.monotonic()
     try:
@@ -33,7 +33,7 @@ def _status_interval(payload: Any) -> float:
             _busy_until = now + _BUSY_LINGER_S
     except (KeyError, TypeError):
         pass
-    return 0.25 if now < _busy_until else 1.0
+    return 0.25 if now < _busy_until else 5.0
 
 
 async def _status(request: Any) -> Any:
@@ -68,6 +68,12 @@ async def _downloads(request: Any) -> Any:
     return await list_downloads(request)
 
 
+def _requests_interval(_payload: Any) -> float:
+    """2 Hz while a request runs (its token count moves without a registry change), slow when idle: a
+    registry change wakes the sampler at once."""
+    return 0.5 if registry.active() else 5.0
+
+
 def _downloads_interval(payload: Any) -> float:
     try:
         return 1.5 if payload and payload.get("active") else 4.0
@@ -85,7 +91,7 @@ def build_hub() -> Hub:
     )
     hub.register(Topic("host", _host, lambda _p: 2.0, volatile=frozenset()))
     hub.register(Topic("memory", _memory, lambda _p: 2.0))
-    hub.register(Topic("requests", _requests, lambda _p: 0.5))
+    hub.register(Topic("requests", _requests, _requests_interval))
     hub.register(Topic("downloads", _downloads, _downloads_interval))
     return hub
 

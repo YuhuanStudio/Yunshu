@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from tests.support.driver_layers import layer_for
+from tests.support.mask_guide import MaskGuide
 from tests.support.round_driver_support import (  # noqa: F401,F811
     one_atom_prefill_segments,
     restore_probe_lane_mode,
@@ -21,52 +22,12 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
 from yunshu_engine.batch_runner import RowParams  # noqa: E402
-from yunshu_engine.constrained_spec import ConstraintGuide  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
 
 VOCAB = 512
 N = 24
 PROMPT = [(7 * i + 11) % 500 for i in range(40)]
 SAMPLED = RowParams(0.8, 0.95, 0, 0.0, 21, 0.0)
-
-
-class MaskGuide:
-    """A grammar stand-in with a real, state-dependent bitmask: after ``g`` fed tokens the allowed set
-    is every token ``t`` with ``(t + g) % 4 != 0``. Masks are never singletons, so no forced window runs."""
-
-    constrained = True
-    plan = ConstraintGuide.plan
-
-    def __init__(self, vocab=VOCAB):
-        self.vocab = vocab
-        self.words = (vocab + 31) // 32
-        self.at = 0
-        self.fault = None
-
-    @staticmethod
-    def allowed(token, at):
-        return (token + at) % 4 != 0
-
-    def arms(self, token):
-        return False
-
-    def checkpoint(self):
-        return self.at
-
-    def restore(self, cp):
-        self.at = cp
-
-    def mask(self):
-        bits = np.zeros(self.words * 32, dtype=np.uint8)
-        bits[: self.vocab] = (np.arange(self.vocab) + self.at) % 4 != 0
-        return np.packbits(bits, bitorder="little").view(np.int32)
-
-    def feed(self, token):
-        assert self.allowed(token, self.at), (
-            f"masked token {token} emitted at {self.at}"
-        )
-        self.at += 1
-        return True
 
 
 def run(lm, drafter, *, guide=True, draft=True, sampling=None, propose=None):

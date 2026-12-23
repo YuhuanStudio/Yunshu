@@ -65,15 +65,13 @@ def _ring(wrapped: bool):
     return c
 
 
-def _qsa(spare: int = 0, tail: int = 0, shared: bool = False):
+def _qsa(spare: int = 0, tail: int = 0):
     from mlx_vlm.models.qwen4_exp.language import QSAKVCache
 
     c = _kv(QSAKVCache, spare)
     c.update_indexer(_flat_rows(N, 5), mx.arange(N, dtype=mx.int64)[None])
     c.index_block_keys = rows(N // QSA_BLOCK, 6, dim=8, heads=1)
     c.index_block_ratio = QSA_BLOCK
-    if shared:
-        c = c.restore_shared(tail_hint=ROOM)
     for i in range(tail):
         decode_step(c, 50 + i)
     return c
@@ -152,7 +150,6 @@ CELLS: dict[str, Any] = {
     "qsa": _qsa,
     "qsa-spare": lambda: _qsa(spare=ROOM),
     "qsa-tail": lambda: _qsa(tail=3),
-    "qsa-shared": lambda: _qsa(shared=True, tail=2),
     "hyv4-spare": lambda: _hyv4(ROOM),
     "chunked": _chunked,
     "pooling": _pooling,

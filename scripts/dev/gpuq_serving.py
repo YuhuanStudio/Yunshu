@@ -78,6 +78,7 @@ def _fetch_busy(
     Connection refused = server down = nobody is being served = idle. Any other failure (timeout, 5xx, bad
     JSON) is treated as busy: an unresponsive server may well be mid-request, so fail closed."""
     req = urllib.request.Request(url.rstrip("/") + "/v1/yunshu/status")
+    req.add_header("X-Yunshu-Internal", "1")
     if key:
         req.add_header("Authorization", f"Bearer {key}")
     try:
@@ -101,6 +102,7 @@ def _fetch_off(url: str, key: str | None, timeout: float = 2.0) -> bool:
     """True when this production server gives the machine away: paused for maintenance (a speed window) or not running at all.
     Anything unclear is False."""
     req = urllib.request.Request(url.rstrip("/") + "/v1/yunshu/maintenance")
+    req.add_header("X-Yunshu-Internal", "1")
     if key:
         req.add_header("Authorization", f"Bearer {key}")
     try:
@@ -245,13 +247,11 @@ class ServingGate:
 
 
 def free_memory_gb() -> float | None:
-    """Memory a new job could use without squeezing the production server (GB), or None if unknown."""
-    try:
-        import psutil  # type: ignore[import-not-found,unused-ignore]
+    """Memory a new job could use without squeezing the production server (GB), or None if unknown.
 
-        return float(psutil.virtual_memory().available) / 1e9
-    except Exception:  # noqa: BLE001
-        pass
+    Free, file-backed (speculative pages are among them) and purgeable pages. Not the inactive ones, which psutil's
+    ``available`` counts: an idle server's model is inactive memory, and a job that took that room had it compressed;
+    the next chat then waited 16 s for its first token."""
     try:
         out = subprocess.run(
             ["vm_stat"], capture_output=True, text=True, timeout=5, check=True
@@ -260,12 +260,7 @@ def free_memory_gb() -> float | None:
         for line in out.splitlines():
             if "page size of" in line:
                 page = int(line.split("page size of")[1].split()[0])
-            for k in (
-                "Pages free",
-                "Pages inactive",
-                "Pages speculative",
-                "Pages purgeable",
-            ):
+            for k in ("Pages free", "File-backed pages", "Pages purgeable"):
                 if line.startswith(k):
                     pages += int(line.split(":")[1].strip().rstrip("."))
         return pages * page / 1e9

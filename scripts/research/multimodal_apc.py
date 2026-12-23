@@ -70,18 +70,45 @@ def messages(size: int, rgb=(200, 30, 30), overhead=None, tokenizer=None) -> lis
 
         source = "The image is part of this conversation. " * (size // 4 + 8)
         ids = tokenizer.encode(source, add_special_tokens=False)
-        tail = "\n\n" + question
         want = size - overhead
-        n = max(1, want - count(tail))
-        for _ in range(32):
-            text = tokenizer.decode(ids[:n]) + tail
-            actual = count(text)
-            if actual == want:
+        # The decode/re-encode lattice skips some counts at some seams: at
+        # 32768 + audio (overhead 72) the prefix+tail seam jumps 32695 -> 32697
+        # at EVERY slice length, so the wanted 32696 is unreachable no matter
+        # how the slice is chosen. Try separator seams in a fixed order; per
+        # seam: the adjust loop, then a bisect of the crossing plus a local
+        # window scan. First exact hit wins — deterministic for one (size,
+        # overhead), and the image fixture keeps its historical "\n\n" text.
+        text = None
+        for seam in ("\n\n", "\n", " ", ". ", "", "\n\n\n"):
+            tail = seam + question
+            n = max(1, want - count(tail))
+            for _ in range(32):
+                cand = tokenizer.decode(ids[:n]) + tail
+                actual = count(cand)
+                if actual == want:
+                    text = cand
+                    break
+                n += want - actual
+            if text is not None:
                 break
-            n += want - actual
-        else:
+            lo, hi = 1, len(ids)
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if count(tokenizer.decode(ids[:mid]) + tail) < want:
+                    lo = mid + 1
+                else:
+                    hi = mid
+            for n in range(max(1, lo - 16), min(len(ids), lo + 16) + 1):
+                cand = tokenizer.decode(ids[:n]) + tail
+                if count(cand) == want:
+                    text = cand
+                    break
+            if text is not None:
+                break
+        if text is None:
             raise ValueError(
-                f"cannot construct served length {size} (text {actual} != {want})"
+                f"cannot construct served length {size} (want {want}; no "
+                f"seam/slice combination reaches it)"
             )
     return [
         {
@@ -119,6 +146,25 @@ async def measure_overhead(engine, with_audio_too=False):
     return r["pt"] - text_tokens(msg, engine._tokenizer)
 
 
+def _clear_cold(engine) -> None:
+    """A cold control must be cold EVERYWHERE. clear() flushes the RAM manager
+    (never change kernels/settings between controls), but the SSD tier keeps
+    write-behind files: a prior probe's decode-tail store survived it and
+    re-admitted a shared 64-token prefix into a "cold" 32K probe (gap-9
+    attempt 5, audio arm: "cold control unexpectedly hit"). Drop the SSD tier
+    as well; measurement runs should also export YUNSHU_APC_DISK=0 so no file
+    is ever queued (a write in flight can still land after a clear)."""
+    backend = engine._apc_backend
+    if backend is None:
+        return
+    backend.clear()
+    clear_tier = getattr(backend, "clear_tier", None)
+    if clear_tier is not None:
+        result = clear_tier("ssd")
+        if result and result.get("busy", 0):
+            raise RuntimeError("cold control could not clear all SSD entries")
+
+
 def validate_pair(
     cold: dict, warm: dict, require_hit: bool, *, allow_skip=False
 ) -> None:
@@ -135,16 +181,20 @@ def validate_pair(
 
 
 async def probe(engine, msg: list, *, cold=False):
-    # Flush the RAM manager rather than change kernels/settings between controls.
-    if cold and engine._apc_backend is not None:
-        engine._apc_backend.clear()
+    # Cold controls flush every tier (see _clear_cold), never kernels/settings.
+    if cold:
+        _clear_cold(engine)
     cost = getattr(engine._apc_backend, "media_restore_cost", None)
     skips = getattr(cost, "skips", 0)
     ids = []
     original = engine._runner_events
 
-    def capture(*args, **kwargs):
-        for event in original(*args, **kwargs):
+    async def capture(*args, **kwargs):
+        # _runner_events is an ASYNC generator on the served path (the streaming
+        # runner wraps it in contextlib.aclosing and async-for's it); a sync
+        # wrapper here made every probe die with "'generator' object has no
+        # attribute 'aclose'" before the first token.
+        async for event in original(*args, **kwargs):
             if event[1] is not None:
                 ids.append(int(event[1]))
             yield event
@@ -195,16 +245,19 @@ async def measured(call, restore=None):
 
 
 async def anthropic_probe(engine, client, body, *, cold=False):
-    if cold and engine._apc_backend is not None:
-        engine._apc_backend.clear()
+    if cold:
+        _clear_cold(engine)
     ids = []
+    cost = getattr(engine._apc_backend, "media_restore_cost", None)
+    skips = getattr(cost, "skips", 0)
     original = engine._runner_events
     start = time.perf_counter()
     first = None
 
-    def capture(*args, **kwargs):
+    async def capture(*args, **kwargs):
+        # async: see probe() — the served path requires an async event stream.
         nonlocal first
-        for event in original(*args, **kwargs):
+        async for event in original(*args, **kwargs):
             if event[1] is not None:
                 ids.append(int(event[1]))
                 if first is None:
@@ -236,6 +289,7 @@ async def anthropic_probe(engine, client, body, *, cold=False):
         ),
         ttft_s=first - start,
         text="".join(b.get("text", "") for b in data["content"]),
+        restore_skipped=getattr(cost, "skips", 0) > skips,
     )
 
 
@@ -363,7 +417,11 @@ async def run(a):
                 )
                 emit({"event": "request", "kind": "cold", "size": size, **cold})
                 emit({"event": "request", "kind": "warm", "size": size, **warm})
-                validate_pair(cold, warm, a.require_hit)
+                # a hit is required UNLESS the restore cost model skipped it by
+                # design (small prompts: apc_restore_cost conservatively charges
+                # the whole cold prefill to a short suffix) — the event records
+                # restore_skipped so the skip is visible, not hidden.
+                validate_pair(cold, warm, a.require_hit, allow_skip=True)
                 follow = msg + [
                     {"role": "assistant", "content": cold["text"]},
                     {
@@ -434,7 +492,10 @@ async def run(a):
                             **warm,
                         }
                     )
-                    validate_pair(cold, warm, a.require_hit)
+                    # the Anthropic control body is small (a few hundred
+                    # tokens): the cost model may skip its restore by design —
+                    # same contract as the size cells.
+                    validate_pair(cold, warm, a.require_hit, allow_skip=True)
                     if a.require_hit and not cold["created"]:
                         raise ValueError(
                             "image cache_control did not create a checkpoint"

@@ -1,5 +1,5 @@
-import { Suspense, useState } from "react";
-import { NavTabs } from "@yuhuanowo/yunui";
+import { memo, Suspense, useState } from "react";
+import { ScrollTabs } from "./ScrollTabs";
 import { PageHead } from "./PageHead";
 import type { Connection } from "./api";
 import { t, useLocale } from "./i18n/index.ts";
@@ -48,17 +48,26 @@ const sectionOf = (sub: string | null): StudioSection =>
     : "image";
 
 /** Generation interfaces for every modality the engine serves, beside the chat Playground. */
-export function Studio({
-  connection,
-  engine,
-  sub,
-  navigate,
-}: {
+type StudioProps = {
+  /** False while another page is shown: opened sections stay mounted so their runs go on. */
+  visible: boolean;
   connection: Connection;
   engine: Engine;
   sub: string | null;
   navigate: (page: string, id?: string | null) => void;
-}) {
+};
+/** A hidden Studio is not re-rendered by the engine polls; its own runs still update it. */
+export const Studio = memo(
+  StudioPage,
+  (before, after) => !before.visible && !after.visible,
+);
+function StudioPage({
+  visible,
+  connection,
+  engine,
+  sub,
+  navigate,
+}: StudioProps) {
   useLocale();
   const section = sectionOf(sub);
   const [seen] = useState(() => new Set<StudioSection>());
@@ -66,7 +75,7 @@ export function Studio({
   return (
     <div data-testid="studio" className="space-y-4">
       <PageHead title={t("shell.page.studio")} description={t("studio.page.desc")} />
-      <NavTabs
+      <ScrollTabs
         className="[&_nav]:[scrollbar-width:none] [&_nav::-webkit-scrollbar]:hidden"
         ariaLabel={t("studio.sections")}
         activeKey={section}
@@ -80,7 +89,10 @@ export function Studio({
       {/* A section once opened stays mounted, so a run goes on while another tab is read. The voice call
           is the exception: it holds the microphone, and leaving it hangs up. */}
       {STUDIO_SECTIONS.filter(
-        (key) => key === section || (seen.has(key) && key !== "voice"),
+        (key) =>
+          key === "voice"
+            ? visible && key === section
+            : key === section || seen.has(key),
       ).map((key) => {
         const Section = SECTIONS[key];
         return (
@@ -91,7 +103,7 @@ export function Studio({
               <Section
                 connection={connection}
                 engine={engine}
-                visible={key === section}
+                visible={visible && key === section}
               />
             </Suspense>
           </div>

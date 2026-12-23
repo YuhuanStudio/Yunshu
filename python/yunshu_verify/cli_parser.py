@@ -365,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     cw.set_defaults(fn=C.cmd_cold_ab_worker)
     qu_ = sub.add_parser(
         "quality",
-        help="the quality gate: per-token KLD / regret / top-1 against a high-precision reference on every serving path, paired block bootstrap against the base, calibrated on arithmetic-only variants; PASS / FAIL / INCONCLUSIVE",
+        help="the quality gate: per-token KLD / regret / top-1 against a high-precision reference on every serving path, paired block bootstrap against the base; PASS / FAIL / INCONCLUSIVE",
     )
     qu_.add_argument(
         "model", help="checkpoint directory (or its name under the model roots)"
@@ -388,17 +388,22 @@ def main(argv: list[str] | None = None) -> int:
     qu_.add_argument(
         "--calibrate",
         action="store_true",
-        help="capture the neutral arithmetic variants of the base and derive the critical value for this model and corpus",
+        help="capture the neutral arithmetic variants of the base and check that the verdict rule holds on this model",
     )
     qu_.add_argument(
         "--controls",
         action="store_true",
-        help="positive and negative controls (calibrates first): the detection power of the gate",
+        help="positive and negative controls (runs --calibrate first): the detection power of the gate",
     )
     qu_.add_argument(
         "--paths",
         default="",
-        help="capture only these paths (pilots; a verdict then is INCONCLUSIVE for the others)",
+        help="capture only these paths (`short`: the short conversations alone; pilots; a verdict then is INCONCLUSIVE for the others)",
+    )
+    qu_.add_argument(
+        "--skip-short",
+        action="store_true",
+        help="leave the short conversations out: fewer capture jobs, and the verdict is that of the main paths (refused with --level release)",
     )
     qu_.add_argument(
         "--no-wait",
@@ -416,6 +421,35 @@ def main(argv: list[str] | None = None) -> int:
         "--timeout", type=float, default=20.0, help="minutes per capture job"
     )
     qu_.add_argument("--priority", type=int, default=1)
+    qu_.add_argument(
+        "--level",
+        choices=("change", "release"),
+        default="change",
+        help="release: enough decode tokens to hold every single decode path to 10 %% KLD / 1 point instead of 25 %% / 2 (about 15 GPU minutes per arm on Qwen4-35B-A3B), and the comparison with the long-term anchor is required",
+    )
+    qu_.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        help="K=V server setting of every arm, the reference included (repeatable): where the weights live, not what is measured",
+    )
+    qu_.add_argument(
+        "--neutral",
+        default="",
+        help="with --calibrate / --controls: only these neutral arms (comma-separated)",
+    )
+    qu_.add_argument(
+        "--covered-elsewhere",
+        action="append",
+        default=[],
+        metavar="FUNCTION=TEST",
+        help="a changed function the gate's requests cannot reach and the candidate's test file that exercises it (repeatable; the file must mention the function; stored with the verdict)",
+    )
+    qu_.add_argument(
+        "--label",
+        default="quality",
+        help="prefix of the gpuq labels of the capture jobs (it must contain 'quality': the job records are found by it)",
+    )
     qu_.set_defaults(fn=C.cmd_quality)
     ab_ = sub.add_parser(
         "ab",

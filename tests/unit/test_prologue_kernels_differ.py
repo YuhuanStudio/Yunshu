@@ -75,5 +75,5 @@ def test_each_prologue_entry_point_exists_and_reaches_its_own_kernel_source():
     assert {"qk_norm_rope", "prepare_projected_qkv"} <= _defs(fn)
     q35_text, fn_text = q35.read_text(), fn.read_text()
     assert "source=_PROLOGUE" in re.sub(r"\s+", "", q35_text)
-    assert "_PROLOGUE" not in fn_text
+    assert not re.search(r"(?<![A-Za-z0-9_])_PROLOGUE\b", fn_text)
     assert "source=_SOURCE" in re.sub(r"\s+", "", fn_text) or "_SOURCE" in fn_text

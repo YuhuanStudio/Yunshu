@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from yunshu_engine import tts_language
 from yunshu_engine.tts_engine import TTSEngine
 from yunshu_engine.tts_language import lang_code, segments
 
@@ -54,7 +55,8 @@ def test_other_models_keep_their_default_unless_asked():
     # what these models took before must keep working: a region or a name becomes the plain code
     assert lang_code("en", "x", "Hello", "en-US") == "en"
     assert lang_code("en", "x", "Hello", "English") == "en"
-    assert lang_code("en", "x", "Hello", "klingon") is None
+    # a language the table lacks goes to the model as a code; it says when it has none
+    assert lang_code("en", "x", "Hello", "klingon") == "klingon"
     assert lang_code("en_us", "x", "Hello", "en-US") is None
     assert lang_code("EN-US", "x", "Hello", "en") is None
 
@@ -151,7 +153,7 @@ def test_a_missing_package_is_named_at_the_end_of_a_stream():
 def test_numbers_keep_decimal_and_thousands_separators():
     from yunshu_engine.tts_language import _pieces
 
-    assert _pieces("Value 3.14 and 1,000. Next.", 250) == [
+    assert _pieces("Value 3.14 and 1,000. Next.", 250, 0) == [
         "Value 3.14 and 1,000.",
         " Next.",
     ]
@@ -161,24 +163,64 @@ def test_long_digit_runs_split_before_espeak_limit():
     for code in "efhip":
         parts = segments("1234567890" * 20, code).split("\n")
         assert "".join(parts) == "1234567890" * 20
-        assert max(map(len, parts)) <= 60
+        assert max(map(len, parts)) <= 42  # a digit counts six characters
 
 
 def test_ignored_language_is_logged_once(caplog):
     from yunshu_engine.tts_language import _log_ignored
 
     _log_ignored.cache_clear()
-    lang_code("en", None, "hello", "klingon")
-    lang_code("en", None, "hello", "klingon")
+    lang_code("auto", None, "hello", "klingon")
+    lang_code("auto", None, "hello", "klingon")
     assert caplog.text.count("ignored by this model") == 1
 
 
 def test_thousands_separator_is_not_a_clause_boundary():
     from yunshu_engine.tts_language import _pieces
 
-    assert _pieces("x" * 240 + " 1,000", 245) == ["x" * 240 + " ", "1,000"]
+    assert _pieces("x" * 240 + " 1,000", 245, 0) == ["x" * 240 + " ", "1,000"]
 
 
-def test_long_digit_run_is_separated_from_surrounding_speech():
+def test_long_digit_run_among_words_loses_nothing():
     parts = segments("hello " + "1" * 120 + " goodbye", "e").split("\n")
-    assert parts == ["hello", "1" * 60, "1" * 60, "goodbye"]
+    assert "".join(parts).replace(" ", "") == "hello" + "1" * 120 + "goodbye"
+    assert max(len(x) + 5 * sum(c.isdigit() for c in x) for x in parts) <= 250
+
+
+@pytest.mark.parametrize(
+    ("default", "language", "code"),
+    [
+        ("en", "nl", "nl"),
+        ("en", "sv-SE", "sv"),
+        ("en", "auto", None),
+        ("en_us", "de", "de"),
+        ("en_us", "en-US", None),
+        ("auto", "nl", None),
+    ],
+)
+def test_languages_outside_the_table_reach_a_model_that_takes_codes(
+    default, language, code
+):
+    assert tts_language.lang_code(default, None, "hi", language) == code
+
+
+@pytest.mark.parametrize("code", list("efhip"))
+def test_dense_numbers_are_split_small_and_never_inside_a_number(code):
+    numbers = " ".join(f"{1234567 + i}" for i in range(60))
+    lines = tts_language.segments(numbers, code).split("\n")
+    assert max(len(x) + 5 * sum(c.isdigit() for c in x) for x in lines) <= 250
+    assert " ".join(lines).split() == numbers.split()
+
+
+def test_a_decimal_point_is_not_a_segment_end():
+    text = "啊" * 76 + "約3.14公尺"
+    lines = tts_language.segments(text, "z").split("\n")
+    assert "".join(lines) == text and any("3.14" in x for x in lines)
+
+
+def test_a_kanji_sentence_of_a_japanese_reply_stays_japanese():
+    assert lang_code("a", "af_heart", "東京都渋谷区", None) == "z"
+    said = "こんにちは。住所は次のとおりです。"
+    assert lang_code("a", "af_heart", "東京都渋谷区", None, context=said) == "j"
+    # Chinese before it does not make it Japanese
+    assert lang_code("a", "af_heart", "東京都渋谷区", None, context="你好。") == "z"

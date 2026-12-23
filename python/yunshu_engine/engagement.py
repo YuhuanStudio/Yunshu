@@ -18,19 +18,20 @@ _counts: dict[str, int] = {}
 _last: dict[str, float] = {}
 
 # Family counters the round driver feeds without importing a family: a family module appends its callback when it
-# is imported. step: (rows,) once per decode step; request_end: (mtp, tokens) when rows finish.
+# is imported. step: (rows, batch) once per decode step; request_end: (mtp, tokens, batch) when rows finish. ``batch`` is
+# the driver's decode set: a family counts its own rows only.
 STEP_HOOKS: list = []
 REQUEST_END_HOOKS: list = []
 
 
-def step(rows: int) -> None:
+def step(rows: int, batch=None) -> None:
     for hook in STEP_HOOKS:
-        hook(rows)
+        hook(rows, batch)
 
 
-def request_end(*, mtp: bool, tokens: int) -> None:
+def request_end(*, mtp: bool, tokens: int, batch=None) -> None:
     for hook in REQUEST_END_HOOKS:
-        hook(mtp=mtp, tokens=tokens)
+        hook(mtp=mtp, tokens=tokens, batch=batch)
 
 
 def count(name: str, n: int = 1) -> None:
@@ -121,4 +122,4 @@ def untraced():
             _ms.clear()
             _ms.update(saved[2])
             for k, cell in _cheap.items():
-                cell[0] = saved[3].get(k, cell[0])
+                cell[0] = saved[3].get(k, 0)

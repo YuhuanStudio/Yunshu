@@ -44,7 +44,7 @@ uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstu
 yunshu doctor                                       # checks this Mac and says how to fix problems
 ```
 
-This installs the latest stable release. To try a pre-release from `main`, add `--prerelease allow`.
+This installs the latest stable release. To try a pre-release from `main`, add `--prerelease allow`. Update with `uv tool upgrade yunshu` (`brew upgrade yunshu`); remove with `yunshu service uninstall`, if you installed the service, then `uv tool uninstall yunshu` (`brew uninstall yunshu`).
 
 ## Quick start
 
@@ -53,7 +53,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-The server listens on `http://127.0.0.1:8000`. Use any OpenAI client:
+The server listens on `http://127.0.0.1:8000`. Plain `yunshu serve`, without a model, serves every model you have pulled and loads each on its first request. Use any OpenAI client:
 
 ```python
 from openai import OpenAI
@@ -67,6 +67,13 @@ print(r.choices[0].message.content)
 ```
 
 The Anthropic SDK works the same way with `base_url="http://127.0.0.1:8000"`; see [Clients](docs/guides/CLIENTS.md) for curl, the SDKs and Open WebUI.
+
+To use it from other devices on your network, create an API key first and bind beyond this Mac. `yunshu keys list` and `yunshu keys revoke` manage the keys; [what another machine may do](docs/guides/AUTH_AND_KEYS.md#what-other-machines-on-your-network-can-do) is narrower than what you may do on the Mac.
+
+```bash runnable
+yunshu keys create laptop                 # the secret is shown once
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --host 0.0.0.0
+```
 
 To run a coding agent against your local model:
 
@@ -125,6 +132,11 @@ It shows live requests, tok/s, cache hits, models, downloads, logs and API keys,
 
 ```bash runnable
 yunshu serve -m <model>
+```
+
+That terminal stays with the server. Open the console from another one, or paste the address into a browser:
+
+```bash
 open http://127.0.0.1:8100/console/
 ```
 

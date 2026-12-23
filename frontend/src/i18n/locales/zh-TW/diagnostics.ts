@@ -1,4 +1,6 @@
 const diagnostics = {
+  "repair.title": "重新載入模型？",
+  "repair.message": "重新載入 {model}？進行中的請求可能會阻止重新載入。",
   "action.copied": "已複製",
   "action.copy": "複製診斷資料",
   "action.copyFailed": "無法寫入剪貼簿",
@@ -53,7 +55,8 @@ const diagnostics = {
   "health.cpu.hint": "{n} 個邏輯核心。",
   "health.cpu.name": "主機 CPU",
   "health.debug.failed": "無法讀取",
-  "health.debug.hintError": "/debug/system 讀不到（唯讀代理、權限不足或服務未開放），不計入健康判斷。",
+  "health.debug.hintError":
+    "/debug/system 讀不到（唯讀代理、權限不足或服務未開放），不計入健康判斷。",
   "health.debug.hintOk": "/debug/system 可讀取。",
   "health.debug.name": "診斷介面",
   "health.debug.ok": "可用",
@@ -88,7 +91,8 @@ const diagnostics = {
   "latency.title": "服務延遲百分位數",
   loading: "正在讀取 {items}…",
   "observe.badge": "觀察模式：引擎已開啟所有觀測功能",
-  "observe.unreadable": "引擎回報觀察模式，但 /debug 無法讀取（需要權杖，或從本機連線）。",
+  "observe.unreadable":
+    "引擎回報觀察模式，但 /debug 無法讀取（需要權杖，或從本機連線）。",
   "off.body":
     "以 {flag} 啟動引擎後重新連線；另需存取權杖，或設定 {authFlag}。控制台不會自行變更引擎設定。",
   "off.description": "逐項診斷（主機、請求、快取、解碼、記憶體）需要它。",
@@ -122,6 +126,14 @@ const diagnostics = {
   "tabs.system": "主機與引擎",
   "action.bundle": "下載診斷包",
   "action.bundling": "打包中",
+  "waits.title": "等待與較慢路徑",
+  "waits.long": "{what} 已經 {time} 沒有進展",
+  "waits.fallbacks": "走較慢路徑的次數",
+  "lease.title": "借給伺服器外工作的記憶體",
+  "lease.stopped": "服務請求時暫停",
+  "lease.granted": "執行中",
+  "lease.waiting": "等記憶體",
+  "lease.revoking": "正在歸還記憶體",
   "bundle.done": "已下載 {name}。內容不含提示詞與金鑰。",
   "bundle.missing": "這個引擎還沒有診斷包介面；請改用「複製診斷資料」。",
   "bundle.denied": "診斷包需要管理權限的金鑰。",
@@ -132,19 +144,24 @@ const diagnostics = {
   "verdict.logs": "查看日誌",
   "preview.toggle": "支援包內容預覽",
   "preview.title": "分享前先看：支援包裡有什麼",
-  "preview.desc": "兩種方式的內容不同。引擎端診斷包寫在這台機器的檔案，不會上傳；複製診斷資料只含這個頁面已取得的回應。",
+  "preview.desc":
+    "兩種方式的內容不同。引擎端診斷包寫在這台機器的檔案，不會上傳；複製診斷資料只含這個頁面已取得的回應。",
   "preview.included": "包含",
   "preview.redacted": "已遮蔽",
   "preview.excluded": "不包含",
   "preview.engine": "下載診斷包（引擎端）",
   "preview.page": "複製診斷資料（本頁）",
-  "preview.engine.included": "版本、平台與套件版本；只列出被改過的設定；路徑；健康檢查結果；SSD 快取狀態；最近的錯誤行與其請求編號。",
-  "preview.engine.redacted": "設定中的金鑰與權杖；錯誤行裡引用的輸入內容片段（顯示為 [OMITTED]）；每行最多 300 字。",
+  "preview.engine.included":
+    "版本、平台與套件版本；只列出被改過的設定；路徑；健康檢查結果；SSD 快取狀態；最近的錯誤行與其請求編號。",
+  "preview.engine.redacted":
+    "設定中的金鑰與權杖；錯誤行裡引用的輸入內容片段（顯示為 [OMITTED]）；每行最多 300 字。",
   "preview.engine.excluded": "提示詞、回覆內容、請求本文、模型權重。",
-  "preview.page.included": "引擎狀態、/debug/system 回應、以及下列各端點的 HTTP 狀態與回應：{endpoints}。",
+  "preview.page.included":
+    "引擎狀態、/debug/system 回應、以及下列各端點的 HTTP 狀態與回應：{endpoints}。",
   "preview.page.redacted": "沒有額外遮蔽，只含上面這些已顯示在本頁的回應。",
   "preview.page.excluded": "存取權杖、API 金鑰、提示詞與回覆內容。",
-  "preview.source": "引擎端內容依診斷包的固定規格列出；引擎目前沒有回報實際清單的介面，所以這裡不是這次檔案的逐項掃描。",
+  "preview.source":
+    "引擎端內容依診斷包的固定規格列出；引擎目前沒有回報實際清單的介面，所以這裡不是這次檔案的逐項掃描。",
   "realtime.title": "Realtime 連線",
   "realtime.idle": "尚未測試",
   "realtime.running": "測試中…",
@@ -164,12 +181,14 @@ const diagnostics = {
   "calm.waiting.hint": "引擎正在重啟或切換，之後會自動恢復。",
   "realtime.notMeasured": "還沒有量到：先按「測試連線」。",
   "realtime.serverMissing": "引擎沒有回報這個數字，所以不顯示。",
-  "realtime.note": "這是瀏覽器透過 {scheme} 開一次 /v1/realtime 並等第一個事件，不送音訊，不佔用 GPU；量到的是從這個瀏覽器到引擎的路徑，不是語音推論延遲。",
+  "realtime.note":
+    "這是瀏覽器透過 {scheme} 開一次 /v1/realtime 並等第一個事件，不送音訊，不佔用 GPU；量到的是從這個瀏覽器到引擎的路徑，不是語音推論延遲。",
   "verdict.waiting": "等待引擎",
   "health.engine.paused": "已暫停",
   "health.engine.pausedHint": "服務已暫停（{reason}）：推論請求會收到 503。",
   "health.models.hintPaused": "服務暫停期間模型已卸載。",
-  "health.debug.hintDenied": "/debug/system 被拒絕：此金鑰需要 admin 權限。不計入健康判定。",
+  "health.debug.hintDenied":
+    "/debug/system 被拒絕：此金鑰需要 admin 權限。不計入健康判定。",
   "stat.noAccess": "無權限",
   "stat.denied": "無權讀取：需要 admin 權限",
   "stat.unread": "讀取不到",

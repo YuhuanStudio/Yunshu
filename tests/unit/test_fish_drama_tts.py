@@ -24,6 +24,7 @@ class DramaStub:
         ref_audio=None,
         max_tokens=None,
         stream=False,
+        streaming_interval=0.32,
         speed=1.0,
         instruct=None,
         verbose=False,
@@ -60,6 +61,10 @@ async def test_drama_stream_requests_incremental_audio_without_unsupported_defau
     engine = engine_for(model)
     try:
         chunks = [
+            chunk async for chunk in engine.synthesize_stream("hello", voice="alloy")
+        ]
+        # at another speed the engine resamples, which only a whole segment survives
+        faster = [
             chunk
             async for chunk in engine.synthesize_stream(
                 "hello", voice="alloy", speed=1.2
@@ -68,6 +73,8 @@ async def test_drama_stream_requests_incremental_audio_without_unsupported_defau
     finally:
         engine._executor.shutdown(wait=True)
     assert len([chunk for chunk in chunks if chunk.get("audio")]) == 2
+    assert len([chunk for chunk in faster if chunk.get("audio")]) == 1
+    assert model.calls.pop()["stream"] is False
     assert model.calls == [
         dict(
             text="hello",
@@ -124,7 +131,13 @@ async def test_drama_unknown_named_voice_is_not_silently_ignored():
 async def test_drama_stream_passes_reference_audio_and_transcript(tmp_path):
     class ReferenceStub(DramaStub):
         def generate(
-            self, text, ref_audio=None, ref_text=None, stream=False, verbose=False
+            self,
+            text,
+            ref_audio=None,
+            ref_text=None,
+            stream=False,
+            streaming_interval=0.32,
+            verbose=False,
         ):
             self.calls.append((text, ref_audio, ref_text, stream))
             yield SimpleNamespace(audio=np.zeros(32, dtype=np.float32), text=text)
@@ -154,7 +167,7 @@ class SharedCodecStub(DramaStub):
         self.owner = None
         self.clobbered = []
 
-    def generate(self, text, stream=False, verbose=False):
+    def generate(self, text, stream=False, streaming_interval=0.32, verbose=False):
         self.owner = text
         for _ in range(4):
             if self.owner != text:

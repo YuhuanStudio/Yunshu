@@ -16,6 +16,7 @@ class Principal:
     scopes: frozenset[str]
     key_id: str | None = None
     name: str | None = None
+    background: bool = False  # the key's requests yield to interactive ones
 
 
 # Loopback calls the gateway makes to itself on a caller's behalf (Ollama routes, compaction)

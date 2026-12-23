@@ -101,5 +101,5 @@ def fail(message: str, code: int = 1, **extra: Any) -> Never:
             file=_real_stdout,
         )
     else:
-        console.print(f"[red]{message}[/]")
+        Console(stderr=True).print(f"[red]{message}[/]")
     raise typer.Exit(code)

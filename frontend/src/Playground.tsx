@@ -90,6 +90,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  MemoryBusy,
   describeStreamError,
   streamCompletion,
   type CompletionBody,
@@ -104,11 +105,7 @@ import {
   documentMime,
   withMime,
 } from "./playground-files";
-import {
-  mergeSearch,
-  mergeSources,
-  sourceHost,
-} from "./web-search";
+import { mergeSearch, mergeSources, sourceHost } from "./web-search";
 import { ModelSelect } from "@yuhuanowo/yunui/pickers";
 import { composerModelItems, selectModelOptions } from "./chat/model-items";
 import { ErrorNote } from "./error-note";
@@ -147,6 +144,10 @@ import {
   type Library,
   type Preset,
 } from "./playground-library.ts";
+import PlaygroundSampling from "./PlaygroundSampling";
+import PlaygroundModelDefault from "./PlaygroundModelDefault";
+import { readDefault } from "./playground-defaults.ts";
+import { wireSampling, type Sampling } from "./playground-sampling.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
@@ -684,6 +685,7 @@ function PlaygroundPage({
     [branches, setBranches] = useState<Record<string, Branch>>({}),
     [editingId, setEditingId] = useState<string | null>(null),
     [maxTokens, setMaxTokens] = useState<number | null>(null),
+    [sampling, setSampling] = useState<Sampling>({}),
     [thinking, setThinking] = useState("auto"),
     [jsonMode, setJsonMode] = useState("text"),
     [logprobs, setLogprobs] = useState(false),
@@ -881,7 +883,11 @@ function PlaygroundPage({
               problem ||= t("playground.error.imageType");
               continue;
             }
-            added.push({ kind: "image", name: file.name, url: await readDataUrl(file) });
+            added.push({
+              kind: "image",
+              name: file.name,
+              url: await readDataUrl(file),
+            });
           } else {
             const mime = documentMime(file);
             if (!mime || file.size > DOCUMENT_MAX_BYTES) {
@@ -890,7 +896,11 @@ function PlaygroundPage({
                 : t("playground.error.docType");
               continue;
             }
-            added.push({ kind: "doc", name: file.name, url: await readDataUrl(file, mime) });
+            added.push({
+              kind: "doc",
+              name: file.name,
+              url: await readDataUrl(file, mime),
+            });
           }
         } catch (e) {
           problem ||=
@@ -948,24 +958,28 @@ function PlaygroundPage({
         ...(system ? [{ role: "system", content: system }] : []),
         ...history.map((m) => ({
           role: m.role,
-          content:
-            m.files?.length
-              ? [
-                  { type: "text" as const, text: m.content },
-                  ...m.files.filter((f) => f.kind === "doc").map((f) => ({
+          content: m.files?.length
+            ? [
+                { type: "text" as const, text: m.content },
+                ...m.files
+                  .filter((f) => f.kind === "doc")
+                  .map((f) => ({
                     type: "file" as const,
                     file: { filename: f.name, file_data: f.url },
                   })),
-                  ...m.files.filter((f) => f.kind === "image").map((f) => ({
+                ...m.files
+                  .filter((f) => f.kind === "image")
+                  .map((f) => ({
                     type: "image_url" as const,
                     image_url: { url: f.url },
                   })),
-                ]
-              : m.content,
+              ]
+            : m.content,
         })),
       ],
       temperature: cfg.temperature,
       ...(maxTokens != null ? { max_tokens: maxTokens } : {}),
+      ...wireSampling(sampling),
       stream_options: { include_usage: true },
       ...(thinking !== "auto" ? { enable_thinking: thinking === "on" } : {}),
       ...(jsonMode === "json"
@@ -979,6 +993,29 @@ function PlaygroundPage({
       ...(webFetch && dialect === "messages" ? { webFetch: true } : {}),
       ...(codeTool && dialect !== "chat" ? { codeInterpreter: true } : {}),
     };
+  }
+  const [memoryWait, setMemoryWait] = useState(0);
+  /** Count the seconds down; a stop ends the wait with the abort. */
+  async function waitForMemory(seconds: number, signal: AbortSignal) {
+    try {
+      for (let left = Math.ceil(seconds); left > 0; left--) {
+        setMemoryWait(left);
+        await new Promise<void>((resolve, reject) => {
+          const stopped = () => {
+            clearTimeout(id);
+            reject(signal.reason);
+          };
+          const id = setTimeout(() => {
+            signal.removeEventListener("abort", stopped);
+            resolve();
+          }, 1000);
+          signal.addEventListener("abort", stopped, { once: true });
+          if (signal.aborted) stopped();
+        });
+      }
+    } finally {
+      setMemoryWait(0);
+    }
   }
   /** Stream one reply; `patch` updates the owning Run state. Never throws on abort. */
   async function execute(
@@ -1027,8 +1064,8 @@ function PlaygroundPage({
     );
     const requestId = randomId();
     inflightId.current = requestId;
-    try {
-      await streamCompletion(
+    const attempt = () =>
+      streamCompletion(
         connection,
         requestBody(cfg, history),
         (delta) => {
@@ -1061,6 +1098,15 @@ function PlaygroundPage({
         dialect,
         requestId,
       );
+    try {
+      try {
+        await attempt();
+      } catch (e) {
+        // no memory yet and nothing answered: wait as long as the engine asks, then ask once more
+        if (!(e instanceof MemoryBusy) || timing.chunks > 0) throw e;
+        await waitForMemory(e.retryAfterS, c.signal);
+        await attempt();
+      }
       batcher.flush();
       timing.endAt = performance.now();
       if (timing.thinkStart != null) timing.thinkEnd ??= timing.endAt;
@@ -1127,13 +1173,20 @@ function PlaygroundPage({
     const key = branchKey(i),
       slot = branches[key];
     if (!slot || !slot.list[to]) return;
-    const list = slot.list.map((v, j) => (j === slot.at ? messages.slice(i) : v));
+    const list = slot.list.map((v, j) =>
+      j === slot.at ? messages.slice(i) : v,
+    );
     setBranches({ ...branches, [key]: { list, at: to } });
     setMessages([...messages.slice(0, i), ...list[to]]);
   }
   /** Resend the prompt at `i` with new text; the old prompt and its replies stay as a version. */
   async function editResend(i: number, text: string) {
-    if (!canSend || controller.current || compare || messages[i]?.role !== "user")
+    if (
+      !canSend ||
+      controller.current ||
+      compare ||
+      messages[i]?.role !== "user"
+    )
       return;
     openBranch(i);
     await start(
@@ -1347,7 +1400,8 @@ function PlaygroundPage({
         }));
     const stored: Record<string, HistoryBranch> = {};
     for (const [key, slot] of Object.entries(branches).slice(0, MAX_BRANCHES)) {
-      const i = key === "root" ? 0 : messages.findIndex((m) => m.id === key) + 1;
+      const i =
+        key === "root" ? 0 : messages.findIndex((m) => m.id === key) + 1;
       const list = slot.list.map((v, j) =>
         j === slot.at && (key === "root" || i > 0)
           ? toStored(messages.slice(i))
@@ -1358,7 +1412,11 @@ function PlaygroundPage({
     }
     const chat = toStored(done);
     // Opening a conversation is not a change: writing it again would look like one to the other tabs.
-    if (kept && !loading && JSON.stringify(kept.messages) === JSON.stringify(chat))
+    if (
+      kept &&
+      !loading &&
+      JSON.stringify(kept.messages) === JSON.stringify(chat)
+    )
       return;
     const next = {
       ...current,
@@ -1371,8 +1429,8 @@ function PlaygroundPage({
           system,
           temperature,
           maxTokens,
-          thinking:
-            thinking === "on" || thinking === "off" ? thinking : "auto",
+          sampling,
+          thinking: thinking === "on" || thinking === "off" ? thinking : "auto",
           format: jsonMode === "json" ? "json" : "text",
         },
         ...(kept?.custom ? { title: kept.title, custom: true } : {}),
@@ -1391,24 +1449,37 @@ function PlaygroundPage({
   }, [messages, loading]);
   /** A change the library dialog asks for, made with the helpers it loads. */
   const edit = (
-    change: (
-      x: Awaited<ReturnType<typeof transfer>>,
-      now: Library,
-    ) => Library,
+    change: (x: Awaited<ReturnType<typeof transfer>>, now: Library) => Library,
   ) =>
     void transfer().then((x) => updateLibrary(change(x, libraryRef.current)));
   const currentPreset = (): Omit<Preset, "id" | "name"> => ({
     system,
     temperature,
     maxTokens,
+    sampling,
     thinking: thinking === "on" || thinking === "off" ? thinking : "auto",
     format: jsonMode === "json" ? "json" : "text",
     model,
   });
+  // A model brings its saved parameters, except when a preset or a kept chat brought its own.
+  const keepSettings = useRef<string | null>(null);
+  useEffect(() => {
+    const keep = keepSettings.current === model;
+    keepSettings.current = null;
+    const saved =
+      !keep && model ? readDefault(connection.baseUrl, model) : null;
+    if (!saved) return;
+    setTemperature(saved.temperature);
+    setMaxTokens(saved.maxTokens);
+    setSampling(saved.sampling ?? {});
+    setThinking(saved.thinking);
+  }, [model, connection.baseUrl]);
   function applyPreset(p: Omit<Preset, "id" | "name">, name: string) {
     setSystem(p.system);
     setTemperature(p.temperature);
     setMaxTokens(p.maxTokens);
+    setSampling(p.sampling ?? {});
+    if (p.model && p.model !== model) keepSettings.current = p.model;
     setThinking(p.thinking);
     setJsonMode(p.format);
     if (p.model && models.some((m) => m.id === p.model)) setModel(p.model);
@@ -1437,6 +1508,7 @@ function PlaygroundPage({
       setSystem(kept.system);
       setTemperature(kept.temperature);
       setMaxTokens(kept.maxTokens);
+      setSampling(kept.sampling ?? {});
       setThinking(kept.thinking);
       setJsonMode(kept.format);
     }
@@ -1457,8 +1529,10 @@ function PlaygroundPage({
         ]),
       ),
     );
-    if (entry.model && models.some((m) => m.id === entry.model))
+    if (entry.model && models.some((m) => m.id === entry.model)) {
+      if (entry.model !== model) keepSettings.current = entry.model;
       setModel(entry.model);
+    }
     setMessages(entry.messages.map(asMessage));
     setLibraryOpen(false);
   }
@@ -1868,7 +1942,9 @@ function PlaygroundPage({
                 onClick={tool.onClick}
               >
                 {tool.icon}
-                <span className="max-w-full truncate">{tool.label}</span>
+                <span className="max-w-full whitespace-normal text-center leading-tight">
+                  {tool.label}
+                </span>
               </Button>
             ))}
           </div>
@@ -1889,13 +1965,13 @@ function PlaygroundPage({
         <div className="space-y-4">
           <div>
             <div className="mb-2 flex items-center justify-between text-xs">
-              <span>Temperature</span>
+              <span>{t("playground.params.temperature")}</span>
               <span className="tabular-nums text-muted-foreground">
                 {fixed(temperature, 1)}
               </span>
             </div>
             <Slider
-              label="Temperature"
+              label={t("playground.params.temperature")}
               value={[temperature]}
               onValueChange={(v) => setTemperature(v[0])}
               min={0}
@@ -1912,7 +1988,7 @@ function PlaygroundPage({
               type="number"
               min={1}
               max={32768}
-              className="h-8 w-28 text-right text-xs"
+              className="h-8 w-36 text-right text-xs"
               placeholder={t("playground.params.maxTokensAuto")}
               value={maxTokens ?? ""}
               onChange={(e) =>
@@ -1924,6 +2000,7 @@ function PlaygroundPage({
               }
             />
           </div>
+          <PlaygroundSampling value={sampling} onChange={setSampling} />
           <div className="space-y-1.5">
             <p className="text-xs">{t("playground.params.thinking")}</p>
             <SegmentedTray
@@ -1974,6 +2051,19 @@ function PlaygroundPage({
               </p>
             )}
           </div>
+          {model && !compare && (
+            <PlaygroundModelDefault
+              baseUrl={connection.baseUrl}
+              model={model}
+              current={{
+                temperature,
+                maxTokens,
+                ...(Object.keys(sampling).length ? { sampling } : {}),
+                thinking:
+                  thinking === "on" || thinking === "off" ? thinking : "auto",
+              }}
+            />
+          )}
           {wide && compareSampling}
           {wide && specNote}
         </div>,
@@ -2086,7 +2176,9 @@ function PlaygroundPage({
             })()}
         </>
       ),
-      reply: run ? replyProps(run, loading && !run.timing?.endAt, siteIcon) : undefined,
+      reply: run
+        ? replyProps(run, loading && !run.timing?.endAt, siteIcon)
+        : undefined,
       placeholder: loading
         ? t("playground.compare.queued")
         : t("playground.compare.notRun"),
@@ -2472,7 +2564,9 @@ function PlaygroundPage({
               : {
                   meta: t("playground.composer.documentMeta"),
                   icon: <FileText size={16} />,
-                  status: readingImage ? ("loading" as const) : ("idle" as const),
+                  status: readingImage
+                    ? ("loading" as const)
+                    : ("idle" as const),
                 })}
             actions={
               <IconButton
@@ -2533,6 +2627,15 @@ function PlaygroundPage({
   };
   const dockNotices = (
     <>
+      {memoryWait > 0 && (
+        <p
+          className="mb-2 text-xs text-warning"
+          role="status"
+          data-testid="memory-wait"
+        >
+          {t("playground.error.memoryWait", { s: memoryWait })}
+        </p>
+      )}
       {error && (
         <ErrorNote
           className="mb-2"
@@ -2596,7 +2699,8 @@ function PlaygroundPage({
   const dockFootnote = (
     <p
       role={libraryStored ? undefined : "alert"}
-      className={`mt-1.5 text-center text-[11px] ${libraryStored ? "truncate text-muted-foreground" : "text-error"}`}
+      // wraps on a phone: a note cut in half says nothing
+      className={`mt-1.5 text-center text-[11px] ${libraryStored ? "text-muted-foreground" : "text-error"}`}
     >
       {libraryStored
         ? t("playground.composer.note")
@@ -2744,6 +2848,7 @@ function PlaygroundPage({
                   system: "",
                   temperature: b.temperature,
                   maxTokens,
+                  sampling,
                   thinking: "auto",
                   format: b.format,
                   model: "",
@@ -2793,9 +2898,7 @@ function PlaygroundPage({
               }))
             }
             onExportConversation={(entry, format) =>
-              void transfer().then((x) =>
-                x.downloadConversation(entry, format),
-              )
+              void transfer().then((x) => x.downloadConversation(entry, format))
             }
             onExport={() =>
               void transfer().then((x) => x.downloadLibrary(library))

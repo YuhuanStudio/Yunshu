@@ -31,7 +31,7 @@ yunshu serve -m mlx-community/Qwen3.5-0.8B-MLX-bf16
 
 模型也可以當作第一個參數傳入（`yunshu serve mlx-community/Qwen3.5-0.8B-MLX-bf16`），或指定本機目錄。伺服器預設監聽 `127.0.0.1:8000`。請保持這個終端機開啟；按 Ctrl-C 即可停止伺服器。
 
-如果在互動式終端機中執行 `yunshu serve` 但沒有設定任何模型，它會請你從磁碟上的模型選一個，或輸入 Hugging Face 儲存庫。它不會自行下載模型。在沒有終端機的環境中，它會以錯誤結束並提示下一步。
+不帶模型執行 `yunshu serve` 時，會提供模型目錄（`~/.yunshu/models`）裡的所有模型：`/v1/models` 全部列出，每個模型在第一次請求時載入。它會印出找到了哪些模型與存取位址；目錄是空的時會說明如何下載。它不會自行下載模型。`yunshu serve <model>` 只提供該模型並立即載入；`yunshu setup` 可協助你挑選或下載模型。
 
 </Step>
 <Step>
@@ -52,7 +52,7 @@ curl --fail http://127.0.0.1:8000/v1/models
 
 ### 送出請求
 
-在單一模型模式下，`model` 欄位只是參考用途：任何名稱都會對應到你啟動的那個模型。預設不需要 API 金鑰；只有設定了 `YUNSHU_AUTH_TOKEN` 才會強制驗證。
+在單一模型模式下，`model` 欄位只是參考用途：任何名稱都會對應到你啟動的那個模型。預設不需要 API 金鑰；設定了 `YUNSHU_AUTH_TOKEN` 或建立過 API 金鑰之後才會強制驗證。
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">
@@ -115,7 +115,7 @@ yunshu chat
 yunshu chat --system "Answer briefly." --temperature 0.2 --thinking
 ```
 
-對話中，`/clear` 重設對話，`/thinking` 切換思考模式，`/model <name>` 切換模型，`/help` 列出指令，`/quit`（或 Ctrl-C）離開。選項請見 [CLI 參考](/docs/guides/cli)。
+對話中，`/clear` 重設對話，`/thinking` 切換思考模式，`/model <name>` 切換模型，`/help` 列出指令，`/quit`、Ctrl-D 或連按兩次 Ctrl-C 離開。選項請見 [CLI 參考](/docs/guides/cli)。
 
 若只需要一次非互動式請求，請使用 `yunshu complete`：
 
@@ -133,7 +133,7 @@ yunshu serve -m mlx-community/Qwen3.5-0.8B-MLX-bf16 --port 8001
 yunshu chat --url http://127.0.0.1:8001
 ```
 
-在檢查與實際綁定之間，仍可能有其他行程佔用該埠；以最終的綁定錯誤為準。伺服器只監聽 `127.0.0.1`。若要接受其他機器的連線，請使用 `--host 0.0.0.0`，並同時設定 `--auth-token`；綁定非本機位址卻沒有 token 時，`yunshu serve` 會發出警告。
+在檢查與實際綁定之間，仍可能有其他行程佔用該埠；以最終的綁定錯誤為準。伺服器只監聽 `127.0.0.1`。若要接受其他機器的連線，請使用 `--host 0.0.0.0`，並設定 `--auth-token` 或建立 API 金鑰：兩者都沒有時，`yunshu serve` 拒絕在非本機位址啟動（`--allow-unauthenticated` 可覆寫）。
 
 ## 搭配程式碼代理使用
 

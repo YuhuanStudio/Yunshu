@@ -28,6 +28,14 @@ function drop(base: string) {
   tab((s) => s.removeItem(STORE + base));
 }
 
+/** An admin key just made here is this tab's key: nobody pastes what they have just made. */
+export function keepMadeKey(
+  baseUrl: string,
+  made: { key: { scopes: readonly string[] }; secret: string },
+) {
+  if (made.key.scopes.includes("admin")) keep(baseUrl.trim(), made.secret);
+}
+
 /** Signed out, or another connection: no kept key survives. */
 export function signOutAdminKeys() {
   keys.clear();

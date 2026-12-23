@@ -30,6 +30,12 @@ HERE = Path(__file__).resolve().parent
 CONTEXT, MAX_OUTPUT = 64000, 8000  # small enough that the log turns force a compaction
 TURN_TIMEOUT_S = 420
 CANCEL_AFTER_S = 25
+# Codex with server-side compaction (B-530): a window small enough that the log turns must compact
+REMOTE_CONTEXT = 24000
+REMOTE_TURNS = ("fix", "feature", "logs1", "logs2", "recall", "goon")
+REMOTE_CAPABILITY = (
+    '\n[model_providers.yunshu.capabilities]\nremote_compaction = "v2"\n'
+)
 STRIPES = ((220, 30, 30), (30, 170, 60), (30, 60, 220))  # red, green, blue
 SECRET = "E-7731"
 
@@ -267,6 +273,7 @@ def request_row(rec: dict) -> dict:
         and not failed
         and not rec.get("client_aborted")
         and not path.endswith("/compact")
+        and not has_trigger(req)
         and req.get("stream")
         and not j["visible"].strip()
         and not agent_outcome.response_has_tool_call(body)
@@ -287,6 +294,7 @@ def request_row(rec: dict) -> dict:
         prompt_tokens=total,
         cached_tokens=cached,
         visible=j["visible"][-300:],
+        compaction=has_trigger(req),
     )
 
 
@@ -304,6 +312,7 @@ def turn_report(name: str, rows: list[dict]) -> dict:
         aborted=sum(r["aborted"] for r in gen),
         call_as_text=sum(r["call_as_text"] for r in gen),
         empty_replies=sum(r["empty_reply"] for r in gen),
+        compactions=sum(r["compaction"] and not r["failed"] for r in gen),
     )
 
 
@@ -342,13 +351,62 @@ def run_turn(cmd, env, cwd, cancel: bool):
     return proc.returncode, so, se, note
 
 
+# the remote arm has no picture turn
+REMOTE_RECALL = dict(
+    name="recall",
+    prompt="Without reading the files again: which function did you fix first, and which did you add?",
+    expect="median",
+)
+
+
+def remote_turns() -> list[dict]:
+    return [
+        REMOTE_RECALL if t["name"] == "recall" else t
+        for t in turns_for("codex")
+        if t["name"] in REMOTE_TURNS
+    ]
+
+
+def remote_compaction(config: Path) -> None:
+    """Make Codex ask this provider to compact (``compaction_trigger``) instead of doing it itself."""
+    config.write_text(config.read_text() + REMOTE_CAPABILITY)
+
+
+def has_trigger(req: dict) -> bool:
+    items = req.get("input")
+    return isinstance(items, list) and any(
+        isinstance(i, dict) and i.get("type") == "compaction_trigger" for i in items
+    )
+
+
+def compacted(results: list[dict]) -> bool:
+    return any(t.get("compactions") for r in results for t in r["turns"])
+
+
+def pick(turns: list[dict], only: str) -> list[dict]:
+    """The turns named in ``only`` (comma separated; empty: all), in the task's order."""
+    names = [n for n in only.split(",") if n]
+    unknown = set(names) - {t["name"] for t in TURNS}
+    if unknown:
+        raise ValueError(f"unknown turns {sorted(unknown)}")
+    return [t for t in turns if not names or t["name"] in names]
+
+
 def run_name(agent: str, out: Path) -> str:
     """One directory per job and phase: the sessions of an earlier job must not be continued."""
     return f"long_{agent}_{out.parent.name}_{out.name}"
 
 
 def run_agent(
-    agent, srv, info, out: Path, deadline: float, proxy_port: int, limit: int
+    agent,
+    srv,
+    info,
+    out: Path,
+    deadline: float,
+    proxy_port: int,
+    limit: int,
+    remote: bool,
+    only: str = "",
 ) -> dict:
     import agents
     import census
@@ -363,6 +421,7 @@ def run_agent(
     log = run / "requests.jsonl"
     proxy = CaptureProxy(srv.url, log, proxy_port)
     home = run / "home"
+    context = REMOTE_CONTEXT if remote else CONTEXT
     build = {
         "claude": agents._claude,
         "codex": agents._codex,
@@ -375,13 +434,16 @@ def run_agent(
         proxy.url,
         srv.model_id,
         "PROMPT",
-        CONTEXT,
+        context,
         MAX_OUTPUT,
     )
     apply_launch_config(agent, launch, info, run, srv.model_id)
+    if remote:
+        remote_compaction(home / ".codex" / "config.toml")
     turns, seen, first = [], 0, True
     try:
-        for turn in turns_for(agent)[:limit]:
+        todo = pick(remote_turns() if remote else turns_for(agent), only)
+        for turn in todo[:limit]:
             if time.time() > deadline:
                 turns.append(dict(turn=turn["name"], skipped="job budget"))
                 continue
@@ -482,7 +544,17 @@ def main(argv=None) -> int:
         action="store_true",
         help="no model: a fake server, the first turns only; checks that each CLI starts and continues",
     )
+    ap.add_argument(
+        "--turns", default="", help="only these turns, e.g. fix,cancelled,goon"
+    )
+    ap.add_argument(
+        "--remote-compaction",
+        action="store_true",
+        help="Codex only, small window: fails unless it sent a compaction_trigger that was answered",
+    )
     a = ap.parse_args(argv)
+    if a.remote_compaction:
+        a.agents = "codex"
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     deadline = time.time() + a.budget_min * 60
@@ -509,7 +581,9 @@ def main(argv=None) -> int:
             if m["id"] == srv.model_id
         )
         info = dataclasses.replace(
-            ModelInfo.from_models_item(card), context=CONTEXT, max_output=MAX_OUTPUT
+            ModelInfo.from_models_item(card),
+            context=REMOTE_CONTEXT if a.remote_compaction else CONTEXT,
+            max_output=MAX_OUTPUT,
         )
         for agent in a.agents.split(","):
             try:
@@ -522,6 +596,8 @@ def main(argv=None) -> int:
                         deadline,
                         proxy_port,
                         DRY_TURNS if a.dry else len(TURNS),
+                        a.remote_compaction,
+                        a.turns,
                     )
                 )
             except (
@@ -540,6 +616,9 @@ def main(argv=None) -> int:
         ok = dry_passed(results)
         (out / "agents_ok").write_text(",".join(ok))
         return 0 if ok else 1
+    if a.remote_compaction and not compacted(results):
+        print("no compaction_trigger was sent and answered", flush=True)
+        return 1
     return 1 if broken or not results else 0
 
 

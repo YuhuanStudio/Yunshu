@@ -104,7 +104,15 @@ class OmlxCounters:
 COUNTERS = OmlxCounters()
 
 
-engagement.STEP_HOOKS.append(lambda rows: COUNTERS.step(enabled(), rows))
-engagement.REQUEST_END_HOOKS.append(
-    lambda *, mtp, tokens: COUNTERS.request_end(on=enabled(), mtp=mtp, tokens=tokens)
-)
+def _on_step(rows: int, batch) -> None:
+    if getattr(batch, "omlx_decode", False):  # another family's step says nothing here
+        COUNTERS.step(enabled(), rows)
+
+
+def _on_request_end(*, mtp: bool, tokens: int, batch) -> None:
+    if getattr(batch, "omlx_decode", False):
+        COUNTERS.request_end(on=enabled(), mtp=mtp, tokens=tokens)
+
+
+engagement.STEP_HOOKS.append(_on_step)
+engagement.REQUEST_END_HOOKS.append(_on_request_end)

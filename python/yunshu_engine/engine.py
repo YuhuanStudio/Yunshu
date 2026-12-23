@@ -202,6 +202,16 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     def has_active_requests(self) -> bool:
         return self._active_count > 0
 
+    def interactive_work(self) -> bool:
+        """An interactive request is queued or running on this model."""
+        runner = self._batch_runner
+        return runner is not None and runner.interactive_work()
+
+    def end_background(self) -> None:
+        """End this model's background requests with a retryable error (a request of the user needs its place)."""
+        if self._batch_runner is not None:
+            self._batch_runner.end_background()
+
     @property
     def has_vision(self) -> bool:
         return self._has_vision
@@ -946,6 +956,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 str(mode),
                 state,
                 prompt_tokens,
+                # the rehearsal stores the conversation: under the request's own salt and adapter
+                {k: kwargs[k] for k in ("cache_salt", "lora_adapter") if kwargs.get(k)},
             )
         )
         self._rehearsal_task = task
@@ -959,6 +971,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         mode: str = "stride",
         state: next_turn.RehearsalState | None = None,
         prompt_tokens: int = 0,
+        request_kwargs: dict | None = None,
     ) -> None:
         loop = asyncio.get_running_loop()
         if state is None:
@@ -1020,7 +1033,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 enable_thinking=enable_thinking,
                 thinking_budget=None,
                 cancel_event=ev,
-                kwargs={},
+                kwargs=request_kwargs or {},
             )
             state.set_ids(ids)
             if manager is not None:
@@ -1136,32 +1149,19 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
 
     def _memory_plan(self, weights: int, apc_gb: float, model_path):
         from . import fallbacks
-        from .memory_admission import (
-            GIB,
-            default_reserve_bytes,
-            kv_bytes_per_token,
-            plan_load,
-        )
+        from .memory_admission import kv_bytes_per_token, plan_for_config
 
-        total = self._memory_total_bytes()
-        reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
         config = getattr(self, "_config", {}) or {}
-        kv_per_token = kv_bytes_per_token(config)
-        if kv_per_token == 0:
+        if kv_bytes_per_token(config) == 0:
             fallbacks.record(
                 "memory_plan_kv_unknown",
                 f"{config.get('model_type') or 'unknown'}: load plan with no readable KV geometry",
             )
-        return plan_load(
-            total,
+        return plan_for_config(
+            config,
             weights,
             apc_gb,
-            kv_per_token=kv_per_token,
-            reserve_bytes=(
-                int(float(reserve) * GIB)
-                if reserve is not None
-                else default_reserve_bytes(total)
-            ),
+            total_bytes=self._memory_total_bytes(),
             model_path=model_path,
         )
 
@@ -1423,6 +1423,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from mlx_vlm.apc_adapters import ADAPTER_SCHEMA_VERSION
 
         from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc.key_settings import numeric_settings_key
 
         prune = float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE"))
         # lossy expert pruning changes every hidden state: its cached states are not the unpruned model's (only when on,
@@ -1431,6 +1432,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             {
                 "estream_prune": round(prune, 4),
                 "estream_prune_mode": str(settings.get("YUNSHU_ESTREAM_PRUNE_MODE")),
+                "estream_prune_criterion": str(
+                    settings.get("YUNSHU_ESTREAM_PRUNE_CRITERION")
+                ),
             }
             if prune > 0.0
             else {}
@@ -1439,6 +1443,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model_path,
             extra={
                 **pruned,
+                **numeric_settings_key(),
                 "kv_precision": self._kv_format,
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
                 "apc_layout": "exact_cache_v1",
@@ -1998,6 +2003,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         spec_decode: bool = False,
         logits_processors: list | None = None,
         lora_adapter: str | None = None,
+        cache_salt: str | None = None,
     ):
         """Yield ``(text, token_id, state, finish_reason, thinking_tokens, logprob)``.
 
@@ -2196,6 +2202,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._batch_runner.aiter_tokens(
                 input_ids,
                 adapter=lora_adapter,
+                cache_salt=cache_salt,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
@@ -2758,6 +2765,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             logit_bias=kwargs.get("logit_bias"),
             logits_processors=kwargs.get("logits_processors") or None,
             lora_adapter=kwargs.get("lora_adapter") or None,
+            cache_salt=kwargs.get("cache_salt") or None,
             json_schema=js,
             thinking_budget=tb,
             min_tokens=int(kwargs.get("min_tokens") or 0),

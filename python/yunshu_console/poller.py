@@ -112,7 +112,14 @@ def row_from_status(status: dict, window: list[dict]) -> dict[str, float | None]
         live if live is not None else (round(sum(decode), 1) if decode else 0.0)
     )
     row["prefill_tps"] = round(sum(prefill), 1) if prefill else 0.0
-    ttfts = [t for e in window if (t := finite_number(e.get("ttft_ms"))) is not None]
+    # as the engine's own history: background requests queue on purpose and internal probes are not traffic
+    ttfts = [
+        t
+        for e in window
+        if e.get("class") != "background"
+        and not e.get("internal")
+        and (t := finite_number(e.get("ttft_ms"))) is not None
+    ]
     row["ttft_p50_ms"] = percentile(ttfts, 0.5)
     row["ttft_p95_ms"] = percentile(ttfts, 0.95)
     if window:
@@ -208,6 +215,7 @@ class Poller:
         self._window: collections.deque[dict] = collections.deque()
         self._host: dict[str, float | None] = dict.fromkeys(FIELDS[-5:])
         self._host_at = 0.0
+        self._needs_key: set[str] = set()  # routes a keyless read was refused
         self._models: dict[str, bool] = {}
         self._load_error: str | None = None
         self._pid: int | None = None
@@ -241,6 +249,7 @@ class Poller:
         self._models = {}
         self._load_error = self._pid = self._uptime = None
         self._host_at = 0.0
+        self._needs_key.clear()
         self.engine_started = None
         self.watch = DeploymentWatch()
 
@@ -249,14 +258,36 @@ class Poller:
         token = (
             self.token(self.engine_url, path) if callable(self.token) else self.token
         )
-        return {"Authorization": f"Bearer {token}"} if token else {}
+        headers = {"X-Yunshu-Internal": "1"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return headers
 
     async def _get(self, path: str, **params: Any) -> Any:
-        response = await self._client.get(
-            path, params=params or None, headers=self._headers(path)
-        )
+        """Read one engine route. An engine on this Mac answers its operator without a key, and a configured key can
+        have fewer rights than that (an inference key is refused the host telemetry): the key is used where the
+        engine asks for one."""
+        headers = self._headers(path)
+        keyed = "Authorization" in headers
+        if keyed and self._on_this_mac() and path not in self._needs_key:
+            response = await self._client.get(
+                path,
+                params=params or None,
+                headers={k: v for k, v in headers.items() if k != "Authorization"},
+            )
+            if response.status_code not in (401, 403):
+                response.raise_for_status()
+                return response.json()
+            self._needs_key.add(path)
+        response = await self._client.get(path, params=params or None, headers=headers)
         response.raise_for_status()
         return response.json()
+
+    def _on_this_mac(self) -> bool:
+        from yunshu_gateway.net.loopback import is_loopback_peer
+
+        host = httpx.URL(self.engine_url).host
+        return host == "localhost" or is_loopback_peer(host)
 
     # ── one read ────────────────────────────────────────────────────────
     async def tick(self) -> None:
@@ -277,7 +308,12 @@ class Poller:
             self._down(now, type(exc).__name__, None)
             return
         self._reachable(now, status)
-        await self._take_requests(now)
+        # nothing finished since the last read: the second request would answer an empty page
+        if self.seq is None or (status.get("boot_id"), status.get("requests_seq")) != (
+            self.boot_id,
+            self.seq,
+        ):
+            await self._take_requests(now)
         if target != self.engine_url:
             return
         self._trim_window(now)
@@ -295,8 +331,15 @@ class Poller:
             now,
             self._pid,
             tuple(sorted(self._models.items())),
-            row["footprint_gb"],
+            # a load grows memory by design and the loaded set only changes when it ends: no baseline then
+            None
+            if any(
+                isinstance(m, dict) and m.get("loading")
+                for m in status.get("models") or []
+            )
+            else row["footprint_gb"],
             list(self._window),
+            status.get("drafter_alarms"),
         )
         row["footprint_slope_gib_h"] = watch["slope_gib_h"]
         row["error_rate"] = watch["error_rate"]
@@ -496,8 +539,8 @@ class Poller:
 class DeploymentWatch:
     """Bounded 30-minute footprint regression; restart/model changes reset the baseline.
 
-    Alerts at >1 GiB/hour after 15 minutes, or >=5% failed requests (>=20
-    completions in 60 seconds). These are operational warnings, not leak verdicts:
+    Alerts at >1 GiB/hour after 15 minutes, >=5% failed requests (>=20
+    completions in 60 seconds), or a drafter the engine reports as failing. These are operational warnings, not leak verdicts:
     intentional cache growth is included. Persisted samples/events retain the history.
     """
 
@@ -507,7 +550,7 @@ class DeploymentWatch:
         self.active = set()
         self.state = {"slope_gib_h": None, "error_rate": None, "alerts": []}
 
-    def update(self, now, pid, models, footprint, requests):
+    def update(self, now, pid, models, footprint, requests, drafters=()):
         identity = (pid, models)
         if identity != self.identity:
             self.samples.clear()
@@ -544,6 +587,11 @@ class DeploymentWatch:
             alerts.add("Footprint growth exceeds 1 GiB/h over the last 15–30 minutes")
         if rate is not None and len(completed) >= 20 and rate >= 0.05:
             alerts.add("Request error rate is at least 5% over the last minute")
+        for d in drafters or ():
+            alerts.add(
+                f"Drafter for {d.get('model')} ({d.get('mode')}) is accepted far less than usual: "
+                "decoding is slower than it was"
+            )
         raised = sorted(alerts - self.active)
         self.active = alerts
         self.state = {

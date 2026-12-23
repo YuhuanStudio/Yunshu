@@ -941,6 +941,17 @@ def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
     assert (sums["input_tokens"], sums["cached_tokens"]) == (2200, 1900)
 
 
+def test_server_round_replays_reasoning(make):
+    search.set_provider_for_tests(FakeSearch())
+    c, inner = make(
+        [[reasoning("consider"), call("web_search", {"query": "q"})], [text("done")]]
+    )
+    assert c.post("/v1/responses", json=body([WS])).status_code == 200
+    items = inner.requests[1].input
+    item = next(i for i in items if i.type == "reasoning")
+    assert item.model_dump(exclude_none=True)["summary"][0]["text"] == "consider"
+
+
 def test_mcp_approval_after_a_client_tool_took_the_name(make):
     """A client function called ``tiny__add`` pushes the MCP tool to ``tiny__add_2``: the approval still finds it."""
     srv = FakeMcpHttp()
@@ -978,3 +989,30 @@ def test_a_client_function_may_not_take_a_hosted_tools_name(make):
     assert r.status_code == 400
     assert "web_search" in r.json()["error"]["message"]
     assert not inner.requests
+
+
+def test_a_replayed_mcp_call_carries_the_name_the_tool_has_now(make):
+    srv = FakeMcpHttp()
+    try:
+        mine = {"type": "function", "name": "tiny__add", "parameters": {}}
+        old = {
+            "type": "mcp_call",
+            "id": "mcp_1",
+            "server_label": "tiny",
+            "name": "add",
+            "arguments": '{"a": 1, "b": 2}',
+            "output": "3",
+        }
+        other = {**old, "id": "mcp_2", "server_label": "gone"}
+        replay = [{"type": "message", "role": "user", "content": "add"}, old, other]
+        c, inner = make([[text("ok")]])
+        c.post("/v1/responses", json=body([mine, mcp_tool(srv)], input=replay))
+        sent = inner.requests[0].input
+        calls = [i for i in sent if i.type in ("function_call", "mcp_call")]
+        assert [(i.type, i.name) for i in calls] == [
+            ("function_call", "tiny__add_2"),
+            ("mcp_call", "add"),  # not in this request's table: read back as before
+        ]
+        assert next(i for i in sent if i.type == "function_call_output").output == "3"
+    finally:
+        srv.stop()

@@ -15,14 +15,15 @@ from __future__ import annotations
 def test_metrics_middleware_is_outermost(monkeypatch):
     """MetricsMiddleware must wrap auth/rate-limit so it records their rejections
     (401/429/413/503) — it was innermost and saw none of them. Only the pure-ASGI
-    Host guard and disconnect watcher sit outside it."""
+    LM Studio path alias, Host guard and disconnect watcher sit outside it."""
     from yunshu_gateway.main import create_app
 
     monkeypatch.setenv("YUNSHU_RATE_LIMIT_RPM", "60")
     app = create_app()
     names = [m.cls.__name__ for m in app.user_middleware]
     # outermost is index 0 (Starlette wraps in order); Metrics must precede AuthMiddleware
-    assert names[:3] == [
+    assert names[:4] == [
+        "LMStudioPaths",
         "HostGuardMiddleware",
         "DisconnectWatchMiddleware",
         "MetricsMiddleware",

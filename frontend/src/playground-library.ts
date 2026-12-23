@@ -3,6 +3,8 @@
  * connection identity (the service address; the token is never stored), every storage call is
  * wrapped, and nothing depends on it: when storage is unavailable the lists are simply empty.
  */
+import { parseSampling, type Sampling } from "./playground-sampling.ts";
+
 export interface Preset {
   id: string;
   name: string;
@@ -10,6 +12,8 @@ export interface Preset {
   temperature: number;
   /** null = the model's own limit (no max_tokens sent). */
   maxTokens: number | null;
+  /** Sampling parameters that were set; absent = none. */
+  sampling?: Sampling;
   thinking: "auto" | "on" | "off";
   format: "text" | "json";
   /** The model it was saved with; applying it only switches when that model exists. */
@@ -33,7 +37,7 @@ export interface HistoryFile {
 /** The system prompt and sampling a conversation was run with. */
 export type HistorySettings = Pick<
   Preset,
-  "system" | "temperature" | "maxTokens" | "thinking" | "format"
+  "system" | "temperature" | "maxTokens" | "sampling" | "thinking" | "format"
 >;
 /** The versions of one place in a conversation: every list entry is the conversation from that place on. */
 export interface HistoryBranch {
@@ -104,6 +108,7 @@ function parsePreset(v: unknown): Preset | null {
     return null;
   const temperature = Number(v.temperature);
   const maxTokens = v.maxTokens == null ? NaN : Number(v.maxTokens);
+  const sampling = parseSampling(v.sampling);
   return {
     id: v.id,
     name: str(v.name, 80),
@@ -114,6 +119,7 @@ function parsePreset(v: unknown): Preset | null {
     maxTokens: Number.isFinite(maxTokens)
       ? Math.max(1, Math.min(32768, Math.round(maxTokens)))
       : null,
+    ...(Object.keys(sampling).length ? { sampling } : {}),
     thinking: v.thinking === "on" || v.thinking === "off" ? v.thinking : "auto",
     format: v.format === "json" ? "json" : "text",
     model: str(v.model, 200),
@@ -130,7 +136,7 @@ function parseFiles(v: unknown): { files?: HistoryFile[] } {
   );
   return files.length ? { files } : {};
 }
-function parseSettings(v: unknown): HistorySettings | undefined {
+export function parseSettings(v: unknown): HistorySettings | undefined {
   if (!isRecord(v)) return undefined;
   const p = parsePreset({ ...v, id: "-", name: "-" });
   return p
@@ -138,6 +144,7 @@ function parseSettings(v: unknown): HistorySettings | undefined {
         system: p.system,
         temperature: p.temperature,
         maxTokens: p.maxTokens,
+        ...(p.sampling ? { sampling: p.sampling } : {}),
         thinking: p.thinking,
         format: p.format,
       }
@@ -296,7 +303,8 @@ export function searchHistory(
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [...history];
   return history.filter((h) => {
-    const hay = `${h.title}\n${h.messages.map((m) => m.content).join("\n")}`.toLowerCase();
+    const hay =
+      `${h.title}\n${h.messages.map((m) => m.content).join("\n")}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
 }

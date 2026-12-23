@@ -67,6 +67,20 @@ EMBED: Points = ((16, 0.227), (512, 0.773), (8192, 0.885))
 RERANK: Points = ((34, 0.125), (130, 0.288), (514, 0.685))
 
 
+# sentence encoder (one forward per text): key = characters of the longest text (never fewer than its tokens; the
+# engine cuts at 512 tokens). Measured with random weights in the shapes of MiniLM-L6 / bge-base (hidden up to 768) and
+# of bge-large (scripts/research/encoder_workspace.py, job 1223-122347).
+ENCODER: Points = ((32, 0.013), (128, 0.054), (512, 0.218))
+ENCODER_LARGE: Points = ((32, 0.029), (128, 0.133), (512, 0.541))
+
+
+def encoder_bytes(hidden_size: int, texts: Any) -> int:
+    longest = max((len(t) for t in texts if isinstance(t, str)), default=0)
+    if not longest:
+        return 0
+    return step_up(ENCODER_LARGE if hidden_size > 768 else ENCODER, longest)
+
+
 def step_up(points: Points, size: float) -> int:
     """Bytes of the measured point with the smallest size >= ``size`` (the largest point above the range)."""
     for key, gib in points:

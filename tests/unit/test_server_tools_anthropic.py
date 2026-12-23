@@ -18,6 +18,7 @@ from tests.support.server_tools_helpers import (
     ScriptedInner,
     scripted_round,
 )
+from tests.support.server_tools_responses_helpers import parse_sse
 from yunshu_gateway.routers import anthropic
 from yunshu_gateway.server_tools import anthropic_loop, search
 from yunshu_gateway.server_tools.anthropic_loop import normalize_history
@@ -871,3 +872,45 @@ def test_a_running_server_tool_sends_pings(make, monkeypatch):
     assert raw.index("event: ping") < raw.index("web_search_tool_result")
     c, _ = make(list(rounds))
     assert c.post("/v1/messages", json=body([WS])).json()["stop_reason"] == "end_turn"
+
+
+def test_server_round_replays_signed_thinking(make):
+    search.set_provider_for_tests(FakeSearch())
+    thought = {"type": "thinking", "thinking": "consider", "signature": "sig"}
+    c, inner = make(
+        [
+            ([thought, call("web_search", {"query": "q"})], "tool_use"),
+            ([text("done")], "end_turn"),
+        ]
+    )
+    assert c.post("/v1/messages", json=body([WS])).status_code == 200
+    assert inner.requests[1].messages[1].content[0] == thought
+
+
+def test_a_stop_string_is_named_with_server_tools_too(make):
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make([([text("one two")], "stop_sequence:END")])
+    m = c.post("/v1/messages", json=body([WS], stop_sequences=["END"])).json()
+    assert m["stop_reason"] == "stop_sequence" and m["stop_sequence"] == "END", m
+
+
+def test_a_citation_is_sent_while_the_text_streams(make):
+    """Not held until the block ends (B-283)."""
+    search.set_provider_for_tests(FakeSearch())
+    said = {"type": "text", "pieces": ["Local [1].", " And MLX [2].", " End."]}
+    c, _ = make(
+        [([call("web_search", {"query": "q"})], "tool_use"), ([said], "end_turn")]
+    )
+    r = c.post("/v1/messages", json=body([WS], stream=True))
+    order = [
+        e["delta"]["type"]
+        for n, e in parse_sse(r.text)
+        if n == "content_block_delta" and e["delta"]["type"] != "input_json_delta"
+    ]
+    assert order == [
+        "text_delta",
+        "citations_delta",
+        "text_delta",
+        "citations_delta",
+        "text_delta",
+    ], order

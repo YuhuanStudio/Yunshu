@@ -1,0 +1,60 @@
+---
+title: HTTPS for your home network
+description: "Reach Yunshu from other devices over HTTPS with Tailscale serve or Caddy: what to set, what is trusted, and what the console needs behind a proxy."
+---
+
+Yunshu speaks plain HTTP and has no TLS option. To use it from another device, keep the engine and the console on `127.0.0.1` and put an HTTPS front end on the same Mac. Both forms below proxy to the console (port 8100), which serves the web console and passes the API on to the engine, so one address does both. For the API alone, proxy to port 8000 instead.
+
+## Before either form
+
+- Create an API key (`yunshu keys create NAME`, add `--scope admin` to manage the server from afar). Without one, a remote device can use the models but not your stored files, conversations or paid tools ([what other machines may do](/docs/guides/auth-and-keys)).
+- List the name other devices use in `YUNSHU_ALLOWED_HOSTS`: a server on a loopback address refuses other `Host` names. Restart the engine and the console afterwards.
+
+## Tailscale serve
+
+Only devices in your tailnet can connect, and the certificate is a public one, so nothing has to be installed on them.
+
+```bash
+# on the Mac: the engine and the console stay on 127.0.0.1
+yunshu keys create phone                               # the secret is shown once
+yunshu config set allowed_hosts mymac.example.ts.net   # the name other devices will use
+yunshu service install --force                         # or restart `yunshu serve`
+tailscale serve --bg 8100                              # https://mymac.example.ts.net
+```
+
+## Caddy with a local certificate
+
+For the local network without Tailscale. Save this as `Caddyfile`:
+
+```text
+mymac.local {
+    tls internal
+    reverse_proxy 127.0.0.1:8100
+}
+```
+
+```bash
+yunshu config set allowed_hosts mymac.local
+caddy trust                                            # this Mac trusts Caddy's local CA
+caddy run --config Caddyfile
+```
+
+Other devices must trust the same CA: copy `~/Library/Application Support/Caddy/pki/authorities/local/root.crt` to them and install it (on iOS also turn on full trust under Certificate Trust Settings). Command-line clients read it from `SSL_CERT_FILE`:
+
+```bash
+export SSL_CERT_FILE=~/caddy-root.crt                  # copy of the CA certificate, on the other computer
+export YUNSHU_API_KEY=<the key>
+yunshu status --url https://mymac.local
+```
+
+<Callout type="warn">Neither form has been run by the Yunshu project yet; they follow the proxies' documented behaviour. After setting one up, check from the other device that the console asks for a key.</Callout>
+
+## Which forwarded headers are trusted
+
+Both the engine and the console accept `X-Forwarded-For` and `X-Forwarded-Proto` from a proxy on `127.0.0.1`, and treat the address in it as the caller. So a browser behind the proxy is a remote caller: it needs your key, and the console does not lend it this Mac's own credential. The `Host` and `Origin` of the request must name the same server, which both proxies preserve.
+
+<Callout type="warn">A forwarder that adds no `X-Forwarded-For` (`ssh -L`, `socat`, a plain TCP proxy) makes every caller look like this Mac. Do not use one to open Yunshu to other people.</Callout>
+
+## What the console needs
+
+The same `allowed_hosts` entry, a key to type in the browser, and WebSocket pass-through for Realtime voice (both proxies do it). Streaming replies need no setting: ping events keep a quiet stream open.

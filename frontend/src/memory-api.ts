@@ -229,6 +229,7 @@ export function useMemoryLedger(
           if (needsToken(e)) return;
         }
       }
+      clearTimeout(timer); // a pushed read and a timed one can overlap: one chain only
       timer = setTimeout(() => void tick(), intervalMs);
     };
     void tick();

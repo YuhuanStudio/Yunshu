@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+import re
 import sqlite3
 import time as _time
 from pathlib import Path
@@ -375,6 +376,14 @@ def create_app(
     app.include_router(agent)
     app.state.agent = agent.state  # type: ignore[attr-defined]
 
+    # Pin the identity of the build served when this process started.
+    try:
+        shell = (static_dir or default_static_dir()).joinpath("index.html").read_text()
+        match = re.search(r'<meta name="yunshu-build" content="([^"<>]+)"', shell)
+        console_build = match.group(1) if match else None
+    except OSError:
+        console_build = None
+
     # ── local answers (work with the engine down) ───────────────────────
     @app.get("/v1/yunshu/console")
     async def console_state(request: Request) -> dict:
@@ -382,6 +391,7 @@ def create_app(
         state = poller.state() if poller is not None else {"up": None}
         return {
             "object": "yunshu.console",
+            "build_id": console_build,
             "recording": store is not None,
             "store": (
                 {
@@ -456,6 +466,8 @@ def create_app(
             "object": "list",
             "enabled": True,
             "limited": bool(poller is not None and poller.limited),
+            # finished requests the recorder could not read before the engine's ring dropped them
+            "missed": poller.requests_missed if poller is not None else 0,
             **page,
         }
 
@@ -575,7 +587,11 @@ def create_app(
             headers.append(("authorization", f"Bearer {_value(engine_token)}"))
         stream_switch = switched
         base = discovery.current_url if discovery is not None else engine_url
-        url = proxy_url(base, path, request.url.query.encode())
+        raw_path = request.scope.get("raw_path", request.url.path.encode())
+        query = request.scope.get("query_string", b"")
+        url = httpx.URL(base).copy_with(
+            raw_path=raw_path + (b"?" + query if query else b"")
+        )
         has_body = (
             request.method not in ("GET", "HEAD", "OPTIONS")
             or "content-length" in request.headers
@@ -662,15 +678,16 @@ def _lend_token(conn, engine_token: Any) -> bool:
     from yunshu_engine import settings
     from yunshu_gateway.local_operator import (
         is_console_path,
+        is_guarded_write,
         local_operator,
-        needs_admin_key,
     )
 
     path = conn.url.path
     if path.startswith(("/api/copy", "/api/delete", "/api/pull", "/metrics")):
         return False  # managing model files takes the caller's own admin key
-    if needs_admin_key(path, getattr(conn, "method", "GET")):
-        return False  # or any program on this Mac would write them through the console's credential
+    if is_guarded_write(path, getattr(conn, "method", "GET")):
+        # or any program on this Mac would make these writes through the console's token or key
+        return False
 
     # On a keyed engine the console's own pages need no credential from this Mac, and an infer
     # key would shut them: lend nothing there.
@@ -692,9 +709,11 @@ async def _proxy_websocket(
     import websockets
     from websockets.typing import Subprotocol
 
-    ws_url = engine_url.replace("http", "ws", 1) + "/" + path
-    if websocket.url.query:
-        ws_url += "?" + websocket.url.query
+    raw_path = websocket.scope.get("raw_path", ("/" + path).encode()).decode("ascii")
+    ws_url = engine_url.replace("http", "ws", 1).rstrip("/") + raw_path
+    query = websocket.scope.get("query_string", b"")
+    if query:
+        ws_url += "?" + query.decode("ascii")
     wanted = websocket.headers.get("sec-websocket-protocol")
     subprotocols = [p.strip() for p in wanted.split(",")] if wanted else None
     extra = {

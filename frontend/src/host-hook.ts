@@ -59,6 +59,7 @@ export function useHostTelemetry(
           // Keep the last data; the age label tells the truth.
         }
       }
+      clearTimeout(timer); // a pushed read and a timed one can overlap: one chain only
       timer = setTimeout(() => void tick(), intervalMs);
     };
     void tick();

@@ -69,7 +69,6 @@ def _fake_runner(refuse_at: int, *, supported: bool):
         driver=SimpleNamespace(reference_supported=lambda: supported),
         _decode_follows=lambda job: True,
         _committed_bytes=lambda running: 0,
-        _bill_shared_prefix=lambda job, gate: None,
         _bill_adoption=lambda job: None,
         _reference_pad_bytes=lambda job, gate: 0,
     )
@@ -80,7 +79,6 @@ def _fake_runner(refuse_at: int, *, supported: bool):
         cache_store=True,
         reference_only=False,
         use_apc=True,
-        shared_tokens=0,
         mem_held_at=None,
         terminal=False,
         stats=SimpleNamespace(extra={}, queue_reason=None, queue_detail=None),

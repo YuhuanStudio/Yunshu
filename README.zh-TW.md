@@ -44,7 +44,7 @@ uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstu
 yunshu doctor                                       # checks this Mac and says how to fix problems
 ```
 
-這會安裝最新的穩定版。想試用 `main` 上的預先發行版，加上 `--prerelease allow`。
+這會安裝最新的穩定版。想試用 `main` 上的預先發行版，加上 `--prerelease allow`。更新用 `uv tool upgrade yunshu`（`brew upgrade yunshu`）；移除時，若安裝過服務先執行 `yunshu service uninstall`，再 `uv tool uninstall yunshu`（`brew uninstall yunshu`）。
 
 ## 快速開始
 
@@ -53,7 +53,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-伺服器會監聽 `http://127.0.0.1:8000`。任何 OpenAI 用戶端都能直接使用：
+伺服器會監聽 `http://127.0.0.1:8000`。不帶模型的 `yunshu serve` 會提供你下載過的所有模型，每個在第一次請求時載入。任何 OpenAI 用戶端都能直接使用：
 
 ```python
 from openai import OpenAI
@@ -67,6 +67,13 @@ print(r.choices[0].message.content)
 ```
 
 Anthropic SDK 的用法相同，只要把 `base_url` 設為 `"http://127.0.0.1:8000"`。curl、各 SDK 與 Open WebUI 的設定請看[用戶端](docs/guides/CLIENTS.md)。
+
+要讓區網裡的其他裝置使用，請先建立 API 金鑰，再監聽本機以外的位址。`yunshu keys list` 與 `yunshu keys revoke` 用來管理金鑰；[其他機器能做的事](docs/guides/AUTH_AND_KEYS.md#what-other-machines-on-your-network-can-do)比你在這台 Mac 上能做的少。
+
+```bash runnable
+yunshu keys create laptop                 # the secret is shown once
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --host 0.0.0.0
+```
 
 要讓 coding agent 使用本機模型：
 
@@ -125,6 +132,11 @@ Splash 在解碼與記憶體上領先兩者。完整的 18 項表格與測試方
 
 ```bash runnable
 yunshu serve -m <model>
+```
+
+那個終端機留給伺服器。請在另一個終端機開啟主控台，或把網址貼到瀏覽器：
+
+```bash
 open http://127.0.0.1:8100/console/
 ```
 

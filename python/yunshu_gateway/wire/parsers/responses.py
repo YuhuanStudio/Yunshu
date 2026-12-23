@@ -62,7 +62,6 @@ def parse(
         logprobs=req.logprobs,
         top_logprobs=req.top_logprobs,
         spec_decode=req.spec_decode,
-        priority=req.priority,
         timeout=req.timeout,
         json_schema=json_schema,
         tool_kwargs=native_tool_kwargs(
@@ -79,6 +78,7 @@ def parse(
                 prompt_cache_options=req.prompt_cache_options,
             ),
             "logits_processors": req.logits_processors,
+            "cache_salt": req.cache_salt or None,
         },
     )
 
@@ -193,6 +193,9 @@ class ResponsesRequest(RequestCommon):
     include: list[str] | None = None
     max_tool_calls: int | None = Field(default=None, ge=1)
     prompt_cache_key: str | None = None
+    cache_salt: str | None = Field(
+        default=None, max_length=256
+    )  # vLLM: separates the prefix cache
     client_metadata: dict | None = None
     service_tier: str | None = None
     repetition_penalty: float = Field(default=None, ge=0.0, le=2.0)  # type: ignore[assignment]  # None until resolve_sampling
@@ -258,7 +261,6 @@ class ResponsesRequest(RequestCommon):
     prompt_cache_retention: str | None = None
     prompt_cache_options: dict | None = None
     safety_identifier: str | None = None
-    priority: int = Field(default=0, ge=0, le=100)
     logits_processors: list | None = None  # User-provided custom logits processors
 
     timeout: float | None = Field(

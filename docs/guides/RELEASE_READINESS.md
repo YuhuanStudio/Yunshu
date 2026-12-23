@@ -6,7 +6,7 @@ This page covers what a new user meets before the first token: installing, the f
 the server, connecting clients, upgrading, uninstalling, and what happens when something is
 wrong. Engine speed and accuracy are tracked in [BENCHMARKS.md](../BENCHMARKS.md).
 
-Release status reviewed 2026-11-27: v0.1.7 is the latest release (2026-11-10); main is the 0.1.8 development cycle (dev tags v0.1.8.devN).
+This is the review of 2026-11-27, when v0.1.7 was the latest release; it has not been redone since. For what each later release contains, see [CHANGELOG.md](../../CHANGELOG.md).
 Older runtime receipts below retain their original dates.
 ✅ means the capability exists, with dated runtime evidence stated separately;
 🟡 means incomplete and ❌ means missing. This checklist does not replace a
