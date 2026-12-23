@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 import contextlib
 import os
 
+from yunshu_engine.media_tokens import make_media_token_counter
 from yunshu_engine.request_tracker import whole_reply
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import tool_formats
@@ -44,6 +45,7 @@ from ..error_envelope import EngineStreamError
 from ..memory_refusal import anthropic_prompt_too_long
 from ..streaming import (
     ClosingStreamingResponse,
+    anthropic_ping,
     run_with_disconnect_guard,
     with_sse_keepalive,
 )
@@ -587,6 +589,7 @@ async def _stream_anthropic(
             _token_source(),
             http_request=request,
             cancel_event=cast(Any, rnd.meta).cancel_event,
+            keepalive=anthropic_ping,
         ):
             yield event.encode("utf-8") if isinstance(event, str) else event
 
@@ -892,9 +895,17 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
         # image_url block to ~0 tokens, but the real /messages path routes to the VLM engine
         # and bills _estimate_image_tokens() per image — so count_tokens grossly undercounted
         # (e.g. ~20 for a 4-image prompt the engine bills at ~2.3k), defeating client
-        # budgeting. _ct_temp_files holds exactly one temp file per converted image. 576 ==
-        # IMAGE_TOKEN_ESTIMATE (token_counter) == the VLM engine's conservative default.
-        _img_tokens = len(_ct_temp_files) * 576
+        # budgeting. _ct_temp_files holds one temp file per converted image; each is charged
+        # what this model's processor makes of its size (576 when it cannot say).
+        picture = make_media_token_counter(
+            getattr(engine, "_processor", None), getattr(engine, "_config", None)
+        )
+        _img_tokens = await asyncio.to_thread(
+            lambda: sum(
+                picture({"type": "image_url", "image_url": {"url": str(path)}})
+                for path in _ct_temp_files
+            )
+        )
         # Anthropic's count_tokens response is just `{"input_tokens": N}` —
         # do not add a `type` discriminator (clients that strictly validate
         # against Anthropic's schema reject unknown keys).

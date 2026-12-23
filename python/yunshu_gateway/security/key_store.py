@@ -185,6 +185,15 @@ class KeyStore:
         self._refresh()
         return bool(self._keys) or self.problem is not None
 
+    def has_admin_key(self) -> bool:
+        """An admin-scope key that works now."""
+        self._refresh()
+        now = time.time()
+        return any(
+            "admin" in k.scopes and unusable_reason(k, now) is None
+            for k in self._keys.values()
+        )
+
     def locked(self) -> bool:
         """Keys were set up but none is known: every key is refused until the file is repaired."""
         self._refresh()

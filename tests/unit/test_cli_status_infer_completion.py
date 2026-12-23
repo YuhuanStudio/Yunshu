@@ -20,6 +20,14 @@ URL = "http://engine.test:8000"
 
 
 @pytest.fixture(autouse=True)
+def _a_named_model(monkeypatch):
+    """What the server lists is test_cli_default_model's subject, not this file's."""
+    monkeypatch.setattr(
+        "yunshu_cli.infer._model", lambda url, model, *kinds: model or "local"
+    )
+
+
+@pytest.fixture(autouse=True)
 def clean(monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_GATEWAY_URL", raising=False)
@@ -136,6 +144,7 @@ def test_refused_details_are_said(monkeypatch):  # B-090
     )
     r = runner.invoke(app, ["status", "--url", URL])
     assert r.exit_code == 0 and "refused the key (401)" in r.output, r.output
+    assert "Healthy" not in r.output and "could not be read" in r.output
 
 
 def test_status_unreachable_server_exits_1_with_a_hint(monkeypatch):

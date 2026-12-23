@@ -23,6 +23,8 @@ from typing import Any, cast
 
 import mlx.core as mx
 
+from yunshu_common.extras import install_hint
+
 from .active_tracking import tracks_active
 from .exceptions import ModelLoadError
 from .image_engine import ImageGenEngine, _seed_or_random
@@ -155,8 +157,8 @@ class Qwen21ImageEngine(ImageGenEngine):
             )
         except ImportError as exc:
             raise ModelLoadError(
-                "Qwen-Image-2.1 needs the mflux package: install the 'imagegen' extra "
-                "(uv sync --extra imagegen).",
+                "Qwen-Image-2.1 needs the mflux package. Install the extra: "
+                + install_hint("imagegen"),
                 model_name=Path(self._model_path).name,
             ) from exc
         if not is_qwen21_checkpoint(self._model_path):

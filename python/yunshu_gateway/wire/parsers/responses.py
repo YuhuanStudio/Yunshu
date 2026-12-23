@@ -298,6 +298,9 @@ class ResponsesRequest(RequestCommon):
 
     @model_validator(mode="after")
     def validate_request(self):
+        # the official way to ask for them on Responses
+        if self.include and "message.output_text.logprobs" in self.include:
+            object.__setattr__(self, "logprobs", True)
         if not self.model or not self.model.strip():
             raise ValueError("model: field is required and cannot be empty")
         if isinstance(self.tool_choice, str) and self.tool_choice not in (

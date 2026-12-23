@@ -175,3 +175,18 @@ test("changing the Studio tab keeps a generation in progress (FE-01)", async ({
   await expect(page.getByTestId("image-result")).not.toContainText("已取消");
   await expect(page.getByTestId("image-prompt")).toHaveValue("still working");
 });
+
+test("leaving the Studio keeps a generation in progress", async ({ page }) => {
+  const mock = await installStudio(page);
+  mock.hangImages = true;
+  await open(page, "image");
+  await page.getByTestId("image-prompt").fill("keep going");
+  await page.getByTestId("image-go").click();
+  await expect(page.getByTestId("studio-cancel")).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/overview"));
+  await expect(page.getByTestId("overview")).toBeVisible();
+  await expect(page.getByTestId("studio")).toBeHidden();
+  await page.evaluate(() => (location.hash = "#/studio/image"));
+  await expect(page.getByTestId("studio-cancel")).toBeVisible();
+  await expect(page.getByTestId("image-result")).not.toContainText("已取消");
+});

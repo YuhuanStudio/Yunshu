@@ -345,5 +345,6 @@ const playground: Shape<typeof zh> = {
   "export.assistant": "Assistant",
   "error.tooManyFiles": "At most {n} files go with one prompt.",
   "composer.pendingFiles": "Files to send",
+  "params.temperature": "Temperature",
 };
 export default playground;

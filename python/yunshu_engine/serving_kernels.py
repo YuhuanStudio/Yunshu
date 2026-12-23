@@ -272,7 +272,7 @@ def _route_verify_stack(c: _Setup) -> None:
             lm,
             Path(
                 settings.get("YUNSHU_ANE_FFN_CACHE")
-                or Path.home() / ".yunshu" / "ane_cache" / "ffn"
+                or settings.state_dir() / "ane_cache" / "ffn"
             ),
             str(model_path),
             share=settings.get("YUNSHU_ANE_FFN_SHARE"),
