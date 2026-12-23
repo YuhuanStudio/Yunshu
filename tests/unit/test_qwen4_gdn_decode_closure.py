@@ -86,11 +86,11 @@ def bits(a):
 def test_the_planned_decode_is_the_per_call_path_bit_for_bit(monkeypatch):
     assert gdn_prework.apply_qwen35_gdn_prework_patch()
     module = tiny_layer()
-    assert gdn_prework._qwen4_decode_plan(module) is not None, "the layer is not planned"
+    assert gdn_prework._qwen4_decode_plan(module) is not None, (
+        "the layer is not planned"
+    )
     mx.random.seed(5)
-    steps = [
-        mx.random.normal((1, 1, HIDDEN)).astype(mx.bfloat16) for _ in range(6)
-    ]
+    steps = [mx.random.normal((1, 1, HIDDEN)).astype(mx.bfloat16) for _ in range(6)]
     monkeypatch.setattr(gdn_prework, "_QWEN4_DECODE_ENGAGED_LOGGED", False)
     planned = decode(module, steps)
     assert gdn_prework._QWEN4_DECODE_ENGAGED_LOGGED, "the planned closure did not run"
