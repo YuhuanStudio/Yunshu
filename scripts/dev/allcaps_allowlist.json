@@ -1,4 +1,6 @@
 {
+  "yunshu_gateway/realtime/voice.py:GOOD_SECONDS": "a voice reference of 3 s is what cloning needs; measured 2026-12-23: 17 s of reference cost 12 to 19 % more per sentence",
+  "yunshu_gateway/realtime/voice.py:MAX_SECONDS": "upper bound of the session's own voice reference, same measurement",
   "yunshu_gateway/responses_context.py:COMPACTION_TRIGGER": "item type of the Codex remote compaction protocol; not an engine tunable",
   "yunshu_gateway/local_operator.py:ADMIN_KEY_MESSAGE": "error text; not an engine tunable",
   "yunshu_gateway/local_operator.py:CROSS_ORIGIN_MESSAGE": "error text; not an engine tunable",
