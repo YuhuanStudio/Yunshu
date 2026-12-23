@@ -48,7 +48,9 @@ async def test_generate_holds_and_counts_the_tokens(key):
     store, rec, info = key
     await _ask()
     assert info.quota_reserved == 50
-    assert store.ledger.reserve(rec.id, rec.quotas, 1000, __import__("time").time()) < 90
+    assert (
+        store.ledger.reserve(rec.id, rec.quotas, 1000, __import__("time").time()) < 90
+    )
 
 
 async def test_a_full_key_is_refused_before_the_model_runs(key):

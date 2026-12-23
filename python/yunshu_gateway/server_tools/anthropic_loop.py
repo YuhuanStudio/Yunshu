@@ -82,7 +82,7 @@ async def engine_round(req, request) -> RoundStream:
     from ..error_envelope import EngineStreamError
     from ..memory_refusal import anthropic_prompt_too_long
     from ..routers.anthropic import anthropic_round
-    from ..streaming import with_sse_keepalive
+    from ..streaming import anthropic_ping, with_sse_keepalive
 
     rnd = await anthropic_round(req, request)
     if rnd.response is not None:
@@ -121,7 +121,10 @@ async def engine_round(req, request) -> RoundStream:
             }
 
     kept = with_sse_keepalive(
-        source(), http_request=request, cancel_event=cast(Any, rnd.meta).cancel_event
+        source(),
+        http_request=request,
+        cancel_event=cast(Any, rnd.meta).cancel_event,
+        keepalive=anthropic_ping,
     )
     return RoundStream(kept, rnd=rnd)
 
@@ -1196,6 +1199,11 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     yield (ev + "\n\n").encode()
                     continue
                 t = ev.get("type")
+                if (
+                    t == "ping"
+                ):  # the round is silent (queue, prefill): so is the client
+                    yield _sse("ping", ev)
+                    continue
                 if t == "message_start":
                     m = ev.get("message", {})
                     round_usage.update(m.get("usage") or {})
