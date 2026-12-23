@@ -50,3 +50,11 @@ def test_read_aloud_summary():
     )
     assert got["en"]["a"] == {"cer": 0.1, "worst": 0.2}
     assert got["en"]["worst_s_per_char"] == 0.2
+
+
+def test_experts_and_errors():
+    want = np.array([[4.0, 3.0, 2.0, 1.0]])
+    assert quality.same_experts(want, want, 2) == 1
+    assert quality.same_experts(want, want[:, ::-1], 2) == 0
+    assert quality.same_experts(want, np.array([[4.0, 0.0, 2.0, 1.0]]), 2) == 0.5
+    assert quality.relative_error(want * 1.1, want) == pytest.approx(0.1)
