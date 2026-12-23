@@ -221,8 +221,10 @@ class RequestInfo:
     context_policy: dict | None = None
     # Generations in flight (this one included) when it was admitted; serve log only.
     scheduling_priority: int = 0
-    # why it is background ("key", "header", "claude-code-subagent" or the recognized client request); None: interactive
+    # why it is background ("key", "header" or the recognized client request); None: interactive
     background_reason: str | None = None
+    # a client's subagent sent it: admitted after other waiting interactive requests (``Policy.admission_order``)
+    subagent: bool = False
     presence: Any = field(
         default=None, repr=False
     )  # counts as interactive work until released

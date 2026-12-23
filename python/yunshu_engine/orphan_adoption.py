@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 # what the gateway puts on a request's cancel event and the engines read from the one they are handed
 FORWARDED_CANCEL_ATTRS = (
     "scheduling_priority",
+    "subagent",
     "client_request_id",
     "cache_store",
     "client_echoes_reasoning",
