@@ -70,16 +70,18 @@ def message_events(
                     },
                 )
             )
-            ev.append(
-                sse_bytes(
-                    "content_block_delta",
-                    {
-                        "type": "content_block_delta",
-                        "index": i,
-                        "delta": {"type": "text_delta", "text": b["text"]},
-                    },
+            # "pieces": the text arrives in several deltas
+            for piece in b.get("pieces") or [b["text"]]:
+                ev.append(
+                    sse_bytes(
+                        "content_block_delta",
+                        {
+                            "type": "content_block_delta",
+                            "index": i,
+                            "delta": {"type": "text_delta", "text": piece},
+                        },
+                    )
                 )
-            )
         elif b["type"] == "thinking":
             ev.append(
                 sse_bytes(
