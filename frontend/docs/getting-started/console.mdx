@@ -44,6 +44,16 @@ The sidebar has six sections: Overview, Requests, Diagnostics, Models, Playgroun
 | Keys | Named API keys with scopes, expiry and rolling-day quotas, and per-key usage. |
 | Settings | Server address and token, theme and language, every engine setting with its source, CORS and service restart. |
 
+## Loading, unloading and everyday work
+
+- **Loading and unloading.** The dialog lists what the change would cut short. With requests running on a model that has to go, you choose: do it when they finish, or stop them.
+- **Settings per model in the Playground.** "Default for this model" keeps temperature, output limit, thinking and sampling for that model in this browser; a preset or a kept chat still brings its own. The exported conversations file carries them.
+- **Chats stored on the server.** Chat Completions sent with `store: true` are listed in the Playground's history under "Stored on the server", where you can resume or delete them. An admin key sees the chats of every key.
+- **Evaluations.** The verification page has a Quality tab: create an evaluation or start a run from a JSON file, and read which items failed with the expected and the actual answer.
+- **Requests.** Background requests are marked and can be filtered, and a queued one says why it waits.
+- **Diagnostics.** A row that reports a problem offers the place that fixes it. Long waits, requests that fell back to a slower path and memory lent to outside jobs are shown when there are any.
+- **Keys and builds.** After creating the first admin key, one click makes this console use it. A console run from a source checkout says when its build is older than the sources.
+
 ## History and what happens when the engine is down
 
 The console process reads the engine once a second and keeps the history in `~/.yunshu/console-history.sqlite`: 1 s resolution for the last hour, 10 s for 24 hours, 1 minute for 30 days, plus the finished-request log (numbers only, never prompts or outputs). On open, the charts (15 minutes to 30 days) and the request list backfill from it, then the live feed continues. While the engine is unreachable nothing is recorded, so the span shows as a gap and an event ("engine unreachable", "engine reachable again", "engine restarted", "model failed to load"), never as a line drawn across it.
