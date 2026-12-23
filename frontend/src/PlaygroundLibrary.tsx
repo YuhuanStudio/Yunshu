@@ -23,6 +23,7 @@ import {
   type HistoryEntry,
   type Preset,
 } from "./playground-library.ts";
+import { searchSnippet } from "./playground-snippet.ts";
 
 // i18n-keys: playground.library.builtin.
 const builtinName = (id: string) => tr(`playground.library.builtin.${id}`);
@@ -279,10 +280,16 @@ export function PlaygroundLibrary({
                     key={h.id}
                     className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-2"
                   >
-                    <span className="min-w-0 flex-1">
+                    {/* while searching, the text takes the row so the match can be read */}
+                    <span
+                      className={`min-w-0 ${query.trim() ? "basis-full" : "flex-1"}`}
+                    >
                       <span className="block truncate text-sm">
                         {h.title || t("playground.library.history.untitled")}
                       </span>
+                      <Snippet
+                        parts={searchSnippet(h.title, h.messages, query)}
+                      />
                       <span className="block truncate text-xs tabular-nums text-muted-foreground">
                         {t("playground.library.history.messages", {
                           count: h.messages.length,
@@ -459,5 +466,20 @@ export function PlaygroundLibrary({
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/** Where the search matched inside the conversation. */
+function Snippet({ parts }: { parts: [string, string, string] | null }) {
+  if (!parts) return null;
+  return (
+    <span
+      className="block truncate text-xs text-muted-foreground"
+      data-testid="history-snippet"
+    >
+      {parts[0]}
+      <span className="font-semibold text-foreground">{parts[1]}</span>
+      {parts[2]}
+    </span>
   );
 }
