@@ -24,7 +24,8 @@ import { PageHead } from "./PageHead";
 import { isCalm } from "./outage-view";
 import { memoryPairText } from "./byte-format";
 import { MemoryLedger } from "./MemoryLedger";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { lazyPart } from "./lazy-page";
 import { CodeBlock } from "./LazyCodeBlock";
 import {
   DashboardPage,
