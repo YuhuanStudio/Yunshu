@@ -3401,6 +3401,41 @@ class BatchRunner(SliceHost):
         held = driver.live_kv_bytes()
         return held[0] if held is not None else 0
 
+    def end_background(self) -> None:
+        """End every background request here at the next slice: the user's request needs this model's place, and paused
+        rows would keep it for as long as that request waits."""
+        self._ending_background = True
+        self._wake()
+
+    def _end_background(self) -> None:
+        self._ending_background = False
+        with self._lock:
+            jobs = [j for j in self._pending if POLICY.is_background(j.priority)]
+            self._pending = [
+                j for j in self._pending if not POLICY.is_background(j.priority)
+            ]
+        for job in jobs:
+            self._restore_release(job)
+        for job in list(self._driver_jobs.values()):
+            if POLICY.is_background(job.priority):
+                self._remove_background_row(job)
+                jobs.append(job)
+        for job in jobs:
+            engagement.count("background_request_ended_for_model")
+            # not the yielded error: the engine would start the reply again and keep the model
+            self._emit(
+                job,
+                MemoryBusyError(
+                    "this background request was stopped because an interactive request needs the place of its model",
+                    BACKGROUND_RETRY_S,
+                ),
+            )
+
+    def _remove_background_row(self, job: _Job) -> None:
+        del self._driver_jobs[id(job)]
+        with background_row():
+            (job.driver or self.driver).remove(job)
+
     def _yield_background(self) -> None:
         """An interactive request somewhere in the process is held for memory: give it what background requests hold
         here, their restores first, then the newest row, one at a time (the held request is judged again before the next).
@@ -3416,9 +3451,7 @@ class BatchRunner(SliceHost):
         if not rows or not PRESENCE.take_yield():
             return
         job = max(rows, key=lambda j: j.queued)
-        del self._driver_jobs[id(job)]
-        with background_row():
-            (job.driver or self.driver).remove(job)
+        self._remove_background_row(job)
         from .kernels.buffer_cache import release_pool
 
         release_pool()  # the row's buffers would stay pooled for the next restore
@@ -3669,6 +3702,8 @@ class BatchRunner(SliceHost):
                     "pressure shedding failed (%s)", type(exc).__name__, exc_info=True
                 )
                 fallbacks.record("pressure_shed_failed", repr(exc))
+            if self.__dict__.get("_ending_background"):
+                self._end_background()
             if PRESENCE.memory_wanted():
                 self._yield_background()
             self._chunk_short = False  # the next step asks again

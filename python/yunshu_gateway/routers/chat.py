@@ -27,6 +27,8 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from yunshu_engine.exceptions import ServingPausedError
+from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_engine.output_limits import (
     SOURCE_REQUEST,
 )
@@ -457,6 +459,8 @@ async def _prepare_vlm_chat(
                         try:
                             engine = await manager.get_engine(entry.model_id)
                             break
+                        except (ServingPausedError, MemoryBusyError):
+                            raise  # their own answer says when to come back
                         except Exception as e:
                             load_error = str(e)
                             logger.warning(

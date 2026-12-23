@@ -39,6 +39,7 @@
   "yunshu_engine/batch_runner.py:BACKGROUND_RETRY_S": "the Retry-After a stopped background request answers with; a protocol hint, not a tuning knob",
   "yunshu_gateway/routers/batches.py:CANCEL_GRACE_SECONDS": "how long a cancelled batch line may take to answer before its request is dropped (a wait bound)",
   "yunshu_gateway/routers/batches.py:WATCH_SECONDS": "how often a running batch line looks at its batch's cancel and expiry (a poll interval)",
+  "yunshu_engine/model_manager.py:ROOM_POLL_S": "how often a load that waits for room looks again (a poll interval, not a tuning knob)",
   "yunshu_gateway/request_class.py:CLASS_HEADER": "the name of the request-class header (wire constant)",
   "yunshu_common/keys.py:RELOAD_CHECK_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_common/keys.py:SECRET_PREFIX": "unreviewed: PM-SWEEP-411 baseline",

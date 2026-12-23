@@ -526,11 +526,11 @@ def test_fit_wont_fit_when_the_budget_is_too_small(fit_client):
     client, h = fit_client
     h["m"] = _fit_manager(10 * GB, [("org/huge", 40 * GB, False, 0)])
     j = client.get("/v1/yunshu/models/org/huge/fit").json()
-    assert j["verdict"] == "wont_fit" and "needs 50.0 GB" in j["reason"]
+    assert j["verdict"] == "wont_fit" and "needs 46.6 GiB" in j["reason"]
 
 
-def test_fit_agrees_with_the_real_load_path(fit_client):
-    """Verdict wont_fit <=> _ensure_memory_available raises; fits/tight <=> it succeeds."""
+def test_fit_agrees_with_the_real_load_path(fit_client, monkeypatch):
+    """Verdict wont_fit <=> the load's room check raises; fits/tight <=> it finds room."""
     import asyncio
 
     client, h = fit_client
@@ -540,7 +540,11 @@ def test_fit_agrees_with_the_real_load_path(fit_client):
         verdict = client.get("/v1/yunshu/models/org/m/fit").json()["verdict"]
 
         async def load(m=m):
-            await m._ensure_memory_available(int(20 * GB * 1.25))
+            from yunshu_engine.model_manager import _RoomWait
+
+            # the budget only, not this Mac's memory
+            monkeypatch.setattr(m._ledger, "load_shortfall", lambda n: 0)
+            assert await m._make_room(m._entries["org/m"], _RoomWait()) is None
 
         if expect_ok:
             asyncio.run(load())

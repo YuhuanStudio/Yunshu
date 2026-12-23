@@ -560,6 +560,20 @@ class MemoryLedger:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(get_mlx_executor(), self.reclaim, want)
 
+    def load_shortfall(self, nbytes: int) -> int:
+        """Bytes missing now for ``nbytes`` of weights: what is free (this Mac's memory, our freed buffers, the working
+        set), minus what is promised to other requests, minus the reserve while anything of ours works. 0: it fits, or
+        the host cannot be read."""
+        if not settings.get("YUNSHU_MEMORY_ADMISSION"):
+            return 0
+        host = self.admission()
+        host.forget()
+        free = host.available()
+        if free is None:
+            return 0
+        keep = host.reserve if self.working() else 0
+        return max(0, int(nbytes) + keep + self.committed_bytes() - free)
+
     def coming_bytes(self) -> int:
         """Bytes the caches have given back that are still on their way."""
         with self._lock:
