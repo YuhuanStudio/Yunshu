@@ -185,6 +185,142 @@ def schema_for(tool_type: str | None) -> dict | None:
     return None
 
 
+# ``computer_toolset_20260801``: one entry declares 17 member tools, each called by its own name;
+# the reply's tool_use block names the toolset (docs: computer use tool, "toolset").
+COMPUTER_TOOLSET = "computer_toolset_20260801"
+_XY = {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}
+_TEXT = {"type": "string"}
+_CLICK = ({"coordinate": _XY, "text": _TEXT}, [])
+_NONE: tuple[dict, list[str]] = ({}, [])
+_DURATION = {"type": "number", "minimum": 0, "maximum": 300}
+_MEMBERS: dict[str, tuple[str, tuple[dict, list[str]]]] = {
+    "screenshot": ("Capture the whole display; returns an image.", _NONE),
+    "zoom": (
+        "Capture a region [x0, y0, x1, y1] at full resolution; returns an image.",
+        (
+            {
+                "region": {
+                    "type": "array",
+                    "items": {"type": "integer"},
+                    "minItems": 4,
+                    "maxItems": 4,
+                }
+            },
+            ["region"],
+        ),
+    ),
+    "left_click": ("Left click at coordinate, or where the cursor is.", _CLICK),
+    "right_click": ("Right click.", _CLICK),
+    "middle_click": ("Middle click.", _CLICK),
+    "double_click": ("Double click.", _CLICK),
+    "triple_click": ("Triple click.", _CLICK),
+    "left_click_drag": (
+        "Press at start_coordinate, drag to coordinate, release.",
+        (
+            {"start_coordinate": _XY, "coordinate": _XY, "text": _TEXT},
+            ["start_coordinate", "coordinate"],
+        ),
+    ),
+    "mouse_move": ("Move the cursor.", ({"coordinate": _XY}, ["coordinate"])),
+    "left_mouse_down": ("Press the left button.", _NONE),
+    "left_mouse_up": ("Release the left button.", _NONE),
+    "cursor_position": ("Report the cursor position.", _NONE),
+    "scroll": (
+        "Scroll.",
+        (
+            {
+                "scroll_direction": {
+                    "type": "string",
+                    "enum": ["up", "down", "left", "right"],
+                },
+                "scroll_amount": {"type": "integer", "minimum": 0},
+                "coordinate": _XY,
+                "text": _TEXT,
+            },
+            ["scroll_direction", "scroll_amount"],
+        ),
+    ),
+    "type": ("Type text at the current focus.", ({"text": _TEXT}, ["text"])),
+    "key": (
+        "Press a key or a +-joined combination.",
+        (
+            {
+                "text": _TEXT,
+                "repeat": {"type": "integer", "minimum": 1, "maximum": 100},
+            },
+            ["text"],
+        ),
+    ),
+    "hold_key": (
+        "Hold a key for duration seconds.",
+        ({"text": _TEXT, "duration": _DURATION}, ["text", "duration"]),
+    ),
+    "wait": ("Pause for duration seconds.", ({"duration": _DURATION}, ["duration"])),
+}
+_OLD_FIELDS = (
+    "name",
+    "display_width_px",
+    "display_height_px",
+    "display_number",
+    "enable_zoom",
+)
+
+
+def expand_toolsets(tools: list) -> list:
+    """``tools`` with every ``computer_toolset_20260801`` entry replaced by its enabled members (each
+    carrying ``toolset_name``). Raises ``ValueError`` where the reference refuses the request."""
+    if not any(t.type == COMPUTER_TOOLSET for t in tools):
+        return tools
+    out = []
+    for tool in tools:
+        if tool.type != COMPUTER_TOOLSET:
+            out.append(tool)
+            continue
+        extra = tool.model_extra or {}
+        given = [f for f in _OLD_FIELDS if f in extra or (f == "name" and tool.name)]
+        if given:
+            raise ValueError(
+                f"tools: {COMPUTER_TOOLSET} does not take {', '.join(given)}"
+            )
+        configs = extra.get("configs") or {}
+        unknown = sorted(set(configs) - set(_MEMBERS))
+        if unknown:
+            raise ValueError(f"tools: unknown computer toolset member {unknown[0]!r}")
+        for name, (description, (properties, required)) in _MEMBERS.items():
+            if (configs.get(name) or {}).get("enabled", True) is False:
+                continue
+            out.append(
+                type(tool)(
+                    name=name,
+                    description=description,
+                    input_schema={
+                        "type": "object",
+                        "properties": properties,
+                        "required": required,
+                    },
+                    toolset_name="computer",
+                )
+            )
+    names = [t.name for t in out if t.name]
+    clash = sorted({n for n in names if n in _MEMBERS and names.count(n) > 1})
+    if clash or any(t.name == "computer" for t in out):
+        raise ValueError(
+            f"tools: {COMPUTER_TOOLSET} cannot be declared with another computer tool "
+            f"or a tool named {(clash or ['computer'])[0]!r}"
+        )
+    return out
+
+
+def toolset_members(tools: list | None) -> dict[str, str]:
+    """``{tool name: toolset name}`` of the expanded members among ``tools``."""
+    found = {}
+    for t in tools or []:
+        toolset = (getattr(t, "model_extra", None) or {}).get("toolset_name")
+        if toolset:
+            found[t.name] = toolset
+    return found
+
+
 def fill_client_tool_schemas(tools: list | None) -> bool:
     """Give schema-less ``bash_*`` / ``text_editor_*`` / ``memory_*`` tools their schema, in place.
 
