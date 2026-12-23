@@ -471,23 +471,33 @@ class DFlashBatch(DecodeSet):
 
                         toks = w.tokens.reshape(-1).tolist()
                         parents = w.shape.parents_array().tolist()
-                        drawn = window_processed(
-                            r.req.processors,
-                            drawn[0],
-                            r.context,
-                            r.generated,
-                            toks,
-                            parents,
-                        )[None]
+                        try:
+                            drawn = window_processed(
+                                r.req.processors,
+                                drawn[0],
+                                r.context,
+                                r.generated,
+                                toks,
+                                parents,
+                            )[None]
+                        except Exception as exc:  # noqa: BLE001 - the request's own processor
+                            from yunshu_engine.round_driver.driver import _row_broke
+
+                            _row_broke(r, exc)
                         penalty = None
                     else:
                         from yunshu_engine.round_driver.contracts import (
                             static_rows,
                         )
 
-                        drawn = static_rows(
-                            r.req.processors, r.penalty, r.generated, drawn
-                        )
+                        try:
+                            drawn = static_rows(
+                                r.req.processors, r.penalty, r.generated, drawn
+                            )
+                        except Exception as exc:  # noqa: BLE001 - the request's own processor
+                            from yunshu_engine.round_driver.driver import _row_broke
+
+                            _row_broke(r, exc)
                         penalty = r.penalty
                     targets, lp = keyed_sampling.tree_target_rows(
                         drawn,
