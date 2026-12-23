@@ -44,6 +44,7 @@ from .agent import orphans
 from .discovery import Discovery
 from .pause import Pause
 from .poller import FIELDS, Poller
+from .source_hash import source_dir, source_hash
 from .store import HistoryStore
 
 logger = logging.getLogger(__name__)
@@ -381,8 +382,11 @@ def create_app(
         shell = (static_dir or default_static_dir()).joinpath("index.html").read_text()
         match = re.search(r'<meta name="yunshu-build" content="([^"<>]+)"', shell)
         console_build = match.group(1) if match else None
+        built = re.search(r'<meta name="yunshu-source" content="([0-9a-f]+)"', shell)
+        built_from = built.group(1) if built else None
     except OSError:
-        console_build = None
+        console_build = built_from = None
+    checkout = source_dir(static_dir or default_static_dir()) if built_from else None
 
     # ── local answers (work with the engine down) ───────────────────────
     @app.get("/v1/yunshu/console")
@@ -392,6 +396,9 @@ def create_app(
         return {
             "object": "yunshu.console",
             "build_id": console_build,
+            # a source checkout edited after the last `pnpm build`
+            "build_stale": checkout is not None
+            and await asyncio.to_thread(source_hash, checkout) != built_from,
             "recording": store is not None,
             "store": (
                 {
