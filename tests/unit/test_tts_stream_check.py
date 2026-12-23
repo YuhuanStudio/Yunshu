@@ -43,3 +43,16 @@ def test_a_click_at_a_border_stands_above_the_jumps_inside():
 
     got = run.borders([b"\0" * 44 + chunk(0, 10, 20), chunk(900, 910)])
     assert got == {"chunks": 2, "border_jump": 880, "inside_jump": 10}
+
+
+def test_the_orpheus_verdict():
+    def row(border, inside, lengths):
+        return {
+            "borders": {"border_jump": border, "inside_jump": inside},
+            "difference": {"samples": lengths},
+        }
+
+    ok = run.seamless([row(5, 90, [1000, 1030]), row(80, 20, [1000, 1000])])
+    assert ok["on_by_default"] and ok["length_differs_pct"] == 1.5
+    assert not run.seamless([row(95, 90, [1000, 1000])])["on_by_default"]
+    assert not run.seamless([row(5, 90, [1000, 1100])])["on_by_default"]
