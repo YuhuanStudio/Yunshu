@@ -16,6 +16,7 @@ beside it.
 - Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
 - Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
 - Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
+- Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
 - Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
 
 ### Upgrade notes / breaking changes
