@@ -648,6 +648,9 @@ class RoundDriver:
     copy_rows: Any = (
         None  # blocks.copy_draft.CopyRows when the layer certifies a copy chain
     )
+    tree_targets = staticmethod(
+        tree_targets
+    )  # the family drafters reach it through the driver they are handed
     copied_rows: frozenset[int] = frozenset()
     _one_row_seen = (
         0  # ONE_ROW_HITS at the last idle line (the line reports the burst's hits)

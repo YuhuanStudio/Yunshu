@@ -308,6 +308,8 @@ M5 Max／128 GiB，原始資料與版本見 實機比較 及 run JSONL。這些�
 | oMLX 0.7.0rc1，AR，`--no-cache` | 3.362 / 3.333 s | `ALPHA` / `ALPHA` | 明確停用 cache，不能解讀為 cache 性能 |
 | Splash 1.1.0 官方模型，INT8 KV | 3.221 / 0.130 s | `ALPHA` / `ALPHA` | 回報 cached 3,296；專用 Splash 模型，非共同權重 |
 
+（2026-12-24 註：上表有設定不對等的列，不可拿來做引擎比較。mlx-vlm 列沒開前綴快取，oMLX 列停用了快取且沒用草稿模型，Splash 列用的是另一份權重與 INT8 KV。）
+
 Splash 官方模型 120 個交錯前綴請求全數輸出正確，約 316 s 後 `memory_actual.current_bytes` 20.03→42.82 GB，空閒 60 s 未下降。24 GiB 預算組 60/60 正確，約 160 s 後 current 18.87→24.87 GB，peak 24.93 GB，發生 reservation denial／reclaim 後仍可服務。這些數字是保留與有界行為的觀測，尚不足以判斷長時間 leak；後續須測清快取、卸載及更長時程。
 
 2026-09-28 追加，同一台 M5 Max／128 GiB，原有 P5Plus Qwen3.8-27B-4bit，候選 MLX 0.32.2／mlx-lm 0.31.3／mlx-vlm 0.7.3，直接 VLMEngine、greedy、非獨占 GPU。這些是局部 off/on，不併入上方固定 snapshot 表：
