@@ -154,3 +154,41 @@ def test_a_refused_adoption_is_billed_again():
     )
     m.retract_lookup(PREFIX)
     assert m.adopted_tokens == 0 and m._exact_cache["key"] is entry
+
+
+@pytest.mark.parametrize(
+    ("mode", "finished", "faulted", "published"),
+    [
+        ("end", True, True, True),  # a grammar dead end: the checkpoint is the prompt's
+        ("join", True, True, True),  # a dead end on the first token: it never joins
+        ("join", True, False, True),  # max_tokens 1: the same way out
+        ("end", False, False, False),  # cancelled
+    ],
+)
+def test_a_reference_checkpoint_survives_a_row_that_ends_without_joining(
+    mode, finished, faulted, published
+):
+    caches = _row_caches()
+    republished = []
+    row = SimpleNamespace(
+        apc=None, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1
+    )
+    row.reference_point = (*_capture(row, caches)[:4], mode)
+    row.adopted_point, row.finished, row.cache = None, finished, caches
+    row.generated, row.slot, row.ngram, row.adapter_bank = 0, None, None, None
+    row.faulted = faulted
+    driver = SimpleNamespace(
+        head=None,
+        rows=[],
+        batch=None,
+        finish_hook=None,
+        copy_rows=SimpleNamespace(drop=lambda rows: None),
+        dflash=None,
+        layer=SimpleNamespace(
+            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
+        ),
+        _republish_reference=lambda r, c: republished.append(c),
+    )
+    RoundDriver._release(driver, [row])
+    assert len(republished) == int(published)
+    assert (row.cache is None) == published

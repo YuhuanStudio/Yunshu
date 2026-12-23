@@ -2144,13 +2144,11 @@ class RoundDriver:
                     r.cache = r.reference_point = None
                     continue
                 r.adopted_point = None
-            if (
-                getattr(r, "reference_point", None) is not None
-                and r.reference_point[4] == "end"
-            ):
-                # the row decoded in its own caches and has finished: they move into the checkpoint (the reply cache is not stored
-                # for this row: it would hold the same buffers a second time)
-                if r.finished and not r.faulted and r.cache:
+            if getattr(r, "reference_point", None) is not None:
+                # the row has finished and its own buffers are still its own ("end": it decoded in them; "join": it left before
+                # it joined, at its first token): they move into the checkpoint (the reply cache is not stored for this row: it
+                # would hold the same buffers a second time). A grammar dead end too: the checkpoint is the prompt alone.
+                if r.finished and r.cache:
                     self._republish_reference(r, list(r.cache))
                     r.cache = None
                 else:
