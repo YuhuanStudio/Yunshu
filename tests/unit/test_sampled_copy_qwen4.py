@@ -15,6 +15,7 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
 from tests.support.driver_layers import layer_for  # noqa: E402
+from tests.support.round_driver_flashnext_dflash_support import dflash  # noqa: E402,F401
 from tests.support.round_driver_flashnext_support import (  # noqa: E402
     CHUNK,
     PROMPTS,
