@@ -312,3 +312,11 @@ def test_completion_rejects_other_shells_with_exit_2():
     r = runner.invoke(app, ["--json", "completion", "powershell"])
     assert r.exit_code == 2
     assert "zsh, bash or fish" in json.loads(r.stdout)["error"]
+
+
+def test_status_names_a_drafter_that_stopped_working(monkeypatch):  # B-170
+    alarm = {"model": "qwen-27b", "mode": "dflash", "acceptance": 0.2, "baseline": 0.6}
+    body = {"drafter_alarms": [alarm]}
+    _install(monkeypatch, dict(STATUS_ROUTES) | {"/v1/yunshu/status": _resp(body=body)})
+    out = " ".join(runner.invoke(app, ["status", "--url", URL]).output.split())
+    assert "Drafter: qwen-27b (dflash) accepted 20% of drafts, usually 60%" in out
