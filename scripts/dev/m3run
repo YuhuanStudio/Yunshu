@@ -260,7 +260,7 @@ client_gone() {
 # FIFO: lockf alone hands the lock to whichever waiter polls first (11-26: a job queued last ran before ones queued 8 minutes
 # earlier). A waiter only tries the lock when no older live, non-orphaned, non-superseded lock-waiter of this helper exists.
 older_waiting() {
-  local f b q p pp
+  local f b q p pp st
   for f in .m3-home/m3run-jobs/*; do
     [ -f "\$f" ] || continue
     b=\$(basename "\$f")
@@ -275,6 +275,10 @@ older_waiting() {
     kill -0 "\$p" 2>/dev/null || continue
     pp=\$(ps -o ppid= -p "\$p" 2>/dev/null | tr -d ' ')
     [ -n "\$pp" ] && [ "\$pp" -gt 1 ] || continue
+    # 12-24: the pid of a record whose shell was killed came back as the pid of a later waiter, which then waited for itself (33 min,
+    # with everybody behind it): a process that started after the record was written is not the record's
+    st=\$(LC_ALL=C date -j -f '%a %b %d %T %Y' "\$(LC_ALL=C ps -o lstart= -p "\$p" 2>/dev/null | xargs)" +%s 2>/dev/null)
+    [ -z "\$st" ] || [ "\$st" -le "\$((q + 2))" ] || continue
     return 0
   done
   return 1
