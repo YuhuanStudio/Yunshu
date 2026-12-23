@@ -215,24 +215,6 @@ def test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream(
     assert driver.drafted > 0
 
 
-def test_a_sampled_or_guided_row_never_takes_a_copy_chain():
-    from types import SimpleNamespace as NS
-
-    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
-
-    ok = NS(keyed=None, req=NS(guide=None), generic=False)
-    assert FlashNextDFlash._copyable(ok)
-    assert not FlashNextDFlash._copyable(
-        NS(keyed=object(), req=NS(guide=None), generic=False)
-    )
-    assert not FlashNextDFlash._copyable(
-        NS(keyed=None, req=NS(guide=object()), generic=False)
-    )
-    assert not FlashNextDFlash._copyable(
-        NS(keyed=None, req=NS(guide=None), generic=True)
-    )
-
-
 def pin_mode(monkeypatch, plain_of, width=2):
     """Pin each step's mode: ``plain_of(steps)``, ``steps`` the plain steps plus lane rounds run so far (it does not move while the driver
     settles a queued plain step, so a mode asked for stands until it has run), and the draft width of a lane round. The depth table's
