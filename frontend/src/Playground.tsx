@@ -1868,7 +1868,9 @@ function PlaygroundPage({
                 onClick={tool.onClick}
               >
                 {tool.icon}
-                <span className="max-w-full truncate">{tool.label}</span>
+                <span className="max-w-full whitespace-normal text-center leading-tight">
+                  {tool.label}
+                </span>
               </Button>
             ))}
           </div>
@@ -1912,7 +1914,7 @@ function PlaygroundPage({
               type="number"
               min={1}
               max={32768}
-              className="h-8 w-28 text-right text-xs"
+              className="h-8 w-36 text-right text-xs"
               placeholder={t("playground.params.maxTokensAuto")}
               value={maxTokens ?? ""}
               onChange={(e) =>
@@ -2596,7 +2598,8 @@ function PlaygroundPage({
   const dockFootnote = (
     <p
       role={libraryStored ? undefined : "alert"}
-      className={`mt-1.5 text-center text-[11px] ${libraryStored ? "truncate text-muted-foreground" : "text-error"}`}
+      // wraps on a phone: a note cut in half says nothing
+      className={`mt-1.5 text-center text-[11px] ${libraryStored ? "text-muted-foreground" : "text-error"}`}
     >
       {libraryStored
         ? t("playground.composer.note")
