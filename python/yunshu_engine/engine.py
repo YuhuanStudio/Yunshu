@@ -202,6 +202,16 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     def has_active_requests(self) -> bool:
         return self._active_count > 0
 
+    def interactive_work(self) -> bool:
+        """An interactive request is queued or running on this model."""
+        runner = self._batch_runner
+        return runner is not None and runner.interactive_work()
+
+    def end_background(self) -> None:
+        """End this model's background requests with a retryable error (a request of the user needs its place)."""
+        if self._batch_runner is not None:
+            self._batch_runner.end_background()
+
     @property
     def has_vision(self) -> bool:
         return self._has_vision

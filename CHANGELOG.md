@@ -20,6 +20,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
 - Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
 - A web page served from another address or port (a local web app on `http://localhost:3000`, say) can no longer change anything on the strength of running on this Mac: such a write is a 403 unless it carries an admin key. Programs without an `Origin` header and the console's own pages are unaffected. A local web app on another port that chats without a key uses the engine's port, not the console's. The Mac's Bonjour name (`<name>.local`) counts as this Mac.
 - Turning authentication off or changing the auth token through the settings API needs an admin key or the token, also on the Mac. In a terminal there, `yunshu config set` still works.

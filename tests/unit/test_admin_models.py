@@ -526,7 +526,7 @@ def test_fit_wont_fit_when_the_budget_is_too_small(fit_client):
     client, h = fit_client
     h["m"] = _fit_manager(10 * GB, [("org/huge", 40 * GB, False, 0)])
     j = client.get("/v1/yunshu/models/org/huge/fit").json()
-    assert j["verdict"] == "wont_fit" and "needs 50.0 GB" in j["reason"]
+    assert j["verdict"] == "wont_fit" and "needs 46.6 GiB" in j["reason"]
 
 
 def test_fit_agrees_with_the_real_load_path(fit_client, monkeypatch):

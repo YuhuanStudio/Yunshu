@@ -17,6 +17,7 @@ Model type detection uses dynamic library probing instead of static lists:
 
 
 import asyncio
+import collections
 import contextlib
 import contextvars
 import gc
@@ -26,7 +27,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -62,14 +63,26 @@ class LeaseScope:
     response, errors and client disconnects included.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, gone: Callable[[], bool] = lambda: False) -> None:
         self._entries: list[ModelEntry] = []
         self.closed = False
+        self.gone = gone  # whether the client has left
+        self._info: Any = None
+        self._priority = 0
+
+    def background(self) -> bool:
+        """The class of the request now (a recognized title request is lowered after it began)."""
+        return POLICY.is_background(
+            getattr(self._info, "scheduling_priority", self._priority)
+        )
 
     def add(self, entry: ModelEntry) -> bool:
         if self.closed:
             return False
+        self._info = current_request_info.get()
+        self._priority = current_priority.get()
         entry.leases += 1
+        entry.holders.append(self)
         self._entries.append(entry)
         return True
 
@@ -78,11 +91,12 @@ class LeaseScope:
         entries, self._entries = self._entries, []
         for entry in entries:
             entry.leases = max(0, entry.leases - 1)
+            entry.holders.remove(self)
 
 
 @contextlib.contextmanager
-def lease_scope():
-    scope = LeaseScope()
+def lease_scope(gone: Callable[[], bool] = lambda: False):
+    scope = LeaseScope(gone)
     token = _lease_scope_var.set(scope)
     try:
         yield scope
@@ -392,6 +406,8 @@ class ModelEntry:
     # Leases (ModelManager.lease / a request's LeaseScope): a non-forced unload
     # is refused while any is held.
     leases: int = 0
+    # The request scopes among them.
+    holders: list[LeaseScope] = field(default_factory=list)
     # The ledger's weights claim of a loaded model (its ``estimated_bytes``); released on unload / failed load.
     lease: Lease | None = None
 
@@ -409,9 +425,10 @@ class _RoomWait:
 
     since: float = 0.0
     ours: bool = True  # our own work holds the room (else: other programs)
+    memory: bool = False  # memory is missing (else: a slot or the models' budget)
     released: bool = False  # our caches were asked once
     gave_up_on_others: bool = False
-    hold: Any = None  # PRESENCE.hold while an interactive request waits
+    hold: Any = None  # PRESENCE.hold while an interactive request waits for memory
 
 
 class _Evictor:
@@ -643,6 +660,7 @@ class ModelManager:
         # wait on this event instead of raising RuntimeError
         self._loading_events: dict[str, asyncio.Event] = {}
         self._cancelled_loads: set[str] = set()
+        self._room_waiters: collections.Counter[str] = collections.Counter()
         self._eviction_stats: dict[str, int] = {
             "pressure_evictions": 0,
             "budget_evictions": 0,
@@ -817,9 +835,10 @@ class ModelManager:
         return engine
 
     def cancel_load(self, model_id: str) -> bool:
-        """Mark an executing load for safe disposal; never cancel its MLX executor thread."""
+        """End a load: one that waits for room at its next look, an executing one by safe disposal (its MLX executor
+        thread is never cancelled)."""
         entry = self._entries.get(model_id)
-        if entry is None or not entry.is_loading:
+        if entry is None or not (entry.is_loading or self._room_waiters[model_id]):
             return False
         self._cancelled_loads.add(model_id)
         return True
@@ -837,10 +856,18 @@ class ModelManager:
                 got = await self._get_engine_once(model_id, engine_config, wait)
                 if not isinstance(got, _NoRoom):
                     return got
+                if not wait.since:
+                    self._room_waiters[model_id] += 1
                 await self._wait_for_room(self._entries[model_id], wait, got.why)
         finally:
             if wait.hold is not None:
                 wait.hold.leave()
+            if wait.since:
+                self._room_waiters[model_id] -= 1
+                if not self._room_waiters[model_id]:
+                    del self._room_waiters[model_id]
+                    if model_id not in self._loading_events:
+                        self._cancelled_loads.discard(model_id)
 
     async def _get_engine_once(
         self,
@@ -1281,18 +1308,20 @@ class ModelManager:
         return True
 
     def _refuse_what_never_fits(self, entry: ModelEntry, needed: int) -> None:
-        """``MemoryError`` when the load would not fit even with every other model gone that may ever go."""
+        """``MemoryError`` when the load would not fit even with every other model gone that may go while the request that
+        asks for it lives."""
         fixed = [e for e in self._loaded() if not self._may_leave(e)]
         if self.max_memory_bytes is not None:
             held = sum(e.estimated_bytes for e in fixed)
             if needed > self.max_memory_bytes - held:
                 raise MemoryError(
                     f"Cannot free enough memory: '{entry.model_id}' needs {needed / GIB:.1f} GiB, pinned models "
-                    f"hold {held / GIB:.1f} of the {self.max_memory_bytes / GIB:.1f} GiB budget"
+                    f"and those this request uses hold {held / GIB:.1f} of the {self.max_memory_bytes / GIB:.1f} GiB budget"
                 )
         if 0 < self.max_models <= len(fixed):
             raise MemoryError(
-                f"Cannot free model slot: max_models={self.max_models} reached, all loaded models are pinned"
+                f"Cannot free model slot: max_models={self.max_models} reached, all loaded models are pinned "
+                "or used by this request"
             )
 
     def _loaded(self) -> list[ModelEntry]:
@@ -1300,22 +1329,49 @@ class ModelManager:
 
     @staticmethod
     def _may_leave(entry: ModelEntry) -> bool:
-        """Evictable now or once its requests end: not pinned, and an engine that can say when it is idle."""
-        return not entry.is_pinned and idle_state(entry.engine) != "unknown"
+        """Evictable now or once other requests end: not pinned, not used by the request that asks (it would wait for
+        itself), and an engine that can say when it is idle."""
+        return (
+            not entry.is_pinned
+            and _lease_scope_var.get() not in entry.holders
+            and idle_state(entry.engine) != "unknown"
+        )
+
+    def _held_by_background(self, exclude_model_id: str) -> list[ModelEntry]:
+        """The models only background requests use, least recently used first. Their rows are paused while the user's
+        request waits, so they would never end by themselves; the engine can end them (``end_background``)."""
+
+        def only_background(e: ModelEntry) -> bool:
+            return (
+                e.is_loaded
+                and not e.is_loading
+                and e.model_id != exclude_model_id
+                and self._may_leave(e)
+                and callable(getattr(e.engine, "end_background", None))
+                and e.leases == len(e.holders)
+                and all(h.background() for h in e.holders)
+                and (self._held(e) or idle_state(e.engine) == "active")
+                and not e.engine.interactive_work()
+            )
+
+        return sorted(
+            filter(only_background, self._entries.values()),
+            key=lambda e: e.last_access,
+        )
 
     async def _make_room(self, entry: ModelEntry, wait: _RoomWait) -> str | None:
         """Room for ``entry``'s weights: in the residency budget, in the model slots, and in the memory that is free now
         (every other request's promise and our caches counted). Gives back caches, then idle models, least recently
-        used first. None when there is room; else why not yet, with nothing evicted. Caller MUST hold ``self._lock``."""
+        used first, then models only background requests use (those end with a retryable error). None when there is room; else why not yet, with nothing evicted. Caller MUST hold ``self._lock``."""
         needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
         self._refuse_what_never_fits(entry, needed)
-        wait.ours = True
-        if (
-            POLICY.is_background(current_priority.get())
-            and PRESENCE.interactive_present()
-        ):
+        wait.ours, wait.memory = True, False
+        background = POLICY.is_background(current_priority.get())
+        if background and PRESENCE.interactive_present():
             return "an interactive request is served"
         order = self._eviction_order(exclude_model_id=entry.model_id)
+        paused = [] if background else self._held_by_background(entry.model_id)
+        order += paused
         take = 0
         if self.max_memory_bytes is not None:
             plan = plan_fit(
@@ -1341,7 +1397,8 @@ class ModelManager:
             await self._ledger.areclaim(short)
             short = self._ledger.load_shortfall(entry.estimated_bytes - freed)
         for e in order[take:]:
-            if short <= 0:
+            # background rows give their memory up first; their model goes only if that is not enough
+            if short <= 0 or (e in paused and PRESENCE.background_holds_memory()):
                 break
             victims.append(e)
             short -= e.estimated_bytes
@@ -1350,6 +1407,7 @@ class ModelManager:
                 self._held(e) or idle_state(e.engine) == "active"
                 for e in self._loaded()
             )
+            wait.memory = True
             if wait.ours or not wait.gave_up_on_others:
                 return f"{short / GIB:.1f} GiB more must be free first"
             # only other programs hold it: macOS can take it back from them, as it always did for a load
@@ -1358,6 +1416,12 @@ class ModelManager:
                 entry.model_id,
                 short / GIB,
             )
+        ending = [e for e in victims if e in paused]
+        if ending:
+            for e in ending:
+                e.engine.end_background()
+            names = ", ".join(f"'{e.model_id}'" for e in ending)
+            return f"the background work on {names} is being ended"
         for n, e in enumerate(victims):
             # it refuses (and frees nothing) for an engine it cannot prove idle: a request came meanwhile
             if not await self._unload_model_locked(e.model_id):
@@ -1375,10 +1439,18 @@ class ModelManager:
         if not wait.since:
             wait.since = now
             logger.warning("Loading '%s' waits: %s", entry.model_id, why)
-            if not POLICY.is_background(current_priority.get()):
-                wait.hold = PRESENCE.hold()  # background rows give memory up
-        info = current_request_info.get()
-        if getattr(info, "cancel_requested", False):
+        if not wait.memory or POLICY.is_background(current_priority.get()):
+            if wait.hold is not None:
+                wait.hold.leave()
+                wait.hold = None
+        elif wait.hold is None:
+            wait.hold = PRESENCE.hold()  # background rows give memory up
+        info, scope = current_request_info.get(), _lease_scope_var.get()
+        if (
+            getattr(info, "cancel_requested", False)
+            or entry.model_id in self._cancelled_loads
+            or (scope is not None and scope.gone())
+        ):
             raise RuntimeError("Model load cancelled")
         waited = now - wait.since
         if not wait.ours and waited >= IDLE_WAIT_S:
@@ -1605,11 +1677,6 @@ class ModelManager:
             and not self._held(e)
         ]
         safe = [v for v in victims if idle_state(v.engine) == "idle"]
-        if victims and not safe:
-            logger.warning(
-                "No safe eviction targets — all %d loaded models have active requests",
-                len(victims),
-            )
         return sorted(safe, key=lambda e: e.last_access)
 
     def _find_lru_victim(

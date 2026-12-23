@@ -11,7 +11,7 @@ from tests.support.vlm_runner_batching_support import FakeDriver  # noqa: F401
 from tests.support.vlm_runner_batching_support import runner as _runner  # noqa: F401
 from yunshu_engine import batch_runner as vbr
 from yunshu_engine import memory_ledger
-from yunshu_engine.memory_admission import MemoryBusyError
+from yunshu_engine.memory_admission import BackgroundYieldedError, MemoryBusyError
 from yunshu_engine.serving.work_scheduler import Presence
 from yunshu_gateway import admission
 
@@ -636,6 +636,29 @@ def test_a_waiting_background_request_counts_its_pause_as_no_stall(
     now[0] += 11  # a leader that stands still by itself is given up as before
     runner._drive_slice(resubmit=False)
     assert follow not in runner._pending
+
+
+def test_a_model_that_must_go_ends_its_background_requests(runner):
+    """Row, queued request, and nothing of the user's: each ends with the retryable error that is not started again
+    inside the engine (that would keep the model)."""
+    row, queued, chat = job(-1), job(-1), job(0)
+    row.max_tokens = 50
+    runner._submit(row)
+    runner._drive_slice(resubmit=False)
+    assert id(row) in runner._driver_jobs
+    runner._submit(chat)
+    runner._submit(queued)
+    runner.end_background()
+    runner._drive_slice(resubmit=False)
+    for ended in (row, queued):
+        assert ended.terminal
+        said = [ended.out.get_nowait() for _ in range(ended.out.qsize())]
+        (error,) = [x for x in said if isinstance(x, Exception)]
+        assert isinstance(error, MemoryBusyError)
+        assert not isinstance(error, BackgroundYieldedError)
+        assert error.retry_after_s > 0
+    assert not runner.holds_background()
+    assert not any(isinstance(x, Exception) for x in list(chat.out.queue))
 
 
 def test_a_restore_shared_with_a_chat_goes_on(runner):
