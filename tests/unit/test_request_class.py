@@ -290,15 +290,32 @@ async def test_background_post_returns_answers_that_waiting_cannot_change(
     assert len(sent) == 1 and no_wait == []
 
 
-def test_batch_lines_and_evals_are_background():
-    import inspect
+def test_batch_lines_and_evals_are_background(monkeypatch):
+    from unittest.mock import MagicMock
 
     from yunshu_gateway import evals_runner
     from yunshu_gateway.routers.batches import BatchJobRunner
 
     headers = BatchJobRunner._headers({"api": "openai", "principal": None})
     assert headers["X-Yunshu-Class"] == "background"
-    assert "**BACKGROUND" in inspect.getsource(evals_runner.process)
+
+    sent = []
+
+    async def sample(client, *_args):
+        sent.append(client.headers["X-Yunshu-Class"])
+        raise ValueError("stop here")
+
+    monkeypatch.setattr(evals_runner, "sample_from_model", sample)
+    monkeypatch.setattr(evals_runner, "record_item", lambda *_args: None)
+    store = MagicMock()
+    store.get.return_value = {
+        "eval_id": "eval_1",
+        "_rows": [{"item": {}}],
+        "_criteria": [],
+        "data_source": {"type": "completions", "model": "m"},
+    }
+    asyncio.run(evals_runner.process(store, "run_1", MagicMock(), {}))
+    assert sent == ["background"]
 
 
 @pytest.mark.parametrize("priority,counted", [(0, True), (-1, False)])

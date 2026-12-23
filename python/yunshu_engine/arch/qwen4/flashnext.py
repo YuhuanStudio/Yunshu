@@ -1228,6 +1228,8 @@ class FlashNextBatch(DecodeSet):
     """The decoding rows of one Flash-Next target: every row on its own caches (``join`` / ``leave`` /
     ``arrays`` / ``cut_out`` are the decode set's; the caches stay on the row)."""
 
+    omlx_decode = True  # its steps are what kernels/omlx_counters.py judges
+
     def __init__(self, language_model: Any, kv_format: str = "bf16"):
         if kv_format != "bf16":
             raise ValueError(

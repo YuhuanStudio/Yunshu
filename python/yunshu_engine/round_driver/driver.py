@@ -2024,6 +2024,7 @@ class RoundDriver:
             engagement.request_end(
                 mtp=self.head is not None and any(r.generated for r in gone),
                 tokens=max((r.generated for r in gone), default=0),
+                batch=self.batch,
             )
         if gone and self.head is not None and any(r.generated for r in gone):
             # what the draft-depth allocator believed when this reply ended: per-width step cost,
@@ -3699,7 +3700,7 @@ class RoundDriver:
             # allocation prices from measured steps of its own path (SPEC-27 lead review 12-15)
             self._cost_curve(len(rows), self._verify_mode(len(rows))).observe(at, ms)
         self._chain_deep = 0
-        engagement.step(sum(lens))
+        engagement.step(sum(lens), self.batch)
 
         events: list[Event] = []
         used_all: list[int] = []
