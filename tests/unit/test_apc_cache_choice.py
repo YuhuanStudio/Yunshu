@@ -100,7 +100,7 @@ def _restored(t, plan, points):
         t.c.set_request(PROMPT, policy)
         for n in points:  # what a real store records: the spans it was prefilled in
             key = _sequence_hash(tuple(PROMPT[:n]), 7, t.m.block_size)
-            t.m._span_plans[key] = ()
+            t.m._span_plans[key] = tuple(p for p in points if p < n and p % 2048)
     hit = t.c.lookup(
         PROMPT,
         extra_hash=7,
@@ -143,11 +143,18 @@ def test_a_longer_one_the_plan_refuses_leaves_the_reply_cache(tiers, make, sourc
 def test_a_shorter_write_does_not_beat_another_tier(tiers, make, plan, longer):
     if longer == "ram" and make is _cache:
         pytest.skip("only a plain cache is cut at a shorter length")
+    if longer == "ram" and not plan:
+        pytest.skip(
+            "without a plan no entry of another turn is cut, with or without a write"
+        )
     if longer == "ssd":
         _put(tiers, "ssd", 576, make)
         best = 576
     else:  # a RAM entry of another turn sharing the first 512 tokens
-        other = [*PROMPT[:512], *range(9000, 9200)]
+        other = [
+            *PROMPT[:512],
+            *range(9000, 9192),
+        ]  # 704: a stored length is 64-aligned
         _put(tiers, "ram", len(other), make, ids=other)
         best = 512
     _put(tiers, "writer", 256, make)
