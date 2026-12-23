@@ -732,3 +732,12 @@ def test_messages_that_differ_only_in_key_order_render_apart():
     one = _VLMTextPromptCache._compute_messages_hash(turn({"a": 1, "b": 2}))
     two = _VLMTextPromptCache._compute_messages_hash(turn({"b": 2, "a": 1}))
     assert one != two
+
+
+def test_media_prompts_and_tools_that_differ_only_in_key_order_render_apart():
+    """(B-280) A template writes tool schemas and arguments in the order they have."""
+    import inspect
+
+    from yunshu_engine import engine_prompt
+
+    assert "sort_keys" not in inspect.getsource(engine_prompt)

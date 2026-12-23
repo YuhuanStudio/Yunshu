@@ -295,7 +295,13 @@ class Poller:
             now,
             self._pid,
             tuple(sorted(self._models.items())),
-            row["footprint_gb"],
+            # a load grows memory by design and the loaded set only changes when it ends: no baseline then
+            None
+            if any(
+                isinstance(m, dict) and m.get("loading")
+                for m in status.get("models") or []
+            )
+            else row["footprint_gb"],
             list(self._window),
         )
         row["footprint_slope_gib_h"] = watch["slope_gib_h"]

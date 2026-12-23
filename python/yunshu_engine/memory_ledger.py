@@ -102,6 +102,12 @@ class _Source:
     evictable: bool
     reclaim: Callable[[int], int] | None
     order: int
+    # bytes this cache has given back that are not free yet (the SSD writer still holds them)
+    coming: Callable[[], int] | None = None
+
+
+# How long an eviction after a load waits for bytes the SSD writer still holds.
+RECLAIM_WAIT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -251,12 +257,15 @@ class MemoryLedger:
         evictable: bool,
         reclaim: Callable[[int], int] | None = None,
         order: int = 0,
+        coming: Callable[[], int] | None = None,
     ) -> None:
         """A cache the ledger cannot lease for (its size changes on its own: APC RAM, a held reply cache): listed in
         :meth:`snapshot` with its live size so every retained GiB has an owner. ``evictable`` bytes count as room for
         admission; ``reclaim(want) -> freed`` (on the MLX thread) gives them back on demand, cheapest ``order`` first."""
         with self._lock:
-            self._sources[owner] = _Source(kind, nbytes, evictable, reclaim, order)
+            self._sources[owner] = _Source(
+                kind, nbytes, evictable, reclaim, order, coming
+            )
 
     def unregister_source(self, owner: str) -> None:
         with self._lock:
@@ -565,6 +574,28 @@ class MemoryLedger:
         keep = host.reserve if self.working() else 0
         return max(0, int(nbytes) + keep + self.committed_bytes() - free)
 
+    def coming_bytes(self) -> int:
+        """Bytes the caches have given back that are still on their way."""
+        with self._lock:
+            sources = [s for s in self._sources.values() if s.coming is not None]
+        total = 0
+        for src in sources:
+            with contextlib.suppress(Exception):
+                assert src.coming is not None
+                total += int(src.coming())
+        return total
+
+    async def areclaim_over(self, threshold: float | None) -> int:
+        """Ask the caches for the overshoot, judged on the MLX thread just before asking (a prefill step may have
+        run, and shed, while this waited for it)."""
+        from .mlx_executor import get_mlx_executor
+
+        def ask() -> int:
+            short = self.over_bytes(threshold)
+            return self.reclaim(short) if short > 0 else 0
+
+        return await asyncio.get_running_loop().run_in_executor(get_mlx_executor(), ask)
+
     def reclaim(self, want: int) -> int:
         """Ask the registered caches, cheapest first, until ``want`` bytes came back; the bytes freed. MLX thread."""
         with self._lock:
@@ -584,6 +615,16 @@ class MemoryLedger:
         return freed
 
     # --------------------------------------------------- eviction policy
+    def over_bytes(self, threshold: float | None = None) -> int:
+        """How far the active memory is above the lowest limit ``over_limit`` judges (0 when under them all)."""
+        limits = [float(self.budget_bytes)] if self.budget_bytes else []
+        working = self.working_set_bytes() if threshold else None
+        if threshold and working:
+            limits.append(threshold * working)
+        if not limits:
+            return 0
+        return max(0, int(self.active_bytes() - min(limits)))
+
     def over_limit(self, threshold: float | None = None) -> str | None:
         """Why the process is over its memory limits, or None: active memory above the residency budget, or the
         working-set pressure at/above ``threshold``."""
@@ -603,7 +644,8 @@ class MemoryLedger:
         threshold: float | None = None,
         exclude: str | None = None,
     ) -> list[str]:
-        """The one eviction trigger: while the process is over a limit, unload least-recently-used idle models
+        """The one eviction trigger: while the process is over a limit, give the caches back, and if that is not
+        enough unload least-recently-used idle models
         (never ``exclude``, the model just loaded; never the only loaded model on a poll, whose requests run
         on). Returns the evicted ids."""
         evicted: list[str] = []
@@ -611,6 +653,21 @@ class MemoryLedger:
             why = self.over_limit(threshold)
             if why is None:
                 break
+            # a cache is cheap to rebuild (and is on the SSD), a model is not
+            freed = await self.areclaim_over(threshold)
+            if freed > 0 or self.coming_bytes() > 0:
+                if freed > 0:
+                    logger.info("Gave %.1f GiB of caches back (%s)", freed / GIB, why)
+                if exclude is None:
+                    break  # the poll judges again next pass: what the SSD writer holds is not free yet
+                # after a load the caller waits: give the writer a moment before a model is chosen
+                for _ in range(int(RECLAIM_WAIT_S / 0.25)):
+                    if not self.coming_bytes():
+                        break
+                    await asyncio.sleep(0.25)
+                why = self.over_limit(threshold)
+                if why is None:
+                    break
             if exclude is None and evictor.loaded_evictable() <= 1:
                 logger.warning(
                     "Memory limit exceeded (%s) with at most one model loaded: nothing to evict, requests are not cancelled",

@@ -210,8 +210,30 @@ class Fake:
         if tool:
             ev.append(_ev("response.function_call_arguments.delta", delta=tool[1]))
             ev.append(_ev("response.output_item.done", item=out[0]))
-        else:
-            ev += [_ev("response.output_text.delta", delta=t) for t in TEXT]
+        else:  # the item and its part open before the text: Codex drops a delta without them
+            at = dict(item_id="msg_1", output_index=0, content_index=0)
+            text = "".join(TEXT)
+            part = {"type": "output_text", "text": "", "annotations": []}
+            item = {"type": "message", "id": "msg_1", "role": "assistant"}
+            done = {**part, "text": text}
+            ev.append(
+                _ev(
+                    "response.output_item.added",
+                    output_index=0,
+                    item={**item, "content": []},
+                )
+            )
+            ev.append(_ev("response.content_part.added", part=part, **at))
+            ev += [_ev("response.output_text.delta", delta=t, **at) for t in TEXT]
+            ev.append(_ev("response.output_text.done", text=text, **at))
+            ev.append(_ev("response.content_part.done", part=done, **at))
+            ev.append(
+                _ev(
+                    "response.output_item.done",
+                    output_index=0,
+                    item={**item, "content": [done]},
+                )
+            )
         ev.append(_ev("response.completed", response=resp))
         self._sse(h, ev)
 

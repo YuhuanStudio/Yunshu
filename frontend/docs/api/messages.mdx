@@ -284,7 +284,7 @@ With `stream: true` the server sends Server-Sent Events in Anthropic's order:
 3. `message_delta` with `delta.stop_reason`, `delta.stop_sequence` and cumulative `usage`
 4. `message_stop`
 
-`: keep-alive` comment lines are sent during long prefill so clients with short read timeouts stay connected. A failure after the stream starts is a single `event: error` with `{"type": "error", "error": {"type", "message"}}`, with no `message_delta` or `message_stop` after it. Dropping the connection cancels the generation.
+A stream that stays silent, during a long prefill or while a server tool runs, sends `event: ping` events (and comment lines), so clients that ignore comments in their idle timers stay connected. A failure after the stream starts is a single `event: error` with `{"type": "error", "error": {"type", "message"}}`, with no `message_delta` or `message_stop` after it. Dropping the connection cancels the generation.
 
 ## Errors
 

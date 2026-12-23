@@ -473,6 +473,7 @@ class ResponsesEncoder:
         self.msg_id = f"msg-{uuid.uuid4().hex[:24]}"
         self.rs_id = f"rs-{uuid.uuid4().hex[:24]}"
         self._seq = 0
+        self._started = False
         self.prompt_tokens = 0
         self.completion_tokens = 0
         self.reasoning_tokens = 0
@@ -503,6 +504,7 @@ class ResponsesEncoder:
 
     # ---- lifecycle ------------------------------------------------------------
     def start(self) -> list[dict]:
+        self._started = True
         return [
             responses_created_event(self.response_id, self.model, seq=self.next_seq()),
             responses_in_progress_event(
@@ -834,7 +836,7 @@ class ResponsesEncoder:
         """An error ended the stream: the lifecycle opening if never sent, the open reasoning item and
         message closed, then ``response.failed``."""
         out: list[dict] = []
-        if not (self.item_added or self.reasoning_added or self._calls or self._ended):
+        if not self._started:
             out.extend(self.start())
         out.extend(self._close_reasoning())
         out.extend(self._close_message_with(self.text))

@@ -3,7 +3,7 @@ import type { Shape } from "../../types.ts";
 
 const errors: Shape<typeof zh> = {
   "adminKey.title": "This change needs an admin key",
-  "adminKey.body": "The server refused it with this connection's access. Create a key on the server's Mac, then paste it here.",
+  "adminKey.body": "The server refused it with this connection's access. Create a key on the server's Mac, or take the server's access token, then paste it here. This browser tab keeps it until it is refused or the connection changes.",
   "adminKey.field": "Admin key",
   "adminKey.submit": "Send again",
   "adminKey.cancel": "Cancel",

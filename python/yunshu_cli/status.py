@@ -85,6 +85,8 @@ def status(
 
     if pause is not None:
         color, state = "yellow", "Paused: every inference request is refused"
+    elif body is not None and refused:
+        color, state = "yellow", "Answering, but its state could not be read"
     elif body is not None:
         color, state = "green", "Healthy"
     else:

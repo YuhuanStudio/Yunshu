@@ -2040,12 +2040,31 @@ class BatchRunner(SliceHost):
             total += n or int(getattr(c, "nbytes", 0) or 0)
         return total
 
+    def reclaim_judged(self, reclaim: Callable[[int], int], want: int) -> int:
+        """A cache shed asked for from outside the runner, under the same judgment as its own pressure path
+        (``_judge_last_shed``): after a shed that freed nothing the cache is left alone for a while."""
+        now = time.monotonic()
+        self._judge_last_shed(now)
+        if now < self._shed_stalled_until:
+            return 0
+        active = mx.get_active_memory()
+        freed = int(reclaim(want))
+        if freed:
+            self._shed_check = (freed, active, now)
+        return freed
+
     def register_ledger_source(
-        self, owner: str, nbytes, reclaim, *, order: int
+        self, owner: str, nbytes, reclaim, *, order: int, coming=None
     ) -> None:
         """List one of this runner's caches in the ledger (counted as room, given back on demand); dropped on close."""
         self.ledger.register_source(
-            owner, "cache", nbytes, evictable=True, reclaim=reclaim, order=order
+            owner,
+            "cache",
+            nbytes,
+            evictable=True,
+            reclaim=reclaim,
+            order=order,
+            coming=coming,
         )
         self._ledger_owners.append(owner)
 
@@ -3186,7 +3205,9 @@ class BatchRunner(SliceHost):
 
     #: a waiter gives up when its producer has not moved for this long (a healthy one steps several times a second;
     #: what is left to prefill only shrinks, so a wait that paid when it began still pays while it moves)
-    PREFIX_WAIT_STALL_S = 10.0
+    PREFIX_WAIT_STALL_S = (
+        15.0  # a leader held for memory itself may stand still for about 10 s
+    )
 
     def _wait_done(self, job: _Job) -> bool:
         job.__dict__.pop("_wait", None)

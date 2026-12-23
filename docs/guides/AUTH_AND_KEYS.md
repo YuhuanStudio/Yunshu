@@ -23,7 +23,8 @@ full load error (model path, exception text) is only given to a loopback caller 
 
 Beyond the static token, the operator can create several keys, each with scopes (`infer`, `admin`),
 an optional expiry and quotas (`requests_per_day`, `tokens_per_day`, `max_concurrent`). Manage them in
-the console Keys page or with the API (admin scope):
+the console Keys page, with `yunshu keys list|create|revoke` in a terminal on this Mac (the way back when a key
+is lost; a running server picks the change up within a second), or with the API (admin scope):
 
 ```bash
 curl -s -X POST localhost:8000/v1/yunshu/keys -H "Authorization: Bearer $YUNSHU_AUTH_TOKEN" \
@@ -44,6 +45,8 @@ Over a quota the answer is `429` in the route's own error dialect with `Retry-Af
 Limits: keys are not tenants. An infer key sees only what it created (files, conversations, stored completions and responses, videos, evals; another key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. There is no RBAC. Loading, unloading and pinning a model (the load and unload routes, warmup, `keep_alive`) is for admins: from anyone else `keep_alive` is ignored and the request is served, and an Ollama unload request (`keep_alive: 0` with an empty prompt) is refused. On the Realtime WebSocket each response is a
 request against the key's quotas, and so is each turn of a transcription session.
 
+**Once an admin key exists**, writes that decide who may call the engine and what it runs ask for it on this Mac too: keys, settings, CORS origins, model registration and downloads. The console asks once per tab. `yunshu keys` and `yunshu config` write the files directly and need nothing, so a lost key is not a lockout. Without an admin key, the person at this Mac does these writes freely.
+
 ### What a key can see and spend
 
 - `tokens_per_day` is held while a request runs: chat, completions, Responses and Messages reserve their `max_tokens`
@@ -61,7 +64,7 @@ request against the key's quotas, and so is each turn of a transcription session
 
 ### If the key file is damaged
 
-Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
+Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there or with `yunshu keys create` (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
 
 ### What other machines on your network can do
 
@@ -71,6 +74,10 @@ With the engine and console bound beyond this Mac:
 - **With neither (open mode).** A caller from the network can use the models, but what it stores is its own, not yours, and it cannot use paid web search, code execution or MCP tools unless `YUNSHU_OPEN_LAN_TOOLS=1`.
 
 The console records history through its own routes with no key on this Mac, so there is no console admin key to lose. What it lends to a browser on the Mac and to the agent is an `infer` key.
+
+## HTTPS
+
+There is no TLS option. Keep the engine and console on `127.0.0.1` and put `tailscale serve` or Caddy in front, as the console guide `/docs/guides/https` (source `frontend/docs/guides/https.mdx`) describes: it covers the keys, `YUNSHU_ALLOWED_HOSTS` and the forwarded headers.
 
 ## Writing settings
 

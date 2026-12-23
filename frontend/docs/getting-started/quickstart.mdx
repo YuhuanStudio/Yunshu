@@ -31,7 +31,7 @@ yunshu serve -m mlx-community/Qwen3.5-0.8B-MLX-bf16
 
 The model can also be passed as the first argument (`yunshu serve mlx-community/Qwen3.5-0.8B-MLX-bf16`) or as a local directory. The server listens on `127.0.0.1:8000` by default. Keep this terminal open; stop the server with Ctrl-C.
 
-If you run `yunshu serve` with no model configured in an interactive terminal, it asks you to choose one of the models on disk or to enter a Hugging Face repository. It never downloads a model on its own. Without a terminal it exits with an error and next steps.
+`yunshu serve` with no model serves every model in the models directory (`~/.yunshu/models`): they are all listed by `/v1/models`, and each is loaded on its first request. It prints what it found and the address; with an empty directory it says how to pull one. It never downloads a model on its own. `yunshu serve <model>` serves that one model and loads it at once; `yunshu setup` helps you choose or download one.
 
 </Step>
 <Step>

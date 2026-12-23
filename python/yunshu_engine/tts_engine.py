@@ -13,6 +13,8 @@ from typing import Any
 
 import numpy as np
 
+from yunshu_common.extras import install_hint
+
 logger = logging.getLogger(__name__)
 
 from .active_tracking import tracks_active, tracks_active_gen
@@ -166,7 +168,7 @@ class TTSEngine(ModalityEngine):
             from mlx_audio.tts.utils import load_model
         except ImportError as e:
             raise ImportError(
-                "mlx-audio is required for TTS. Install with: pip install mlx-audio"
+                f"mlx-audio is required for TTS. Install it with: {install_hint('audio')}"
             ) from e
 
         from .audio_patches import install_tts

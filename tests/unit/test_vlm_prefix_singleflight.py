@@ -260,7 +260,7 @@ def test_a_wait_goes_on_while_the_leader_moves_and_ends_when_it_stands_still(
         now[0] += 9.0
         a.stats.prefill_done += 64
         assert r._prefix_wait(b)
-    now[0] += 9.9
+    now[0] += 14.9
     assert r._prefix_wait(b)
     now[0] += 0.2
     assert not r._prefix_wait(b)
