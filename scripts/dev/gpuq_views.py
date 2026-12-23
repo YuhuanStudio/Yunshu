@@ -10,7 +10,13 @@ from pathlib import Path
 
 from gpuq_contention import contention_config, requires_quiet
 from gpuq_jobs import FINAL, SHORT_MIN, _archived, _jobs, _lane_short, _run_s
-from gpuq_policy import SHORT_SHARE, _eff_priority, _waiting_top, interleave_budget
+from gpuq_policy import (
+    SHORT_SHARE,
+    _eff_priority,
+    _waiting_top,
+    interleave_budget,
+    unknown_first,
+)
 from gpuq_process import _draining, job_alive
 from gpuq_serving import load_serving_config
 from gpuq_state import (
@@ -339,6 +345,8 @@ def status() -> None:
         print(held)
     if closed := quarantine_line():
         print(closed)
+    if unknown := unknown_first(load_serving_config()):
+        print(f"WINDOW_FIRST names no job of this queue: {', '.join(unknown)}")
     idle = (
         _read(paths.root / "m3-idle.json")
         if (paths.root / "m3-idle.json").exists()

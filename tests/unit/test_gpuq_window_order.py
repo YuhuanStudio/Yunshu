@@ -87,6 +87,9 @@ def run_window(q, g, n=20, minutes=5, between=None):
         order.append(job["id"])
         path = q.paths.jobs / f"{job['id']}.json"
         start = q.t[0]
+        assert q.gpuq_policy._claim(
+            job, "m5"
+        )  # the record as the daemon writes it at the start
         q.t[0] += minutes * 60
         q._patch_job(path, state="done", rc=0, started=start, ended=q.t[0])
         q.t[0] += 1
@@ -178,3 +181,44 @@ def test_a_raise_remembers_the_owners_priority_and_a_new_priority_replaces_it(q)
     assert (read()["priority"], read()["own_priority"]) == (10, -3)
     q._reprioritize(path, 1)
     assert (read()["priority"], read()["own_priority"]) == (1, 1)
+
+
+def test_a_damaged_list_costs_its_line_only(q, capfd):
+    raised(q, add(q, "a", 0, 100))
+    raised(q, add(q, "b", -3, 50))
+    first = q.paths.root / "WINDOW_FIRST"
+    first.write_bytes(b"\xff\xfe\x00oops\nb\nb\ntypo-1\n")
+    g = gate(q)
+    assert run_window(q, g) == ["b", "a"]
+    assert capfd.readouterr().err.count("not UTF-8") == 1  # said once
+    q.gpuq_views.status()
+    line = next(x for x in capfd.readouterr().out.splitlines() if "WINDOW_FIRST" in x)
+    assert "typo-1" in line and " b" not in line.split(":")[1]
+
+
+def test_listed_twice_the_first_place_counts(q):
+    (q.paths.root / "WINDOW_FIRST").write_text("a\nb\na\n")
+    assert q.gpuq_policy.window_first({}) == ["a", "b"]
+
+
+def test_every_fourth_pick_is_from_the_backlog(q):
+    """New work arrives before every pick; the old jobs still run, the oldest first."""
+    for k in range(3):
+        raised(q, add(q, f"old-{k}", 0, (20 - k) * H))
+    (q.paths.root / "WINDOW_FIRST").write_text("listed\n")
+    order = run_window(
+        q, gate(q), n=12, between=lambda k: raised(q, add(q, f"new-{k:02}", 0, 1))
+    )
+    assert [i for i, j in enumerate(order) if j.startswith("old")] == [3, 7, 11]
+    assert [order[i] for i in (3, 7, 11)] == ["old-0", "old-1", "old-2"]
+
+
+def test_a_listed_job_that_never_fits_waits_once_not_before_every_pick(q):
+    add(q, "huge", 0, 60, mem_gb=300, mem_requested_gb=300)
+    for k in range(3):
+        raised(q, add(q, f"n{k}", 0, 100 - k, mem_gb=8))
+    (q.paths.root / "WINDOW_FIRST").write_text("huge\n")
+    g = gate(q, free=100.0)
+    assert q._admit(jobs(q), g) is None
+    q.t[0] += q.gpuq_policy.MEM_HOLD_MAX_S + 1
+    assert run_window(q, g) == ["n0", "n1", "n2"]

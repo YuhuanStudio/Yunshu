@@ -57,11 +57,33 @@ def test_an_impossible_overrun_stamp_is_no_floor(q):
     assert q.gpuq_policy._need_gb({"label": "ci-local", "mem_gb": 16}) == 41.0
 
 
-def test_only_the_newest_runs_count(q):
-    ran(q, 50, 90.0)
+def test_the_newest_runs_count_when_all_are_alike(q):
+    ran(q, 50, 45.0)
     for n in range(1, q.gpuq_policy.LEARN_RUNS + 1):
         ran(q, n, 30.0 + n)
     assert q.gpuq_policy._need_gb({"label": "ci-local", "mem_gb": 16}) == 30.0 + 8
+
+
+def test_small_runs_do_not_hide_the_big_one(q):
+    """Review H66 Q-B: one run at 92 GB, then nine of another size at 18."""
+    size = lambda n: ["py", "curve.py", "--ctx", str(n)]  # noqa: E731
+    ran(q, 50, 92.0, label="s38-curve", cmd=size(160))
+    for n in range(1, 10):
+        ran(q, n, 18.0, label="s38-curve", cmd=size(40))
+    plan = lambda n, gb: q.gpuq_policy._need_gb(  # noqa: E731
+        {"label": "s38-curve", "mem_gb": gb, "cmd": size(n)}
+    )
+    assert plan(160, 20) == 92.0  # its own arguments
+    assert plan(80, 20) == 92.0  # never run: the workload has more than one size
+    assert plan(40, 15) == 18.0  # its own arguments again
+    assert plan(40, 30) == 30  # never below what was declared
+
+
+def test_the_same_arguments_with_far_apart_peaks_use_the_largest(q):
+    ran(q, 50, 90.0)
+    for n in range(1, 10):
+        ran(q, n, 30.0)
+    assert q.gpuq_policy._need_gb({"label": "ci-local", "mem_gb": 16}) == 90.0
 
 
 def test_admission_plans_again_from_the_request(q):

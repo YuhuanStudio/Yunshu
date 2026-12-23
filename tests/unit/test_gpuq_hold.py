@@ -33,7 +33,14 @@ def at(hour, minute):
 def test_until_is_the_next_such_time(q):
     assert q.hold_until("14:30", at(11, 0)) == at(14, 30)
     assert q.hold_until("00:30", at(23, 0)) == at(24, 30)
-    assert q.hold_until("11:00", at(11, 0)) == at(35, 0)
+    for passed in (
+        "11:00",
+        "10:59",
+        "23:30",
+    ):  # a time just past is a mistake, not tomorrow
+        with pytest.raises(ValueError, match="--tomorrow"):
+            q.hold_until(passed, at(11, 0))
+    assert q.hold_until("11:00", at(11, 0), tomorrow=True) == at(35, 0)
     for bad in ("25:00", "14:75", "1430", "soon", "-1:30"):
         with pytest.raises(ValueError, match="HH:MM"):
             q.hold_until(bad, at(11, 0))
@@ -73,6 +80,20 @@ def test_a_hold_stops_every_start_until_its_time_or_the_release(q, monkeypatch, 
     assert "there was no hold" in capsys.readouterr().out
 
 
+def test_a_script_leaves_the_hold_of_somebody_else_alone(q, monkeypatch, capsys):
+    monkeypatch.setattr(q.clock, "now", lambda: at(11, 0))
+    until = lambda: q.gpuq_views.hold_state()["until"]  # noqa: E731
+    q.hold("12:00", "demo")
+    assert q.hold("11:20", "end of the window", owner="window") == 3
+    assert q.release(owner="window") == 3
+    assert until() == at(12, 0)
+    q.release()
+    assert q.hold("11:20", owner="window") == 0
+    assert q.hold("11:30", owner="window") == 0 and until() == at(11, 30)
+    assert q.hold("12:00", "demo") == 0  # a person may replace a script's
+    assert q.release(owner="window") == 3 and until() == at(12, 0)
+
+
 def test_a_bad_time_sets_no_hold(q, capsys):
     assert q.hold("2pm") == 2
     assert "HH:MM" in capsys.readouterr().err and q.start_block() is None
@@ -99,7 +120,7 @@ def test_status_shows_the_hold_and_what_still_runs(q, capsys):
     }
     q._write(q.paths.jobs / "r1.json", row)
     until = time.strftime("%H:%M", time.localtime(time.time() + 3600))
-    q.hold(until, "demo")
+    assert q.hold(until, "demo") == 0
     capsys.readouterr()
     q.gpuq_views.status()
     out = capsys.readouterr().out

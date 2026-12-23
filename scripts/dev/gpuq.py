@@ -77,6 +77,7 @@ from gpuq_contention import (  # noqa: E402
     QuietGate,
     contention_config,
     flag_sample_time,
+    job_lock,
     requires_quiet,
 )
 from gpuq_digest import output_paths, output_sigs, stale_outputs  # noqa: E402
@@ -93,6 +94,7 @@ from gpuq_jobs import (  # noqa: E402
     _reprioritize,
     _save_job,
     archive_old,
+    arg_key,
 )
 from gpuq_policy import (  # noqa: E402
     PARENT_ENV,
@@ -339,7 +341,14 @@ def submit(
     # id allocation are serialised across submitters (a cold history scan inside submit.lock held every submitter).
     mem_requested = mem_gb
     planned = gpuq_policy._need_gb(
-        {"label": label, "mem_gb": mem_gb, "workload": workload}
+        {
+            "label": label,
+            "mem_gb": mem_gb,
+            "workload": workload,
+            "cmd": cmd,
+            "cwd": os.getcwd(),
+            "outputs": outputs or [],
+        }
     )
     if planned > mem_gb:
         print(
@@ -1137,18 +1146,7 @@ def _same_work(a: dict, b: dict) -> bool:
     if _REP.search(la) and _REP.search(lb):
         return _REP.sub("", la) == _REP.sub("", lb)
 
-    def command(j: dict) -> list[str]:
-        outs = {str(p) for p in output_paths(j)}
-        cwd = Path(j.get("cwd") or ".")
-        words = [str(w) for w in j.get("cmd") or []]
-        return [
-            "OUT"
-            if str(cwd / w.split("=", 1)[-1]) in outs
-            else w.replace(j.get("label") or "\0", "LABEL")
-            for w in words
-        ]
-
-    return bool(a.get("cmd")) and command(a) == command(b)
+    return bool(a.get("cmd")) and arg_key(a) == arg_key(b)
 
 
 def _cancel_siblings(job: dict) -> list[str]:
@@ -1215,7 +1213,7 @@ def _m3_owner_idle(now: float | None = None, probe=None) -> bool:
     return ok
 
 
-def hold_until(text: str, now: float) -> float:
+def hold_until(text: str, now: float, tomorrow: bool = False) -> float:
     """HH:MM as the next such time (epoch seconds)."""
     try:
         hour, minute = (int(x) for x in text.split(":"))
@@ -1227,32 +1225,55 @@ def hold_until(text: str, now: float) -> float:
         raise ValueError(f"--until {text!r}: write HH:MM, for example 14:30") from None
     if not (0 <= hour < 24 and 0 <= minute < 60):
         raise ValueError(f"--until {text!r}: write HH:MM, for example 14:30")
-    if at <= now:
+    if at <= now or tomorrow and at - now < 12 * 3600:
         t = time.localtime(now)
         at = time.mktime(
             (t.tm_year, t.tm_mon, t.tm_mday + 1, hour, minute, 0, 0, 0, -1)
         )
+    if at - now > 12 * 3600 and not tomorrow:
+        raise ValueError(
+            f"--until {text} is {(at - now) / 3600:.1f} h away (that time has passed today, or is far off): add --tomorrow to mean it"
+        )
     return at
 
 
-def hold(until: str, reason: str = "") -> int:
+def hold(
+    until: str, reason: str = "", owner: str = "", tomorrow: bool = False
+) -> int:
     """Start nothing new until the given time. What runs keeps running and is named; paused jobs stay paused or continue as
-    production allows. A second hold replaces the first; `release` or the time ends it."""
+    production allows. A second hold replaces the first; `release` or the time ends it. A script names itself as ``owner``: it can
+    neither replace nor release a hold that is not its own (exit code 3)."""
     now = clock.now()
     try:
-        at = hold_until(until, now)
+        at = hold_until(until, now, tomorrow)
     except ValueError as e:
         print(f"gpuq: {e}", file=sys.stderr)
         return 2
     paths.root.mkdir(parents=True, exist_ok=True)
-    _write(paths.root / "hold.json", {"until": at, "since": now, "reason": reason})
+    record = {"until": at, "since": now, "reason": reason, "owner": owner}
+    with job_lock(paths.root / "hold.json"):
+        if owner and not _own_hold(owner):
+            print(f"gpuq: {gpuq_views.hold_line([], now)}: left as it is")
+            return 3
+        _write(paths.root / "hold.json", record)
     print(gpuq_views.hold_line(_jobs(), now))
     return 0
 
 
-def release() -> int:
+def _own_hold(owner: str) -> bool:
+    """No hold is active, or it is ``owner``'s."""
     held = gpuq_views.hold_state()
-    (paths.root / "hold.json").unlink(missing_ok=True)
+    return not held or held.get("owner", "") == owner
+
+
+def release(owner: str = "") -> int:
+    paths.root.mkdir(parents=True, exist_ok=True)
+    with job_lock(paths.root / "hold.json"):
+        held = gpuq_views.hold_state()
+        if owner and not _own_hold(owner):
+            print("gpuq: the hold is somebody else's: left as it is")
+            return 3
+        (paths.root / "hold.json").unlink(missing_ok=True)
     print("gpuq: released" if held else "gpuq: there was no hold")
     _poke_daemon()
     return 0
@@ -1634,7 +1655,16 @@ def main() -> int:
         "--until", required=True, metavar="HH:MM", help="the next such time"
     )
     hp.add_argument("--reason", default="", help="shown in status")
-    sub.add_parser("release", help="end the hold now")
+    hp.add_argument(
+        "--tomorrow", action="store_true", help="the time is more than 12 h away"
+    )
+    rp = sub.add_parser("release", help="end the hold now")
+    for x in (hp, rp):
+        x.add_argument(
+            "--owner",
+            default="",
+            help="for scripts: touch only a hold of this owner (else exit 3)",
+        )
     sub.add_parser("_daemon")
     sub.add_parser("digest", add_help=False)  # flags handled by gpuq_digest.py
     sub.add_parser("report", add_help=False)  # flags handled by gpuq_report.py
@@ -1726,9 +1756,9 @@ def main() -> int:
     elif a.op == "restart":
         sys.exit(restart(abandon_remote=a.abandon_remote))
     elif a.op == "hold":
-        return hold(a.until, a.reason)
+        return hold(a.until, a.reason, a.owner, a.tomorrow)
     elif a.op == "release":
-        return release()
+        return release(a.owner)
     elif a.op == "cancel":
         path = job_path(a.id)
         _patch_job(path, cancel=True)

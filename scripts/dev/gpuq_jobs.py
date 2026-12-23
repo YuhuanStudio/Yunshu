@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import time
 from pathlib import Path
 
 from gpuq_contention import job_lock
+from gpuq_digest import output_paths
 from gpuq_state import _read, _write, clock, paths
 
 DEFAULT_MEM_GB = 24.0
@@ -284,6 +286,28 @@ def _patch_job(path: Path, **kw) -> None:
         if data:
             data.update(kw)
             _write(path, data)
+
+
+_ARG_KEYS: dict = {}
+
+
+def arg_key(job: dict) -> str:
+    """The command of a job without its label and its output paths, as a short hash: two jobs with the same one do the same work."""
+    cmd = tuple(str(w) for w in job.get("cmd") or [])
+    label, cwd = job.get("label") or "\0", job.get("cwd") or "."
+    known = (cmd, label, cwd, tuple(map(str, job.get("outputs") or [])))
+    if known not in _ARG_KEYS:
+        outs = {str(p) for p in output_paths(job)}
+        words = [
+            "OUT"
+            if str(Path(cwd) / w.split("=", 1)[-1]) in outs
+            else w.replace(label, "LABEL")
+            for w in cmd
+        ]
+        if len(_ARG_KEYS) > 20_000:
+            _ARG_KEYS.clear()
+        _ARG_KEYS[known] = hashlib.sha1("\0".join(words).encode()).hexdigest()[:12]
+    return _ARG_KEYS[known]
 
 
 # What only the command line writes into a record the daemon already holds in memory.

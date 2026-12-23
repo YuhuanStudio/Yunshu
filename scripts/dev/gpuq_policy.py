@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -32,11 +33,12 @@ from gpuq_jobs import (
     _owner,
     _patch_job,
     _run_s,
+    arg_key,
     serving_ok,
 )
 from gpuq_process import start_block
 from gpuq_serving import ServingGate, free_memory_gb, timing_job
-from gpuq_state import _dlog, _read, _write, clock, paths
+from gpuq_state import _dlog, _read, _write, clock, job_path, paths
 
 CLAIM_LOCK = threading.Lock()
 
@@ -271,15 +273,49 @@ WINDOW_OPENING_S = float(os.environ.get("GPUQ_WINDOW_OPENING_S", 600))
 WINDOW_FRESH_S = float(os.environ.get("GPUQ_WINDOW_FRESH_S", 12 * 3600))
 
 
+_FIRST_WARNED: dict = {}
+
+
 def window_first(cfg: dict) -> list[str]:
     """Job ids a window must run before anything else, in this order: one per line in the file ``window_first`` of serving.json names
     (default $GPUQ_DIR/WINDOW_FIRST). Read at every admission, so a line added while the window is open counts at the next job."""
-    path = Path(cfg.get("window_first") or paths.root / "WINDOW_FIRST")
+    path = Path(str(cfg.get("window_first") or paths.root / "WINDOW_FIRST"))
     try:
-        lines = path.expanduser().read_text().splitlines()
-    except OSError:
+        raw = path.expanduser().read_bytes()
+    except (OSError, ValueError, RuntimeError):
         return []
-    return [w[0] for line in lines if (w := line.split("#")[0].split())]
+    # a damaged byte costs its line, never the daemon (this runs at every admission); said once per content
+    text = raw.decode("utf-8", errors="replace")
+    if "\ufffd" in text and _FIRST_WARNED.get("raw") != raw:
+        _FIRST_WARNED["raw"] = raw
+        print(
+            f"gpuq: {path} is not UTF-8: the damaged ids are ignored",
+            file=sys.stderr,
+            flush=True,
+        )
+    ids = [w[0] for line in text.splitlines() if (w := line.split("#")[0].split())]
+    return list(dict.fromkeys(ids))  # listed twice: the first place counts
+
+
+def unknown_first(cfg: dict) -> list[str]:
+    """Ids of the list the queue has no record of (a typing mistake would otherwise be skipped without a word)."""
+    return [
+        i
+        for i in window_first(cfg)
+        if "/" in i or "\ufffd" in i or not job_path(i).exists()
+    ]
+
+
+# After this many picks of new work in a window one of the backlog runs, the oldest that fits: a job that needs the whole machine can only
+# run in a window, and new work can arrive without end. The WINDOW_FIRST list is the lead's own order and is not counted.
+WINDOW_NEW_PICKS = int(os.environ.get("GPUQ_WINDOW_NEW_PICKS", 3))
+
+
+def _backlog_turn(jobs: list[dict]) -> bool:
+    ran = [j for j in jobs if j.get("window_group") in (1, 2) and j.get("started")]
+    ran.sort(key=lambda j: j["started"])
+    ran = ran[-WINDOW_NEW_PICKS:]
+    return len(ran) == WINDOW_NEW_PICKS and all(j["window_group"] == 1 for j in ran)
 
 
 def _window_rank(jobs: list[dict], first: list[str], now: float):
@@ -310,12 +346,24 @@ def _window_pick(jobs: list[dict], blockers: dict, first: list[str], now: float)
         for j in jobs
         if blockers.get(j["id"], "-") in (None, "mem") and _lane(j) == "m5"
     ]
-    ready.sort(key=_window_rank(jobs, first, now))
+    rank = _window_rank(jobs, first, now)
+    ready.sort(key=rank)
     if not ready:
         return None
-    winner = next((j for j in ready if blockers[j["id"]] is None), None)
-    if blockers[ready[0]["id"]] == "mem":
-        return _memory_hold(ready[0], winner, now)
+    for j in ready:
+        j["window_group"] = rank(j)[0]  # stays in the record of the one that starts
+    fits = [j for j in ready if blockers[j["id"]] is None]
+    old = [j for j in fits if j["window_group"] == 2]
+    if old and ready[0]["window_group"] == 1 and _backlog_turn(jobs):
+        return min(old, key=lambda j: j.get("submitted", 0))
+    winner = fits[0] if fits else None
+    # the first job in order that did not wait for memory in the last hour: one that does not fit must not idle the GPU before every pick
+    head = next((j for j in ready if blockers[j["id"]] is None or now - (j.get("mem_hold_gave_up") or -1e18) > 3600), None)  # fmt: skip
+    if head is not None and blockers[head["id"]] == "mem":
+        winner = _memory_hold(head, winner, now)
+        if head.get("mem_hold_started") is None:
+            head["mem_hold_gave_up"] = now
+            _patch_job(paths.jobs / f"{head['id']}.json", mem_hold_gave_up=now)
     return winner
 
 
@@ -360,11 +408,7 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
     if window_waiting(jobs):
         # Only the window's own jobs may hold or start a reservation now. 2026-12-22: a p-3 job of 70 GB that had waited 2 h fitted
         # the moment production was unloaded and took the first slot of the window; the others keep their stamp and their turn.
-        pending = [
-            j
-            for j in pending
-            if _lane(j) != "m5" or j.get("in_window")
-        ]
+        pending = [j for j in pending if _lane(j) != "m5" or j.get("in_window")]
     reserved = {}
     for j in (
         pending
@@ -580,9 +624,7 @@ def _defer_for_quiet(
         and blockers.get(j["id"]) is None
         and j.get("device", "m5") in {"m5", "any"}
         and not j.get("quiet_timeout")
-        and (
-            not winner.get("in_window") or j.get("in_window")
-        )
+        and (not winner.get("in_window") or j.get("in_window"))
     ]
     if not cands:
         return None  # nothing else to run: waiting would idle the GPU, start (flagged) as before
@@ -1132,6 +1174,7 @@ def _preempting(jobs: list[dict], all_jobs: list[dict] | None = None) -> list[di
 
 KEY_PEAK_WINDOW_S = 30 * 24 * 3600
 LEARN_RUNS = 8  # the newest runs of a workload that say what it needs
+LEARN_SPREAD = 1.5  # largest over smallest peak from which a workload counts as having more than one size
 UNDECLARED_GB = 4.0  # a job declared at 0 GB is planned at its learned peak from here on; below it is not worth a memory check
 _LEARNED: dict = {"t": -1e18, "peaks": {}, "floors": {}, "cold": True}
 LEARNED_FILE_S = 120.0  # a cold process trusts learned.json this young
@@ -1155,8 +1198,17 @@ def _workload(job: dict) -> str:
     return f"{stem}|{wl}" if wl else stem
 
 
+def _planned_peak(runs: list[tuple[float, float]]) -> float:
+    """The peak to plan for from [(ended, GB)]: the largest of the newest LEARN_RUNS runs, or of all of them when they are far apart
+    (eight small runs must not hide the big one: curve-160 at 92 GB after curve-40 at 18)."""
+    every = [gb for _, gb in runs]
+    if max(every) > LEARN_SPREAD * min(every):
+        return max(every)
+    return max(gb for _, gb in sorted(runs)[-LEARN_RUNS:])
+
+
 def _learn(now: float) -> dict:
-    """Largest peak of the newest LEARN_RUNS runs and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
+    """Planned peak (``_planned_peak``) and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
     jobs, cached 30 s (``_need_gb`` runs per pending job per poll)."""
     if _LEARNED.pop(
         "cold", False
@@ -1186,7 +1238,9 @@ def _learn(now: float) -> dict:
             _LEARNED.update(t=now, peaks=saved["peaks"], floors=saved["floors"])
     if now - _LEARNED["t"] > 30:
         machine = _machine_gb()
-        seen: dict[str, list[tuple[float, float]]] = {}
+        seen: dict[
+            str, list[tuple[float, float]]
+        ] = {}  # by workload, and by workload + arguments
         last: dict[str, tuple[float, float]] = {}
         for j in _jobs() + _archived():
             t = j.get("ended", j.get("started", 0.0))
@@ -1198,12 +1252,11 @@ def _learn(now: float) -> dict:
             # machine); it must not hide the real peaks of the other runs either
             if k and 0 < gb <= machine:
                 seen.setdefault(k, []).append((t, gb))
+                seen.setdefault(f"{k}#{arg_key(j)}", []).append((t, gb))
             ov = float(j.get("overrun_gb") or 0.0)
             if k and 0 < ov <= machine and t > last.get(k, (-1e18, 0.0))[0]:
                 last[k] = (t, ov)
-        peaks = {
-            k: max(gb for _, gb in sorted(v)[-LEARN_RUNS:]) for k, v in seen.items()
-        }
+        peaks = {k: _planned_peak(v) for k, v in seen.items()}
         floors = {
             k: round(v[1] * gpuq_overrun.OVERRUN_MARGIN, 1) for k, v in last.items()
         }
@@ -1240,7 +1293,10 @@ def _need_gb(job: dict) -> float:
     need = float(job.get("mem_gb", DEFAULT_MEM_GB) if asked is None else asked)
     learned = _learn(clock.now())
     k = _workload(job)
-    raised = max(learned["peaks"].get(k, 0.0), learned["floors"].get(k, 0.0))
+    peaks = learned["peaks"]
+    # its own arguments have run before: that is what it needs; else the workload's figure
+    peak = peaks.get(f"{k}#{arg_key(job)}") or peaks.get(k, 0.0)
+    raised = max(peak, learned["floors"].get(k, 0.0))
     # an impossible number may still come from a learned.json written by an older version
     if raised <= need or raised > _machine_gb() or need <= 0 and raised < UNDECLARED_GB:
         return need
