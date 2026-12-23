@@ -1,6 +1,11 @@
 """A full disk under the stores (files, conversations) is a 507 the client can act on, never an
-opaque 500, and leaves no temp files or half-written records. The APC / text SSD spill tiers
-have their own ENOSPC tests in ``tests/unit/test_cache_disk_budget.py``."""
+opaque 500, and leaves no temp files or half-written records.
+
+Failure tests that sit with their subject, so this directory is where to look for them:
+- prefix cache SSD tiers, disk full: ``tests/unit/test_cache_disk_budget.py``
+- batches, disk full while finalizing and a restart during the retry wait: ``tests/unit/test_batches_api.py``
+- key store and quota ledger writes: ``tests/unit/test_key_store_write_failure.py``, ``test_quota_ledger_recovery.py``
+- stored files and conversations cleanup: ``tests/unit/test_stores_quota_gc.py``"""
 
 from __future__ import annotations
 
