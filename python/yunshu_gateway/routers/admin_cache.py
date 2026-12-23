@@ -58,7 +58,7 @@ async def cache_overview(
     entries: int = Query(MAX_ENTRIES, ge=0, le=MAX_ENTRIES),
 ) -> dict[str, Any]:
     registry = request.app.state.registry
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     caches = []
     for model_id, eng in _engines(registry):
         try:

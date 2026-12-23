@@ -40,6 +40,7 @@ _HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?")
 # Not writable through the API: the pointer to the config file itself.
 _READ_ONLY = {
     "YUNSHU_CONFIG": "choose the config file with `yunshu serve --config`",
+    "YUNSHU_HOME": settings.ENV_ONLY["YUNSHU_HOME"],
 }
 # Writable by the owner (static token / this machine), not by a managed admin-scope key.
 _OWNER_ONLY = {

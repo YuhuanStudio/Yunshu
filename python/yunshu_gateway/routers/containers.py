@@ -33,6 +33,7 @@ from ..sandbox import (
 from ..sandbox import files as cfiles
 from ..sandbox.containers import MEMORY_LIMITS
 from ..sandbox.srt import host_allowed, parse_allowlist, valid_host_pattern
+from ..security import outward
 from ._api_common import auth, int_param, paginate_ids
 from .files import read_upload
 
@@ -66,6 +67,8 @@ def gate(request: Request) -> JSONResponse | None:
     """Auth, the on/off setting and the srt requirement (never an unsandboxed run)."""
     if (r := auth(request, anthropic=False)) is not None:
         return r
+    if not outward.outward_allowed():
+        return _err(403, outward.REFUSED, "lan_tools_disabled")
     if not settings.get("YUNSHU_CODE_EXECUTION"):
         return _err(
             400,

@@ -41,6 +41,13 @@ def check_agent_access(request: Request) -> None:
     from yunshu_common.token_compare import tokens_equal
     from yunshu_gateway.local_operator import local_operator
 
+    if not local_operator(request) and not settings.get("YUNSHU_AGENT_FROM_LAN"):
+        # whatever the credential: it edits files and runs commands on this Mac
+        raise HTTPException(
+            403,
+            "The coding agent is only available on the Mac that runs Yunshu. "
+            "Set YUNSHU_AGENT_FROM_LAN=1 there to allow other machines.",
+        )
     token = settings.get("YUNSHU_AUTH_TOKEN")
     presented = _presented(request.headers)
     if presented and not settings.get("YUNSHU_AUTH_DISABLED"):
@@ -76,7 +83,7 @@ class Answer(BaseModel):
 
 
 def build_router(
-    engine_url: str | Any, engine_token: str | None, manager: AgentManager | None = None
+    engine_url: str | Any, engine_token: Any, manager: AgentManager | None = None
 ) -> APIRouter:
     """``engine_url`` may be a callable returning the current origin (discovery can retarget the console)."""
     router = APIRouter(prefix=PREFIX)
@@ -88,7 +95,7 @@ def build_router(
 
     def credential(request: Request) -> str:
         # build_from_settings chose it: the admin token only for an engine on this Mac
-        return engine_token or ""
+        return (engine_token() if callable(engine_token) else engine_token) or ""
 
     async def model_info(
         request: Request, model: str | None

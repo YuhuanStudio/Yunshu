@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
 from ..auth_guard import check_permission as _check_permission
+from ..auth_guard import is_admin, resolve_owner
 from ..event_hub import Hub, Topic
 from ..x_yunshu import BOOT_ID, registry
 
@@ -74,6 +75,9 @@ def _downloads_interval(payload: Any) -> float:
         return 4.0
 
 
+_CLIENT_TOPICS = frozenset({"status", "requests"})
+
+
 def build_hub() -> Hub:
     hub = Hub()
     hub.register(
@@ -109,14 +113,24 @@ async def events(
     topics: str = Query("status", max_length=200),
 ) -> StreamingResponse:
     _check_permission(request, "can_infer")
+    admin = is_admin(request)
     hub = get_hub()
     wanted = [t.strip() for t in topics.split(",") if t.strip()]
     unknown = [t for t in wanted if t not in hub.topics]
     if not wanted or unknown:
         raise HTTPException(400, f"unknown topics {unknown or topics!r}")
+    if not admin:  # the machine's topics are the operator's
+        wanted = [t for t in wanted if t in _CLIENT_TOPICS]
+        if not wanted:
+            raise HTTPException(403, "These topics need the admin scope.")
     return StreamingResponse(
         hub.subscribe(
-            wanted, request, boot_id=BOOT_ID, is_disconnected=request.is_disconnected
+            wanted,
+            request,
+            boot_id=BOOT_ID,
+            is_disconnected=request.is_disconnected,
+            # a sample is taken with one subscriber's eyes: never shared between viewers
+            view="admin" if admin else resolve_owner(request),
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

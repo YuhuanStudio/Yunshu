@@ -25,7 +25,9 @@ def hash_secret(secret: str) -> str:
 
 
 def default_path() -> Path:
-    return Path.home() / ".yunshu" / "keys.json"
+    from yunshu_engine import paths
+
+    return paths.home() / "keys.json"
 
 
 def console_token_path(keys_path: Path | None = None) -> Path:

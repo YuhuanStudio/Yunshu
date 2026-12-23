@@ -26,6 +26,7 @@ from yunshu_engine import settings
 from yunshu_engine.netguard import domain_matches
 
 from ..memory_ledger import register_host_structure
+from ..security import outward
 
 _query_log_context = contextvars.ContextVar("yunshu_search_query_log", default=False)
 
@@ -669,7 +670,9 @@ def get_provider() -> SearchProvider | None:
                         "google_news": GoogleNews,
                     }[name]()
                 )
-        elif key := settings.get(f"YUNSHU_{name.upper()}_API_KEY"):
+        elif outward.outward_allowed() and (
+            key := settings.get(f"YUNSHU_{name.upper()}_API_KEY")
+        ):
             providers.append(
                 {
                     "brave": Brave,

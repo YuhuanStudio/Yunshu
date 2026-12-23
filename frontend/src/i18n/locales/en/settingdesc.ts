@@ -417,6 +417,12 @@ const settingdesc = {
     "Bind host of the console process. Unset: the engine's host for the sibling, 127.0.0.1 standalone (0.0.0.0 also serves the local network).",
   YUNSHU_CONSOLE_ENGINE:
     "Engine URL the console process watches and proxies to. Unset: the engine that started it, else http://127.0.0.1:8000.",
+  YUNSHU_HOME:
+    "State directory: API keys, console tokens, stored objects, logs and config. A second instance with its own value leaves the first one's alone. Unset: ~/.yunshu.",
+  YUNSHU_OPEN_LAN_TOOLS:
+    "With no token and no API key: let callers from other machines use paid web search, code execution and MCP servers. Off (default): this Mac only.",
+  YUNSHU_AGENT_FROM_LAN:
+    "Let another machine drive the console's coding agent with an admin credential. Off (default): the agent answers only this Mac, where it edits files and runs commands.",
   YUNSHU_AGENT_ROOTS:
     "Directories the console's embedded coding agent may work in, comma-separated (default ~/Projects). The agent opens a project inside one of them and can touch nothing outside; every file write and shell command asks first. Listing a directory lets any console user with the admin scope work under it.",
   YUNSHU_CONSOLE_ENGINE_TOKEN:

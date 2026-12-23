@@ -268,6 +268,8 @@ def test_clear_needs_admin(monkeypatch):
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(admin_cache.router, prefix="/v1")
-    c = TestClient(app)
+    c = TestClient(app, client=("192.0.2.9", 50000))
     assert c.post("/v1/yunshu/cache/tiers/clear", json={}).status_code == 401
-    assert c.get("/v1/yunshu/cache/tiers").status_code == 200
+    assert c.get("/v1/yunshu/cache/tiers").status_code == 401
+    here = TestClient(app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1")
+    assert here.get("/v1/yunshu/cache/tiers").status_code == 200
