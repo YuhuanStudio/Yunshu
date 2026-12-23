@@ -531,3 +531,21 @@ def test_error_text_does_not_depend_on_the_length_of_the_path_it_names(
         ],
     )
     assert r.exit_code == 2 and "does not exist" in r.output, r.output
+
+
+@pytest.mark.parametrize("flag", ["2", "0"])
+def test_serve_refuses_more_than_one_worker(flag):  # B-094
+    r = runner.invoke(app, ["serve", "-m", "x", "--workers", flag])
+    assert r.exit_code == 2 and "copy of the model" in " ".join(r.output.split())
+
+
+def test_every_command_an_error_hint_names_exists():  # B-085
+    import re
+
+    from yunshu_gateway import error_hints
+
+    for _, _, hint in error_hints._RULES:
+        for command in re.findall(r"`(yunshu [a-z][a-z -]*)", hint):
+            words = command.split()[1:]
+            r = runner.invoke(app, [*words, "--help"])
+            assert r.exit_code == 0, (command, r.output)

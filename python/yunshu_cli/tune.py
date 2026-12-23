@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import secrets
 import signal
 import socket
 import subprocess
@@ -41,8 +42,23 @@ def _free_port(preferred: int | None) -> int:
         return int(sock.getsockname()[1])
 
 
+def memory_shortfall(model: Path) -> str:
+    """Why a second copy of ``model`` does not fit now; "" when it does (or cannot be told)."""
+    import psutil
+
+    weights = sum(f.stat().st_size for f in model.glob("*.safetensors"))
+    free = psutil.virtual_memory().available
+    if not weights or weights * 1.1 < free:
+        return ""
+    return (
+        f"The measuring server loads its own copy of {model.name}, about {weights / 2**30:.0f} GB, "
+        f"and {free / 2**30:.0f} GB are free. Stop the running server (`yunshu service stop`) or "
+        "other programs first, or pass --force."
+    )
+
+
 def serve_command(model: Path, port: int) -> list[str]:
-    """The command of a measuring server: the normal ``yunshu serve`` on this Mac only (loopback, so no auth token is needed), no console."""
+    """The command of a measuring server: the normal ``yunshu serve`` on this Mac only, no console."""
     return [
         sys.executable,
         "-I",  # keep the inherited working directory off sys.path (splash 344c0999)
@@ -68,7 +84,10 @@ class _Server:
             for k, v in os.environ.items()
             if k not in ("YUNSHU_DRAFT", "YUNSHU_DRAFT_BITS")
         }
-        env.update(YUNSHU_CONSOLE="0", **dict(mode.env))
+        # A token of its own: whatever the user's config says, this run can ask its server.
+        token = secrets.token_urlsafe(24)
+        self.headers = {"Authorization": f"Bearer {token}"}
+        env.update(YUNSHU_CONSOLE="0", YUNSHU_AUTH_TOKEN=token, **dict(mode.env))
         if mode.setting:  # "" is the engine's own default (a target variant is measured as the user would run it)
             env["YUNSHU_DRAFT"] = mode.setting
         self.log = open(log_path, "w")  # noqa: SIM115
@@ -93,13 +112,18 @@ class _Server:
                     f"the server exited with code {self.proc.returncode}: {tail}"
                 )
             with contextlib.suppress(httpx.HTTPError):
-                if (
-                    httpx.get(
-                        self.url + "/v1/models", timeout=3, trust_env=False
-                    ).status_code
-                    == 200
-                ):
+                status = httpx.get(
+                    self.url + "/v1/models",
+                    headers=self.headers,
+                    timeout=3,
+                    trust_env=False,
+                ).status_code
+                if status == 200:
                     return
+                if status in (401, 403):  # waiting longer would not change it
+                    raise RuntimeError(
+                        f"the server refused this run's token ({status})"
+                    )
             time.sleep(1.0)
         raise RuntimeError("the server did not become ready")
 
@@ -179,6 +203,9 @@ def tune_spec(
     modes_only: bool = typer.Option(
         False, "--list", help="Only list the modes and variants this model offers."
     ),
+    force: bool = typer.Option(
+        False, "--force", help="Measure even when the free memory looks too small."
+    ),
 ) -> None:
     """Measure spec off, MTP and DFlash2 (and with --drafters / --targets the weight variants) on this model and show which is fastest."""
     from yunshu_engine import settings, spec_tune
@@ -221,6 +248,8 @@ def tune_spec(
             f"{model.name} offers no speculative mode (no MTP head and no matching DFlash2 drafter), so spec off is the only choice.",
             code=1,
         )
+    if not force and (short := memory_shortfall(model)):
+        fail(short, code=1)
     work = spec_tune.workloads(
         spec_tune.parse_prompts(prompts.read_text()) if prompts else {}
     )
@@ -240,7 +269,10 @@ def tune_spec(
             import httpx
 
             with httpx.Client(
-                base_url=server.url, timeout=600, trust_env=False
+                base_url=server.url,
+                headers=server.headers,
+                timeout=600,
+                trust_env=False,
             ) as client:
                 name = client.get("/v1/models").json()["data"][0]["id"]
                 return spec_tune.measure_server(

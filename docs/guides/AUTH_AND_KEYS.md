@@ -23,7 +23,8 @@ full load error (model path, exception text) is only given to a loopback caller 
 
 Beyond the static token, the operator can create several keys, each with scopes (`infer`, `admin`),
 an optional expiry and quotas (`requests_per_day`, `tokens_per_day`, `max_concurrent`). Manage them in
-the console Keys page or with the API (admin scope):
+the console Keys page, with `yunshu keys list|create|revoke` in a terminal on this Mac (the way back when a key
+is lost; a running server picks the change up within a second), or with the API (admin scope):
 
 ```bash
 curl -s -X POST localhost:8000/v1/yunshu/keys -H "Authorization: Bearer $YUNSHU_AUTH_TOKEN" \
@@ -58,7 +59,7 @@ request against the key's quotas, and so is each turn of a transcription session
 
 ### If the key file is damaged
 
-Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
+Once keys exist, `~/.yunshu/keys.configured` records it. If `keys.json` then cannot be read or is gone, authentication stays on and keys are refused (`401`) until it is repaired. On the Mac that runs Yunshu, the console's Keys page still opens: restore the file, or create a new key there or with `yunshu keys create` (a damaged file is kept as `keys.json.unreadable-<time>`). To run without keys, delete both `keys.json` and `keys.configured`. Deleting your last key in the console turns authentication off as before.
 
 ### What other machines on your network can do
 

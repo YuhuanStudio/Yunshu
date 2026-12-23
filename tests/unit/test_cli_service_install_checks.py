@@ -214,3 +214,32 @@ def test_a_port_in_use_is_refused_before_anything_is_written(mac, monkeypatch):
     r = _install("--models-dir", str(root))
     assert r.exit_code == 2 and "Cannot listen" in r.stdout, r.output
     assert not paths.launch_agent_plist().exists()
+
+
+@pytest.mark.parametrize("engine_only", [False, True])
+def test_restart_covers_the_console_too(mac, monkeypatch, engine_only):  # B-084
+    calls = []
+    real = service._launchctl
+
+    def record(*args):
+        calls.append(args)
+        return real(*args)
+
+    monkeypatch.setattr(service, "_launchctl", record)
+    flags = ["--engine-only"] if engine_only else []
+    r = runner.invoke(app, ["service", "restart", *flags])
+    assert r.exit_code == 0, r.output
+    kicked = [a[-1] for a in calls if a[0] == "kickstart"]
+    assert kicked[-1].endswith(paths.SERVICE_LABEL)
+    assert any(t.endswith(paths.CONSOLE_SERVICE_LABEL) for t in kicked) != engine_only
+
+
+def test_a_homebrew_interpreter_is_named_by_its_opt_link(monkeypatch, tmp_path):
+    cellar = tmp_path / "Cellar/yunshu/0.1.9/libexec/bin/python"
+    opt = tmp_path / "opt/yunshu/libexec/bin/python"
+    for f in (cellar, opt):
+        f.parent.mkdir(parents=True)
+        f.write_text("")
+    monkeypatch.setattr(sys, "executable", str(cellar))
+    assert service.serve_args("m", None, "127.0.0.1", 8000, None, [])[0] == str(opt)
+    assert service.console_args("127.0.0.1", 8000, 8100, None)[0] == str(opt)

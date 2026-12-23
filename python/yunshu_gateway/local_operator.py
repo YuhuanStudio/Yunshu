@@ -75,6 +75,34 @@ def is_console_path(path: str, method: str = "GET") -> bool:
     return method == "DELETE" and path.startswith("/v1/requests/")
 
 
+ADMIN_KEY_MESSAGE = (
+    "An admin API key exists, so keys, settings, CORS and model registration ask for it on this Mac too. "
+    "Send it as a bearer token (the console asks for it); `yunshu keys create NAME --scope admin` makes a new one."
+)
+
+
+def needs_admin_key(path: str, method: str) -> bool:
+    """A write that stops being free for this Mac once an admin key exists: any local program reaches a loopback
+    port, and these writes decide who else may call the engine and what it runs."""
+    if method in _READS:
+        return False
+    path = path.rstrip("/")
+    if method == "POST" and path == "/v1/yunshu/downloads":
+        guarded = True  # a finished download registers the model by itself
+    elif path in ("/v1/yunshu/config", "/v1/yunshu/cors"):
+        guarded = True
+    else:
+        guarded = any(
+            path == p or path.startswith(p + "/")
+            for p in ("/v1/yunshu/keys", "/v1/yunshu/models/register")
+        )
+    if not guarded:
+        return False
+    from .security import key_store
+
+    return key_store.get_store().has_admin_key()
+
+
 def local_console_route(request: Request, auth_token: str) -> bool:
     """Stored keys alone switch auth on, but must not lock the person at this machine out of the
     console (which has no key until they type one): a credential-less loopback caller reaches the
@@ -82,6 +110,8 @@ def local_console_route(request: Request, auth_token: str) -> bool:
     if auth_token or not is_console_path(
         request.url.path, getattr(request, "method", "GET")
     ):
+        return False
+    if needs_admin_key(request.url.path, getattr(request, "method", "GET")):
         return False
     return local_operator(request)
 
