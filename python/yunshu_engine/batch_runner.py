@@ -1936,7 +1936,7 @@ class BatchRunner(SliceHost):
         room = gate.available()
         if room is None:
             return True
-        return nbytes <= room - self.ledger.committed_bytes() - gate.reserve
+        return bool(nbytes <= room - self.ledger.committed_bytes() - gate.reserve)
 
     def _reply_refusals(self, row: Any) -> list[str]:
         """Why the reply store would not take this row's cache, asked before anything is copied."""
