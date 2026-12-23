@@ -103,6 +103,7 @@ class RequestTracker:
         info = current_request_info.get()
         gen.priority = getattr(info, "scheduling_priority", current_priority.get())
         gen.cancel_event.scheduling_priority = gen.priority  # type: ignore[attr-defined]
+        gen.cancel_event.subagent = getattr(info, "subagent", False)  # type: ignore[attr-defined]
         gen.cancel_event.whole_reply = whole_reply.get()  # type: ignore[attr-defined]
         if info is not None:
             try:

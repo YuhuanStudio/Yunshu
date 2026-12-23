@@ -34,6 +34,7 @@ def call(path, *, key_background=False, header=None, hint=None, during=None):
     async def app(scope, receive, send):
         seen["priority"] = info.scheduling_priority
         seen["reason"] = info.background_reason
+        seen["subagent"] = info.subagent
         seen["detached"] = current_priority.get()
         seen["present"] = PRESENCE.interactive_present()
         seen["generation"] = RequestTracker().register("g", "m").priority
@@ -94,20 +95,24 @@ def test_background_by_key_or_header(key_background, header, reason):
 
 
 @pytest.mark.parametrize(
-    "hint,header,key_background,reason",
+    "hint,header,key_background,subagent,priority",
     [
-        ("subagent", None, False, "claude-code-subagent"),
-        (" Subagent", None, False, "claude-code-subagent"),
-        ("main", None, False, None),
-        ("teammate", None, False, None),
-        ("main", None, True, "key"),  # a hint never raises
-        ("main", "background", False, "header"),
-        ("subagent", "interactive", False, None),  # the user's own word goes first
+        ("subagent", None, False, True, 0),
+        (" Subagent", None, False, True, 0),
+        ("main", None, False, False, 0),
+        ("teammate", None, False, False, 0),
+        (None, None, False, False, 0),
+        ("main", None, True, False, -1),  # a hint never raises
+        ("subagent", "interactive", False, False, 0),  # the user's own word goes first
+        ("subagent", "background", False, False, -1),
     ],
 )
-def test_claude_codes_hint_only_lowers(hint, header, key_background, reason):
+def test_claude_codes_hint_is_about_the_order_only(
+    hint, header, key_background, subagent, priority
+):
     seen, _ = call(CHAT, key_background=key_background, header=header, hint=hint)
-    assert (seen["priority"], seen["reason"]) == (-1 if reason else 0, reason)
+    assert (seen["subagent"], seen["priority"]) == (subagent, priority)
+    assert seen["present"] == (priority == 0)
 
 
 def test_unknown_class_is_a_client_error():

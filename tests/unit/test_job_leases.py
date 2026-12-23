@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from yunshu_engine.external_jobs import ExternalJobs
+from yunshu_engine.external_jobs import ExternalJobs, Host
 from yunshu_engine.memory_admission import HostAdmission, HostMemory
 from yunshu_engine.memory_ledger import Kind, MemoryLedger
 from yunshu_engine.serving.work_scheduler import Presence
@@ -276,3 +276,48 @@ def test_a_job_larger_than_the_mac_is_refused_at_once(client, sleeper):
         json={"label": "huge", "bytes": 10_000 * GB, "pid": sleeper().pid},
     )
     assert r.status_code == 400 and "never fits" in r.json()["detail"]
+
+
+def test_a_job_that_waits_an_hour_is_reported_once(running, sleeper, caplog):
+    jobs = running.jobs
+    p, q = sleeper(), sleeper()
+    queued = jobs.ask("too big now", 500 * GB, p.pid, gpu=False)
+    stopped = jobs.ask("stopped", 1 * GB, q.pid, gpu=True)
+    running.step()
+    jobs.tick(Host(room=0, interactive=True, any_request=True))
+    assert stopped.stopped and job_leases.long_waits(jobs) == []
+    queued.asked_at -= 3700
+    stopped.stopped_at -= 7300
+    found = {w["id"]: w for w in job_leases.long_waits(jobs)}
+    assert found[queued.id]["waited_s"] >= 3700 and "GiB" in found[queued.id]["reason"]
+    assert found[stopped.id]["waited_s"] >= 7300
+    for _ in range(3):
+        running._report_at = -1e9
+        running.report()
+    assert sum("has waited" in r.message for r in caplog.records) == 2
+    running.clock.t += 60
+    jobs.tick(Host(room=0, interactive=False))
+    assert {w["id"] for w in job_leases.long_waits(jobs)} == {queued.id}
+
+
+def test_a_background_request_without_progress_for_an_hour_is_reported(
+    running, monkeypatch
+):
+    now = time.perf_counter()
+
+    def info(name, priority, arrived, t_last=0.0):
+        stats = SimpleNamespace(t_last=t_last, queue_detail=None)
+        return SimpleNamespace(
+            request_id=name, model="m", scheduling_priority=priority, arrived=arrived, stats=stats
+        )  # fmt: skip
+
+    rows = [
+        info("chat", 0, now - 9000),
+        info("new", -1, now - 60),
+        info("queued", -1, now - 3700),
+        info("paused in its reply", -1, now - 9000, now - 4000),
+        info("long but running", -1, now - 9000, now - 1),
+    ]
+    monkeypatch.setattr(job_leases, "registry", SimpleNamespace(active=lambda: rows))
+    found = {w["id"]: w["waited_s"] for w in job_leases.long_waits(running.jobs)}
+    assert found == {"queued": 3700, "paused in its reply": 4000}

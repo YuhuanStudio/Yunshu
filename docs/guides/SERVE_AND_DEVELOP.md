@@ -66,6 +66,10 @@ and ends it when such a request needs its memory. The queue then puts a fresh co
 * A `--quiet` job that met a request is marked contended.
 * `idle_start_s`, `idle_resume_s`, `reserve_gb` and `background_actors` do not count for what the server decides.
 * With API keys on the server, `api_key` has to be an admin key.
+* Without any key on the server, every program on this Mac may ask for a lease in the name of any process of your user, and
+  the server stops or ends that process when a request needs the room. It is the same trust the other local admin calls
+  have; create an admin key to close it. Other machines can never ask.
+* A job that has waited an hour is listed in `long_waits` of `GET /v1/yunshu/status` and gets one warning in the server log.
 
 Change the switch when no job runs. A job keeps the way it was started with until it ends. If the server dies, a running
 job goes on under its last grant, and one it had stopped is continued after 60 s.

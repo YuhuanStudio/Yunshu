@@ -11,9 +11,10 @@ description: 后台请求（批量、评测、后台代理、标题生成）如�
 |---|---|
 | API 密钥 | 在控制台“密钥”页把请求等级设为“后台”，或用 `yunshu keys create NAME --background` 创建，或在[密钥 API](/docs/guides/auth-and-keys) 设置 `"class": "background"`。 |
 | 单个请求 | 发送 `X-Yunshu-Class: background`。 |
-| Claude Code 的子代理 | 不用设置：带 `x-claude-code-request-class: subagent` 的请求就是后台，主对话先跑。要让两者相同，发送 `X-Yunshu-Class: interactive`。 |
 | 批量与评测 | 一律是后台。 |
 | opencode 的标题请求 | 按截取到的完整文本识别。 |
+
+Claude Code 的子代理（`x-claude-code-request-class: subagent`）属于交互请求，不会被暂停或中止。只有在同时有多个请求等待时，其他交互请求会先开始，最多让 10 秒。发送了 `X-Yunshu-Class` 时会忽略这个提示。
 
 客户端只能降低自己的等级：后台密钥发送 `X-Yunshu-Class: interactive` 仍是后台。未知的值会得到 `400`。Realtime 连接一律是交互。
 

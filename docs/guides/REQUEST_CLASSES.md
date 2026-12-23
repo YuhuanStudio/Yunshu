@@ -10,13 +10,14 @@ A Mac serves the person in front of it first. Yunshu has two request classes: **
 |---|---|
 | An API key | Set its request class to Background on the console's Keys page, create it with `yunshu keys create NAME --background`, or `"class": "background"` in the [keys API](AUTH_AND_KEYS.md). |
 | One request | Send `X-Yunshu-Class: background`. |
-| Claude Code's subagents | Nothing: a request with `x-claude-code-request-class: subagent` is background, so the main conversation goes first. Send `X-Yunshu-Class: interactive` to keep them equal. |
 | Batches and evals | Always. |
 | opencode's title request | Recognized by its exact captured text. |
 
+Claude Code's subagents (`x-claude-code-request-class: subagent`) are interactive: they are never paused or stopped. Only when requests wait at the same time do other interactive requests start first, for 10 seconds at most. With an `X-Yunshu-Class` header that hint is ignored.
+
 A client can only lower itself: `X-Yunshu-Class: interactive` on a background key stays background. An unknown value is a `400`. Realtime sessions are always interactive.
 
-The class of a request is in `x_yunshu.class`, in `GET /v1/yunshu/status`, and in the serve log.
+The class of a request is in `x_yunshu.class`, in `GET /v1/yunshu/status`, and in the serve log. Background work that has made no progress for an hour is listed in `long_waits` of the same route (admin only) and gets one warning in the server log.
 
 ## What happens on the GPU
 
