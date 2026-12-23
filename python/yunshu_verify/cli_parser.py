@@ -401,6 +401,11 @@ def main(argv: list[str] | None = None) -> int:
         help="capture only these paths (`short`: the short conversations alone; pilots; a verdict then is INCONCLUSIVE for the others)",
     )
     qu_.add_argument(
+        "--skip-short",
+        action="store_true",
+        help="leave the short conversations out: fewer capture jobs, and the verdict is that of the main paths (refused with --level release)",
+    )
+    qu_.add_argument(
         "--no-wait",
         action="store_true",
         help="submit the missing capture jobs and exit 3 (rerun the same command when they are done)",

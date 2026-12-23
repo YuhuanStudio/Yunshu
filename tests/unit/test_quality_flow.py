@@ -404,15 +404,52 @@ def test_the_report_says_what_a_pass_could_not_have_seen(tmp_path, monkeypatch, 
     assert "A PASS is not 'no loss'" in out
 
 
-def test_a_verdict_without_the_short_prompts_is_not_a_pass(
+def test_what_the_short_suite_refuses_is_read_by_hand_and_stops_only_a_release(
+    tmp_path, monkeypatch, capsys
+):
+    """Lead, 12-23 (H75): a PASS of the main paths counts for a merge."""
+    real = quality.judge_candidate
+    refusal = ["a restored short prompt answers worse"]
+
+    def judge(level):
+        def run(a, ctx, *rest, **k):
+            ctx.level = level
+            monkeypatch.setattr(quality.quality_short, "reasons", lambda *a: refusal)
+            return real(a, ctx, *rest, **k)
+
+        monkeypatch.setattr(quality, "judge_candidate", run)
+        (tmp_path / level).mkdir()
+        return _verdict(tmp_path / level, monkeypatch, capsys, entered=True)
+
+    code, out, result = judge("change")
+    assert code == quality.EXIT["PASS"], out
+    assert "READ BY HAND" in out and refusal[0] in out
+    doc = json.loads(result.read_text())
+    assert doc["overall"] == "PASS" and doc["read_by_hand"] == refusal
+    code, out, result = judge("release")
+    assert code == quality.EXIT["INCONCLUSIVE"]
+    assert refusal[0] in json.loads(result.read_text())["reasons"]
+
+
+def test_the_short_prompts_can_be_left_out_of_a_change_but_not_of_a_release(
     tmp_path, monkeypatch, capsys
 ):
     real = quality.judge_candidate
-    monkeypatch.setattr(
-        quality, "judge_candidate", lambda *a, **k: real(*a, **{**k, "short_ref": None})
-    )
-    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True)
-    assert code == quality.EXIT["INCONCLUSIVE"] and "not captured" in out
+
+    def judge(level):
+        def run(a, ctx, *rest, **k):
+            ctx.level, a.skip_short = level, True
+            return real(a, ctx, *rest, **{**k, "short_ref": None})
+
+        monkeypatch.setattr(quality, "judge_candidate", run)
+        (tmp_path / level).mkdir()
+        return _verdict(tmp_path / level, monkeypatch, capsys, entered=True)
+
+    code, out, _ = judge("change")
+    assert code == quality.EXIT["PASS"] and "left out (--skip-short)" in out
+    code, out, result = judge("release")
+    assert code == quality.EXIT["INCONCLUSIVE"]
+    assert any("--skip-short" in r for r in json.loads(result.read_text())["reasons"])
 
 
 def test_a_release_needs_the_long_term_anchor(tmp_path, monkeypatch, capsys):

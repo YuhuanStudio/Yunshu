@@ -685,7 +685,11 @@ def run(a) -> int:
     ref_root = ensure_ref(ctx, base_arm, everywhere)
     for spec in need:
         ensure(ctx, spec, only)
-    short = cand is not None and (not only or "short" in only)
+    short = (
+        cand is not None
+        and (not only or "short" in only)
+        and not getattr(a, "skip_short", False)
+    )
     if short:
         assert cand is not None
         quality_short.ensure(ctx, [base, cand])
@@ -866,16 +870,32 @@ def judge_candidate(
         )
     reasons = []
     brief: dict = {}
+    # until the short suite is calibrated its refusal is read by hand: it stops a release, not a change (lead 12-23, review H75)
+    brief_per: dict = {}
+    by_hand: list[str] = []
     if short_ref is None:
-        per["short"] = dict(verdict="INCONCLUSIVE", reason="not captured")
+        brief_per["short"] = dict(
+            verdict="INCONCLUSIVE",
+            reason="left out (--skip-short)"
+            if getattr(a, "skip_short", False)
+            else "not captured",
+        )
     else:
         brief = quality_short.judge(
             short_ref,
             {n: quality_short.beside(dirs[n]) for n in ("base", "cand")},
             a.boot,
         )
-        per |= brief["paths"]
-        reasons += quality_short.reasons(brief, ctx.level)
+        brief_per = brief["paths"]
+        by_hand += quality_short.reasons(brief, ctx.level)
+    by_hand += [
+        f"{p}: {r['verdict']} {r['reason']}"
+        for p, r in brief_per.items()
+        if r["verdict"] != "PASS"
+    ]
+    if ctx.level == "release":
+        reasons += by_hand
+        per |= brief_per
     if not checked["ok"]:
         reasons.append(
             "the verdict rule does not hold on this model: "
@@ -930,7 +950,7 @@ def judge_candidate(
     reasons += ran.reasons
     if overall == "PASS" and reasons:
         overall = "INCONCLUSIVE"
-    report(a, ctx, per, overall, eng_c, controls, qrule)
+    report(a, ctx, per | brief_per, overall, eng_c, controls, qrule)
     print(
         anchor
         if isinstance(anchor, str)
@@ -942,6 +962,11 @@ def judge_candidate(
     )
     if brief:
         print("\n".join(quality_short.lines(brief)))
+    if by_hand and ctx.level != "release":
+        print(
+            "SHORT SUITE, READ BY HAND (not part of this verdict; a change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review):"
+        )
+        print("\n".join(f"  {x}" for x in by_hand))
     print("\n".join(diffrun.lines_of(ran)))
     for why in reasons:
         print(f"{overall}: {why}")
@@ -973,6 +998,7 @@ def judge_candidate(
                     },
                 ),
                 reasons=reasons,
+                read_by_hand=by_hand,
                 positive_controls=controls,
                 at=time.strftime("%Y-%m-%d %H:%M:%S"),
                 change=ran.doc(),
@@ -980,7 +1006,7 @@ def judge_candidate(
                 paths={
                     p: {k: v for k, v in r.items() if k != "cmp"}
                     | ({"cmp": _slim(r["cmp"])} if "cmp" in r else {})
-                    for p, r in per.items()
+                    for p, r in (per | brief_per).items()
                 },
             ),
             default=str,

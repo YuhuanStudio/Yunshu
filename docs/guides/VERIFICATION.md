@@ -893,6 +893,10 @@ once cold and once through a prefix cache set up as in production: each turn, th
   (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
   conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
 
+**For now this suite does not decide a change.** Until it is calibrated, the verdict on a change is that of the main paths; what the short suite refuses is printed under `SHORT
+SUITE, READ BY HAND`. A change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review whatever the verdict says. `--level release` counts
+the suite. `--skip-short` leaves its captures out.
+
 **Rejected drafts.** The `spec` path drafts the true text, so every draft is accepted there. Here each reply is decoded once more with one wrong token in every draft: the
 server verifies the window, keeps the rows before that token and takes back the rest, and every later token is scored, against the reference and against the same arm's
 decode without drafts (`short_reject:decode`). Every second conversation decodes its three turns in one batch, so rows of one step keep different lengths. A capture with
