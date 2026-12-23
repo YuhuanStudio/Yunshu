@@ -261,15 +261,19 @@ export function PlaygroundLibrary({
           </>
         ) : (
           <>
-            <SegmentedTray
-              aria-label={t("playground.library.tab.history")}
-              value={serverHistory ? "server" : "local"}
-              onChange={(v) => setServerHistory(v === "server")}
-              options={[
-                { value: "local", label: t("playground.server.local") },
-                { value: "server", label: t("playground.server.title") },
-              ]}
-            />
+            <div className="overflow-x-auto">
+              <div className="min-w-[280px]">
+                <SegmentedTray
+                  aria-label={t("playground.library.tab.history")}
+                  value={serverHistory ? "server" : "local"}
+                  onChange={(v) => setServerHistory(v === "server")}
+                  options={[
+                    { value: "local", label: t("playground.server.local") },
+                    { value: "server", label: t("playground.server.title") },
+                  ]}
+                />
+              </div>
+            </div>
             {serverHistory ? (
               <StoredChats connection={connection} onResume={onResume} />
             ) : (

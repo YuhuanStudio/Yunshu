@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseQualityPage } from "../src/quality-api.ts";
+import { parseQualityPage, qualityFileErrors } from "../src/quality-api.ts";
 
 test("quality pages preserve valid rows and require a cursor for more", () => {
   assert.deepEqual(
@@ -41,4 +41,34 @@ test("quality reads use the connection key even when an admin key is saved", asy
     globalThis.fetch = original;
     forgetAdminKeys();
   }
+});
+
+test("quality upload checks the fields before submission", () => {
+  assert.deepEqual(
+    qualityFileErrors(
+      { data_source_config: { type: "custom" }, testing_criteria: [{}] },
+      false,
+    ),
+    [
+      "data_source_config.item_schema",
+      "testing_criteria[0].name",
+      "testing_criteria[0].type",
+    ],
+  );
+  assert.deepEqual(
+    qualityFileErrors(
+      {
+        data_source: {
+          type: "jsonl",
+          source: { type: "file_content", content: [] },
+        },
+      },
+      true,
+    ),
+    [],
+  );
+  assert.deepEqual(qualityFileErrors({ data_source: { type: "bad" } }, true), [
+    "data_source.type",
+    "data_source.source",
+  ]);
 });

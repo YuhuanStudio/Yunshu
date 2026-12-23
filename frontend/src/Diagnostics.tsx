@@ -25,7 +25,6 @@ import { memoryPairText } from "./byte-format";
 import { MemoryLedger } from "./MemoryLedger";
 import { Suspense, useEffect, useState } from "react";
 import { lazyPart } from "./lazy-page";
-const Quality = lazyPart(() => import("./Quality"));
 import { CodeBlock } from "./LazyCodeBlock";
 import {
   DashboardPage,
@@ -74,7 +73,6 @@ import {
 } from "./ui";
 import { copyText } from "./secure-context.ts";
 const groups = {
-  quality: [],
   system: [
     { key: "system", path: "/debug/system" },
     { key: "engine", path: "/debug/engine" },
@@ -134,7 +132,6 @@ type Health = {
 const stateLabel = (state: string) =>
   has(`diagnostics.state.${state}`) ? tr(`diagnostics.state.${state}`) : state;
 const groupIcon: Record<Group, LucideIcon> = {
-  quality: Check,
   system: Server,
   requests: Timer,
   cache: Layers,
@@ -397,7 +394,7 @@ export function Diagnostics({
   }, [connection.baseUrl, connection.token, refresh]);
   useEffect(() => {
     if (systemState === "pending") return;
-    if (systemState === "disabled" && group !== "quality") {
+    if (systemState === "disabled") {
       setLoading(false);
       setResults([]);
       return;
@@ -794,11 +791,6 @@ export function Diagnostics({
             : t("diagnostics.observe.badge")}
         </p>
       )}
-      {debugOff && group !== "quality" && (
-        <Button onClick={() => setGroup("quality")}>
-          {t("diagnostics.quality.tab")}
-        </Button>
-      )}
       {debugOff && (
         <SectionCard
           icon={Server}
@@ -816,7 +808,7 @@ export function Diagnostics({
           </p>
         </SectionCard>
       )}
-      {(!debugOff || group === "quality") && (
+      {!debugOff && (
         <>
           <SectionRow
             title={t("diagnostics.items.title")}
@@ -834,7 +826,6 @@ export function Diagnostics({
               activeKey={group}
               onChange={(value) => setGroup(value as Group)}
               tabs={[
-                { key: "quality", label: t("diagnostics.quality.tab") },
                 {
                   key: "system",
                   label: (
@@ -884,11 +875,6 @@ export function Diagnostics({
             />
           </div>
           <StableHeight watch={group} panelsClassName="space-y-6">
-            {group === "quality" && (
-              <Suspense fallback={null}>
-                <Quality connection={connection} />
-              </Suspense>
-            )}
             {loading && (
               <Card className="p-4 text-sm text-muted-foreground" role="status">
                 {t("diagnostics.loading", {

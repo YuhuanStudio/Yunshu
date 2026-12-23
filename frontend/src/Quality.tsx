@@ -1,60 +1,244 @@
 import { useEffect, useState } from "react";
-import { Button, Card, ConfirmModal, Input } from "@yuhuanowo/yunui";
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmModal,
+  FileDropzone,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@yuhuanowo/yunui";
+import { MoreHorizontal } from "lucide-react";
 import { requestJsonAsCaller, type Connection } from "./api";
 import { has, t, tr } from "./i18n/index.ts";
-const statusLabel = (status: string | undefined) =>
+import { dateTime } from "./i18n/format.ts";
+import {
+  listQuality,
+  qualityFileErrors,
+  type QualityRow as Row,
+} from "./quality-api.ts";
+
+const statusLabel = (status?: string) =>
   status && has(`diagnostics.quality.status.${status}`)
     ? tr(`diagnostics.quality.status.${status}`)
     : (status ?? "—");
-
-import { listQuality, type QualityRow as Row } from "./quality-api.ts";
-
+const display = (value: unknown): string => {
+  if (typeof value === "string") return value;
+  if (value == null) return "—";
+  if (
+    Array.isArray(value) &&
+    value.every(
+      (part) =>
+        part && typeof part === "object" && typeof part.content === "string",
+    )
+  )
+    return value.map((part) => part.content).join("\n\n");
+  return JSON.stringify(value, null, 2);
+};
+const date = (value: unknown) =>
+  typeof value === "number" ? dateTime(value * 1000) : "—";
+function Menu({
+  onDelete,
+  onCancel,
+}: {
+  onDelete: () => void;
+  onCancel?: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t("requests.list.moreActions")}
+        >
+          <MoreHorizontal size={16} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {onCancel && (
+          <DropdownMenuItem onSelect={onCancel}>
+            {t("diagnostics.quality.cancel")}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem className="text-error" onSelect={onDelete}>
+          {t("diagnostics.quality.delete")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+function Upload({
+  path,
+  connection,
+  refresh,
+  run,
+}: {
+  path: string;
+  connection: Connection;
+  refresh: () => void;
+  run?: boolean;
+}) {
+  const [file, setFile] = useState<File>(),
+    [body, setBody] = useState<Record<string, unknown>>(),
+    [errors, setErrors] = useState<string[]>([]),
+    [sending, setSending] = useState(false);
+  async function choose(f?: File) {
+    setFile(f);
+    setBody(undefined);
+    setErrors([]);
+    if (!f) return;
+    try {
+      const value: unknown = JSON.parse(await f.text());
+      if (!value || typeof value !== "object" || Array.isArray(value))
+        throw new Error("JSON: expected an object");
+      const obj = value as Record<string, unknown>,
+        problems = qualityFileErrors(obj, !!run);
+      setErrors(problems);
+      if (!problems.length) setBody(obj);
+    } catch (e) {
+      setErrors([e instanceof Error ? e.message : String(e)]);
+    }
+  }
+  async function send() {
+    if (!body) return;
+    setSending(true);
+    try {
+      await requestJsonAsCaller(connection, path, { method: "POST", body });
+      setFile(undefined);
+      setBody(undefined);
+      refresh();
+    } catch (e) {
+      setErrors([e instanceof Error ? e.message : String(e)]);
+    } finally {
+      setSending(false);
+    }
+  }
+  return (
+    <div
+      className="rounded-lg border border-dashed border-[var(--border-hairline)] p-4 space-y-2"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        void choose(e.dataTransfer.files[0]);
+      }}
+    >
+      <p className="text-sm font-medium">
+        {t(
+          run
+            ? "diagnostics.quality.runFile"
+            : "diagnostics.quality.createFile",
+        )}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {t(
+          run
+            ? "diagnostics.quality.runHint"
+            : "diagnostics.quality.createHint",
+        )}
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <FileDropzone
+          accept="application/json,.json"
+          onFiles={(files) => void choose(files[0])}
+          className="w-auto min-h-0 flex-row !border-solid !border-[var(--border-hairline)] px-3 py-1 text-sm"
+        >
+          {t("diagnostics.quality.choose")}
+        </FileDropzone>
+        {file && (
+          <span className="text-xs text-muted-foreground">
+            {file.name} · {(file.size / 1024).toFixed(1)} KB
+          </span>
+        )}
+        {body && (
+          <span className="text-xs text-success">
+            ✓ {t("diagnostics.quality.valid")}
+          </span>
+        )}
+        {body && (
+          <Button size="sm" disabled={sending} onClick={() => void send()}>
+            {t("diagnostics.quality.send")}
+          </Button>
+        )}
+      </div>
+      {errors.map((e) => (
+        <p key={e} role="alert" className="text-xs text-error">
+          {e}: {t("diagnostics.quality.invalid")}
+        </p>
+      ))}
+      <a
+        className="text-xs text-primary underline"
+        href="/console/#/docs/api/evals"
+        target="_blank"
+        rel="noreferrer"
+      >
+        {t("diagnostics.quality.guide")}
+      </a>
+    </div>
+  );
+}
 export default function Quality({ connection }: { connection: Connection }) {
   const [evals, setEvals] = useState<Row[]>([]),
-    [runs, setRuns] = useState<Row[]>([]),
-    [items, setItems] = useState<Row[]>([]);
-  const [selected, setSelected] = useState<string | null>(null),
-    [run, setRun] = useState<string | null>(null);
-  const [error, setError] = useState(""),
-    [version, setVersion] = useState(0);
-  const [confirm, setConfirm] = useState<{
-    path: string;
-    method: "POST" | "DELETE";
-  } | null>(null);
-  const refresh = () => setVersion((n) => n + 1);
-  const fail = (e: unknown) =>
-    setError(e instanceof Error ? e.message : String(e));
+    [summaries, setSummaries] = useState<Record<string, Row[]>>({}),
+    [items, setItems] = useState<Row[]>([]),
+    [selected, setSelected] = useState<string | null>(null),
+    [run, setRun] = useState<string | null>(null),
+    [error, setError] = useState(""),
+    [loading, setLoading] = useState(true),
+    [version, setVersion] = useState(0),
+    [confirm, setConfirm] = useState<{
+      path: string;
+      method: "POST" | "DELETE";
+    } | null>(null);
+  const refresh = () => setVersion((n) => n + 1),
+    fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  useEffect(() => {
+    setSelected(null);
+    setRun(null);
+    setEvals([]);
+    setSummaries({});
+    setItems([]);
+  }, [connection.baseUrl, connection.token]);
   useEffect(() => {
     let live = true;
+    setLoading(true);
     setError("");
     listQuality(connection, "/evals")
-      .then((r) => {
-        if (live) setEvals(r);
+      .then(async (rows) => {
+        const pairs = await Promise.all(
+          rows.map(
+            async (e) =>
+              [
+                e.id,
+                (
+                  await listQuality(
+                    connection,
+                    `/evals/${encodeURIComponent(e.id)}/runs`,
+                  )
+                ).sort(
+                  (a, b) =>
+                    Number(b.created_at ?? 0) - Number(a.created_at ?? 0),
+                ),
+              ] as const,
+          ),
+        );
+        if (live) {
+          setEvals(rows);
+          setSummaries(Object.fromEntries(pairs));
+        }
       })
       .catch((e) => {
         if (live) fail(e);
+      })
+      .finally(() => {
+        if (live) setLoading(false);
       });
     return () => {
       live = false;
     };
   }, [connection.baseUrl, connection.token, version]);
-  useEffect(() => {
-    let live = true;
-    setRuns([]);
-    setRun(null);
-    setItems([]);
-    if (selected)
-      listQuality(connection, `/evals/${encodeURIComponent(selected)}/runs`)
-        .then((r) => {
-          if (live) setRuns(r);
-        })
-        .catch((e) => {
-          if (live) fail(e);
-        });
-    return () => {
-      live = false;
-    };
-  }, [connection.baseUrl, connection.token, selected, version]);
   useEffect(() => {
     let live = true;
     setItems([]);
@@ -66,24 +250,11 @@ export default function Quality({ connection }: { connection: Connection }) {
         .then((r) => {
           if (live) setItems(r);
         })
-        .catch((e) => {
-          if (live) fail(e);
-        });
+        .catch(fail);
     return () => {
       live = false;
     };
   }, [connection.baseUrl, connection.token, selected, run, version]);
-  async function upload(file: File | undefined, path: string) {
-    if (!file) return;
-    try {
-      const body: unknown = JSON.parse(await file.text());
-      await requestJsonAsCaller(connection, path, { method: "POST", body });
-      setError("");
-      refresh();
-    } catch (e) {
-      fail(e);
-    }
-  }
   async function act() {
     if (!confirm) return;
     const action = confirm;
@@ -92,15 +263,33 @@ export default function Quality({ connection }: { connection: Connection }) {
       await requestJsonAsCaller(connection, action.path, {
         method: action.method,
       });
+      if (action.method === "DELETE") {
+        if (
+          selected &&
+          action.path === `/evals/${encodeURIComponent(selected)}`
+        ) {
+          setSelected(null);
+          setRun(null);
+        } else if (
+          selected &&
+          run &&
+          action.path ===
+            `/evals/${encodeURIComponent(selected)}/runs/${encodeURIComponent(run)}`
+        )
+          setRun(null);
+      }
       setError("");
       refresh();
     } catch (e) {
       fail(e);
     }
   }
-  const base = selected ? `/evals/${encodeURIComponent(selected)}` : "";
-  const runBase = run ? `${base}/runs/${encodeURIComponent(run)}` : "";
-  const current = runs.find((r) => r.id === run);
+  const base = selected ? `/evals/${encodeURIComponent(selected)}` : "",
+    runs = selected ? (summaries[selected] ?? []) : [],
+    current = runs.find((r) => r.id === run),
+    counts = current?.result_counts,
+    total =
+      (counts?.passed ?? 0) + (counts?.failed ?? 0) + (counts?.errored ?? 0);
   return (
     <div className="space-y-4" data-testid="quality-page">
       <ConfirmModal
@@ -117,123 +306,193 @@ export default function Quality({ connection }: { connection: Connection }) {
         onConfirm={() => void act()}
         onClose={() => setConfirm(null)}
       />
-      {error && (
-        <p role="alert" className="text-sm text-warning">
-          {error}
-        </p>
-      )}
-      <Card className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <Card className="space-y-4 p-4">
+        <div className="flex items-center justify-between">
           <h3>{t("diagnostics.quality.evaluations")}</h3>
           <Button onClick={refresh}>{t("diagnostics.action.refresh")}</Button>
         </div>
-        <label className="block text-sm">
-          {t("diagnostics.quality.createFile")}
-          <span className="block text-xs text-muted-foreground">
-            {t("diagnostics.quality.createHint")}
-          </span>
-          <Input
-            type="file"
-            accept="application/json,.json"
-            onChange={(e) => {
-              void upload(e.target.files?.[0], "/evals");
-              e.target.value = "";
-            }}
-          />
-        </label>
-        {evals.map((e) => (
-          <div key={e.id} className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => setSelected(e.id)}>{e.name || e.id}</Button>
-            <span className="break-all text-xs text-muted-foreground">
-              {e.id}
-            </span>
-            <Button
-              onClick={() =>
-                setConfirm({
-                  path: `/evals/${encodeURIComponent(e.id)}`,
-                  method: "DELETE",
-                })
-              }
-            >
-              {t("diagnostics.quality.delete")}
-            </Button>
-          </div>
-        ))}
-        {!evals.length && (
+        <Upload connection={connection} path="/evals" refresh={refresh} />
+        {error && (
+          <p role="alert" className="text-sm text-error">
+            {error}
+          </p>
+        )}
+        {loading && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t("qa.loading")}
+          </p>
+        )}
+        {!loading && !error && !evals.length && (
           <p className="text-sm text-muted-foreground">
             {t("diagnostics.quality.empty")}
           </p>
         )}
+        <ul className="divide-y divide-[var(--border-hairline)]">
+          {evals.map((e) => {
+            const rs = summaries[e.id] ?? [];
+            return (
+              <li key={e.id} className="flex items-center gap-2 py-3">
+                <button
+                  className="min-w-0 flex-1 text-left"
+                  onClick={() => {
+                    setSelected(e.id);
+                    setRun(null);
+                  }}
+                >
+                  <span className="block truncate text-sm font-medium">
+                    {e.name || t("diagnostics.quality.unnamed")}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    {date(e.created_at)} ·{" "}
+                    {t("diagnostics.quality.runCount", { count: rs.length })} ·{" "}
+                    {statusLabel(rs[0]?.status)}
+                  </span>
+                </button>
+                <Menu
+                  onDelete={() =>
+                    setConfirm({
+                      path: `/evals/${encodeURIComponent(e.id)}`,
+                      method: "DELETE",
+                    })
+                  }
+                />
+              </li>
+            );
+          })}
+        </ul>
       </Card>
       {selected && (
         <Card className="space-y-3 p-4">
-          <h3>{t("diagnostics.quality.runs")}</h3>
-          <label className="block text-sm">
-            {t("diagnostics.quality.runFile")}
-            <span className="block text-xs text-muted-foreground">
-              {t("diagnostics.quality.runHint")}
-            </span>
-            <Input
-              type="file"
-              accept="application/json,.json"
-              onChange={(e) => {
-                void upload(e.target.files?.[0], `${base}/runs`);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          {runs.map((r) => (
-            <div key={r.id} className="flex flex-wrap items-center gap-2">
-              <Button onClick={() => setRun(r.id)}>{r.name || r.id}</Button>
-              <span>{statusLabel(r.status)}</span>
-              {["queued", "in_progress"].includes(r.status ?? "") && (
-                <Button
-                  onClick={() =>
+          <h3>
+            {evals.find((e) => e.id === selected)?.name ||
+              t("diagnostics.quality.runs")}
+          </h3>
+          <p className="break-all text-xs text-muted-foreground">
+            {selected}{" "}
+            <button
+              className="underline"
+              onClick={() => void navigator.clipboard.writeText(selected)}
+            >
+              {t("diagnostics.quality.copy")}
+            </button>
+          </p>
+          <Upload
+            connection={connection}
+            path={`${base}/runs`}
+            refresh={refresh}
+            run
+          />
+          <ul className="divide-y divide-[var(--border-hairline)]">
+            {runs.map((r) => (
+              <li key={r.id} className="flex items-center gap-2 py-3">
+                <button
+                  className="min-w-0 flex-1 text-left text-sm"
+                  onClick={() => setRun(r.id)}
+                >
+                  {r.name || date(r.created_at)}
+                </button>
+                <Badge>{statusLabel(r.status)}</Badge>
+                <Menu
+                  onDelete={() =>
                     setConfirm({
-                      path: `${base}/runs/${encodeURIComponent(r.id)}/cancel`,
-                      method: "POST",
+                      path: `${base}/runs/${encodeURIComponent(r.id)}`,
+                      method: "DELETE",
                     })
                   }
-                >
-                  {t("diagnostics.quality.cancel")}
-                </Button>
-              )}
-              <Button
-                onClick={() =>
-                  setConfirm({
-                    path: `${base}/runs/${encodeURIComponent(r.id)}`,
-                    method: "DELETE",
-                  })
-                }
-              >
-                {t("diagnostics.quality.delete")}
-              </Button>
-            </div>
-          ))}
+                  onCancel={
+                    ["queued", "in_progress"].includes(r.status ?? "")
+                      ? () =>
+                          setConfirm({
+                            path: `${base}/runs/${encodeURIComponent(r.id)}/cancel`,
+                            method: "POST",
+                          })
+                      : undefined
+                  }
+                />
+              </li>
+            ))}
+          </ul>
         </Card>
       )}
       {run && (
-        <Card className="space-y-3 p-4">
-          <h3>{t("diagnostics.quality.results")}</h3>
-          <p>
+        <Card className="space-y-3 p-4" data-testid="quality-results">
+          <div className="flex items-center gap-2">
+            <h3>{t("diagnostics.quality.results")}</h3>
+            <Badge>{statusLabel(current?.status)}</Badge>
+          </div>
+          <p className="text-sm">
             {t("diagnostics.quality.counts", {
-              passed: current?.result_counts?.passed ?? "—",
-              failed: current?.result_counts?.failed ?? "—",
-              errors: current?.result_counts?.errored ?? "—",
+              passed: counts?.passed ?? 0,
+              failed: counts?.failed ?? 0,
+              errors: counts?.errored ?? 0,
             })}
           </p>
+          <div className="flex h-2 overflow-hidden rounded-full bg-muted">
+            {total > 0 && (
+              <>
+                <div
+                  style={{
+                    backgroundColor: "var(--success)",
+                    width: `${(100 * (counts?.passed ?? 0)) / total}%`,
+                  }}
+                />
+                <div
+                  style={{
+                    backgroundColor: "var(--error)",
+                    width: `${(100 * (counts?.failed ?? 0)) / total}%`,
+                  }}
+                />
+                <div
+                  style={{
+                    backgroundColor: "var(--warning)",
+                    width: `${(100 * (counts?.errored ?? 0)) / total}%`,
+                  }}
+                />
+              </>
+            )}
+          </div>
           {items
             .filter((i) => i.status !== "pass")
-            .map((i) => (
-              <details key={i.id}>
-                <summary className="break-all">
-                  {statusLabel(i.status)}: {i.id}
-                </summary>
-                <pre className="overflow-auto whitespace-pre-wrap break-words text-xs">
-                  {JSON.stringify(i, null, 2)}
-                </pre>
-              </details>
-            ))}
+            .map((i) => {
+              const sample = (i.sample ?? {}) as Record<string, unknown>,
+                row = (i.datasource_item ?? {}) as Record<string, unknown>;
+              return (
+                <div
+                  key={i.id}
+                  className="rounded-lg border border-[var(--border-hairline)] p-3"
+                >
+                  <Badge variant={i.status === "error" ? "warning" : "error"}>
+                    {statusLabel(i.status)}
+                  </Badge>
+                  {[
+                    ["input", sample.input ?? row.input ?? row.question],
+                    ["expected", row.expected ?? row.reference ?? row.answer],
+                    ["got", sample.output ?? sample.error],
+                  ].map(([key, value]) => {
+                    const text = display(value);
+                    return (
+                      <div key={String(key)} className="mt-2 text-sm">
+                        <strong>{tr(`diagnostics.quality.${key}`)}</strong>
+                        {text.length > 300 ? (
+                          <details>
+                            <summary className="cursor-pointer whitespace-pre-wrap break-words text-xs">
+                              {text.slice(0, 300)}…
+                            </summary>
+                            <pre className="whitespace-pre-wrap break-words text-xs">
+                              {text}
+                            </pre>
+                          </details>
+                        ) : (
+                          <pre className="whitespace-pre-wrap break-words text-xs">
+                            {text}
+                          </pre>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
         </Card>
       )}
     </div>

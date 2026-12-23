@@ -42,8 +42,9 @@ test("server history opens, continues, and confirms deletion", async ({
     .getByText("紀錄", { exact: true })
     .click();
   await page.getByText("伺服器上儲存", { exact: true }).click();
-  await expect(page.getByTestId("stored-chats")).toContainText("所有金鑰");
-  await expect(page.getByRole("button", { name: "Qwen · c1" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /stored question/ }),
+  ).toBeVisible();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({
@@ -53,7 +54,7 @@ test("server history opens, continues, and confirms deletion", async ({
       fullPage: true,
     });
   }
-  await page.getByRole("button", { name: "Qwen · c1" }).click();
+  await page.getByRole("button", { name: /stored question/ }).click();
   await expect(page.getByTestId("playground")).toContainText("stored question");
   await expect(page.getByTestId("playground")).toContainText("stored answer");
   await page.locator('[data-yunui="chat-composer"] textarea').fill("continue");
@@ -61,10 +62,19 @@ test("server history opens, continues, and confirms deletion", async ({
   await expect(page.getByTestId("playground")).toContainText("word39");
   await page.getByRole("button", { name: "預設與紀錄" }).click();
   await page
+    .getByTestId("playground-library")
+    .getByText("紀錄", { exact: true })
+    .click();
+  await page.getByText("伺服器上儲存", { exact: true }).click();
+  await page
     .getByTestId("stored-chats")
+    .getByRole("button", { name: "更多動作" })
+    .click();
+  await page.getByRole("menuitem", { name: "刪除" }).click();
+  expect(actions).toEqual([]);
+  await page
+    .getByLabel("刪除已存聊天？")
     .getByRole("button", { name: "刪除" })
     .click();
-  expect(actions).toEqual([]);
-  await page.getByLabel("刪除已存聊天？").getByRole("button", { name: "刪除" }).click();
   await expect.poll(() => actions.length).toBe(1);
 });
