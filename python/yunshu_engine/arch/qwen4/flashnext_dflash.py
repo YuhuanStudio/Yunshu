@@ -17,12 +17,11 @@ from __future__ import annotations
 import json
 import logging
 import time
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine import keyed_sampling, settings
+from yunshu_engine import settings
 from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
@@ -714,34 +713,9 @@ class FlashNextDFlash(DFlashBatch):
                         shape.parents_array().tolist(),
                     )
                     drawn = apply_bitmask(drawn[0], masks)[None]
-                if r.generic:
-                    from yunshu_engine.round_driver.contracts import window_processed
+                from yunshu_engine.round_driver.driver import tree_targets
 
-                    drawn = window_processed(
-                        r.req.processors,
-                        drawn[0],
-                        r.context,
-                        r.generated,
-                        w.reshape(-1).tolist(),
-                        shape.parents_array().tolist(),
-                    )[None]
-                    penalty = None
-                else:
-                    from yunshu_engine.round_driver.contracts import (
-                        static_rows,
-                    )
-
-                    drawn = static_rows(r.req.processors, r.penalty, r.generated, drawn)
-                    penalty = r.penalty
-                targets, lp = keyed_sampling.tree_target_rows(
-                    drawn,
-                    shape,
-                    r.generated,
-                    r.keyed,
-                    SimpleNamespace(logprobs=r.req.logprobs),
-                    penalty,
-                    w,
-                )
+                targets, lp = tree_targets(r, drawn, shape, w)
                 draws.append((targets, lp, None))
             mx.async_eval(*[d[0] for d in draws])
             prof.mark(

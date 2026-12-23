@@ -3031,7 +3031,9 @@ class BatchRunner(SliceHost):
                 for n in ((False, True) if job.ngram else (False,))
                 for d in (True, False)
             ]
-            ready = manager.prefetch_ready(_keys(job), salts)
+            ready = manager.prefetch_ready(
+                _keys(job), salts, memo=job.__dict__.setdefault("_prefetch_memo", {})
+            )
             if "_prefetch_logged" not in job.__dict__:
                 job.__dict__["_prefetch_logged"] = True
                 logger.info(

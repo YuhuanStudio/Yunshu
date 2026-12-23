@@ -50,6 +50,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
+from types import SimpleNamespace
 from typing import Any, cast
 
 import mlx.core as mx
@@ -81,6 +82,7 @@ from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
 from ..memory_admission import metal_oom_refusal
 from ..prompt_ids import ids_array
+from ..repeat_watch import RepeatWatch
 from ..serving.work_scheduler import (
     DECODE_EARLY_TOKENS,
     DECODE_FIRST_BURST_S,
@@ -508,6 +510,9 @@ class _Row:
     faulted: bool = False
     # its own processors or constraint raised: the row fails at its next event, the step goes on for the others
     code_fault: BaseException | None = None
+    repeat: RepeatWatch | None = (
+        None  # ends a looping reply (YUNSHU_REPEAT_STOP_TOKENS)
+    )
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
     # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
     inline_at: int = 0
@@ -578,6 +583,36 @@ def _row_broke(row: _Row, exc: BaseException) -> None:
     fallbacks.record("row_code_failed", repr(exc))
     exc.__traceback__ = None  # its frames hold the step's arrays
     row.code_fault = exc
+
+
+def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
+    """A draft tree's target tokens and their logprobs from its logits ``[1, nodes, V]``, after the row's processors:
+    one window row at a time in list order for a generic row (as the serial step draws it), else the static bans here
+    and the penalty in the keyed draw. A raising processor is that row's own failure."""
+    try:
+        if row.generic:
+            drawn = window_processed(
+                row.req.processors,
+                drawn[0],
+                row.context,
+                row.generated,
+                window.reshape(-1).tolist(),
+                shape.parents_array().tolist(),
+            )[None]
+        else:
+            drawn = static_rows(row.req.processors, row.penalty, row.generated, drawn)
+    except Exception as exc:  # noqa: BLE001 - the request's own processor
+        _row_broke(row, exc)
+    drawn_targets: tuple = keyed_sampling.tree_target_rows(
+        drawn,
+        shape,
+        row.generated,
+        row.keyed,
+        SimpleNamespace(logprobs=row.req.logprobs),
+        None if row.generic else row.penalty,
+        window,
+    )
+    return drawn_targets
 
 
 class RoundDriver:
@@ -844,6 +879,9 @@ class RoundDriver:
             rates=[ACCEPT_PRIOR] * (MAX_DECODE_TOKENS - 1),
             context=list(req.ids),
             speech_tap=req.speech_tap,
+            repeat=RepeatWatch(limit)
+            if (limit := int(settings.get("YUNSHU_REPEAT_STOP_TOKENS")))
+            else None,
             drafting=draft,
             keyed=keyed,
             # a keyed row draws in the window branch (no ``_processed``) whether or not it drafts
@@ -3963,6 +4001,9 @@ class RoundDriver:
             if t in self.stop_tokens:
                 finish = "stop"
             elif row.generated >= row.req.max_tokens:
+                finish = "length"
+            elif (watch := getattr(row, "repeat", None)) and watch.add(row.context):
+                engagement.count("repeat_stop")
                 finish = "length"
             out.append(
                 Event(
