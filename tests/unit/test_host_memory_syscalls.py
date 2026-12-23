@@ -43,6 +43,20 @@ def test_available_bytes_matches_vm_stat():
     )
 
 
+def test_idle_memory_of_programs_is_not_unclaimed(monkeypatch):
+    stats = memory_admission._VMStats64(
+        free_count=10,
+        speculative_count=4,
+        inactive_count=50,
+        external_page_count=7,
+        internal_page_count=60,
+        purgeable_count=1,
+    )
+    monkeypatch.setattr(memory_admission, "_vm_pages", lambda: (stats, 16384))
+    assert memory_admission.unclaimed_bytes() == (10 - 4 + 7 + 1) * 16384
+    assert memory_admission.available_bytes() == (10 + 50 + 1) * 16384
+
+
 def test_read_host_does_not_spawn_a_process(monkeypatch):
     def boom(*a, **k):
         raise AssertionError("read_host spawned a process")

@@ -1451,8 +1451,7 @@ class RoundDriver:
             getattr(c, "split_view", None) is not None and c.split_view() is not None
             for c in caches
         ):
-            # a row over a shared prefix: its checkpoint is a view of that prefix plus the row's own tail rows (a split
-            # capture, apc_manager._alias_or_clone); taking the row's buffers as a reference would merge them first
+            # a row with rows still in its decode tail: taking its buffers as a reference would merge them first
             return False
         size = 0
         for c in caches:

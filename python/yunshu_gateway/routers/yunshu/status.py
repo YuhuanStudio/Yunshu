@@ -76,6 +76,9 @@ async def status(request: Request) -> dict:
     view = {
         "object": "yunshu.status",
         "version": yunshu_version(),
+        # The finished-request ring's cursor: a reader asks ``requests/recent`` only when it moved.
+        "boot_id": BOOT_ID,
+        "requests_seq": registry.latest_seq,
         "state": str(getattr(state, "value", state)),
         # A maintenance pause: the process is up but every inference request is refused with 503.
         "serving_paused": {k: paused[k] for k in ("reason", "since", "retry_after_s")}

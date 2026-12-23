@@ -138,8 +138,7 @@ def judge(ref_root: Path, dirs: dict[str, Path], boot: int) -> dict:
 
 
 def busy(directory: Path) -> dict:
-    """What the busy server went through. ``shared``: restores that
-    read a cache entry's own buffers instead of a copy; ``pending_write``: prompts served
+    """What the busy server went through. ``pending_write``: prompts served
     from a checkpoint whose disk write had not finished. A tree without such a counter reads 0."""
     f = directory / "I" / "_engage.json"
     if not f.is_file():
@@ -151,7 +150,6 @@ def busy(directory: Path) -> dict:
     return dict(
         cancelled=counts.get("cancel", 0),
         evicted=d.get("ram_evictions", 0),
-        shared=counts.get("apc_shared_restore", 0),
         pending_write=counts.get("apc_lookup_served_inflight", 0),
     )
 
@@ -220,7 +218,7 @@ def lines(doc: dict) -> list[str]:
             )
         b = doc["busy"][arm]
         out.append(
-            f"  busy server: {b['cancelled']} requests cancelled, {b['evicted']} checkpoints evicted, {b['shared']} restores on a cache entry's own buffers, {b['pending_write']} served from a write still queued"
+            f"  busy server: {b['cancelled']} requests cancelled, {b['evicted']} checkpoints evicted, {b['pending_write']} served from a write still queued"
         )
     t = doc["teacher"]
     out.append(

@@ -579,7 +579,8 @@ class MemoryLedger:
 
     def background_room(self, *, standing: bool = True) -> int:
         """Bytes a job outside the server may be granted now; 0 when the host cannot be read. Our caches are not counted
-        as room: they belong to the user's conversations. ``standing``: leave room for a conversation's next turn."""
+        as room: they belong to the user's conversations. Nor is memory a program holds but does not use just now: the
+        idle model's own weights are that. ``standing``: leave room for a conversation's next turn."""
         gate = self.admission()
         host = gate.host()
         if host is None:
@@ -590,7 +591,10 @@ class MemoryLedger:
             + (self.standing_reserve() if standing else 0)
             + gate.external_promise()
         )
-        return max(0, host.available + self.reclaimable_bytes() - taken)
+        free = host.available
+        if host.unclaimed is not None:
+            free = min(free, host.unclaimed)
+        return max(0, free + self.reclaimable_bytes() - taken)
 
     def load_shortfall(self, nbytes: int) -> int:
         """Bytes missing now for ``nbytes`` of weights: what is free (this Mac's memory, our freed buffers, the working

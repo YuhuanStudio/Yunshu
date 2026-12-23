@@ -74,10 +74,10 @@ export function Entity({
       title={title ?? (typeof name === "string" ? name : undefined)}
     >
       {icon}
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <div data-entity-row="" className="flex min-w-0 items-center gap-x-1.5">
-          {/* One line, ellipsis; the full name is in the entity's title. shrink-[100]: the name gives way before the inline id. */}
-          <span data-entity-name="" className="min-w-0 shrink-[100] truncate font-medium">
+          {/* One line, ellipsis; the full name is in the entity's title. The name takes the space left by the inline id. */}
+          <span data-entity-name="" className="min-w-0 flex-1 truncate font-medium">
             {name}
           </span>
           {badges}

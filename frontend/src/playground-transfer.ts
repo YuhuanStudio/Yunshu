@@ -6,6 +6,7 @@ import { toast } from "@yuhuanowo/yunui";
 import { t } from "./i18n/index.ts";
 import { UNDO_WINDOW_MS } from "./playground-ui-state.ts";
 import { saveBlob } from "./save-blob.ts";
+import { allDefaults, mergeDefaults } from "./playground-defaults.ts";
 import {
   MAX_PRESETS,
   newId,
@@ -231,27 +232,41 @@ export function downloadConversation(
       }),
     );
 }
-export const downloadLibrary = (library: Library) =>
+export const downloadLibrary = (library: Library, baseUrl: string) =>
   saveBlob(
     "yunshu-playground.json",
-    new Blob([JSON.stringify(exportLibrary(library), null, 2)], {
-      type: "application/json",
-    }),
+    new Blob(
+      [
+        JSON.stringify(
+          { ...exportLibrary(library), modelDefaults: allDefaults(baseUrl) },
+          null,
+          2,
+        ),
+      ],
+      { type: "application/json" },
+    ),
   );
 /** Import a file into the library `current()` returns, with an Undo that keeps later work. */
 export async function importLibrary(
   file: File,
   current: () => Library,
   update: (next: Library) => void,
+  baseUrl: string,
 ) {
+  let defaults: unknown;
   const imported = await file
     .text()
-    .then((text) => parseExport(JSON.parse(text)))
+    .then((text) => {
+      const data = JSON.parse(text);
+      defaults = data?.modelDefaults;
+      return parseExport(data);
+    })
     .catch(() => null);
   if (!imported) {
     toast.error(t("playground.library.transfer.rejected"));
     return;
   }
+  mergeDefaults(baseUrl, defaults);
   const before = current();
   const merged = mergeLibraries(before, imported);
   update(merged);

@@ -956,6 +956,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 str(mode),
                 state,
                 prompt_tokens,
+                # the rehearsal stores the conversation: under the request's own salt and adapter
+                {k: kwargs[k] for k in ("cache_salt", "lora_adapter") if kwargs.get(k)},
             )
         )
         self._rehearsal_task = task
@@ -969,6 +971,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         mode: str = "stride",
         state: next_turn.RehearsalState | None = None,
         prompt_tokens: int = 0,
+        request_kwargs: dict | None = None,
     ) -> None:
         loop = asyncio.get_running_loop()
         if state is None:
@@ -1030,7 +1033,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 enable_thinking=enable_thinking,
                 thinking_budget=None,
                 cancel_event=ev,
-                kwargs={},
+                kwargs=request_kwargs or {},
             )
             state.set_ids(ids)
             if manager is not None:
@@ -1420,6 +1423,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from mlx_vlm.apc_adapters import ADAPTER_SCHEMA_VERSION
 
         from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc.key_settings import numeric_settings_key
 
         prune = float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE"))
         # lossy expert pruning changes every hidden state: its cached states are not the unpruned model's (only when on,
@@ -1428,6 +1432,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             {
                 "estream_prune": round(prune, 4),
                 "estream_prune_mode": str(settings.get("YUNSHU_ESTREAM_PRUNE_MODE")),
+                "estream_prune_criterion": str(
+                    settings.get("YUNSHU_ESTREAM_PRUNE_CRITERION")
+                ),
             }
             if prune > 0.0
             else {}
@@ -1436,6 +1443,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model_path,
             extra={
                 **pruned,
+                **numeric_settings_key(),
                 "kv_precision": self._kv_format,
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
                 "apc_layout": "exact_cache_v1",
@@ -1995,6 +2003,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         spec_decode: bool = False,
         logits_processors: list | None = None,
         lora_adapter: str | None = None,
+        cache_salt: str | None = None,
     ):
         """Yield ``(text, token_id, state, finish_reason, thinking_tokens, logprob)``.
 
@@ -2193,6 +2202,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._batch_runner.aiter_tokens(
                 input_ids,
                 adapter=lora_adapter,
+                cache_salt=cache_salt,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
@@ -2755,6 +2765,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             logit_bias=kwargs.get("logit_bias"),
             logits_processors=kwargs.get("logits_processors") or None,
             lora_adapter=kwargs.get("lora_adapter") or None,
+            cache_salt=kwargs.get("cache_salt") or None,
             json_schema=js,
             thinking_budget=tb,
             min_tokens=int(kwargs.get("min_tokens") or 0),

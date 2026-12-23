@@ -101,7 +101,6 @@ def engaged_specs(items: list[str]) -> tuple[list[str], list[str]]:
 # (a tree from before the counting) did not is not a regression. Lead decision 2026-12-02: no lossy cast, an fp16 / fp32 ragged kernel is post-release perf.
 DECLARED_FALLBACKS = {
     "qwen4_qsa_unplanned": "QSA plan declined; per-row selection",
-    "qwen4_qsa_mixed_widths": "QSA mixed widths use per-row selection",
     "qwen4_segment_eager": "Flash-Next segment remains eager",
     "gdn_verify_gate": "GDN verify uses upstream path",
     "spec_cache_cannot_trim": "Draft cache cannot roll back",
