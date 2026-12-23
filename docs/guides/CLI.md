@@ -93,8 +93,8 @@ The web console is its own light process. `yunshu serve` starts it next to the e
 runs it alone, for example against an engine on another machine (`--engine-token`, `--host`,
 `--no-history`). `service install` installs two launchd jobs, the engine and the console, so the console keeps
 serving and recording while the engine restarts (`--no-console` installs the engine only,
-`--console-port` moves it; `service logs --console` reads its log, and `service restart` restarts the engine
-only). See the [console guide](../CONSOLE.md#the-console-process).
+`--console-port` moves it; `service logs --console` reads its log, and `service restart` restarts both, or
+the engine alone with `--engine-only`). See the [console guide](../CONSOLE.md#the-console-process).
 
 ## JSON and errors
 

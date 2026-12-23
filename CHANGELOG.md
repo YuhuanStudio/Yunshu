@@ -80,6 +80,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `yunshu service restart` restarts the console as well as the engine (`--engine-only` for the old behaviour), so an upgrade reaches both; a Homebrew install's agents name the interpreter by its `opt` link, which survives `brew upgrade`.
+- `yunshu status` no longer says "Healthy" when the server would not tell it its state.
+
 - `complete`, `embed`, `rerank`, `transcribe`, `speak`, `ocr`, `image*`, `classify`, `score` and the tokenizer commands use a model the server has for the task when `--model` is not given (they sent `local` or one image checkpoint), and `speak` no longer sends a voice of its own.
 - `yunshu serve --workers N` (N other than 1) is refused: each worker loaded its own model. Error hints name commands that exist and install commands that work for the installed package.
 - Two hosted MCP servers whose label and tool names spell the same function name (`a` + `b__c`, `a__b` + `c`) now get two different names, so a call runs the tool the model asked for.
