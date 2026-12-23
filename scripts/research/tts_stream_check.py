@@ -35,6 +35,22 @@ def difference(one_shot: np.ndarray, streamed: np.ndarray) -> dict:
     }
 
 
+def borders(chunks: list[bytes]) -> dict:
+    """The largest sample-to-sample jump at a chunk border and the largest inside a chunk: a click at a border
+    shows as the first standing above the second."""
+    jumps = np.abs(np.diff(pcm(chunks)))
+    ends = np.cumsum(
+        [(len(c) - (44 if i == 0 else 0)) // 2 for i, c in enumerate(chunks)]
+    )[:-1]
+    at = [int(e) - 1 for e in ends if 0 < e <= len(jumps)]
+    inside = np.delete(jumps, at)
+    return {
+        "chunks": len(chunks),
+        "border_jump": int(jumps[at].max()) if at else None,
+        "inside_jump": int(inside.max()) if len(inside) else None,
+    }
+
+
 async def say(engine, text, cancel_after_first=False):
     cancel = asyncio.Event()
     start, first, cancelled, chunks = time.perf_counter(), None, None, []
@@ -57,24 +73,22 @@ async def say(engine, text, cancel_after_first=False):
     }
     if cancelled:
         row["after_interrupt_ms"] = round(1000 * (end - cancelled))
-    return row, pcm(chunks)
+    return row, chunks
 
 
-async def run(qwen3: Path, kokoro: Path) -> dict:
-    from yunshu_engine import speech_traits
-    from yunshu_engine.tts_engine import TTSEngine
-
-    result: dict = {}
-    engine = TTSEngine(str(qwen3))
-    await engine.start()
-    await say(engine, "Hello there.")  # warm up
-    rows = result["qwen3_tts"] = []
-    for text in TEXTS:
+async def compare(engine, texts) -> list[dict]:
+    """One model, each text four times: one-shot and streamed, each whole and interrupted."""
+    rows = []
+    for text in texts:
         os.environ["YUNSHU_TTS_STREAM_INTERVAL"] = "0"
+        # CSM decodes one-shot through its streaming decoder too, without resetting it
+        codec = getattr(engine._model, "_streaming_decoder", None)
+        if codec is not None:
+            codec.reset()
         whole, reference = await say(engine, text)
         interrupted_whole, _ = await say(engine, text, cancel_after_first=True)
         os.environ["YUNSHU_TTS_STREAM_INTERVAL"] = "0.32"
-        streamed, audio = await say(engine, text)
+        streamed, chunks = await say(engine, text)
         interrupted, _ = await say(engine, text, cancel_after_first=True)
         rows.append(
             {
@@ -82,11 +96,29 @@ async def run(qwen3: Path, kokoro: Path) -> dict:
                 "one_shot_interrupted": interrupted_whole,
                 "streamed": streamed,
                 "streamed_interrupted": interrupted,
-                "difference": difference(reference, audio),
+                "difference": difference(pcm(reference), pcm(chunks)),
+                "borders": borders(chunks),
             }
         )
         print(json.dumps(rows[-1]), flush=True)
-    await engine.stop()
+    return rows
+
+
+async def run(models: dict[str, Path], kokoro: Path | None) -> dict:
+    from yunshu_engine import speech_traits
+    from yunshu_engine.tts_engine import TTSEngine
+
+    result: dict = {}
+    for name, path in models.items():
+        engine = TTSEngine(str(path))
+        await engine.start()
+        await say(engine, "Hello there.")  # warm up
+        result[name] = await compare(
+            engine, TEXTS if name == "qwen3_tts" else TEXTS[:1]
+        )
+        await engine.stop()
+    if kokoro is None:
+        return result
 
     engine = TTSEngine(str(kokoro))
     await engine.start()
@@ -106,12 +138,14 @@ async def run(qwen3: Path, kokoro: Path) -> dict:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--qwen3", type=Path, required=True)
-    parser.add_argument("--kokoro", type=Path, required=True)
+    for name in ("qwen3_tts", "llama", "sesame", "kokoro"):  # llama is Orpheus
+        parser.add_argument(f"--{name.replace('_', '-')}", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(asyncio.run(run(args.qwen3, args.kokoro)), indent=1))
+    given = {n: getattr(args, n) for n in ("qwen3_tts", "llama", "sesame")}
+    models = {name: path for name, path in given.items() if path}
+    args.out.write_text(json.dumps(asyncio.run(run(models, args.kokoro)), indent=1))
 
 
 if __name__ == "__main__":

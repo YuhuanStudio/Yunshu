@@ -31,7 +31,15 @@ def test_one_utterance_is_timed_and_interrupted():
             if not cancel_event.is_set():
                 yield {"audio": struct.pack("<h", 8)}
 
-    row, audio = asyncio.run(run.say(Engine(), "x"))
-    assert audio.tolist() == [7, 8] and "after_interrupt_ms" not in row
-    row, audio = asyncio.run(run.say(Engine(), "x", cancel_after_first=True))
-    assert audio.tolist() == [7] and "after_interrupt_ms" in row
+    row, chunks = asyncio.run(run.say(Engine(), "x"))
+    assert run.pcm(chunks).tolist() == [7, 8] and "after_interrupt_ms" not in row
+    row, chunks = asyncio.run(run.say(Engine(), "x", cancel_after_first=True))
+    assert run.pcm(chunks).tolist() == [7] and "after_interrupt_ms" in row
+
+
+def test_a_click_at_a_border_stands_above_the_jumps_inside():
+    def chunk(*samples):
+        return struct.pack(f"<{len(samples)}h", *samples)
+
+    got = run.borders([b"\0" * 44 + chunk(0, 10, 20), chunk(900, 910)])
+    assert got == {"chunks": 2, "border_jump": 880, "inside_jump": 10}
