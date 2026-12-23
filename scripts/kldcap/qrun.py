@@ -266,7 +266,7 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True)
     p.add_argument(
         "--server",
-        choices=["A", "B", "C", "D", "E", "F", "ref", *qask.SETTINGS, "shortref"],
+        choices=["A", "B", "C", "D", "E", "F", "ref", *qask.SETTINGS],
         required=True,
     )
     p.add_argument("--paths", default="")
@@ -301,18 +301,14 @@ def main(argv=None) -> int:
     k, n = (int(x) for x in a.shard.split("/"))
     groups: list = []
     kinds: list[str] = []
-    if a.server in (*qask.SETTINGS, "shortref"):
+    if a.server in qask.SETTINGS:
         # a chain of turns: a rerun that skipped the finished ones would restore nothing
         for old in ("id", "_cells.json"):
             shutil.rmtree(out / old, ignore_errors=True)
             (out / old).unlink(missing_ok=True)
         conversations, _ = qask.corpus()
-        kinds = list(qask.kinds(a.server))
-        groups = (
-            qask.reference(tok, conversations)[k::n]
-            if a.server == "shortref"
-            else qask.build(tok, conversations, a.server)
-        )
+        kinds = list(qask.GROUPS[a.server])
+        groups = qask.build(tok, conversations, a.server)
     elif a.server == "ref":
         groups = qplan.shard(qplan.reference_group(tok, rows), k, n)
     else:
@@ -333,7 +329,6 @@ def main(argv=None) -> int:
         "F": SETTINGS_F,
         **qask.SETTINGS,
         "ref": SETTINGS_REF,
-        "shortref": SETTINGS_REF,
     }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
     env = {
         kk: vv
@@ -345,7 +340,7 @@ def main(argv=None) -> int:
         py,
         str(HERE / "qhooks.py"),
         "serve",
-        "ref" if a.server in ("ref", "shortref", qask.SPLIT) else a.arm,
+        "ref" if a.server == "ref" else a.arm,
         arch,
         a.mode,
         a.variants,
@@ -429,7 +424,7 @@ def main(argv=None) -> int:
         gone = out / "_given_up.json"
         engaged["given_up"] = json.loads(gone.read_text()) if gone.is_file() else 0
         qask.busy_check(engaged, json.loads((out / "_cells.json").read_text()))
-    if a.server in ("H", qask.SPLIT):
+    if a.server == "H":
         qask.warm_check(json.loads((out / "_cells.json").read_text()))
     result = dict(
         job=os.environ.get("GPUQ_JOB_ID", ""),

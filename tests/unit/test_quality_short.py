@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,9 +40,11 @@ def test_every_turn_is_asked_and_the_reply_is_forced_without_its_end():
         "tools",
         "chat",
     }
+    assert sum(r["thinking"] for r in rows) == 48
     for conv in rows[:6]:
         a, b, c = qask.prompts(Bytes(), conv)
-        assert a.text.endswith("</think>\n\n") and b.text.startswith(a.text)
+        end = "<think>\n" if conv["thinking"] else "<think>\n\n</think>\n\n"
+        assert a.text.endswith(end) and b.text.startswith(a.text)
         assert c.text.startswith(b.text) and a.wid == f"{conv['id']}@a"
         for r in (a, b, c):
             said = conv["text"][r.prompt_len :].split(qask.END)[0]
@@ -298,18 +301,55 @@ def test_what_changes_a_capture_changes_its_directory(tmp_path, monkeypatch):
     assert "**qask.SETTINGS" in source and "SETTINGS_I" not in source
 
 
-def test_the_split_reference_says_what_a_cut_costs(tmp_path):
+def _teacher(root: Path, ref, moved: set[str], far=1.0) -> Path:
+    """The teacher's nudged run: the reference again, except at the prompts of ``moved``."""
+    d = root / "t0" / "id" / "nudge"
+    d.mkdir(parents=True)
+    for wid, r in ref.items():
+        at = np.array([149, 299, 449])
+        lp = r.lp[at].copy()
+        for i, p in enumerate(at):
+            if f"{wid}:{p}" in moved:
+                lp[i] = lp[i][::-1] * far
+        np.savez(d / f"{wid}.npz", pos=at.astype(np.int32), ids=r.ids[at], lp=lp, next_lp=r.next_lp[at], tokens=r.tokens[at], width=np.ones(3, np.int8))  # fmt: skip
+    return root
+
+
+def test_prompts_the_model_does_not_fix_judge_nobody(tmp_path):
+    """B-522: at some answers one unit of the input moves exact float32 further than any arm lies from it."""
     rng, ref, truth = _world()
-    arm = _arm(tmp_path / "arm", rng, truth)
-    alike = _arm(tmp_path / "alike", rng, truth)
-    moved = _arm(tmp_path / "moved", rng, truth, last_noise=1.5)
-    same = qshort.split_cost(ref, alike, arm)["short_turn"]
-    assert same["prompts"] == 192 and same["same_cut"] == 1.0
-    assert same["fp32_split"]["median"] < 0.01
-    far = qshort.split_cost(ref, moved, arm)["short_turn"]
-    assert far["fp32_split"]["median"] > 10 * same["fp32_split"]["median"]
-    assert far["restored_split"]["median"] > 10 * far["restored_one_span"]["median"]
-    assert qask.kinds(qask.SPLIT) == qask.GROUPS["H"]
+    moved = {f"{w}:{p}" for w in list(ref)[:20] for p in (149, 299, 449)}
+    skip = qshort.unstable(ref, _teacher(tmp_path / "t", ref, moved))
+    assert skip == moved
+    good = _arm(tmp_path / "good", rng, truth)
+    # an arm that differs at exactly those prompts passes, and is refused without the teacher's word
+    bad = _arm(tmp_path / "bad", rng, dict(list(truth.items())[:20]), ruined=1.0)
+    arm = tmp_path / "arm"
+    shutil.copytree(good, arm)
+    shutil.copytree(bad, arm, dirs_exist_ok=True)
+    got = qshort.against(ref, good, arm, 200, skip)["short_restore:answer"]
+    assert got[1].verdict == "PASS" and got[0]["left_out"] == 60
+    assert got[0]["tokens"] == 228
+    plain = qshort.against(ref, good, arm, 200)["short_restore:answer"]
+    assert plain[1].verdict == "FAIL" and plain[0]["left_out"] == 0
+
+
+def test_too_few_prompts_the_model_fixes_give_no_verdict(tmp_path):
+    rng, ref, truth = _world()
+    a, b = (_arm(tmp_path / n, rng, truth) for n in ("a", "b"))
+    for keep in (0, 10):
+        skip = {f"{w}:{p}" for w in list(ref)[keep:] for p in (149, 299, 449)}
+        got = qshort.against(ref, a, b, 200, skip)["short_turn:answer"][1]
+        assert got.verdict == "INCONCLUSIVE" and "exact float32 fixes" in got.reason
+
+
+def test_the_teacher_is_one_per_checkpoint_not_per_base():
+    ctx = type("C", (), dict(ident="abc"))()
+    root = quality_short.teacher_root(ctx)
+    assert root.name.startswith("teacher-short-")
+    assert root == quality_short.teacher_root(ctx)
+    ctx.ident = "other"
+    assert root != quality_short.teacher_root(ctx)
 
 
 def test_a_restore_that_damages_the_whole_tail_fails(tmp_path):
@@ -384,7 +424,12 @@ def test_a_defect_both_arms_have_is_printed_and_stops_only_a_release(tmp_path):
             },
             restored={n: quality_short.restored(d) for n, d in arms.items()},
             busy={n: quality_short.busy(d) for n, d in arms.items()},
-            split={},
+            teacher=dict(
+                prompts=288,
+                unstable=9,
+                nudge=dict(median=0.001, max=2.0),
+                split=dict(median=0.001, max=2.0),
+            ),
         )
 
     standing = doc(dirs["base"])

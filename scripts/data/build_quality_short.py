@@ -21,7 +21,9 @@ SEED = 20261223
 # characters of the first prompt; about 3.5 characters a token in these texts
 SIZES = (350, 520, 735, 1050, 1500, 2100, 3000, 4200, 6000, 8400, 11500, 14000)
 PER_KIND = 48
-ASSISTANT = "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+ASSISTANT = "<|im_start|>assistant\n<think>\n"
+# half of the conversations think before they answer. Without a thought the served 4-bit Qwen4 is unstable at the first answer token (B-540)
+CLOSED = "\n</think>\n\n"
 END = "<|im_end|>\n"
 
 TOOLS = (
@@ -143,6 +145,11 @@ def problems(rows: list[dict]) -> list[tuple[str, str]]:
     return out
 
 
+def thought(ask: str) -> str:
+    """What a short reasoning about ``ask`` may look like; it stays in the history, as an agent client sends it back."""
+    return f"The user asks: {' '.join(ask.split())[:160]} I know enough to answer this directly, so I keep the reply short."
+
+
 def conversation(kind: str, i: int, rows: list[dict], qa: list) -> dict:
     rng = random.Random(f"{SEED}-{kind}-{i}")
     size = SIZES[i % len(SIZES)]
@@ -152,10 +159,15 @@ def conversation(kind: str, i: int, rows: list[dict], qa: list) -> dict:
         nonlocal text
         text += f"<|im_start|>{role}\n{content}{END}"
 
-    def reply(content: str) -> None:
+    def reply(content: str, ask: str) -> None:
         nonlocal text
-        text += ASSISTANT
-        turns.append(len(text))
+        if i % 4 < 2:
+            text += ASSISTANT + CLOSED
+            turns.append(len(text))
+        else:
+            text += ASSISTANT
+            turns.append(len(text))
+            text += thought(ask) + CLOSED
         text += content + END
 
     plain = [w for w in rows if w["group"] in ("prose", "code", "zh")]
@@ -165,9 +177,9 @@ def conversation(kind: str, i: int, rows: list[dict], qa: list) -> dict:
         say("system", tools_system(rng, size, source))
         say("user", ask)
         call = json.dumps({"name": name, "arguments": args}, ensure_ascii=False)
-        reply(f"<tool_call>\n{call}\n</tool_call>")
+        reply(f"<tool_call>\n{call}\n</tool_call>", ask)
         say("user", f"<tool_response>\n{result}\n</tool_response>")
-        reply(answer)
+        reply(answer, f"{ask} The tool has answered.")
     else:
         q, a = qa[(2 * i) % len(qa)]
         doc = source[: max(0, size - len(q) - 160)]
@@ -179,14 +191,20 @@ def conversation(kind: str, i: int, rows: list[dict], qa: list) -> dict:
             "user",
             (f"Here is a text for later:\n\n{doc}\n\n" if len(doc) > 80 else "") + q,
         )
-        reply(a)
+        reply(a, q)
         q, a = qa[(2 * i + 1) % len(qa)]
         say("user", q)
-        reply(a)
+        reply(a, q)
     q, a = qa[(2 * i + 60) % len(qa)]
     say("user", q)
-    reply(a)
-    return {"id": f"{kind}-{i:02d}", "group": kind, "turns": turns, "text": text}
+    reply(a, q)
+    return {
+        "id": f"{kind}-{i:02d}",
+        "group": kind,
+        "thinking": i % 4 >= 2,
+        "turns": turns,
+        "text": text,
+    }
 
 
 def main() -> None:

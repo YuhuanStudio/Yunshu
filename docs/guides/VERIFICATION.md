@@ -907,13 +907,21 @@ The errors of this suite are wider than the bootstrap says: Student's tails for 
 join at another step in every run (the factor of `rows`). The short paths keep 25 % / 2 points at `--level release` too. The replay of a repeated prompt's last tokens, which
 production uses, is switched off in this suite: a fault there is not seen here.
 
-`yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice, one neutral arm, and the fp32 reference behind the cuts of a prefix cache. It says
-whether sound arms pass, how far two runs of one commit lie apart, and what a cut alone costs in fp32: the one-span reference must not blame a restore for that.
+**The teacher of this suite is exact float32** (`scripts/kldcap/teacher.py`): the served checkpoint with every floating parameter in float32, scales and biases included, through
+the stock `mlx_vlm` forward and with `MLX_ENABLE_TF32=0`, because an M5 computes a float32 matmul in a reduced precision by default. The reference arm of the main paths widens only
+the attention and the GDN recurrence. It does not depend on the base commit: one capture serves every verdict on a checkpoint.
+
+It also runs every window with the input moved by one float32 unit. Where that alone moves the first answer token by more than 0.02 nats, the model does not fix the answer and no
+arithmetic is right: the prompt is left out of the `:answer` paths, and the report says how many were. With fewer than 60 prompts left there is no verdict on them. The served
+4-bit Qwen4-35B-A3B has many such prompts when it answers without thinking, so half of the conversations think first.
+
+`yunshu-verify quality MODEL --base REF --paths short --calibrate` captures the base twice and one neutral arm. It says whether sound arms pass and how far two runs of one commit
+lie apart.
 
 `scripts/kldcap/qask.py` holds everything that changes a capture of this suite (texts, groups, settings, drafts, when a client leaves). Its source is the fingerprint: after an edit
 both arms are captured again.
 
-Three more capture jobs per arm and two for the reference, in directories of their own: the captures of the other paths are not repeated.
+Three more capture jobs per arm and two for the teacher, in directories of their own: the captures of the other paths are not repeated.
 
 ### The change must have run
 

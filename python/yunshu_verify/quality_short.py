@@ -5,7 +5,9 @@ directory of the main plan is never written to."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,36 +31,65 @@ def beside(directory: Path) -> Path:
     )
 
 
-def ensure(ctx: Ctx, ref_root: Path, specs: list[ArmSpec], split: bool = False) -> None:
-    """Submit what is missing: the reference of the conversations (once per base) and three servers per arm. ``split``: also the
-    reference behind the cuts of a prefix cache."""
+def teacher_root(ctx: Ctx) -> Path:
+    """The teacher's records (``kldcap/teacher.py``): one set per checkpoint, texts, mlx and teacher source, whatever is compared."""
+    from kldcap import teacher
+
+    from . import refcache
+
+    qask, _ = modules()
+    source = Path(teacher.__file__)
+    h = hashlib.sha256(
+        json.dumps([ctx.ident, refcache.runtime_id(None), qask.sha()]).encode()
+    )
+    for f in (source, source.with_name("capture.py"), source.with_name("exactgdn.py")):
+        h.update(f.read_bytes())
+    return ctx_root() / f"teacher-short-{h.hexdigest()[:16]}"
+
+
+def ctx_root() -> Path:
+    from . import quality
+
+    return quality.ROOT
+
+
+def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
+    """Submit what is missing: the teacher of the conversations (once per checkpoint) and three servers per arm."""
     from . import quality
 
     qask, _ = modules()
-    base = specs[0]
-    for k in range(qask.REF_SHARDS):
-        out = beside(ref_root) / f"ref{k}"
-        shard = f"{k}of{qask.REF_SHARDS}"
-        if quality._done(out, "shortref", shard, ("id",)):
+    for k in range(qask.TEACHERS):
+        out = teacher_root(ctx) / f"t{k}"
+        if (out / f"_done.teacher.{k}of{qask.TEACHERS}.json").is_file():
             continue
-        spec = quality.ArmSpec("ref", base.arm, env=base.env)
+        out.mkdir(parents=True, exist_ok=True)
         quality.submit_once(
             ctx,
-            f"{ctx.label}-sref{k}-{ref_root.name[:6]}-{ctx.model.name}"[:60],
-            f"short ref/{shard}",
-            quality._argv(
-                ctx, spec, "shortref", out, ["--shard", f"{k}/{qask.REF_SHARDS}"]
-            ),
+            f"{ctx.label}-teacher{k}-{ctx.model.name}"[:60],
+            f"teacher/{k}of{qask.TEACHERS}",
+            [
+                "env",
+                f"PYTHONPATH={quality.REPO_ROOT / 'python'}:{quality.REPO_ROOT / 'scripts'}",
+                "MLX_ENABLE_TF32=0",
+                sys.executable,
+                "-m",
+                "kldcap.teacher",
+                "--model",
+                str(ctx.model),
+                "--suite",
+                "short",
+                "--out",
+                str(out),
+                "--shard",
+                f"{k}/{qask.TEACHERS}",
+            ],
             ctx.timeout,
         )
     asked = [(s, beside(s.dir(ctx)), tuple(qask.GROUPS)) for s in specs]
-    if split:
-        ref = quality.ArmSpec("ref", base.arm, env=base.env)
-        asked.append((ref, beside(ref_root), (qask.SPLIT,)))
     for spec, root, servers in asked:
         for server in servers:
             if quality._done(
-                root / server, server, "0of1", ("id",), qask.kinds(server)
+                root / server, server, "0of1", ("id",), qask.GROUPS[server]
             ):
                 continue
             quality.submit_once(
@@ -78,25 +109,30 @@ def judge(ref_root: Path, dirs: dict[str, Path], boot: int) -> dict:
 
     qask, qshort = modules()
     ref = qjudge.load_ref(ref_root)
+    skip = qshort.unstable(ref, ref_root)
+    alone = {p: qshort.last_tokens(ref, ref_root, p) for p in ("nudge", "split")}
     paths = {
         p: dict(verdict=j.verdict, cmp=cmp, reason=j.reason, judged=j.doc())
-        for p, (cmp, j) in qshort.against(ref, dirs["base"], dirs["cand"], boot).items()
+        for p, (cmp, j) in qshort.against(
+            ref, dirs["base"], dirs["cand"], boot, skip
+        ).items()
     }
     return dict(
         paths=paths,
         self={
             arm: {
                 p: dict(verdict=j.verdict, cmp=cmp, reason=j.reason, judged=j.doc())
-                for p, (cmp, j) in qshort.consistency(ref, d, boot).items()
+                for p, (cmp, j) in qshort.consistency(ref, d, boot, skip).items()
             }
             for arm, d in dirs.items()
         },
         restored={arm: restored(d) for arm, d in dirs.items()},
         busy={arm: busy(d) for arm, d in dirs.items()},
-        split=(
-            {arm: qshort.split_cost(ref, ref_root, d) for arm, d in dirs.items()}
-            if any((ref_root / qask.SPLIT).glob("_done.*.json"))
-            else {}
+        teacher=dict(
+            prompts=len(alone["nudge"]),
+            unstable=len(skip),
+            nudge=_spread(alone["nudge"]),
+            split=_spread(alone["split"]),
         ),
     )
 
@@ -186,12 +222,11 @@ def lines(doc: dict) -> list[str]:
         out.append(
             f"  busy server: {b['cancelled']} requests cancelled, {b['evicted']} checkpoints evicted, {b['shared']} restores on a cache entry's own buffers, {b['pending_write']} served from a write still queued"
         )
-        for p, x in doc["split"].get(arm, {}).items():
-            out.append(
-                f"  {p:14} first tokens, mean KL to fp32 (median): fp32 behind the same cuts {_kl(x['fp32_split'])} (same first choice {x['fp32_same_top1']:.3f}); "
-                f"{arm} one span {_kl(x['cold_one_span'])}, restored {_kl(x['restored_one_span'])}, restored against fp32 behind the cuts {_kl(x['restored_split'])}"
-                f"; {100 * x['same_cut']:.0f} % cut at the same place"
-            )
+    t = doc["teacher"]
+    out.append(
+        f"  exact float32 against itself on the first answer token, KL median (largest): one unit of the input {_kl(t['nudge'])}, in two spans {_kl(t['split'])}; "
+        f"{t['unstable']} of {t['prompts']} prompts are not fixed by the model and judge nobody"
+    )
     out.append(
         "  not seen here: the replay of a repeated prompt's last tokens, which production uses, is switched off in this suite"
     )
@@ -205,13 +240,18 @@ def lines(doc: dict) -> list[str]:
     return out
 
 
+def _spread(kl: dict[str, float]) -> dict:
+    v = sorted(kl.values()) or [0.0]
+    return dict(median=v[len(v) // 2], max=v[-1])
+
+
 def _kl(x: dict) -> str:
-    return f"{x['mean']:.4f} ({x['median']:.4f})"
+    return f"{x['median']:.4f} ({x['max']:.2f})"
 
 
-def calibrate(a, ctx: Ctx, ref_root: Path, base: ArmSpec) -> int:
-    """``--paths short --calibrate``: the base captured twice and one neutral arm, each against the base, and the split reference. It shows whether a sound
-    candidate passes, how far two runs of one commit lie apart (``qshort.SE_SCALE``), and what a cut costs in fp32."""
+def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
+    """``--paths short --calibrate``: the base captured twice and one neutral arm, each against the base. It shows whether a sound
+    candidate passes and how far two runs of one commit lie apart (``qshort.SE_SCALE``)."""
     from . import quality
 
     _, qshort = modules()
@@ -220,21 +260,21 @@ def calibrate(a, ctx: Ctx, ref_root: Path, base: ArmSpec) -> int:
         quality.ArmSpec("again", base.arm, env=base.env, suffix=".again"),
         quality.ArmSpec("n-ulp1", base.arm, "n-ulp=1", base.env),
     ]
-    ensure(ctx, ref_root, arms, split=True)
+    ensure(ctx, arms)
     if ctx.jobs and a.no_wait:
         print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
         return quality.EXIT["PENDING"]
     bad = quality.collect(ctx)
     dirs = {s.name: beside(s.dir(ctx)) for s in arms}
     if not bad:
-        bad, _ = quality.capture_health(ctx.gq, [beside(ref_root), *dirs.values()])
+        bad, _ = quality.capture_health(ctx.gq, [teacher_root(ctx), *dirs.values()])
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]
     refused = 0
     for name in ("again", "n-ulp1"):
         doc = judge(
-            beside(ref_root), {"base": dirs["base"], "cand": dirs[name]}, a.boot
+            teacher_root(ctx), {"base": dirs["base"], "cand": dirs[name]}, a.boot
         )
         print(f"{name} against the base ({ctx.model.name}, {a.base})")
         for p, x in doc["paths"].items():
@@ -257,22 +297,22 @@ def calibrate(a, ctx: Ctx, ref_root: Path, base: ArmSpec) -> int:
     return quality.EXIT["PASS" if not refused else "INCONCLUSIVE"]
 
 
-def alone(a, ctx: Ctx, ref_root: Path, specs: list[ArmSpec]) -> int:
-    """``--paths short``: only this suite, without the main reference. Never a PASS: the other paths were not asked."""
+def alone(a, ctx: Ctx, specs: list[ArmSpec]) -> int:
+    """``--paths short``: only this suite, without the main paths. Never a PASS: the other paths were not asked."""
     from . import quality
 
-    ensure(ctx, ref_root, specs)
+    ensure(ctx, specs)
     if ctx.jobs and a.no_wait:
         print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
         return quality.EXIT["PENDING"]
     dirs = {s.name: beside(s.dir(ctx)) for s in specs}
     bad = quality.collect(ctx)
     if not bad:
-        bad, _ = quality.capture_health(ctx.gq, [beside(ref_root), *dirs.values()])
+        bad, _ = quality.capture_health(ctx.gq, [teacher_root(ctx), *dirs.values()])
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]
-    doc = judge(beside(ref_root), dirs, a.boot)
+    doc = judge(teacher_root(ctx), dirs, a.boot)
     print(f"short prompts only  model={ctx.model.name}  base={a.base} cand={a.cand}")
     for p, x in doc["paths"].items():
         j = x["judged"]

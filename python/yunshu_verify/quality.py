@@ -679,18 +679,16 @@ def run(a) -> int:
     if cand and untraced(ctx, cand, only):
         cand.suffix = ".ran"
     if only == ("short",) and a.calibrate:
-        return quality_short.calibrate(a, ctx, ref_dir(ctx, base_arm, everywhere), base)
+        return quality_short.calibrate(a, ctx, base)
     if cand and only == ("short",):
-        return quality_short.alone(
-            a, ctx, ref_dir(ctx, base_arm, everywhere), [base, cand]
-        )
+        return quality_short.alone(a, ctx, [base, cand])
     ref_root = ensure_ref(ctx, base_arm, everywhere)
     for spec in need:
         ensure(ctx, spec, only)
     short = cand is not None and (not only or "short" in only)
     if short:
         assert cand is not None
-        quality_short.ensure(ctx, ref_root, [base, cand])
+        quality_short.ensure(ctx, [base, cand])
     if ctx.jobs and a.no_wait:
         print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
         return EXIT["PENDING"]
@@ -702,7 +700,10 @@ def run(a) -> int:
         ref = qjudge.load_ref(ref_root)
         dirs = {s.name: s.dir(ctx) for s in need}
         beside = (
-            [quality_short.beside(d) for d in (ref_root, *dirs.values())]
+            [
+                quality_short.teacher_root(ctx),
+                *(quality_short.beside(d) for d in dirs.values()),
+            ]
             if short
             else []
         )

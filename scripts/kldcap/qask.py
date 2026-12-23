@@ -49,7 +49,7 @@ MIN_REJECTED = 200  # verify windows with a rejected token an arm must have run
 MIN_CACHED = 32  # a warm request that restored less did not test a restore
 MIN_WARM_SHARE = 0.9
 END = "<|im_end|>"
-REF_SHARDS = 2
+TEACHERS = 2  # jobs the fp32 teacher of these windows is split into
 
 _COLD = {
     "YUNSHU_DRAFT": "off",
@@ -67,14 +67,7 @@ SETTINGS = {
     "H": _WARM,  # the prefix cache as production runs it: replies are stored for the next turn
     # memory for a few checkpoints, the others go to the disk: a write that is still queued is served, adopted and evicted (the SPEC-67 faults)
     "I": {**_WARM, "YUNSHU_APC_MEMORY_GB": "1", "YUNSHU_APC_DISK": "1"},
-    # the fp32 reference behind the cuts of the same cache: what a cut costs without any served arithmetic (``--calibrate``)
-    "T": {
-        **_WARM,
-        "YUNSHU_PREFILL_ATTENTION": "stock",
-        "YUNSHU_QSA_SPARSE_PREFILL": "0",
-    },
 }
-SPLIT = "T"
 
 
 def corpus() -> tuple[list[dict], str]:
@@ -87,11 +80,6 @@ def sha() -> str:
     for f in (Path(__file__), Path(qplan.__file__)):
         h.update(f.read_bytes())
     return h.hexdigest()[:12]
-
-
-def kinds(server: str) -> tuple[str, ...]:
-    """The request groups a server is asked. The split reference is asked what ``H`` is."""
-    return GROUPS.get("H" if server == SPLIT else server, ("ref",))
 
 
 def wrong_draft(forced: list[int], at: int, k: int, turn: int) -> tuple[list[int], int]:
@@ -173,10 +161,6 @@ def build(tok, rows: list[dict], server: str) -> list[qplan.Group]:
         elif server == "G":
             rejected += [qplan.Group("shortreject", [r]) for r in rejects]
     return out + rejected
-
-
-def reference(tok, rows: list[dict]) -> list[qplan.Group]:
-    return qplan.reference_group(tok, rows)
 
 
 def warm_check(results: dict[str, dict]) -> None:

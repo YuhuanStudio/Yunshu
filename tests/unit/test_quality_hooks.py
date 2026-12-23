@@ -149,3 +149,46 @@ def test_an_ulp_flip_changes_a_few_entries_by_one_unit_in_the_last_place():
     assert 0.5 / 64 < moved.mean() < 2 / 64
     assert (np.array(qhooks.flip_ulps(x, 1).view(mx.uint16)) == b).all()
     assert (np.array(qhooks.flip_ulps(x, 2).view(mx.uint16)) != b).any()
+
+
+def test_the_teacher_is_float32_everywhere_and_scores_like_one_forward(monkeypatch):
+    """Every parameter and layer output is float32; a prompt in two spans and the nudged input are runs of the same window."""
+    import pytest
+
+    pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
+    from kldcap import teacher
+
+    from tests.support.round_driver_flashnext_support import make_tiny
+
+    before = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    try:
+        lm, _ = make_tiny()
+        cls = type(lm.model.layers[0])
+        monkeypatch.setattr(cls, "__call__", cls.__call__)  # put back afterwards
+        lm.set_dtype(mx.bfloat16)  # as a served checkpoint
+        t = object.__new__(teacher.Teacher)
+        t.lm, t.layers, t.attention = lm, set(), [1]
+        teacher.widen(lm)
+        from mlx.utils import tree_flatten
+
+        assert not {str(a.dtype) for _, a in tree_flatten(lm.parameters())} & {
+            "mlx.core.bfloat16",
+            "mlx.core.float16",
+        }
+        teacher.watch_layers(lm, t.layers)
+        ids = [1 + (5 * i) % 60 for i in range(150)]
+        whole = t.record(ids)
+        assert whole["pos"].tolist() == list(range(150))
+        assert whole["next_lp"][:-1].max() <= 0 and np.isnan(whole["next_lp"][-1])
+        last = t.record(ids, at=[149], cuts=(teacher.cut_of(150),))
+        assert teacher.cut_of(150) == 128 and last["pos"].tolist() == [149]
+        np.testing.assert_allclose(last["lp"][0], whole["lp"][149], atol=1e-2)
+        nudged = t.record(ids, at=[70, 149], nudge=True)
+        assert nudged["pos"].tolist() == [70, 149]
+        t.check()
+        t.layers.add("mlx.core.bfloat16")
+        with pytest.raises(RuntimeError, match="not exact float32"):
+            t.check()
+    finally:
+        mx.set_default_device(before)
