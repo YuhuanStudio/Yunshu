@@ -341,8 +341,11 @@ def test_split_prefill_preserves_narrow_gate_launch_and_sum_reuse(monkeypatch, r
 
 @pytest.mark.m5_gpu
 @pytest.mark.parametrize("bits", [2, 3, 4, 5, 6, 8])
-def test_nax_lane_matmul_equals_stock_quantized_matmul(monkeypatch, bits):
-    """2026-11-11: every lane bit width runs NAX bit-identically to MLX (2-bit is the Flash-Next base)."""
+def test_nax_lane_matmul_is_the_fp32_product_of_the_stored_weight(monkeypatch, bits):
+    """Every lane bit width is as close to fp32 arithmetic on the dequantized weight as bf16 allows (2-bit is the Flash-Next base).
+
+    Stock MLX is not the reference: on the M5 its own ``quantized_matmul`` at 4, 6 and 8 bits errs 4.5 times more
+    (mean 0.0051 against 0.0011, mlx 0.33.0.dev20261219), so bit equality with it fails there."""
     import mlx.core as mx
 
     from yunshu_engine.kernels.tensorfold import lane_qmm
@@ -357,11 +360,16 @@ def test_nax_lane_matmul_equals_stock_quantized_matmul(monkeypatch, bits):
     w = (mx.random.normal((1024, 2560)) * 0.02).astype(mx.bfloat16)
     wq, s, b = mx.quantize(w, group_size=64, bits=bits)
     x = mx.random.normal((1024, 2560)).astype(mx.bfloat16)
-    ref = mx.quantized_matmul(x, wq, s, b, transpose=True, group_size=64, bits=bits)
     tiled = lane_qmm.tile_weight(wq, lane_qmm.NT, 64, bits=bits)
     got = nax_prefill.matmul(x, tiled, lane_qmm.pack_scales(s, b), bits=bits)
     assert nax_prefill.eligible(1024, 2560, 1024, bits, 64, True)
-    assert mx.array_equal(ref, got).item()
+    dense = mx.dequantize(wq, s, b, group_size=64, bits=bits, dtype=mx.float32)
+    exact = x.astype(mx.float32) @ dense.T
+
+    def error(a):
+        return mx.abs(a.astype(mx.float32) - exact).mean().item()
+
+    assert error(got) <= 1.02 * error(exact.astype(mx.bfloat16))
 
 
 def test_an_m5_on_an_old_macos_or_without_nax_kernels_cannot_enable(monkeypatch):
