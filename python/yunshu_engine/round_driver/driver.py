@@ -2092,14 +2092,8 @@ class RoundDriver:
                     r.reference_point = None
         alone = len(gone) == 1 and not self.rows
         for r in gone:
-            if not (
-                r.finished
-                and not r.faulted
-                and r.apc is not None
-                and self.finish_hook is not None
-            ):
-                continue
-            self._store_reply(r, alone)
+            if r.finished and not r.faulted and self.finish_hook is not None:
+                self._store_reply(r, alone)
         if alone and gone[0].cache:
             # The last row leaves with its own K/V buffers that no store took: pool them for the next request's
             # cache hit, as the runner's _finish does (restore writes into a pooled buffer instead of allocating
@@ -2120,7 +2114,8 @@ class RoundDriver:
         caches (and its head's) copied out first; beside other rows that copy is made only for a reply the store
         takes and that the memory gate has room for (``reply_room``)."""
         wanted = (
-            row.req.use_apc
+            row.apc is not None
+            and row.req.use_apc
             and row.req.cache_store
             and len(row.context) > len(row.req.ids)
         )
@@ -2131,8 +2126,10 @@ class RoundDriver:
         # rows in shared slots (the packed set, whatever its prefill returns) give their K/V back as a copy; the
         # generic layer's rows keep their own caches (``per_token_rows``, no slots to cut)
         packed = self.layer.caps.slot_decode and self.batch.packed_slot_rows
-        if row.slot is not None and (
-            (packed and wanted) or not self.layer.caps.per_token_rows
+        if (
+            row.apc is not None
+            and row.slot is not None
+            and ((packed and wanted) or not self.layer.caps.per_token_rows)
         ):
             try:
                 self.batch.cut_out(row)
