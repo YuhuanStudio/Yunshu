@@ -236,7 +236,7 @@ def _fake_runner(calls, exc=None):
             return None
 
     class Ledger:
-        def want_idle_models(self, decision, waits, background):
+        def want_idle_models(self, decision, waits, gate, background):
             pass
 
         def go_for(self, gate, estimate, lives, committed, background):

@@ -2701,6 +2701,7 @@ class BatchRunner(SliceHost):
         self.ledger.want_idle_models(
             decision,
             lambda: not job.terminal and job.stats.queue_reason is not None,
+            gate=gate,
             background=POLICY.is_background(job.priority),
         )
         if held_s >= HELD_MAX_S and not (

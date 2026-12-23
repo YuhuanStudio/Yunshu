@@ -211,14 +211,11 @@ class Presence:
     # A held request is judged on a host reading up to 0.5 s old: the next row is given up only after a reading
     # that shows what the last one gave back.
     YIELD_EVERY_S = 1.0
-    # how long ``want`` lasts: the lease loop looks every 2 s
-    WANT_S = 4.0
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._served, self._held = _Count(), _Count()
         self._yielded_at = float("-inf")
-        self._wanted_until = 0.0
         # jobs outside the server hold memory: they are ended before any background row
         self.external_holds: Callable[[], bool] = lambda: False
         # runners also answer for rows no HTTP request stands behind (realtime, detached responses, embedding use)
@@ -232,13 +229,6 @@ class Presence:
         """An interactive request that is no row of a runner waits for memory until ``leave``."""
         return _Held(self._held)
 
-    def want(self) -> None:
-        """A request that already runs needs memory background work holds: for ``WANT_S``, or until a job went for it."""
-        self._wanted_until = time.monotonic() + self.WANT_S
-
-    def want_met(self) -> None:
-        self._wanted_until = 0.0
-
     def add_runner(self, runner: _Runner) -> None:
         with self._lock:
             self._runners.add(runner)
@@ -251,8 +241,8 @@ class Presence:
         return any(r.interactive_work() for r in runners)
 
     def memory_wanted(self) -> bool:
-        """An interactive request is held for memory somewhere, or runs short of it: background work gives its own up."""
-        if self._held.n > 0 or time.monotonic() < self._wanted_until:
+        """An interactive request is held for memory somewhere: background rows give theirs up."""
+        if self._held.n > 0:
             return True
         with self._lock:
             runners = list(self._runners)

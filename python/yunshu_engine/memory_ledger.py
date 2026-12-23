@@ -204,9 +204,10 @@ class MemoryLedger:
         self._admission: HostAdmission | None = None
         self._idle: IdleMemory | None = None
         # Set by the model manager: unload idle models that give back what ``missing()`` says, asked again just before.
-        # ``must``: the request cannot be served else. It returns at once.
-        self.unload_idle_models: Callable[[Callable[[], int], bool], None] = (
-            lambda missing, must: None
+        # ``least``: None for a request that runs already. Else it cannot be served without: what has to come at least,
+        # when all idle models are not enough for ``missing()``. It returns at once.
+        self.unload_idle_models: Callable[[Callable[[], int], int | None], None] = (
+            lambda missing, least: None
         )
         # The residency budget the model manager loads against (None = unlimited); set by whoever hosts models.
         self.budget_bytes: int | None = None
@@ -562,6 +563,7 @@ class MemoryLedger:
         decision: Decision,
         waits: Callable[[], bool],
         *,
+        gate: HostAdmission | None = None,
         background: bool = False,
     ) -> None:
         """A request is held although nothing of ours runs: the memory is not there even with idle memory compressed.
@@ -569,7 +571,9 @@ class MemoryLedger:
         if background or POLICY.is_background(current_priority.get()):
             return
         if decision.idle and (short := decision.short_bytes) > 0:
-            self.unload_idle_models(lambda: short if waits() else 0, True)
+            # a part of the model that goes may have been counted as room already
+            sure = short + (gate or self.admission()).perhaps_ours()
+            self.unload_idle_models(lambda: sure if waits() else 0, short)
 
     def go_for(
         self,
@@ -581,21 +585,17 @@ class MemoryLedger:
         background: bool = False,
     ) -> None:
         """A request has just been admitted. What it needs may be there only by compressing our own idle model, and then
-        the next chat with that model waits for it to come back. So something of ours that can go goes instead, while
-        the request already runs: leased jobs and background rows, else idle models when most of their size is
-        missing. Nothing goes for a small amount."""
+        the next chat with that model waits for it to come back. So idle models of which most is missing are unloaded
+        instead, while the request already runs, and of the others it is noted that they may be slow at first. Nothing
+        happens for a small amount. (While a leased job runs our models stay wired, and nothing is missing here.)"""
         if background or POLICY.is_background(current_priority.get()):
             return
         missing = gate.missing_without_ours(
             int(estimate * (1 + ESTIMATE_MARGIN))
             + (self.committed_bytes() if committed is None else committed)
         )
-        if missing < COMPRESS_FREELY_BYTES:
-            return
-        if PRESENCE.background_holds_memory():
-            PRESENCE.want()
-        else:
-            self.unload_idle_models(lambda: missing if lives() else 0, False)
+        if missing >= COMPRESS_FREELY_BYTES:
+            self.unload_idle_models(lambda: missing if lives() else 0, None)
 
     async def _make_room(self, estimate: int) -> None:
         """Admission counts evictable caches as room; before the work runs they are given back if the room beyond

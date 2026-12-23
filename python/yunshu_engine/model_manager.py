@@ -27,7 +27,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
@@ -61,9 +61,14 @@ ROOM_POLL_S = 0.25
 # a request held for memory asks for idle models this often at most
 SPARE_EVERY_S = 1.0
 # Unload an idle model instead of letting macOS compress a part of it only when at least this share of it is missing.
-# Weights do not compress, so the part goes to the SSD and back (43 GB came back in 16.6 s, 2.6 GB/s, and it was written
-# before); loading runs at about 2 GB/s (Qwen4, 36 GiB in 15 to 22 s). Both cost the same at about 0.7 of the size.
+# A choice, not a measurement. The two measured rates alone (43 GB came back in 16.6 s, 2.6 GB/s; Qwen4 loads its 36 GiB
+# in 15 to 22 s, about 2 GB/s) say never: having all of it brought back is still quicker than loading it. What they leave
+# out speaks for unloading: weights do not compress, so the part is written to the SSD first, while the load or the
+# request that needs the room waits for it; it wears the SSD; and a model that is mostly out comes back page by page
+# during the first tokens. The rate of that write was not measured: it takes real memory pressure on a Mac in use. At
+# 3 GB/s both ways cost the same at 0.7. What counts as missing is an upper bound, one more reason not to go lower.
 UNLOAD_SHARE = 0.7
+TAKEN_SHOWN_S = 60.0  # how long after its next use the status says why a model was slow
 LEAST_LOSS_MODELS = 10  # all sets of so many are tried
 
 
@@ -429,6 +434,9 @@ class ModelEntry:
     leases: int = 0
     # The request scopes among them.
     holders: list[LeaseScope] = field(default_factory=list)
+    # A load or a request took memory while this model was idle, and macOS may have moved a part of the model to the SSD:
+    # its next first token is slow then. Kept for ``TAKEN_SHOWN_S`` after its next use (see ``taken_from``).
+    taken: dict[str, Any] | None = None
     # The ledger's weights claim of a loaded model (its ``estimated_bytes``); released on unload / failed load.
     lease: Lease | None = None
 
@@ -856,12 +864,11 @@ class ModelManager:
             scope.add(entry)  # no await between load completion and the lease
         return engine
 
-    def hold_loaded(self, entry: ModelEntry) -> None:
-        """The request (or the session of a socket) uses a model it found loaded: it holds it like one it asked for, so it
-        cannot be unloaded between two turns."""
+    def hold_loaded(self, entry: ModelEntry) -> bool:
+        """The request (or the session of a socket or a call) uses a model it found loaded: it holds it like one it asked
+        for, so it cannot be unloaded between two turns. False: nothing holds it, no request is open here."""
         scope = _lease_scope_var.get()
-        if scope is not None and scope not in entry.holders:
-            scope.add(entry)
+        return scope is not None and (scope in entry.holders or scope.add(entry))
 
     def cancel_load(self, model_id: str) -> bool:
         """End a load: one that waits for room at its next look, an executing one by safe disposal (its MLX executor
@@ -1449,7 +1456,10 @@ class ModelManager:
             )
             if ours >= COMPRESS_FREELY_BYTES:
                 rest = [e for e in kept if e not in victims]
-                victims += self._least_loss(rest, ours, must=False)
+                instead = self._least_loss(rest, ours, must=False)
+                if not instead:
+                    self._left_to_macos(ours, f"loading {entry.model_id}", but=victims)
+                victims += instead
         else:
             wait.ours = self._ledger.working() or any(
                 self._held(e) or idle_state(e.engine) == "active"
@@ -1620,13 +1630,13 @@ class ModelManager:
         keep-alive / TTL unload. Runs until cancelled."""
         loop = asyncio.get_running_loop()
 
-        def spare(missing: Callable[[], int], must: bool) -> None:
+        def spare(missing: Callable[[], int], least: int | None) -> None:
             # any thread; a held request asks at every poll
             now = time.monotonic()
             if now - self._sparing >= SPARE_EVERY_S:
                 self._sparing = now
                 asyncio.run_coroutine_threadsafe(
-                    self.unload_idle_models(missing, must), loop
+                    self.unload_idle_models(missing, least), loop
                 )
 
         self._ledger.unload_idle_models = spare
@@ -1651,6 +1661,39 @@ class ModelManager:
                 logger.error("model manager sweep failed", exc_info=True)
             await asyncio.sleep(poll_s)
 
+    def _left_to_macos(
+        self, nbytes: int, by: str, *, but: Iterable[ModelEntry] = ()
+    ) -> None:
+        """Note on our idle models that macOS may compress a part of them for ``by``: at most ``nbytes`` in all. Without it
+        the slow first token that follows has no reason anybody can see."""
+        idle = [
+            e
+            for e in self._loaded()
+            if e not in but and not self._held(e) and idle_state(e.engine) == "idle"
+        ]
+        if not idle:
+            return
+        for e in idle:
+            e.taken = {"at": time.time(), "since": time.monotonic(), "by": by}
+            e.taken["bytes_at_most"] = min(nbytes, e.estimated_bytes)
+        logger.warning(
+            "Memory: up to %.1f GiB of idle models (%s) may be moved to the SSD for %s; the first token after that is slower",
+            nbytes / GIB,
+            ", ".join(e.model_id for e in idle),
+            by,
+        )
+
+    @staticmethod
+    def taken_from(entry: ModelEntry) -> dict[str, Any] | None:
+        """What ``_left_to_macos`` noted, until a minute after the model was used again."""
+        t = entry.taken
+        if t is None or not entry.is_loaded:
+            return None
+        used = entry.last_access
+        if used > t["since"] and time.monotonic() - used > TAKEN_SHOWN_S:
+            return None
+        return {k: t[k] for k in ("at", "by", "bytes_at_most")}
+
     @staticmethod
     def _least_loss(
         order: list[ModelEntry], missing: int, *, must: bool
@@ -1658,26 +1701,44 @@ class ModelManager:
         """The idle models to unload for ``missing`` bytes: the set with the smallest size that gives them back, of equal
         ones the least recently used. Empty when all of them are not enough. ``must`` False: empty as well when less than
         ``UNLOAD_SHARE`` of that set is missing; it is cheaper then to let macOS compress that part."""
+        # of any number of models: the oldest that are enough, without those that turn out not to be needed
         best: list[ModelEntry] = []
         size = 0
+        for e in order:
+            if size >= missing:
+                break
+            best.append(e)
+            size += e.estimated_bytes
+        if size < missing:
+            return []
+        for e in sorted(best, key=lambda e: -e.estimated_bytes):
+            if size - e.estimated_bytes >= missing:
+                best.remove(e)
+                size -= e.estimated_bytes
         for n in range(1, len(order[:LEAST_LOSS_MODELS]) + 1):
             for some in itertools.combinations(order[:LEAST_LOSS_MODELS], n):
                 total = sum(e.estimated_bytes for e in some)
-                if total >= missing and (not best or total < size):
+                if missing <= total < size:
                     best, size = list(some), total
         return best if must or missing >= UNLOAD_SHARE * size else []
 
     async def unload_idle_models(
-        self, missing: Callable[[], int], must: bool
+        self, missing: Callable[[], int], least: int | None
     ) -> list[str]:
         """Unload models nobody uses for a request that lacks ``missing()`` bytes, asked again here: the request may have
-        been served or have left meanwhile. Returns the ids."""
+        been served or have left meanwhile. ``least``: see ``MemoryLedger.unload_idle_models``. Returns the ids."""
         gone: list[str] = []
         async with self._lock:
             short = missing()
             if short <= 0:
                 return gone
-            for e in self._least_loss(self._eviction_order(), short, must=must):
+            order = self._eviction_order()
+            some = self._least_loss(order, short, must=least is not None)
+            if least is not None:
+                some = some or self._least_loss(order, least, must=True)
+            elif not some:
+                self._left_to_macos(short, "a request")
+            for e in some:
                 if await self._unload_model_locked(e.model_id):
                     gone.append(e.model_id)
                     self._eviction_stats["pressure_evictions"] += 1
@@ -2114,7 +2175,7 @@ class ModelManager:
         """
         # No new load starts from here, whether or not a model is resident yet
         self._shutting_down = True
-        self._ledger.unload_idle_models = lambda missing, must: None
+        self._ledger.unload_idle_models = lambda missing, least: None
         # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):
             event.set()

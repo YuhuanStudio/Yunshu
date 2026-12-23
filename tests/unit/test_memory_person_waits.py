@@ -85,14 +85,8 @@ def _gate(mac: Mac) -> ma.MemoryGate:
 
 
 @macs
-@pytest.mark.parametrize("beside", [None, "a small idle model", "a leased job"])
-def test_admission_after_a_pause(mac, beside, monkeypatch):
+def test_admission_after_a_pause(mac):
     """Served at once wherever it was, whatever of ours could go; and nothing is asked to go for a little."""
-    from yunshu_engine import memory_ledger
-
-    presence = Presence()
-    presence.external_holds = lambda: beside == "a leased job"
-    monkeypatch.setattr(memory_ledger, "PRESENCE", presence)
     need = int(mac.request * GIB * (1 + ma.ESTIMATE_MARGIN))
     gate = _gate(mac)
     before = need <= mac.available * GIB
@@ -101,15 +95,14 @@ def test_admission_after_a_pause(mac, beside, monkeypatch):
 
     asked = []
     ledger = MemoryLedger(read=lambda: mac.host)
-    ledger.unload_idle_models = lambda missing, must: asked.append((missing(), must))
+    ledger.unload_idle_models = lambda missing, least: asked.append((missing(), least))
     ledger.go_for(gate, int(mac.request * GIB), lambda: True, committed=0)
-    missing = need - max(mac.unclaimed, mac.available - mac.ours) * GIB
-    worth = missing >= ma.COMPRESS_FREELY_BYTES
-    if beside == "a leased job":
-        assert presence.memory_wanted() is worth and asked == []
+    missing = need - int(max(mac.unclaimed, mac.available - mac.ours) * GIB)
+    if missing < ma.COMPRESS_FREELY_BYTES:
+        assert asked == []
     else:
-        assert not presence.memory_wanted()
-        assert [must for _, must in asked] == ([False] if worth else [])
+        ((amount, least),) = asked
+        assert least is None and abs(amount - missing) <= 1
 
 
 @macs
@@ -155,7 +148,10 @@ def test_a_long_turn_keeps_its_checkpoint(mac):
 @pytest.mark.parametrize("size", [1.5, 0.45, 1.0])
 def test_loading_a_second_model(mac, size, pinned, monkeypatch):
     """``size``: 1.5 GiB (speech), or that share of all that can be handed out. The chat model goes only when the load
-    needs it, or when most of it would be compressed instead; a pinned one never. The load does not wait."""
+    needs it, or when most of it would be compressed instead; a pinned one never. The load does not wait.
+
+    Here a line may differ from the old rule on purpose: it kept both and compressed most of the chat model. The expected
+    value is the rule's own formula, so this shows the wiring, not that ``UNLOAD_SHARE`` is right; that is a choice."""
     if not mac.ours:
         pytest.skip("no model is loaded")
     presence = Presence()
@@ -232,6 +228,17 @@ def test_the_set_of_idle_models_with_the_smallest_loss(missing, must, expected):
     ]
     got = ModelManager._least_loss(order, missing * GIB, must=must)
     assert [e.id for e in got] == expected
+
+
+def test_twelve_small_models_can_go_together():
+    """Only the ten oldest were looked at: a request that needed eleven got none."""
+    order = [SimpleNamespace(id=n, estimated_bytes=GIB) for n in range(12)]
+    pick = ModelManager._least_loss
+    assert [e.id for e in pick(order, 11 * GIB, must=True)] == list(range(11))
+    assert pick(order, 13 * GIB, must=True) == []
+    order.append(SimpleNamespace(id="big", estimated_bytes=30 * GIB))
+    assert len(pick(order, 11 * GIB, must=True)) == 11  # not the big one
+    assert [e.id for e in pick(order, 20 * GIB, must=True)] == ["big"]
 
 
 def test_a_request_that_did_not_fit_before_is_held_then_refused_as_before():
