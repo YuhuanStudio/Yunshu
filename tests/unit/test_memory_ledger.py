@@ -456,36 +456,63 @@ def test_a_busy_refusal_is_a_503_with_retry_after():
     assert (info.status, info.retryable, info.kind) == (503, True, "memory_busy")
 
 
+def _over_ledger(monkeypatch, active_gib, budget_gib=60):
+    active = [active_gib * GIB]
+    ledger = MemoryLedger()
+    ledger.budget_bytes = budget_gib * GIB
+    monkeypatch.setattr(ledger, "active_bytes", lambda: active[0])
+    return ledger, active
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("loaded", [["a"], ["a", "b"]])
 async def test_caches_are_given_back_before_a_model_is_unloaded(loaded, monkeypatch):
     """B-046: a heavy app opens beside an idle server: the caches go first, and even a lone model gives them back."""
-    active = [70 * GIB]
-    ledger = MemoryLedger()
-    ledger.budget_bytes = 60 * GIB
-    monkeypatch.setattr(ledger, "active_bytes", lambda: active[0])
+    ledger, active = _over_ledger(monkeypatch, 70)
     asked = []
 
-    async def areclaim(want):
+    def reclaim(want):
         asked.append(want)
         active[0] -= want
         return want
 
-    monkeypatch.setattr(ledger, "areclaim", areclaim)
+    ledger.register_source("apc", "cache", lambda: 0, evictable=True, reclaim=reclaim)
     evictor = _Evictor({"active": active[0]}, list(loaded))
     assert await ledger.enforce(evictor) == []
     assert asked == [10 * GIB]
 
 
 @pytest.mark.asyncio
-async def test_a_model_is_unloaded_when_the_caches_are_not_enough(monkeypatch):
-    active = [90 * GIB]
-    ledger = MemoryLedger()
-    ledger.budget_bytes = 60 * GIB
-    monkeypatch.setattr(ledger, "active_bytes", lambda: active[0])
+async def test_bytes_the_writer_still_holds_keep_the_model(monkeypatch):
+    ledger, active = _over_ledger(monkeypatch, 66)
+    held = [6 * GIB]
+    ledger.register_source(
+        "apc",
+        "cache",
+        lambda: 0,
+        evictable=True,
+        reclaim=lambda w: 0,
+        coming=lambda: held[0],
+    )
+    evictor = _Evictor({"active": active[0]}, ["a", "b"])
+    assert await ledger.enforce(evictor) == []  # the poll waits for the next pass
+    assert evictor.evicted == []
 
-    async def areclaim(want):
-        return 0
+    # after a load the writer is waited for; what it frees keeps the model
+    async def land():
+        held[0], active[0] = 0, 60 * GIB
+
+    landing = asyncio.get_running_loop().call_later(
+        0.3, lambda: asyncio.ensure_future(land())
+    )
+    assert await ledger.enforce(evictor, exclude="new") == []
+    landing.cancel()
+    assert evictor.evicted == []
+
+
+@pytest.mark.asyncio
+async def test_a_model_is_unloaded_when_the_caches_are_not_enough(monkeypatch):
+    ledger, active = _over_ledger(monkeypatch, 90)
 
     class Evict:
         def loaded_evictable(self):
@@ -495,5 +522,4 @@ async def test_a_model_is_unloaded_when_the_caches_are_not_enough(monkeypatch):
             active[0] -= 40 * GIB
             return "old"
 
-    monkeypatch.setattr(ledger, "areclaim", areclaim)
     assert await ledger.enforce(Evict()) == ["old"]

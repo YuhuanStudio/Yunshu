@@ -563,10 +563,16 @@ PIPELINE_BLOCKERS = {
 
 
 def _row_broke(row: _Row, exc: BaseException) -> None:
-    """Record that one row's own code raised. Running out of memory is nobody's own fault and goes up."""
-    if isinstance(exc, MemoryError) or metal_oom_refusal(exc) is not None:
+    """Record that one row's own code raised. A processor that reads a value evaluates the whole step's graph, so a GPU
+    failure (timeout, hang, refused allocation) surfaces there too: that is nobody's own fault and goes up."""
+    text = str(exc)
+    if (
+        isinstance(exc, MemoryError)
+        or text.startswith(("[METAL]", "[metal::"))
+        or metal_oom_refusal(exc) is not None
+    ):
         raise exc
-    logger.warning("a request's processor or constraint failed: %r", exc)
+    logger.warning("a request's processor or constraint failed: %r", exc, exc_info=True)
     fallbacks.record("row_code_failed", repr(exc))
     exc.__traceback__ = None  # its frames hold the step's arrays
     row.code_fault = exc
@@ -2475,6 +2481,15 @@ class RoundDriver:
     def step(self) -> list[Event]:
         stall_reporter.beat()
         self.failed = []
+        for row in [r for r in self.rows if r.broken]:
+            # a failed window could not be undone (the decode set's mark): it must not be stepped again
+            self.remove(row.req.handle, failed=True)
+            self.failed.append(
+                (
+                    row.req.handle,
+                    RuntimeError("the request's state is unusable after a failed step"),
+                )
+            )
         try:
             return self._step_impl()
         finally:
