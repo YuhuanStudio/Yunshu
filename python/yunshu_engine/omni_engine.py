@@ -138,6 +138,7 @@ class OmniEngine:
         processor: Any = None,
         runner: Any = None,
         suppress_ids: list[int] | None = None,
+        lease: Any = None,
     ) -> None:
         # Either load from ``model_path`` OR adopt an already-loaded
         # ``(model, processor)`` — the latter lets the voice path reuse the model
@@ -173,6 +174,8 @@ class OmniEngine:
         self._served: Any = None  # the Engine an OmniEngine(path) started
         # token ids the checkpoint's generation_config bans from the Thinker (None: ask the served engine / path)
         self._suppress_ids = suppress_ids
+        # () -> async context manager that keeps the shared model loaded for one turn (the model manager's lease)
+        self._lease = lease or contextlib.nullcontext
 
     def _thinker_processors(self) -> list | None:
         """The checkpoint's default ``suppress_tokens`` ban as the Thinker row's logits processor, as the served
@@ -384,7 +387,16 @@ class OmniEngine:
             logger.debug("warmup audio synthesis failed", exc_info=True)
             return None
 
-    async def stream(
+    async def stream(self, text: str, *args: Any, **kwargs: Any):
+        """One turn (``_stream_turn``), with the shared model held loaded for it."""
+        async with getattr(self, "_lease", contextlib.nullcontext)():
+            async with contextlib.aclosing(
+                self._stream_turn(text, *args, **kwargs)
+            ) as turn:
+                async for chunk in turn:
+                    yield chunk
+
+    async def _stream_turn(
         self,
         text: str,
         image_path: str | None = None,
@@ -536,7 +548,12 @@ class OmniEngine:
             )
         return input_ids, ids, pkw, tap, salt
 
-    async def transcribe(
+    async def transcribe(self, *args: Any, **kwargs: Any) -> str:
+        """``_transcribe_turn``, with the shared model held loaded for it."""
+        async with getattr(self, "_lease", contextlib.nullcontext)():
+            return await self._transcribe_turn(*args, **kwargs)
+
+    async def _transcribe_turn(
         self,
         audio_path: str,
         max_new_tokens: int = 256,
