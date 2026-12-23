@@ -182,3 +182,11 @@ def test_thousands_separator_is_not_a_clause_boundary():
 def test_long_digit_run_is_separated_from_surrounding_speech():
     parts = segments("hello " + "1" * 120 + " goodbye", "e").split("\n")
     assert parts == ["hello", "1" * 60, "1" * 60, "goodbye"]
+
+
+def test_a_kanji_sentence_of_a_japanese_reply_stays_japanese():
+    assert lang_code("a", "af_heart", "東京都渋谷区", None) == "z"
+    said = "こんにちは。住所は次のとおりです。"
+    assert lang_code("a", "af_heart", "東京都渋谷区", None, context=said) == "j"
+    # Chinese before it does not make it Japanese
+    assert lang_code("a", "af_heart", "東京都渋谷区", None, context="你好。") == "z"
