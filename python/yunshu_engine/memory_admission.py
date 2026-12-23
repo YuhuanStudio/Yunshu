@@ -486,6 +486,10 @@ class HostAdmission:
     the kernel pressure level, swap growth and the hard ceiling. ``MemoryGate`` (the LLM runner) adds the KV / prefill estimator on top;
     the ``MemoryLedger`` owns one for the non-LLM engines. One ``decide`` judges both."""
 
+    # bytes jobs outside the server were granted and have not taken yet: off this Mac's free memory, not off this
+    # process's own working set (set by the gateway's lease loop)
+    external_promise: Callable[[], int] = staticmethod(lambda: 0)
+
     def __init__(
         self,
         *,
@@ -567,7 +571,9 @@ class HostAdmission:
         host = self.host()
         limits = []
         if host is not None:
-            limits.append(host.available + self._reclaimable())
+            limits.append(
+                host.available + self._reclaimable() - self.external_promise()
+            )
         cap = self._ceiling_free()
         if cap is not None:
             limits.append(cap)

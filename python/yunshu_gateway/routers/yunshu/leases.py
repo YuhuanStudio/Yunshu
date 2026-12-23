@@ -1,0 +1,97 @@
+"""Leases of jobs outside the server (internal: gpuq is the first client; the interface may still change).
+
+``POST /v1/yunshu/leases {"label", "bytes", "pid", "gpu", "quiet"}`` asks for memory for the process tree of ``pid``; the
+job allocates once the answer is ``granted``. ``GET /v1/yunshu/leases/{id}?wait=25`` answers when the lease changes.
+``DELETE`` gives it back. The server signals these processes, so only this Mac may ask, with an admin key when the server
+has keys.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from yunshu_engine import settings
+from yunshu_engine.external_jobs import ExternalJobs, Lease
+
+from ...auth_guard import check_permission
+from ...local_operator import local_operator
+from ...security import key_store
+
+router = APIRouter(tags=["yunshu"])
+
+POLL_S = 0.1
+
+
+class LeaseRequest(BaseModel):
+    label: str = Field(min_length=1, max_length=80)
+    bytes: int = Field(ge=0)
+    pid: int = Field(gt=1)
+    gpu: bool = False
+    quiet: bool = False
+
+
+def _jobs(request: Request) -> ExternalJobs:
+    if not local_operator(request):
+        raise HTTPException(403, "Job leases are for programs on this Mac only")
+    check_permission(request, "admin")
+    keyed = settings.get("YUNSHU_AUTH_TOKEN") or key_store.get_store().has_keys()
+    if (
+        keyed
+        and not settings.get_bool("YUNSHU_AUTH_DISABLED")
+        and getattr(request.state, "principal", None) is None
+    ):
+        raise HTTPException(401, "Job leases need an admin key")
+    leases = getattr(request.app.state, "job_leases", None)
+    if leases is None:
+        raise HTTPException(503, "The server is still starting")
+    jobs: ExternalJobs = leases.jobs
+    return jobs
+
+
+def _get(jobs: ExternalJobs, lease_id: str) -> Lease:
+    lease = jobs.get(lease_id)
+    if lease is None:
+        raise HTTPException(404, f"Lease '{lease_id}' not found")
+    return lease
+
+
+@router.get("/yunshu/leases")
+async def list_leases(request: Request) -> dict:
+    return {"object": "list", "data": [x.public() for x in _jobs(request).leases()]}
+
+
+@router.post("/yunshu/leases", status_code=201)
+async def ask_lease(body: LeaseRequest, request: Request) -> dict:
+    jobs = _jobs(request)
+    try:
+        lease = await asyncio.to_thread(
+            lambda: jobs.ask(
+                body.label, body.bytes, body.pid, gpu=body.gpu, quiet=body.quiet
+            )
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    request.app.state.job_leases.wake()
+    return lease.public()
+
+
+@router.get("/yunshu/leases/{lease_id}")
+async def get_lease(lease_id: str, request: Request, wait: float = 0.0) -> dict:
+    lease = _get(_jobs(request), lease_id)
+    end = time.monotonic() + min(max(wait, 0.0), 60.0)
+    before = lease.key()
+    while lease.key() == before and time.monotonic() < end:
+        await asyncio.sleep(POLL_S)
+    return lease.public()
+
+
+@router.delete("/yunshu/leases/{lease_id}")
+async def release_lease(lease_id: str, request: Request) -> dict:
+    jobs = _jobs(request)
+    lease = _get(jobs, lease_id)
+    await asyncio.to_thread(jobs.release, lease_id)
+    return lease.public()

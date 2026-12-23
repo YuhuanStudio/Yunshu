@@ -139,6 +139,10 @@ class Lease:
             return 0
         return max(0, self.grant - self.used)
 
+    def key(self) -> tuple:
+        """What a waiting client reacts to."""
+        return self.state, self.reason, self.stopped, self.contended_at
+
     def public(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -259,6 +263,19 @@ class ExternalJobs:
 
     def _active(self) -> list[Lease]:
         return [x for x in self._leases.values() if x.state != ENDED]
+
+    def active(self) -> bool:
+        with self._lock:
+            return bool(self._active())
+
+    def holding(self) -> bool:
+        """A job holds memory it was granted, or is being ended for it."""
+        with self._lock:
+            return any(x.state in (GRANTED, REVOKING) for x in self._active())
+
+    def revoking(self) -> bool:
+        with self._lock:
+            return any(x.state == REVOKING for x in self._active())
 
     # -- the ledger's questions --------------------------------------------------------------------------
 
