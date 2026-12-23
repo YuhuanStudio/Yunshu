@@ -34,7 +34,8 @@ def _batch(n: int) -> DenseBatch:
     rows = [SimpleNamespace(slot=i, n=5, cache=None) for i in range(n)]
     b.rows = _Scans(rows)
     b._len = {id(r): 5 for r in rows}
-    b._window = {id(r): 2 for r in rows}
+    for r in rows:
+        b.hold(r, 2)
     b.slots = SimpleNamespace(release=lambda slot: None)
     b.layers = []
     b.kv_format = "bf16"

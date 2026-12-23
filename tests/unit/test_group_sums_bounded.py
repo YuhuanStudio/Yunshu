@@ -34,6 +34,7 @@ def test_driver_step_clears_group_sums(monkeypatch):
     calls = []
 
     class Fake:
+        rows: list = []
         layer = SimpleNamespace(clear_verify_state=lambda: calls.append(1))
 
         def _step_impl(self):

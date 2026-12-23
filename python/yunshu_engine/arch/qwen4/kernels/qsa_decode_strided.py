@@ -26,6 +26,9 @@ from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
+_C_QSA_STRIDED_CALLS = engagement.cheap("qsa.strided.calls")
+_C_QSA_STRIDED_SEGMENTED = engagement.cheap("qsa.strided.segmented")
+
 logger = logging.getLogger(__name__)
 _PATCHES = PatchSet()
 EXPECTED_PARAMETERS = (
@@ -271,9 +274,9 @@ def attend_segments(
         int(q_heads),
         int(kv_heads),
     )
-    engagement.bump("qsa.strided.calls")
-    engagement.bump("qsa.strided.segmented")
-    if engagement.value("qsa.strided.segmented") == 1:
+    _C_QSA_STRIDED_CALLS[0] += 1
+    _C_QSA_STRIDED_SEGMENTED[0] += 1
+    if _C_QSA_STRIDED_SEGMENTED[0] == 1:
         logger.info(
             "QSA sparse attention reads the two-segment KV cache (prefix + tail)"
         )
@@ -438,8 +441,8 @@ def attend(
         int(q_heads),
         int(kv_heads),
     )
-    engagement.bump("qsa.strided.calls")
-    if engagement.value("qsa.strided.calls") == 1:
+    _C_QSA_STRIDED_CALLS[0] += 1
+    if _C_QSA_STRIDED_CALLS[0] == 1:
         logger.info(
             "QSA sparse attention reads the KV cache in place (no K / V copies)"
         )

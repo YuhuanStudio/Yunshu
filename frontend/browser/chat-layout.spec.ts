@@ -290,7 +290,7 @@ test.describe("desktop", () => {
     ).toBeVisible();
     await expect(panel.locator("#system")).toBeVisible();
     await expect(
-      panel.getByRole("slider", { name: "Temperature" }),
+      panel.getByRole("slider", { name: "溫度" }),
     ).toBeVisible();
     await expect(panel.getByRole("button", { name: "工具測試" })).toBeVisible();
     // request numbers live on the reply line, not repeated here

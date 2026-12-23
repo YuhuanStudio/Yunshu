@@ -37,6 +37,17 @@ def test_create_list_revoke(state):
     assert run("keys", "create", "x", "--scope", "root").exit_code == 2
 
 
+def test_create_a_background_key(state):
+    made = json.loads(run("--json", "keys", "create", "worker", "--background").output)
+    assert made["class"] == "background"
+    assert KeyStore().authenticate(made["secret"]).background
+    run("keys", "create", "phone")
+    lines = run("keys", "list").output.splitlines()
+    assert ["(background)" in line for line in lines] == [
+        "worker" in line for line in lines
+    ]
+
+
 def test_set_refuses_an_environment_only_setting(state):
     import typer
 

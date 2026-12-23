@@ -190,7 +190,7 @@ def icon(kind: str, name: str, request: Request) -> Response:
     result = resolve(
         kind,
         name,
-        Path.home() / ".yunshu/cache/icons",
+        settings.state_dir() / "cache" / "icons",
         settings.get_bool("YUNSHU_ICON_LOOKUP"),
     )
     if not result:

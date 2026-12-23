@@ -12,6 +12,7 @@
   "multimodal",
   "transports",
   "auth-and-keys",
+  "https",
   "telemetry",
   "debugging",
   "cli",

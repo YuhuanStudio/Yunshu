@@ -131,6 +131,7 @@ def test_lanes_concurrent_any_once(queue, monkeypatch):
         job.update(state="done", rc=0, ended=time.time())
         queue._write(path, job)
 
+    monkeypatch.setenv("GPUQ_M3_IDLE_S", "0")  # no question to the real laptop
     monkeypatch.setattr(queue, "_execute", execute)
     monkeypatch.setattr(queue, "POLL_S", 0.01)
     monkeypatch.setattr(queue, "IDLE_EXIT_S", 0.03)

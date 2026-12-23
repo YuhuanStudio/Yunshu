@@ -16,12 +16,12 @@ uv tool install 'yunshu[vision]'
 ```sh runnable
 yunshu doctor
 yunshu setup                  # select a complete local model or enter an MLX HF repo
-yunshu serve                  # same selection when no model/directory is configured
+yunshu serve                  # every model in the models directory, each loaded on first use
 ```
 
 Yunshu never downloads a recommended checkpoint on its own. Enter a repository whose MLX weights fit your memory.
 `setup` prints a serve command; it does not start the server or install a service.
-In a script, `serve` without a model fails with an error and next steps, so name the model explicitly:
+`serve MODEL` serves that one model and loads it at once:
 
 ```sh runnable
 yunshu pull Jundot/Qwen3.8-27B-oQ4e-mtp          # same as: yunshu model pull
@@ -56,6 +56,7 @@ yunshu serve -m org/name --no-console
 yunshu console --engine http://127.0.0.1:8000
 yunshu console --engine auto      # follow whichever local engine is running
 yunshu status
+yunshu keys create laptop     # API keys: list, create NAME [--scope admin], revoke ID_OR_NAME
 yunshu top                    # live dashboard: models, requests, tokens/s, memory, cache (q quits, ? lists keys)
 yunshu top --once              # one frame of text, for a pipe or a log
 yunshu --json top              # one machine-readable snapshot
@@ -93,8 +94,8 @@ The web console is its own light process. `yunshu serve` starts it next to the e
 runs it alone, for example against an engine on another machine (`--engine-token`, `--host`,
 `--no-history`). `service install` installs two launchd jobs, the engine and the console, so the console keeps
 serving and recording while the engine restarts (`--no-console` installs the engine only,
-`--console-port` moves it; `service logs --console` reads its log, and `service restart` restarts the engine
-only). See the [console guide](../CONSOLE.md#the-console-process).
+`--console-port` moves it; `service logs --console` reads its log, and `service restart` restarts both, or
+the engine alone with `--engine-only`). See the [console guide](../CONSOLE.md#the-console-process).
 
 ## JSON and errors
 

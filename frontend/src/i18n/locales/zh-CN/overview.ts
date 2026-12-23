@@ -346,5 +346,6 @@ const overview: Shape<typeof zh> = {
   "resume.description": "这是有人刻意暂停的，通常是为了测量或升级。恢复后会中断该工作，并重新加载暂停前的模型。",
   "resume.keep": "保持暂停",
   "resume.failed": "无法恢复服务",
+  "models.metalGb": "Metal 内存（GB）",
 };
 export default overview;

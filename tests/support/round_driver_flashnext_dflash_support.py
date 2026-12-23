@@ -65,3 +65,32 @@ def dflash(tiny):
     d, restore = make_dflash(tiny[0])
     yield d
     restore()
+
+
+def pin_mode(monkeypatch, plain_of, width=2):
+    """Pin each step's mode: ``plain_of(steps)``, ``steps`` the plain steps plus lane rounds run so far (it does not move while the driver
+    settles a queued plain step, so a mode asked for stands until it has run), and the draft width of a lane round. The depth table's
+    measured width (0 = the plain step) is replaced."""
+    from yunshu_engine.arch.qwen4.flashnext_dflash import FlashNextDFlash
+    from yunshu_engine.depth_table import DepthTable
+
+    state = {"rounds": 0, "batch": None}
+    real_step = FlashNextDFlash.step
+    real_wants = FlashNextDFlash.wants_plain
+
+    def step(self, driver):
+        out = real_step(self, driver)
+        state["rounds"] += 1
+        return out
+
+    def wants(self, driver):
+        state["batch"] = self
+        return real_wants(self, driver)
+
+    def choose(self, cap):
+        steps = state["rounds"] + state["batch"].plain_steps
+        return 0 if plain_of(steps) else max(1, min(width, cap))
+
+    monkeypatch.setattr(FlashNextDFlash, "step", step)
+    monkeypatch.setattr(FlashNextDFlash, "wants_plain", wants)
+    monkeypatch.setattr(DepthTable, "choose", choose)

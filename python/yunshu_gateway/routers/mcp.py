@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import threading
+import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -280,6 +281,7 @@ async def _tool_generate(
     from ..wire.parsers.sampled import SAMPLING_KEYS
     from ..wire.parsers.sampled import parse as parse_sampled
     from ..wire.request import to_engine_kwargs
+    from ..x_yunshu import account_tokens, reserve_quota
 
     _smp: dict[str, Any] = {f: args.get(f) for f in SAMPLING_KEYS}
     fill_sampling(_smp, model_path_for(registry, model))
@@ -323,9 +325,13 @@ async def _tool_generate(
                 JSONRPCError.INTERNAL_ERROR, "No engine available", req_id
             )
 
+        reserve_quota(max_tokens)  # the key's daily tokens, as on the chat route
         state = await engine.generate(
             prompt=messages,
             **to_engine_kwargs(creq, cancel_event=_cancel_event.get()),
+        )
+        account_tokens(
+            state.get("prompt_tokens") or 0, state.get("completion_tokens") or 0
         )
         text = state.get("text", "")
 
@@ -339,6 +345,11 @@ async def _tool_generate(
             req_id,
         )
 
+    except HTTPException as e:  # the key has no room: say so
+        return _rpc_response(
+            {"content": [{"type": "text", "text": str(e.detail)}], "isError": True},
+            req_id,
+        )
     except Exception as e:
         logger.error(f"MCP generate error: {e}", exc_info=True)
         return _rpc_response(
@@ -731,8 +742,31 @@ _METHODS["prompts/get"] = _handle_prompts_get
 # ── Endpoint ──
 
 
+# The 2024-11-05 HTTP+SSE transport: a GET opens the stream and names the URL to post to,
+# and every reply to a message posted there travels on that stream.
+_SSE_SESSIONS: dict[str, tuple[str, asyncio.Queue]] = {}
+
+
 @router.post("/mcp", response_model=None)
 async def mcp_endpoint(request: Request):
+    """MCP over one POST (the reply in its response), or a message of an SSE session."""
+    session_id = getattr(request, "query_params", {}).get("session")
+    if session_id is None:
+        return await _mcp_message(request)
+    from ..auth_guard import resolve_owner
+
+    session = _SSE_SESSIONS.get(session_id)
+    if session is None or session[0] != resolve_owner(request):
+        return Response(status_code=404)
+    reply = await _mcp_message(request)
+    if reply.status_code >= 400:
+        return reply  # refused: the caller reads it here
+    if reply.body:
+        await session[1].put(bytes(reply.body).decode())
+    return Response(status_code=202)
+
+
+async def _mcp_message(request: Request):
     """MCP JSON-RPC endpoint.
 
     Per JSON-RPC 2.0 spec, notifications (requests without an 'id') MUST NOT
@@ -931,25 +965,39 @@ async def mcp_sse_endpoint(request: Request):
 
     _check_permission(request, "can_infer")
 
+    from ..auth_guard import resolve_owner
+
+    owner = resolve_owner(request)
+
     async def _event_stream():
-        # Send initial connection event
-        yield "event: endpoint\ndata: /v1/mcp\n\n"
-        loop = asyncio.get_running_loop()
-        last_ping = loop.time()
-        while True:
-            # Poll for disconnect every 5s
-            await asyncio.sleep(5)
-            try:
-                if await request.is_disconnected():
+        session_id = uuid.uuid4().hex
+        replies: asyncio.Queue = asyncio.Queue()
+        _SSE_SESSIONS[session_id] = (owner, replies)
+        try:
+            yield f"event: endpoint\ndata: /v1/mcp?session={session_id}\n\n"
+            loop = asyncio.get_running_loop()
+            last_ping = loop.time()
+            while True:
+                try:
+                    reply = await asyncio.wait_for(replies.get(), 5)
+                    yield f"event: message\ndata: {reply}\n\n"
+                    continue
+                except TimeoutError:
+                    pass
+                # Poll for disconnect every 5s
+                try:
+                    if await request.is_disconnected():
+                        break
+                except Exception:
+                    logger.debug("SSE disconnect check failed", exc_info=True)
                     break
-            except Exception:
-                logger.debug("SSE disconnect check failed", exc_info=True)
-                break
-            # Send keepalive ping every 15s
-            now = loop.time()
-            if now - last_ping >= 15:
-                last_ping = now
-                yield "event: ping\ndata: {}\n\n"
+                # Send keepalive ping every 15s
+                now = loop.time()
+                if now - last_ping >= 15:
+                    last_ping = now
+                    yield "event: ping\ndata: {}\n\n"
+        finally:
+            _SSE_SESSIONS.pop(session_id, None)
 
     return StreamingResponse(
         _event_stream(),

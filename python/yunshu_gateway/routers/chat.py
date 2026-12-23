@@ -27,9 +27,12 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from yunshu_engine.exceptions import ServingPausedError
+from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_engine.output_limits import (
     SOURCE_REQUEST,
 )
+from yunshu_engine.request_tracker import whole_reply
 from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import tool_formats
@@ -123,6 +126,7 @@ async def create_chat_completion(req: ChatCompletionRequest, request: Request):
     from ..sampling_defaults import resolve_sampling
 
     resolve_sampling(registry, req)
+    whole_reply.set(not req.stream)
     if not req.store:
         return await _create_chat_completion(req, request)
     from yunshu_gateway.chat_store import check_metadata
@@ -232,12 +236,11 @@ async def _chat_front(
     from ..x_yunshu import note_ignored
 
     note_ignored(req, ("prediction", "verbosity"))
-    from yunshu_gateway.admission import classify_request, defer_auxiliary
+    from yunshu_gateway.admission import lower_title_request
 
-    classify_request(registry, req.model_dump())
     _check_permission(request, "can_infer")
     _enforce_capability_contract(registry, req)
-    await defer_auxiliary()
+    await lower_title_request(req.model_dump())
     apply_keep_alive(registry, req.model, req.keep_alive, request)
     validate_sampling_params(req.temperature, req.effective_max_tokens(), req.top_p)
     from ..x_yunshu import reserve_quota
@@ -456,6 +459,8 @@ async def _prepare_vlm_chat(
                         try:
                             engine = await manager.get_engine(entry.model_id)
                             break
+                        except (ServingPausedError, MemoryBusyError):
+                            raise  # their own answer says when to come back
                         except Exception as e:
                             load_error = str(e)
                             logger.warning(

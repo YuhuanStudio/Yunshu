@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from yunshu_engine.model_manager import lease_scope
 
+from .disconnect import SCOPE_KEY
+
 
 class ModelLeaseMiddleware:
     def __init__(self, app):
@@ -19,5 +21,11 @@ class ModelLeaseMiddleware:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
-        with lease_scope():
+
+        def gone() -> bool:
+            # set further in, on the same scope
+            event = scope.get(SCOPE_KEY)
+            return event is not None and event.is_set()
+
+        with lease_scope(gone):
             await self.app(scope, receive, send)
