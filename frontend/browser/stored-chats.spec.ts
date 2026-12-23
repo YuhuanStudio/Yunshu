@@ -36,7 +36,7 @@ test("server history opens, continues, and confirms deletion", async ({
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/console/#/playground");
   await page.getByRole("button", { name: "更多操作" }).click();
-  await page.getByRole("button", { name: "預設與紀錄" }).click();
+  await page.getByText("預設與紀錄", { exact: true }).click();
   await page
     .getByTestId("playground-library")
     .getByText("紀錄", { exact: true })
