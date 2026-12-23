@@ -228,7 +228,10 @@ class ChatCompletionRequest(RequestCommon):
             }
         if not self.messages:
             raise ValueError("messages: field is required and cannot be empty")
-        # Reject system-only messages (no user message to respond to)
+        # A prompt of only system / developer text is what the user asks (OpenAI answers it);
+        # chat templates need a user turn, so the last one is that turn
+        if all(m.role in ("system", "developer") for m in self.messages):
+            self.messages[-1].role = "user"
         _user_roles = {"user"}
         _user_msgs = [m for m in self.messages if m.role in _user_roles]
         if not _user_msgs:
