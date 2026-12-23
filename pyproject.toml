@@ -145,6 +145,11 @@ imagegen = [
 audio = [
     # Kokoro TTS text processing (mlx-audio imports it lazily; Apache-2.0, hexgrad/misaki).
     "misaki[en,zh]>=0.9.4,<1",
+    # Japanese: the reader Kokoro uses (MeCab binding, width folding, dictionary); see yunshu_engine/kokoro_ja.py for
+    # the two packages of misaki[ja] that have no wheel and are not needed.
+    "fugashi>=1.4",
+    "jaconv>=0.4",
+    "unidic-lite>=1.0.8",
     "mlx-audio>=0.6.10",
     # Voice enrollment decodes recordings directly; mlx-audio no longer pulls this in.
     "soundfile>=0.12",
