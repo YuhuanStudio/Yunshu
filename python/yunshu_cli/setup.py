@@ -18,9 +18,9 @@ def select_model() -> str:
         scan_models_dir,
         weights_complete,
     )
+    from yunshu_gateway.starters import starters_for
 
     from .model import _get_models_dir, pull
-    from .starters import starters_for
 
     models = scan_models_dir(_get_models_dir()) + scan_hf_cache()
     models = list(

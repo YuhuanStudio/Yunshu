@@ -342,10 +342,14 @@ def test_the_model_only_list_names_real_cells():
     assert {c.id for c in SERVER_CELLS} >= MODEL_ONLY
 
 
-def test_every_in_process_cell_passes_on_the_real_app():
+def test_every_in_process_cell_passes_on_the_real_app(monkeypatch):
     """What `yunshu-verify run` runs without a model, minus the console cells that need node or a browser."""
+    from yunshu_gateway.routers.yunshu import icons
     from yunshu_verify import coverage as cov
     from yunshu_verify import manifest, session
+
+    # an icon comes from the network on a fresh state directory; the unit tests have none
+    monkeypatch.setattr(icons, "_lookup", lambda kind, name: (b"\x89PNG", "image/png"))
 
     items = manifest.build()
     cells = [

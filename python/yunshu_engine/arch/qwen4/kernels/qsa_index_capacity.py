@@ -47,6 +47,9 @@ from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
+_C_QSA_INDEX_CAPACITY_PAIR_UNREADABLE = engagement.cheap(
+    "qsa.index_capacity.pair_unreadable"
+)
 _C_QSA_INDEX_CAPACITY_MERGES = engagement.cheap("qsa.index_capacity.merges")
 _C_QSA_INDEX_CAPACITY_SHARED_RESTORES = engagement.cheap(
     "qsa.index_capacity.shared_restores"
@@ -285,7 +288,7 @@ def update_segments(self, keys, values):
     ):
         return None
     if not _pair_readable(self):
-        engagement.bump("qsa.index_capacity.pair_unreadable")
+        _C_QSA_INDEX_CAPACITY_PAIR_UNREADABLE[0] += 1
         return None
     if shared and self._seg_t + n > seg_tail_max:
         _seg_merge(self)  # a tail this long is its own buffer: the row stops sharing

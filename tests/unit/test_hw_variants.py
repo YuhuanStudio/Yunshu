@@ -194,6 +194,7 @@ READS = re.compile(
 # shrink-only: every file below only DEFINES or CALLS a thin wrapper over DeviceCaps (or reads an unrelated "device_name"); a new reader fails the test,
 # a removed one must leave this table.
 ALLOW = {
+    "yunshu_gateway/routers/lmstudio.py": "a field name of LM Studio's model list (the model's architecture)",
     "yunshu_gateway/diagnostics/system.py": "hardware report (device name text)",
     "yunshu_cli/integrations/agent_config.py": "unrelated device_name key",
     "yunshu_engine/apc_storage.py": "storage device name, not the GPU",
