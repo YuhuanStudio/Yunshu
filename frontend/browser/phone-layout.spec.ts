@@ -18,7 +18,15 @@ for (const [hash, label] of [
 
 test("the send button sits at the composer's right edge", async ({ page }) => {
   await installEngine(page);
+  // a long name makes the toolbar wrap, which is when the button moved
+  const long = "Qwen3.8-27B-Instruct-oQ4e-mtp-community";
+  await page.route("**/v1/yunshu/status", (r) =>
+    r.fulfill({
+      json: { ...status, models: [{ ...status.models[0], id: long }] },
+    }),
+  );
   await page.goto("/console/#/playground");
+  await expect(page.locator("[data-model-trigger]")).toContainText("oQ4e");
   const composer = page.locator('[data-yunui="chat-composer"]');
   await expect(composer).toBeVisible();
   const box = (await composer.boundingBox())!;
