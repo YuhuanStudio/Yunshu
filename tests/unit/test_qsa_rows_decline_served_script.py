@@ -68,3 +68,11 @@ def test_a_port_someone_else_listens_on_gets_no_request(monkeypatch):
         script.own([99], 10)
     with pytest.raises(RuntimeError, match="99"):
         script.own([10, 99], 10)
+
+
+def test_every_request_the_phases_send_is_one_the_server_accepts():
+    from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
+
+    for phase in ("short4", "tool4", "long1", "long4"):
+        for messages in script.phase_messages(phase, 0, 3):
+            ChatCompletionRequest.model_validate(script.request_body("m", messages, 8))
