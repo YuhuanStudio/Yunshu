@@ -202,6 +202,8 @@ class RequestInfo:
     model: str | None = None
     structured_output: dict | None = None
     gen: Any = None  # ActiveGeneration, linked by RequestTracker.register()
+    # the record of a generation of the server's own that runs inside this request (a compaction's summary)
+    hidden: RequestInfo | None = field(default=None, repr=False)
     engine_request_id: str | None = None
     stream: bool = False
     status: int = 0
@@ -255,6 +257,17 @@ class RequestInfo:
     scope_state: dict | None = field(default=None, repr=False)
     _rate: tuple[float, int, float] | None = None  # (t, processed, ema tokens/s)
     _gen_samples: list = field(default_factory=list)  # (t, generated) while decoding
+
+    def stop(self) -> None:
+        """Stop the generation wherever it is: queued (applied when it registers), running, or the summary of a
+        compaction that runs before it."""
+        for info in (self, self.hidden):
+            if info is None:
+                continue
+            info.cancel_requested = True
+            if info.gen is not None:
+                info.gen.cancelled = True
+                info.gen.cancel_event.set()
 
     @property
     def stats(self):
@@ -430,7 +443,7 @@ def cancel_by_id(request_id: str) -> str | None:
         return "cancelled"
     if (info := registry.get(request_id)) is None:
         return None
-    info.cancel_requested = True
+    info.stop()
     return "cancelling"
 
 
@@ -1424,10 +1437,7 @@ class YunshuExtensionsMiddleware:
                 return
             info.deadline_exceeded = True
             # Stop the generation wherever it is: queued (applied when it registers) or running.
-            info.cancel_requested = True
-            if info.gen is not None:
-                info.gen.cancelled = True
-                info.gen.cancel_event.set()
+            info.stop()
             state["swallow"] = True
             state["done"] = True
             if state["committed"]:

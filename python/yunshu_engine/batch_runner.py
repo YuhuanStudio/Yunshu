@@ -1344,7 +1344,8 @@ class BatchRunner(SliceHost):
             # before this follow-up looks up its prefix: resume in place when the cache can
             # stand, else copy it into the APC as before
             with hit_stages.stage("standing"):
-                if not self._stand_decode_cache():
+                # a background row never stands a reply (the slot is a person's): it is stored
+                if POLICY.is_background(job.priority) or not self._stand_decode_cache():
                     self._flush_decode_cache()
 
         job.stats.t_admit = time.perf_counter()
@@ -2011,7 +2012,11 @@ class BatchRunner(SliceHost):
             logger.info("decode cache stored early: a newer reply finished first")
             self._flush_decode_cache()
         coordinator = getattr(group.gen, "apc", None)
-        if coordinator is not None and hasattr(coordinator, "take_standing"):
+        if (
+            coordinator is not None
+            and hasattr(coordinator, "take_standing")
+            and not POLICY.is_background(getattr(job, "priority", 0))
+        ):
             unclaimed = (
                 coordinator.take_standing()
             )  # a standing cache no follow-up claimed
@@ -2208,7 +2213,12 @@ class BatchRunner(SliceHost):
         staged = owned = False
         self._decode_store_bytes = held
         try:
-            plan = _standing_plan(caches)
+            # the standing slot is a person's: a background reply is only stored (B-541)
+            plan = (
+                None
+                if POLICY.is_background(getattr(job, "priority", 0))
+                else _standing_plan(caches)
+            )
             owned = plan == "copy"
             with background_row(POLICY.is_background(getattr(job, "priority", 0))):
                 stored = self._store_decode_cache(
