@@ -76,6 +76,8 @@ class FakeEngine:
                     "state": "running",
                     "uptime_s": self.uptime,
                     "pid": self.pid,
+                    "boot_id": self.boot_id,
+                    "requests_seq": self.seq,
                     "load_error": self.load_error,
                     "models": self.models,
                     "memory": {
@@ -484,3 +486,27 @@ def test_an_engine_on_this_mac_is_read_as_its_operator(tmp_path):
     run(poller.tick())
     assert ("/v1/yunshu/host", False) in seen and ("/v1/yunshu/host", True) not in seen
     assert ("/v1/yunshu/requests/recent", True) in seen
+
+
+def test_the_ring_is_read_only_when_it_moved(tmp_path):
+    engine, clock = FakeEngine(), Clock()
+    poller, store = make(tmp_path, engine, clock)
+
+    async def ticks(n):
+        for _ in range(n):
+            clock.t += 1
+            await poller.tick()
+
+    def recent_reads():
+        return engine.calls.count("/v1/yunshu/requests/recent")
+
+    run(ticks(30))
+    assert recent_reads() == 1 and count(store, "m1") >= 1
+    engine.finish("req_a", clock.t)
+    run(ticks(30))
+    assert recent_reads() == 2 and count(store, "requests") == 1
+    # a restart can leave the same sequence number under another boot
+    engine.restart()
+    engine.finish("req_b", clock.t)
+    run(ticks(1))
+    assert count(store, "requests") == 2

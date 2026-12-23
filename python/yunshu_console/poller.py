@@ -308,7 +308,12 @@ class Poller:
             self._down(now, type(exc).__name__, None)
             return
         self._reachable(now, status)
-        await self._take_requests(now)
+        # nothing finished since the last read: the second request would answer an empty page
+        if self.seq is None or (status.get("boot_id"), status.get("requests_seq")) != (
+            self.boot_id,
+            self.seq,
+        ):
+            await self._take_requests(now)
         if target != self.engine_url:
             return
         self._trim_window(now)
