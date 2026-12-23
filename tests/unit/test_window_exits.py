@@ -334,6 +334,10 @@ def _on_engine(layer, monkeypatch, body) -> None:
 def test_a_row_leaves(layer, way, monkeypatch):
     # every run starts cold: alone and beside others prefill the same way (the restored case is the cell below)
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "0")
+    # the load's memory probe (three 2048-token prefills, seconds a load on Qwen3.5) is measured only where a way
+    # refuses memory: the refusal itself is injected, and no other way reads what the probe measures
+    if way != "memory_refused":
+        monkeypatch.setenv("YUNSHU_MEMORY_ADMISSION", "0")
     # a drafting row queues no next step, so there is none to settle: that way runs Flash-Next with drafts off
     drafting = layer == "flash_next" and way != "stop_in_settle"
     if drafting:
