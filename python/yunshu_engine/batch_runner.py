@@ -2220,7 +2220,8 @@ class BatchRunner(SliceHost):
             self.__dict__.get("_decode_store_bytes", 0)
         )
 
-    def _flush_decode_cache(self) -> None:
+    def _flush_decode_cache(self, stand: bool = True) -> None:
+        """Store the held reply into the prefix cache; ``stand``: and leave it standing for its follow-up."""
         held = self.held_decode_bytes()
         pending = self.__dict__.pop("_decode_pending", None)
         if pending is None:
@@ -2241,7 +2242,7 @@ class BatchRunner(SliceHost):
                     **({"owned": True} if owned else {}),
                 )
             owned = owned and bool(stored)
-            if stored and plan is not None:
+            if stand and stored and plan is not None:
                 staged = _stage_standing(group, job, caches, copy=owned)
         except Exception as exc:  # an optimisation only: the next turn re-prefills
             from . import fallbacks
@@ -3844,6 +3845,8 @@ OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
 # long (or at once when its follow-up arrives): a request sent right away does not wait on it
 DECODE_STORE_IDLE_S = 0.25
+# the largest reply cache copied out of the shared slots while other rows wait on the step (measured, see _reply_room)
+BESIDE_COPY_MAX_BYTES = 0
 
 
 def _held_rows(c) -> int | None:
