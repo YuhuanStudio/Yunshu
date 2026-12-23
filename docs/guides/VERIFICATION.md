@@ -896,6 +896,8 @@ once cold and once through a prefix cache set up as in production: each turn, th
 **For now this suite does not decide a change.** Until it is calibrated, the verdict on a change is that of the main paths; what the short suite refuses is printed under `SHORT
 SUITE, READ BY HAND`. A change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review whatever the verdict says. `--level release` counts
 the suite. `--skip-short` leaves its captures out.
+A capture of it that fails is listed there as well and stops nothing, and what only its captures ran is no evidence that the change ran: the report names those blocks and asks for
+their tests.
 
 **Rejected drafts.** The `spec` path drafts the true text, so every draft is accepted there. Here each reply is decoded once more with one wrong token in every draft: the
 server verifies the window, keeps the rows before that token and takes back the rest, and every later token is scored, against the reference and against the same arm's

@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -203,8 +204,6 @@ def test_a_candidate_pinning_another_mlx_than_its_venv_is_refused(
     tmp_path, monkeypatch
 ):
     """12-17: a dependency-upgrade candidate ran in the shared venv and judged bit-identical to the base."""
-    import pytest
-
     from yunshu_verify import mlxpin
     from yunshu_verify.gpuq import InfraError
 
@@ -380,8 +379,6 @@ def test_a_model_the_rule_does_not_hold_on_gets_no_pass(tmp_path, monkeypatch, c
 
 
 def test_the_neutral_arms_of_a_run_can_be_named():
-    import pytest
-
     from yunshu_verify.gpuq import InfraError
 
     assert quality.chosen_neutral("") is quality.NEUTRAL
@@ -490,5 +487,110 @@ def test_a_capture_declares_what_captures_like_it_used(tmp_path):
     # stopped at 85 GB: it needs at least that; alone it proves nothing
     job(6, argv("A"), 85.0, "failed")
     assert quality.declared_gb(gq, argv("A"), 107.0) == 94.0
+    # other settings are another need: a table on the SSD says nothing about one in memory
+    ssd = [*argv("D"), "--env", "YUNSHU_PLE_STORAGE=ssd"]
+    job(8, ssd, 40.0)
+    assert quality.declared_gb(gq, argv("D"), 107.0) == 107.0
+    assert quality.declared_gb(gq, ssd, 107.0) == 44.0
     job(7, argv("C"), 20.0, "failed")
     assert quality.declared_gb(gq, argv("C"), 107.0) == 107.0
+
+
+def _short_trace(tmp_path, monkeypatch, level):
+    """The captures of the short suite ran the candidate's new function; whether the main ones did is ``_verdict``'s ``entered``."""
+    short = tmp_path / "cand.short"  # as ``_short`` places it
+    (short / "H").mkdir(parents=True)
+    lines = {"lines": {"yunshu_engine/new.py": [2]}, "counters": {}}
+    (short / "H" / "_ran.json").write_text(json.dumps({"shortturn": lines}))
+    real = quality.judge_candidate
+
+    def run(a, ctx, *rest, **k):
+        ctx.level = level
+        return real(a, ctx, *rest, **k)
+
+    monkeypatch.setattr(quality, "judge_candidate", run)
+
+
+def test_a_change_only_the_short_suite_ran_is_not_a_pass(tmp_path, monkeypatch, capsys):
+    """H85 M1: its captures were evidence for a verdict it has no part in."""
+    _short_trace(tmp_path, monkeypatch, "change")
+    code, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=False)
+    assert code == quality.EXIT["INCONCLUSIVE"], out
+    assert "ran in the short suite alone" in out and "yunshu_engine/new.py" in out
+    assert not json.loads(result.read_text())["change"]["ok"]
+
+
+def test_a_release_counts_what_the_short_suite_ran(tmp_path, monkeypatch, capsys):
+    _short_trace(tmp_path, monkeypatch, "release")
+    _, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=False)
+    assert json.loads(result.read_text())["change"]["ok"], out
+
+
+def test_a_short_suite_that_cannot_be_judged_leaves_the_main_verdict(
+    tmp_path, monkeypatch, capsys
+):
+    """H85 M2: one failed capture of the short suite stopped every verdict."""
+    real = quality.judge_candidate
+
+    def judge(name, level="change", **extra):
+        def run(a, ctx, *rest, **k):
+            ctx.level = level
+            if not extra:
+
+                def broken(*a, **k):
+                    raise qjudge.RecordError("no records of both arms")
+
+                monkeypatch.setattr(quality.quality_short, "judge", broken)
+            return real(a, ctx, *rest, **k, **extra)
+
+        monkeypatch.setattr(quality, "judge_candidate", run)
+        (tmp_path / name).mkdir()
+        return _verdict(tmp_path / name, monkeypatch, capsys, entered=True)
+
+    failed = ["cand/I: job 1223-1 failed rc=1: 0 checkpoints evicted"]
+    code, out, _ = judge("job", short_bad=failed)
+    assert code == quality.EXIT["PASS"], out
+    assert "READ BY HAND" in out and "0 checkpoints evicted" in out
+    code, out, _ = judge("records")
+    assert code == quality.EXIT["PASS"], out
+    assert "it could not be judged: no records of both arms" in out
+    with pytest.raises(qjudge.RecordError):
+        judge("release", level="release")
+
+
+def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatch):
+    """The whole of ``run``: the main jobs are sound, one of the short suite fails."""
+    from types import SimpleNamespace as N
+
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    states = {"main-1": "done", "short-1": "failed"}
+    gq = N(
+        wait=lambda j: N(state=states[j], rc=int(states[j] != "done")),
+        log_tail=lambda j, n: "0 checkpoints evicted",
+        jobs_dir=tmp_path,
+    )
+    seen = {}
+    monkeypatch.setattr(quality, "Gpuq", lambda: gq)
+    monkeypatch.setattr(quality, "model_dir", lambda m: tmp_path)
+    monkeypatch.setattr(quality.abkld, "applicable", lambda *a: None)
+    monkeypatch.setattr(quality.abkld, "checkpoint_identity", lambda m: "ident")
+    monkeypatch.setattr(quality, "resolve_arm", lambda n, r, **k: _spec(n, tmp_path / n).arm)  # fmt: skip
+    monkeypatch.setattr(quality, "refuse_dependency_mismatch", lambda *a: None)
+    monkeypatch.setattr(quality, "untraced", lambda *a: [])
+    monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.name)
+    monkeypatch.setattr(quality, "ensure_ref", lambda ctx, *a: ctx.jobs.update({"main-1": "ref"}) or tmp_path)  # fmt: skip
+    monkeypatch.setattr(quality, "ensure", lambda *a: None)
+    monkeypatch.setattr(quality.quality_short, "ensure", lambda ctx, *a: ctx.jobs.update({"short-1": "cand/I"}))  # fmt: skip
+    monkeypatch.setattr(quality.quality_short, "teacher_root", lambda ctx: tmp_path)
+    monkeypatch.setattr(quality, "capture_health", lambda gq, d: ([], dict(jobs=1, contended=0, max_job_swap_mb=0.0)))  # fmt: skip
+    monkeypatch.setattr(qjudge, "load_ref", lambda d: {})
+    monkeypatch.setattr(quality, "judge_candidate", lambda *a, **k: seen.update(k) or 0)
+    a = N(
+        model="m", base="b", cand="c", calibrate=False, controls=False, paths="", no_wait=False, mem_gb=1.0,
+        priority=0, timeout=1.0, cand_mode="base", cand_env=[], boot=60, level="change",
+    )  # fmt: skip
+    assert quality.run(a) == 0
+    assert len(seen["short_bad"]) == 1 and "0 checkpoints evicted" in seen["short_bad"][0]  # fmt: skip
+    a.level = "release"
+    seen.clear()
+    assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen

@@ -109,16 +109,18 @@ def mem_gb(model: Path) -> float:
     return float(int(gib * 1.2 + 14) + 1)
 
 
-def _capture_kind(cmd: list[str]) -> tuple[str, str, str, str] | None:
-    """(model, server or teacher suite, level, shard) of a capture job's command. The shard matters: the last one of the reference is the 65K window."""
+def _capture_kind(cmd: list[str]) -> tuple[str, ...] | None:
+    """(model, server or teacher suite, level, shard, settings) of a capture job's command. The shard matters: the last one of the reference is the 65K
+    window. So do the settings: Flash-Next with its n-gram table on the SSD needs far less than without."""
 
     def value(flag: str, other: str = "") -> str:
         return cmd[cmd.index(flag) + 1] if flag in cmd[:-1] else other
 
     kind = value("--server") or (f"teacher-{s}" if (s := value("--suite")) else "")
     model = value("--model")
+    env = sorted(v for f, v in zip(cmd, cmd[1:], strict=False) if f == "--env")
     return (
-        (model, kind, value("--level", "change"), value("--shard"))
+        (model, kind, value("--level", "change"), value("--shard"), *env)
         if model and kind
         else None
     )
@@ -726,16 +728,24 @@ def run(a) -> int:
         and (not only or "short" in only)
         and not getattr(a, "skip_short", False)
     )
+    main_jobs = dict(ctx.jobs)
     if short:
         assert cand is not None
         quality_short.ensure(ctx, [base, cand])
     if ctx.jobs and a.no_wait:
         print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
         return EXIT["PENDING"]
+    short_jobs = {j: what for j, what in ctx.jobs.items() if j not in main_jobs}
+    if ctx.level != "release":  # what fails in the short suite is read by hand (H85)
+        ctx.jobs = main_jobs
     bad = collect(ctx)
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return EXIT["INCONCLUSIVE"]
+    short_bad: list[str] = []
+    if short and ctx.level != "release":
+        ctx.jobs = short_jobs
+        short_bad = collect(ctx)
     try:
         ref = qjudge.load_ref(ref_root)
         dirs = {s.name: s.dir(ctx) for s in need}
@@ -747,7 +757,12 @@ def run(a) -> int:
             if short
             else []
         )
-        bad, health = capture_health(ctx.gq, [ref_root, *dirs.values(), *beside])
+        if ctx.level != "release" and not short_bad:
+            short_bad, _ = capture_health(ctx.gq, beside)
+        bad, health = capture_health(
+            ctx.gq,
+            [ref_root, *dirs.values(), *(beside if ctx.level == "release" else [])],
+        )
         if bad:
             print(
                 "INCONCLUSIVE: "
@@ -773,6 +788,7 @@ def run(a) -> int:
             base=base,
             cand=cand,
             short_ref=beside[0] if short else None,
+            short_bad=short_bad,
         )
     except (qjudge.RecordError, RuntimeError) as exc:
         print(f"INCONCLUSIVE: {exc}")
@@ -861,6 +877,7 @@ def judge_candidate(
     base: ArmSpec,
     cand: ArmSpec,
     short_ref: Path | None = None,
+    short_bad: list[str] | None = None,
 ) -> int:
     noise = noise_file(ctx)
     if not noise.is_file():
@@ -916,14 +933,27 @@ def judge_candidate(
             if getattr(a, "skip_short", False)
             else "not captured",
         )
-    else:
-        brief = quality_short.judge(
-            short_ref,
-            {n: quality_short.beside(dirs[n]) for n in ("base", "cand")},
-            a.boot,
+    elif short_bad:
+        brief_per["short"] = dict(
+            verdict="INCONCLUSIVE",
+            reason="its captures failed: " + "; ".join(short_bad),
         )
-        brief_per = brief["paths"]
-        by_hand += quality_short.reasons(brief, ctx.level)
+    else:
+        try:
+            brief = quality_short.judge(
+                short_ref,
+                {n: quality_short.beside(dirs[n]) for n in ("base", "cand")},
+                a.boot,
+            )
+            brief_per = brief["paths"]
+            by_hand += quality_short.reasons(brief, ctx.level)
+        except (qjudge.RecordError, RuntimeError, OSError, ValueError) as exc:
+            if ctx.level == "release":
+                raise
+            brief = {}
+            brief_per["short"] = dict(
+                verdict="INCONCLUSIVE", reason=f"it could not be judged: {exc}"
+            )
     by_hand += [
         f"{p}: {r['verdict']} {r['reason']}"
         for p, r in brief_per.items()
@@ -962,22 +992,38 @@ def judge_candidate(
                 f"a loss since the long-term anchor {since} is not excluded on {', '.join(unsure)}"
             )
     overall = max((r["verdict"] for r in per.values()), key=lambda v: RANK[v])
+
     # PASS also needs the captures to have run the change (diffrun.py); FAIL stands whatever ran
-    ran = diffrun.judge(
-        base.arm.path,
-        cand.arm.path,
-        [
-            dirs["cand"],
-            *([quality_short.beside(dirs["cand"])] if short_ref else []),
-        ],
-        records_differ=any(
-            "cmp" in r and not r["cmp"]["identical"] for r in per.values()
-        ),
-        elsewhere=diffrun.parse_elsewhere(
-            getattr(a, "covered_elsewhere", None) or [], cand.arm.path
-        ),
-        settings=tuple(sorted(k for k, v in cand.env.items() if base.env.get(k) != v)),
+    def evidence(*captures: Path) -> diffrun.Evidence:
+        return diffrun.judge(
+            base.arm.path,
+            cand.arm.path,
+            list(captures),
+            records_differ=any(
+                "cmp" in r and not r["cmp"]["identical"] for r in per.values()
+            ),
+            elsewhere=diffrun.parse_elsewhere(
+                getattr(a, "covered_elsewhere", None) or [], cand.arm.path
+            ),
+            settings=tuple(
+                sorted(k for k, v in cand.env.items() if base.env.get(k) != v)
+            ),
+        )
+
+    # a suite that does not decide is no evidence either: 13 paths that never entered the change are identical (H85 M1)
+    short_dir = quality_short.beside(dirs["cand"]) if short_ref else None
+    ran = evidence(
+        dirs["cand"], *([short_dir] if short_dir and ctx.level == "release" else [])
     )
+    if short_dir and ctx.level != "release" and ran.missing:
+        still = {u.label() for u in evidence(dirs["cand"], short_dir).missing}
+        only_short = [u.label() for u in ran.missing if u.label() not in still]
+        if only_short:
+            ran.reasons.append(
+                f"{len(only_short)} of them ran in the short suite alone, which does not decide: name the test of each (--covered-elsewhere): "
+                + ", ".join(only_short[:8])
+                + (" ..." if len(only_short) > 8 else "")
+            )
     blind = untraced(ctx, cand)
     if blind and ran.reasons:
         ran.reasons.append(
