@@ -121,3 +121,9 @@ def test_a_dry_run_reports_a_turn_that_did_not_reach_the_server():
     assert len(got) == 1 and "codex feature" in got[0] and "unknown flag" in got[0]
     ran = [dict(agent="codex", turns=[ok, bad]), dict(agent="claude", turns=[ok])]
     assert lt.dry_passed(ran) == ["claude"]
+
+
+def test_two_jobs_do_not_share_an_agent_directory():
+    a = lt.run_name("codex", Path("/d/out-1/dry"))
+    assert a != lt.run_name("codex", Path("/d/out-2/dry"))
+    assert a != lt.run_name("codex", Path("/d/out-1/real"))

@@ -342,6 +342,11 @@ def run_turn(cmd, env, cwd, cancel: bool):
     return proc.returncode, so, se, note
 
 
+def run_name(agent: str, out: Path) -> str:
+    """One directory per job and phase: the sessions of an earlier job must not be continued."""
+    return f"long_{agent}_{out.parent.name}_{out.name}"
+
+
 def run_agent(
     agent, srv, info, out: Path, deadline: float, proxy_port: int, limit: int
 ) -> dict:
@@ -350,8 +355,8 @@ def run_agent(
     from capture_proxy import CaptureProxy
     from e2e_agents import apply_launch_config, final_text
 
-    run = census.BUILD / "runs" / f"long_{agent}_{out.name}"
-    work = census.BUILD / "work" / f"long_{agent}_{out.name}"
+    run = census.BUILD / "runs" / run_name(agent, out)
+    work = census.BUILD / "work" / run_name(agent, out)
     run.mkdir(parents=True, exist_ok=False)
     work.mkdir(parents=True, exist_ok=False)
     make_repo(work)
