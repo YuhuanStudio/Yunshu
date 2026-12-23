@@ -1,4 +1,5 @@
 {
+  "yunshu_gateway/local_operator.py:CROSS_ORIGIN_MESSAGE": "error text; not an engine tunable",
   "yunshu_console/credentials.py:BROWSER_FILE": "file name beside the key file; not an engine tunable",
   "yunshu_gateway/security/outward.py:HEADER": "protocol header name of a call made for a LAN caller; not an engine tunable",
   "yunshu_gateway/security/outward.py:ACTOR": "the owner name of a LAN caller in open mode; not an engine tunable",

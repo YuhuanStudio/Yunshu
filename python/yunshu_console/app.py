@@ -529,6 +529,14 @@ def create_app(
         include_in_schema=False,
     )
     async def forward(path: str, request: Request) -> Response:
+        if _foreign_page_without_key(request):
+            # the engine will not see Origin and Host, so the rule is applied here
+            from yunshu_gateway.local_operator import CROSS_ORIGIN_MESSAGE
+
+            return JSONResponse(
+                {"error": {"message": CROSS_ORIGIN_MESSAGE, "type": "forbidden"}},
+                status_code=403,
+            )
         headers = proxy_headers(request)
         if _lend_token(request, engine_token):
             headers.append(("authorization", f"Bearer {_value(engine_token)}"))
@@ -571,6 +579,9 @@ def create_app(
         if origin and not origin_ok(origin, websocket.headers.get("host")):
             await websocket.close(code=1008)
             return
+        if _foreign_page_without_key(websocket):
+            await websocket.close(code=1008)
+            return
         await _proxy_websocket(
             websocket,
             discovery.current_url if discovery is not None else engine_url,
@@ -579,6 +590,20 @@ def create_app(
         )
 
     return app
+
+
+def _foreign_page_without_key(conn) -> bool:
+    """A write by a page of another origin that carries no credential: it must not pass as this Mac."""
+    from yunshu_gateway.local_operator import cross_origin_write
+
+    keyed = _presented(conn.headers) is not None
+    return cross_origin_write(conn) and not keyed and not _protocol_key(conn)
+
+
+def _protocol_key(conn) -> bool:
+    """The key a browser's WebSocket carries in its subprotocol."""
+    offered = conn.headers.get("sec-websocket-protocol", "")
+    return "openai-insecure-api-key." in offered
 
 
 def _value(token: Any) -> str | None:
