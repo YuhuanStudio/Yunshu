@@ -67,6 +67,29 @@ from ._chat_shared import per_choice_seed, validate_sampling_params
 router = APIRouter(tags=["completions"])
 
 
+# Token spellings are declared by the tokenizer, not inferred from a model name.
+_FIM_FORMS = (
+    ("<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>"),
+    ("<PRE>", "<SUF>", "<MID>"),
+    ("<｜fim▁begin｜>", "<｜fim▁hole｜>", "<｜fim▁end｜>"),
+)
+
+
+def _fim_prompt(tokenizer, prefix: str, suffix: str) -> str:
+    if tokenizer is not None:
+        try:
+            vocab = tokenizer.get_vocab()
+        except (AttributeError, TypeError):
+            vocab = {}
+        for start, middle, end in _FIM_FORMS:
+            if all(token in vocab for token in (start, middle, end)):
+                return f"{start}{prefix}{middle}{suffix}{end}"
+    raise HTTPException(
+        status_code=400,
+        detail="suffix requires a tokenizer declaring supported fill-in-the-middle tokens",
+    )
+
+
 def _classify_prompts_lite(prompt) -> list[str]:
     """Lightweight prompt classifier used when no engine/tokenizer is available.
 
@@ -135,9 +158,6 @@ async def create_completion(req: CompletionRequest, request: Request):
     from ..sampling_defaults import resolve_sampling
 
     resolve_sampling(registry, req)
-    from ..x_yunshu import note_ignored
-
-    note_ignored(req, ("suffix",))
     _check_permission(request, "can_infer")
     from ..capability_gate import enforce_completion
 
@@ -147,6 +167,16 @@ async def create_completion(req: CompletionRequest, request: Request):
     from ..x_yunshu import reserve_quota
 
     reserve_quota((req.effective_max_tokens() or 1 << 40) * max(1, req.n))
+
+    # Resolve even on the token-count-only path: a suffix must never be silently ignored.
+    if req.suffix is not None:
+        _fim_engine = registry.get_engine()
+        if _fim_engine is None or not _fim_engine.is_loaded:
+            try:
+                _fim_engine = await registry.get_engine_for_model(req.model)
+            except Exception as exc:
+                raise registry.resolution_error(req.model, exc) from None
+        _fim_prompt(getattr(_fim_engine, "_tokenizer", None), "", req.suffix)
 
     # Fast path: max_tokens=0 returns prompt_tokens only (OpenAI API behavior).
     _effective_mt = req.effective_max_tokens()
@@ -179,7 +209,12 @@ async def create_completion(req: CompletionRequest, request: Request):
                 )
         if tokenizer is not None:
             try:
-                if (
+                if req.suffix is not None:
+                    prompt_tok = sum(
+                        len(tokenizer.encode(_fim_prompt(tokenizer, p, req.suffix)))
+                        for p in _normalize_prompts(req.prompt, tokenizer)
+                    )
+                elif (
                     isinstance(req.prompt, list)
                     and req.prompt
                     and isinstance(req.prompt[0], int)
@@ -285,7 +320,19 @@ async def create_completion(req: CompletionRequest, request: Request):
     try:
         _ctx_tok = getattr(engine, "_tokenizer", None)
         if _ctx_tok is not None:
-            _est_tokens = max((len(_ctx_tok.encode(p)) for p in _prompts), default=0)
+            _est_tokens = max(
+                (
+                    len(
+                        _ctx_tok.encode(
+                            _fim_prompt(_ctx_tok, p, req.suffix)
+                            if req.suffix is not None
+                            else p
+                        )
+                    )
+                    for p in _prompts
+                ),
+                default=0,
+            )
             validate_context_window(_est_tokens, req.model, engine)
             validate_prefill_memory(_est_tokens)
             from ..token_budget import plan_for_engine
@@ -419,7 +466,12 @@ def _open_completion_stream(
     if select_logprobs:
         kwargs["logprobs"] = True
     events = OutputEvents(
-        engine.generate_stream(prompt=prompt, **kwargs),
+        engine.generate_stream(
+            prompt=_fim_prompt(getattr(engine, "_tokenizer", None), prompt, req.suffix)
+            if req.suffix is not None
+            else prompt,
+            **kwargs,
+        ),
         on_error=engine_refusal,
         on_output=on_output,
         charge_prompt=charge_prompt,
