@@ -190,7 +190,7 @@ def schema_for(tool_type: str | None) -> dict | None:
 COMPUTER_TOOLSET = "computer_toolset_20260801"
 _XY = {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2}
 _TEXT = {"type": "string"}
-_CLICK = ({"coordinate": _XY, "text": _TEXT}, [])
+_CLICK: tuple[dict, list[str]] = ({"coordinate": _XY, "text": _TEXT}, [])
 _NONE: tuple[dict, list[str]] = ({}, [])
 _DURATION = {"type": "number", "minimum": 0, "maximum": 300}
 _MEMBERS: dict[str, tuple[str, tuple[dict, list[str]]]] = {
