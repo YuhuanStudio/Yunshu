@@ -136,7 +136,7 @@ function parseFiles(v: unknown): { files?: HistoryFile[] } {
   );
   return files.length ? { files } : {};
 }
-function parseSettings(v: unknown): HistorySettings | undefined {
+export function parseSettings(v: unknown): HistorySettings | undefined {
   if (!isRecord(v)) return undefined;
   const p = parsePreset({ ...v, id: "-", name: "-" });
   return p
