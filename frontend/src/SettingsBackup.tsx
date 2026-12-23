@@ -180,17 +180,48 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
     if (!candidate) return;
     try {
       for (const [scope, backup] of Object.entries(candidate)) {
+        // Move legacy localStorage records before applying the backup, so they cannot
+        // later resurrect an older preset or displace a restored conversation.
+        const legacyKey = libraryKey(scope);
+        const legacyRaw = localStorage.getItem(legacyKey);
+        const current = await stored(scope);
+        const disk = await readStoredLibrary(scope);
+        if (!disk?.complete) throw Error();
+        const diskHistory = new Map(
+          disk.library.history.map((item) => [item.id, item]),
+        );
+        const diskPresets = new Set(
+          disk.library.presets.map((item) => item.id),
+        );
+        const histories = new Map(
+          current.history
+            .filter(
+              (item) =>
+                !diskHistory.has(item.id) ||
+                item.at > diskHistory.get(item.id)!.at,
+            )
+            .map((item) => [item.id, item]),
+        );
+        const presets = new Map(
+          current.presets
+            .filter((item) => !diskPresets.has(item.id))
+            .map((item) => [item.id, item]),
+        );
+        for (const item of backup.library.history) histories.set(item.id, item);
+        for (const item of backup.library.presets) presets.set(item.id, item);
         const result = await writeLibraryChanges(
           scope,
           {
-            putHistory: backup.library.history,
-            putPresets: backup.library.presets,
+            putHistory: [...histories.values()],
+            putPresets: [...presets.values()],
             deleteHistory: [],
             deletePresets: [],
           },
           new Map(),
         );
         if (!result) throw Error();
+        if (localStorage.getItem(legacyKey) === legacyRaw)
+          localStorage.removeItem(legacyKey);
         for (const [model, value] of Object.entries(backup.defaults))
           if (!writeDefault(scope, model, value)) throw Error();
         if (typeof BroadcastChannel !== "undefined") {
