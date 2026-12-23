@@ -280,6 +280,7 @@ def _fake_runner(probe_result):
     job = SimpleNamespace(
         ids=list(PROMPT),
         max_tokens=100,
+        priority=0,
         mem_est=0,
         cache_store=False,
         reference_only=False,
