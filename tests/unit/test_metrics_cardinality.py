@@ -36,3 +36,42 @@ def test_known_endpoints_still_tracked_individually():
     assert m.latency_total_count["/v1/chat/completions"] == 2
     assert m.latency_total_count["/v1/models"] == 1
     assert "/{other}" not in m.latency_total_count  # under the cap, no overflow
+
+
+def test_internal_reads_only_excluded_for_direct_loopback():
+    import asyncio
+
+    from yunshu_gateway.middleware.metrics import MetricsMiddleware
+
+    recorded = []
+
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    middleware = MetricsMiddleware(app)
+    middleware._record = lambda *args: recorded.append(args)
+
+    async def run(peer, path, method="GET", extra=()):
+        scope = {
+            "type": "http",
+            "method": method,
+            "path": path,
+            "client": (peer, 1234),
+            "headers": [(b"x-yunshu-internal", b"1"), *extra],
+        }
+
+        async def receive():
+            return {"type": "http.request", "body": b""}
+
+        async def send(message):
+            pass
+
+        await middleware(scope, receive, send)
+
+    asyncio.run(run("127.0.0.1", "/health"))
+    assert not recorded
+    asyncio.run(run("192.0.2.1", "/health"))
+    asyncio.run(run("127.0.0.1", "/health", extra=[(b"x-forwarded-for", b"192.0.2.1")]))
+    asyncio.run(run("127.0.0.1", "/v1/chat/completions", method="POST"))
+    assert len(recorded) == 3

@@ -197,7 +197,9 @@ class Discovery:
     # ── probing ────────────────────────────────────────────────────────
     async def _probe(self, url: str) -> dict | None:
         try:
-            r = await self._client.get(url + "/health")
+            r = await self._client.get(
+                url + "/health", headers={"X-Yunshu-Internal": "1"}
+            )
             if r.status_code != 200:
                 return None
             body = r.json()
@@ -228,7 +230,9 @@ class Discovery:
             token = (
                 self.token(url, "/v1/models") if callable(self.token) else self.token
             )
-            headers = {"Authorization": f"Bearer {token}"} if token else {}
+            headers = {"X-Yunshu-Internal": "1"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
             try:
                 r = await self._client.get(url + "/v1/models", headers=headers)
                 ids = (
