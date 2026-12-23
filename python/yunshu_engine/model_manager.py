@@ -34,7 +34,10 @@ from typing import TYPE_CHECKING, Any
 import mlx.core as mx
 
 from .arch.formats import engine_kind
+from .memory_admission import GIB, IDLE_WAIT_S, MemoryBusyError
 from .memory_ledger import Kind, Lease, get_ledger, plan_fit
+from .request_tracker import current_priority, current_request_info
+from .serving.work_scheduler import POLICY, PRESENCE
 from .types import EngineConfig
 
 if TYPE_CHECKING:
@@ -43,6 +46,10 @@ if TYPE_CHECKING:
 _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.ContextVar(
     "yunshu_lease_scope", default=None
 )
+
+
+# how often a load that waits for room looks again (Ollama's convergence loop, server/sched.go)
+ROOM_POLL_S = 0.25
 
 
 class LeaseScope:
@@ -387,6 +394,24 @@ class ModelEntry:
     leases: int = 0
     # The ledger's weights claim of a loaded model (its ``estimated_bytes``); released on unload / failed load.
     lease: Lease | None = None
+
+
+@dataclass(frozen=True)
+class _NoRoom:
+    """A load that must wait for memory or a model slot."""
+
+    why: str
+
+
+@dataclass
+class _RoomWait:
+    """One caller's wait for room, over all its polls."""
+
+    since: float = 0.0
+    ours: bool = True  # our own work holds the room (else: other programs)
+    released: bool = False  # our caches were asked once
+    gave_up_on_others: bool = False
+    hold: Any = None  # PRESENCE.hold while an interactive request waits
 
 
 class _Evictor:
@@ -778,8 +803,6 @@ class ModelManager:
         engine_config: EngineConfig | None = None,
     ) -> Any:
         """Hand out the engine; inside a LeaseScope the request also holds a lease."""
-        from .request_tracker import current_request_info
-
         info = current_request_info.get()
         marks = getattr(info, "latency_marks", None)
         if marks is not None:
@@ -806,7 +829,26 @@ class ModelManager:
         model_id: str,
         engine_config: EngineConfig | None = None,
     ) -> Any:
-        """Get an engine for the model, loading it if necessary.
+        """The model's engine, loaded if necessary. A load that finds no room waits for it instead of failing: the
+        model that holds it may be in the middle of a request."""
+        wait = _RoomWait()
+        try:
+            while True:
+                got = await self._get_engine_once(model_id, engine_config, wait)
+                if not isinstance(got, _NoRoom):
+                    return got
+                await self._wait_for_room(self._entries[model_id], wait, got.why)
+        finally:
+            if wait.hold is not None:
+                wait.hold.leave()
+
+    async def _get_engine_once(
+        self,
+        model_id: str,
+        engine_config: EngineConfig | None,
+        wait: _RoomWait,
+    ) -> Any:
+        """Get an engine for the model, loading it if necessary; ``_NoRoom`` when it must wait for memory.
 
         Handles:
         - LRU eviction of other models if memory is tight
@@ -884,14 +926,9 @@ class ModelManager:
                     raise KeyError(f"Model {model_id} not available after load attempt")
                 raise RuntimeError(f"Model {model_id} is already being loaded")
 
-            # Check memory budget and model slots: one plan for both, raised before anything is evicted
-            total_needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
-            self._check_room(total_needed)
-            if self.max_memory_bytes is not None:
-                await self._ensure_memory_available(total_needed)
-
-            # Check max_models limit
-            await self._ensure_model_slot_available()
+            why = await self._make_room(entry, wait)
+            if why is not None:
+                return _NoRoom(why)
 
             # Create per-model loading event so waiters can block on us
             load_event = asyncio.Event()
@@ -901,6 +938,10 @@ class ModelManager:
             entry.is_loading = True
             notify_state_change()
             engine: Any = None
+            # until they are resident the weights are a promise every other host's admission counts
+            loading = self._ledger.reserve(
+                f"load:{model_id}", Kind.WORKSPACE, entry.estimated_bytes
+            )
             counted = False  # entry.lease holds the weights in the ledger
             owned_model = None  # the model object registered in ModelRegistry
             try:
@@ -922,6 +963,7 @@ class ModelManager:
                 entry.load_error = None
                 notify_state_change()
 
+                loading.release()
                 entry.lease = self._ledger.reserve(
                     f"model:{model_id}", Kind.WEIGHTS, entry.estimated_bytes
                 )
@@ -983,6 +1025,7 @@ class ModelManager:
 
             finally:
                 # Signal any waiters that loading is done (success or failure)
+                loading.release()
                 self._cancelled_loads.discard(model_id)
                 load_event.set()
                 self._loading_events.pop(model_id, None)
@@ -1237,64 +1280,123 @@ class ModelManager:
         )
         return True
 
-    def _check_room(self, needed_bytes: int) -> None:
-        """Raise ``MemoryError`` when the load cannot get both the bytes and a model slot even by evicting every
-        eligible victim, so the memory eviction and the slot eviction never run for a load that fails anyway
-        (the memory plan alone could evict a model and then find no slot). Caller MUST hold ``self._lock``."""
-        order = self._eviction_order()
+    def _refuse_what_never_fits(self, entry: ModelEntry, needed: int) -> None:
+        """``MemoryError`` when the load would not fit even with every other model gone that may ever go."""
+        fixed = [e for e in self._loaded() if not self._may_leave(e)]
+        if self.max_memory_bytes is not None:
+            held = sum(e.estimated_bytes for e in fixed)
+            if needed > self.max_memory_bytes - held:
+                raise MemoryError(
+                    f"Cannot free enough memory: '{entry.model_id}' needs {needed / GIB:.1f} GiB, pinned models "
+                    f"hold {held / GIB:.1f} of the {self.max_memory_bytes / GIB:.1f} GiB budget"
+                )
+        if 0 < self.max_models <= len(fixed):
+            raise MemoryError(
+                f"Cannot free model slot: max_models={self.max_models} reached, all loaded models are pinned"
+            )
+
+    def _loaded(self) -> list[ModelEntry]:
+        return [e for e in self._entries.values() if e.is_loaded]
+
+    @staticmethod
+    def _may_leave(entry: ModelEntry) -> bool:
+        """Evictable now or once its requests end: not pinned, and an engine that can say when it is idle."""
+        return not entry.is_pinned and idle_state(entry.engine) != "unknown"
+
+    async def _make_room(self, entry: ModelEntry, wait: _RoomWait) -> str | None:
+        """Room for ``entry``'s weights: in the residency budget, in the model slots, and in the memory that is free now
+        (every other request's promise and our caches counted). Gives back caches, then idle models, least recently
+        used first. None when there is room; else why not yet, with nothing evicted. Caller MUST hold ``self._lock``."""
+        needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
+        self._refuse_what_never_fits(entry, needed)
+        wait.ours = True
+        if (
+            POLICY.is_background(current_priority.get())
+            and PRESENCE.interactive_present()
+        ):
+            return "an interactive request is served"
+        order = self._eviction_order(exclude_model_id=entry.model_id)
         take = 0
         if self.max_memory_bytes is not None:
             plan = plan_fit(
-                needed_bytes,
+                needed,
                 self.max_memory_bytes,
                 self.used_bytes(),
                 [(e.model_id, e.estimated_bytes) for e in order],
             )
             if plan.verdict == "wont_fit":
-                # _ensure_memory_available raises with the full message, still before any eviction
-                return
-            take = len(plan.would_evict)
+                return "a model that is in use holds the memory it needs"
+            take = by_budget = len(plan.would_evict)
+        else:
+            by_budget = 0
         if self.max_models > 0:
-            loaded = sum(1 for e in self._entries.values() if e.is_loaded)
-            take = max(take, loaded - self.max_models + 1)
+            take = max(take, len(self._loaded()) - self.max_models + 1)
         if take > len(order):
-            raise MemoryError(
-                f"Cannot free model slot: max_models={self.max_models} reached, "
-                f"all loaded models are pinned or have active requests"
+            return "every model slot is taken by a model in use"
+        victims = order[:take]
+        freed = sum(e.estimated_bytes for e in victims)
+        short = self._ledger.load_shortfall(entry.estimated_bytes - freed)
+        if short > 0 and not wait.released and self._ledger.evictable_bytes() > 0:
+            wait.released = True  # once per wait: looking again must not empty the prefix cache entry by entry
+            await self._ledger.areclaim(short)
+            short = self._ledger.load_shortfall(entry.estimated_bytes - freed)
+        for e in order[take:]:
+            if short <= 0:
+                break
+            victims.append(e)
+            short -= e.estimated_bytes
+        if short > 0:
+            wait.ours = self._ledger.working() or any(
+                self._held(e) or idle_state(e.engine) == "active"
+                for e in self._loaded()
             )
+            if wait.ours or not wait.gave_up_on_others:
+                return f"{short / GIB:.1f} GiB more must be free first"
+            # only other programs hold it: macOS can take it back from them, as it always did for a load
+            logger.warning(
+                "Loading '%s' although %.1f GiB less than it needs is free: other programs hold the memory",
+                entry.model_id,
+                short / GIB,
+            )
+        for n, e in enumerate(victims):
+            # it refuses (and frees nothing) for an engine it cannot prove idle: a request came meanwhile
+            if not await self._unload_model_locked(e.model_id):
+                return f"'{e.model_id}' is in use again"
+            kind = "budget" if n < by_budget else "slot" if n < take else "pressure"
+            self._eviction_stats[f"{kind}_evictions"] += 1
+        return None
 
-    async def _ensure_memory_available(self, needed_bytes: int) -> None:
-        """Evict LRU models until ``needed_bytes`` fits the residency budget.
-
-        Caller MUST hold self._lock. The plan is the ledger's ``plan_fit`` (the same one ``fit_check`` and the console
-        preview print), computed before anything is unloaded, so a load that cannot fit evicts nothing. Uses
-        _unload_model_locked to avoid deadlock since asyncio.Lock is not reentrant.
-        """
-        if self.max_memory_bytes is None:
-            return
-        used = self.used_bytes()
-        plan = plan_fit(
-            needed_bytes,
-            self.max_memory_bytes,
-            used,
-            [(e.model_id, e.estimated_bytes) for e in self._eviction_order()],
+    async def _wait_for_room(
+        self, entry: ModelEntry, wait: _RoomWait, why: str
+    ) -> None:
+        """One poll of a load that has no room yet (``self._lock`` is free meanwhile). Bounded: a load held by our own work
+        ends as busy after ``HOLD_MAX_S``, one held by other programs stops waiting for them after ``IDLE_WAIT_S``."""
+        now = time.monotonic()
+        if not wait.since:
+            wait.since = now
+            logger.warning("Loading '%s' waits: %s", entry.model_id, why)
+            if not POLICY.is_background(current_priority.get()):
+                wait.hold = PRESENCE.hold()  # background rows give memory up
+        info = current_request_info.get()
+        if getattr(info, "cancel_requested", False):
+            raise RuntimeError("Model load cancelled")
+        waited = now - wait.since
+        if not wait.ours and waited >= IDLE_WAIT_S:
+            wait.gave_up_on_others = True
+        # a background load waits for the user's work without a bound, as its rows do
+        paused = (
+            POLICY.is_background(current_priority.get())
+            and PRESENCE.interactive_present()
         )
-        if plan.verdict == "wont_fit":
-            raise MemoryError(
-                f"Cannot free enough memory: need {needed_bytes / (1 << 30):.1f} GiB, "
-                f"used {used / (1 << 30):.1f} / {self.max_memory_bytes / (1 << 30):.1f} GB"
+        if paused:
+            wait.since = now
+        elif waited >= self._ledger.HOLD_MAX_S:
+            raise MemoryBusyError(
+                f"Loading '{entry.model_id}' waited {waited:.0f} s for room ({why}); "
+                f"retry in {self._ledger.RETRY_AFTER_S} s",
+                self._ledger.RETRY_AFTER_S,
             )
-        for victim_id in plan.would_evict:
-            # _unload_model_locked refuses (returns False, frees nothing) for an engine it cannot prove idle:
-            # stop at a refusal (no livelock under the lock) and count only real evictions.
-            if not await self._unload_model_locked(victim_id):
-                raise MemoryError(
-                    f"Cannot free enough memory: LRU victim '{victim_id}' could "
-                    f"not be evicted (engine cannot be proven idle). Need "
-                    f"{needed_bytes / (1 << 30):.1f} GB, used "
-                    f"{self.used_bytes() / (1 << 30):.1f} / {self.max_memory_bytes / (1 << 30):.1f} GB"
-                )
-            self._eviction_stats["budget_evictions"] += 1
+        await asyncio.sleep(ROOM_POLL_S)
 
     def _kv_reserve_bytes(self, entry: ModelEntry) -> int:
         """KV headroom the load-time check adds to the weights: zero for a model that keeps no KV."""
@@ -1303,13 +1405,14 @@ class ModelManager:
         return int(entry.estimated_bytes * self.kv_reserve_ratio)
 
     def fit_check(self, model_id: str) -> dict:
-        """Dry run of the load-time memory check (``load_model`` + ``_ensure_memory_available``).
+        """Dry run of the residency budget a load is judged by first (``_make_room``; what is free on the Mac at that
+        moment is judged by the load itself).
 
         Same arithmetic, nothing mutated: weights estimate plus the KV reserve against the
         budget minus what is loaded; if that does not fit, LRU victims (the ones the real
         path may evict: loaded, unpinned, not leased, provably idle) are added up in the
         order the load would evict them. Verdicts: ``fits`` (room left over), ``tight``
-        (fits with under 5% of the budget spare, or only after evicting), ``wont_fit``.
+        (fits with under 5% of the budget spare, only after evicting, or once a model in use is free), ``wont_fit``.
         Raises KeyError for an unknown model.
         """
         entry = self._entries[model_id]
@@ -1340,6 +1443,15 @@ class ModelManager:
             out["verdict"] = "fits"
             out["reason"] = "no memory budget configured"
             return out
+        try:
+            self._refuse_what_never_fits(entry, needed)
+        except MemoryError as exc:
+            out.update(
+                verdict="wont_fit",
+                reason=str(exc),
+                free_bytes=int(self.max_memory_bytes) - used,
+            )
+            return out
         plan = plan_fit(
             needed,
             int(self.max_memory_bytes),
@@ -1349,6 +1461,13 @@ class ModelManager:
                 for e in self._eviction_order(exclude_model_id=model_id)
             ],
         )
+        if plan.verdict == "wont_fit":
+            out.update(
+                verdict="tight",
+                reason="waits until a model that is in use now can be unloaded",
+                free_bytes=plan.free_bytes,
+            )
+            return out
         out["free_bytes"] = plan.free_bytes
         out["verdict"] = plan.verdict
         out["reason"] = plan.reason
@@ -1356,35 +1475,6 @@ class ModelManager:
             out["would_evict"] = list(plan.would_evict)
             out["free_bytes_after_evict"] = plan.free_after_bytes
         return out
-
-    async def _ensure_model_slot_available(self) -> None:
-        """Evict LRU models until under max_models limit.
-
-        Caller MUST hold self._lock. Recounts after each eviction to
-        handle concurrent state changes correctly.
-        """
-        if self.max_models <= 0:
-            return
-
-        while True:
-            loaded_count = sum(1 for e in self._entries.values() if e.is_loaded)
-            if loaded_count < self.max_models:
-                break
-            victim = self._find_lru_victim()
-            if victim is None:
-                raise MemoryError(
-                    f"Cannot free model slot: max_models={self.max_models} reached, "
-                    f"all loaded models are pinned or have active requests"
-                )
-            # see _ensure_memory_available — guard against an unbounded loop on
-            # a refused (un-evictable) victim; count only real evictions.
-            if not await self._unload_model_locked(victim.model_id):
-                raise MemoryError(
-                    f"Cannot free model slot: LRU victim '{victim.model_id}' could not "
-                    f"be evicted (engine cannot be proven idle). max_models="
-                    f"{self.max_models} reached."
-                )
-            self._eviction_stats["slot_evictions"] += 1
 
     async def _check_post_load_memory_pressure(
         self, exclude_model_id: str | None = None
