@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 import time
 import weakref
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
@@ -216,6 +216,8 @@ class Presence:
         self._lock = threading.Lock()
         self._served, self._held = _Count(), _Count()
         self._yielded_at = float("-inf")
+        # jobs outside the server hold memory: they are ended before any background row
+        self.external_holds: Callable[[], bool] = lambda: False
         # runners also answer for rows no HTTP request stands behind (realtime, detached responses, embedding use)
         self._runners: weakref.WeakSet[_Runner] = weakref.WeakSet()
 
@@ -247,12 +249,16 @@ class Presence:
         return any(r.memory_wanted() for r in runners)
 
     def background_holds_memory(self) -> bool:
+        if self.external_holds():
+            return True
         with self._lock:
             runners = list(self._runners)
         return any(r.holds_background() for r in runners)
 
     def take_yield(self) -> bool:
         """True for the one runner that may give up a background row now."""
+        if self.external_holds():
+            return False
         now = time.monotonic()
         with self._lock:
             if now - self._yielded_at < self.YIELD_EVERY_S:

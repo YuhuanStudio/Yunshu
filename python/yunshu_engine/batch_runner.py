@@ -3676,6 +3676,8 @@ class BatchRunner(SliceHost):
                             job
                         )  # the lookup in ``driver.add`` has taken the arrays over (or not)
                     self._track_prefix_producer(job)
+                    if not POLICY.is_background(job.priority):
+                        self.ledger.note_interactive_grant(job.mem_est)
                 except Exception as exc:
                     logger.exception("batch runner admission failed")
                     self._restore_release(job)
