@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 
+import pytest
+
+from tests.support.wire_harness import Script, install
 from yunshu_gateway.streaming import anthropic_ping, with_sse_keepalive
 
 
@@ -30,3 +34,33 @@ def test_both_messages_streams_use_it():
 
     for module in (anthropic, anthropic_loop):
         assert "keepalive=anthropic_ping" in inspect.getsource(module)
+
+
+def test_the_anthropic_sdk_reads_a_stream_that_holds_pings(monkeypatch):
+    anthropic = pytest.importorskip("anthropic")
+    from yunshu_gateway.routers import anthropic as route
+
+    monkeypatch.setattr(
+        route,
+        "with_sse_keepalive",
+        functools.partial(with_sse_keepalive, interval=0.02),
+    )
+    client, _ = install(monkeypatch, Script(pieces=["Hel", "lo"], delay=0.08))
+    raw = client.post(
+        "/v1/messages",
+        json={
+            "model": "scripted",
+            "max_tokens": 16,
+            "stream": True,
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    ).text
+    assert "event: ping" in raw  # the slow script did make the stream silent
+    sdk = anthropic.Anthropic(
+        base_url="http://testserver", api_key="x", http_client=client, max_retries=0
+    )
+    with sdk.messages.stream(
+        model="scripted", max_tokens=16, messages=[{"role": "user", "content": "hi"}]
+    ) as stream:
+        message = stream.get_final_message()
+    assert message.content[0].text == "Hello" and message.stop_reason == "end_turn"
