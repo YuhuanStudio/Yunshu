@@ -2000,6 +2000,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         spec_decode: bool = False,
         logits_processors: list | None = None,
         lora_adapter: str | None = None,
+        cache_salt: str | None = None,
     ):
         """Yield ``(text, token_id, state, finish_reason, thinking_tokens, logprob)``.
 
@@ -2198,6 +2199,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._batch_runner.aiter_tokens(
                 input_ids,
                 adapter=lora_adapter,
+                cache_salt=cache_salt,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
@@ -2760,6 +2762,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             logit_bias=kwargs.get("logit_bias"),
             logits_processors=kwargs.get("logits_processors") or None,
             lora_adapter=kwargs.get("lora_adapter") or None,
+            cache_salt=kwargs.get("cache_salt") or None,
             json_schema=js,
             thinking_budget=tb,
             min_tokens=int(kwargs.get("min_tokens") or 0),

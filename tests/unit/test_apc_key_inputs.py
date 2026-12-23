@@ -53,7 +53,7 @@ def test_the_row_salt_takes_exactly_these_inputs():
         "ngram",
     ]
     read = set(re.findall(r"job\.([a-z_]+)", _source(BatchRunner._driver_extra_hash)))
-    assert read == {"salt", "prompt_kwargs", "adapter", "cache_plan"}
+    assert read == {"salt", "prompt_kwargs", "adapter", "cache_salt", "cache_plan"}
 
 
 def test_the_namespace_takes_exactly_these_inputs():

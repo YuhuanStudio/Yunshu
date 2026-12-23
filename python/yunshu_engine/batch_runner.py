@@ -1015,6 +1015,7 @@ class BatchRunner(SliceHost):
         prompt_cache_plan: dict | None = None,
         first_delivery: threading.Event | None = None,
         adapter: str | None = None,
+        cache_salt: str | None = None,
         speech_tap: Any = None,
     ) -> _Job:
         """A request's row job (sampling, processors, guide, thinking budget, cache seams) before it is queued; ``stats`` is filled in as generation runs."""
@@ -1114,6 +1115,7 @@ class BatchRunner(SliceHost):
             budget=budget,
             first_delivery=first_delivery,
             adapter=adapter or None,
+            cache_salt=cache_salt or None,
             speech_tap=speech_tap,
         )
         job.allow_draft = driver_allow_draft(
@@ -1466,6 +1468,15 @@ class BatchRunner(SliceHost):
             salt = int.from_bytes(
                 hashlib.blake2b(
                     f"{salt}:lora:{job.adapter}:{digest or ''}".encode(), digest_size=8
+                ).digest(),
+                "little",
+            )
+        if getattr(job, "cache_salt", None):
+            import hashlib
+
+            salt = int.from_bytes(
+                hashlib.blake2b(
+                    f"{salt}:cache-salt:{job.cache_salt}".encode(), digest_size=8
                 ).digest(),
                 "little",
             )
@@ -3335,7 +3346,7 @@ class BatchRunner(SliceHost):
     def _reads_checkpoints_of(self, job: _Job, producer: _Job) -> bool:
         """Whether ``job``'s lookup will use the cache namespace ``producer`` publishes into. The namespace follows
         the adapter and whether the row drafts (and by n-gram), so a follower that differs would wait and then miss."""
-        if job.adapter != producer.adapter:
+        if job.adapter != producer.adapter or job.cache_salt != producer.cache_salt:
             return False
         driver = job.driver or getattr(self, "driver", None)
         if driver is None or producer.apc_salt is None:
@@ -3967,6 +3978,7 @@ class _Job:
     client_echoes_reasoning: bool | None = None
     apc_salt: int | None = None
     adapter: str | None = None  # LoRA adapter id of the request
+    cache_salt: str | None = None  # the client's own prefix-cache partition
     speech_tap: Any = None  # round_driver.speech_tap.SpeechTap of a speech (Talker) row
     out: queue.Queue = field(default_factory=queue.Queue)
     wake: Any = (

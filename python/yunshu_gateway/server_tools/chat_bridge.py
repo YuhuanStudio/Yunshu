@@ -185,6 +185,7 @@ def to_responses_request(req, messages: list[dict], *, web_search: bool = True):
         "xtc_threshold",
         "top_n_sigma",
         "prompt_cache_key",
+        "cache_salt",
     ):
         v = getattr(req, k, None)
         if v is not None:
