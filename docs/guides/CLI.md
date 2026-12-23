@@ -16,12 +16,12 @@ uv tool install 'yunshu[vision]'
 ```sh runnable
 yunshu doctor
 yunshu setup                  # select a complete local model or enter an MLX HF repo
-yunshu serve                  # same selection when no model/directory is configured
+yunshu serve                  # every model in the models directory, each loaded on first use
 ```
 
 Yunshu never downloads a recommended checkpoint on its own. Enter a repository whose MLX weights fit your memory.
 `setup` prints a serve command; it does not start the server or install a service.
-In a script, `serve` without a model fails with an error and next steps, so name the model explicitly:
+`serve MODEL` serves that one model and loads it at once:
 
 ```sh runnable
 yunshu pull Jundot/Qwen3.8-27B-oQ4e-mtp          # same as: yunshu model pull

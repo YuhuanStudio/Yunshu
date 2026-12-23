@@ -428,11 +428,15 @@ def test_service_plist_is_private_and_install_refuses_secret_settings(
     ]
 
 
-def test_service_install_needs_a_model(home, launchctl):
-    r = runner.invoke(app, ["service", "install"])
-    assert r.exit_code == 2
-    r = runner.invoke(app, ["service", "install", "-m", str(home / "missing")])
-    assert r.exit_code == 2 and "no such directory" in " ".join(r.output.split())
+def test_service_install_without_a_model_serves_the_models_directory(home, launchctl):
+    r = runner.invoke(app, ["service", "install", "--no-start"])
+    assert r.exit_code == 0, r.output
+    args = plistlib.loads(paths.launch_agent_plist().read_bytes())["ProgramArguments"]
+    assert "--model" not in args and "serve" in args
+    r = runner.invoke(
+        app, ["service", "install", "-m", str(home / "missing"), "--force"]
+    )
+    assert r.exit_code == 2, r.output
 
 
 def test_parse_launchctl_print():

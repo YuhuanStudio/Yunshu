@@ -127,14 +127,6 @@ def test_json_output_does_not_leak_between_invocations():
     assert "No models found" in r.stdout
 
 
-def test_serve_without_model_is_actionable_json(monkeypatch):
-    serve = importlib.import_module("yunshu_cli.serve")
-    monkeypatch.setattr(serve, "_check_bind_address", lambda *a: None)
-    r = runner.invoke(app, ["--json", "serve", "--port", "18999"])
-    assert r.exit_code == 2
-    assert json.loads(r.stdout)["next_steps"]
-
-
 def test_json_chat_rejected_before_network():
     r = runner.invoke(app, ["--json", "chat"])
     assert r.exit_code == 2
@@ -201,14 +193,6 @@ def test_config_unknown_setting_json():
     r = runner.invoke(app, ["--json", "config", "set", "made_up", "1"])
     assert r.exit_code == 2
     assert "Unknown setting" in json.loads(r.stdout)["error"]
-
-
-def test_bare_serve_guides_first_run(monkeypatch):
-    serve = importlib.import_module("yunshu_cli.serve")
-    monkeypatch.setattr(serve, "_check_bind_address", lambda *a: None)
-    r = runner.invoke(app, ["--json", "serve"])
-    assert r.exit_code == 2
-    assert "next_steps" in json.loads(r.stdout)
 
 
 def test_setup_downloads_selected_repo(tmp_path, monkeypatch):

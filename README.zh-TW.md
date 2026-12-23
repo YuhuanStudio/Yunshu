@@ -53,7 +53,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-伺服器會監聽 `http://127.0.0.1:8000`。任何 OpenAI 用戶端都能直接使用：
+伺服器會監聽 `http://127.0.0.1:8000`。不帶模型的 `yunshu serve` 會提供你下載過的所有模型，每個在第一次請求時載入。任何 OpenAI 用戶端都能直接使用：
 
 ```python
 from openai import OpenAI

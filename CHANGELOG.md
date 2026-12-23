@@ -20,6 +20,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- `yunshu serve` without a model now serves the models directory (every model listed, each loaded on its first request) instead of asking you to pick one. `yunshu serve MODEL` is unchanged. `yunshu service install` no longer requires `--model`.
 - With only a server token (`YUNSHU_AUTH_TOKEN`), the console no longer adds it to changes of keys, settings, CORS, model registration or downloads: it asks you for it once per browser tab, so another program on the Mac cannot make those changes through the console. An admin key made on the Keys page is used right away.
 - With `YUNSHU_HOME` set, the code-execution containers, the sandbox CLI install and the search-health, speech, OCR, icon and Neural Engine caches move with it, and the sandbox cannot read the state directory wherever it is.
 - Once an admin API key exists, creating or changing keys, settings, CORS and model registration ask for it on this Mac too (the console asks you to type it). Before, any program on the Mac could write them without a key. A lost key: `yunshu keys create me --scope admin` in a terminal.
@@ -64,6 +65,8 @@ beside it.
 The newcomer trades some time for the streams beside it: while others stream, its own first token is later (32K prompt 9.5 s to 12.4 s); a request running alone is unchanged.
 
 ### Added
+
+- A guide for HTTPS on the home network (`/docs/guides/https`): Tailscale serve or Caddy in front of the console, the forwarded headers that are trusted, and what a remote browser needs.
 
 - The SSD prefix cache writes less: a conversation is rewritten only after it grew by 8192 tokens, or when it leaves RAM or the server stops (estimated from a replay of logged writes: about half the bytes; a kill re-prefills at most 8191 tokens, under 3 s at 3000 tokens/s). A conversation too large for the RAM tier follows the same rule, so its turns in between prefill those tokens again instead of rewriting gigabytes. `yunshu cache status` and `/metrics` report the bytes written per day.
 
