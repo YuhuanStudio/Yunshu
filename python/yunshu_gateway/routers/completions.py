@@ -174,7 +174,7 @@ async def create_completion(req: CompletionRequest, request: Request):
         if (
             isinstance(req.prompt, list)
             and req.prompt
-            and (isinstance(req.prompt[0], int) or isinstance(req.prompt[0], list))
+            and isinstance(req.prompt[0], (int, list))
         ):
             raise HTTPException(
                 status_code=400, detail="suffix with token-id prompts is not supported"
