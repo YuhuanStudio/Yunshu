@@ -68,6 +68,13 @@ print(r.choices[0].message.content)
 
 Anthropic SDK 的用法相同，只需把 `base_url` 设为 `"http://127.0.0.1:8000"`。curl、各 SDK 和 Open WebUI 的配置见[客户端](docs/guides/CLIENTS.md)。
 
+要让局域网里的其他设备使用，请先创建 API 密钥，再监听本机以外的地址。`yunshu keys list` 和 `yunshu keys revoke` 用来管理密钥；[其他机器能做的事](docs/guides/AUTH_AND_KEYS.md#what-other-machines-on-your-network-can-do)比你在这台 Mac 上能做的少。
+
+```bash runnable
+yunshu keys create laptop                 # the secret is shown once
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --host 0.0.0.0
+```
+
 让 coding agent 使用本地模型：
 
 ```bash runnable

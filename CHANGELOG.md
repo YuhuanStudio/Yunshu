@@ -80,6 +80,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Long conversations with pictures are compacted again (the compaction was skipped): the summary request carries the picture, the newest one stays in the prompt after a compaction, and pictures and PDFs count towards the trigger at what they cost the model.
+
 - `yunshu tune spec` no longer waits half an hour when an auth token is configured, and refuses to load a second copy of the model into memory that cannot hold it (`--force` to try anyway).
 
 - `yunshu bench latency` / `throughput` send a new prompt each time (they repeated one, so they measured the prefix cache) after an unmeasured warm-up, and pick a model the server has. `bench memory` shows the server's memory, not the command's own; `diagnose gpu` no longer prints it.
@@ -118,7 +120,6 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `yunshu service install` no longer reports success for a service that cannot run: it saves the shell's `YUNSHU_*` settings (never secrets or ones that lower protection) to the config file, refuses an open network bind or a busy port, and waits for the engine to answer.
 - `yunshu transcribe` and `ocr` print the text (they printed an empty line); `complete`, `detokenize` and `rerank` print model text as it is, square brackets included.
 - `yunshu launch --dry-run` no longer prints the API key.
-- `yunshu service install` no longer reports success for a service that cannot run: it carries the shell's `YUNSHU_*` settings into the agent, refuses an open network bind or a busy port, and waits for the engine to answer.
 
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.

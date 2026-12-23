@@ -56,6 +56,7 @@ yunshu serve -m org/name --no-console
 yunshu console --engine http://127.0.0.1:8000
 yunshu console --engine auto      # follow whichever local engine is running
 yunshu status
+yunshu keys create laptop     # API keys: list, create NAME [--scope admin], revoke ID_OR_NAME
 yunshu top                    # live dashboard: models, requests, tokens/s, memory, cache (q quits, ? lists keys)
 yunshu top --once              # one frame of text, for a pipe or a log
 yunshu --json top              # one machine-readable snapshot
