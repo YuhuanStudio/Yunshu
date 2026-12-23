@@ -80,13 +80,27 @@ def requeue_note(j: dict) -> str:
     return f"REQUEUED as {j['requeued_as']} ({why}): wait on {j['requeued_as']}"
 
 
-def wait(ids: list[str], max_seconds: float | None = None) -> int:
+def wait(ids: list[str], max_seconds: float | None = None, tend=None) -> int:
+    """Until every job has ended. ``tend`` keeps the queue served meanwhile (it starts a daemon when there is none)."""
     deadline = None if max_seconds is None else time.monotonic() + max_seconds
+    warned = False
     while True:
         jobs = [(jid, _read(job_path(jid))) for jid in ids]
+        if (
+            not warned
+            and any(
+                j and j.get("state") == "pending" and j.get("device") == "m3"
+                for _, j in jobs
+            )
+            and (closed := quarantine_line())
+        ):
+            print(f"gpuq: {closed}", file=sys.stderr, flush=True)
+            warned = True
         pending = any(j and j.get("state") not in FINAL for _, j in jobs)
         if not pending or (deadline is not None and time.monotonic() >= deadline):
             break
+        if tend is not None:
+            tend()
         delay = POLL_S * 2
         if deadline is not None:
             delay = min(delay, max(0.0, deadline - time.monotonic()))
@@ -280,14 +294,24 @@ def hold_line(jobs: list[dict], now: float) -> str:
     held = hold_state(now)
     if not held:
         return ""
-    running = [
-        j["id"] for j in jobs if j["state"] == "running" and not j.get("paused")
-    ]
+    running = [j["id"] for j in jobs if j["state"] == "running" and not j.get("paused")]
     until = time.strftime("%m-%d %H:%M", time.localtime(held["until"]))
     left = (held["until"] - now) / 60
     why = f" ({held['reason']})" if held.get("reason") else ""
     line = f"HOLD until {until}, {left:.0f} min left{why}: nothing new starts; `gpuq release` ends it"
     return line + (f"; still running: {', '.join(running)}" if running else "")
+
+
+def quarantine_line() -> str:
+    """The laptop lane is closed until somebody deletes the file; '' when it is open."""
+    path = paths.root / "m3-quarantine.json"
+    if not path.exists():
+        return ""
+    q = _read(path)
+    return (
+        f"m3: QUARANTINED since job {q.get('job')} ({q.get('error')}): no laptop job starts; check that nothing of it runs there, "
+        f"then delete {path}"
+    )
 
 
 def prio_note(j: dict, now: float, wt: int) -> str:
@@ -313,6 +337,8 @@ def status() -> None:
         print(drain_line(rows, now))
     if held := hold_line(rows, now):
         print(held)
+    if closed := quarantine_line():
+        print(closed)
     idle = (
         _read(paths.root / "m3-idle.json")
         if (paths.root / "m3-idle.json").exists()

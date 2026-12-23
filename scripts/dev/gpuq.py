@@ -79,6 +79,7 @@ from gpuq_contention import (  # noqa: E402
     flag_sample_time,
     requires_quiet,
 )
+from gpuq_digest import output_paths, output_sigs, stale_outputs  # noqa: E402
 from gpuq_jobs import (  # noqa: E402
     DEFAULT_MEM_GB,
     SHORT_MIN,
@@ -109,7 +110,7 @@ from gpuq_policy import (  # noqa: E402
 from gpuq_process import (  # noqa: E402
     Pauser,
     _alive,  # noqa: F401  (tests read it via gpuq)
-    _draining,  # noqa: F401  (tests read it via gpuq)
+    _draining,
     _footprint_gb,
     _signal_tree,
     _sweep_group,
@@ -183,6 +184,19 @@ def _ensure_daemon() -> None:
         stdin=subprocess.DEVNULL,
         start_new_session=True,
     )
+
+
+_served = {"started": -1e18}
+
+
+def _keep_served() -> None:
+    """Somebody waits for a job and no daemon runs (it was killed, or crashed): start one, at most once a minute. Without it a job the
+    old daemon had paused stays stopped, holding its memory, and the wait never ends."""
+    if _draining() or _daemon_running() or time.monotonic() - _served["started"] < 60:
+        return
+    _served["started"] = time.monotonic()
+    print("gpuq: no daemon was running: started one", file=sys.stderr, flush=True)
+    _ensure_daemon()
 
 
 def submit(
@@ -568,6 +582,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         state="running", started=clock.now(), pid=None, pid_start=None, starting=True
     )
     job["out_before"] = _output_snapshot(job)
+    job["out_start"] = output_sigs(job)
     log = open(paths.logs / f"{job['id']}.log", "w")  # noqa: SIM115 - closed after the job ends
     pause_file = paths.logs / f"{job['id']}.pauses.json"
     _write(pause_file, {"pauses": []})
@@ -703,6 +718,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     log.close()
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
     job["summary"] = result_summary(paths.logs / f"{job['id']}.log")
+    job["stale_outputs"] = stale_outputs(job)
     _save_job(path, job)
     _stamp_local_outputs(job)
 
@@ -721,7 +737,6 @@ def _note_start(job: dict, path: Path, pid: int) -> None:
 def _output_snapshot(job):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
     from device_evidence import snapshot_outputs
-    from gpuq_digest import output_paths
 
     return snapshot_outputs(output_paths(job))
 
@@ -729,7 +744,6 @@ def _output_snapshot(job):
 def _stamp_local_outputs(job):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
     from device_evidence import stamp_output
-    from gpuq_digest import output_paths
 
     before = job.get("out_before", {})
     for output in output_paths(job):
@@ -742,6 +756,7 @@ def _run_remote(job: dict, path: Path) -> None:
     job.update(
         state="running", started=clock.now(), pid=None, pauses=[], contended=False
     )
+    job["out_start"] = output_sigs(job)
     _save_job(path, job)
     with open(paths.logs / f"{job['id']}.log", "w", buffering=1) as log:
         remote = gpuq_remote.Remote(
@@ -762,6 +777,7 @@ def _run_remote(job: dict, path: Path) -> None:
             (paths.logs / f"{job['id']}.rc").write_text(str(job["rc"]))
         job.update(state=state, ended=clock.now(), pid=None)
         log.write(f"gpuq: device=m3 {state} rc={job.get('rc')}\n")
+    job["stale_outputs"] = stale_outputs(job)
     _save_job(path, job)
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": []})
 
@@ -974,6 +990,10 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     with open(paths.logs / f"{job['id']}.log", "a") as log:
         log.write("\n" + monitor.summary() + "\n")
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
+    if state != "lost" or known:  # else its process may still use the folder
+        shutil.rmtree(paths.tmps / job["id"], ignore_errors=True)
+    job["summary"] = result_summary(log_path)
+    job["stale_outputs"] = stale_outputs(job)
     _save_job(path, job)
 
 
@@ -1105,14 +1125,39 @@ def _cancel_orphans(tick: list[dict]) -> list[str]:
     return out
 
 
+_REP = re.compile(r"-r\d+(-\d+)?$")  # "-r3", "-r3-0800": a repetition by its name
+
+
+def _same_work(a: dict, b: dict) -> bool:
+    """Two jobs of one label stem are repetitions of each other: both are named -rN, or their commands differ in nothing but the label
+    and the output path. "-40" and "-160" can as well be sizes (sonnet-s38-curve-40 failed and cancelled -20, -80 and -160)."""
+    la, lb = a.get("label") or "", b.get("label") or ""
+    if _stem(la) != _stem(lb):
+        return False
+    if _REP.search(la) and _REP.search(lb):
+        return _REP.sub("", la) == _REP.sub("", lb)
+
+    def command(j: dict) -> list[str]:
+        outs = {str(p) for p in output_paths(j)}
+        cwd = Path(j.get("cwd") or ".")
+        words = [str(w) for w in j.get("cmd") or []]
+        return [
+            "OUT"
+            if str(cwd / w.split("=", 1)[-1]) in outs
+            else w.replace(j.get("label") or "\0", "LABEL")
+            for w in words
+        ]
+
+    return bool(a.get("cmd")) and command(a) == command(b)
+
+
 def _cancel_siblings(job: dict) -> list[str]:
-    """A failed rep usually fails the same way in its siblings (same label stem,
+    """A failed rep usually fails the same way in its siblings (``_same_work``,
     submitted within an hour of it): cancel those still pending instead of letting
     each one load the model and fail. The owner resubmits after fixing the cause."""
     if job.get("state") not in ("failed", "stalled"):
         return []
-    stem = _stem(job.get("label") or "")
-    if not stem or stem == job.get("label"):
+    if _stem(job.get("label") or "") in ("", job.get("label")):
         return []
     cancelled = []
     for j in _jobs():
@@ -1120,7 +1165,7 @@ def _cancel_siblings(job: dict) -> list[str]:
             j["state"] == "pending"
             and not j.get("cancel")
             and j["id"] != job["id"]
-            and _stem(j.get("label") or "") == stem
+            and _same_work(job, j)
             and abs(j.get("submitted", 0) - job.get("submitted", 0)) < 3600
         ):
             _patch_job(
@@ -1663,7 +1708,7 @@ def main() -> int:
     if a.op == "wait":
         if a.max_seconds is not None and a.max_seconds < 0:
             ap.error("--max-seconds must be nonnegative")
-        return wait(a.ids, a.max_seconds)
+        return wait(a.ids, a.max_seconds, tend=_keep_served)
     if a.op == "status":
         status()
     elif a.op == "log":

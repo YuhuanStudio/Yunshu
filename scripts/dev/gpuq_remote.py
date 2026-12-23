@@ -522,7 +522,7 @@ class Remote:
                 self.reason = "cancelled"
             elif now > self.deadline:
                 self.reason = "timeout"
-            elif now - self.last_growth > self.job.get("stall_s", 600):
+            elif 0 < self.job.get("stall_s", 600) < now - self.last_growth:
                 self.reason = "stalled"
             if self.reason:
                 os.killpg(proc.pid, signal.SIGKILL)

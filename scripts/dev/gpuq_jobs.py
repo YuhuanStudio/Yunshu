@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 
@@ -89,6 +90,10 @@ def _job_protos() -> tuple[int, list]:
                 if old is not None and old[0] == sig:
                     fresh[e.name] = old
                 elif data := _read(paths.jobs / e.name):
+                    # one incomplete record must not make every submit and poll fail
+                    data.setdefault("id", e.name[:-5])
+                    data.setdefault("submitted", st.st_mtime)
+                    data.setdefault("state", "lost")
                     raw = None if data.get("state") in FINAL else json.dumps(data)
                     fresh[e.name] = (sig, data, raw)
         if c["dir"] != str(paths.jobs) or {k: v[0] for k, v in fresh.items()} != {
@@ -153,6 +158,7 @@ def archive_old(now: float | None = None, days: float | None = None) -> int:
         except OSError:
             continue
         (paths.jobs / (name + ".lock")).unlink(missing_ok=True)
+        shutil.rmtree(paths.tmps / name[:-5], ignore_errors=True)
         moved += 1
     if moved:
         _JOBS_CACHE["t"] = _JOBS_CACHE["t_full"] = 0.0  # rescan: the directory changed under the cache
