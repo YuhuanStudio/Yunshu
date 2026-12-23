@@ -113,3 +113,16 @@ def test_suffix_max_tokens_zero_counts_fim_context(monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["usage"]["prompt_tokens"] == len("<PRE>hi<SUF>tail<MID>")
     assert r.json()["choices"][0]["text"] == "hi"
+
+
+def test_ollama_empty_suffix_still_uses_fim(monkeypatch):
+    client, engine = install(monkeypatch)
+    engine._tokenizer.get_vocab = lambda: {
+        t: i for i, t in enumerate(("<PRE>", "<SUF>", "<MID>"))
+    }
+    r = client.post(
+        "/api/generate",
+        json={"model": "m", "prompt": "hi", "suffix": "", "stream": False},
+    )
+    assert r.status_code == 200, r.text
+    assert engine.calls[-1]["prompt"] == "<PRE>hi<SUF><MID>"
