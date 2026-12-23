@@ -22,6 +22,18 @@ from .audio_wav import (
 from .modality_engine import ModalityEngine
 from .types import EngineConfig
 
+_REPO_SUFFIXES = ("-mlx", "-bf16", "-fp16", "-4bit", "-8bit", "-q4", "-q8")
+
+
+def _whisper_base_name(name: str) -> str:
+    """``name`` without its MLX / quantization suffixes, in whatever order they were added
+    (``whisper-large-v3-mlx-4bit`` -> ``whisper-large-v3``)."""
+    while True:
+        cut = next((s for s in _REPO_SUFFIXES if name.lower().endswith(s)), None)
+        if cut is None:
+            return name
+        name = name[: -len(cut)]
+
 
 def _ensure_whisper_processor(model_path: str) -> None:
     """If `model_path` is a LOCAL Whisper model dir missing the HuggingFace processor,
@@ -43,11 +55,7 @@ def _ensure_whisper_processor(model_path: str) -> None:
         return
     if os.path.exists(os.path.join(model_path, "preprocessor_config.json")):
         return  # processor already present
-    repo_name = base
-    for suf in ("-mlx", "-bf16", "-fp16", "-4bit", "-8bit", "-q4", "-q8"):
-        if repo_name.lower().endswith(suf):
-            repo_name = repo_name[: -len(suf)]
-    repo = f"openai/{repo_name}"
+    repo = f"openai/{_whisper_base_name(base)}"
     try:
         from huggingface_hub import snapshot_download
 
