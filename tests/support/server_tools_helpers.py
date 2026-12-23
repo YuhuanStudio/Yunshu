@@ -138,7 +138,11 @@ def message_events(
             "message_delta",
             {
                 "type": "message_delta",
-                "delta": {"stop_reason": stop, "stop_sequence": None},
+                # "stop_sequence:END": the reply ended at that stop string
+                "delta": {
+                    "stop_reason": stop.partition(":")[0],
+                    "stop_sequence": stop.partition(":")[2] or None,
+                },
                 "usage": {"output_tokens": u["output_tokens"]},
             },
         )
