@@ -116,3 +116,24 @@ def test_the_coordinator_s_canonical_lookup_is_served_too(slow):
         prefix_has_media=lambda _: False,
     )
     assert got is not None and got["prefix_len"] == 256
+
+
+@pytest.mark.parametrize("how", ["clear", "clear_tier"])
+def test_a_cleared_cache_does_not_take_back_an_adopted_entry(slow, how):
+    # B-058: the undo record of an adoption outlived the clear, and a refusal put the entry back
+    m, _disk = slow
+    m._hit_undo.append(
+        {
+            "n": N,
+            "deltas": {},
+            "ekey": None,
+            "eprior": None,
+            "adopted": ("key", SimpleNamespace(token_ids=_ids(1), extra_hash=0)),
+        }
+    )
+    if how == "clear":
+        m.clear()
+    else:
+        m.clear_tier("ram")
+    m.retract_lookup(N)
+    assert not m._exact_cache and not m._hit_undo

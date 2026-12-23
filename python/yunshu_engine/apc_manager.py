@@ -8127,6 +8127,7 @@ class YunshuAPCManager(APCManager):
                 super().clear()  # block pool + exact cache; it resets stats, restored below
                 self.stats = stats
                 collections.OrderedDict.clear(self._exact_cache)
+            self._forget_adoptions()
             # never nest the two locks: other paths take them in the opposite order
             with self._plock:
                 self._head_keys.clear()
@@ -8192,6 +8193,12 @@ class YunshuAPCManager(APCManager):
         self._span_plans.clear()
         for name in ("_decode_tail_lengths", "_tail_keys", "_standing"):
             self.__dict__.pop(name, None)  # reply-cache memory of entries that are gone
+        self._forget_adoptions()
+
+    def _forget_adoptions(self) -> None:
+        """A cleared cache keeps no adopted entry: a later ``retract_lookup`` must not put one back."""
+        self._hit_undo.clear()
+        self.__dict__.pop("_adopt_retired", None)
 
     def register_console_request(self, ids, request_id) -> None:
         """Link the next checkpoint plan for ``ids`` to ``request_id`` (round driver admission)."""
