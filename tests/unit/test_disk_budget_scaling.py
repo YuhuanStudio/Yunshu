@@ -39,3 +39,43 @@ def test_write_and_eviction_cost_does_not_grow_with_files(tmp_path, monkeypatch,
         budget._entries is not None and (ns / "f0.safetensors") in budget._entries
     )
     assert per_write <= 12  # old: about 6 * n entry reads per write
+
+
+def test_refused_writes_enforce_reserve_once_when_free_space_does_not_recover(
+    tmp_path, monkeypatch
+):
+    """An eviction that APFS does not free must not repeatedly consume checkpoints."""
+    budget = DiskBudget(tmp_path, cap_bytes=0, reserve_pct=0, reserve_min_bytes=100)
+    monkeypatch.setattr(budget, "used", lambda: 100)
+    monkeypatch.setattr(budget, "free", lambda: 50)
+    calls = []
+
+    def enforce(**kwargs):
+        calls.append(kwargs)
+        return 20
+
+    monkeypatch.setattr(budget, "enforce", enforce)
+    assert not budget.allow_write(10)
+    assert not budget.allow_write(10)
+    assert len(calls) == 1
+    assert calls[0]["room"] == 10
+
+
+def test_refused_writes_rate_limit_enforcement_when_nothing_is_evictable(
+    tmp_path, monkeypatch
+):
+    budget = DiskBudget(
+        tmp_path, cap_bytes=0, reserve_pct=0, reserve_min_bytes=100, recheck_s=30
+    )
+    monkeypatch.setattr(budget, "used", lambda: 100)
+    monkeypatch.setattr(budget, "free", lambda: 50)
+    now = [100.0]
+    monkeypatch.setattr(disk_budget.time, "monotonic", lambda: now[0])
+    calls = []
+    monkeypatch.setattr(budget, "enforce", lambda **kw: calls.append(kw) or 0)
+    assert not budget.allow_write(10)
+    assert not budget.allow_write(10)
+    assert len(calls) == 1
+    now[0] += 31
+    assert not budget.allow_write(10)
+    assert len(calls) == 2

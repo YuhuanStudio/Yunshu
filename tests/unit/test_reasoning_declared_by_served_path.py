@@ -26,14 +26,7 @@ def test_two_checkpoints_with_one_directory_name_keep_their_own_declaration(
 def test_the_session_asks_by_the_served_engines_path(monkeypatch) -> None:
     monkeypatch.setattr(reasoning_parser, "_DECLARED", {})
     reasoning_parser.declare_reasoning_format("/m/weights-7", "[THINK]", "mistral3")
-    served = SimpleNamespace(
-        _resolve_engine=lambda: SimpleNamespace(_model_path="/m/weights-7")
-    )
-    asked = RealtimeSession._reasoning_model(served, "claude-sonnet-4-5")
+    served = SimpleNamespace(_model_path="/m/weights-7")
+    asked = RealtimeSession._reasoning_model(None, "claude-sonnet-4-5", served)
     assert _family(asked) == "mistral"
-
-    def gone():
-        raise RuntimeError("no model loaded")
-
-    lost = SimpleNamespace(_resolve_engine=gone)
-    assert RealtimeSession._reasoning_model(lost, "org/name") == "org/name"
+    assert RealtimeSession._reasoning_model(None, "org/name", None) == "org/name"
