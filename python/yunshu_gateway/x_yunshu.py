@@ -57,6 +57,7 @@ from yunshu_engine.serving.work_scheduler import POLICY
 
 from . import modality_metrics
 from .draft_watch import watch as draft_watch
+from .middleware.disconnect import SCOPE_KEY as DISCONNECT_KEY
 from .net.loopback import is_internal_probe
 
 if TYPE_CHECKING:
@@ -217,6 +218,7 @@ class RequestInfo:
     queue_position: int = 0
     queue_est_wait_ms: float = 0.0
     cancel_requested: bool = False
+    abandoned: bool = False  # the client went away before the reply was complete
     deadline_ms: int | None = None
     deadline_exceeded: bool = False
     # False when the client sent ``X-Yunshu-Cache-Store: off``: lookups still run, nothing is stored.
@@ -1374,6 +1376,12 @@ class YunshuExtensionsMiddleware:
                     with contextlib.suppress(Exception):
                         stats = build_stats(info)
                         record_done(info, stats)
+                elif path in STATS_PATHS:
+                    # a refused request, and one whose client left before any reply, are in the log too
+                    with contextlib.suppress(Exception):
+                        from . import serve_log
+
+                        serve_log.record(info, {})
             with contextlib.suppress(Exception):
                 # tokens per key: every generation of the request, on any route; a reply no
                 # engine round produced is counted from its own usage
@@ -1583,6 +1591,8 @@ class YunshuExtensionsMiddleware:
                 return
             mode = state["mode"]
             more = message.get("more_body", False)
+            if not more and not _client_gone(scope):
+                state["complete"] = True
             if mode == "sse":
                 body = message.get("body", b"")
                 if body:
@@ -1645,6 +1655,7 @@ class YunshuExtensionsMiddleware:
             await self.app(scope, receive, wrapped_send)
         finally:
             state["done"] = True
+            info.abandoned = _client_gone(scope) and not state.get("complete")
             app_done.set()
             tasks: list[Any] = [state["task"], deadline_task]
             for task in tasks:
@@ -1655,6 +1666,11 @@ class YunshuExtensionsMiddleware:
                     task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
+
+
+def _client_gone(scope) -> bool:
+    gone = scope.get(DISCONNECT_KEY)
+    return gone is not None and gone.is_set()
 
 
 # ── keep_alive ──────────────────────────────────────────────────────────
