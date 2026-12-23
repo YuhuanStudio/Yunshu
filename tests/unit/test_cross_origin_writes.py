@@ -152,3 +152,70 @@ def test_the_console_applies_the_rule_before_it_forwards():
     with pytest.raises(Exception):  # noqa: B017, PT011 - the upgrade is refused
         with c.websocket_connect("/v1/realtime", headers=other):
             pass
+
+
+def test_the_console_forwards_a_foreign_page_with_a_made_up_key_as_not_this_mac(
+    monkeypatch,
+):
+    seen = []
+    upstream_app = FastAPI()
+
+    @upstream_app.api_route("/{path:path}", methods=["POST"])
+    async def anything(path: str, request: Request):
+        seen.append(request.headers.get("forwarded"))
+        return {}
+
+    upstream = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=upstream_app),
+        base_url="http://127.0.0.1:8000",
+    )
+    app = console.create_app("http://127.0.0.1:8000", client=upstream, poll=False)
+    c = TestClient(app, client=("127.0.0.1", 5000), base_url="http://127.0.0.1:8100")
+    junk = {"origin": "http://localhost:3000", "authorization": "Bearer junk"}
+    assert c.post("/v1/yunshu/keys", headers=junk).status_code == 200
+    assert c.post("/v1/yunshu/keys").status_code == 200
+    assert seen == ["for=unknown", None]
+
+    async def refuse(url, **kw):
+        seen.append(kw["additional_headers"].get("forwarded"))
+        raise OSError("closed after the headers were seen")
+
+    import websockets
+
+    monkeypatch.setattr(websockets, "connect", refuse)
+    seen.clear()
+    with pytest.raises(Exception):  # noqa: B017, PT011
+        with c.websocket_connect(
+            "/v1/realtime",
+            headers={"origin": "http://localhost:5173"},
+            subprotocols=["openai-insecure-api-key.junk"],
+        ):
+            pass
+    assert seen == ["for=unknown"]
+
+
+def test_the_bonjour_name_is_this_machine(monkeypatch):
+    from yunshu_gateway.net import loopback
+
+    monkeypatch.setattr(loopback, "_bonjour_name", lambda: "some-mac")
+    assert loopback.is_this_machine_name("Some-Mac.local:8100")
+    assert not loopback.is_this_machine_name("other-mac.local:8100")
+
+
+def test_a_hung_holder_of_the_key_lock_gives_an_error_and_reads_go_on(monkeypatch):
+    import fcntl
+    import os
+
+    store = key_store.get_store()
+    _rec, secret = store.create("first", ["infer"])
+    monkeypatch.setattr(key_store.KeyStore, "lock_wait_s", 0.1)
+    fd = os.open(store.path.with_name(store.path.name + ".lock"), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        with pytest.raises(key_store.KeyFileBusyError):
+            store.create("second", ["infer"])
+        store._next_check = 0.0
+        assert store.lookup(secret) is not None
+    finally:
+        os.close(fd)
+    store.create("second", ["infer"])

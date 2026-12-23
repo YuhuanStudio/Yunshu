@@ -6,6 +6,9 @@ second.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import typer
 
 from ._output import emit, fail
@@ -18,7 +21,22 @@ keys_app = typer.Typer(
 def _store():
     from yunshu_gateway.security.key_store import KeyStore
 
-    return KeyStore()
+    store = KeyStore()
+    _refuse_root_on_another_home(store.path)
+    return store
+
+
+def _refuse_root_on_another_home(path: Path) -> None:
+    """``sudo`` keeps HOME on macOS: a key file written as root could no longer be read by the user's server."""
+    if os.geteuid() != 0:
+        return
+    folder = next(p for p in (path.parent, *path.parent.parents) if p.exists())
+    if folder.stat().st_uid != 0:
+        fail(
+            f"Run this without sudo: {folder} belongs to another user, and files written as root there would "
+            "lock that user's server out of the keys.",
+            code=2,
+        )
 
 
 @keys_app.command("list")

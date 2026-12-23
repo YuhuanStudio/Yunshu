@@ -52,7 +52,13 @@ locked_message = (
 )
 
 
+class KeyFileBusyError(OSError):
+    """Another process has held the key file's lock for too long."""
+
+
 class KeyStore:
+    lock_wait_s = 2.0
+
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path else default_path()
         self._lock = threading.Lock()
@@ -108,20 +114,37 @@ class KeyStore:
         }  # replaced whole: lock-free reads
         self.ledger.ensure(keys)
 
+    @staticmethod
+    def _lock_file(fd: int) -> None:
+        """Take the cross-process lock, or raise ``KeyFileBusyError`` after ``lock_wait_s``: a hung holder must not
+        hang the caller."""
+        deadline = time.monotonic() + KeyStore.lock_wait_s
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise KeyFileBusyError(
+                        "another process is changing the keys; nothing was changed, try again"
+                    ) from None
+                time.sleep(0.02)
+
     @contextlib.contextmanager
     def _changing(self) -> Iterator[None]:
         """One change at a time, across processes (the server and ``yunshu keys``), made on what the file holds
         now rather than on a table read a while ago."""
-        with self._lock:
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            lock = self.path.with_name(self.path.name + ".lock")
-            fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX)
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        lock = self.path.with_name(self.path.name + ".lock")
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            # waited for outside ``_lock``: a request that re-reads the file must not queue behind this
+            self._lock_file(fd)
+            with self._lock:
                 self._load()
                 yield
-            finally:
-                os.close(fd)
+        finally:
+            os.close(fd)
 
     def _commit(self, keys: dict[str, KeyRecord]) -> None:
         """Save ``keys``, then make them live: a failed write raises and leaves the table as it was."""

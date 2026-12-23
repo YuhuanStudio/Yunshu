@@ -188,8 +188,11 @@ def proxy_headers(request: Request | WebSocket) -> list[tuple[str, str]]:
         chain.append(request.client.host)
     if chain:
         headers.append(("x-forwarded-for", ", ".join(chain)))
-    if _unvouched_loopback(request):
-        # Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
+    from yunshu_gateway.local_operator import cross_origin_write
+
+    if _unvouched_loopback(request) or cross_origin_write(request):
+        # A write or socket by a page of another origin is never this Mac, whatever key it claims: only the
+        # engine can tell a real key from a made-up one. Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
         headers.append(("forwarded", "for=unknown"))
     return headers
 
@@ -593,7 +596,9 @@ def create_app(
 
 
 def _foreign_page_without_key(conn) -> bool:
-    """A write by a page of another origin that carries no credential: it must not pass as this Mac."""
+    """A write by a page of another origin that carries no credential: refused here, with the reason. With a
+    credential it is forwarded as a caller that is not this Mac (``proxy_headers``), and the engine judges the
+    key. A local page on another port that chats without a key uses the engine's own port."""
     from yunshu_gateway.local_operator import cross_origin_write
 
     keyed = _presented(conn.headers) is not None

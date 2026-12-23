@@ -55,3 +55,18 @@ def test_set_refuses_an_environment_only_setting(state):
     assert err.value.exit_code == 2
     with pytest.raises(settings.SettingError, match="environment only"):
         settings.set_override("YUNSHU_HOME", "/elsewhere")
+
+
+def test_root_on_another_users_home_is_refused(monkeypatch, tmp_path):
+    import os
+
+    import pytest
+    import typer
+
+    from yunshu_cli import keys
+
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    with pytest.raises((typer.Exit, SystemExit)):
+        keys._refuse_root_on_another_home(tmp_path / "state" / "keys.json")
+    monkeypatch.setattr(os, "geteuid", lambda: 501)
+    keys._refuse_root_on_another_home(tmp_path / "state" / "keys.json")
