@@ -139,3 +139,14 @@ def test_a_stream_ended_by_busy_memory_says_that_a_retry_helps():
     assert status == 503 and body["error"]["code"] == "memory_busy"
     event = json.loads(openai_error_sse(exc).decode().removeprefix("data: "))
     assert event["error"]["x_yunshu"] == {"reason": "memory_busy", "retry_after_s": 7}
+
+
+def test_anthropic_busy_error_includes_retry_delay():
+    from yunshu_engine.memory_admission import MemoryBusyError
+    from yunshu_gateway.wire.errors import anthropic_error
+
+    exc = MemoryBusyError("busy", 7)
+    status, body = anthropic_error(exc)
+    assert status == 503
+    assert body["error"]["type"] == "overloaded_error"
+    assert body["error"]["x_yunshu"] == {"reason": "memory_busy", "retry_after_s": 7}

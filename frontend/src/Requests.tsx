@@ -1274,8 +1274,8 @@ export function Requests({
                                       </>
                                     }
                                     id={
-                                      <span className="flex w-[calc(8ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
-                                        {/* Only the head shows (req_c7e…): the chip is 8ch wide; a click still copies the full id. */}
+                                      <span className="flex w-[calc(10ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
+                                        {/* The chip shows at least 10 characters; a click still copies the full id. */}
                                         <IDBadge text={row.id} truncate />
                                       </span>
                                     }

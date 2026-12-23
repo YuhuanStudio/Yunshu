@@ -138,6 +138,8 @@ const diagnostics: Shape<typeof zh> = {
   "action.bundling": "Packing",
   "waits.title": "Waiting and slower paths",
   "waits.long": "{what} has made no progress for {time}",
+  "waits.apcFullRestore": "Full prefix cache restore",
+  "waits.specOffGrammar": "Speculative decoding disabled for constrained output",
   "waits.fallbacks": "Times a slower path was taken",
   "lease.title": "Memory lent to jobs outside the server",
   "lease.stopped": "stopped while requests are served",

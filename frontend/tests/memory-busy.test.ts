@@ -35,3 +35,12 @@ test("memory_busy carries the engine's wait, in a stream and as a 503", async ()
       (e) => e instanceof MemoryBusy && e.retryAfterS === 12,
     );
 });
+
+
+test("Anthropic stream errors carry the retry delay", async () => {
+  const event = { type: "error", error: { type: "overloaded_error", message: "busy", x_yunshu: { reason: "memory_busy", retry_after_s: 7 } } };
+  await assert.rejects(
+    answer(new Response(`event: error\ndata: ${JSON.stringify(event)}\n\n`)),
+    (e) => e instanceof MemoryBusy && e.retryAfterS === 7,
+  );
+});

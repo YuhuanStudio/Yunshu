@@ -128,6 +128,8 @@ const diagnostics = {
   "action.bundling": "打包中",
   "waits.title": "等待與較慢路徑",
   "waits.long": "{what} 已經 {time} 沒有進展",
+  "waits.apcFullRestore": "完整還原前綴快取",
+  "waits.specOffGrammar": "結構化輸出停用推測解碼",
   "waits.fallbacks": "走較慢路徑的次數",
   "lease.title": "借給伺服器外工作的記憶體",
   "lease.stopped": "服務請求時暫停",

@@ -13,6 +13,11 @@ type Wait = {
 
 /** What the engine reports as slow: background work stuck for an hour, and steps down to a slower
  *  path. Nothing is drawn while there is nothing to report. */
+const fallbackLabels: Record<string, "apcFullRestore" | "specOffGrammar"> = {
+  apc_full_restore: "apcFullRestore",
+  spec_off_for_grammar: "specOffGrammar",
+};
+
 export function EngineWaits({ status }: { status: Engine["status"] }) {
   const raw = status as unknown as {
     long_waits?: Wait[];
@@ -50,8 +55,8 @@ export function EngineWaits({ status }: { status: Engine["status"] }) {
             <ul className="mt-1 space-y-1">
               {fallbacks.map(([kind, count]) => (
                 <li key={kind} className="flex justify-between gap-3">
-                  <span className="min-w-0 break-all font-mono text-xs">
-                    {kind}
+                  <span className="min-w-0 break-words" title={kind}>
+                    {fallbackLabels[kind] ? t(`diagnostics.waits.${fallbackLabels[kind]}`) : kind}
                   </span>
                   <span className="tabular-nums">{number(count)}</span>
                 </li>

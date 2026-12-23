@@ -130,6 +130,8 @@ const diagnostics: Shape<typeof zh> = {
   "action.bundling": "打包中",
   "waits.title": "等待与较慢路径",
   "waits.long": "{what} 已经 {time} 没有进展",
+  "waits.apcFullRestore": "完整恢复前缀缓存",
+  "waits.specOffGrammar": "结构化输出停用推测解码",
   "waits.fallbacks": "走较慢路径的次数",
   "lease.title": "借给服务器外任务的内存",
   "lease.stopped": "服务请求时暂停",
