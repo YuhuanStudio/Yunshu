@@ -4,6 +4,7 @@ import {
   answerKeyRequest,
   forgetAdminKeys,
   isAdminWrite,
+  keepMadeKey,
   pendingKeyRequest,
   signOutAdminKeys,
   withAdminKey,
@@ -111,5 +112,15 @@ test("a setting nobody may change from here is not asked about", async () => {
     }),
     { status: 403 },
   );
+  assert.equal(pendingKeyRequest(), null);
+});
+
+test("an admin key just made here is not asked for", async () => {
+  forgetAdminKeys();
+  keepMadeKey(conn.baseUrl, { key: { scopes: ["infer"] }, secret: "infer2" });
+  keepMadeKey(conn.baseUrl, { key: { scopes: ["admin"] }, secret: "admin" });
+  const sent: string[] = [];
+  assert.equal(await withAdminKey(conn, true, server(sent)), "done");
+  assert.deepEqual(sent, ["admin"]);
   assert.equal(pendingKeyRequest(), null);
 });
