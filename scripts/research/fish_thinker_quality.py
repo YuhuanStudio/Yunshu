@@ -1,7 +1,7 @@
 """Quantized Fish Thinker text model against its bf16 source, teacher forced (SPEC-60 stage 3).
 
 The teacher is the source weights computed in exact fp32 (weights, activations and matmuls; MLX_ENABLE_TF32=0).
-Against it: the source weights with bf16 activations (the floor the served arithmetic alone costs) and each
+Against it: the source weights all in bf16, activations too (what bf16 arithmetic alone costs) and each
 converted checkpoint in fp32. Per build: KL divergence from the teacher's next-token distribution, greedy-token
 agreement and perplexity on the corpus. Per layer: the relative error of the hidden state each build carries,
 and, fed the teacher's input, of the attention part, the MoE part and the experts the router picks. The teacher
@@ -143,6 +143,9 @@ def main():
     def widen(x):
         return x.astype(mx.float32) if mx.issubdtype(x.dtype, mx.floating) else x
 
+    def narrow(x):
+        return x.astype(mx.bfloat16) if mx.issubdtype(x.dtype, mx.floating) else x
+
     def bits(name, path=""):
         q = configs[name]["quantization"]
         return q.get(path, {"group_size": 64, "bits": q["bits"]})
@@ -174,8 +177,9 @@ def main():
             layer.load_weights(
                 parity.reference_layer_weights(mx, source, i), strict=True
             )
-            if name == "teacher":
-                layer.apply(widen)
+            # the converter's shifted norms are fp32 and would carry bf16 activations up to fp32: the
+            # arithmetic floor narrows them too
+            layer.apply(widen if name == "teacher" else narrow)
             return layer
         prefix = f"language_model.model.layers.{i}."
         weights = stores[name].under(prefix)
@@ -203,6 +207,8 @@ def main():
         for h in states:
             a = h + mixer(layer, h)
             y = a + layer.mlp(layer.post_attention_layernorm(a))
+            if h.dtype == mx.bfloat16 and y.dtype != mx.bfloat16:
+                raise RuntimeError(f"the bf16 arm left bf16: {y.dtype}")
             mx.eval(y)
             out.append(y)
         return out
@@ -263,6 +269,8 @@ def main():
         norm = source.get("model.language_model.norm.weight").astype(mx.float32) + 1.0
         if name == "teacher":
             linear.apply(widen)
+        else:
+            norm = narrow(norm)
         heads[name] = head(norm, linear)
     for name, store in stores.items():
         linear = nn.QuantizedLinear(

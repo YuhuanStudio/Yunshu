@@ -149,7 +149,18 @@ Each part is separate; use any subset. You supply the checkpoints. `scripts/` me
 |---|---|---|---|
 | ATD (turn detector) | `semantic_vad` turn start / end, backchannels, held drafts | `python scripts/convert_fish_atd.py <realtime1-mini-atd> --output <models>/atd-8` (`--bits 8`, default; `4` and `bf16` are options) | 4.7 GiB (8-bit) |
 | Drama-3 (voice) | Text to speech | `python -m mlx_audio.tts.models.fish_drama3.convert --src <drama-3> --dst <models>/drama-3-4 --expert-bits 4 --dense-bits 4 --tower-bits 4` (needs PyTorch) | 21 GiB |
-| Thinker (experimental: parity and prefix reuse are not finished) | Answers from audio or text in `/v1/chat/completions` | `python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4` | about 22 GiB |
+| Thinker (experimental: prefix reuse is not finished) | Answers from audio or text in `/v1/chat/completions` | `python scripts/convert_fish_omni.py <realtime1-mini-thinker> --output <models>/thinker-4 --bits 4` (`--bits 8` is an option, below) | 21 GiB (4-bit), 37 GiB (8-bit) |
+
+**Thinker: 4-bit or 8-bit.** Measured teacher-forced against the original bf16 weights computed exactly in fp32, on
+4,096 tokens of English and Chinese text:
+
+| Build | Weights | KL divergence (mean) | Same next token | Perplexity (original: 9.85) |
+| --- | --- | --- | --- | --- |
+| 4-bit (default) | 21 GiB | 0.096 | 84.7 % | 10.52 |
+| 8-bit | 37 GiB | 0.0084 | 95.7 % | 9.88 |
+
+8-bit is much closer to the original and needs 16 GiB more memory. These are text-only numbers; how audio answers
+differ between the two has not been measured.
 
 Serve and switch on (one `--models-dir` holding the chat model, an ASR model and the voice):
 
@@ -179,8 +190,7 @@ Limits:
 - **Turn model capacity.** No limit by default. With `YUNSHU_REALTIME_TURN_SESSIONS` set, the sessions beyond it
   use the energy VAD, receive a `session.updated` with `x_yunshu_notice`, and take the next free place; a session
   that leaves `semantic_vad` or ends frees its place.
-- **The Thinker is experimental.** Its layer-by-layer parity is not finished, and short voice conversations often
-  reuse no prefix (every turn is prefilled again).
+- **The Thinker is experimental.** Short voice conversations often reuse no prefix (every turn is prefilled again).
 - The Thinker's mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships none).
 - **Memory.** Weights add up: about 48 GiB for all three, plus the ASR and any other model you keep loaded.
 - A Realtime reply is spoken sentence by sentence while it is still being written (the first one also at a clause).

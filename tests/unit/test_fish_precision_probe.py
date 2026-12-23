@@ -16,11 +16,18 @@ run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)
 
 
-def test_bits_and_group_from_shapes():
-    assert run.quantization_of(2048, 256, 32) == (4, 64)
-    assert run.quantization_of(2048, 512, 16) == (8, 128)
+def test_bits_and_group_come_from_the_checkpoint():
+    config = {
+        "quantization": {
+            "bits": 4,
+            "group_size": 64,
+            "a": {"bits": 8, "group_size": 128},
+        }
+    }
+    assert run.spec_of(config, "b", 256, 32) == (4, 64, 2048)
+    assert run.spec_of(config, "a", 512, 16) == (8, 128, 2048)
     with pytest.raises(ValueError):
-        run.quantization_of(2048, 255, 32)
+        run.spec_of(config, "b", 512, 32)
 
 
 def test_the_scripts_it_builds_on_are_there():
@@ -39,8 +46,9 @@ def test_the_mlx_calls_exist_and_agree_on_tiny_shapes():
         picks = mx.array([[0, 2], [1, 1], [2, 0]], dtype=mx.uint32)
         for shape, x in (((3, 8, 64), (3, 1, 1, 64)), ((8, 64), (3, 64))):
             w, s, b = mx.quantize(mx.random.normal(shape), group_size=32, bits=4)
-            bits, group = run.quantization_of(64, w.shape[-1], s.shape[-1])
-            assert (bits, group) == (4, 32)
+            config = {"quantization": {"bits": 4, "group_size": 32}}
+            bits, group, width = run.spec_of(config, "w", w.shape[-1], s.shape[-1])
+            assert (bits, group, width) == (4, 32, 64)
             quantized, apply = run.quantized_forms(mx, w, s, b, picks, group, bits)
             dense = mx.dequantize(
                 w, s, b, group_size=group, bits=bits, dtype=mx.float32

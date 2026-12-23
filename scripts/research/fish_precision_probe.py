@@ -26,20 +26,22 @@ ATTENTION_LAYERS = (3, 39)
 MOE_LAYERS = (1, 39)
 
 
-def quantization_of(in_dim: int, weight_last: int, scales_last: int) -> tuple[int, int]:
-    """``(bits, group_size)`` of a quantized projection from its packed and scale shapes."""
-    bits, rest = divmod(weight_last * 32, in_dim)
-    group, rest2 = divmod(in_dim, scales_last)
-    if rest or rest2:
-        raise ValueError(
-            f"not a quantized layout: {in_dim}, {weight_last}, {scales_last}"
-        )
-    return bits, group
-
-
 def positions_of(mx, batch: int, length: int):
     """``[3, B, L]`` rotary positions: one row of them per batch row."""
     return mx.tile(mx.arange(length)[None, None, :], (3, batch, 1))
+
+
+def spec_of(config: dict, prefix: str, weight_last: int, scales_last: int):
+    """``(bits, group_size, input width)`` of one quantized projection, as the checkpoint's config declares it."""
+    declared = config["quantization"]
+    own = declared.get(prefix) or declared
+    bits, group = int(own["bits"]), int(own["group_size"])
+    width = weight_last * 32 // bits
+    if group * scales_last != width:
+        raise ValueError(
+            f"{prefix}: {bits} bit, group {group} does not fit {scales_last} groups"
+        )
+    return bits, group, width
 
 
 def quantized_forms(mx, w, s, b, picks, group: int, bits: int):
@@ -335,8 +337,11 @@ def child(args):
     z, inds = gather_inputs
     for label, path in (("thinker_4bit", args.converted), ("qwen4_oq4e", args.served)):
         weights = parity.Source(path)
+        config_of = json.loads((path / "config.json").read_text())
         keys = [
-            k for k in weights.map if ".layers.1." in k and k.endswith("_proj.scales")
+            k
+            for k in weights.map
+            if ".layers.1.mlp." in k and k.endswith("_proj.scales")
         ]
         row = {}
         for key in sorted(keys):
@@ -344,34 +349,38 @@ def child(args):
             w, s, b = (
                 weights.get(f"{prefix}.{n}") for n in ("weight", "scales", "biases")
             )
+            bits, group, width = spec_of(config_of, prefix, w.shape[-1], s.shape[-1])
             x = z[0, :256]
-            if prefix.endswith(
-                "down_proj"
-            ):  # reads the inner width: the up projection's output rows
-                inner = weights.get(
-                    f"{prefix.removesuffix('down_proj')}up_proj.weight"
-                ).shape[-2]
-                x = mx.random.normal((256, inner), key=mx.random.key(5))
-            bits, group = quantization_of(x.shape[-1], w.shape[-1], s.shape[-1])
+            if width != x.shape[-1]:  # a down projection reads the experts' own width
+                x = mx.random.normal((256, width), key=mx.random.key(5))
             lhs = x[:, None, None, :] if w.ndim == 3 else x
             picks = inds[0, :256].astype(mx.uint32)
             quantized, apply = quantized_forms(mx, w, s, b, picks, group, bits)
+            wide, _ = quantized_forms(
+                mx, w, s.astype(f32), b.astype(f32), picks, group, bits
+            )
 
             mx.set_default_device(mx.cpu)
             dense = mx.dequantize(w, s, b, group_size=group, bits=bits, dtype=f32)
             want = host(apply(dense, lhs))
             rounded = host(apply(dense, lhs.astype(b16).astype(f32)))
+            # the same product on weights whose dequantized values are stored in bf16
+            coarse = host(apply(dense.astype(b16).astype(f32), lhs))
             mx.set_default_device(mx.gpu)
 
             got = host(quantized(lhs.astype(b16)))
             row[prefix.split(".layers.1.")[1]] = {
                 "bits": bits,
                 "group": group,
+                "scales": str(s.dtype),
                 "rounding": round(quality.relative_error(rounded, want), 6),
                 "gpu": round(quality.relative_error(got, want), 6),
                 "kernel": round(quality.relative_error(got, rounded), 6),
                 "gpu_fp32": err(quantized(lhs), want),
+                "gpu_fp32_scales": err(wide(lhs), want),
+                "weights_in_bf16": round(quality.relative_error(coarse, want), 6),
             }
+            done(label, row)
             del dense
             mx.clear_cache()
         # the router of the served checkpoint: bf16 logits out of its gate (quantized, or dense as stored)
@@ -381,7 +390,7 @@ def child(args):
         w = weights.get(key)
         if f"{prefix}.scales" in weights.map:
             s, b = weights.get(f"{prefix}.scales"), weights.get(f"{prefix}.biases")
-            bits, group = quantization_of(x.shape[-1], w.shape[-1], s.shape[-1])
+            bits, group, _ = spec_of(config_of, prefix, w.shape[-1], s.shape[-1])
             quantized, apply = quantized_forms(mx, w, s, b, None, group, bits)
             mx.set_default_device(mx.cpu)
             want = host(
