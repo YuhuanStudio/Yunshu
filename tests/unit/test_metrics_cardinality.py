@@ -70,6 +70,7 @@ def test_internal_reads_only_excluded_for_direct_loopback():
         await middleware(scope, receive, send)
 
     asyncio.run(run("127.0.0.1", "/health"))
+    asyncio.run(run("127.0.0.1", "/v1/yunshu/maintenance"))
     assert not recorded
     asyncio.run(run("192.0.2.1", "/health"))
     asyncio.run(run("127.0.0.1", "/health", extra=[(b"x-forwarded-for", b"192.0.2.1")]))
