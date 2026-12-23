@@ -14,7 +14,7 @@ from pathlib import Path
 
 from gpuq_contention import job_lock
 from gpuq_serving import ServingGate, timing_job
-from gpuq_state import _read, _write, paths
+from gpuq_state import _read, _write, hold_state, paths
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify.psrun import ps_run, ps_stdout  # noqa: E402
@@ -285,6 +285,13 @@ def _alive(pid: int | None) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def start_block() -> str | None:
+    """Why the daemon must start nothing new now: a restart is draining the queue, or the operator holds it."""
+    if _draining():
+        return "drain"
+    return "hold" if hold_state() else None
 
 
 def _draining() -> bool:

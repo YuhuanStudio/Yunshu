@@ -12,6 +12,7 @@ without polling anything else.
     gpuq run [opts] -- cmd ...   # submit + wait (drop-in for the old gpu_run.sh)
     gpuq status                  # queue table (paused / waiting-idle / waiting-mem columns)
     gpuq log ID                  # print a job's log
+    gpuq hold --until HH:MM [--reason TEXT]  # start nothing new until then (running jobs go on); `gpuq release` ends it
     gpuq cancel ID               # drop a pending job or stop a running one
     gpuq digest [--label-prefix X] [--since 6h] [--peek]  # jobs finished since the last digest, failures and empty outputs flagged
 
@@ -76,8 +77,10 @@ from gpuq_contention import (  # noqa: E402
     QuietGate,
     contention_config,
     flag_sample_time,
+    job_lock,
     requires_quiet,
 )
+from gpuq_digest import output_paths, output_sigs, stale_outputs  # noqa: E402
 from gpuq_jobs import (  # noqa: E402
     DEFAULT_MEM_GB,
     SHORT_MIN,
@@ -89,7 +92,9 @@ from gpuq_jobs import (  # noqa: E402
     _patch_job,
     _priority_caps,
     _reprioritize,
+    _save_job,
     archive_old,
+    arg_key,
 )
 from gpuq_policy import (  # noqa: E402
     PARENT_ENV,
@@ -114,6 +119,7 @@ from gpuq_process import (  # noqa: E402
     job_alive,
     job_owned,
     proc_start,
+    start_block,
 )
 from gpuq_serving import (  # noqa: E402
     ServingGate,
@@ -182,6 +188,19 @@ def _ensure_daemon() -> None:
     )
 
 
+_served = {"started": -1e18}
+
+
+def _keep_served() -> None:
+    """Somebody waits for a job and no daemon runs (it was killed, or crashed): start one, at most once a minute. Without it a job the
+    old daemon had paused stays stopped, holding its memory, and the wait never ends."""
+    if _draining() or _daemon_running() or time.monotonic() - _served["started"] < 60:
+        return
+    _served["started"] = time.monotonic()
+    print("gpuq: no daemon was running: started one", file=sys.stderr, flush=True)
+    _ensure_daemon()
+
+
 def submit(
     cmd: list[str],
     label: str,
@@ -232,6 +251,15 @@ def submit(
                 file=sys.stderr,
             )
             mem_gb = PARENT_MEM_GB
+    if serving_ok and mem_gb == 0 and device == "m5":
+        import gpuq_remote
+
+        named = sorted(p for p in cmd if gpuq_remote.model_sources([p], {})[0])
+        if named:
+            raise ValueError(
+                f"--serving-ok without --mem-gb refused: the command names a checkpoint ({named[0]}); a job beside production must declare "
+                "the memory it will use, or nothing checks that it fits"
+            )
     if serving_ok and mem_gb > gpuq_jobs.SERVING_OK_MAX_GB:
         raise ValueError(
             f"--serving-ok with --mem-gb {mem_gb:g} refused: a job beside production may declare at most "
@@ -313,9 +341,16 @@ def submit(
     # id allocation are serialised across submitters (a cold history scan inside submit.lock held every submitter).
     mem_requested = mem_gb
     planned = gpuq_policy._need_gb(
-        {"label": label, "mem_gb": mem_gb, "workload": workload}
+        {
+            "label": label,
+            "mem_gb": mem_gb,
+            "workload": workload,
+            "cmd": cmd,
+            "cwd": os.getcwd(),
+            "outputs": outputs or [],
+        }
     )
-    if mem_gb > 0 and planned > mem_gb:
+    if planned > mem_gb:
         print(
             f"gpuq: memory raised to {planned:g} GB at submit (declared {mem_gb:g} GB; measured peaks "
             f"of this workload, capped at the machine budget); status, admission and the overrun watch use {planned:g} GB",
@@ -425,27 +460,16 @@ def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
         print(f"gpuq: overrun watch failed: {exc}", file=sys.stderr)
 
 
+# What a job IS, as opposed to what happened to it: a requeued copy carries all of it. Every key ``submit`` writes is in one of these two
+# (tests/unit/test_gpuq_job_record.py), so a new option cannot be lost silently (gate, short, workload and the request were: Q9).
+JOB_SPEC = ["device", "requested_device", "m3_refused", "label", "cmd", "cwd", "env", "timeout_s", "timeout_note", "stall_s", "priority", "priority_requested", "own_priority", "gate", "short", "serving_ok", "mem_gb", "mem_requested_gb", "workload", "outputs", "expect_complete", "quiet", "contention_config"]
+RUN_STATE = ["id", "remote_host", "rc", "pid", "contended", "submitted", "state"]
+
+
 def _requeue(job: dict, path: Path) -> str:
     """Stop a backlog job (through the cancel path) and queue a fresh copy of it."""
     raw = _read(path)
-    keep = [
-        "device",
-        "requested_device",
-        "label",
-        "cmd",
-        "cwd",
-        "env",
-        "timeout_s",
-        "stall_s",
-        "priority",
-        "serving_ok",
-        "mem_gb",
-        "outputs",
-        "expect_complete",
-        "quiet",
-        "contention_config",
-    ]
-    clone = {k: raw[k] for k in keep if k in raw}
+    clone = {k: raw[k] for k in JOB_SPEC if k in raw}
     cmd = list(clone.get("cmd") or [])
     if (
         gpuq_preflight.program(cmd) == "yunshu_verify session"
@@ -499,10 +523,17 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
         return False
     if pauser.job.get("requeued_as"):
         return False  # being stopped for a requeue: the cancel path finishes it
-    if _draining():
-        return False  # a restart is waiting: start nothing new
+    if start_block():
+        return False  # a restart is waiting or the operator holds the queue: start nothing new
     jobs = all_jobs or [j for j in _jobs() if j.get("device", "m5") in {"m5", "any"}]
     yielding = yielding or waiting_parent(pauser.job, jobs)
+    if pauser.job.get("window_group") is not None and not yielding:
+        # The window chose this job over the pending ones (its list, or the backlog's turn): it is not stopped for them while production
+        # is off. One unanswered question to the server is not the end of the window.
+        if gate.production_off(now):
+            pauser.window_seen = now
+        if now - getattr(pauser, "window_seen", float("-inf")) < 60:
+            return False
     pending = _preempting(jobs, jobs)
     high = _admit(jobs, gate, preempt=True)
     # A p>=0 job does not fit in memory. A stopped backlog job is resident but makes
@@ -567,6 +598,7 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         state="running", started=clock.now(), pid=None, pid_start=None, starting=True
     )
     job["out_before"] = _output_snapshot(job)
+    job["out_start"] = output_sigs(job)
     log = open(paths.logs / f"{job['id']}.log", "w")  # noqa: SIM115 - closed after the job ends
     pause_file = paths.logs / f"{job['id']}.pauses.json"
     _write(pause_file, {"pauses": []})
@@ -605,13 +637,13 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
         job.update(state="failed", rc=127, ended=clock.now(), starting=False)
         monitor.record("end")
         log.write(monitor.summary() + "\n")
-        _write(path, job)
+        _save_job(path, job)
         log.close()
         return
     job.update(pid=proc.pid, pid_start=proc_start(proc.pid), starting=False)
     job["pauses"] = []
     job["waiting"] = None
-    _write(path, job)
+    _save_job(path, job)
     pauser = Pauser(job, path)
     serving_ok = gpuq_jobs.serving_ok(job)
     rc, why = None, None
@@ -702,7 +734,8 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     log.close()
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
     job["summary"] = result_summary(paths.logs / f"{job['id']}.log")
-    _write(path, job)
+    job["stale_outputs"] = stale_outputs(job)
+    _save_job(path, job)
     _stamp_local_outputs(job)
 
 
@@ -720,7 +753,6 @@ def _note_start(job: dict, path: Path, pid: int) -> None:
 def _output_snapshot(job):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
     from device_evidence import snapshot_outputs
-    from gpuq_digest import output_paths
 
     return snapshot_outputs(output_paths(job))
 
@@ -728,7 +760,6 @@ def _output_snapshot(job):
 def _stamp_local_outputs(job):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "research"))
     from device_evidence import stamp_output
-    from gpuq_digest import output_paths
 
     before = job.get("out_before", {})
     for output in output_paths(job):
@@ -741,7 +772,8 @@ def _run_remote(job: dict, path: Path) -> None:
     job.update(
         state="running", started=clock.now(), pid=None, pauses=[], contended=False
     )
-    _write(path, job)
+    job["out_start"] = output_sigs(job)
+    _save_job(path, job)
     with open(paths.logs / f"{job['id']}.log", "w", buffering=1) as log:
         remote = gpuq_remote.Remote(
             job, path, SimpleNamespace(paths=paths, _write=_write, _read=_read), log
@@ -761,7 +793,8 @@ def _run_remote(job: dict, path: Path) -> None:
             (paths.logs / f"{job['id']}.rc").write_text(str(job["rc"]))
         job.update(state=state, ended=clock.now(), pid=None)
         log.write(f"gpuq: device=m3 {state} rc={job.get('rc')}\n")
-    _write(path, job)
+    job["stale_outputs"] = stale_outputs(job)
+    _save_job(path, job)
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": []})
 
 
@@ -792,7 +825,7 @@ def _adopt_remote(job: dict, path: Path, gate=None) -> None:
         adopted=True,
         error="M3 transport interrupted; not completion evidence",
     )
-    _write(path, job)
+    _save_job(path, job)
 
 
 def _stalled(job: dict, quiet_s: float) -> bool:
@@ -825,7 +858,7 @@ def _adopt_unstarted(job: dict, path: Path) -> None:
     )
     with open(paths.logs / f"{job['id']}.log", "a") as log:
         log.write(f"\ngpuq: lost: {error}\n")
-    _write(path, job)
+    _save_job(path, job)
 
 
 def _adopt_safely(target, job: dict, path: Path, gate: ServingGate) -> None:
@@ -973,7 +1006,11 @@ def _adopt(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     with open(paths.logs / f"{job['id']}.log", "a") as log:
         log.write("\n" + monitor.summary() + "\n")
     _write(paths.logs / f"{job['id']}.pauses.json", {"pauses": pauser.pauses})
-    _write(path, job)
+    if state != "lost" or known:  # else its process may still use the folder
+        shutil.rmtree(paths.tmps / job["id"], ignore_errors=True)
+    job["summary"] = result_summary(log_path)
+    job["stale_outputs"] = stale_outputs(job)
+    _save_job(path, job)
 
 
 WAKE = threading.Event()
@@ -1104,14 +1141,28 @@ def _cancel_orphans(tick: list[dict]) -> list[str]:
     return out
 
 
+_REP = re.compile(r"-r\d+(-\d+)?$")  # "-r3", "-r3-0800": a repetition by its name
+
+
+def _same_work(a: dict, b: dict) -> bool:
+    """Two jobs of one label stem are repetitions of each other: both are named -rN, or their commands differ in nothing but the label
+    and the output path. "-40" and "-160" can as well be sizes (sonnet-s38-curve-40 failed and cancelled -20, -80 and -160)."""
+    la, lb = a.get("label") or "", b.get("label") or ""
+    if _stem(la) != _stem(lb):
+        return False
+    if _REP.search(la) and _REP.search(lb):
+        return _REP.sub("", la) == _REP.sub("", lb)
+
+    return bool(a.get("cmd")) and arg_key(a) == arg_key(b)
+
+
 def _cancel_siblings(job: dict) -> list[str]:
-    """A failed rep usually fails the same way in its siblings (same label stem,
+    """A failed rep usually fails the same way in its siblings (``_same_work``,
     submitted within an hour of it): cancel those still pending instead of letting
     each one load the model and fail. The owner resubmits after fixing the cause."""
     if job.get("state") not in ("failed", "stalled"):
         return []
-    stem = _stem(job.get("label") or "")
-    if not stem or stem == job.get("label"):
+    if _stem(job.get("label") or "") in ("", job.get("label")):
         return []
     cancelled = []
     for j in _jobs():
@@ -1119,7 +1170,7 @@ def _cancel_siblings(job: dict) -> list[str]:
             j["state"] == "pending"
             and not j.get("cancel")
             and j["id"] != job["id"]
-            and _stem(j.get("label") or "") == stem
+            and _same_work(job, j)
             and abs(j.get("submitted", 0) - job.get("submitted", 0)) < 3600
         ):
             _patch_job(
@@ -1167,6 +1218,72 @@ def _m3_owner_idle(now: float | None = None, probe=None) -> bool:
         {"idle_s": idle, "need_s": need, "dispatch": ok, "checked": clock.now()},
     )
     return ok
+
+
+def hold_until(text: str, now: float, tomorrow: bool = False) -> float:
+    """HH:MM as the next such time (epoch seconds)."""
+    try:
+        hour, minute = (int(x) for x in text.split(":"))
+        day = time.localtime(now)
+        at = time.mktime(
+            (day.tm_year, day.tm_mon, day.tm_mday, hour, minute, 0, 0, 0, -1)
+        )
+    except ValueError:
+        raise ValueError(f"--until {text!r}: write HH:MM, for example 14:30") from None
+    if not (0 <= hour < 24 and 0 <= minute < 60):
+        raise ValueError(f"--until {text!r}: write HH:MM, for example 14:30")
+    if at <= now or tomorrow and at - now < 12 * 3600:
+        t = time.localtime(now)
+        at = time.mktime(
+            (t.tm_year, t.tm_mon, t.tm_mday + 1, hour, minute, 0, 0, 0, -1)
+        )
+    if at - now > 12 * 3600 and not tomorrow:
+        raise ValueError(
+            f"--until {text} is {(at - now) / 3600:.1f} h away (that time has passed today, or is far off): add --tomorrow to mean it"
+        )
+    return at
+
+
+def hold(
+    until: str, reason: str = "", owner: str = "", tomorrow: bool = False
+) -> int:
+    """Start nothing new until the given time. What runs keeps running and is named; paused jobs stay paused or continue as
+    production allows. A second hold replaces the first; `release` or the time ends it. A script names itself as ``owner``: it can
+    neither replace nor release a hold that is not its own (exit code 3)."""
+    now = clock.now()
+    try:
+        at = hold_until(until, now, tomorrow)
+    except ValueError as e:
+        print(f"gpuq: {e}", file=sys.stderr)
+        return 2
+    paths.root.mkdir(parents=True, exist_ok=True)
+    record = {"until": at, "since": now, "reason": reason, "owner": owner}
+    with job_lock(paths.root / "hold.json"):
+        if owner and not _own_hold(owner):
+            print(f"gpuq: {gpuq_views.hold_line([], now)}: left as it is")
+            return 3
+        _write(paths.root / "hold.json", record)
+    print(gpuq_views.hold_line(_jobs(), now))
+    return 0
+
+
+def _own_hold(owner: str) -> bool:
+    """No hold is active, or it is ``owner``'s."""
+    held = gpuq_views.hold_state()
+    return not held or held.get("owner", "") == owner
+
+
+def release(owner: str = "") -> int:
+    paths.root.mkdir(parents=True, exist_ok=True)
+    with job_lock(paths.root / "hold.json"):
+        held = gpuq_views.hold_state()
+        if owner and not _own_hold(owner):
+            print("gpuq: the hold is somebody else's: left as it is")
+            return 3
+        (paths.root / "hold.json").unlink(missing_ok=True)
+    print("gpuq: released" if held else "gpuq: there was no hold")
+    _poke_daemon()
+    return 0
 
 
 def restart(max_wait_s: float = 4 * 3600, abandon_remote: bool = False) -> int:
@@ -1390,7 +1507,7 @@ def daemon() -> None:
                 lane in workers
                 or lane == "m3"
                 and (paths.root / "m3-quarantine.json").exists()
-                or _draining()
+                or start_block()
             ):
                 continue
             if lane == "m3" and not _m3_owner_idle():
@@ -1538,6 +1655,23 @@ def main() -> int:
     rp = sub.add_parser("reprioritize")
     rp.add_argument("id")
     rp.add_argument("priority", type=int)
+    hp = sub.add_parser(
+        "hold", help="start nothing new until a time; running jobs go on"
+    )
+    hp.add_argument(
+        "--until", required=True, metavar="HH:MM", help="the next such time"
+    )
+    hp.add_argument("--reason", default="", help="shown in status")
+    hp.add_argument(
+        "--tomorrow", action="store_true", help="the time is more than 12 h away"
+    )
+    rp = sub.add_parser("release", help="end the hold now")
+    for x in (hp, rp):
+        x.add_argument(
+            "--owner",
+            default="",
+            help="for scripts: touch only a hold of this owner (else exit 3)",
+        )
     sub.add_parser("_daemon")
     sub.add_parser("digest", add_help=False)  # flags handled by gpuq_digest.py
     sub.add_parser("report", add_help=False)  # flags handled by gpuq_report.py
@@ -1611,7 +1745,7 @@ def main() -> int:
     if a.op == "wait":
         if a.max_seconds is not None and a.max_seconds < 0:
             ap.error("--max-seconds must be nonnegative")
-        return wait(a.ids, a.max_seconds)
+        return wait(a.ids, a.max_seconds, tend=_keep_served)
     if a.op == "status":
         status()
     elif a.op == "log":
@@ -1628,6 +1762,10 @@ def main() -> int:
         print(f"archived {archive_old(days=a.days)} finished jobs into {paths.archive}")
     elif a.op == "restart":
         sys.exit(restart(abandon_remote=a.abandon_remote))
+    elif a.op == "hold":
+        return hold(a.until, a.reason, a.owner, a.tomorrow)
+    elif a.op == "release":
+        return release(a.owner)
     elif a.op == "cancel":
         path = job_path(a.id)
         _patch_job(path, cancel=True)

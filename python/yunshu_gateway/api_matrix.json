@@ -5771,43 +5771,31 @@
      "why": "Responses-only parameter"
     },
     "responses/nonstream": {
-     "s": "partial",
-     "why": "include=[message.output_text.logprobs] does not turn logprobs on; only the extension logprobs:true does, so the official SDK form returns none",
-     "kind": "unimplemented",
-     "impact": "medium",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/wire/responses_dialect.py",
-       "\"include\", None"
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"message.output_text.logprobs\" in self.include"
       ]
      ],
      "probe": "logprobs_include"
     },
     "responses/stream": {
-     "s": "partial",
-     "why": "same as non-stream",
-     "kind": "unimplemented",
-     "impact": "medium",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/wire/responses_dialect.py",
-       "\"include\", None"
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"message.output_text.logprobs\" in self.include"
       ]
      ],
      "probe": "logprobs_include"
     },
     "responses/background": {
-     "s": "partial",
-     "why": "same as non-stream",
-     "kind": "unimplemented",
-     "impact": "medium",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/wire/responses_dialect.py",
-       "\"include\", None"
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"message.output_text.logprobs\" in self.include"
       ]
      ],
      "probe": "logprobs_include"
@@ -7241,5 +7229,5 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 55
+ "gap_budget": 52
 }

@@ -95,3 +95,7 @@ Die temperature prefers HID `tdie` sensors and falls back to `pACC`, `eACC` and 
 - Energy is a host-window estimate, not a per-process meter (see the warning above).
 - For sampler overhead, compare an explicit `off` baseline with an explicit `on` candidate on pinned commits, with at least three interleaved repetitions at 1K and 32K. A speed verdict alone does not prove the sensors worked; check the real-run host evidence too.
 - Benchmark tooling (`tfbench`, `yunshu-verify ab`) keeps the full receipt plus decode `joules_per_token` and `gpu_watts_mean`; the old `yv` reported per-arm medians under `efficiency`, but they did not decide speed acceptance. The gate is described in [Verification](/docs/developers/verification).
+
+## Drafter acceptance
+
+Speculative decoding does not change the output, so a drafter that stops being accepted only shows as lost speed. The engine compares the share of accepted draft tokens per model with what it usually is (learnt from earlier traffic, kept across restarts). At half the usual share it lists the model under `drafter_alarms` in `/v1/yunshu/status`, the console records an alert and `yunshu status` says so.
