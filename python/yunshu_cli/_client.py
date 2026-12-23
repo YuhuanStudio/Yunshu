@@ -120,7 +120,13 @@ class Gateway:
         self.timeout = timeout
 
     def send(
-        self, method: str, path: str, *, timeout: float | None = None, **kw: Any
+        self,
+        method: str,
+        path: str,
+        *,
+        timeout: float | None = None,
+        internal: bool = False,
+        **kw: Any,
     ) -> httpx.Response:
         """The raw response of a 2xx answer; GatewayError for an unreachable gateway or any status >= 300.
 
@@ -136,7 +142,10 @@ class Gateway:
         try:
             resp: httpx.Response = verb(
                 f"{self.url}{path}",
-                headers=auth_headers(self.url, self.api_key),
+                headers={
+                    **auth_headers(self.url, self.api_key),
+                    **({"X-Yunshu-Internal": "1"} if internal else {}),
+                },
                 timeout=timeout or self.timeout,
                 **http_kwargs(self.url),
                 **kw,
@@ -155,10 +164,16 @@ class Gateway:
         return resp
 
     def request(
-        self, method: str, path: str, *, json: Any = None, timeout: float | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any = None,
+        timeout: float | None = None,
+        internal: bool = False,
     ) -> Any:
         kw = {"json": json} if method == "POST" else {}
-        resp = self.send(method, path, timeout=timeout, **kw)
+        resp = self.send(method, path, timeout=timeout, internal=internal, **kw)
         if not resp.content:
             return {}
         try:

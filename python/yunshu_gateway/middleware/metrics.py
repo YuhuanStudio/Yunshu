@@ -384,6 +384,11 @@ class MetricsMiddleware:
                 "/v1/yunshu/requests/recent",
                 "/v1/yunshu/host",
                 "/v1/yunshu/maintenance",
+                "/v1/yunshu/memory",
+                "/v1/yunshu/history",
+                "/v1/yunshu/spec-decode",
+                "/debug/spec-decode",
+                "/debug/kv-cache",
             }
             and headers.get(b"x-yunshu-internal") == b"1"
             and b"x-forwarded-for" not in headers
