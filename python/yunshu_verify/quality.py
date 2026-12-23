@@ -312,10 +312,8 @@ def untraced(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> list[str]:
     return out
 
 
-def ensure_ref(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
-    """``env``: settings every arm runs with (``--env``), the reference too."""
-    spec = ArmSpec("ref", base, env=env or {})
-    root = (
+def ref_dir(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
+    return (
         ROOT
         / hashlib.sha256(
             json.dumps(
@@ -333,6 +331,12 @@ def ensure_ref(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
             ).encode()
         ).hexdigest()[:20]
     )
+
+
+def ensure_ref(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
+    """``env``: settings every arm runs with (``--env``), the reference too."""
+    spec = ArmSpec("ref", base, env=env or {})
+    root = ref_dir(ctx, base, env)
     for k in range(ctx.ref_shards):
         out = root / f"ref{k}"
         shard = f"{k}of{ctx.ref_shards}"
@@ -674,6 +678,10 @@ def run(a) -> int:
     only = tuple(a.paths.split(",")) if a.paths else ()
     if cand and untraced(ctx, cand, only):
         cand.suffix = ".ran"
+    if cand and only == ("short",):
+        return quality_short.alone(
+            a, ctx, ref_dir(ctx, base_arm, everywhere), [base, cand]
+        )
     ref_root = ensure_ref(ctx, base_arm, everywhere)
     for spec in need:
         ensure(ctx, spec, only)

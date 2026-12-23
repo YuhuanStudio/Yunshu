@@ -398,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
     qu_.add_argument(
         "--paths",
         default="",
-        help="capture only these paths (pilots; a verdict then is INCONCLUSIVE for the others)",
+        help="capture only these paths (`short`: the short conversations alone; pilots; a verdict then is INCONCLUSIVE for the others)",
     )
     qu_.add_argument(
         "--no-wait",

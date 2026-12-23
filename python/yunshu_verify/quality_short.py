@@ -14,8 +14,6 @@ from .gpuq import InfraError
 if TYPE_CHECKING:
     from .quality import ArmSpec, Ctx
 
-REF = "shortref"
-
 
 def modules():
     from kldcap import qrule, qshort  # quality._modules put scripts/ on the path
@@ -24,8 +22,11 @@ def modules():
 
 
 def beside(directory: Path) -> Path:
+    """The suite's directory of an arm. One per arm, whether or not its main captures had to be taken again with a trace (``<arm>.ran``)."""
     _, qshort = modules()
-    return directory.with_name(f"{directory.name}.short-{qshort.sha()}")
+    return directory.with_name(
+        f"{directory.name.removesuffix('.ran')}.short-{qshort.sha()}"
+    )
 
 
 def ensure(ctx: Ctx, ref_root: Path, specs: list[ArmSpec]) -> None:
@@ -37,14 +38,16 @@ def ensure(ctx: Ctx, ref_root: Path, specs: list[ArmSpec]) -> None:
     for k in range(qshort.REF_SHARDS):
         out = beside(ref_root) / f"ref{k}"
         shard = f"{k}of{qshort.REF_SHARDS}"
-        if quality._done(out, REF, shard, ("id",)):
+        if quality._done(out, "shortref", shard, ("id",)):
             continue
         spec = quality.ArmSpec("ref", base.arm, env=base.env)
         quality.submit_once(
             ctx,
             f"{ctx.label}-sref{k}-{ref_root.name[:6]}-{ctx.model.name}"[:60],
             f"short ref/{shard}",
-            quality._argv(ctx, spec, REF, out, ["--shard", f"{k}/{qshort.REF_SHARDS}"]),
+            quality._argv(
+                ctx, spec, "shortref", out, ["--shard", f"{k}/{qshort.REF_SHARDS}"]
+            ),
             ctx.timeout,
         )
     for spec in specs:
@@ -142,3 +145,34 @@ def lines(doc: dict) -> list[str]:
             "  STANDING DEFECT: the base fails this too, so it does not fail the candidate; it stops a release"
         )
     return out
+
+
+def alone(a, ctx: Ctx, ref_root: Path, specs: list[ArmSpec]) -> int:
+    """``--paths short``: only this suite, without the main reference. Never a PASS: the other paths were not asked."""
+    from . import quality
+
+    ensure(ctx, ref_root, specs)
+    if ctx.jobs and a.no_wait:
+        print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
+        return quality.EXIT["PENDING"]
+    dirs = {s.name: beside(s.dir(ctx)) for s in specs}
+    bad = quality.collect(ctx)
+    if not bad:
+        bad, _ = quality.capture_health(ctx.gq, [beside(ref_root), *dirs.values()])
+    if bad:
+        print("INCONCLUSIVE: " + "; ".join(bad))
+        return quality.EXIT["INCONCLUSIVE"]
+    doc = judge(beside(ref_root), dirs, a.boot)
+    print(f"short prompts only  model={ctx.model.name}  base={a.base} cand={a.cand}")
+    for p, x in doc["paths"].items():
+        j = x["judged"]
+        print(
+            f"  {p:14} n {x['cmp']['tokens']:6d}  t {j['t']:5.2f}  loss below {quality._loss(j['upper'])}  {x['verdict']} {x['reason']}"
+        )
+    print("\n".join(lines(doc)))
+    why = reasons(doc, ctx.level)
+    print(
+        "\n".join(why) or "the other paths were not asked: no verdict on the candidate"
+    )
+    failed = any(x["verdict"] == "FAIL" for x in doc["paths"].values())
+    return quality.EXIT["FAIL" if failed else "INCONCLUSIVE"]

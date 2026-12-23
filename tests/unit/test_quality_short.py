@@ -201,6 +201,7 @@ def test_candidate_against_base_covers_every_short_path_and_resamples_conversati
 def test_the_suite_has_directories_of_its_own():
     d = quality_short.beside(Path("/store/abc"))
     assert d.parent == Path("/store") and d.name == f"abc.short-{qshort.sha()}"
+    assert quality_short.beside(Path("/store/abc.ran")) == d
 
 
 # ---- the release level ----
