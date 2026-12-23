@@ -114,7 +114,8 @@ def test_server_readiness_marks_health_and_model_reads(monkeypatch):
     monkeypatch.setattr(target.httpx, "get", get)
     server.wait_ready(timeout=5)
     assert len(seen) == 2
-    assert all(
-        headers == {"X-Yunshu-Internal": "1", "Authorization": "Bearer test-token"}
-        for _, headers in seen
-    )
+    # the public readiness route gets no credential, the model list does
+    assert {url.rsplit("/", 1)[-1]: headers for url, headers in seen} == {
+        "ready": {"X-Yunshu-Internal": "1"},
+        "models": {"X-Yunshu-Internal": "1", "Authorization": "Bearer test-token"},
+    }

@@ -39,7 +39,7 @@ TOOL = {
 
 
 def free_port() -> int:
-    for port in range(18999, 18989, -1):
+    for port in range(18998, 18989, -1):
         with socket.socket() as probe:
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
