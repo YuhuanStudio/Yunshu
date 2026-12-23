@@ -8,7 +8,7 @@ A Mac serves the person in front of it first. Yunshu has two request classes: **
 
 | Source | How |
 |---|---|
-| An API key | Set its request class to Background on the console's Keys page, or `"class": "background"` in the [keys API](AUTH_AND_KEYS.md). |
+| An API key | Set its request class to Background on the console's Keys page, create it with `yunshu keys create NAME --background`, or `"class": "background"` in the [keys API](AUTH_AND_KEYS.md). |
 | One request | Send `X-Yunshu-Class: background`. |
 | Batches and evals | Always. |
 | opencode's title request | Recognized by its exact captured text. |

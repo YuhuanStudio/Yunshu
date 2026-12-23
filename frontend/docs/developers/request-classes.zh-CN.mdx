@@ -9,7 +9,7 @@ description: 后台请求（批量、评测、后台代理、标题生成）如�
 
 | 来源 | 方式 |
 |---|---|
-| API 密钥 | 在控制台“密钥”页把请求等级设为“后台”，或在[密钥 API](/docs/guides/auth-and-keys) 设置 `"class": "background"`。 |
+| API 密钥 | 在控制台“密钥”页把请求等级设为“后台”，或用 `yunshu keys create NAME --background` 创建，或在[密钥 API](/docs/guides/auth-and-keys) 设置 `"class": "background"`。 |
 | 单个请求 | 发送 `X-Yunshu-Class: background`。 |
 | 批量与评测 | 一律是后台。 |
 | opencode 的标题请求 | 按截取到的完整文本识别。 |

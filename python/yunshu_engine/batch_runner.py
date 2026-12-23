@@ -1662,6 +1662,7 @@ class BatchRunner(SliceHost):
                     job, "observe_prefill", lambda job=job: self._observe_prefill(job)
                 )
                 self._emit(job, _DONE)
+        self._chunk_short = False  # asked again in this step
         if not self._driver_jobs:
             return
         events = []
@@ -2822,8 +2823,13 @@ class BatchRunner(SliceHost):
         if not short():
             row.memory_wait_extended = False
             return None
-        if getattr(self, "yield_background", bool)():
-            return None  # what is missing is being given back
+        if (
+            not POLICY.is_background(getattr(row.req.handle, "priority", 0))
+            and self.yield_background()
+        ):
+            # background rows give theirs up (``_yield_background``, one at a time); until then this row waits
+            self._chunk_short = True
+            return CHUNK_WAIT
         detail = (
             f"memory ran short after {row.done} of {len(row.req.ids)} prompt tokens "
             f"(the next part needs {need / (1 << 30):.2f} GiB)"
@@ -3216,8 +3222,9 @@ class BatchRunner(SliceHost):
         )
 
     def memory_wanted(self) -> bool:
-        """An interactive request here is held for memory (``PRESENCE`` asks every runner)."""
-        return any(
+        """An interactive request here is held for memory, or a running one's next prefill chunk does not fit
+        (``PRESENCE`` asks every runner)."""
+        return self.__dict__.get("_chunk_short", False) or any(
             not POLICY.is_background(j.priority) and j.stats.queue_reason == "memory"
             for j in list(self._pending)
         )

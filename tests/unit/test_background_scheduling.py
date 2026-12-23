@@ -696,3 +696,39 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
     with presence.enter():
         async with ledger.request("image", 1 << 30):
             assert bg.terminal and not presence.memory_wanted()
+
+
+def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence):
+    """The chunk check used to let the chunk run as soon as background rows held memory, before any was back."""
+    from yunshu_engine.batch_runner import CHUNK_WAIT
+
+    bg = job(-1)
+    bg.max_tokens = 50
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+
+    def available():
+        return 0 if runner._driver_jobs else 1 << 40
+
+    runner.memory_gate = SimpleNamespace(
+        host=lambda: None,
+        chunk_workspace=lambda tokens, total: 1 << 30,
+        available=available,
+        held_bytes=lambda: 0,
+        forget=lambda: None,
+    )
+
+    def ask(priority):
+        handle = SimpleNamespace(priority=priority)
+        row = SimpleNamespace(done=8, req=SimpleNamespace(ids=[1] * 64, handle=handle))
+        return runner._chunk_refusal(row, 8)
+
+    assert ask(0) is CHUNK_WAIT and presence.memory_wanted()
+    assert isinstance(ask(-1), MemoryBusyError)  # a background row waits for nobody's
+    runner.memory_gate, gate = None, runner.memory_gate
+    with presence.enter():
+        runner._drive_slice(resubmit=False)
+    assert bg.terminal and not presence.memory_wanted()
+    runner.memory_gate = gate
+    assert ask(0) is None
+    runner.memory_gate = None
