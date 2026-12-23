@@ -2213,10 +2213,8 @@ class SpillDiskStore(DiskBlockStore):
         """Whether reading this checkpoint is quicker than computing the ``gained_tokens`` it adds (unmeasured: yes)."""
         if not self.eff_bps or not self.prefill_tps:
             return True
-        return (
-            self.exact_cache_bytes(cache_hash) / self.eff_bps
-            < gained_tokens / self.prefill_tps
-        )
+        reading = self.exact_cache_bytes(cache_hash) / self.eff_bps
+        return bool(reading < gained_tokens / self.prefill_tps)
 
     def load_exact_cache(self, cache_hash, **kwargs):
         with self._index_lock:
