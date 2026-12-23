@@ -668,3 +668,9 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
   backdrop-filter: blur(6px);
   mask-image: linear-gradient(to top, #000 70%, transparent);
 }
+
+/* The composer's model menu and send button stay at the right edge when its toolbar wraps (a phone). */
+[data-yunui="chat-composer"] textarea ~ div > div:last-child,
+[data-yunui="chat-composer"] > div:last-child > div:last-child {
+  margin-left: auto;
+}
