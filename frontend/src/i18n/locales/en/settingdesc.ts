@@ -152,7 +152,7 @@ const settingdesc = {
   YUNSHU_TTS_CACHE_DIR:
     "Folder for the language data a speech model needs (Kokoro's English reader). It is downloaded once, before the first English speech.",
   YUNSHU_APC_MEMORY_GB:
-    "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 32 GiB, and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
+    "batch runner prefix cache (APC) RAM budget in GiB; 0 disables it. Unset: half of the memory left after weights and an OS/activation reserve, capped at a quarter of the machine and 1 GiB (32 GiB when the SSD tier is off or its volume is nearly full), and off when under 1 GiB would be left. A 27B checkpoint costs about 130 KiB per cached token.",
   YUNSHU_APC_DISK:
     "APC SSD tier: prefix checkpoints that RAM evicts (and, at shutdown, those still resident) are written to disk and read back instead of re-prefilling (bit-exact, lossless; a 27B checkpoint reloads about 20x faster than it prefills). Set 0 to keep the prefix cache in RAM only.",
   YUNSHU_APC_DISK_DIR:
