@@ -73,3 +73,28 @@ def test_a_chunk_already_in_the_page_cache_is_checked_too(tmp_path, monkeypatch)
     monkeypatch.setattr(apc_prefetch, "looks_resident", lambda p: True)
     apc_prefetch.DiskPrefetcher(apc_chunks.remove_if_same)._run((path,))
     assert not path.exists()
+
+
+def _checkpoint(tmp_path, metadata):
+    data = np.arange(96, dtype=np.uint8).reshape(2, 24, 2)
+    path = tmp_path / "exact_aa.safetensors"
+    apc_chunks.write_safetensors(path, {"k": ("BF16", [2, 24], data)}, metadata)
+    return path
+
+
+def test_a_checkpoint_file_with_changed_data_is_found(tmp_path, monkeypatch):
+    path = _checkpoint(tmp_path, {"layout": "exact_cache_v1"})
+    assert apc_chunks.damaged(path) is None
+    raw = bytearray(path.read_bytes())
+    raw[-1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    _prefetch(monkeypatch, path)
+    assert not path.exists()
+
+
+def test_a_checkpoint_file_without_a_hash_is_left_alone(tmp_path):
+    path = _checkpoint(tmp_path, None)
+    raw = bytearray(path.read_bytes())
+    raw[-1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    assert apc_chunks.damaged(path) is None

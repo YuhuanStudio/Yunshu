@@ -35,6 +35,7 @@ CHUNK_TOKENS = 16384
 SUFFIX = ".apcchunk"
 META_KEY = "yunshu_chunks"
 PREFIX = "chunk_"
+DATA_HASH = "yunshu_data_hash"
 
 _ST_DTYPE = {
     "bfloat16": "BF16",
@@ -131,7 +132,13 @@ def write_safetensors(
         }
         offset += data.nbytes
     if metadata:
-        header["__metadata__"] = metadata
+        # the checkpoint's own file has no name to check it by: its data hash goes into the header
+        import xxhash
+
+        data_hash = xxhash.xxh3_128()
+        for name in order:
+            data_hash.update(memoryview(tensors[name][2]).cast("B"))
+        header["__metadata__"] = {**metadata, DATA_HASH: data_hash.hexdigest()}
     raw = json.dumps(header, separators=(",", ":")).encode()
     raw += b" " * (-len(raw) % 8)
     tmp = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.tmp")
@@ -234,16 +241,39 @@ _VERIFIED: set[tuple[str, int, int]] = set()
 
 
 def damaged(path: Path) -> os.stat_result | None:
-    """The stat of the file when it was read and does not hold the bytes its name says (a chunk); None when it is
-    whole, not a chunk, missing or unreadable (an unplugged drive is not damage)."""
-    if not is_chunk(path):
-        return None
+    """The stat of the file when it was read and does not hold the bytes its name (a chunk) or its header's hash
+    (a checkpoint file) says; None when it is whole, carries no hash, is missing or unreadable (an unplugged drive
+    is not damage)."""
     try:
         seen = path.stat()
-        ok = _proof(path, path.name[len(PREFIX) : -len(SUFFIX)], None)
+        ok = (
+            _proof(path, path.name[len(PREFIX) : -len(SUFFIX)], None)
+            if is_chunk(path)
+            else _data_matches(path)
+        )
     except OSError:
         return None
     return None if ok else seen
+
+
+def _data_matches(path: Path) -> bool:
+    """False only for a file that carries a data hash its data does not have (a broken header is the restore's to
+    report)."""
+    import xxhash
+
+    with open(path, "rb") as f:
+        try:
+            (hlen,) = struct.unpack("<Q", f.read(8))
+            meta = json.loads(f.read(hlen)).get("__metadata__") or {}
+            want = meta.get(DATA_HASH)
+        except (struct.error, ValueError, AttributeError, OverflowError):
+            return True
+        if want is None:
+            return True
+        data_hash = xxhash.xxh3_128()
+        while block := f.read(16 << 20):
+            data_hash.update(block)
+    return bool(data_hash.hexdigest() == want)
 
 
 def remove_if_same(path: Path, seen: os.stat_result) -> bool:

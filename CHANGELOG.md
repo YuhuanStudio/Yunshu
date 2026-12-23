@@ -135,6 +135,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Stalls of 2 to 3 s when a request was admitted or released are gone.
 - A request could hang for good and keep a CPU core busy: when two prompts prefilled in the same step and the second had fewer than 64 tokens of the step's budget left, its prefill was cut past the end of its own prompt (Flash-Next, Qwen4 and the generic layer).
 - A cancelled prefill keeps what it already forwarded, so a retry of the prompt resumes from the last finished boundary.
+- Damaged files of the SSD prefix cache are found when they are read ahead of a restore: shared chunks by their name, and the checkpoint file of a long conversation by a hash written with it. Not checked: files written before this version, checkpoints under 32768 tokens, restores of less than 64 MiB, a read-ahead that runs out of time, and `YUNSHU_APC_DISK_PREFETCH` off. The first restore after a restart waits for the hashing (about 1.3 s for 10 GiB).
 - The first long cache lookup after a restart no longer stops the engine for about 2.4 s.
 - A paused or cleanly shut down server keeps its SSD prefix cache.
 - Qwen4 MTP drafting uses the fast expert kernels again; decode gaps of 400 to 700 ms with no event are gone.
