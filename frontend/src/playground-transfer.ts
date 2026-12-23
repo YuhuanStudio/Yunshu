@@ -48,7 +48,10 @@ export function undoImport(
     // what the limit pushed out when the import came in returns too
     const have = new Set(kept.map((x) => x.id)),
       stayed = new Set(after.map((x) => x.id));
-    return [...kept, ...old.filter((x) => !have.has(x.id) && !stayed.has(x.id))];
+    return [
+      ...kept,
+      ...old.filter((x) => !have.has(x.id) && !stayed.has(x.id)),
+    ];
   };
   return {
     presets: undo(now.presets, before.presets, merged.presets),
@@ -112,9 +115,7 @@ export function mergeLibraries(current: Library, imported: Library): Library {
   const presetIds = new Set(imported.presets.map((p) => p.id));
   const newer = new Map(current.history.map((h) => [h.id, h.at]));
   // of two copies of one conversation the newer is kept
-  const incoming = imported.history.filter(
-    (h) => !(newer.get(h.id)! > h.at),
-  );
+  const incoming = imported.history.filter((h) => !(newer.get(h.id)! > h.at));
   const historyIds = new Set(incoming.map((h) => h.id));
   return {
     presets: [

@@ -338,7 +338,9 @@ export function PlaygroundLibrary({
                       >
                         <Input
                           className="min-w-0 flex-1"
-                          aria-label={t("playground.library.history.renameField")}
+                          aria-label={t(
+                            "playground.library.history.renameField",
+                          )}
                           value={renameTitle}
                           maxLength={120}
                           onChange={(e) => setRenameTitle(e.target.value)}
@@ -348,7 +350,8 @@ export function PlaygroundLibrary({
                           size="sm"
                           variant="ghost"
                           disabled={
-                            !renameTitle.trim() || renameTitle.trim() === h.title
+                            !renameTitle.trim() ||
+                            renameTitle.trim() === h.title
                           }
                         >
                           {t("playground.library.preset.renameSave")}
