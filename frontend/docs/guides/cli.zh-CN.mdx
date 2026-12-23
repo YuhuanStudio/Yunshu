@@ -29,7 +29,7 @@ yunshu --url http://localhost:8001 --json complete "Hello"
 | 分组 | 命令 |
 |---|---|
 | 开始使用 | `setup`、`doctor`、`pull`、`serve`、`service`、`chat`、`completion` |
-| 服务器与模型 | `model`（别名 `models`）、`config`、`status`、`top`、`launch`、`cache`、`prepare`、`tune` |
+| 服务器与模型 | `model`（别名 `models`）、`config`、`keys`、`status`、`top`、`launch`、`cache`、`prepare`、`tune` |
 | 评估与诊断 | `statusline`、`eval`、`bench`、`diagnose` |
 | 推理（调用运行中的服务器） | `complete`、`embed`、`tokenize`、`detokenize`、`rerank`、`classify`、`score`、`transcribe`、`speak`、`ocr`、`image`、`image-edit`、`image-variations`、`voices`、`cancel` |
 
@@ -157,6 +157,16 @@ yunshu completion fish > ~/.config/fish/completions/yunshu.fish
 | `benchmark MODEL` | 在本地进程内运行生成性能测试（以 mlx-lm 加载模型，因此适用于文本模型；会使用 GPU）。选项：`--prompt-tokens`（128）、`--max-tokens`（256）、`--runs`/`-n`（3）、`--warmup`（1）。 |
 
 `load` 和 `unload` 接受 `--url`/`-u`。
+
+### `yunshu keys`
+
+在这台 Mac 的终端管理 API 密钥：密钥丢失时的恢复方式。它写入服务器使用的同一个密钥文件、使用同一把锁，运行中的服务器一秒内就会读到变更。
+
+| 子命令 | 用途 |
+|---|---|
+| `list` | 每个密钥的 id、名称与权限，不显示密钥内容。 |
+| `create 名称 [--scope infer\|admin]` | 创建密钥；密钥内容只显示一次。 |
+| `revoke ID或名称` | 删除密钥。 |
 
 ### `yunshu config`
 

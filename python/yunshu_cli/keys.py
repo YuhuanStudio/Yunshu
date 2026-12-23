@@ -1,0 +1,84 @@
+"""``yunshu keys``: the API keys from a terminal on the Mac, the way back when a key is lost.
+
+It writes the key file the server uses, under the same file lock; a running server picks the change up within a
+second.
+"""
+
+from __future__ import annotations
+
+import typer
+
+from ._output import emit, fail
+
+keys_app = typer.Typer(
+    help="API keys: list, create and revoke them on this Mac.", no_args_is_help=True
+)
+
+
+def _store():
+    from yunshu_gateway.security.key_store import KeyStore
+
+    return KeyStore()
+
+
+@keys_app.command("list")
+def list_keys() -> None:
+    """Every key: id, name, scopes, whether it is enabled. Never the secret."""
+    rows = _store().list_keys()
+
+    def human() -> None:
+        if not rows:
+            typer.echo("No API keys.")
+        for row in rows:
+            state = (
+                ""
+                if row["enabled"] and not row["expired"]
+                else "  (disabled or expired)"
+            )
+            typer.echo(
+                f"{row['id']}  {','.join(row['scopes']):11}  {row['name']}{state}"
+            )
+
+    emit({"keys": rows}, human=human)
+
+
+@keys_app.command("create")
+def create_key(
+    name: str = typer.Argument(help="A name to recognise it by."),
+    scope: str = typer.Option(
+        "infer",
+        "--scope",
+        help="infer (use the models) or admin (also manage the server).",
+    ),
+) -> None:
+    """Create a key. The secret is shown once."""
+    try:
+        rec, secret = _store().create(name, scopes=[scope])
+    except ValueError as exc:
+        fail(str(exc), code=2)
+    except OSError as exc:
+        fail(f"Cannot write the key file: {exc}")
+    emit(
+        {"id": rec.id, "name": rec.name, "scopes": list(rec.scopes), "secret": secret},
+        human=lambda: typer.echo(f"{secret}\n(shown once; id {rec.id})"),
+    )
+
+
+@keys_app.command("revoke")
+def revoke_key(
+    key: str = typer.Argument(help="The key's id, or its name when only one has it."),
+) -> None:
+    """Delete a key."""
+    store = _store()
+    found = [r for r in store.list_keys() if key in (r["id"], r["name"])]
+    if len(found) != 1:
+        why = "No key" if not found else "More than one key"
+        fail(f"{why} matches {key!r}; see `yunshu keys list`.", code=2)
+    try:
+        store.delete(found[0]["id"])
+    except OSError as exc:
+        fail(f"Cannot write the key file: {exc}")
+    emit(
+        {"revoked": found[0]["id"]},
+        human=lambda: typer.echo(f"Revoked {found[0]['name']} ({found[0]['id']})."),
+    )
