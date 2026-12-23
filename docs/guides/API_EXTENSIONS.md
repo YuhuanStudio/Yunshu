@@ -176,7 +176,7 @@ status endpoint show the same live.
 `YUNSHU_AUTH_TOKEN` is set). `/health`, `/health/live` and `/health/ready` keep their semantics and
 stay minimal: they are public, and orchestrators key off their status codes.
 
-`models[].waits_for` says what a load of that model waits for now: memory, a model slot, or another model that is being loaded. The log says it when the wait begins and every 30 s.
+`models[].waits_for` says what a load of that model waits for now: memory, a model slot, or another model that is being loaded. The log says it when the wait begins and every 30 s. A load that gives up for lack of memory answers `503` with the reason and `Retry-After`.
 
 ```json
 {"object":"yunshu.status","version":"0.1.5","state":"running","uptime_s":17.3,

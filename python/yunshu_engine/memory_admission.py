@@ -579,10 +579,6 @@ HELD_MAX_S = 600.0
 APC_FLUSH_KV_FACTOR = 1.7
 
 
-# how old a reading of this Mac's memory may be when a decision uses it
-HOST_TTL_S = 0.5
-
-
 class HostAdmission:
     """Host headroom arithmetic shared by every host that admits work: the live macOS available memory + reclaimable MLX buffers,
     the kernel pressure level, swap growth and the hard ceiling. ``MemoryGate`` (the LLM runner) adds the KV / prefill estimator on top;
@@ -601,7 +597,7 @@ class HostAdmission:
         reclaimable: Callable[[], int] = lambda: 0,
         ceiling_free: Callable[[], int | None] = lambda: None,
         read: Callable[[], HostMemory | None] = read_host,
-        ttl_s: float = HOST_TTL_S,
+        ttl_s: float = 0.5,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.reserve = reserve_bytes
@@ -821,7 +817,7 @@ class MemoryGate(HostAdmission):
         reclaimable: Callable[[], int] = lambda: 0,
         ceiling_free: Callable[[], int | None] = lambda: None,
         read: Callable[[], HostMemory | None] = read_host,
-        ttl_s: float = HOST_TTL_S,
+        ttl_s: float = 0.5,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         super().__init__(

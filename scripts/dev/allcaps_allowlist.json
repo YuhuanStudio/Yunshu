@@ -14,7 +14,6 @@
   "yunshu_gateway/realtime/heard_audio.py:GONE": "the text a released audio turn leaves in the prompt; not a tunable",
   "yunshu_gateway/realtime/voice.py:SAVED_PREFIX": "the id prefix of the voices API; not a tunable",
   "yunshu_engine/repeat_watch.py:MAX_PERIOD": "B-139: longest repeated block looked for; longer blocks occur in real text",
-  "yunshu_engine/memory_admission.py:HOST_TTL_S": "how old a reading of this Mac's memory may be in a decision; the age a load's promise lags by",
   "yunshu_engine/model_manager.py:WAIT_LOG_S": "how often a load that goes on waiting says so in the log",
   "yunshu_engine/memory_ledger.py:RECLAIM_WAIT_S": "B-046: how long an eviction after a load waits for the SSD writer",
   "yunshu_engine/arch/fish_omni/audio_layout.py:SAMPLE_RATE": "fixed by the Fish Thinker checkpoint's frontend and encoder format; not a tunable",
