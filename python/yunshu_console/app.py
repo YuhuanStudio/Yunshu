@@ -583,7 +583,8 @@ def create_app(
 
 def _value(token: Any) -> str | None:
     """A credential given as a string, or looked up on each use."""
-    return token() if callable(token) else token
+    value: str | None = token() if callable(token) else token
+    return value
 
 
 def _lend_token(conn, engine_token: Any) -> bool:

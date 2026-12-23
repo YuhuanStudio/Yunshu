@@ -50,7 +50,10 @@ def test_the_recorder_sends_no_key_on_the_console_routes_and_writes_none(keys, s
     expected = configured if scope == "infer" else None
     assert creds.recorder(URL, "/v1/models") == expected
     assert path.read_bytes() == before
-    assert sorted(p.name for p in path.parent.iterdir()) == ["keys.configured", "keys.json"]
+    assert sorted(p.name for p in path.parent.iterdir()) == [
+        "keys.configured",
+        "keys.json",
+    ]
 
 
 def test_an_admin_console_key_is_never_lent(keys):
