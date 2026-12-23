@@ -88,10 +88,10 @@ Translation is a Whisper capability. If neither the loaded model path nor the re
 | `speed` | number | no | 0.25 to 4.0, default 1.0. | supported |
 | `temperature` | number | no | 0 to 2. | supported |
 | `instruct` | string | no | Free-form voice description for VoiceDesign-style models. When omitted, a short description is derived from the voice name. | extension |
-| `top_k` | integer | no | Default 50. | extension |
-| `top_p` | number | no | 0 to 1, default 0.95. | extension |
-| `repetition_penalty` | number | no | 0 to 2, default 1.0. | extension |
-| `max_tokens` | integer | no | 1 to 32768, default 4096. | extension |
+| `top_k` | integer | no | Unset: the model's own value. A model without it answers `400`. | extension |
+| `top_p` | number | no | 0–1. Unset: the model's own value. A model without it answers `400`. | extension |
+| `repetition_penalty` | number | no | 0–2. Unset: the model's own value. A model without it answers `400`. | extension |
+| `max_tokens` | integer | no | 1–32768. Unset: the model's own value. A model without it answers `400`. | extension |
 | `ref_audio` | string | no | Local path of a reference recording for voice cloning. URI schemes and `..` segments are rejected; absolute paths need `YUNSHU_ALLOW_LOCAL_FILES=1`. Cannot be combined with a custom `voice`. | extension |
 | `ref_text` | string | no | Transcript of the reference recording. | extension |
 | `language` | string | no | Language code for multilingual models. | extension |

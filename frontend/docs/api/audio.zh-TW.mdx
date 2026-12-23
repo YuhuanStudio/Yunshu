@@ -88,10 +88,10 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 | `speed` | number | 否 | 0.25 到 4.0，預設 1.0。 | 支援 |
 | `temperature` | number | 否 | 0 到 2。 | 支援 |
 | `instruct` | string | 否 | 給 VoiceDesign 類模型的自由描述。省略時會依語音名稱產生簡短描述。 | 擴充 |
-| `top_k` | integer | 否 | 預設 50。 | 擴充 |
-| `top_p` | number | 否 | 0 到 1，預設 0.95。 | 擴充 |
-| `repetition_penalty` | number | 否 | 0 到 2，預設 1.0。 | 擴充 |
-| `max_tokens` | integer | 否 | 1 到 32768，預設 4096。 | 擴充 |
+| `top_k` | integer | 否 | 未設定時用模型自身的值；模型沒有這個參數時回傳 `400`。 | 擴充 |
+| `top_p` | number | 否 | 0–1. 未設定時用模型自身的值；模型沒有這個參數時回傳 `400`。 | 擴充 |
+| `repetition_penalty` | number | 否 | 0–2. 未設定時用模型自身的值；模型沒有這個參數時回傳 `400`。 | 擴充 |
+| `max_tokens` | integer | 否 | 1–32768. 未設定時用模型自身的值；模型沒有這個參數時回傳 `400`。 | 擴充 |
 | `ref_audio` | string | 否 | 聲音複製用的本機參考錄音路徑。URI scheme 與 `..` 片段會被拒絕；絕對路徑需要 `YUNSHU_ALLOW_LOCAL_FILES=1`。不能與自訂 `voice` 同時使用。 | 擴充 |
 | `ref_text` | string | 否 | 參考錄音的逐字稿。 | 擴充 |
 | `language` | string | 否 | 多語系模型使用的語言代碼。 | 擴充 |

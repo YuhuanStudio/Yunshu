@@ -347,10 +347,11 @@ class TTSRequest(BaseModel):
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     instruct: str | None = None  # Voice description for VoiceDesign models
     # Extended parameters
-    top_k: int = Field(default=50, ge=0)
-    top_p: float = Field(default=0.95, ge=0.0, le=1.0)
-    repetition_penalty: float = Field(default=1.0, ge=0.0, le=2.0)
-    max_tokens: int = Field(default=4096, ge=1, le=32768)
+    # unset: the checkpoint's own sampling (Qwen3-TTS's generation_config says other values than any default here)
+    top_k: int | None = Field(default=None, ge=0)
+    top_p: float | None = Field(default=None, ge=0.0, le=1.0)
+    repetition_penalty: float | None = Field(default=None, ge=0.0, le=2.0)
+    max_tokens: int | None = Field(default=None, ge=1, le=32768)
     # Voice cloning parameters (mlx-audio pattern)
     ref_audio: str | None = None  # Reference audio path for voice cloning
     ref_text: str | None = None  # Reference text for voice cloning
@@ -462,10 +463,10 @@ async def _parse_tts_request(request: Request) -> TTSRequest:
             "ref_audio": _f("ref_audio"),
             "ref_text": _f("ref_text"),
             "language": _f("language"),
-            "top_k": _to_int(_f("top_k"), 50),
-            "top_p": _to_float(_f("top_p"), 0.95),
-            "repetition_penalty": _to_float(_f("repetition_penalty"), 1.0),
-            "max_tokens": _to_int(_f("max_tokens"), 4096),
+            "top_k": _to_int(_f("top_k"), None),
+            "top_p": _to_float(_f("top_p"), None),
+            "repetition_penalty": _to_float(_f("repetition_penalty"), None),
+            "max_tokens": _to_int(_f("max_tokens"), None),
             "segment_size": _to_int(_f("segment_size"), 300),
         }
         # Optional numerics — only set when provided so Optional[None] survives.
@@ -684,6 +685,17 @@ async def stream_speech(req: TTSRequest, request: Request):
     # in both the SSE header event and X-Sample-Rate — non-24k models like dia=44100
     # played at the wrong speed/pitch).
     _sr = int(getattr(tts_engine, "sample_rate", DEFAULT_SAMPLE_RATE))
+
+    try:  # what this model cannot do is a 400 before the stream starts
+        tts_engine.check_options(
+            temperature=req.temperature,
+            top_k=req.top_k,
+            top_p=req.top_p,
+            repetition_penalty=req.repetition_penalty,
+            max_tokens=req.max_tokens,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from None
 
     # Register with request tracker for cancellation support
     import uuid as _uuid

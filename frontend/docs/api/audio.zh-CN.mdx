@@ -88,10 +88,10 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 | `speed` | number | 否 | 0.25 到 4.0，默认 1.0。 | 支持 |
 | `temperature` | number | 否 | 0 到 2。 | 支持 |
 | `instruct` | string | 否 | 给 VoiceDesign 类模型的自由描述。省略时会依语音名称产生简短描述。 | 扩展 |
-| `top_k` | integer | 否 | 默认 50。 | 扩展 |
-| `top_p` | number | 否 | 0 到 1，默认 0.95。 | 扩展 |
-| `repetition_penalty` | number | 否 | 0 到 2，默认 1.0。 | 扩展 |
-| `max_tokens` | integer | 否 | 1 到 32768，默认 4096。 | 扩展 |
+| `top_k` | integer | 否 | 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
+| `top_p` | number | 否 | 0–1. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
+| `repetition_penalty` | number | 否 | 0–2. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
+| `max_tokens` | integer | 否 | 1–32768. 未设置时用模型自身的值；模型没有这个参数时返回 `400`。 | 扩展 |
 | `ref_audio` | string | 否 | 声音克隆用的本地参考录音路径。URI scheme 与 `..` 片段会被拒绝；绝对路径需要 `YUNSHU_ALLOW_LOCAL_FILES=1`。不能与自定义 `voice` 同时使用。 | 扩展 |
 | `ref_text` | string | 否 | 参考录音的逐字稿。 | 扩展 |
 | `language` | string | 否 | 多语系模型使用的语言代码。 | 扩展 |

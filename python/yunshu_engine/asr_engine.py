@@ -79,6 +79,21 @@ def _ensure_whisper_processor(model_path: str) -> None:
         )
 
 
+_HINT_NAMES = ("initial_prompt", "system_prompt", "prompt", "context")
+
+
+def _hint_parameter(model: Any) -> str:
+    """The name this model's ``generate`` gives a transcription hint; ValueError when it takes none (upstream would
+    swallow it in ``**kwargs`` and the names and terms would have no effect)."""
+    import inspect
+
+    have = inspect.signature(model.generate).parameters
+    for name in _HINT_NAMES:
+        if name in have:
+            return name
+    raise ValueError("this transcription model takes no prompt: leave it out")
+
+
 class ASREngine(ModalityEngine):
     """MLX-native Speech-to-Text engine using mlx-audio.
 
@@ -227,8 +242,8 @@ class ASREngine(ModalityEngine):
             # `prompt` / `timestamp_granularities=["word"]` were silently swallowed by the
             # model's **kwargs and had no effect. Non-whisper ASR models ignore the extras.
             _prompt = gen_kwargs.pop("prompt", None)
-            if _prompt and "initial_prompt" not in gen_kwargs:
-                gen_kwargs["initial_prompt"] = _prompt
+            if _prompt:
+                gen_kwargs.setdefault(_hint_parameter(model), _prompt)
             _granularities = gen_kwargs.pop("timestamp_granularities", None)
             if _granularities and "word" in _granularities:
                 gen_kwargs.setdefault("word_timestamps", True)
