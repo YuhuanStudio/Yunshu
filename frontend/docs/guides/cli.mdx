@@ -66,7 +66,7 @@ See [Models](/docs/getting-started/models).
 
 ### `yunshu serve [MODEL]`
 
-Start the inference server. The model may be given as the positional argument or with `--model`; giving two different values is an error. With neither a model nor a models directory configured, an interactive terminal prompts for a model; otherwise the command fails with next steps. A reference that matches a model in the models directory or the Hugging Face cache serves that local copy instead of downloading.
+Start the inference server. The model may be given as the positional argument or with `--model`; giving two different values is an error. With neither, every model in the models directory is served (`~/.yunshu/models`, or `YUNSHU_MODELS_DIR`), each loaded on its first request. A reference that matches a model in the models directory or the Hugging Face cache serves that local copy instead of downloading.
 
 | Option | Meaning |
 |---|---|

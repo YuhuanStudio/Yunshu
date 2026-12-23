@@ -53,7 +53,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-The server listens on `http://127.0.0.1:8000`. Use any OpenAI client:
+The server listens on `http://127.0.0.1:8000`. Plain `yunshu serve`, without a model, serves every model you have pulled and loads each on its first request. Use any OpenAI client:
 
 ```python
 from openai import OpenAI
