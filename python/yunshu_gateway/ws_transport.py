@@ -30,6 +30,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from yunshu_engine import settings
 from yunshu_engine.sse_frames import SSEFramer
 
+from .security import outward
 from .x_yunshu import sanitize_request_id
 
 logger = logging.getLogger(__name__)
@@ -517,6 +518,8 @@ class Connection:
         for name in _FORWARD_HEADERS:
             if name in src:
                 h.append((name.encode(), src[name].encode("latin-1")))
+        if outward.lan_in_open_mode(self.ws):
+            h.append((outward.HEADER.encode(), b"1"))
         if "authorization" not in src:
             token = self.ws.query_params.get("token")
             if token:

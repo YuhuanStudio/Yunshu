@@ -55,7 +55,7 @@ def _view(path: Path) -> dict[str, Any]:
 @router.get("/yunshu/models/{model_id:path}/prepare")
 async def prepare_status(model_id: str, request: Request) -> dict[str, Any]:
     engine_registry = request.app.state.registry
-    _check_permission(request, "can_infer")
+    _check_permission(request, "can_manage_models")
     path = resolve_model_path(engine_registry, model_id)
     return await asyncio.to_thread(_view, path)
 

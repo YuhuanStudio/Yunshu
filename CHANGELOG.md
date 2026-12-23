@@ -20,6 +20,17 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- A web page served from another address or port (a local web app on `http://localhost:3000`, say) can no longer change anything on the strength of running on this Mac: such a write is a 403 unless it carries an admin key. Programs without an `Origin` header and the console's own pages are unaffected. A local web app on another port that chats without a key uses the engine's port, not the console's. The Mac's Bonjour name (`<name>.local`) counts as this Mac.
+- Turning authentication off or changing the auth token through the settings API needs an admin key or the token, also on the Mac. In a terminal there, `yunshu config set` still works.
+- New: `yunshu keys list|create|revoke`.
+- **Yunshu now tells this Mac and your network apart.** Without an API key, phones and other computers can still chat with your models, but they no longer use your paid web search, run code (`python_tests` eval graders included) or call MCP servers, they no longer see this Mac's memory, disk and history, and they do not see what you stored. To allow the tools again, create an API key for that device, or set `YUNSHU_OPEN_LAN_TOOLS=1`. An `infer` key no longer reads the machine's state; use an `admin` key to manage Yunshu from another computer. If your old `console` key was admin-scope, the console makes an `infer` key (`console-browser`) for this Mac's browser and the agent; the old one stays valid until you revoke it on the Keys page.
+- Copying, deleting and pulling models from the console now ask for an admin key, also on the Mac.
+- `YUNSHU_HOME` (environment only) moves the state directory (keys, console tokens, stored objects, logs, config). Unset: `~/.yunshu`, as before.
+- A Mac that starts with a clock far in the future no longer deletes the console's history at once: age-based retention waits an hour for the clock to be set right. (A wrong clock no longer locks an API key either.)
+- **The console records without a key of its own.** On the Mac, it reads its pages' routes from the engine with no credential. With a static token it uses that token; an engine elsewhere with an `infer` key shows it only that key's requests, and the Requests page says so.
+- **Open mode (no token, no key): other machines are not you.** A caller from the network can still use the models, but its stored files, conversations and responses are its own (not the Mac user's), and it may not use paid web search, code execution or MCP tools. `YUNSHU_OPEN_LAN_TOOLS=1` allows those tools. Nothing changes when a token or a key is configured.
+- **Keys without the admin scope no longer read the machine.** An `infer` key still lists models, sends requests, reads its own requests and `/v1/yunshu/status` (without process id, bind address, engine internals or error texts). Memory, host, history, downloads, the local model inventory, cache tiers and tuning state answer 403, and the event stream offers only `status` and `requests`. Use an admin key for those (the console on the Mac itself needs none).
+- **Coding agent: this Mac only.** A caller on another machine can no longer drive the console's coding agent, not even with the admin token or an admin key (it edits files and runs commands on the Mac). A browser on the Mac, by `localhost` or by the Mac's own address, works as before. To allow other machines set `YUNSHU_AGENT_FROM_LAN=1` on the Mac.
 - A list setting saved as JSON text by the old console (for example `["a","b"]`) is now read as that list. This includes `["*"]` in `YUNSHU_ALLOWED_HOSTS`: it had no effect before and now allows every Host, as it was typed. Check with `yunshu config`.
 - Non-streaming Chat Completions no longer executes a tool call whose name a server-configured MCP server also has
   (the call ran on the server and was also returned, so the client ran it again). `mcp_tool_results` is gone. To have
@@ -62,11 +73,14 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.
+- Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
 
 - Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
+
+- Two hosted MCP servers whose label and tool names spell the same function name (`a` + `b__c`, `a__b` + `c`) now get two different names, so a call runs the tool the model asked for.
 
 - Prompt cache with Claude Code: a tool call it sends back with its keys reordered, `replace_all: false` added to `Edit`, or trailing blanks stripped from the text of a file tool is rendered as the model wrote it, so the reply is no longer prefilled again from that call on. The model then reads trailing blanks that are not in the file, so a later edit that quotes them may not match.
 - `yunshu eval` no longer reports the 5 to 20 bundled questions per set as MMLU / GSM8K / HumanEval accuracy: it is a smoke check that prints correct / total. `--quick` (which changed nothing) is gone and `eval all` honors `--sample 0`.
@@ -127,7 +141,6 @@ differ between speculation on and off (logprob deltas 0.064 and 0.006); the same
 2026-12-05 the quality gate, not bit identity, is the release criterion. All three are fixed after this release.
 
 ### Highlights
-
 - **MiniMax H3 text-to-video with audio on `POST /v1/videos`.** The output is an MP4. On an M5 Max, a 512x288, 56-frame,
   20-step clip takes 51 s end to end, against 95 s for the reference implementation. SSD block streaming keeps the
   transformer's peak near 27 GiB and gives the same output as keeping it resident. The 6-step Turbo option does not match

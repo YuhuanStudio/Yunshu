@@ -45,6 +45,19 @@ def _is_loopback_request(request: Request) -> bool:
     return is_loopback_peer(request.client.host if request.client else "")
 
 
+def _keyed_console_request(request: Request, auth_token: str | None) -> bool:
+    """The console on this Mac, on an engine with stored keys: no credential, as for its other pages."""
+    from ..local_operator import local_console_route
+    from ..security import key_store
+
+    return (
+        key_store.get_store().has_keys()
+        and not request.headers.get("authorization")
+        and not request.headers.get("x-api-key")
+        and local_console_route(request, auth_token or "")
+    )
+
+
 def _check_permission(request: Request) -> None:
     """Check auth on monitoring endpoints (deny-by-default).
 
@@ -61,6 +74,8 @@ def _check_permission(request: Request) -> None:
     if principal is not None and "admin" in principal.scopes:
         return  # the auth layer admitted an admin-scope key (or the static token)
     auth_token = settings.get("YUNSHU_AUTH_TOKEN")
+    if principal is None and _keyed_console_request(request, auth_token):
+        return
     if (
         not auth_token
         and settings.get_bool("YUNSHU_OBSERVE")

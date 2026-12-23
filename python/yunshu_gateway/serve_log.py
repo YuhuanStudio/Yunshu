@@ -2,7 +2,8 @@
 
 One JSON line per finished generation request: timestamps, route and dialect, model id,
 token counts, TTFT, decode speed, speculative mode and acceptance, cache tier, finish reason,
-concurrency at start and end, the arm label (for a future A/B) and the engine build id.
+concurrency at start and end, the arm label (for a future A/B), the engine build id and, for
+long prompts, hashes of the prompt's prefix under a key only this installation holds.
 
 Privacy is structural, not a filter: :func:`event_from_stats` builds the event from a fixed
 whitelist of numeric fields and short enumerated / sanitised labels. Prompts, outputs, token
@@ -95,6 +96,22 @@ def _num(value: Any, nd: int | None = None) -> float | int | None:
     return round(value, nd) if nd is not None and isinstance(value, float) else value
 
 
+def _hashes(value: Any) -> dict[str, str] | None:
+    """``token_prefix.prefix_hashes`` output, and nothing else: digit keys, 16 hex digits."""
+    if not isinstance(value, dict):
+        return None
+    out = {
+        k: v
+        for k, v in value.items()
+        if isinstance(k, str)
+        and k.isdigit()
+        and isinstance(v, str)
+        and len(v) == 16
+        and set(v) <= set("0123456789abcdef")
+    }
+    return out or None
+
+
 def ctx_bucket(prompt_tokens: int | None) -> str | None:
     """Context-size bucket (``<=1k`` ... ``>64k``): a workload class that carries no content."""
     if prompt_tokens is None:
@@ -146,6 +163,7 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "concurrency_end": _num(ctx.get("concurrency_end")),
         "arm": label(ctx.get("arm")),
         "build": label(ctx.get("build")),
+        "prefix_hash": _hashes(ctx.get("prefix_hash")),
     }
 
 
@@ -401,5 +419,6 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
         "concurrency_end": concurrency_end,
         "arm": current_arm(),
         "build": build_id(),
+        "prefix_hash": (getattr(st, "extra", None) or {}).get("prefix_hash"),
     }
     log.append(event_from_stats(stats, ctx))

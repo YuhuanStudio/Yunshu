@@ -208,3 +208,46 @@ test("phone setting cards are alike and left-aligned (H41 visual)", async ({
     .evaluate((td) => getComputedStyle(td).textAlign);
   expect(["left", "start"]).toContain(aligns);
 });
+
+test("a refused change asks for an admin key and is sent again (B-521)", async ({
+  page,
+}) => {
+  await engine(page, {
+    "/v1/yunshu/status": {
+      json: {
+        ...status,
+        serving_paused: { reason: "window", since: 1, retry_after_s: 60 },
+      },
+    },
+  });
+  const sent: (string | undefined)[] = [];
+  await page.route("**/v1/yunshu/maintenance", (route) => {
+    const auth = route.request().headers()["authorization"];
+    sent.push(auth);
+    return auth === "Bearer admin-key"
+      ? route.fulfill({ json: { paused: null } })
+      : route.fulfill(refused);
+  });
+  await page.goto("/console/#/overview");
+  await page
+    .getByTestId("health-verdict")
+    .getByRole("button", { name: "恢復服務" })
+    .click();
+  await page.getByRole("button", { name: "恢復服務" }).last().click();
+  const dialog = page.getByTestId("admin-key-dialog");
+  await expect(dialog).toContainText("yunshu keys create NAME --scope admin");
+  await dialog.getByLabel("管理員金鑰", { exact: true }).fill("admin-key");
+  await dialog.getByRole("button", { name: "重新送出" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toEqual([undefined, "Bearer admin-key"]);
+});
+
+test("the server address can be read whole", async ({ page }) => {
+  await engine(page, ok);
+  await page.goto("/console/#/api");
+  const box = page.getByTestId("api").locator("input[readonly]").first();
+  await expect(box).toBeVisible();
+  expect(
+    await box.evaluate((i: HTMLInputElement) => i.scrollWidth - i.clientWidth),
+  ).toBeLessThanOrEqual(0);
+});

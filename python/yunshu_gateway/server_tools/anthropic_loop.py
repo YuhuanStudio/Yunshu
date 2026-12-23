@@ -36,6 +36,7 @@ from yunshu_engine.mcp_connection import McpError
 from yunshu_engine.sse_frames import SSEFramer
 
 from ..auth_guard import is_admin as _is_admin
+from ..security import outward
 from ..x_yunshu import stamp_event
 from . import replay_texts
 from .round_stream import RoundStream
@@ -287,6 +288,8 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 )
             )
     servers = list(getattr(req, "mcp_servers", None) or [])
+    if servers and not outward.outward_allowed():
+        return _err(403, "permission_error", outward.REFUSED)
     if servers and not settings.get("YUNSHU_MCP_CONNECTOR"):
         return _err(
             400,
@@ -345,11 +348,13 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
                 on = on and t.name in allowed
             if t.name in configs and "enabled" in configs[t.name]:
                 on = bool(configs[t.name]["enabled"])
-            if not on:
+            if not on or any(
+                (d.server_name, d.tool_name) == (name, t.name) for d in s.defs
+            ):
                 continue
             fname = unused_fname(
                 safe_fname(f"{name}__{t.name}"),
-                {c.get("name") for c in s.client_tools},
+                {c.get("name") for c in s.client_tools} | s.rt.defs.keys(),
             )
             d = mcp_tool_to_def(name, t, fname)
             s.defs.append(d)
@@ -362,6 +367,8 @@ def _setup_code(req, s: _Setup) -> JSONResponse | None:
     from ..ownership import may_access
     from ..sandbox import ContainerError, SandboxUnavailableError, get_executor
 
+    if not outward.outward_allowed():
+        return _err(403, "permission_error", outward.REFUSED)
     if not settings.get("YUNSHU_CODE_EXECUTION"):
         return _err(
             400,

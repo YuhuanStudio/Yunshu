@@ -35,6 +35,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 from yunshu_engine.mcp_connection import McpError
 
+from ..security import outward
 from ..x_yunshu import stamp_event
 from . import replay_texts
 from .round_stream import RoundStream
@@ -654,6 +655,8 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             s.mcp_specs[label] = t
         else:
             s.client_tools.append(t)
+    if s.mcp_specs and not outward.outward_allowed():
+        return _err(403, outward.REFUSED, "lan_tools_disabled", "tools")
     if s.mcp_specs and not settings.get("YUNSHU_MCP_CONNECTOR"):
         return _err(400, "The MCP tool is disabled (YUNSHU_MCP_CONNECTOR=0).")
     s.rt = ServerToolRuntime(
@@ -692,9 +695,11 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         for mt in tools_:
             if allowed is not None and mt.name not in allowed:
                 continue
+            if any((d.server_name, d.tool_name) == (label, mt.name) for d in s.defs):
+                continue
             fname = unused_fname(
                 safe_fname(f"{label}__{mt.name}"),
-                {c.get("name") for c in s.client_tools},
+                {c.get("name") for c in s.client_tools} | s.rt.defs.keys(),
             )
             d = mcp_tool_to_def(label, mt, fname)
             d.spec = t
@@ -725,6 +730,8 @@ def _setup_code(req, request, s: _Setup, specs: list[dict]) -> JSONResponse | No
         get_manager,
     )
 
+    if not outward.outward_allowed():
+        return _err(403, outward.REFUSED, "lan_tools_disabled", "tools")
     if not settings.get("YUNSHU_CODE_EXECUTION"):
         return _err(
             400,

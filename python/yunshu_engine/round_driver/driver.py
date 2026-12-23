@@ -87,7 +87,15 @@ from ..serving.work_scheduler import (
 )
 from .allocate import CostCurve, allocate, chain
 from .batch import MAX_WINDOW
-from .contracts import Event, Item, PerRow, cache_buffers, static_rows, window_processed
+from .contracts import (
+    CHUNK_WAIT,
+    Event,
+    Item,
+    PerRow,
+    cache_buffers,
+    static_rows,
+    window_processed,
+)
 from .layer import language_model
 from .speech_tap import SpeechTap
 from .stage_profile import RoundProfile
@@ -490,6 +498,11 @@ class _Row:
     # the tip this row took over in the prefix cache (adopted: the entry retired), as a reference point at the adopted length:
     # republished only if the row ends unfinished, so a cancelled turn does not lose its conversation's tip
     adopted_point: Any = None
+    # until when a chunk that does not fit may wait for evicted bytes on their way out (0: not waiting)
+    memory_wait_until: float = 0.0
+    memory_wait_extended: bool = False  # it had its one wait past the deadline
+    # the row ended on a fault event (grammar dead end): it leaves like a finished row, and nothing of its reply is stored
+    faulted: bool = False
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
     # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
     inline_at: int = 0
@@ -1868,6 +1881,40 @@ class RoundDriver:
                 return r.salt, list(r.ckpts)
         return None
 
+    def reference_pending(self, handle: Any, n: int) -> str | None:
+        """``"join"`` while the row of ``handle`` holds the reference checkpoint at ``n`` it will publish when it joins
+        the decode batch, ``"end"`` when at the end of its reply, else None."""
+        for r in self.rows:
+            if r.req.handle is handle:
+                point = r.reference_point
+                return point[4] if point is not None and point[0] == n else None
+        return None
+
+    def late_publication(self, handle: Any, n: int) -> str | None:
+        """``reference_pending`` for a row that has not captured ``n`` yet: what ``_reference_capture`` will do with
+        its final planned checkpoint, from the K/V size it is heading for."""
+        for r in self.rows:
+            if r.req.handle is not handle:
+                continue
+            if r.reference_point is not None and r.reference_point[0] == n:
+                return cast("str | None", r.reference_point[4])
+            if n == r.inline_at:
+                return None  # stored the ordinary way, at the first token
+            min_gb = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB"))
+            if r.apc is None or min_gb <= 0 or n != max(r.ckpts, default=0):
+                return None
+            size = 0.0
+            for c in self.layer.apc_view(r.cache) if r.cache is not None else []:
+                keys, values = getattr(c, "keys", None), getattr(c, "values", None)
+                if isinstance(keys, mx.array) and isinstance(values, mx.array):
+                    size += (keys.nbytes + values.nbytes) * n / max(1, keys.shape[-2])
+            if size < min_gb * (1 << 30):
+                return None
+            if self._republishes():
+                return "join"
+            return None if self.layer.caps.slot_decode else "end"
+        return None
+
     def flush_checkpoints(self, apcs: list | None = None) -> None:
         """Evaluate and publish the captured checkpoints (after the tokens were emitted).
         ``apcs``: only those coordinators -- the per-row flush point (SPEC-65b Q2). None: all of
@@ -1992,7 +2039,7 @@ class RoundDriver:
                 )
         for r in gone:
             if getattr(r, "adopted_point", None) is not None:
-                if not r.finished and r.cache:
+                if (r.faulted or not r.finished) and r.cache:
                     # cancelled or failed: the tip this row took over goes back at its own length
                     r.reference_point = r.adopted_point
                     r.adopted_point = None
@@ -2012,7 +2059,7 @@ class RoundDriver:
             ):
                 # the row decoded in its own caches and has finished: they move into the checkpoint (the reply cache is not stored
                 # for this row: it would hold the same buffers a second time)
-                if r.finished and r.cache:
+                if r.finished and not r.faulted and r.cache:
                     self._republish_reference(r, list(r.cache))
                     r.cache = None
                 else:
@@ -2023,6 +2070,7 @@ class RoundDriver:
             and not self.rows
             and gone[0].slot is not None
             and gone[0].finished
+            and not gone[0].faulted
             and gone[0].apc is not None
             and self.finish_hook is not None
         ):
@@ -2035,6 +2083,7 @@ class RoundDriver:
             and not self.rows
             and gone[0].slot is not None
             and gone[0].finished
+            and not gone[0].faulted
             and gone[0].apc is not None
             and self.finish_hook is not None
             and gone[0].req.use_apc
@@ -2060,7 +2109,7 @@ class RoundDriver:
 
             row = gone[0]
             held = False
-            if row.finished and self.finish_hook is not None:
+            if row.finished and not row.faulted and self.finish_hook is not None:
                 # the reply's cache is complete here: the runner holds it for the next turn and
                 # offers the buffers itself once stored
                 if self.dflash is not None:
@@ -2861,8 +2910,14 @@ class RoundDriver:
                 if exc is None:
                     continue
                 waiting.remove(r)
+                if exc is CHUNK_WAIT:
+                    continue  # asked again next step; the row keeps its cache and the others go on
                 self.remove(r.req.handle)  # its cache is healthy: kept as far as it got
                 self.failed.append((r.req.handle, exc))
+        if gate is not None and not waiting:
+            if not decoding:
+                time.sleep(0.02)  # nothing to run until the writer is done: do not spin
+            return []
         if self.batch.rows:
             mx.eval(*self.live_kv_arrays())
         self._prefill_open = None
@@ -3181,6 +3236,11 @@ class RoundDriver:
             )
             heads = {id(e[0]): o for e, o in zip(live, outs, strict=True)}
         tm.mark("head")
+
+        def ended(row: _Row) -> bool:
+            # a dead end on the first token is the grammar's fault, not the prompt's: its checkpoint is kept
+            return row.finished and not row.faulted
+
         for it in items:
             if (
                 it.row.inline_at
@@ -3194,10 +3254,10 @@ class RoundDriver:
             snap = snaps.get(id(it)) if entry is None else None
             # a snapshot taken inside this layer-major step is stored even if the row ended at its first token (max_tokens 1:
             # _emit has finished it); only a checkpoint read from the live cache needs a row still running
-            if it.end in it.row.ckpts and snap is None and it.row.finished:
+            if it.end in it.row.ckpts and snap is None and ended(it.row):
                 # nothing to read the checkpoint from (the live cache has moved on or the row left): counted, never silent
                 self._store_dropped("row_finished", it)
-            if it.end in it.row.ckpts and (snap is not None or not it.row.finished):
+            if it.end in it.row.ckpts and (snap is not None or not ended(it.row)):
                 if snap is None:
                     self._store_checkpoint(it.row, it.end)
                 elif all(c is not None for c in snap["clones"]):
@@ -3770,6 +3830,14 @@ class RoundDriver:
                 self._chain_deep = deepest
         self._chain_t = time.perf_counter()
 
+    def _fault_row(
+        self, row: _Row, token: int, error: BaseException, out: list
+    ) -> None:
+        """End ``row`` with ``error`` on the event of ``token``: the driver drops it as a finished row (the runner's
+        ``remove`` then finds nothing) and stores nothing of its reply."""
+        row.finished = row.faulted = True
+        out.append(Event(row.req.handle, token, fault=error))
+
     def _emit(self, row: _Row, committed: list[int], extra, out: list) -> int:
         """Emit ``committed`` in order until a stop, the length limit or the
         thinking budget cuts it; returns how many tokens were kept."""
@@ -3807,7 +3875,7 @@ class RoundDriver:
                 error = GrammarDeadEndError(
                     "Grammar constraint has no valid next token"
                 )
-                out.append(Event(row.req.handle, t, fault=error))
+                self._fault_row(row, t, error, out)
                 break
             if row.req.guide is not None:
                 guide_cut = row.req.guide.arms(t)
@@ -3815,7 +3883,7 @@ class RoundDriver:
                 # a forced call the grammar rejects records its fault in ``feed``: it fails at this event too
                 rejected = take_fault(row.req.guide)
                 if rejected is not None:
-                    out.append(Event(row.req.handle, t, fault=rejected))
+                    self._fault_row(row, t, rejected, out)
                     break
             finish = None
             if t in self.stop_tokens:

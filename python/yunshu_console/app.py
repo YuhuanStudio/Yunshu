@@ -38,6 +38,7 @@ from starlette.responses import (
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from . import credentials
 from .agent import orphans
 from .discovery import Discovery
 from .pause import Pause
@@ -60,6 +61,32 @@ HOP = {
 # Not forwarded to the engine: it would see the browser's origin, not a same-origin caller.
 DROP_REQUEST = HOP | {"host", "origin", "referer", "content-length"}
 DROP_RESPONSE = HOP | {"content-length"}
+
+
+async def _event_stream_until_switch(upstream: httpx.Response, switched: asyncio.Event):
+    """End a proxied event stream promptly when discovery selects another engine."""
+    iterator = upstream.aiter_raw().__aiter__()
+    try:
+        while not switched.is_set():
+            chunk = asyncio.ensure_future(anext(iterator))
+            change = asyncio.create_task(switched.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    {chunk, change}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if change in done:
+                    break
+                try:
+                    yield chunk.result()
+                except StopAsyncIteration:
+                    break
+            finally:
+                for task in (chunk, change):
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(chunk, change, return_exceptions=True)
+    finally:
+        await upstream.aclose()
 
 
 def default_static_dir() -> Path:
@@ -187,8 +214,11 @@ def proxy_headers(request: Request | WebSocket) -> list[tuple[str, str]]:
         chain.append(request.client.host)
     if chain:
         headers.append(("x-forwarded-for", ", ".join(chain)))
-    if _unvouched_loopback(request):
-        # Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
+    from yunshu_gateway.local_operator import cross_origin_write
+
+    if _unvouched_loopback(request) or cross_origin_write(request):
+        # A write or socket by a page of another origin is never this Mac, whatever key it claims: only the
+        # engine can tell a real key from a made-up one. Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
         headers.append(("forwarded", "for=unknown"))
     return headers
 
@@ -246,7 +276,7 @@ def create_app(
     poll: bool = True,
     client: httpx.AsyncClient | None = None,
     discovery: Discovery | None = None,
-    engine_token: str | None = None,
+    engine_token: Any = None,
     bind_host: str = "127.0.0.1",
 ) -> FastAPI:
     """Build the app. ``poll=False`` serves and proxies without the recorder (tests).
@@ -264,6 +294,7 @@ def create_app(
         follow_redirects=False,
     )
     owns_client = client is None
+    switched = asyncio.Event()
     if poller is None and poll:
         poller = Poller(engine_url, store)
     if discovery is not None:
@@ -272,6 +303,9 @@ def create_app(
             poller.retarget(engine_url)
 
         def _on_switch(old: str | None, new: str) -> None:
+            nonlocal switched
+            switched.set()
+            switched = asyncio.Event()
             app.state.engine_url = new
             if poller is not None:
                 poller.retarget(new)
@@ -418,7 +452,12 @@ def create_app(
             page = await asyncio.to_thread(store.requests_page, limit, before, model)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
-        return {"object": "list", "enabled": True, **page}
+        return {
+            "object": "list",
+            "enabled": True,
+            "limited": bool(poller is not None and poller.limited),
+            **page,
+        }
 
     # ── engines (auto-follow) ───────────────────────────────────────────
     def _pause_state() -> dict | None:
@@ -523,9 +562,18 @@ def create_app(
         include_in_schema=False,
     )
     async def forward(path: str, request: Request) -> Response:
+        if _foreign_page_without_key(request):
+            # the engine will not see Origin and Host, so the rule is applied here
+            from yunshu_gateway.local_operator import CROSS_ORIGIN_MESSAGE
+
+            return JSONResponse(
+                {"error": {"message": CROSS_ORIGIN_MESSAGE, "type": "forbidden"}},
+                status_code=403,
+            )
         headers = proxy_headers(request)
         if _lend_token(request, engine_token):
-            headers.append(("authorization", f"Bearer {engine_token}"))
+            headers.append(("authorization", f"Bearer {_value(engine_token)}"))
+        stream_switch = switched
         base = discovery.current_url if discovery is not None else engine_url
         url = proxy_url(base, path, request.url.query.encode())
         has_body = (
@@ -545,7 +593,14 @@ def create_app(
         except httpx.HTTPError as exc:
             return unreachable(type(exc).__name__)
         response = StreamingResponse(
-            upstream.aiter_raw(),
+            (
+                _event_stream_until_switch(upstream, stream_switch)
+                if discovery is not None
+                and upstream.headers.get("content-type", "")
+                .lower()
+                .startswith("text/event-stream")
+                else upstream.aiter_raw()
+            ),
             status_code=upstream.status_code,
             background=BackgroundTask(upstream.aclose),
         )
@@ -565,23 +620,63 @@ def create_app(
         if origin and not origin_ok(origin, websocket.headers.get("host")):
             await websocket.close(code=1008)
             return
+        if _foreign_page_without_key(websocket):
+            await websocket.close(code=1008)
+            return
         await _proxy_websocket(
             websocket,
             discovery.current_url if discovery is not None else engine_url,
             path,
-            lend=engine_token if _lend_token(websocket, engine_token) else None,
+            lend=_value(engine_token) if _lend_token(websocket, engine_token) else None,
         )
 
     return app
 
 
-def _lend_token(conn, engine_token: str | None) -> bool:
+def _foreign_page_without_key(conn) -> bool:
+    """A write by a page of another origin that carries no credential: refused here, with the reason. With a
+    credential it is forwarded as a caller that is not this Mac (``proxy_headers``), and the engine judges the
+    key. A local page on another port that chats without a key uses the engine's own port."""
+    from yunshu_gateway.local_operator import cross_origin_write
+
+    keyed = _presented(conn.headers) is not None
+    return cross_origin_write(conn) and not keyed and not _protocol_key(conn)
+
+
+def _protocol_key(conn) -> bool:
+    """The key a browser's WebSocket carries in its subprotocol."""
+    offered = conn.headers.get("sec-websocket-protocol", "")
+    return "openai-insecure-api-key." in offered
+
+
+def _value(token: Any) -> str | None:
+    """A credential given as a string, or looked up on each use."""
+    value: str | None = token() if callable(token) else token
+    return value
+
+
+def _lend_token(conn, engine_token: Any) -> bool:
     """The console's engine credential goes only to a caller with none of its own who is this Mac's operator."""
     if not engine_token or _presented(conn.headers) is not None:
         return False
-    from yunshu_gateway.local_operator import local_operator
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import is_console_path, local_operator
 
-    return local_operator(conn)
+    path = conn.url.path
+    if path.startswith(("/api/copy", "/api/delete", "/api/pull", "/metrics")):
+        return False  # managing model files takes the caller's own admin key
+
+    # On a keyed engine the console's own pages need no credential from this Mac, and an infer
+    # key would shut them: lend nothing there.
+    if (
+        is_console_path(path, getattr(conn, "method", "GET"))
+        and not settings.get("YUNSHU_AUTH_TOKEN")
+        and _key_reader().has_keys()
+    ):
+        return False
+
+    # looked up last: it may make the browser key, only for the person at this Mac
+    return local_operator(conn) and bool(_value(engine_token))
 
 
 async def _proxy_websocket(
@@ -729,12 +824,19 @@ def build_from_settings(
         or (settings.get("YUNSHU_AUTH_TOKEN") if is_this_machine(url) else None)
         or (read_console_token() if is_this_machine(url) else None)
     )
+    lent: Any = token
+    collector: Any = token
+    if is_this_machine(url):
+        creds = credentials.Credentials(token, settings.get("YUNSHU_AUTH_TOKEN"))
+        collector = creds.recorder
+        lent = creds.lent
+
     store = open_store()
     pause = Pause(settings.get("YUNSHU_CONSOLE_PAUSE_FILE"))
     poller = Poller(
         url,
         store,
-        token=token,
+        token=collector,
         pause=pause,
         interval_s=float(settings.get("YUNSHU_CONSOLE_POLL_S") or 1.0),
     )
@@ -751,7 +853,7 @@ def build_from_settings(
             port_source=listening_ports if every_port else None,
             skip_port=skip,
             default_url=url,
-            token=token,
+            token=collector,
             pause=pause,
             interval_s=float(settings.get("YUNSHU_CONSOLE_DISCOVER_S") or 2.0),
         )
@@ -761,7 +863,7 @@ def build_from_settings(
         poller=poller,
         static_dir=Path(static_dir) if static_dir else None,
         discovery=discovery,
-        engine_token=token,
+        engine_token=lent,
         bind_host=bind_host or settings.get("YUNSHU_CONSOLE_HOST") or "127.0.0.1",
     )
 

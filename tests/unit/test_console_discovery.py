@@ -517,7 +517,7 @@ def test_build_scopes_implicit_engine_credentials(monkeypatch):
     monkeypatch.setattr(console_app, "create_app", lambda url, **kw: kw)
     local = console_app.build_from_settings("http://127.0.0.1:1234")
     remote = console_app.build_from_settings("http://192.0.2.1:1234")
-    assert local["engine_token"] == "local-secret"
+    assert local["engine_token"]() == "local-secret"
     assert remote["engine_token"] is None
     assert remote["poller"].token is None
     values["YUNSHU_CONSOLE_ENGINE_TOKEN"] = "explicit"
@@ -525,3 +525,32 @@ def test_build_scopes_implicit_engine_credentials(monkeypatch):
         console_app.build_from_settings("http://192.0.2.1:1234")["engine_token"]
         == "explicit"
     )
+
+
+@pytest.mark.asyncio
+async def test_event_stream_closes_on_engine_switch():
+    from yunshu_console.app import _event_stream_until_switch
+
+    class Stream(httpx.AsyncByteStream):
+        def __init__(self):
+            self.closed = False
+
+        async def __aiter__(self):
+            yield b"data: old\n\n"
+            await asyncio.Event().wait()
+            yield b"data: stale\n\n"
+
+        async def aclose(self):
+            self.closed = True
+
+    stream = Stream()
+    response = httpx.Response(200, stream=stream)
+    switched = asyncio.Event()
+    it = _event_stream_until_switch(response, switched)
+    assert await anext(it) == b"data: old\n\n"
+    pending = asyncio.create_task(anext(it))
+    await asyncio.sleep(0)
+    switched.set()
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(pending, 1)
+    assert stream.closed
