@@ -349,7 +349,7 @@ class SessionConfig:
 
     def update(self, data: dict) -> list[str]:
         """Apply the valid fields of a partial update and return the changed names; each refused field is
-        listed in ``self.last_errors`` as ``(field, reason)``. Unknown names are ignored."""
+        listed in ``self.last_errors`` as ``(field, reason)``."""
         changed = []
         self.last_errors = []
         if not isinstance(data, dict):
@@ -357,6 +357,7 @@ class SessionConfig:
             return changed
         for key, value in data.items():
             if key not in self.UPDATABLE:
+                self.last_errors.append((key, "unknown field"))
                 continue
             value, error = self._check(key, value)
             if error is not None:

@@ -544,3 +544,19 @@ async def test_cancel_keeps_its_order_behind_a_non_audio_event():
     s.send_event = AsyncMock()
     await asyncio.wait_for(s.run(), 5)
     assert order == ["response.create", "response.cancel"]
+
+
+@pytest.mark.asyncio
+async def test_unknown_session_field_reports_error_and_applies_known_fields():
+    s, sent = _session()
+    await s._handle_event(
+        {
+            "type": "session.update",
+            "session": {"instructions": "hello", "unknown_setting": 1},
+        }
+    )
+    error = next(event["error"] for event in sent if event["type"] == "error")
+    assert error["type"] == "invalid_request_error"
+    assert error["param"] == "session.unknown_setting"
+    assert s.session.instructions == "hello"
+    assert any(event["type"] == "session.updated" for event in sent)
