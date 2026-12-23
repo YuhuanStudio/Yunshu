@@ -176,6 +176,8 @@ status endpoint show the same live.
 `YUNSHU_AUTH_TOKEN` is set). `/health`, `/health/live` and `/health/ready` keep their semantics and
 stay minimal: they are public, and orchestrators key off their status codes.
 
+`models[].memory_taken` is set when a load or a request took memory while that model was idle, so macOS may have moved a part of it to the SSD and its next first token is slower: `at` (Unix time), `by`, `bytes_at_most`. It stays until a minute after the model was used again; the server log has the same in one line.
+
 ```json
 {"object":"yunshu.status","version":"0.1.5","state":"running","uptime_s":17.3,
  "models":[{"id":"Qwen3.8-27B-oQ4e-mtp","kind": "vlm","loaded":true,"pinned":true}],

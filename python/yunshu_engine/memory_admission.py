@@ -675,6 +675,11 @@ class HostAdmission:
         free = self._bounded(None if host is None else host.without_ours())
         return 0 if free is None else max(0, need - free)
 
+    def perhaps_ours(self) -> int:
+        """How much of the room that ``available`` counts may be our own idle memory."""
+        host = self.host()
+        return 0 if host is None else host.room(squeeze=True) - host.without_ours()
+
     def _bounded(self, room: int | None) -> int | None:
         limits = []
         if room is not None:

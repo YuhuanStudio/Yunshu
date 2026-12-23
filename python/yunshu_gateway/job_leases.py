@@ -134,7 +134,6 @@ class LeaseLoop:
             and not self.jobs.revoking()
         ):
             self.jobs.revoke_newest("an interactive request needs the memory")
-            PRESENCE.want_met()
             self.ledger.admission().forget()
         self._protect()
 
