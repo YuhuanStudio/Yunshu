@@ -51,7 +51,15 @@ def test_a_leaving_dflash_row_leaves_no_held_window():
     a, b = _rows(2)
     batch.rows, batch.copy_rows = [a, b], None
     batch.prof = SimpleNamespace(finish=lambda key: None)
-    for name in ("rings", "hidden", "tails", "walk_rows", "prebuilt", "budgets"):
+    for name in (
+        "rings",
+        "hidden",
+        "tails",
+        "walk_rows",
+        "prebuilt",
+        "budgets",
+        "stats",
+    ):
         setattr(batch, name, {})
     for row in (a, b):
         batch.hold(row, ("result", None))
