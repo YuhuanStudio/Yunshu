@@ -1,0 +1,99 @@
+"""Where the first request after a model load waits (B-556; laptop through m3run, or under gpuq).
+
+    first_round_probe.py MODEL_DIR [--engines 2] [--asks 3]
+
+In one process: loads the engine, asks the same prompt ``--asks`` times, stops it, and does it again with a second engine.
+Every evaluation longer than ``SLOW_S`` is printed with the repository functions on the stack and the Metal kernels first
+built since the last one, so a wait is tied to what was new in it. Run it twice to see what a new process pays again.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import sys
+import time
+
+SLOW_S = 0.3
+NEW_KERNELS: list[str] = []
+
+
+def where(frame, limit: int = 4) -> str:
+    """The innermost repository functions of a stack."""
+    names: list[str] = []
+    while frame is not None and len(names) < limit:
+        path = frame.f_code.co_filename
+        if "yunshu_" in path or "mlx_vlm" in path or "mlx_lm" in path:
+            names.append(f"{os.path.basename(path)}:{frame.f_code.co_name}")
+        frame = frame.f_back
+    return " < ".join(names)
+
+
+def watched(name: str, call, slow: float = SLOW_S, out=print):
+    """``call`` timed: a slow one prints its duration, where it was called from and the kernels new since."""
+
+    def run(*args, **kwargs):
+        start = time.perf_counter()
+        try:
+            return call(*args, **kwargs)
+        finally:
+            took = time.perf_counter() - start
+            if took >= slow:
+                out(f"  SLOW {name} {took:.2f}s at {where(sys._getframe(1))}")
+                out(f"    new kernels: {NEW_KERNELS[:40]} ({len(NEW_KERNELS)})")
+                NEW_KERNELS.clear()
+
+    return run
+
+
+def install(mx) -> None:
+    for name in ("eval", "async_eval", "synchronize"):
+        setattr(mx, name, watched(name, getattr(mx, name)))
+    mx.array.item = watched("item", mx.array.item)
+    build = mx.fast.metal_kernel
+
+    def metal_kernel(*args, **kwargs):
+        NEW_KERNELS.append(kwargs.get("name") or args[0])
+        return build(*args, **kwargs)
+
+    mx.fast.metal_kernel = metal_kernel
+
+
+async def run(model: str, engines: int, asks: int) -> None:
+    from yunshu_engine.engine import Engine
+
+    for e in range(engines):
+        start = time.perf_counter()
+        engine = Engine(model)
+        await engine.start()
+        print(f"engine {e}: start {time.perf_counter() - start:.2f}s", flush=True)
+        for i in range(asks):
+            start = time.perf_counter()
+            await engine.generate(
+                messages=[{"role": "user", "content": "alpha beta gamma. " * 6}],
+                max_tokens=24,
+                temperature=0.0,
+                enable_thinking=False,
+                ignore_eos=True,
+            )
+            print(f"engine {e}: ask {i} {time.perf_counter() - start:.2f}s", flush=True)
+        await engine.stop()
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("model")
+    ap.add_argument("--engines", type=int, default=2)
+    ap.add_argument("--asks", type=int, default=3)
+    args = ap.parse_args(argv)
+    import mlx.core as mx
+
+    install(mx)
+    print(f"device: {mx.device_info().get('device_name')}", flush=True)
+    asyncio.run(run(args.model, args.engines, args.asks))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
