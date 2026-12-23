@@ -1,4 +1,10 @@
 const errors = {
+  "adminKey.title": "這項變更需要管理員金鑰",
+  "adminKey.body": "伺服器拒絕了目前連線的權限。請在執行伺服器的 Mac 上建立金鑰，再貼到這裡。",
+  "adminKey.field": "管理員金鑰",
+  "adminKey.submit": "重新送出",
+  "adminKey.cancel": "取消",
+  "adminKey.refused": "這把金鑰被拒絕：可能貼錯，或沒有 admin 權限。",
   "status.401": "驗證失敗，請檢查存取權杖。",
   "status.403": "沒有執行此操作的權限。",
   "status.404": "找不到資源，此引擎版本可能尚未提供這個介面。",

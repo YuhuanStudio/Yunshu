@@ -28,6 +28,10 @@ class Event:
     fault: BaseException | None = None
 
 
+# ``chunk_gate``'s third answer beside None (run) and an exception (refuse): leave the row out of this step
+CHUNK_WAIT = object()
+
+
 class PerRow(list):
     """Reported logprobs of an n-row window: entry j is row j's ``[logprob, *top]``."""
 

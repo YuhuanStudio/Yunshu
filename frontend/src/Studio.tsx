@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { NavTabs } from "@yuhuanowo/yunui";
 import { PageHead } from "./PageHead";
 import type { Connection } from "./api";
@@ -32,6 +32,16 @@ const Image = lazyPart(() =>
 export const STUDIO_SECTIONS = ["image", "video", "speech", "transcribe", "read", "voice", "search"] as const;
 export type StudioSection = (typeof STUDIO_SECTIONS)[number];
 
+const SECTIONS = {
+  image: Image,
+  video: Video,
+  speech: Speech,
+  transcribe: Transcribe,
+  read: Read,
+  voice: Voice,
+  search: Search,
+};
+
 const sectionOf = (sub: string | null): StudioSection =>
   (STUDIO_SECTIONS as readonly string[]).includes(sub ?? "")
     ? (sub as StudioSection)
@@ -51,6 +61,8 @@ export function Studio({
 }) {
   useLocale();
   const section = sectionOf(sub);
+  const [seen] = useState(() => new Set<StudioSection>());
+  seen.add(section);
   return (
     <div data-testid="studio" className="space-y-4">
       <PageHead title={t("shell.page.studio")} description={t("studio.page.desc")} />
@@ -65,15 +77,26 @@ export function Studio({
           label: t(`studio.section.${key}`),
         }))}
       />
-      <Suspense fallback={<div className="min-h-[28rem]" aria-hidden="true" />}>
-        {section === "image" && <Image connection={connection} engine={engine} />}
-        {section === "transcribe" && <Transcribe connection={connection} engine={engine} />}
-        {section === "read" && <Read connection={connection} engine={engine} />}
-        {section === "video" && <Video connection={connection} engine={engine} />}
-        {section === "voice" && <Voice connection={connection} engine={engine} />}
-        {section === "search" && <Search connection={connection} engine={engine} />}
-        {section === "speech" && <Speech connection={connection} engine={engine} />}
-      </Suspense>
+      {/* A section once opened stays mounted, so a run goes on while another tab is read. The voice call
+          is the exception: it holds the microphone, and leaving it hangs up. */}
+      {STUDIO_SECTIONS.filter(
+        (key) => key === section || (seen.has(key) && key !== "voice"),
+      ).map((key) => {
+        const Section = SECTIONS[key];
+        return (
+          <div key={key} hidden={key !== section}>
+            <Suspense
+              fallback={<div className="min-h-[28rem]" aria-hidden="true" />}
+            >
+              <Section
+                connection={connection}
+                engine={engine}
+                visible={key === section}
+              />
+            </Suspense>
+          </div>
+        );
+      })}
     </div>
   );
 }

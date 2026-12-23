@@ -505,6 +505,11 @@ test("auth, model lifecycle, warmup and request cancellation use the real /v1 AP
   const qwenSmall = models.getByRole("row").filter({ hasText: "Qwen3.5-9B" });
   api.requireNextLoad401();
   await qwenSmall.getByRole("button", { name: "載入", exact: true }).click();
+  // a refused change asks for an admin key first; leaving it shows the refusal
+  await page
+    .getByTestId("admin-key-dialog")
+    .getByRole("button", { name: "取消" })
+    .click();
   await expect(page.getByRole("alert")).toContainText("驗證失敗");
   await qwenSmall.getByRole("button", { name: "載入", exact: true }).click();
   // The state column is an icon whose accessible name is the state.

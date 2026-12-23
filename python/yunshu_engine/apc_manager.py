@@ -674,6 +674,9 @@ class _ChunkSpaceRefusedError(Exception):
     """A chunked write's next new file would eat into the disk reserve: the checkpoint is not saved."""
 
 
+COMING_MAX_S = 10.0
+
+
 class SpillDiskStore(DiskBlockStore):
     """SSD tier that receives a checkpoint when RAM evicts it, not when it is stored.
 
@@ -726,6 +729,28 @@ class SpillDiskStore(DiskBlockStore):
     # exactly as long as the inline write would have held it -- and it is active memory, which
     # the headroom reading counts, so the bound is not exceeded. A mark is cleared by _finish_write whether the write succeeded,
     # failed or fell through to inline; a lane-busy eviction falls back to the inline write.
+
+    # --- Bytes on their way out ---
+    # An evicted checkpoint the writer has not finished is neither free memory nor a cache entry: it is coming.
+    def note_leaving(self, cache_hash: int, size: int) -> None:
+        """``cache_hash`` was just evicted: count it while its write is queued or running."""
+        with (
+            self._in_flight_lock
+        ):  # a write that finished has left ``_in_flight`` before it pops its note
+            if int(cache_hash) in self._in_flight:
+                self.__dict__.setdefault("_leaving", {})[int(cache_hash)] = (
+                    int(size),
+                    time.monotonic(),
+                )
+
+    def coming_bytes(self) -> int:
+        """Evicted bytes the writer still holds. One it has held longer than ``COMING_MAX_S`` is not waited for."""
+        now = time.monotonic()
+        return sum(
+            size
+            for size, since in list(self.__dict__.get("_leaving", {}).values())
+            if now - since < COMING_MAX_S
+        )
 
     def handoff_outstanding_bytes(self) -> int:
         """Bytes of eviction handoffs the writer has not finished yet."""
@@ -806,6 +831,10 @@ class SpillDiskStore(DiskBlockStore):
         return (time.perf_counter() - t0) * 1000, pending
 
     def _unmark_finished(self, block_hashes) -> None:
+        leaving = self.__dict__.get("_leaving")
+        if leaving:
+            for h in block_hashes:
+                leaving.pop(int(h), None)
         state = self.__dict__.get("_handoff")
         if state is None:
             return
@@ -4295,6 +4324,11 @@ class YunshuAPCManager(APCManager):
             self._load_span_plans()
 
     # ── demotion: HOT -> WARM -> SSD ───────────────────────────────────
+    def coming_bytes(self) -> int:
+        """Evicted bytes the SSD writer still holds (``shed_ram`` counts them as freed)."""
+        disk = self.disk
+        return disk.coming_bytes() if isinstance(disk, SpillDiskStore) else 0
+
     def _newest_first(self) -> None:
         """The whole tier is about to go: turn the eviction order round, so the newest checkpoint (the one that serves
         the next turn) reaches the writer while it has room. The caller holds the lock and empties the tier."""
@@ -4403,6 +4437,7 @@ class YunshuAPCManager(APCManager):
                     self._hand_off(disk, key, entry, size)
                 else:
                     self._spill_past_bound(disk, key, entry, size)
+                disk.note_leaving(key, size)
             finally:
                 self._store_spill_ms = (
                     getattr(self, "_store_spill_ms", 0.0)
