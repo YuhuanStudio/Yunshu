@@ -351,6 +351,22 @@ def run_turn(cmd, env, cwd, cancel: bool):
     return proc.returncode, so, se, note
 
 
+# the remote arm has no picture turn
+REMOTE_RECALL = dict(
+    name="recall",
+    prompt="Without reading the files again: which function did you fix first, and which did you add?",
+    expect="median",
+)
+
+
+def remote_turns() -> list[dict]:
+    return [
+        REMOTE_RECALL if t["name"] == "recall" else t
+        for t in turns_for("codex")
+        if t["name"] in REMOTE_TURNS
+    ]
+
+
 def remote_compaction(config: Path) -> None:
     """Make Codex ask this provider to compact (``compaction_trigger``) instead of doing it itself."""
     config.write_text(config.read_text() + REMOTE_CAPABILITY)
@@ -416,9 +432,7 @@ def run_agent(
         remote_compaction(home / ".codex" / "config.toml")
     turns, seen, first = [], 0, True
     try:
-        todo = turns_for(agent)
-        if remote:
-            todo = [t for t in todo if t["name"] in REMOTE_TURNS]
+        todo = remote_turns() if remote else turns_for(agent)
         for turn in todo[:limit]:
             if time.time() > deadline:
                 turns.append(dict(turn=turn["name"], skipped="job budget"))
