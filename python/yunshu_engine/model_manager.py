@@ -248,6 +248,11 @@ def _detect_model_type(model_path: str) -> ModelType:
             k in cls for k in ("video", "h3", "3d", "t2v", "wan")
         )
         return ModelType.VIDEO if video else ModelType.IMAGE_GEN
+    if not model_type and {"encoder_rates", "decoder_rates", "codebook_size"} <= set(
+        config
+    ):
+        # a neural audio codec (SNAC): sound in and out of another model, it writes no text
+        return ModelType.ENCODER
     if not model_type and "istftnet" in config and "plbert" in config:
         return (
             ModelType.TTS

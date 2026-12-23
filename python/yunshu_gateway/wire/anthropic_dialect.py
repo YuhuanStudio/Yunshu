@@ -452,6 +452,7 @@ async def compact_context(
             entries_from_messages(converted),
             None,
             _guidance(edit.get("instructions"), covered),
+            cache_salt=req.cache_salt,
         )
     except (
         ContextError

@@ -17,6 +17,7 @@ const keys = {
     "這是唯一一次顯示完整金鑰，離開此頁後無法再查看。請現在複製並妥善保存；舊的金鑰（若是輪替）已立即失效。",
   "secret.label": "完整金鑰",
   "secret.use": "用戶端以 Authorization: Bearer 傳送，或設定為環境變數 {env}。",
+  "secret.useHere": "在這個主控台使用此金鑰",
   "secret.done": "我已保存",
   "list.title": "金鑰",
   "list.description":

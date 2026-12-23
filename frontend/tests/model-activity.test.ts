@@ -145,3 +145,20 @@ test("a non-text request row carries its family and units, and its own speed", a
   assert.deepEqual(requestUnits({ modality: "text", items: 1 }), {});
   assert.equal(unitRate("tts", { duration_s: 0 }), null);
 });
+
+test("the TTFT figure leaves out probes, background and other modalities", async () => {
+  const { ttftSummary, prefixHit } = await import("../src/request-kpi.ts");
+  const rows = [
+    { t: 30, ttft_ms: 90, prompt_tokens: 10, cached_tokens: 5 },
+    { t: 10, ttft_ms: 70, class: "interactive" },
+    { t: 40, ttft_ms: 9000, class: "background" },
+    { t: 50, ttft_ms: 5000, internal: true, prompt_tokens: 15 },
+    { t: 60, ttft_ms: 4000, modality: "asr" },
+    { t: 70, ttft_ms: null },
+  ];
+  const ttft = ttftSummary(rows);
+  assert.equal(ttft.median, 80);
+  assert.deepEqual(ttft.values, [70, 90]);
+  assert.equal(ttft.since, 10);
+  assert.equal(prefixHit(rows).latest, 50);
+});

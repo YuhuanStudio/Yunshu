@@ -2912,7 +2912,6 @@
     "YUNSHU_APC_DISK_GB": "apc_prefix_cache",
     "YUNSHU_APC_DISK_CHUNKS": "apc_prefix_cache",
     "YUNSHU_APC_DISK_PREFETCH": "apc_prefix_cache",
-    "YUNSHU_SHARED_PREFIX": "apc_prefix_cache",
     "YUNSHU_APC_PERSIST": "apc_prefix_cache",
     "YUNSHU_APC_DISK_TIERS": "apc_prefix_cache",
     "YUNSHU_APC_DISK_ENCODING": "apc_prefix_cache",

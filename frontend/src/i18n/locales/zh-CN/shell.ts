@@ -79,6 +79,8 @@ const shell: Shape<typeof zh> = {
   "nav.section.models": "模型",
   "nav.section.develop": "开发",
   "page.overview": "引擎总览",
+  staleBuild:
+    "这个控制台是用比当前源码旧的版本构建的：请执行 pnpm build 后刷新。",
   newVersion: "有新版本，请重新加载。",
   "page.diagnostics": "引擎诊断",
   "page.models": "模型库",

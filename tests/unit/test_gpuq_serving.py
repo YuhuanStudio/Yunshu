@@ -812,3 +812,24 @@ def test_timing_jobs_keep_the_strict_clock(q):
     assert g.is_busy(strict=True) and not g.is_busy(strict=False)
     assert srv.timing_job({"quiet": True}) and srv.timing_job({"label": "x-speed"})
     assert not srv.timing_job({"label": "quality-ref0"})
+
+
+def test_an_idle_servers_model_is_not_free_memory(monkeypatch):
+    """Inactive pages are what programs hold but do not use just now; granted to a job, they are compressed."""
+    sys.path.insert(0, str(REPO / "scripts" / "dev"))
+    import gpuq_serving
+
+    text = (
+        "Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+        "Pages free:                                   1000.\n"
+        "Pages inactive:                            3000000.\n"
+        "Pages speculative:                              50.\n"
+        "Pages purgeable:                                10.\n"
+        "File-backed pages:                             200.\n"
+    )
+    monkeypatch.setattr(
+        gpuq_serving.subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=text),
+    )
+    assert gpuq_serving.free_memory_gb() == (1000 + 200 + 10) * 16384 / 1e9

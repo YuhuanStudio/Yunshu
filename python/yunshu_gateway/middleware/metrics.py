@@ -24,7 +24,7 @@ from starlette.responses import Response
 
 from yunshu_engine import settings
 
-from ..net.loopback import is_loopback_peer
+from ..net.loopback import is_internal_probe
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -368,8 +368,6 @@ class MetricsMiddleware:
             await response(scope, receive, send)
             return
 
-        headers = dict(scope.get("headers", []))
-        peer = scope.get("client")
         # Only direct loopback telemetry reads may opt out; forwarded requests and
         # inference calls must remain visible even if they supply the header.
         internal = (
@@ -390,10 +388,7 @@ class MetricsMiddleware:
                 "/debug/spec-decode",
                 "/debug/kv-cache",
             }
-            and headers.get(b"x-yunshu-internal") == b"1"
-            and b"x-forwarded-for" not in headers
-            and b"forwarded" not in headers
-            and is_loopback_peer(peer[0] if peer else None)
+            and is_internal_probe(scope)
         )
         if internal:
             await self.app(scope, receive, send)

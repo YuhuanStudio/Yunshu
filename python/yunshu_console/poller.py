@@ -112,7 +112,14 @@ def row_from_status(status: dict, window: list[dict]) -> dict[str, float | None]
         live if live is not None else (round(sum(decode), 1) if decode else 0.0)
     )
     row["prefill_tps"] = round(sum(prefill), 1) if prefill else 0.0
-    ttfts = [t for e in window if (t := finite_number(e.get("ttft_ms"))) is not None]
+    # as the engine's own history: background requests queue on purpose and internal probes are not traffic
+    ttfts = [
+        t
+        for e in window
+        if e.get("class") != "background"
+        and not e.get("internal")
+        and (t := finite_number(e.get("ttft_ms"))) is not None
+    ]
     row["ttft_p50_ms"] = percentile(ttfts, 0.5)
     row["ttft_p95_ms"] = percentile(ttfts, 0.95)
     if window:
@@ -301,7 +308,12 @@ class Poller:
             self._down(now, type(exc).__name__, None)
             return
         self._reachable(now, status)
-        await self._take_requests(now)
+        # nothing finished since the last read: the second request would answer an empty page
+        if self.seq is None or (status.get("boot_id"), status.get("requests_seq")) != (
+            self.boot_id,
+            self.seq,
+        ):
+            await self._take_requests(now)
         if target != self.engine_url:
             return
         self._trim_window(now)

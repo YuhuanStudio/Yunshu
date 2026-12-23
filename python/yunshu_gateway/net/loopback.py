@@ -72,6 +72,19 @@ def is_loopback_peer(host: str | None) -> bool:
         return False
 
 
+def is_internal_probe(scope) -> bool:
+    """A probe of ours that asks not to be counted: ``X-Yunshu-Internal: 1`` from a direct loopback peer.
+    A forwarded request is never one, whatever it says."""
+    headers = dict(scope.get("headers") or [])
+    peer = scope.get("client")
+    return (
+        headers.get(b"x-yunshu-internal") == b"1"
+        and b"x-forwarded-for" not in headers
+        and b"forwarded" not in headers
+        and is_loopback_peer(peer[0] if peer else None)
+    )
+
+
 def is_own_address(host: str | None) -> bool:
     """``host`` is an IP address of one of this machine's interfaces (a socket can be bound to it)."""
     try:

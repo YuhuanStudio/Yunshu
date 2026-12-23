@@ -113,3 +113,13 @@ def test_the_recorder_says_when_it_sees_only_a_part(tmp_path):
     poller._note_view(3.0, {"pid": None})
     assert poller.limited and events == ["history_limited"]
     assert poller.state()["history_limited"] is True
+
+
+def test_a_token_set_after_the_console_started_is_used(keys):
+    """B-039: the tokens are looked up on every use, so setting one needs no console restart."""
+    now: dict[str, str | None] = {"token": None}
+    creds = credentials.Credentials(lambda: now["token"], lambda: now["token"])
+    assert creds.recorder(URL, "/v1/yunshu/status") is None and creds.lent() is None
+    now["token"] = "s3cret"
+    assert creds.recorder(URL, "/v1/yunshu/status") == "s3cret"
+    assert creds.lent() == "s3cret"

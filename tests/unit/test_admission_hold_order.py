@@ -100,7 +100,6 @@ def _runner():
     ledger.judge = lambda *a, **k: ma.Decision(False, "memory", "no room")
     r.ledger = ledger
     r.apc_manager = None
-    r._bill_shared_prefix = lambda job, gate: None
     return r
 
 
