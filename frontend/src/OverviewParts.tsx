@@ -230,7 +230,8 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
         subtext={
           <>
             <span
-              className="whitespace-nowrap"
+              // breaks between the two parts first, and inside one only when it alone is wider than the card
+              className="inline-block max-w-full"
               data-testid={testId + "-label"}
               title={headline.note || undefined}
             >
@@ -252,7 +253,7 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
             {testId === "speed-decode" && (
               <>
                 {" · "}
-                <span className="whitespace-nowrap">
+                <span className="inline-block max-w-full">
                   {windowMean == null
                     ? t("overview.speed.windowNone", {
                         s: Math.round(f.windowS),
