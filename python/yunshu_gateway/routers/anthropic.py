@@ -43,6 +43,7 @@ from ..error_envelope import EngineStreamError
 from ..memory_refusal import anthropic_prompt_too_long
 from ..streaming import (
     ClosingStreamingResponse,
+    anthropic_ping,
     run_with_disconnect_guard,
     with_sse_keepalive,
 )
@@ -585,6 +586,7 @@ async def _stream_anthropic(
             _token_source(),
             http_request=request,
             cancel_event=cast(Any, rnd.meta).cancel_event,
+            keepalive=anthropic_ping,
         ):
             yield event.encode("utf-8") if isinstance(event, str) else event
 

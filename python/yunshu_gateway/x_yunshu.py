@@ -984,6 +984,14 @@ def queue_headers(info: RequestInfo) -> list[tuple[bytes, bytes]]:
     ]
 
 
+def finish_of(run_stats) -> str | None:
+    """Why the generation ended, for logs. A stop string ends it above the runner, which then
+    drops the row and records no reason of its own."""
+    if getattr(run_stats, "stop_string_hit", False):
+        return "stop"
+    return getattr(run_stats, "finish_reason", None)
+
+
 def record_done(info: RequestInfo, stats: dict) -> None:
     from yunshu_engine.telemetry.sampler import get as get_telemetry
 
@@ -1020,9 +1028,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             # enums only, never prompt text.
             "path": info.path,
             "status": info.status or None,
-            "finish_reason": getattr(
-                getattr(info.gen, "stats", None), "finish_reason", None
-            ),
+            "finish_reason": finish_of(getattr(info.gen, "stats", None)),
             "stream": info.stream,
             "tool_calls_parsed": info.tool_calls_parsed,
             "tool_markup_failed": info.tool_markup_failed,
@@ -1042,7 +1048,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "tool_calls_parsed=%s tool_markup_failed=%s",
             info.path,
             info.stream,
-            getattr(getattr(info.gen, "stats", None), "finish_reason", None),
+            finish_of(getattr(info.gen, "stats", None)),
             stats.get("completion_tokens") or 0,
             info.tool_calls_parsed,
             info.tool_markup_failed,
