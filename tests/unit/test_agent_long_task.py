@@ -8,6 +8,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[2] / "scripts/research/agent_compat")
 )
@@ -149,3 +151,10 @@ def test_the_remote_arm_asks_nothing_about_a_picture_it_never_showed():
     turns = lt.remote_turns()
     assert [t["name"] for t in turns] == list(lt.REMOTE_TURNS)
     assert not any("pic" in t["prompt"] or t.get("image") for t in turns)
+
+
+def test_only_the_named_turns_are_run_and_a_wrong_name_is_refused():
+    turns = lt.pick(lt.turns_for("claude"), "goon,fix,cancelled")
+    assert [t["name"] for t in turns] == ["fix", "cancelled", "goon"]
+    with pytest.raises(ValueError):
+        lt.pick(lt.turns_for("claude"), "gooon")
