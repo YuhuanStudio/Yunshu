@@ -158,6 +158,8 @@ def _short(monkeypatch):
     doc = dict(paths={}, self={"base": {}, "cand": {}}, restored={})
     monkeypatch.setattr(quality.quality_short, "judge", lambda *a, **k: doc)
     monkeypatch.setattr(quality.quality_short, "lines", lambda d: ["short prompts"])
+    hand = dict(paths={}, self={"base": {}, "cand": {}})
+    monkeypatch.setattr(quality.quality_hand, "judge", lambda *a: hand)
     monkeypatch.setattr(
         quality.quality_short, "beside", lambda d: d.with_name(d.name + ".short")
     )
@@ -733,3 +735,22 @@ def test_the_short_teacher_keeps_the_name_its_stored_captures_have():
         h.update((Path(teacher.__file__).parent / name).read_bytes())
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
     assert qt.root(ctx, "short").name == f"teacher-short-{h.hexdigest()[:16]}"
+
+
+def test_records_that_were_moved_are_still_known_by_the_job_that_made_them(tmp_path, monkeypatch):  # fmt: skip
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    gq = SimpleNamespace(jobs_dir=jobs)
+    arm = tmp_path / "teacher" / "t0"
+    arm.mkdir(parents=True)
+    marker = arm / "_done.teacher.0of5.json"
+    marker.write_text(json.dumps(dict(job="1223-1-x")))
+    assert quality.capture_health(gq, [arm.parent])[0]  # no such job
+    record = jobs / "1223-1-x.json"
+    record.write_text(json.dumps(dict(state="failed", rc=1)))
+    assert quality.capture_health(gq, [arm.parent])[0]
+    record.write_text(json.dumps(dict(state="done", rc=0)))
+    assert quality.capture_health(gq, [arm.parent])[0] == []
+    marker.write_text("{}")
+    assert quality.capture_health(gq, [arm.parent])[0]

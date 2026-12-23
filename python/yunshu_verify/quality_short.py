@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import quality_teacher
+from . import quality_hand, quality_teacher
 from .gpuq import InfraError
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ def places(directory: Path) -> list[Path]:
     from kldcap import qbusy
 
     short = beside(directory)
-    return [short, qbusy.beside(short)]
+    return [short, qbusy.beside(short), quality_hand.beside(directory)]
 
 
 def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
@@ -48,6 +48,7 @@ def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
 
     qask, _ = modules()
     quality_teacher.ensure(ctx, "short")
+    quality_hand.ensure(ctx, specs)
     from kldcap import qbusy
 
     asked = [(s, beside(s.dir(ctx)), qask.GROUPS) for s in specs]

@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qask, qbusy, qlevel, qplan, ran
+from . import qask, qbusy, qhand, qlevel, qplan, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -46,6 +46,7 @@ OWN_HOME = (
     "D",
     "E",
     "I",
+    "J",
 )  # servers that keep a HOME under --out (checkpoints are tens of GiB at most): never the internal disk
 HOME_HEADROOM = 16 * 2**30  # room a cell's checkpoints need above the APC disk reserve
 APC_RESERVE_PCT = 10.0  # YUNSHU_CACHE_RESERVE_PCT's default: the engine refuses writes that leave less free
@@ -100,6 +101,7 @@ EXPECT = {  # request group -> the paths its records land in
     "ref": ("ref",),
     **qask.RECORDED,
     **qbusy.RECORDED,
+    **qhand.RECORDED,
 }
 
 
@@ -180,13 +182,17 @@ def long_cell_check(out: Path, group, results: list[dict]) -> None:
     note_cells(out, group.name, results)
 
 
-def note_cells(out: Path, kind: str, results: list[dict]) -> None:
+def note_cells(
+    out: Path, kind: str, results: list[dict], shared: list[int] | None = None
+) -> None:
     f = out / "_cells.json"
     cells = json.loads(f.read_text()) if f.is_file() else {}
-    for r in results:
+    for i, r in enumerate(results):
         # the short suite asks for one window twice: once as the next turn, once again
         key = f"{r['wid']}:{kind}" if kind.startswith("short") else r["wid"]
         cells[key] = dict(kind=kind, cached=r["cached"], tier=r.get("tier"))
+        if shared:
+            cells[key]["shared"] = shared[i]
     f.write_text(json.dumps(cells))
 
 
@@ -249,7 +255,9 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
         long_cell_check(out, group, results)
     if group.name in (*qask.GROUPS["H"], *qbusy.GROUPS) and not group.reqs[0].seed:
         note_cells(out, group.name, results)
-    time.sleep(0.05)
+    if group.name in ("handserve", "handadopt", "handdisk"):
+        note_cells(out, group.name, results, [qhand.shared(r) for r in group.reqs])
+    time.sleep(0.0 if group.name == "handseed" else 0.05)
     missing = [str(p.relative_to(out)) for p in want if not p.is_file()]
     if missing:
         raise RuntimeError(
@@ -272,7 +280,17 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True)
     p.add_argument(
         "--server",
-        choices=["A", "B", "C", "D", "E", "ref", *qask.SETTINGS, qbusy.SERVER],
+        choices=[
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "ref",
+            *qask.SETTINGS,
+            qbusy.SERVER,
+            qhand.SERVER,
+        ],
         required=True,
     )
     p.add_argument("--paths", default="")
@@ -319,6 +337,13 @@ def main(argv=None) -> int:
             if a.server == qbusy.SERVER
             else qask.build(tok, conversations, a.server)
         )
+    elif a.server == qhand.SERVER:
+        for old in ("id", "_cells.json", "_ran.json"):
+            shutil.rmtree(out / old, ignore_errors=True)
+            (out / old).unlink(missing_ok=True)
+        kinds = list(qhand.GROUPS)
+        plan = qhand.phases(tok, rows)
+        groups = [g for x in plan for g in x.groups]
     elif a.server == "ref":
         groups = qplan.shard(qplan.reference_group(tok, rows), k, n)
     else:
@@ -338,8 +363,10 @@ def main(argv=None) -> int:
         "E": SETTINGS_E,
         **qask.SETTINGS,
         qbusy.SERVER: qbusy.SETTINGS,
+        qhand.SERVER: {},  # each phase has its own
         "ref": SETTINGS_REF,
-    }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
+    }[a.server]
+    asked = dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
     env = {
         kk: vv
         for kk, vv in (kv.split("=", 1) for kv in a.env)
@@ -360,9 +387,6 @@ def main(argv=None) -> int:
         "--host",
         "127.0.0.1",
     ]
-    for kk, vv in sorted(settings.items()):
-        argv_srv += ["--set", f"{kk}={vv}"]
-    argv_srv += ["--port"]
     tree = Path(a.tree)
     proc_env = {
         "QG_DIR": str(out),
@@ -388,12 +412,17 @@ def main(argv=None) -> int:
         shutil.rmtree(home, ignore_errors=True)
         home.mkdir(parents=True)
 
-    def start(phase: int) -> Server:
+    def start(phase: int, settings: dict) -> Server:
+        sets = [
+            x
+            for kk, vv in sorted((settings | asked).items())
+            for x in ("--set", f"{kk}={vv}")
+        ]
         srv = Server(
             Path(a.model),
             {},
             out / f"_server.{a.server}.{k}of{n}.{phase}.log",
-            argv=argv_srv,
+            argv=[*argv_srv, *sets, "--port"],
             proc_env=proc_env,
             home=str(home) if home is not None else None,
         )
@@ -404,35 +433,49 @@ def main(argv=None) -> int:
 
     # an SSD-tier cell: the seeds run on a first server, which persists its checkpoints when it stops gracefully; the requests run on a
     # second server on the same HOME, whose RAM tier is empty, so the only hit is the SSD tier's (and its promotion)
-    phases = (
-        [
-            [g for g in groups if g.reqs[0].seed],
-            [g for g in groups if not g.reqs[0].seed],
+    if a.server == qhand.SERVER:
+        phases = plan
+    elif a.server == "E":
+        seeds = [g for g in groups if g.reqs[0].seed]
+        phases = [
+            qhand.Phase(settings, seeds, graceful=True),
+            qhand.Phase(
+                settings, [g for g in groups if not g.reqs[0].seed], fresh=False
+            ),
         ]
-        if a.server == "E"
-        else [groups]
-    )
+    else:
+        phases = [qhand.Phase(settings, groups)]
     loaded = 0.0
     try:
         for phase, part in enumerate(phases):
+            if home is not None and part.fresh:
+                shutil.rmtree(home, ignore_errors=True)
+                home.mkdir(parents=True)
             t1 = time.perf_counter()
-            srv = start(phase)
+            srv = start(phase, part.settings)
             loaded = max(loaded, time.perf_counter() - t1)
             try:
                 if a.server == qbusy.SERVER:
                     fill_cache(srv, out)
-                for g in part:
+                for g in part.groups:
                     # from here to the next kind, the lines and counters the server runs are this kind's (the load probes' and the
                     # warm-up request's are not)
                     ran.ask(out, phase=g.name)
                     run_group(srv, out, g, variants, log)
                 ran.ask(out, flush=True)
+                time.sleep(part.settle)
             finally:
-                srv.stop(graceful=phase + 1 < len(phases))
+                srv.stop(graceful=part.graceful)
     finally:
         (out / "_plan.json").unlink(missing_ok=True)
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
+    if a.server == qhand.SERVER:
+        qhand.entered(
+            tree,
+            ran.load(out / ran.FILE),
+            json.loads((out / "_cells.json").read_text()),
+        )
     if a.server == "G":
         qask.reject_check(json.loads((out / "_engage.json").read_text()))
     if a.server == qbusy.SERVER:

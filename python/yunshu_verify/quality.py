@@ -35,6 +35,7 @@ from . import (
     abkld,
     diffrun,
     paths,
+    quality_hand,
     quality_short,
     quality_teacher,
     refcache,
@@ -416,6 +417,16 @@ def _job_index(gq: Gpuq) -> dict[str, dict]:
     return index
 
 
+def _job_of(gq: Gpuq, marker: Path) -> dict | None:
+    """The finished job a capture's own marker names: records moved to another directory keep it."""
+    job = json.loads(marker.read_text()).get("job")
+    f = gq.jobs_dir / f"{job}.json"
+    if not job or not f.is_file():
+        return None
+    d: dict = json.loads(f.read_text())
+    return d if d.get("state") == "done" and d.get("rc") == 0 else None
+
+
 def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
     """Why the records of these arms cannot be trusted (a capture that ran contended, a missing job record), and the totals reported with the verdict."""
     index = _job_index(gq)
@@ -423,7 +434,7 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
     stats = {"jobs": 0, "contended": 0, "max_job_swap_mb": 0.0}
     for d in arm_dirs:
         for marker in sorted(d.glob("*/_done.*.json")):
-            job = index.get(str(marker.parent))
+            job = index.get(str(marker.parent)) or _job_of(gq, marker)
             if job is None:
                 bad.append(
                     f"{marker.parent.relative_to(ROOT)}: no finished gpuq job record for this capture"
@@ -720,6 +731,13 @@ def run(a) -> int:
         return EXIT["INCONCLUSIVE"]
     if only == ("short",) and a.calibrate:
         return quality_short.calibrate(a, ctx, base)
+    if cand and only == ("hand",):
+        if ctx.older_ref:
+            print(
+                f"INCONCLUSIVE: {ctx.older_ref}, and nothing else judges the handover cell"
+            )
+            return EXIT["INCONCLUSIVE"]
+        return quality_hand.alone(a, ctx, [base, cand])
     if cand and only == ("short",):
         return quality_short.alone(a, ctx, [base, cand])
     ref_root = (
@@ -926,6 +944,7 @@ def judge_candidate(
     brief: dict = {}
     # until the short suite is calibrated its refusal is read by hand: it stops a release, not a change (lead 12-23, review H75)
     brief_per: dict = {}
+    hand: dict = {}
     by_hand: list[str] = []
     if short_ref is None:
         brief_per["short"] = dict(
@@ -949,8 +968,10 @@ def judge_candidate(
                 {n: quality_short.beside(dirs[n]) for n in ("base", "cand")},
                 a.boot,
             )
-            brief_per = brief["paths"]
+            hand = quality_hand.judge(ref, dirs, a.boot)
+            brief_per = brief["paths"] | hand["paths"]
             by_hand += quality_short.reasons(brief, ctx.level)
+            by_hand += quality_hand.reasons(hand, ctx.level)
         except (qjudge.RecordError, RuntimeError, OSError, ValueError) as exc:
             if ctx.level == "release":
                 raise
@@ -1045,13 +1066,14 @@ def judge_candidate(
         )
     )
     if brief:
-        print("\n".join(quality_short.lines(brief)))
+        print("\n".join([*quality_short.lines(brief), *quality_hand.lines(hand)]))
     if by_hand and ctx.level != "release":
         print(
             "SHORT SUITE, READ BY HAND (not part of this verdict; a change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review):"
         )
         print("\n".join(f"  {x}" for x in by_hand))
     print("\n".join(diffrun.lines_of(ran)))
+    print("\n".join(diffrun.ways([dirs["cand"], *short_dirs], cand.arm.path)))
     for why in reasons:
         print(f"{overall}: {why}")
     out = ROOT / "results"

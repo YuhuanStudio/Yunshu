@@ -254,6 +254,9 @@ SCORED_PREFILL = {
     "shortcold": "short_cold",
     "shortturn": "short_turn",
     "shortagain": "short_restore",
+    "handcold": "hand_cold",
+    "handadopt": "hand_adopt_prefill",
+    "handdisk": "hand_disk_prefill",
 }
 SCORED_DECODE = {
     "plain": "decode",
@@ -269,6 +272,10 @@ SCORED_DECODE = {
     "shortreject": "short_reject_decode",
     "shortbusy": "short_busy_decode",
     "shortafter": "short_after_decode",
+    "handseed": "hand_seed",
+    "handserve": "hand_serve",
+    "handadopt": "hand_adopt",
+    "handdisk": "hand_disk",
 }
 
 
@@ -398,7 +405,7 @@ def install_no_replay(rec: Recorder) -> None:
     original = replay.lookup
 
     def lookup(*args, **kwargs):
-        if rec.plan.group().startswith("short"):
+        if rec.plan.group().startswith(("short", "hand")):
             rec.note("replays_refused")
             return None
         return original(*args, **kwargs)
