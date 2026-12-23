@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import logging
 import os
 import tempfile
 from array import array
 from typing import cast
 
 from . import paths
+
+logger = logging.getLogger(__name__)
 
 
 def starts_with(tokens, stored) -> bool:
@@ -39,21 +42,34 @@ _HASH_FROM = 4096
 
 
 def _log_key() -> bytes | None:
-    """This installation's random key for the serve log's prefix hashes, made on first use (0600)."""
+    """This installation's random key for the serve log's prefix hashes, made on first use (0600); a damaged one is
+    replaced, with a warning."""
     path = paths.home() / "serve_log.key"
     try:
-        if not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            fd, tmp = tempfile.mkstemp(dir=path.parent)  # 0600
-            try:
-                os.write(fd, os.urandom(32))
-                os.close(fd)
+        old = path.read_bytes() if path.exists() else None
+        if old is not None and len(old) == 32:
+            return old
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, tmp = tempfile.mkstemp(dir=path.parent)  # 0600
+        try:
+            os.write(fd, os.urandom(32))
+            os.fsync(fd)
+            os.close(fd)
+            if old is None:
                 with contextlib.suppress(FileExistsError):
-                    os.link(tmp, path)
-            finally:
+                    os.link(tmp, path)  # of two processes starting, one key wins
+            else:
+                logger.warning(
+                    "%s is damaged; writing a new key: prefix hashes of older log lines no longer compare",
+                    path,
+                )
+                os.replace(tmp, path)
+        finally:
+            with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp)
         key = path.read_bytes()
-    except OSError:
+    except OSError as exc:
+        logger.warning("no serve log key, prefix hashes are left out: %s", exc)
         return None
     return key if len(key) == 32 else None
 

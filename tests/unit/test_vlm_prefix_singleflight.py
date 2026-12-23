@@ -209,7 +209,7 @@ def test_what_is_already_cached_is_not_a_reason_to_wait():
 def test_a_request_that_never_reads_the_cache_does_not_wait():
     ids = list(range(9000))
     for change in (
-        {"prompt_logprobs": 1},
+        {"prompt_logprobs": 0},
         {"priority": -1},
         {"cache_plan": {"writes": [], "points": []}},
         {"speech_tap": SimpleNamespace(needs_full_prefill=True)},
@@ -246,7 +246,9 @@ def test_a_reference_checkpoint_is_waited_for_until_the_join_and_never_to_the_en
     assert not r._prefix_wait(job(ids))
 
 
-def test_one_wait_under_one_deadline(monkeypatch):
+def test_a_wait_goes_on_while_the_leader_moves_and_ends_when_it_stands_still(
+    monkeypatch,
+):
     from yunshu_engine import batch_runner
 
     now = [100.0]
@@ -254,7 +256,11 @@ def test_one_wait_under_one_deadline(monkeypatch):
     ids = list(range(9000))
     r, a, b = follower(ids, ready=[])
     assert r._prefix_wait(b)
-    now[0] += 17.9  # twice 9000 tokens at 1000 a second
+    for _ in range(100):  # 900 s of a slow leader
+        now[0] += 9.0
+        a.stats.prefill_done += 64
+        assert r._prefix_wait(b)
+    now[0] += 9.9
     assert r._prefix_wait(b)
     now[0] += 0.2
     assert not r._prefix_wait(b)
@@ -274,9 +280,8 @@ def test_a_dead_producer_hands_over_and_a_published_point_releases_for_good():
     second.stats.prefill_done = 8000
     r._prefix_producers = [(second, [8192])]
     assert r._prefix_wait(b)
-    deadline = b.__dict__["_wait"][2]
     third = job(ids)
     r._prefix_producers = [(third, [16384])]  # a longer one: not waited for
     second.stats.t_first = 1.0
-    assert not r._prefix_wait(b) and deadline
+    assert not r._prefix_wait(b)
     assert not r._prefix_wait(b)

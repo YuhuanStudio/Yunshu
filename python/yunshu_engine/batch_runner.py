@@ -1541,8 +1541,13 @@ class BatchRunner(SliceHost):
                 media["rope_delta"],
             )
         if settings.get("YUNSHU_SERVE_LOG"):
+            # content keys name each picture; a media prompt without them is told apart by its salt
+            unnamed = (
+                job.prompt_kwargs is not None
+                and media_keys.prompt_keys(job.prompt_kwargs) is None
+            )
             hashes = token_prefix.prefix_hashes(
-                _keys(job), job.salt if job.prompt_kwargs is not None else None
+                _keys(job), job.salt if unnamed else None
             )
             if hashes:
                 job.stats.extra["prefix_hash"] = hashes
@@ -3082,8 +3087,8 @@ class BatchRunner(SliceHost):
         (``apc_manager.prefix_cache_refusal``), so the restore a waiter gets is the one every second turn
         gets; split-invariant prefill is not required.
 
-        A request waits once: for one checkpoint, under one deadline. It moves to another producer only when the
-        one it stands behind ends without publishing. Releasing always returns through the normal
+        A request waits once: for one checkpoint, for as long as its producer moves forward. It moves to another
+        producer only when the one it stands behind ends without publishing. Releasing always returns through the normal
         content/media/kernel-validated APC lookup; no KV or sampling state is shared here.
         """
         if (
@@ -3096,9 +3101,12 @@ class BatchRunner(SliceHost):
         now = time.monotonic()
         current = job.__dict__.get("_wait")
         if current is not None:
-            producer, n, deadline = current
-            if now >= deadline:
-                engagement.count("apc_prefix_wait_timeout")
+            producer, n, seen, moved = current
+            done = (producer.stats.prefill_done, bool(producer.stats.t_first))
+            if done != seen:
+                job.__dict__["_wait"] = (producer, n, done, now)
+            elif now - moved >= self.PREFIX_WAIT_STALL_S:
+                engagement.count("apc_prefix_wait_stalled")
                 return self._wait_done(job)
             if not self._producer_dead(producer):
                 if producer.stats.t_first:
@@ -3126,20 +3134,14 @@ class BatchRunner(SliceHost):
                     id(producer),
                     id(job),
                 )
-                remaining = self._remaining(producer)
-                deadline = now + min(
-                    self.PREFIX_WAIT_MAX_S,
-                    max(self.PREFIX_WAIT_MIN_S, 2 * remaining / 1000),
-                )
-            else:
-                deadline = current[2]
-            job.__dict__["_wait"] = (producer, n, deadline)
+            done = (producer.stats.prefill_done, bool(producer.stats.t_first))
+            job.__dict__["_wait"] = (producer, n, done, now)
             return True
         return self._wait_done(job) if current is not None else False
 
-    #: a wait ends after twice the leader's remaining prefill at a slow 1000 tokens/s, within these bounds
-    PREFIX_WAIT_MIN_S = 10.0
-    PREFIX_WAIT_MAX_S = 180.0
+    #: a waiter gives up when its producer has not moved for this long (a healthy one steps several times a second;
+    #: what is left to prefill only shrinks, so a wait that paid when it began still pays while it moves)
+    PREFIX_WAIT_STALL_S = 10.0
 
     def _wait_done(self, job: _Job) -> bool:
         job.__dict__.pop("_wait", None)
@@ -3151,7 +3153,7 @@ class BatchRunner(SliceHost):
         """Whether admitting ``job`` reads the prefix cache at all (``_admit`` and the driver's ``_restore``)."""
         tap = job.speech_tap
         return not (
-            job.prompt_logprobs
+            job.prompt_logprobs is not None
             or POLICY.is_auxiliary(job.priority)
             or (job.cache_plan is not None and job.cache_plan.get("writes") == [])
             or (tap is not None and tap.needs_full_prefill)

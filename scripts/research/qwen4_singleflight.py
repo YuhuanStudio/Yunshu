@@ -34,7 +34,7 @@ def parse_cells(text: str) -> list[tuple[int, int, str]]:
     out = []
     for part in text.split(","):
         ctx, n, kind = part.split(":")
-        if kind not in ("shared", "control", "cancel"):
+        if kind not in ("shared", "control", "cancel", "release"):
             raise ValueError(f"unknown cell kind {kind!r}")
         out.append((int(ctx.lower().removesuffix("k")) * 1024, int(n), kind))
     return out
@@ -131,7 +131,21 @@ class Bystander(threading.Thread):
             conn.close()
 
 
-def stream(port: int, prompt: str, max_tokens: int, cancel_after: float = 0.0) -> dict:
+def longest_gap(marks: list[float], start: float, end: float) -> float:
+    """The longest pause of a stream that overlaps the window, from the arrival times of its pieces."""
+    return max(
+        (t1 - t0 for t0, t1 in itertools.pairwise(marks) if t1 > start and t0 < end),
+        default=0.0,
+    )
+
+
+def stream(
+    port: int,
+    prompt: str,
+    max_tokens: int,
+    cancel_after: float = 0.0,
+    marks: list[float] | None = None,
+) -> dict:
     body = json.dumps(
         {
             "model": "m",
@@ -140,6 +154,8 @@ def stream(port: int, prompt: str, max_tokens: int, cancel_after: float = 0.0) -
             "temperature": 0,
             "stream": True,
             "stream_options": {"include_usage": True},
+            # a leader whose pauses are read must still be streaming when its followers are released
+            "ignore_eos": marks is not None,
         }
     )
     t0 = time.perf_counter()
@@ -167,8 +183,11 @@ def stream(port: int, prompt: str, max_tokens: int, cancel_after: float = 0.0) -
         if "error" in ev:
             raise RuntimeError(f"stream error: {ev['error']}")
         delta = (ev.get("choices") or [{}])[0].get("delta") or {}
-        if first is None and (delta.get("content") or delta.get("reasoning_content")):
-            first = time.perf_counter()
+        if delta.get("content") or delta.get("reasoning_content"):
+            if first is None:
+                first = time.perf_counter()
+            if marks is not None:
+                marks.append(time.perf_counter())
         usage = ev.get("usage") or usage
     conn.close()
     if not (finished and first and usage):
@@ -234,11 +253,22 @@ def main() -> int:
                 time.sleep(3.0)
                 before = _waits(a.port)
                 burst = time.perf_counter()
+                leader_marks: list[float] = []
                 with cf.ThreadPoolExecutor(n) as ex:
                     futs = []
                     for i, pr in enumerate(prompts):
                         cancel = a.cancel_after if kind == "cancel" and i == 0 else 0.0
-                        futs.append(ex.submit(stream, a.port, pr, a.max_tokens, cancel))
+                        lead = kind == "release" and i == 0
+                        futs.append(
+                            ex.submit(
+                                stream,
+                                a.port,
+                                pr,
+                                1500 if lead else a.max_tokens,
+                                cancel,
+                                leader_marks if lead else None,
+                            )
+                        )
                         time.sleep(a.stagger)
                     rows = [f.result() for f in futs]
                 done = time.perf_counter()
@@ -273,6 +303,20 @@ def main() -> int:
                     ),
                     **summarize(rows),
                 }
+                if kind == "release":
+                    # from the leader's first token to the last follower's: the restores run in between
+                    start = leader_marks[0]
+                    end = burst + max(r["ttft"] for r in rows[1:]) + a.stagger * n
+                    if leader_marks[-1] < end:
+                        raise RuntimeError(
+                            "the leader ended before its followers began"
+                        )
+                    cell["release_leader_gap_s"] = round(
+                        longest_gap(leader_marks, start, end), 2
+                    )
+                    cell["release_running_gap_s"] = round(
+                        longest_gap([t for t, _ in by.marks], start, end), 2
+                    )
                 cell["rows"] = rows
                 result["cells"].append(cell)
                 print(

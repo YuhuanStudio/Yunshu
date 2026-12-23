@@ -33,3 +33,12 @@ def test_running_row_rate_counts_only_the_window():
     marks = [(1.0, 10), (2.0, 4), (2.5, 6), (9.0, 100)]
     assert rate(marks, 1.0, 3.0) == 5.0
     assert rate(marks, 3.0, 3.0) == 0.0
+
+
+def test_longest_gap_reads_only_pauses_that_reach_into_the_window():
+    from qwen4_singleflight import longest_gap
+
+    marks = [0.0, 5.0, 5.1, 6.0, 20.0]
+    assert round(longest_gap(marks, 5.05, 5.9), 3) == 0.9
+    assert longest_gap(marks, 5.05, 7.0) == 14.0
+    assert longest_gap([], 0.0, 1.0) == 0.0

@@ -1898,6 +1898,8 @@ class RoundDriver:
                 continue
             if r.reference_point is not None and r.reference_point[0] == n:
                 return r.reference_point[4]
+            if n == r.inline_at:
+                return None  # stored the ordinary way, at the first token
             min_gb = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB"))
             if r.apc is None or min_gb <= 0 or n != max(r.ckpts, default=0):
                 return None

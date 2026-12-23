@@ -228,3 +228,15 @@ def test_prefix_hashes_are_keyed_per_installation_and_tell_media_apart(
     assert token_prefix.prefix_hashes([1 << 40] * 5000)
     monkeypatch.setattr(paths, "home", lambda: tmp_path / "two")
     assert token_prefix.prefix_hashes(ids) != a
+
+
+def test_a_damaged_log_key_is_replaced_with_one_warning(monkeypatch, tmp_path, caplog):
+    from yunshu_engine import paths, token_prefix
+
+    monkeypatch.setattr(paths, "home", lambda: tmp_path)
+    (tmp_path / "serve_log.key").write_bytes(b"short")
+    with caplog.at_level("WARNING", logger="yunshu_engine.token_prefix"):
+        a = token_prefix.prefix_hashes(list(range(5000)))
+        assert a and token_prefix.prefix_hashes(list(range(5000))) == a
+    assert len((tmp_path / "serve_log.key").read_bytes()) == 32
+    assert sum("damaged" in r.message for r in caplog.records) == 1
