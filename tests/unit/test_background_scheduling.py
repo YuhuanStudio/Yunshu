@@ -684,7 +684,7 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
     ledger = memory_ledger.MemoryLedger()
     ledger.HOLD_POLL_S = 0.0
 
-    def admit(owner, estimate, repeat=False):
+    def admit(owner, estimate, repeat=False, **_):
         if repeat:
             runner._drive_slice(resubmit=False)  # the runner's own next slice
         return Decision(not runner._driver_jobs, "memory")
@@ -699,36 +699,42 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
 
 
 def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence):
-    """The chunk check used to let the chunk run as soon as background rows held memory, before any was back."""
+    """The chunk check used to let the chunk run as soon as background rows held memory, before any was back. What it asks
+    for is asked by the chat's row: it ends with the row, however the row leaves (review H68 A1)."""
     from yunshu_engine.batch_runner import CHUNK_WAIT
 
-    bg = job(-1)
+    bg, chat = job(-1), job(0)
     bg.max_tokens = 50
+    chat.max_tokens = 50
     runner._submit(bg)
     runner._drive_slice(resubmit=False)
-
-    def available():
-        return 0 if runner._driver_jobs else 1 << 40
-
-    runner.memory_gate = SimpleNamespace(
+    gate = SimpleNamespace(
         host=lambda: None,
         chunk_workspace=lambda tokens, total: 1 << 30,
-        available=available,
+        available=lambda: 0 if id(bg) in runner._driver_jobs else 1 << 40,
         held_bytes=lambda: 0,
         forget=lambda: None,
     )
 
-    def ask(priority):
-        handle = SimpleNamespace(priority=priority)
-        row = SimpleNamespace(done=8, req=SimpleNamespace(ids=[1] * 64, handle=handle))
-        return runner._chunk_refusal(row, 8)
+    def ask(handle):
+        runner.memory_gate = gate
+        try:
+            row = SimpleNamespace(
+                done=8, req=SimpleNamespace(ids=[1] * 64, handle=handle)
+            )
+            return runner._chunk_refusal(row, 8)
+        finally:
+            runner.memory_gate = None
 
-    assert ask(0) is CHUNK_WAIT and presence.memory_wanted()
-    assert isinstance(ask(-1), MemoryBusyError)  # a background row waits for nobody's
-    runner.memory_gate, gate = None, runner.memory_gate
-    with presence.enter():
-        runner._drive_slice(resubmit=False)
+    assert isinstance(ask(bg), MemoryBusyError)  # a background row waits for nobody's
+    runner._submit(chat)
+    runner._drive_slice(resubmit=False)
+    assert ask(chat) is CHUNK_WAIT and presence.memory_wanted()
+    runner._drive_slice(resubmit=False)
     assert bg.terminal and not presence.memory_wanted()
-    runner.memory_gate = gate
-    assert ask(0) is None
-    runner.memory_gate = None
+    assert ask(chat) is None
+
+    runner._chunk_short = True
+    assert presence.memory_wanted()
+    runner._driver_jobs.clear()  # a failed step ends every row
+    assert not presence.memory_wanted()

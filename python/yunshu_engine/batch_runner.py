@@ -528,9 +528,6 @@ class BatchRunner(SliceHost):
         self.driver: Any = None
         self._background_driver: Any = None
         self._driver_jobs: dict[int, _Job] = {}
-        self._resting = (
-            False  # the next slice waits ``REST_S`` (only paused background rows left)
-        )
         PRESENCE.add_runner(self)
         # GPU-busy seconds: every executor slice, and the round driver's steps inside them
         # (``/v1/yunshu/status`` and ``/metrics`` report the cumulative counters).
@@ -1662,7 +1659,6 @@ class BatchRunner(SliceHost):
                     job, "observe_prefill", lambda job=job: self._observe_prefill(job)
                 )
                 self._emit(job, _DONE)
-        self._chunk_short = False  # asked again in this step
         if not self._driver_jobs:
             return
         events = []
@@ -2823,9 +2819,8 @@ class BatchRunner(SliceHost):
         if not short():
             row.memory_wait_extended = False
             return None
-        if (
-            not POLICY.is_background(getattr(row.req.handle, "priority", 0))
-            and self.yield_background()
+        if self.yield_background() and not POLICY.is_background(
+            row.req.handle.priority
         ):
             # background rows give theirs up (``_yield_background``, one at a time); until then this row waits
             self._chunk_short = True
@@ -3211,9 +3206,6 @@ class BatchRunner(SliceHost):
                 self._prefix_producers.append((job, planned[1]))
 
     # ── request classes ─────────────────────────────────────────────────
-    #: how long paused background rows leave the MLX thread alone between two looks at the process's interactive work
-    REST_S = 0.02
-
     def interactive_work(self) -> bool:
         """Any interactive request queued or running here (``PRESENCE`` asks every runner)."""
         return any(
@@ -3224,7 +3216,12 @@ class BatchRunner(SliceHost):
     def memory_wanted(self) -> bool:
         """An interactive request here is held for memory, or a running one's next prefill chunk does not fit
         (``PRESENCE`` asks every runner)."""
-        return self.__dict__.get("_chunk_short", False) or any(
+        if self.__dict__.get("_chunk_short") and any(
+            not POLICY.is_background(j.priority)
+            for j in list(self._driver_jobs.values())
+        ):
+            return True
+        return any(
             not POLICY.is_background(j.priority) and j.stats.queue_reason == "memory"
             for j in list(self._pending)
         )
@@ -3320,23 +3317,6 @@ class BatchRunner(SliceHost):
     def _holds_interactive_reply(self) -> bool:
         held = self._decode_pending_job()
         return held is not None and not POLICY.is_background(held.priority)
-
-    def _schedule(self) -> None:
-        if not self.__dict__.pop("_resting", False):
-            super()._schedule()
-            return
-        with self._lock:
-            self._rest = rest = threading.Timer(self.REST_S, self._wake)
-        rest.daemon = True
-        rest.start()
-
-    def _wake(self) -> None:
-        """End a rest (its timer, or a new request): exactly one of them schedules the next slice."""
-        with self._lock:
-            rest, self._rest = self.__dict__.get("_rest"), None
-        if rest is not None:
-            rest.cancel()
-            super()._schedule()
 
     def _busy_for_decode_store(self) -> bool:
         with self._lock:
@@ -3509,6 +3489,7 @@ class BatchRunner(SliceHost):
                 fallbacks.record("pressure_shed_failed", repr(exc))
             if PRESENCE.memory_wanted():
                 self._yield_background()
+            self._chunk_short = False  # the next step asks again
             self._step_restore(primary)
             if self._driver_jobs:
                 self._step_driver(primary)
