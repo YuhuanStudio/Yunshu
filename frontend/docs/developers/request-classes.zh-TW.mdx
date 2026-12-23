@@ -1,0 +1,44 @@
+---
+title: 請求等級
+description: 背景請求（批次、評測、背景代理、標題生成）如何在同一顆 GPU 與同一份記憶體上讓位給互動請求。
+---
+
+這台 Mac 先服務坐在它前面的人。Yunshu 有兩種請求等級：**互動**（預設）與**背景**。背景請求只在沒有互動請求時執行，互動請求需要記憶體時，背景請求會讓出來。
+
+## 哪些請求是背景
+
+| 來源 | 方式 |
+|---|---|
+| API 金鑰 | 在控制台「金鑰」頁把請求等級設為「背景」，或用 `yunshu keys create NAME --background` 建立，或在[金鑰 API](/docs/guides/auth-and-keys) 設定 `"class": "background"`。 |
+| 單一請求 | 送出 `X-Yunshu-Class: background`。 |
+| 批次與評測 | 一律是背景。 |
+| opencode 的標題請求 | 依擷取到的完整文字辨識。 |
+
+Claude Code 的子代理（`x-claude-code-request-class: subagent`）屬於互動請求，不會被暫停或中止。只有在同時有多個請求等待時，其他互動請求會先開始，最多讓 10 秒。有送 `X-Yunshu-Class` 時會忽略這個提示。
+
+用戶端只能降低自己的等級：背景金鑰送出 `X-Yunshu-Class: interactive` 仍是背景。未知的值會得到 `400`。Realtime 連線一律是互動。
+
+請求的等級會出現在 `x_yunshu.class`、`GET /v1/yunshu/status` 與服務紀錄中。
+
+## 在 GPU 上
+
+- 背景文字請求在模型的佇列中等待。串流用戶端會收到帶有 `"queue_reason": "background"` 的進度註解。
+- 背景請求在自己的驅動程式上執行，只有當行程中沒有任何模型在服務互動請求時才前進。新來的互動請求只需等 GPU 上正在執行的那一步，不必等背景回覆完成。
+- 背景的圖像、語音與嵌入請求，會等到沒有互動請求時才開始。
+- 如果互動請求接連不斷，背景工作不會前進，也沒有為它保留份額。
+
+## 記憶體
+
+暫停的背景請求仍佔著記憶體。互動請求因記憶體而等待時，最新的背景請求會先讓出記憶體，一次一個，直到放得下：
+
+- 還沒送出任何內容的請求回到佇列，之後從最後儲存的檢查點重新開始；
+- 一次送出整段回覆的請求（非串流：批次、評測）會自行重新開始，用戶端只看到一份回覆，也只計費一次；
+- 已送出 token 的串流回覆會以可重試的錯誤結束。
+
+背景請求和其他請求一樣使用前綴快取，但它儲存的內容不會被當成進行中的對話保護，記憶體不足時會比你的對話先被清除。
+
+`YUNSHU_QUEUE_LIMIT` 對兩種等級各自計算，背景工作不會佔用互動請求的名額。
+
+## 程式碼位置
+
+規則（`POLICY`）與全行程狀態（`PRESENCE`）在 `serving/work_scheduler.py`，等級判定在 `yunshu_gateway/request_class.py`，執行在 `batch_runner.py`。測試：`test_background_scheduling.py`、`test_request_class.py`、`test_interactive_only_unchanged.py`。

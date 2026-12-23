@@ -28,6 +28,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from yunshu_engine import paths
+from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_gateway.audit import log_operation, resolve_actor
 
 from .. import downloads as dl
@@ -470,6 +471,8 @@ async def reload_model(
             engine = await manager.get_engine(resolved)
             if hasattr(engine, "is_running") and not engine.is_running:
                 await engine.start()
+        except MemoryBusyError:
+            raise
         except Exception as e:
             logger.error("Model reload failed: %s", e, exc_info=True)
             log_operation(

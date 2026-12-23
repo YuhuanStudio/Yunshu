@@ -167,6 +167,7 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "completion_tokens": _num(stats.get("completion_tokens")),
         "cached_tokens": _num(stats.get("cached_tokens")),
         "ctx_bucket": ctx_bucket(int(prompt)) if prompt is not None else None,
+        "class": label(stats.get("class")),
         "queue_wait_ms": _num(stats.get("queue_wait_ms")),
         "ttft_ms": _num(stats.get("ttft_ms")),
         "prefill_ms": _num(stats.get("prefill_ms")),
@@ -205,6 +206,7 @@ def history_row(raw: dict) -> dict:
             "spec_mode",
             "cache_tier",
             "finish_reason",
+            "class",
             "arm",
             "build",
         ):

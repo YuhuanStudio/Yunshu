@@ -21,6 +21,7 @@ def _job(name, priority=0, held_for=0.0):
     return SimpleNamespace(
         name=name,
         priority=priority,
+        subagent=False,
         stats=stats,
         cancel_event=None,
         abandoned=False,

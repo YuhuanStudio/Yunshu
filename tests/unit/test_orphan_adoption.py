@@ -145,7 +145,7 @@ def test_request_key_ignores_volatile_and_separates_params():
         {"temperature": 0.7, "timeout_seconds": 5, "cancel_event": object()},
     )
     k2 = oa.request_key(
-        "m", [{"role": "user", "content": "hi"}], {"temperature": 0.7, "priority": 3}
+        "m", [{"role": "user", "content": "hi"}], {"temperature": 0.7, "user": "u"}
     )
     k3 = oa.request_key("m", [{"role": "user", "content": "hi"}], {"temperature": 0.8})
     k4 = oa.request_key(

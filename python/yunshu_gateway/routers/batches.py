@@ -2,8 +2,8 @@
 
 A single background worker drains queued batches one request at a time by
 calling this same server over loopback HTTP, so auth, model routing, prefix
-cache and tools behave exactly as on the normal routes and interactive traffic
-is interleaved (the engine itself serializes GPU work). Batch state lives in
+cache and tools behave exactly as on the normal routes. The lines are background
+requests: they run only while nobody else is being served. Batch state lives in
 the file store, so unfinished batches resume after a restart.
 """
 
@@ -29,7 +29,9 @@ from ..anthropic_version import is_strict, validate_request_body
 from ..auth_guard import actor as _actor
 from ..files_store import FileStore, FileStoreError, get_store, new_id
 from ..ownership import may_access
+from ..request_class import BACKGROUND, retry_delay
 from ..security import outward
+from ..x_yunshu import cancel_by_id
 from ._api_common import auth, error_response, iso, paginate_ids
 
 logger = logging.getLogger(__name__)
@@ -57,24 +59,12 @@ FINALIZE_RETRY_SECONDS = 30.0
 _CUSTOM_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 # While serving is paused or a line waits to be retried, cancel and expiry are looked at this often.
 PAUSE_POLL_SECONDS = 1.0
+WATCH_SECONDS = 1.0
+# a cancelled generation answers within one step; after this its request is dropped
+CANCEL_GRACE_SECONDS = 10.0
 # Outside a pause, a line that keeps getting 503 / 529 fails after this long: every try counts
 # against the key's request quota and the batches behind it wait.
 BUSY_GIVE_UP_SECONDS = 900.0
-
-
-def _retry_delay(resp: httpx.Response) -> float | None:
-    """How long to wait before sending the same line again; None when this answer is final.
-    Retried: the key at its concurrency limit (its own live requests; daily quotas fail the
-    line), and a 503 / 529 with Retry-After (serving paused, model loading, memory held)."""
-    after = resp.headers.get("retry-after")
-    if resp.status_code == 429 and "max_concurrent" in resp.text:
-        after = after or "1"
-    elif resp.status_code not in (503, 529):
-        return None
-    try:
-        return None if after is None else min(max(float(after), 0.0), 60.0)
-    except ValueError:
-        return None
 
 
 # ---------------------------------------------------------------------------
@@ -292,7 +282,7 @@ class BatchJobRunner:
             INTERNAL_SECRET,
         )
 
-        h: dict[str, str] = {}
+        h: dict[str, str] = dict(BACKGROUND)
         if rec.get("principal"):
             # Run as the submitting key: its scopes, quotas and token accounting.
             h[INTERNAL_HEADER] = INTERNAL_SECRET
@@ -306,6 +296,28 @@ class BatchJobRunner:
         if rec["api"] == "anthropic":
             h["anthropic-version"] = "2023-06-01"
         return h
+
+    async def _post(
+        self, store: FileStore, rec: dict, client: httpx.AsyncClient, url: str, body
+    ) -> httpx.Response | None:
+        """Send one line. A line is background work and can be paused for hours, so the batch's end (cancelled, expired,
+        deleted) is watched meanwhile: then the generation is cancelled, not only its request. None: ended that way."""
+        rid = f"req_{secrets.token_hex(12)}"
+        task = asyncio.create_task(
+            client.post(url, json=body, headers={"X-Request-Id": rid})
+        )
+        try:
+            while not (await asyncio.wait({task}, timeout=WATCH_SECONDS))[0]:
+                if not await self._wait(store, rec, 0):
+                    cancel_by_id(rid)
+                    await asyncio.wait({task}, timeout=CANCEL_GRACE_SECONDS)
+                    return None
+            return task.result()
+        finally:
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
 
     async def _run_one(
         self, store: FileStore, rec: dict, client: httpx.AsyncClient, line: dict
@@ -325,8 +337,11 @@ class BatchJobRunner:
                     if not await self._wait(store, rec, PAUSE_POLL_SECONDS):
                         return  # left unrun: _finalize marks it cancelled or expired
                     continue
-                resp = await client.post(line["url"], json=body)
-                if (delay := _retry_delay(resp)) is None:
+                if (
+                    resp := await self._post(store, rec, client, line["url"], body)
+                ) is None:
+                    return
+                if (delay := retry_delay(resp)) is None:
                     break
                 if resp.status_code != 429 and not self.paused():
                     busy_since = busy_since or time.monotonic()

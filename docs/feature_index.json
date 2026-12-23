@@ -408,11 +408,11 @@
       "status": "stable"
     },
     {
-      "id": "auxiliary-scheduling",
+      "id": "request-classes",
       "group": "agents",
-      "title": "Qualified auxiliary scheduling",
-      "summary": "Captured opencode title fingerprints yield to interactive VLM turns with APC isolation; unknown requests retain normal priority",
-      "doc": "docs/guides/AUXILIARY_SCHEDULING.md",
+      "title": "Request classes",
+      "summary": "Background requests (a key's class, a header, batches, evals) run only while nothing interactive is served, and give their memory up to it",
+      "doc": "docs/guides/REQUEST_CLASSES.md",
       "status": "stable"
     },
     {

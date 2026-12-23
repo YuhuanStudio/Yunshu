@@ -176,9 +176,8 @@ class CanonicalRequest:
     logprobs: Any = None
     top_logprobs: int | None = None
     prompt_logprobs: int | None = None
-    # scheduling / decode
+    # decode
     spec_decode: bool | None = None
-    priority: int | None = None
     timeout: float | None = None
     # constraints and tools
     json_schema: dict | str | None = None
@@ -235,7 +234,6 @@ _PLAIN_FIELDS = (
     "logprobs",
     "top_logprobs",
     "spec_decode",
-    "priority",
 )
 
 

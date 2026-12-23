@@ -16,6 +16,7 @@ from ...auth_guard import check_permission as _check_permission
 from ...auth_guard import is_admin
 from ...console_contracts import HistoryPage, SpecAggregate
 from ...draft_watch import watch as draft_watch
+from ...job_leases import long_waits
 from ...ownership import may_access
 from ...x_yunshu import BOOT_ID, live_decode_rate, recent_rates, registry
 from .snapshot import (
@@ -106,6 +107,10 @@ async def status(request: Request) -> dict:
             ],
             "finished_dropped": registry.dropped,
         },
+        # background work that has made no progress for an hour (job_leases.long_waits)
+        "long_waits": long_waits(leases.jobs)
+        if (leases := getattr(request.app.state, "job_leases", None))
+        else [],
         "last": last if last and may_access(last.get("actor"), caller, admin) else None,
         "orphans": _orphans(),
         "drafter_alarms": draft_watch.alarms(),
@@ -136,6 +141,7 @@ def _for_client(view: dict) -> dict:
         "orphans": {},
         "gpu": {},
         "optimizations": {},
+        "long_waits": [],
         "load_error": failed if view["load_error"] else None,
         "models": [
             {**m, "error": failed} if m.get("error") else m for m in view["models"]

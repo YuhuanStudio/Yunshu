@@ -230,7 +230,17 @@ class TTSEngine(ModalityEngine):
     @property
     def has_named_voices(self) -> bool:
         """False for a model whose speaker is whatever it samples unless it is given a reference recording."""
-        return _traits(self._model).named_voices
+        model = self._model
+        if model is not None:
+            import inspect
+
+            config = getattr(model, "config", None)
+            if "voice" not in inspect.signature(model.generate).parameters or (
+                getattr(config, "model_type", None) == "qwen3_tts"
+                and getattr(config, "tts_model_type", "base") == "base"
+            ):
+                return False
+        return _traits(model).named_voices
 
     @property
     def splits_long_text(self) -> bool:
@@ -658,16 +668,24 @@ class TTSEngine(ModalityEngine):
             await asyncio.to_thread(ensure_english_model)
 
     def text_language(
-        self, text: str, voice: str | None, language: str | None
+        self,
+        text: str,
+        voice: str | None,
+        language: str | None,
+        context: str = "",
     ) -> str | None:
-        """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them."""
+        """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them.
+        ``context``: what the same reply said before ``text`` (a reply spoken sentence by sentence as it is written);
+        pass the result on as ``lang_code``."""
         import inspect
 
         model: Any = self._model  # mlx-audio supplies model-specific implementations.
         param = inspect.signature(model.generate).parameters.get("lang_code")
         if param is None:
             return None
-        return lang_code(param.default, self._resolve_voice(voice), text, language)
+        return lang_code(
+            param.default, self._resolve_voice(voice), text, language, context
+        )
 
     def list_voices(self) -> list[str]:
         """Return voices available on this TTS model.
