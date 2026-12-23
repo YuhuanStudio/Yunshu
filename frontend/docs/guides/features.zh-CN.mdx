@@ -36,6 +36,7 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | 功能 | 说明 | 状态 | 文档 |
 |---|---|---|---|
 | OpenAI API | Chat、Completions、Responses（HTTP 与 WebSocket）、Embeddings、Models、Files、Batches、Conversations | 稳定 | [Chat Completions](/docs/api/chat-completions), [Responses](/docs/api/responses), [Embeddings](/docs/api/embeddings), [Models](/docs/api/models), [Files](/docs/api/files), [Batches](/docs/api/batches) |
+| Fill-in-the-middle | `/v1/completions` 的 `suffix`，限 tokenizer 声明 FIM token 的模型 | 稳定 | [Chat Completions](/docs/api/chat-completions) |
 | Anthropic API | Messages、count_tokens、batches、thinking、tools、cache_control、文档与引用 | 稳定 | [Messages](/docs/api/messages), [Batches](/docs/api/batches) |
 | Ollama API | /api/chat、/api/generate 与原生模型管理（pull、copy、delete、show） | 稳定 | [Ollama](/docs/api/ollama) |
 | Responses 延伸功能 | 由客户端运行的 computer 工具、conversations、compaction、previous_response_id | 稳定 | [Responses](/docs/api/responses) |
@@ -53,6 +54,7 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | 功能 | 说明 | 状态 | 文档 |
 |---|---|---|---|
 | 代码 Agent | Claude Code、Codex 与 opencode 通过各自的 API 运作；`yunshu launch` | 稳定 | [Agent](/docs/guides/agents), [Agent 兼容性](/docs/developers/agent-compat) |
+| 代理页 | 在项目文件夹运行 opencode、pi、Codex 或 DeepSeek Harness，变更前先询问 | 稳定 | [视频、图片与代理页](/docs/guides/media-and-agent) |
 | 网络搜索与抓取 | 服务器端 web_search / web_fetch 并附引用；DuckDuckGo、Wikipedia、SearXNG、Tavily、Serper、Perplexity | 稳定 | [网络搜索](/docs/guides/web-search), [服务器端工具](/docs/api/server-tools) |
 | 代码执行 | Anthropic code_execution（bash 加文本编辑器）在 sandbox-runtime 内于本机运行；需手动启用，默认无网络 | 部分支持 | [代码执行](/docs/guides/code-execution), [代码执行沙箱](/docs/internals/code-execution-sandbox) |
 | Tavily 兼容 API | search、extract、crawl、map、research 与 MCP，含供应商健康度退避 | 稳定 | [Tavily](/docs/guides/tavily) |
@@ -69,6 +71,8 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | Realtime 语音 | WebSocket 与可选的 WebRTC、服务器端 VAD、打断、短期 client secret、本机语音 | 稳定 | [Realtime](/docs/api/realtime) |
 | 语音转文本、文本转语音 | transcriptions、translations、speech 与 voices | 稳定 | [Audio](/docs/api/audio) |
 | OCR 与图像生成 | GLM-OCR 文本截取；图像 generations、edits 与 variations | 稳定 | [OCR](/docs/api/ocr), [Images](/docs/api/images), [多模态](/docs/guides/multimodal) |
+| Qwen-Image-2.1 | 文生图、最多 10 张参考图编辑与透明 PNG（`imagegen` 额外依赖；研究许可） | 稳定 | [视频、图片与代理页](/docs/guides/media-and-agent) |
+| 视频生成 | 以 Videos API 提供 MiniMax-H3 文生视频（含立体声；许可有地域限制） | 部分 | [视频、图片与代理页](/docs/guides/media-and-agent) |
 | Embeddings、rerank、score、classify | 文本与多模态 embeddings、cross-encoder rerank、训练好的分类 head | 稳定 | [Embeddings](/docs/api/embeddings), [Rerank](/docs/api/rerank) |
 
 ## 运维与主控台
@@ -82,6 +86,7 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | 配置与 CORS 编辑器 | 从主控台或 API 写入引擎配置（需重启的会提示）并编辑 CORS | 稳定 | [验证、API 密钥与 CORS](/docs/guides/auth-and-keys), [主控台](/docs/getting-started/console) |
 | 主机遥测 | 功耗、GPU 频率、温度、散热与内存压力、每个请求的能耗估计、Prometheus | 稳定 | [遥测](/docs/guides/telemetry) |
 | 命令行 | setup、doctor、models list/pull/rm/show、top、service、completions 与推论指令 | 稳定 | [CLI 参考](/docs/guides/cli) |
+| 入门模型 | `yunshu model starters` 列出检查过的模型以及是否放得进这台 Mac | 稳定 | [视频、图片与代理页](/docs/guides/media-and-agent) |
 | 登录服务 | launchd agent、重启与日志 | 稳定 | [服务](/docs/getting-started/service) |
 | 配置 | 单一配置注册表：环境变量、TOML 文件或 `--set` | 稳定 | [配置](/docs/guides/configuration) |
 | 安全性 | 验证 token、CORS 凭证规则、重定向时剥离标头、机密屏蔽、SSRF 防护 | 稳定 | [验证、API 密钥与 CORS](/docs/guides/auth-and-keys) |

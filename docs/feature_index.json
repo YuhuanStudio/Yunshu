@@ -19,7 +19,7 @@
       "id": "text-speculation",
       "group": "inference",
       "title": "Text-model speculation",
-      "summary": "n-gram / suffix and Gemma 4 assistant drafting for mlx-lm models (external-draft experiments stay experimental)",
+      "summary": "n-gram / suffix and Gemma 4 assistant drafting for text-only models (external-draft experiments stay experimental)",
       "doc": "docs/guides/INFERENCE.md",
       "status": "stable"
     },
@@ -112,6 +112,14 @@
       "status": "stable"
     },
     {
+      "id": "fill-in-the-middle",
+      "group": "apis",
+      "title": "Fill-in-the-middle",
+      "summary": "`suffix` on `/v1/completions` for models whose tokenizer declares FIM tokens",
+      "doc": "docs/guides/API_SURFACE.md",
+      "status": "stable"
+    },
+    {
       "id": "anthropic",
       "group": "apis",
       "title": "Anthropic API",
@@ -200,6 +208,14 @@
       "status": "stable"
     },
     {
+      "id": "embedded-agent",
+      "group": "agents",
+      "title": "Agent page",
+      "summary": "opencode, pi, Codex or DeepSeek Harness in a project folder from the console, asking before changes",
+      "doc": "docs/guides/EMBEDDED_AGENT.md",
+      "status": "stable"
+    },
+    {
       "id": "web-search",
       "group": "agents",
       "title": "Web search and fetch",
@@ -280,6 +296,22 @@
       "status": "stable"
     },
     {
+      "id": "qwen-image",
+      "group": "multimodal",
+      "title": "Qwen-Image-2.1",
+      "summary": "text-to-image, edits with up to 10 reference images and transparent PNG (`imagegen` extra; research licence)",
+      "doc": "docs/guides/IMAGE.md",
+      "status": "stable"
+    },
+    {
+      "id": "video-generation",
+      "group": "multimodal",
+      "title": "Video generation",
+      "summary": "MiniMax-H3 text-to-video with stereo audio on the Videos API (community licence with territory limits)",
+      "doc": "docs/guides/VIDEO.md",
+      "status": "partial"
+    },
+    {
       "id": "embeddings-rerank",
       "group": "multimodal",
       "title": "Embeddings, rerank, score, classify",
@@ -348,6 +380,14 @@
       "group": "ops",
       "title": "Command line",
       "summary": "setup, doctor, models list/pull/rm/show, top, service, completions and inference commands",
+      "doc": "docs/guides/CLI.md",
+      "status": "stable"
+    },
+    {
+      "id": "starter-models",
+      "group": "ops",
+      "title": "Starter models",
+      "summary": "`yunshu model starters` lists checked models and whether they fit this Mac",
       "doc": "docs/guides/CLI.md",
       "status": "stable"
     },

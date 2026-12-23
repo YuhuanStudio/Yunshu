@@ -256,8 +256,8 @@ def _get_omni_engine(registry: EngineRegistry):
         path = settings.get("YUNSHU_OMNI_MODEL")
         if served is not None:
             lease = None
-            if model_id is not None:
-                manager: Any = registry.model_manager
+            manager: Any = getattr(registry, "model_manager", None)
+            if model_id is not None and manager is not None:
                 lease = functools.partial(manager.lease, model_id)
                 _omni_source = (manager, model_id)
             _omni_engine = OmniEngine(
