@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 from types import SimpleNamespace
 
 import pytest
@@ -10,7 +11,7 @@ import pytest
 from yunshu_engine import memory_ledger, model_manager
 from yunshu_engine.memory_admission import HostMemory, MemoryBusyError
 from yunshu_engine.memory_ledger import Kind, MemoryLedger
-from yunshu_engine.model_manager import ModelManager, ModelType
+from yunshu_engine.model_manager import ModelManager, ModelType, lease_scope
 from yunshu_engine.request_tracker import current_priority, current_request_info
 from yunshu_engine.serving.work_scheduler import Presence
 
@@ -22,6 +23,15 @@ class Engine:
     def __init__(self, active=False):
         self.active = active
         self.stopped = False
+        self.interactive = True  # the request that makes it active
+        self.ended = 0
+
+    def interactive_work(self):
+        return self.active and self.interactive
+
+    def end_background(self):
+        self.ended += 1
+        self.active = False
 
     def has_active_requests(self):
         return self.active
@@ -234,7 +244,8 @@ def test_a_failed_load_leaves_no_promise(pool, monkeypatch):
 
 def test_a_waiting_interactive_load_takes_background_memory(pool, presence):
     busy = pool.add("batch", 60 * GB, loaded=True, active=True)
-    pool.add("chat", 60 * GB)
+    pool.add("chat", 40 * GB)
+    pool.free["host"] = 20 * GB
 
     async def main():
         load = asyncio.create_task(pool.manager.get_engine("chat"))
@@ -245,6 +256,147 @@ def test_a_waiting_interactive_load_takes_background_memory(pool, presence):
 
     asyncio.run(main())
     assert not presence.memory_wanted()
+
+
+def test_a_missing_slot_or_budget_is_no_lack_of_memory(pool, presence):
+    """Background rows and outside jobs would end for nothing (review H68 B2)."""
+    busy = pool.add("one", 10 * GB, loaded=True, active=True)
+    pool.add("two", 10 * GB)
+    pool.manager.max_models = 1
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("two"))
+        await asyncio.sleep(0.03)
+        assert not load.done() and not presence.memory_wanted()
+        pool.manager.max_models = 0
+        pool.free["host"] = 8 * GB  # the reason changes
+        await asyncio.sleep(0.03)
+        assert presence.memory_wanted()
+        pool.free["host"] = 90 * GB
+        pool.manager.max_models = 1
+        await asyncio.sleep(0.03)
+        assert not load.done() and not presence.memory_wanted()
+        busy.engine.active = False
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+
+
+async def _batch_line(pool, name, until):
+    """A request of the background class that uses ``name`` until the event."""
+    token = current_priority.set(-1)
+    try:
+        with lease_scope():
+            await pool.manager.get_engine(name)
+            await until.wait()
+    finally:
+        current_priority.reset(token)
+
+
+@pytest.mark.parametrize("missing", ["budget", "slot", "memory"])
+def test_background_work_does_not_keep_the_user_from_loading(pool, presence, missing):
+    """Its rows are paused while the load waits: it never ended, and each try of the user was a 503 (review H68 B1)."""
+    batch = pool.add("batch", 60 * GB, loaded=True, active=True)
+    batch.engine.interactive = False
+    pool.add("chat", 60 * GB if missing == "budget" else 30 * GB)
+    if missing == "slot":
+        pool.manager.max_models = 1
+    if missing == "memory":
+        pool.free["host"] = 20 * GB
+
+    async def main():
+        ended = asyncio.Event()
+        batch.engine.end_background = ended.set  # its reply goes out, then its lease
+        line = asyncio.create_task(_batch_line(pool, "batch", ended))
+        await asyncio.sleep(0)
+        batch.engine.active = False
+        with presence.enter():
+            await asyncio.wait_for(pool.manager.get_engine("chat"), 0.2)
+        await line
+
+    asyncio.run(main())
+    assert pool.gone == ["batch"]
+
+
+def test_background_rows_give_memory_up_before_their_model_goes(pool, presence):
+    batch = pool.add("batch", 20 * GB, loaded=True, active=True)
+    batch.engine.interactive = False
+    pool.add("chat", 30 * GB)
+    pool.free["host"] = 25 * GB
+    holds = [True]
+    presence.background_holds_memory = lambda: holds[0]
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("chat"))
+        await asyncio.sleep(0.03)
+        assert presence.memory_wanted() and not batch.engine.ended
+        holds[0] = False  # the rows are back in the queue
+        pool.free["host"] = 40 * GB
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+    assert not batch.engine.ended and pool.gone == []
+
+
+def test_work_of_the_user_on_a_model_is_never_ended(pool, presence):
+    chat = pool.add("chat", 60 * GB, loaded=True)
+    pool.add("image", 60 * GB)
+
+    async def main():
+        ended = asyncio.Event()
+        line = asyncio.create_task(_batch_line(pool, "chat", ended))
+        with lease_scope():
+            await pool.manager.get_engine("chat")
+            await asyncio.sleep(0)
+            other = contextvars.Context().run(
+                asyncio.create_task, pool.manager.get_engine("image")
+            )
+            with pytest.raises(MemoryBusyError):
+                await other
+        ended.set()
+        await line
+
+    asyncio.run(main())
+    assert not chat.engine.ended and pool.gone == []
+
+
+def test_a_request_does_not_wait_for_the_model_it_uses_itself(pool):
+    pool.add("text", 60 * GB, loaded=True)
+    pool.add("vision", 60 * GB)
+
+    async def main():
+        with lease_scope():
+            await pool.manager.get_engine("text")
+            with pytest.raises(MemoryError, match="this request uses") as err:
+                await asyncio.wait_for(pool.manager.get_engine("vision"), 0.1)
+        assert not isinstance(err.value, MemoryBusyError)
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("how", ["console", "client gone"])
+def test_a_waiting_load_can_be_ended(pool, how):
+    """The console's cancel answered "not loading", and a client that left still cost the other model its place."""
+    pool.add("chat", 60 * GB, loaded=True, active=True)
+    pool.add("image", 60 * GB)
+    gone = []
+
+    async def main():
+        with lease_scope(lambda: bool(gone)):
+            load = asyncio.create_task(pool.manager.get_engine("image"))
+            await asyncio.sleep(0.03)
+            if how == "console":
+                assert pool.manager.cancel_load("image")
+            else:
+                gone.append(1)
+            with pytest.raises(RuntimeError, match="cancelled"):
+                await asyncio.wait_for(load, 0.2)
+        assert not pool.manager.cancel_load("image")
+        assert not pool.manager._cancelled_loads and not pool.manager._room_waiters
+        pool.manager._entries["chat"].engine.active = False
+        await pool.manager.get_engine("image")  # the next request loads it
+
+    asyncio.run(main())
 
 
 def test_a_background_load_waits_for_the_users_work_without_a_bound(pool, presence):

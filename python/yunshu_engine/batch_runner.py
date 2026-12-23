@@ -440,6 +440,7 @@ class BatchRunner(SliceHost):
     probe_render_audio: Any = None
 
     singleflight = True
+    PREFIX_WAIT_COST = 2
 
     def __init__(
         self,
@@ -453,17 +454,14 @@ class BatchRunner(SliceHost):
         apc_admit: Any = None,
         draft_kind: str = "mtp",
         executor: Any = None,
-        prefix_invariant: bool = False,
         head_drafter: Any = None,
     ):
         super().__init__(executor, model=model)
         from .media_ids import media_token_ids
 
         self._media_token_ids = frozenset(media_token_ids(model))
-        self.prefix_invariant = prefix_invariant
         logger.info(
-            "APC admission configuration: qualified=%s enabled=%s source=%s",
-            prefix_invariant,
+            "APC single-flight: enabled=%s source=%s",
             self.singleflight,
             __file__,
         )
@@ -528,9 +526,6 @@ class BatchRunner(SliceHost):
         self.driver: Any = None
         self._background_driver: Any = None
         self._driver_jobs: dict[int, _Job] = {}
-        self._resting = (
-            False  # the next slice waits ``REST_S`` (only paused background rows left)
-        )
         PRESENCE.add_runner(self)
         # GPU-busy seconds: every executor slice, and the round driver's steps inside them
         # (``/v1/yunshu/status`` and ``/metrics`` report the cumulative counters).
@@ -1552,6 +1547,17 @@ class BatchRunner(SliceHost):
                 len(job.ids),
                 media["rope_delta"],
             )
+        if settings.get("YUNSHU_SERVE_LOG"):
+            # content keys name each picture; a media prompt without them is told apart by its salt
+            unnamed = (
+                job.prompt_kwargs is not None
+                and media_keys.prompt_keys(job.prompt_kwargs) is None
+            )
+            hashes = token_prefix.prefix_hashes(
+                _keys(job), job.salt if unnamed else None
+            )
+            if hashes:
+                job.stats.extra["prefix_hash"] = hashes
         t_add = time.perf_counter()
         # The request id reaches the cache events only through the APC's id queue for these
         # ids (``checkpoint_lengths`` pops it while the row plans its restore). Only a row that
@@ -1662,7 +1668,6 @@ class BatchRunner(SliceHost):
                     job, "observe_prefill", lambda job=job: self._observe_prefill(job)
                 )
                 self._emit(job, _DONE)
-        self._chunk_short = False  # asked again in this step
         if not self._driver_jobs:
             return
         events = []
@@ -2823,9 +2828,8 @@ class BatchRunner(SliceHost):
         if not short():
             row.memory_wait_extended = False
             return None
-        if (
-            not POLICY.is_background(getattr(row.req.handle, "priority", 0))
-            and self.yield_background()
+        if self.yield_background() and not POLICY.is_background(
+            row.req.handle.priority
         ):
             # background rows give theirs up (``_yield_background``, one at a time); until then this row waits
             self._chunk_short = True
@@ -3119,85 +3123,209 @@ class BatchRunner(SliceHost):
             break
 
     def _prefix_wait(self, job: _Job) -> bool:
-        """Wait only for existing, exact hybrid checkpoint positions.
+        """Hold ``job`` while another row prefills a checkpoint that ``job``'s own lookup will restore.
 
-        The serialized executor owns this table. No shared mutable KV, sampling
-        state or future survives a producer failure. Releasing always returns
-        through the normal content/media/kernel-validated APC lookup.
+        The APC manager exists only for models whose cache components snapshot and restore exactly
+        (``apc_manager.prefix_cache_refusal``), so the restore a waiter gets is the one every second turn
+        gets; split-invariant prefill is not required.
+
+        A request waits once: for one checkpoint, for as long as its producer moves forward. It moves to another
+        producer only when the one it stands behind ends without publishing. Releasing always returns through the normal
+        content/media/kernel-validated APC lookup; no KV or sampling state is shared here.
         """
         if (
             not self.singleflight
-            or not self.prefix_invariant
             or self.apc_manager is None
+            or job.__dict__.get("_wait_over")
+            or not self._will_look_up(job)
         ):
             return False
-        for producer, points in self._prefix_producers:
-            cancel = producer.cancel_event
-            if (
-                producer.terminal
-                or producer.abandoned
-                or producer.stats.t_first
-                or (cancel is not None and cancel.is_set())
-                or producer.salt != job.salt
-                # a background row pauses while this request waits: the checkpoint would never come
-                or (
-                    POLICY.is_background(producer.priority)
-                    and not POLICY.is_background(job.priority)
-                )
-                or (producer.cache_plan is None) != (job.cache_plan is None)
-            ):
-                continue
-            eligible = [
-                n
-                for n in points
-                if n < len(job.ids) and n > producer.stats.cached_tokens
-            ]
-            if job.cache_plan is not None:
-                requested = set(
-                    job.cache_plan.get(
-                        "lookup_points", [n for n, _ in job.cache_plan["points"]]
-                    )
-                )
-                eligible = [n for n in eligible if n in requested]
-            if not eligible:
-                continue
-            # the two prompts are immutable: their common prefix is measured once per pair, not sliced per point per slice
-            memo = job.__dict__.setdefault("_prefix_lcp", {})
-            hit = memo.get(id(producer))
-            if hit is None or hit[0] is not producer:
-                hit = memo[id(producer)] = (
-                    producer,
-                    token_prefix.common_prefix_len(_keys(job), _keys(producer)),
-                )
-            shared = hit[1]
-            for n in reversed(eligible):
-                if n > shared:
-                    continue
-                # Demand uses an existing canonical position and matching
-                # earlier split plan, never invents a recurrent checkpoint.
-                if producer.cache_plan is not None and job.cache_plan is not None:
-
-                    def prior(plan):
-                        return tuple(p for p, _ in plan["points"] if p <= n)
-
-                    if prior(producer.cache_plan) != prior(job.cache_plan):
-                        continue
-                ready = getattr(self.apc_manager, "checkpoint_ready", None)
-                if ready is not None and ready(_keys(producer)[:n], producer.apc_salt):
-                    return False
-                # Prefill progress alone is insufficient when publication is
-                # deferred. Completion/error/cancel above bounds this wait;
-                # missing snapshots eventually fall back to a cold admission.
-                if "prefix_wait_tokens" not in job.stats.extra:
-                    job.stats.extra["prefix_wait_tokens"] = n
-                    logger.info(
-                        "APC single-flight wait: prefix=%d producer=%s waiter=%s",
-                        n,
-                        id(producer),
-                        id(job),
-                    )
+        now = time.monotonic()
+        current = job.__dict__.get("_wait")
+        if current is not None:
+            producer, n, seen, moved = current
+            done = (producer.stats.prefill_done, bool(producer.stats.t_first))
+            if done != seen:
+                job.__dict__["_wait"] = (producer, n, done, now)
+            elif now - moved >= self.PREFIX_WAIT_STALL_S:
+                engagement.count("apc_prefix_wait_stalled")
+                return self._wait_done(job)
+            if not self._producer_dead(producer):
+                if producer.stats.t_first:
+                    # an ordinary checkpoint is out by now (the lookup flushes them); a reference one at the join
+                    if self._late(producer, n) == "join":
+                        return True
+                    return self._wait_done(job)
+                if self._late(producer, n) == "end":  # published when the reply ends
+                    return self._wait_done(job)
                 return True
+            if self._published(job, producer, n):
+                return self._wait_done(job)
+        for producer, points in self._prefix_producers:
+            n = self._wait_point(job, producer, points)
+            if n is None:
+                continue
+            if self._published(job, producer, n):
+                return self._wait_done(job) if current is not None else False
+            if current is None:
+                job.stats.extra["prefix_wait_tokens"] = n
+                engagement.count("apc_prefix_wait")
+                logger.info(
+                    "APC single-flight wait: prefix=%d producer=%s waiter=%s",
+                    n,
+                    id(producer),
+                    id(job),
+                )
+            done = (producer.stats.prefill_done, bool(producer.stats.t_first))
+            job.__dict__["_wait"] = (producer, n, done, now)
+            return True
+        return self._wait_done(job) if current is not None else False
+
+    #: a waiter gives up when its producer has not moved for this long (a healthy one steps several times a second;
+    #: what is left to prefill only shrinks, so a wait that paid when it began still pays while it moves)
+    PREFIX_WAIT_STALL_S = 10.0
+
+    def _wait_done(self, job: _Job) -> bool:
+        job.__dict__.pop("_wait", None)
+        job.__dict__["_wait_over"] = True
         return False
+
+    @staticmethod
+    def _will_look_up(job: _Job) -> bool:
+        """Whether admitting ``job`` reads the prefix cache at all (``_admit`` and the driver's ``_restore``)."""
+        tap = job.speech_tap
+        return not (
+            job.prompt_logprobs is not None
+            or (job.cache_plan is not None and job.cache_plan.get("writes") == [])
+            or (tap is not None and tap.needs_full_prefill)
+        )
+
+    @staticmethod
+    def _producer_dead(producer: _Job) -> bool:
+        cancel = producer.cancel_event
+        return bool(
+            producer.terminal
+            or producer.abandoned
+            or (cancel is not None and cancel.is_set())
+        )
+
+    @staticmethod
+    def _remaining(producer: _Job) -> int:
+        return (
+            len(producer.ids)
+            - producer.stats.cached_tokens
+            - producer.stats.prefill_done
+        )
+
+    def _late(self, producer: _Job, n: int) -> str | None:
+        """``"join"`` / ``"end"`` when the checkpoint at ``n`` of ``producer`` is published later than its first
+        token (a reference checkpoint), else None. After the first token only one already taken counts."""
+        driver = producer.driver or getattr(self, "driver", None)
+        ask = getattr(
+            driver,
+            "reference_pending" if producer.stats.t_first else "late_publication",
+            None,
+        )
+        return None if ask is None else ask(producer, n)
+
+    def _wait_point(self, job: _Job, producer: _Job, points: list[int]) -> int | None:
+        """The checkpoint of ``producer`` worth waiting for, or None."""
+        if (
+            self._producer_dead(producer)
+            or producer.salt != job.salt
+            # a waiter never stands behind work of a lower class: background prefill is paced and preempted
+            # while this interactive request is in the queue
+            or (
+                POLICY.is_background(producer.priority)
+                and not POLICY.is_background(job.priority)
+            )
+            or (producer.cache_plan is None) != (job.cache_plan is None)
+        ):
+            return None
+        eligible = [
+            n for n in points if n < len(job.ids) and n > producer.stats.cached_tokens
+        ]
+        if job.cache_plan is not None:
+            requested = set(
+                job.cache_plan.get(
+                    "lookup_points", [n for n, _ in job.cache_plan["points"]]
+                )
+            )
+            eligible = [n for n in eligible if n in requested]
+        if not eligible:
+            return None
+        # the two prompts are immutable: their common prefix is measured once per pair, not sliced per point per slice
+        memo = job.__dict__.setdefault("_prefix_lcp", {})
+        hit = memo.get(id(producer))
+        if hit is None or hit[0] is not producer:
+            hit = memo[id(producer)] = (
+                producer,
+                token_prefix.common_prefix_len(_keys(job), _keys(producer)),
+            )
+        shared = hit[1]
+        # what this request can restore without waiting: what the leader itself restored, as far as they agree
+        have = min(producer.stats.cached_tokens, shared)
+        for n in reversed(eligible):
+            if n > shared:
+                continue
+            # Prefilling the missing ``n - have`` here delays the producer by as much, so waiting is the cheaper
+            # of the two only while the producer's remaining prefill is within twice that.
+            if self._remaining(producer) > self.PREFIX_WAIT_COST * (n - have):
+                return None
+            # Demand uses an existing canonical position and matching
+            # earlier split plan, never invents a recurrent checkpoint.
+            if producer.cache_plan is not None and job.cache_plan is not None:
+
+                def prior(plan, upto=n):
+                    return tuple(p for p, _ in plan["points"] if p <= upto)
+
+                if prior(producer.cache_plan) != prior(job.cache_plan):
+                    continue
+            if not self._reads_checkpoints_of(job, producer):
+                return None
+            late = self._late(producer, n)
+            if late == "end" or (producer.stats.t_first and late != "join"):
+                continue
+            return n
+        return None
+
+    def _published(self, job: _Job, producer: _Job, n: int) -> bool:
+        """The publication receipt, asked once per producer and point: it hashes the whole prefix, and before the
+        producer ends or hands out its first token its own work does not change the answer."""
+        ready = getattr(self.apc_manager, "checkpoint_ready", None)
+        if ready is None:
+            return False
+        asked = job.__dict__.setdefault("_published_asked", {})
+        key = (id(producer), n, self._producer_dead(producer))
+        if key not in asked:
+            asked[key] = bool(ready(_keys(producer)[:n], producer.apc_salt))
+        return bool(asked[key])
+
+    def _reads_checkpoints_of(self, job: _Job, producer: _Job) -> bool:
+        """Whether ``job``'s lookup will use the cache namespace ``producer`` publishes into. The namespace follows
+        the adapter and whether the row drafts (and by n-gram), so a follower that differs would wait and then miss."""
+        if job.adapter != producer.adapter:
+            return False
+        driver = job.driver or getattr(self, "driver", None)
+        if driver is None or producer.apc_salt is None:
+            return True
+        memo = job.__dict__
+        if "_wait_salt" not in memo:
+            processors = [
+                p
+                for p in (job.processors or [])
+                if not isinstance(p, Fp32LogitsProcessor)
+            ]
+            drafting = driver.will_draft(
+                sampling=job.sampling,
+                processors=processors,
+                logprobs=job.logprobs,
+                draft=job.allow_draft,
+            )
+            memo["_wait_salt"] = driver.apc_salt(
+                int(self._driver_extra_hash(job)), drafting, bool(job.ngram)
+            )
+        return bool(memo["_wait_salt"] == producer.apc_salt)
 
     def _track_prefix_producer(self, job: _Job):
         if not job.stats.used_apc or not job.cache_store:
@@ -3211,9 +3339,6 @@ class BatchRunner(SliceHost):
                 self._prefix_producers.append((job, planned[1]))
 
     # ── request classes ─────────────────────────────────────────────────
-    #: how long paused background rows leave the MLX thread alone between two looks at the process's interactive work
-    REST_S = 0.02
-
     def interactive_work(self) -> bool:
         """Any interactive request queued or running here (``PRESENCE`` asks every runner)."""
         return any(
@@ -3224,7 +3349,12 @@ class BatchRunner(SliceHost):
     def memory_wanted(self) -> bool:
         """An interactive request here is held for memory, or a running one's next prefill chunk does not fit
         (``PRESENCE`` asks every runner)."""
-        return self.__dict__.get("_chunk_short", False) or any(
+        if self.__dict__.get("_chunk_short") and any(
+            not POLICY.is_background(j.priority)
+            for j in list(self._driver_jobs.values())
+        ):
+            return True
+        return any(
             not POLICY.is_background(j.priority) and j.stats.queue_reason == "memory"
             for j in list(self._pending)
         )
@@ -3246,6 +3376,41 @@ class BatchRunner(SliceHost):
         held = driver.live_kv_bytes()
         return held[0] if held is not None else 0
 
+    def end_background(self) -> None:
+        """End every background request here at the next slice: the user's request needs this model's place, and paused
+        rows would keep it for as long as that request waits."""
+        self._ending_background = True
+        self._wake()
+
+    def _end_background(self) -> None:
+        self._ending_background = False
+        with self._lock:
+            jobs = [j for j in self._pending if POLICY.is_background(j.priority)]
+            self._pending = [
+                j for j in self._pending if not POLICY.is_background(j.priority)
+            ]
+        for job in jobs:
+            self._restore_release(job)
+        for job in list(self._driver_jobs.values()):
+            if POLICY.is_background(job.priority):
+                self._remove_background_row(job)
+                jobs.append(job)
+        for job in jobs:
+            engagement.count("background_request_ended_for_model")
+            # not the yielded error: the engine would start the reply again and keep the model
+            self._emit(
+                job,
+                MemoryBusyError(
+                    "this background request was stopped because an interactive request needs the place of its model",
+                    BACKGROUND_RETRY_S,
+                ),
+            )
+
+    def _remove_background_row(self, job: _Job) -> None:
+        del self._driver_jobs[id(job)]
+        with background_row():
+            (job.driver or self.driver).remove(job)
+
     def _yield_background(self) -> None:
         """An interactive request somewhere in the process is held for memory: give it what background requests hold
         here, their restores first, then the newest row, one at a time (the held request is judged again before the next).
@@ -3261,9 +3426,7 @@ class BatchRunner(SliceHost):
         if not rows or not PRESENCE.take_yield():
             return
         job = max(rows, key=lambda j: j.queued)
-        del self._driver_jobs[id(job)]
-        with background_row():
-            (job.driver or self.driver).remove(job)
+        self._remove_background_row(job)
         from .kernels.buffer_cache import release_pool
 
         release_pool()  # the row's buffers would stay pooled for the next restore
@@ -3301,6 +3464,9 @@ class BatchRunner(SliceHost):
             "_restore_tried",
             "_prefetch_since",
             "_idle_released",
+            "_wait",
+            "_wait_over",
+            "_published_asked",
         ):
             job.__dict__.pop(name, None)
         # ``_admit`` puts the guide's processor in again
@@ -3320,23 +3486,6 @@ class BatchRunner(SliceHost):
     def _holds_interactive_reply(self) -> bool:
         held = self._decode_pending_job()
         return held is not None and not POLICY.is_background(held.priority)
-
-    def _schedule(self) -> None:
-        if not self.__dict__.pop("_resting", False):
-            super()._schedule()
-            return
-        with self._lock:
-            self._rest = rest = threading.Timer(self.REST_S, self._wake)
-        rest.daemon = True
-        rest.start()
-
-    def _wake(self) -> None:
-        """End a rest (its timer, or a new request): exactly one of them schedules the next slice."""
-        with self._lock:
-            rest, self._rest = self.__dict__.get("_rest"), None
-        if rest is not None:
-            rest.cancel()
-            super()._schedule()
 
     def _busy_for_decode_store(self) -> bool:
         with self._lock:
@@ -3380,6 +3529,9 @@ class BatchRunner(SliceHost):
                     if POLICY.is_background(j.priority):
                         j.stats.queue_reason = j.stats.queue_detail = None
                 for j in self._pending:
+                    if (behind := j.__dict__.get("_wait")) is not None:
+                        # its producer is paused too: standing still now is no stall
+                        j.__dict__["_wait"] = (*behind[:3], time.monotonic())
                     j.stats.queue_reason = "background"
                     j.stats.queue_detail = (
                         "waits until no interactive request is served"
@@ -3406,7 +3558,11 @@ class BatchRunner(SliceHost):
             self._prefix_producers = [
                 (j, points)
                 for j, points in self._prefix_producers
-                if not j.terminal and not j.stats.t_first
+                if not j.terminal
+                and (
+                    not j.stats.t_first
+                    or any(self._late(j, n) == "join" for n in points)
+                )
             ]
             admitted: list[_Job] = []
             blocker: _Job | None = (
@@ -3437,6 +3593,20 @@ class BatchRunner(SliceHost):
                     waiting.append(job)
                     pending.remove(job)
                     continue
+                # before every other judgment: a follower waiting for another row's checkpoint is looked at on every
+                # slice, and the memory and SSD judgments walk its whole prompt, on the thread that prefills the leader
+                if "_restore_ticket" not in job.__dict__:
+                    try:
+                        behind = self._prefix_wait(job)
+                    except Exception as exc:
+                        logger.exception("batch runner admission failed")
+                        self._emit(job, exc)
+                        pending.remove(job)
+                        continue
+                    if behind:
+                        waiting.append(job)
+                        pending.remove(job)
+                        continue
                 try:
                     with background_row(POLICY.is_background(job.priority)):
                         memory_hold = self._memory_wait(job, [*active, *admitted])
@@ -3466,7 +3636,7 @@ class BatchRunner(SliceHost):
                             self._disk_prefetch_wait(job, [*active, *admitted])
                             or self._restore_wait(job, [*active, *admitted])
                         )
-                    ) or self._prefix_wait(job):
+                    ):
                         waiting.append(job)
                         pending.remove(job)
                         continue
@@ -3509,8 +3679,11 @@ class BatchRunner(SliceHost):
                     "pressure shedding failed (%s)", type(exc).__name__, exc_info=True
                 )
                 fallbacks.record("pressure_shed_failed", repr(exc))
+            if self.__dict__.get("_ending_background"):
+                self._end_background()
             if PRESENCE.memory_wanted():
                 self._yield_background()
+            self._chunk_short = False  # the next step asks again
             self._step_restore(primary)
             if self._driver_jobs:
                 self._step_driver(primary)

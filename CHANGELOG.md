@@ -20,6 +20,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
 - Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
 - A web page served from another address or port (a local web app on `http://localhost:3000`, say) can no longer change anything on the strength of running on this Mac: such a write is a 403 unless it carries an admin key. Programs without an `Origin` header and the console's own pages are unaffected. A local web app on another port that chats without a key uses the engine's port, not the console's. The Mac's Bonjour name (`<name>.local`) counts as this Mac.
 - Turning authentication off or changing the auth token through the settings API needs an admin key or the token, also on the Mac. In a terminal there, `yunshu config set` still works.
@@ -75,6 +76,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.
+- Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
 
 - Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
@@ -142,7 +144,6 @@ differ between speculation on and off (logprob deltas 0.064 and 0.006); the same
 2026-12-05 the quality gate, not bit identity, is the release criterion. All three are fixed after this release.
 
 ### Highlights
-
 - **MiniMax H3 text-to-video with audio on `POST /v1/videos`.** The output is an MP4. On an M5 Max, a 512x288, 56-frame,
   20-step clip takes 51 s end to end, against 95 s for the reference implementation. SSD block streaming keeps the
   transformer's peak near 27 GiB and gives the same output as keeping it resident. The 6-step Turbo option does not match
