@@ -134,6 +134,7 @@ export type Recent = {
 export type RecentPage = {
   data?: RecentEntry[];
   capacity?: number;
+  missed?: number | null;
   boot_id?: string;
   latest_seq?: number;
 };
@@ -150,7 +151,11 @@ export function missedBetween(
     typeof previous.latest_seq !== "number"
   )
     return 0;
-  if (!current.capacity || (current.data?.length ?? 0) < current.capacity)
+  if (
+    current.missed === null ||
+    !current.capacity ||
+    (current.data?.length ?? 0) < current.capacity
+  )
     return 0;
   const seqs = (current.data ?? [])
     .map((row) => row.seq)

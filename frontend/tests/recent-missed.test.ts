@@ -16,4 +16,5 @@ test("ring gaps count only within the same boot and a full snapshot", () => {
   assert.equal(missedBetween(before, page), 3);
   assert.equal(missedBetween({ ...before, boot_id: "b" }, page), 0);
   assert.equal(missedBetween(before, { ...page, capacity: 512 }), 0);
+  assert.equal(missedBetween(before, { ...page, missed: null }), 0);
 });
