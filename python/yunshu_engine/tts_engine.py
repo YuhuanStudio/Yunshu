@@ -26,7 +26,11 @@ from .audio_wav import (
 )
 from .modality_engine import ModalityEngine
 from .speech_traits import SpeechTraits, speech_traits
-from .tts_language import lang_code, set_language
+from .tts_language import (
+    first_sentence_apart,
+    lang_code,
+    set_language,
+)
 from .types import EngineConfig
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
@@ -123,7 +127,11 @@ async def _read_ahead(source):
 
 
 def _traits(model: Any) -> SpeechTraits:
-    return speech_traits(getattr(getattr(model, "config", None), "model_type", None))
+    kind = getattr(getattr(model, "config", None), "model_type", None)
+    module = type(model).__module__
+    if not kind and module.startswith("mlx_audio.tts.models."):
+        kind = module.split(".")[3]  # a config that names no model_type
+    return speech_traits(kind)
 
 
 class TTSEngine(ModalityEngine):
@@ -518,6 +526,15 @@ class TTSEngine(ModalityEngine):
         )
         if traits.wants_stream_flag:
             gen_kwargs["stream"] = True
+        if traits.streams_by_interval:
+            from . import settings
+
+            interval = float(settings.get("YUNSHU_TTS_STREAM_INTERVAL"))
+            if interval > 0:
+                gen_kwargs.setdefault("stream", True)
+                gen_kwargs.setdefault("streaming_interval", interval)
+        if traits.first_sentence_apart:
+            gen_kwargs["text"] = first_sentence_apart(gen_kwargs["text"])
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was

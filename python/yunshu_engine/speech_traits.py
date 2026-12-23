@@ -24,9 +24,14 @@ class SpeechTraits:
         False  # yields chunk by chunk only when asked with ``stream=True``
     )
     reference_needs_text: bool = False
+    streams_by_interval: bool = False  # as wants_stream_flag, every YUNSHU_TTS_STREAM_INTERVAL; 0 = whole segments
+    first_sentence_apart: bool = False  # audio only per whole segment: the first sentence is its own when streaming
 
 
 SPEECH_TRAITS: dict[str, SpeechTraits] = {
+    # the streaming vocoder keeps its state on the model
+    "qwen3_tts": SpeechTraits(codec_keeps_state=True, streams_by_interval=True),
+    "kokoro": SpeechTraits(first_sentence_apart=True),
     "fish_drama3": SpeechTraits(
         named_voices=False,
         instruct=False,

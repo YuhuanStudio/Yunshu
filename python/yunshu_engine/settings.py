@@ -178,6 +178,7 @@ _add("YUNSHU_RESPONSES_STORE_MAX_BYTES", "int", 256 * 1024 * 1024, "Responses AP
 _add("YUNSHU_BATCH_MAX_ITEMS", "int", 100000, "Batch API: maximum requests per batch (also capped by the protocol limits: 50,000 OpenAI, 100,000 Anthropic).", "server", minimum=1, default_source="spec: 100,000 = Anthropic Batches limit (OpenAI 50,000 also enforced)")
 _add("YUNSHU_BATCH_TIMEOUT", "float", 0.0, "Batch API: timeout in seconds for each request a batch runs (0: no timeout); a request that times out is recorded as failed.", "server", minimum=0.0, default_source="off: 0 = no timeout")
 _add("YUNSHU_ALLOW_LOCAL_FILES", "bool", False, "Allow requests to reference any local file path (default: only under YUNSHU_MEDIA_DIR).", "server", host_access=True, default_source="off: off by default (safety)")
+_add("YUNSHU_TTS_STREAM_INTERVAL", "float", 0.32, "Streamed speech from a model that can decode while it generates (Qwen3-TTS): seconds of audio per chunk. A shorter chunk starts sooner and stops sooner when interrupted. 0 = one chunk per segment, decoded in one piece (the streaming vocoder's samples differ slightly from that decode). Non-streamed synthesis is not affected.", "voice", minimum=0.0, default_source="card: mlx-audio's Drama-3 streaming interval")
 _add("YUNSHU_TTS_CACHE_DIR", "path", "~/.yunshu/cache/tts", "Cache directory for speech language resources.", "server", default_source="platform: ~/.yunshu/cache/tts")
 _add("YUNSHU_MEDIA_DIR", "path", None, "Directory local media paths must live under. Unset: $TMPDIR/yunshu_media.", "server", default_source="platform: unset = $TMPDIR/yunshu_media (macOS temp convention)")
 _add("YUNSHU_FILES_DIR", "path", None, "Directory of the local Files / Batch API store. Unset: ~/.yunshu/files.", "server", default_source="platform: unset = ~/.yunshu/files (home-dir convention)")
@@ -500,6 +501,7 @@ _LIVE = frozenset(
         "YUNSHU_REALTIME_TURN_MODEL",
         "YUNSHU_REALTIME_TURN_SESSIONS",
         "YUNSHU_REALTIME_AUDIO_INPUT",
+        "YUNSHU_TTS_STREAM_INTERVAL",
         "YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES",
         "YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS",
         "YUNSHU_AUX_SLICE_MS",

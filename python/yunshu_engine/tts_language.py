@@ -162,6 +162,19 @@ def segments(text: str, code: str) -> str:
     return "\n".join(x for x in (line.strip() for line in lines) if x)
 
 
+# the end of a first sentence long enough to be worth its own audio: not after "Dr." or "e.g."
+_FIRST_SENTENCE = re.compile(
+    r"\A(.{6,}?(?:[。！？]|(?<=[^.\s]{4}[.!?])(?=\s)|(?<=[^.\s]{3}[!?])(?=\s)))\s*(?=\S)",
+    re.S,
+)
+
+
+def first_sentence_apart(text: str) -> str:
+    """``text`` with a line break (a new segment) after its first sentence, so its audio does not wait for the
+    rest."""
+    return _FIRST_SENTENCE.sub("\\1\n", text, count=1)
+
+
 def set_language(
     gen_kwargs: dict[str, Any], gen_params: Any, voice: str | None, text: str
 ) -> None:
