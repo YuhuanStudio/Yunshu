@@ -76,7 +76,7 @@ dependencies = [
     # The official PyPI release, exactly: the Metal kernels and ports are qualified against it.
     "mlx==0.33.0",
     # >=0.7.3: APC (semantic_extra_hash / resident_bytes) and speculative MTP, both used by the Qwen3.5/3.8 path.
-    "mlx-vlm>=0.8.4",
+    "mlx-vlm>=0.8.6",
     # mlx-lm stays a library for what is outside the generation path: the tokenizer wrapper and chat templates, the sampler helpers, the LoRA tuner
     "mlx-lm>=0.32.2",
     # ── Model / Tokenizer ──
@@ -169,7 +169,7 @@ audio-ja = [
 # to keep turn 2+ correct for text and speech input (2026-09-28), so the fork's
 # position_ids patch is gone.
 omni = [
-    "mlx-vlm>=0.8.4",
+    "mlx-vlm>=0.8.6",
     "torch>=2.1.0",
     "torchvision>=0.16.0",
     "Pillow>=10.0.0",

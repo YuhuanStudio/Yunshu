@@ -2447,7 +2447,7 @@ wheels = [
 
 [[package]]
 name = "mlx-vlm"
-version = "0.8.4"
+version = "0.8.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
@@ -2471,9 +2471,9 @@ dependencies = [
     { name = "uvicorn" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f2/1a/2d715f82ca4ac808bcf979c7da5d7efbe0c76156a89da04b15982ea195d9/mlx_vlm-0.8.4.tar.gz", hash = "sha256:b3a9d4d6f968690e3903ab320f8c0d9dd00f840a21f7ccfb884622aadf8b2eb0", size = 3246152, upload-time = "2026-12-07T16:35:51.767Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/73/8ede34cd05623d43e436308f9d20dc29f7dc34d5bb3188d43264c53da15b/mlx_vlm-0.8.6.tar.gz", hash = "sha256:2e42f4ac6a2091a0b558fb26ab98ffa6d43719cfade1de97b42cd3981a8f3be3", size = 3318370, upload-time = "2026-12-21T17:10:55.45Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/45/0e/dec0256c4f14ad3dd09a063da7d70336a21ef2f32d10be7f68f2eba0e91c/mlx_vlm-0.8.4-py3-none-any.whl", hash = "sha256:0cd209b4917207dbbb60cfd8fb51ab5c48de3fd8410975c023f983c223acbe17", size = 4040174, upload-time = "2026-12-07T16:35:50.183Z" },
+    { url = "https://files.pythonhosted.org/packages/81/40/9d7618fe842666b934eaf6393e0d7eb32f1caf044be511f7603b18a77efe/mlx_vlm-0.8.6-py3-none-any.whl", hash = "sha256:96b50f5ee39253498aef57fd5ae76c029422df498e103646a4b5780a4f94b8c6", size = 4124597, upload-time = "2026-12-21T17:10:53.673Z" },
 ]
 
 [[package]]
@@ -5258,8 +5258,8 @@ requires-dist = [
     { name = "mlx-audio", marker = "extra == 'audio'", specifier = ">=0.6.10" },
     { name = "mlx-embeddings", marker = "extra == 'embeddings'", specifier = ">=0.1.0" },
     { name = "mlx-lm", specifier = ">=0.32.2" },
-    { name = "mlx-vlm", specifier = ">=0.8.4" },
-    { name = "mlx-vlm", marker = "extra == 'omni'", specifier = ">=0.8.4" },
+    { name = "mlx-vlm", specifier = ">=0.8.6" },
+    { name = "mlx-vlm", marker = "extra == 'omni'", specifier = ">=0.8.6" },
     { name = "numpy", specifier = ">=1.24.0" },
     { name = "openai", specifier = ">=2.33.0" },
     { name = "packaging", specifier = ">=24.0" },

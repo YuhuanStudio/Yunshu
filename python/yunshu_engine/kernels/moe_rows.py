@@ -125,6 +125,10 @@ def sort_threshold(module: Any) -> int | None:
     for obj in (sw, module):
         if obj is None:
             continue
+        # mlx-vlm 0.8.6 states it on the module (MiniMax: ``do_sort = indices.size >= self.sort_threshold``)
+        own = getattr(obj, "sort_threshold", None)
+        if type(own) is int and own > 0:
+            return own
         thr, named = _class_threshold(type(obj))
         if named or thr != SORT_AT:
             return thr
