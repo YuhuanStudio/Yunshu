@@ -1185,6 +1185,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             blocks_map: dict[int, int] = {}
             text_acc: dict[int, str] = {}
             text_pending: dict[int, str] = {}
+            thinking_blocks: dict[int, dict] = {}
             tool_blocks: dict[int, dict] = {}
             model_turn: list[
                 dict
@@ -1226,6 +1227,8 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                         text_pending[i] = ""
                         continue
                     blocks_map[i] = out_index
+                    if cb.get("type") == "thinking":
+                        thinking_blocks[i] = dict(cb)
                     if cb.get("type") == "tool_use" and cb.get("name") in rt.defs:
                         d = rt.defs[cb["name"]]
                         sid = _new_id("mcptoolu_" if d.kind == "mcp" else "srvtoolu_")
@@ -1295,6 +1298,11 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                                 },
                             )
                             dl = {"type": "text_delta", "text": pend.lstrip()}
+                    if i in thinking_blocks:
+                        if dl.get("type") == "thinking_delta":
+                            thinking_blocks[i]["thinking"] += dl.get("thinking", "")
+                        elif dl.get("type") == "signature_delta":
+                            thinking_blocks[i]["signature"] = dl.get("signature", "")
                     if dl.get("type") == "input_json_delta" and i in tool_blocks:
                         tool_blocks[i]["json"] += dl.get("partial_json", "")
                     if i not in blocks_map:
@@ -1309,6 +1317,8 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     )
                 elif t == "content_block_stop":
                     i = ev["index"]
+                    if i in thinking_blocks:
+                        model_turn.append(thinking_blocks[i])
                     if i in text_acc and text_acc[i].strip():
                         model_turn.append({"type": "text", "text": text_acc[i].strip()})
                     if i not in blocks_map:

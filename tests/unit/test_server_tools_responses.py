@@ -939,3 +939,14 @@ def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
     assert u["input_tokens_details"]["cached_tokens"] == 1000
     sums = m["x_yunshu"]["server_tools"]
     assert (sums["input_tokens"], sums["cached_tokens"]) == (2200, 1900)
+
+
+def test_server_round_replays_reasoning(make):
+    search.set_provider_for_tests(FakeSearch())
+    c, inner = make(
+        [[reasoning("consider"), call("web_search", {"query": "q"})], [text("done")]]
+    )
+    assert c.post("/v1/responses", json=body([WS])).status_code == 200
+    items = inner.requests[1].input
+    item = next(i for i in items if i.type == "reasoning")
+    assert item.model_dump(exclude_none=True)["summary"][0]["text"] == "consider"

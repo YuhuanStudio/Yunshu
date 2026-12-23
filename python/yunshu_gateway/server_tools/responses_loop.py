@@ -1302,6 +1302,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             swallowed: dict[int, dict] = {}
             ann_stash: dict[tuple[int, int], list[dict]] = {}
             round_text = ""
+            round_reasoning: list[dict] = []
             client_call = False
             # a stream's logprobs ride on the deltas; the finished message item holds none
             logprobs: dict[tuple[int, int], list] = {}
@@ -1398,6 +1399,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                         ev = {**ev, "part": part}
                     elif t == "response.output_item.done":
                         it = dict(ev.get("item") or {})
+                        if it.get("type") == "reasoning":
+                            round_reasoning.append(it)
                         if it.get("type") == "message":
                             parts = []
                             for ci, p in enumerate(it.get("content") or []):
@@ -1458,6 +1461,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
                 break
 
             # ── announce, execute, finish this round's server calls ──────────────────────
+            hist.extend(round_reasoning)
             if round_text.strip():
                 hist.append(
                     {

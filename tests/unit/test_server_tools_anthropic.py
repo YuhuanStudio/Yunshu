@@ -871,3 +871,16 @@ def test_a_running_server_tool_sends_pings(make, monkeypatch):
     assert raw.index("event: ping") < raw.index("web_search_tool_result")
     c, _ = make(list(rounds))
     assert c.post("/v1/messages", json=body([WS])).json()["stop_reason"] == "end_turn"
+
+
+def test_server_round_replays_signed_thinking(make):
+    search.set_provider_for_tests(FakeSearch())
+    thought = {"type": "thinking", "thinking": "consider", "signature": "sig"}
+    c, inner = make(
+        [
+            ([thought, call("web_search", {"query": "q"})], "tool_use"),
+            ([text("done")], "end_turn"),
+        ]
+    )
+    assert c.post("/v1/messages", json=body([WS])).status_code == 200
+    assert inner.requests[1].messages[1].content[0] == thought
