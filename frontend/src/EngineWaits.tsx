@@ -44,7 +44,24 @@ const reasonKeys: Record<string, string> = {
   "a timing measurement is running": "timing",
   "memory is being given back": "memoryReturn",
   waiting: "waiting",
+  "host memory pressure is critical": "pressure",
 };
+
+function reasonText(reason: string): string {
+  const key = reasonKeys[reason];
+  if (key) return tr(`diagnostics.waits.reason.${key}`);
+  let match = /^waits for (.+)$/.exec(reason);
+  if (match) return t("diagnostics.waits.reason.job", { job: match[1] });
+  match = /^swap grew ([\d.]+) GiB$/.exec(reason);
+  if (match) return t("diagnostics.waits.reason.swap", { size: match[1] });
+  match = /^needs ([\d.]+) GiB, ([\d.]+) GiB is free for background work$/.exec(reason);
+  if (match) return t("diagnostics.waits.reason.backgroundMemory", { need: match[1], free: match[2] });
+  match = /^needs ([\d.]+) GiB, headroom ([\d.]+) GiB \(keeping ([\d.]+) GiB free\)$/.exec(reason);
+  if (match) return t("diagnostics.waits.reason.headroom", { need: match[1], free: match[2], reserve: match[3] });
+  match = /^needs ([\d.]+) GiB, ([\d.]+) GiB free; waiting up to ([\d.]+) s for other programs$/.exec(reason);
+  if (match) return t("diagnostics.waits.reason.otherPrograms", { need: match[1], free: match[2], seconds: match[3] });
+  return reason;
+}
 
 export function EngineWaits({ status }: { status: Engine["status"] }) {
   const raw = status as unknown as {
@@ -72,9 +89,7 @@ export function EngineWaits({ status }: { status: Engine["status"] }) {
                   title={w.reason}
                 >
                   {" · "}
-                  {reasonKeys[w.reason]
-                    ? t(`diagnostics.waits.reason.${reasonKeys[w.reason]}`)
-                    : w.reason}
+                  {reasonText(w.reason)}
                 </span>
               </li>
             ))}

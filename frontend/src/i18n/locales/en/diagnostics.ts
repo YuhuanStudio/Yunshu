@@ -284,6 +284,12 @@ const diagnostics: Shape<typeof zh> = {
   "waits.reason.timing": "A timing measurement is running",
   "waits.reason.memoryReturn": "Memory is being released",
   "waits.reason.waiting": "Waiting",
+  "waits.reason.pressure": "Host memory pressure is critical",
+  "waits.reason.job": "Waiting for {job}",
+  "waits.reason.swap": "Swap grew by {size} GiB",
+  "waits.reason.backgroundMemory": "Needs {need} GiB; {free} GiB is free for background work",
+  "waits.reason.headroom": "Needs {need} GiB; headroom {free} GiB (keeping {reserve} GiB free)",
+  "waits.reason.otherPrograms": "Needs {need} GiB; {free} GiB free; waiting up to {seconds} s for other programs",
   "waits.apcFullRestore": "Full prefix cache restore",
   "waits.specOffGrammar":
     "Speculative decoding disabled for constrained output",
