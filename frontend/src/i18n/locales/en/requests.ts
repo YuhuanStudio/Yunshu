@@ -424,7 +424,6 @@ const requests: Shape<typeof zh> = {
   "tile.calmPaused": "Paused",
   "tile.calmRestarting": "Engine restarting",
   "footer.calm": "{state}: the list updates by itself when it ends.",
-  "history.limited":
-    "History is partial: this console may read only its own requests from the engine. Give it an admin key (YUNSHU_CONSOLE_ENGINE_TOKEN) to record all of them.",
+  "history.limited": "History is partial: this console may read only its own requests from the engine. Give it an admin key (YUNSHU_CONSOLE_ENGINE_TOKEN) to record all of them.",
 };
 export default requests;

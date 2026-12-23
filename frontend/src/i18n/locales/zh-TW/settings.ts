@@ -111,8 +111,7 @@ const settings = {
     "實驗性設定是暫時的，量測後可能被移除或改成預設，行為也未必穩定。確定要修改這些設定？",
   "config.experimentalConfirm": "確定修改",
   "config.sensitiveTitle": "變更涉及安全的設定",
-  "config.sensitiveBody":
-    "這項設定決定主控台與用戶端能碰到什麼（例如內嵌程式代理可以工作的目錄）。確定要變更嗎？",
+  "config.sensitiveBody": "這項設定決定主控台與用戶端能碰到什麼（例如內嵌程式代理可以工作的目錄）。確定要變更嗎？",
   "config.sensitiveConfirm": "確定變更",
   "config.sum.title": "已儲存",
   "config.sum.previewTitle": "預覽（尚未儲存）",

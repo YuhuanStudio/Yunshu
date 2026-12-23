@@ -44,7 +44,7 @@ const docs: Shape<typeof zh> = {
   "toc.title": "本页内容",
   "nav.back": "返回控制台",
   "nav.reference": "交互式 API 参考（OpenAPI）",
-  pager: "上一页与下一页",
+  "pager": "上一页与下一页",
   prev: "上一页",
   next: "下一页",
   copyLink: "复制此段落的链接",

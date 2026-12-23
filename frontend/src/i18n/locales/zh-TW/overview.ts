@@ -69,8 +69,7 @@ const overview = {
   "stats.ageShort": "{age}前",
   "stats.prefixRate": "前綴命中率",
   "stats.metal": "Metal 記憶體",
-  "stats.scope":
-    "解碼、預填、首 token 延遲與前綴命中率只計文字與視覺模型；語音、圖像、嵌入模型見下方各自的卡片。記憶體為所有已載入模型。",
+  "stats.scope": "解碼、預填、首 token 延遲與前綴命中率只計文字與視覺模型；語音、圖像、嵌入模型見下方各自的卡片。記憶體為所有已載入模型。",
   "stats.metalSub": "實體 {total} GB · 峰值 {peak} GB",
   "hero.decode": "解碼即時合計速度 · tok/s",
   "hero.prefill": "預填即時合計速度 · tok/s",
@@ -108,8 +107,7 @@ const overview = {
   "perf.noteLocal":
     "本頁開啟後採樣（此引擎沒有提供歷史） · {n} 筆 · 中斷期間不補資料",
   "throughput.title": "吞吐觀測",
-  "throughput.desc":
-    "文字模型的解碼與預填即時合計速度 · 沒有請求時留白 · tok/s",
+  "throughput.desc": "文字模型的解碼與預填即時合計速度 · 沒有請求時留白 · tok/s",
   "throughput.metric": "吞吐指標",
   "throughput.compare": "比較",
   "throughput.aria": "吞吐速度時序圖，單位 tok/s",
@@ -324,10 +322,8 @@ const overview = {
   "models.pick": "圖表中的模型",
   "models.chartAria": "各模型時序圖",
   "quick.snippetModel": "範例使用的模型",
-  "tip.hitZero":
-    "0% 表示這些請求沒有命中已快取的前綴：提示詞各不相同，或共用的部分短於快取區塊（Qwen3.5 / Flash-Next 以外的層以 2048 token 為一格存檢查點，較短的共用前綴不會被存）。",
-  "host.reason.telemetry_disabled":
-    "主機遙測已關閉。設定 YUNSHU_TELEMETRY=on（或以 --observe 啟動）後，這裡會顯示功耗、GPU 與溫度。",
+  "tip.hitZero": "0% 表示這些請求沒有命中已快取的前綴：提示詞各不相同，或共用的部分短於快取區塊（Qwen3.5 / Flash-Next 以外的層以 2048 token 為一格存檢查點，較短的共用前綴不會被存）。",
+  "host.reason.telemetry_disabled": "主機遙測已關閉。設定 YUNSHU_TELEMETRY=on（或以 --observe 啟動）後，這裡會顯示功耗、GPU 與溫度。",
   "strip.prefillWorking": "預填 {total} 個 token · 已 {time}",
   "chart.collectingWhy": "正在讀取提示詞；開始輸出後曲線就會出現。",
   "speed.notStarted": "尚未開始",
@@ -346,8 +342,7 @@ const overview = {
   "health.reason.servingPaused": "推論請求一律拒絕（{reason}）",
   "resume.action": "恢復服務",
   "resume.title": "要恢復服務嗎？",
-  "resume.description":
-    "這是有人刻意暫停的，通常是為了量測或升級。恢復後會中斷該工作，並重新載入暫停前的模型。",
+  "resume.description": "這是有人刻意暫停的，通常是為了量測或升級。恢復後會中斷該工作，並重新載入暫停前的模型。",
   "resume.keep": "保持暫停",
   "resume.failed": "無法恢復服務",
   "models.metalGb": "Metal 記憶體（GB）",

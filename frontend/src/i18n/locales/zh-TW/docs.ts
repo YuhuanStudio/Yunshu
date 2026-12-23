@@ -41,7 +41,7 @@ const docs = {
   "toc.title": "本頁內容",
   "nav.back": "返回控制台",
   "nav.reference": "互動式 API 參考（OpenAPI）",
-  pager: "上一頁與下一頁",
+  "pager": "上一頁與下一頁",
   prev: "上一頁",
   next: "下一頁",
   copyLink: "複製此段落的連結",
