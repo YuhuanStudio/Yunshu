@@ -187,3 +187,11 @@ def test_long_apc_paths_need_a_restore_past_the_threshold_from_the_right_tier(tm
         "ram"  # an SSD cell that hit the RAM tier scored nothing it names
     )
     assert "SSD-tier" in quality.engaged("apc_ssd_prefill", ssd)
+
+
+def test_the_shared_cell_needs_rows_decoding_together(
+    tmp_path,
+):
+    solo = _long_cells(tmp_path, share_steps=3)
+    assert "decoded together" in quality.engaged("apc_shared_decode", solo)
+    assert "no apclong request" in quality.engaged("apc_long_decode", {})

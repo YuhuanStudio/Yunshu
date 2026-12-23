@@ -42,9 +42,11 @@ SETTINGS_E = {
     **SETTINGS_C,
     "YUNSHU_APC_DISK": "1",
 }  # apcssd: the seeds persist, a restarted server hits them on the SSD tier
+SETTINGS_F = SETTINGS_C  # apcshare: concurrent rows over one restored prefix
 OWN_HOME = (
     "D",
     "E",
+    "F",
     "I",
 )  # servers that keep a HOME under --out (checkpoints are tens of GiB at most): never the internal disk
 HOME_HEADROOM = 16 * 2**30  # room a cell's checkpoints need above the APC disk reserve
@@ -97,6 +99,7 @@ EXPECT = {  # request group -> the paths its records land in
     "apc": ("apc_prefill", "apc_decode"),
     "apclong": ("apc_long_prefill", "apc_long_decode"),
     "apcssd": ("apc_ssd_prefill", "apc_ssd_decode"),
+    "apcshare": ("apc_shared_decode",),
     "ref": ("ref",),
     **qask.RECORDED,
 }
@@ -263,7 +266,7 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True)
     p.add_argument(
         "--server",
-        choices=["A", "B", "C", "D", "E", "ref", *qask.SETTINGS],
+        choices=["A", "B", "C", "D", "E", "F", "ref", *qask.SETTINGS],
         required=True,
     )
     p.add_argument("--paths", default="")
@@ -323,6 +326,7 @@ def main(argv=None) -> int:
         "C": SETTINGS_C,
         "D": SETTINGS_D,
         "E": SETTINGS_E,
+        "F": SETTINGS_F,
         **qask.SETTINGS,
         "ref": SETTINGS_REF,
     }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))

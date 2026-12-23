@@ -43,7 +43,7 @@ ANNOTATIONS = (
 )  # gpuq stamps every dict of a job's JSON output with where it ran
 EXIT = {"PASS": 0, "FAIL": 1, "INCONCLUSIVE": 2, "PENDING": 3}
 RANK = {"PASS": 0, "INCONCLUSIVE": 1, "FAIL": 2}
-SERVERS = ("A", "B", "C", "D", "E")
+SERVERS = ("A", "B", "C", "D", "E", "F")
 REF_SHARDS = 5
 JOB_TIMEOUT_MIN = 20
 
@@ -87,6 +87,7 @@ LONG_APC = {  # path -> (request group, server) of the long APC cells (restored 
     "apc_long_decode": ("apclong", "D"),
     "apc_ssd_prefill": ("apcssd", "E"),
     "apc_ssd_decode": ("apcssd", "E"),
+    "apc_shared_decode": ("apcshare", "F"),
 }
 LONG_KINDS = tuple(k for k, _ in dict.fromkeys(LONG_APC.values()))
 
@@ -502,7 +503,7 @@ def long_apc_engaged(path: str, eng: dict) -> str | None:
     and the concurrent cell had rows decoding together."""
     from kldcap import qplan
 
-    kind, _ = LONG_APC[path]
+    kind, server = LONG_APC[path]
     cells = {w: c for w, c in (eng.get("cells") or {}).items() if c.get("kind") == kind}
     if not cells:
         return f"no {kind} request recorded what it restored"
@@ -511,6 +512,9 @@ def long_apc_engaged(path: str, eng: dict) -> str | None:
         return f"{kind}: restored below {qplan.MIN_RESTORED} tokens: {low}"
     if kind == "apcssd" and any(c.get("tier") != "ssd" for c in cells.values()):
         return "apcssd: a request was not an SSD-tier hit"
+    srv = (eng.get("by_server") or {}).get(server) or {}
+    if kind == "apcshare" and srv.get("rows_shared_steps", 0) < qplan.MIN_SHARED_STEPS:
+        return f"apcshare: rows decoded together in only {srv.get('rows_shared_steps', 0)} steps"
     return None
 
 
@@ -873,6 +877,10 @@ def judge_candidate(
     per: dict = {}
     pairs: dict = {}
     for p in qjudge.PATHS:
+        if p == "apc_shared_decode":
+            # three concurrent rows with private restores: the `rows` path's arithmetic, not judged on its own
+            print("apc_shared_decode: skipped, the shared restore it measured was removed")
+            continue
         sb = qjudge.arm_scores(ref, dirs["base"], "id", p)
         sc = qjudge.arm_scores(ref, dirs["cand"], "id", p)
         if sb is None or sc is None:

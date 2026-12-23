@@ -19,6 +19,8 @@ Paths (the categories of the gate; each must pass):
                 threshold (the long windows; D; APC on)
   apc_ssd_prefill / apc_ssd_decode     the same behind an SSD-tier hit of that prefix after a server restart on the same HOME (the
                 promotion path; E; APC and its disk tier on)
+  apc_shared_decode   the decode of three rows over ONE restored prefix at once (shared K/V rows; F; APC on); the prefill is not
+                recorded (several requests of one group)
 """
 
 from __future__ import annotations
@@ -47,11 +49,21 @@ STEPS = {
     # fingerprint so no stale-plan capture is ever reused (quality.py).
     "apclong": 768,
     "apcssd": 768,
+    "apcshare": 128,
 }
 APC_LONG = (
     "apclong",
     "apcssd",
+    "apcshare",
 )  # APC cells over the long windows: the restored prefix is past the shared-prefix threshold
+SHARE_ROWS = (
+    0,
+    512,
+    1024,
+)  # the rows of an apcshare set cut this many tokens before the first row's cut: one seed, three suffixes
+MIN_SHARED_STEPS = (
+    50  # decode steps with >= 2 rows live that the apcshare server must show
+)
 MIN_RESTORED = 4096  # a long-cell restore below this shares nothing (the family's two-segment threshold)
 ROWS = 4  # rows of one concurrent set
 PER_DOMAIN = {"plain": 7, "rows": 4, "chunk": 3, "spec": 3, "apc": 3}
@@ -69,6 +81,7 @@ GROUPS = {
     "C": ("apc",),
     "D": ("apclong",),
     "E": ("apcssd",),
+    "F": ("apcshare",),
 }  # one server (one gpuq job) per group; APC is a server setting
 PATHS = (
     "prefill",
@@ -84,6 +97,7 @@ PATHS = (
     "apc_long_decode",
     "apc_ssd_prefill",
     "apc_ssd_decode",
+    "apc_shared_decode",
 )
 SCORED = {  # (request group, kind of record) -> the path the record is scored under
     ("plain", "prefill"): "prefill",
@@ -99,6 +113,7 @@ SCORED = {  # (request group, kind of record) -> the path the record is scored u
     ("apclong", "decode"): "apc_long_decode",
     ("apcssd", "prefill"): "apc_ssd_prefill",
     ("apcssd", "decode"): "apc_ssd_decode",
+    ("apcshare", "decode"): "apc_shared_decode",
     ("ref", "prefill"): "ref",
 }
 TAIL = 24  # ids of a prefix's end that name its request inside the engine
@@ -250,12 +265,38 @@ def build(tok, rows: list[dict], kind: str) -> list[Group]:
                 seed=True,
             )
             out.append(Group(kind, [seed]))
+            if kind == "apcshare":
+                req.record_prefill = False
+                out.append(Group(kind, share_rows(tok, w, ids, req), concurrent=True))
+                continue
         out.append(Group(kind, [req]))
     if kind == "rows":
         # concurrent sets: the i-th window of every domain decode together
         sets = [out[i : i + ROWS] for i in range(0, len(out), ROWS)]
         out = [Group(kind, [g.reqs[0] for g in s], concurrent=True) for s in sets]
     return out
+
+
+def share_rows(tok, w: dict, ids: list[int], first: Req) -> list[Req]:
+    """The rows of an apcshare set: the first row's request and ``len(SHARE_ROWS) - 1`` more over the same window, each cutting earlier, so
+    they restore ONE seed prefix and have different suffixes (and different prompt tails for ``Plan.match``). A later row's record id is
+    ``<window>@<letter>``; it joins the reference of the window."""
+    rows = [first]
+    for k, back in enumerate(SHARE_ROWS[1:], start=1):
+        cut = stable_cut(tok, ids, first.prompt_len - back)
+        forced = ids[cut : cut + len(first.forced)]
+        rows.append(
+            Req(
+                f"{w['id']}@{'bcdefgh'[k - 1]}",
+                tok.decode(ids[:cut]),
+                cut,
+                ids[:cut],
+                forced,
+                ids[cut - TAIL : cut],
+                len(forced),
+            )
+        )
+    return rows
 
 
 def ref_wid(wid: str) -> str:
