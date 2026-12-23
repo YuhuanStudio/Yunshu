@@ -2192,8 +2192,16 @@ class RoundDriver:
             and row.req.cache_store
             and len(row.context) > len(row.req.ids)
         )
+        # a state no key can vouch for is never stored: a window that could not be undone (``broken``), or a next
+        # step that failed to queue (a recurrent state has no offset to roll back or to check)
+        failure = self._ahead_failure
+        if row.broken or (failure is not None and row in failure[1]):
+            return
         if not alone and not (
-            wanted and (self.reply_room is None or self.reply_room(row))
+            wanted
+            and (
+                self.reply_room is None or self.reply_room(row, self._reply_bytes(row))
+            )
         ):
             return
         # rows in shared slots (the packed set, whatever its prefill returns) give their K/V back as a copy; the

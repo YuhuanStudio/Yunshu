@@ -1919,32 +1919,37 @@ class BatchRunner(SliceHost):
             )
         return True
 
-    def _reply_room(self, row: Any) -> bool:
-        """Whether to copy a finished row's K/V out beside other rows: replies are stored for the next turn, and the
-        host has room for one more copy (the row's shared slots stay)."""
-        if settings.get("YUNSHU_NEXT_TURN_PREFILL") != "decode":
+    def _reply_room(self, row: Any, nbytes: int) -> bool:
+        """Whether to copy a finished row's K/V out while other rows wait on the step: the store would take the reply,
+        the copy is short enough (``BESIDE_COPY_MAX_BYTES``), and the host has it free beyond the reserve and what
+        running requests are still promised."""
+        if self._reply_refusals(row):
+            return False
+        # a reply held now is stored when this one takes its place, which may copy it: the same bound
+        if max(nbytes, self.held_decode_bytes()) > BESIDE_COPY_MAX_BYTES:
+            engagement.count("reply_cache_copy_too_long")
             return False
         gate = getattr(self, "memory_gate", None)
         if gate is None:
             return True
+        gate.forget()  # the last reading may predate another row's copy
         room = gate.available()
-        return room is None or gate.estimate(int(row.n), 0) <= room
+        if room is None:
+            return True
+        return nbytes <= room - self.ledger.committed_bytes() - gate.reserve
 
-    def _driver_store_decode(self, row: Any) -> bool:
-        """Round driver hook: a row of a driver leaves finished, its K/V in its own
-        caches (the driver's rows never reach ``_finish``). The same deferred store as the
-        speculative lane's. True: the store holds the buffers, the driver must not pool them (the
-        flush offers them)."""
+    def _reply_refusals(self, row: Any) -> list[str]:
+        """Why the reply store would not take this row's cache, asked before anything is copied."""
         job = row.req.handle
         if (
             settings.get("YUNSHU_NEXT_TURN_PREFILL") != "decode"
             or row.apc is None
             or not row.req.use_apc
         ):
-            return False
+            return ["the prefix cache is off for this reply"]
         if self._reasoning_tail_skipped(row):
-            return False
-        skip = [
+            return ["reasoning the client does not send back"]
+        return [
             why
             for why, bad in (
                 ("cache_store off", not row.req.cache_store),
@@ -1954,7 +1959,6 @@ class BatchRunner(SliceHost):
                     POLICY.is_background(getattr(job, "priority", 0))
                     and self._holds_interactive_reply(),
                 ),
-                ("MTP batch row", row.cache is None),
                 (
                     # int8 reply caches are not handed to the follow-up (its turn-2 output was
                     # wrong); the prefix cache stays bf16 and the follow-up re-prefills the reply
@@ -1967,6 +1971,21 @@ class BatchRunner(SliceHost):
                     "quantized KV",
                     bool(getattr(row, "kv_quantized", False)),
                 ),
+                ("no reply tokens", len(row.context) <= len(row.req.ids)),
+            )
+            if bad
+        ]
+
+    def _driver_store_decode(self, row: Any) -> bool:
+        """Round driver hook: a row of a driver leaves finished, its K/V in its own
+        caches (the driver's rows never reach ``_finish``). The same deferred store as the
+        speculative lane's. True: the store holds the buffers, the driver must not pool them (the
+        flush offers them)."""
+        job = row.req.handle
+        skip = self._reply_refusals(row) or [
+            why
+            for why, bad in (
+                ("MTP batch row", row.cache is None),
                 (
                     "MTP head row without its head cache",
                     bool(
@@ -1976,7 +1995,6 @@ class BatchRunner(SliceHost):
                         and getattr(row, "head_cache", None) is None
                     ),
                 ),
-                ("no reply tokens", len(row.context) <= len(row.req.ids)),
             )
             if bad
         ]
@@ -2030,7 +2048,8 @@ class BatchRunner(SliceHost):
             # it ran alone but re-prefill it when another reply finished first, and decode
             # state and a re-prefill differ in the last bits: concurrent != solo output.
             logger.info("decode cache stored early: a newer reply finished first")
-            self._flush_decode_cache()
+            # no standing copy: the newer reply takes the standing slot right after
+            self._flush_decode_cache(stand=False)
         coordinator = getattr(group.gen, "apc", None)
         if coordinator is not None and hasattr(coordinator, "take_standing"):
             unclaimed = (
@@ -3955,7 +3974,10 @@ def _stage_standing(group: Any, job: Any, caches: list, *, copy: bool = False) -
         return False
     salt = getattr(group, "driver_salt", None)
     salt = int(job.apc_salt or 0) if salt is None else int(salt)
-    offer((list(_keys(job)) + list(job.generated))[:n], rows, extra_hash=salt)
+    reply = getattr(group, "reply_tokens", None)
+    if reply is None:
+        reply = list(_keys(job)) + list(job.generated)
+    offer(reply[:n], rows, extra_hash=salt)
     logger.info("decode cache standing after its store: %d tokens", n)
     return True
 
