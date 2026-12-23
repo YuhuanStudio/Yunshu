@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import os
+import tempfile
 from array import array
 from typing import cast
+
+from . import paths
 
 
 def starts_with(tokens, stored) -> bool:
@@ -33,15 +38,43 @@ _CHUNK = 1024
 _HASH_FROM = 4096
 
 
-def prefix_hashes(tokens) -> dict[str, str]:
-    """``{"4096": hex, "8192": hex, ...}``: a 64-bit hash of the first N prompt tokens for each doubling N the prompt
-    reaches. Two logged requests share at least N tokens when their hashes at N are equal, so overlap can be measured
-    from the serve log, which holds no text and no token ids."""
+def _log_key() -> bytes | None:
+    """This installation's random key for the serve log's prefix hashes, made on first use (0600)."""
+    path = paths.home() / "serve_log.key"
+    try:
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            fd, tmp = tempfile.mkstemp(dir=path.parent)  # 0600
+            try:
+                os.write(fd, os.urandom(32))
+                os.close(fd)
+                with contextlib.suppress(FileExistsError):
+                    os.link(tmp, path)
+            finally:
+                os.unlink(tmp)
+        key = path.read_bytes()
+    except OSError:
+        return None
+    return key if len(key) == 32 else None
+
+
+def prefix_hashes(tokens, salt: int | None = None) -> dict[str, str]:
+    """``{"4096": hex, "8192": hex, ...}``: a keyed 64-bit hash of the first N prompt ids for each doubling N the prompt
+    reaches. Two lines of one installation's log share at least N ids when their hashes at N are equal, so overlap can
+    be measured from the serve log, which holds no text and no token ids; without the key a guess of a prompt cannot
+    be checked against it. ``salt``: a media request's content identity (another picture is another prefix)."""
     out: dict[str, str] = {}
-    digest = hashlib.blake2b(digest_size=8)
+    if len(tokens) < _HASH_FROM:
+        return out
+    key = _log_key()
+    if key is None:
+        return out
+    digest = hashlib.blake2b(digest_size=8, key=key)
+    if salt is not None:
+        digest.update(str(salt).encode())
     done, size = 0, _HASH_FROM
     while size <= len(tokens):
-        digest.update(array("I", tokens[done:size]).tobytes())
+        digest.update(array("q", tokens[done:size]).tobytes())
         out[str(size)] = digest.copy().hexdigest()
         done, size = size, size * 2
     return out

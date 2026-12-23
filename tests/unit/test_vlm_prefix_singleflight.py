@@ -72,23 +72,30 @@ def test_prefill_progress_is_not_a_publication_receipt():
     r._prefix_producers = [(a, [8192])]
     assert r._prefix_wait(b)
     ready[0] = True
-    assert r._prefix_wait(b)  # asked a moment ago
-    r.PUBLISHED_POLL_S = 0.0
+    assert r._prefix_wait(b)  # the receipt is asked once per point
+    a.stats.t_first = 1.0
     assert not r._prefix_wait(b)
 
 
-def test_wait_is_taken_only_while_the_producer_is_within_twice_the_shared_prefix():
+def test_wait_is_taken_only_while_the_producer_is_within_twice_what_is_gained():
     r = runner()
     a = job(list(range(40000)))
-    b = job(list(range(9000)) + [99999])  # shares 9000 tokens, checkpoint at 8192
     r._prefix_producers = [(a, [8192])]
-    assert not r._prefix_wait(b)  # 40000 to go: prefill the 8192 now
+
+    def waits():  # a new follower each time: a wait once taken is not judged again
+        # shares 9000 tokens, checkpoint at 8192
+        return r._prefix_wait(job(list(range(9000)) + [99999]))
+
+    assert not waits()  # 40000 to go: prefill the 8192 now
     a.stats.prefill_done = 40000 - 2 * 8192
-    assert r._prefix_wait(b)
-    a.stats.cached_tokens, a.stats.prefill_done = 4096, 40000 - 2 * 8192 - 4096
-    assert r._prefix_wait(b)
+    assert waits()
     a.stats.prefill_done -= 1
-    assert not r._prefix_wait(b)
+    assert not waits()
+    # the leader restored 4096, so can this request: only 4096 are to be gained
+    a.stats.cached_tokens, a.stats.prefill_done = 4096, 40000 - 4096 - 2 * 4096
+    assert waits()
+    a.stats.prefill_done -= 1
+    assert not waits()
 
 
 def test_driver_job_registers_its_planned_checkpoints_as_a_producer():
@@ -164,15 +171,13 @@ def test_no_wait_behind_another_namespace_or_background_work():
     a, b = job(ids), job(ids)
     r._prefix_producers = [(a, [2048])]
     assert r._prefix_wait(b)
+    b = job(ids)
     b.adapter = "lora-x"
     assert not r._prefix_wait(b)
-    b.adapter = None
     a.priority = -1
-    assert not r._prefix_wait(b)
-    b.priority = -1
-    assert r._prefix_wait(b)
+    assert not r._prefix_wait(job(ids))
     # a follower that drafts differently reads another cache namespace
-    a.priority = b.priority = 0
+    a.priority = 0
     a.apc_salt = 11
     drv = SimpleNamespace(
         will_draft=lambda **kw: kw["draft"], apc_salt=lambda e, d, n: 11 if d else 12
@@ -180,3 +185,98 @@ def test_no_wait_behind_another_namespace_or_background_work():
     for follower, drafts, waits in ((job(ids), True, True), (job(ids), False, False)):
         follower.driver, follower.allow_draft = drv, drafts
         assert r._prefix_wait(follower) is waits
+
+
+def follower(ids, n=8192, *, leader=None, cached=0, ready=None):
+    """A runner with one leader that plans a checkpoint at ``n``, and a follower of the same prompt."""
+    r = runner()
+    a, b = job(leader if leader is not None else ids), job(ids)
+    a.stats.cached_tokens = cached
+    if ready is not None:
+        r.apc_manager.checkpoint_ready = lambda keys, salt: len(keys) in ready
+    r._prefix_producers = [(a, [n])]
+    return r, a, b
+
+
+def test_what_is_already_cached_is_not_a_reason_to_wait():
+    ids = list(range(64000))
+    r, _a, b = follower(
+        ids, 64000 - 8, leader=ids + list(range(90000)), cached=60000
+    )  # 94,000 tokens of the leader's own, to save 4,000
+    assert not r._prefix_wait(b)
+
+
+def test_a_request_that_never_reads_the_cache_does_not_wait():
+    ids = list(range(9000))
+    for change in (
+        {"prompt_logprobs": 1},
+        {"priority": -1},
+        {"cache_plan": {"writes": [], "points": []}},
+        {"speech_tap": SimpleNamespace(needs_full_prefill=True)},
+    ):
+        r, a, b = follower(ids)
+        a.priority = change.get("priority", 0)
+        for k, v in change.items():
+            setattr(b, k, v)
+        assert not r._prefix_wait(b), change
+
+
+def test_a_reference_checkpoint_is_waited_for_until_the_join_and_never_to_the_end():
+    ids = list(range(9000))
+    mode, pending = ["join"], ["join"]
+    r, a, b = follower(ids)
+    a.driver = SimpleNamespace(
+        planned_checkpoints=None,
+        will_draft=lambda **kw: False,
+        apc_salt=lambda e, d, n: None,
+        late_publication=lambda h, n: mode[0],
+        reference_pending=lambda h, n: pending[0],
+    )
+    a.apc_salt = None
+    assert r._prefix_wait(b)
+    a.stats.t_first = 1.0
+    assert r._prefix_wait(b)  # published at the leader's next step, not yet
+    late = job(ids)
+    late.driver = None
+    assert r._prefix_wait(late)  # an arrival between first token and join
+    pending[0] = None
+    assert not r._prefix_wait(b)
+    mode[0] = "end"
+    a.stats.t_first = 0.0
+    assert not r._prefix_wait(job(ids))
+
+
+def test_one_wait_under_one_deadline(monkeypatch):
+    from yunshu_engine import batch_runner
+
+    now = [100.0]
+    monkeypatch.setattr(batch_runner.time, "monotonic", lambda: now[0])
+    ids = list(range(9000))
+    r, a, b = follower(ids, ready=[])
+    assert r._prefix_wait(b)
+    now[0] += 17.9  # twice 9000 tokens at 1000 a second
+    assert r._prefix_wait(b)
+    now[0] += 0.2
+    assert not r._prefix_wait(b)
+    c = job(ids)
+    r._prefix_producers = [(c, [8192])]  # a new leader
+    assert not r._prefix_wait(b)
+
+
+def test_a_dead_producer_hands_over_and_a_published_point_releases_for_good():
+    ids = list(range(20000))
+    ready: list = []
+    r, a, b = follower(ids, ready=ready)
+    a.stats.prefill_done = 8000
+    assert r._prefix_wait(b)
+    a.abandoned = True
+    second = job(ids)
+    second.stats.prefill_done = 8000
+    r._prefix_producers = [(second, [8192])]
+    assert r._prefix_wait(b)
+    deadline = b.__dict__["_wait"][2]
+    third = job(ids)
+    r._prefix_producers = [(third, [16384])]  # a longer one: not waited for
+    second.stats.t_first = 1.0
+    assert not r._prefix_wait(b) and deadline
+    assert not r._prefix_wait(b)

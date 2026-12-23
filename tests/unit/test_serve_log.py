@@ -212,3 +212,19 @@ def test_prefix_hashes_are_logged_and_only_hashes_are():
         is None
     )
     assert serve_log.history_row(ev)["request_id"]
+
+
+def test_prefix_hashes_are_keyed_per_installation_and_tell_media_apart(
+    monkeypatch, tmp_path
+):
+    from yunshu_engine import paths, token_prefix
+
+    ids = list(range(5000))
+    monkeypatch.setattr(paths, "home", lambda: tmp_path / "one")
+    a = token_prefix.prefix_hashes(ids)
+    assert a == token_prefix.prefix_hashes(ids)
+    assert (tmp_path / "one" / "serve_log.key").stat().st_mode & 0o777 == 0o600
+    assert token_prefix.prefix_hashes(ids, 1) != token_prefix.prefix_hashes(ids, 2)
+    assert token_prefix.prefix_hashes([1 << 40] * 5000)
+    monkeypatch.setattr(paths, "home", lambda: tmp_path / "two")
+    assert token_prefix.prefix_hashes(ids) != a

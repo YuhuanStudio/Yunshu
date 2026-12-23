@@ -2,7 +2,8 @@
 
 One JSON line per finished generation request: timestamps, route and dialect, model id,
 token counts, TTFT, decode speed, speculative mode and acceptance, cache tier, finish reason,
-concurrency at start and end, the arm label (for a future A/B) and the engine build id.
+concurrency at start and end, the arm label (for a future A/B), the engine build id and, for
+long prompts, hashes of the prompt's prefix under a key only this installation holds.
 
 Privacy is structural, not a filter: :func:`event_from_stats` builds the event from a fixed
 whitelist of numeric fields and short enumerated / sanitised labels. Prompts, outputs, token
