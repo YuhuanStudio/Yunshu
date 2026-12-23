@@ -16,6 +16,7 @@ import itertools
 import json
 import os
 import signal
+import socket
 import sys
 import threading
 import time
@@ -59,6 +60,19 @@ def summarize(rows: list[dict]) -> dict:
         "cached_tokens": sum(r["cached"] for r in done),
         "prefilled_tokens": sum(r["prompt_tokens"] - r["cached"] for r in done),
     }
+
+
+def free_port() -> int:
+    """The first free port of 18990-18999: another line's server may hold one."""
+    for port in range(18995, 18989, -1):
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        return port
+    raise SystemExit("no free port in 18990-18999")
 
 
 def rate(marks: list[tuple[float, int]], start: float, end: float) -> float:
@@ -175,13 +189,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
     ap.add_argument("--work", required=True)
-    ap.add_argument("--port", type=int, default=18995)
+    ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--cells", default=DEFAULT_CELLS)
     ap.add_argument("--stagger", type=float, default=0.05)
     ap.add_argument("--cancel-after", type=float, default=2.0)
     ap.add_argument("--max-tokens", type=int, default=16)
     ap.add_argument("--out", default="")
     a = ap.parse_args()
+    a.port = a.port or free_port()
     cells = parse_cells(a.cells)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import apc_restart_probe as probe
