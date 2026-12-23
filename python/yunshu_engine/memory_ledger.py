@@ -37,6 +37,7 @@ from enum import StrEnum
 from typing import Any, Protocol, cast
 
 from . import settings
+from .apc.shared_budget import SharedBudget
 from .idle_memory import IdleMemory, gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -110,6 +111,7 @@ class _Source:
 # How long a model counts as expected back after a reply that called tools. 4,889 such replies served 12-17 to 12-23:
 # the next turn came within 541 s in 90 % of them, and 1,800 s would cover 1 % more.
 AGENT_TURN_S = 600.0
+
 
 # How long an eviction after a load waits for bytes the SSD writer still holds.
 RECLAIM_WAIT_S = 5.0
@@ -197,6 +199,8 @@ class MemoryLedger:
         self._admitting = (
             0  # non-LLM requests between their admit verdict and their workspace lease
         )
+        # the RAM budget the prefix caches of all loaded models share
+        self.caches = SharedBudget(clock, lambda: self.total(Kind.WEIGHTS))
         # owner -> (when, prompt tokens) of each reply whose tool calls an agent is running now
         self._agent_turns: dict[str, list[tuple[float, int]]] = {}
         self._yieldable: dict = {}  # owner -> bytes background rows hold and would give up
@@ -284,6 +288,7 @@ class MemoryLedger:
     def unregister_source(self, owner: str) -> None:
         with self._lock:
             self._sources.pop(owner, None)
+        self.caches.leave(owner)
 
     def evictable_bytes(self) -> int:
         with self._lock:
