@@ -42,3 +42,13 @@ def test_a_read_error_is_not_damage(tmp_path):
     assert not apc_chunks.chunk_damaged(tmp_path / "chunk_00.apcchunk", "00")
     (tmp_path / "chunk_11.apcchunk").mkdir()  # opening it raises OSError
     assert not apc_chunks.chunk_damaged(tmp_path / "chunk_11.apcchunk", "11")
+
+
+def test_a_chunk_already_in_the_page_cache_is_checked_too(tmp_path, monkeypatch):
+    path = _chunk(tmp_path)
+    raw = bytearray(path.read_bytes())
+    raw[-1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    monkeypatch.setattr(apc_prefetch, "looks_resident", lambda p: True)
+    apc_prefetch.DiskPrefetcher()._run((path,))
+    assert not path.exists()

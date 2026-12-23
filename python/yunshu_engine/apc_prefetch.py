@@ -81,7 +81,7 @@ def warm_files(files: Sequence[Path]) -> int:
 
 
 def drop_damaged_chunk(path: Path) -> None:
-    """A chunk just read from the SSD is checked against the hash in its name before the restore takes it (the
+    """A chunk the restore is about to take is checked (once per process, resident or not) against the hash in its name before the restore takes it (the
     restore itself only checks shapes): a damaged one is removed, so the restore is a miss instead of wrong K/V,
     and the next store writes it again."""
     if apc_chunks.is_chunk(path) and apc_chunks.chunk_damaged(
@@ -136,10 +136,8 @@ class DiskPrefetcher:
         try:
             n = 0
             for path in key:
-                read = warm_files([path])
-                n += read
-                if read:
-                    drop_damaged_chunk(Path(path))
+                n += warm_files([path])
+                drop_damaged_chunk(Path(path))
         except Exception:
             logger.warning("APC prefetch failed", exc_info=True)
             return 0
