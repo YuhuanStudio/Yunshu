@@ -1799,12 +1799,15 @@ class BatchRunner(SliceHost):
         (YUNSHU_NEXT_TURN_PREFILL=decode, user 2026-11-02). Fewer stored tokens than the cache
         holds never happens; a cache that disagrees with the emitted tokens is not stored."""
         coordinator = getattr(group.gen, "apc", None)
-        if coordinator is None or not job.generated or not caches:
+        reply = getattr(group, "reply_tokens", None)
+        if reply is None:
+            reply = list(_keys(job)) + list(job.generated)
+        if coordinator is None or len(reply) <= len(job.ids) or not caches:
             logger.info("decode cache not stored: no APC, no caches or no reply tokens")
             return False
 
         offsets = {n for n in (_held_rows(c) for c in caches) if n is not None}
-        tokens = list(_keys(job)) + list(job.generated)
+        tokens = reply
         if len(offsets) != 1:
             logger.info(
                 "decode cache not stored: attention caches hold %s rows",
@@ -1817,7 +1820,7 @@ class BatchRunner(SliceHost):
                 "decode cache not stored: %d rows held for %d prompt + %d reply tokens",
                 held,
                 len(job.ids),
-                len(job.generated),
+                len(tokens) - len(job.ids),
             )
             return False
         salt = int(job.apc_salt or 0) if salt is None else int(salt)
@@ -1981,7 +1984,14 @@ class BatchRunner(SliceHost):
             logger.info("decode cache not stored: %s", ", ".join(skip))
             return False
         group = SimpleNamespace(
-            gen=SimpleNamespace(apc=row.apc), driver_salt=int(row.salt or 0)
+            gen=SimpleNamespace(apc=row.apc),
+            driver_salt=int(row.salt or 0),
+            # the key, from the row itself: this step's tokens reach the job only after the driver returns, and
+            # another row ending in the same step stores this reply before that
+            reply_tokens=list(
+                row.req.ids if row.req.key_ids is None else row.req.key_ids
+            )
+            + list(row.context[len(row.req.ids) :]),
         )
         if getattr(getattr(job, "driver", None), "dflash", None) is not None:
             # the drafter window is keyed by the target too (window_store.target_salt)
