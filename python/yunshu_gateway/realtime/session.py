@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import inspect
 import json
 import logging
@@ -41,6 +42,7 @@ from . import (
 from . import voice as voices
 from .conversation import Conversation, ConversationItem
 from .events import RealtimeEvent, _ResponseCancel
+from .live_transcript import LiveTurn
 from .session_config import SessionConfig
 from .speech_stream import SentenceFeed, heard, speakable
 
@@ -1001,7 +1003,21 @@ class RealtimeSession:
     ) -> str:
         """``call(on_text)`` (or ``call()`` for a transcriber without ``on_text``) with every piece it decodes sent
         as a ``.delta`` at once; then the rest and ``.completed``. ``first`` runs before the first delta (to announce
-        the item). Returns the transcript ("" sends nothing)."""
+        the item). Returns the transcript ("" sends nothing). A turn that was transcribed while it was spoken
+        (``_feed_live``) only has to finish."""
+        live = self.__dict__.get("_live_turns", {}).pop(item_id, None)
+        if live is not None:
+            text: str = await live.finish()
+            if text is None:  # make it from the whole audio; .completed carries it
+                text = await call(None)
+                text = (
+                    text.get("text", "") if isinstance(text, dict) else str(text or "")
+                )
+            if text:
+                if first is not None:
+                    await first()
+                await self._finish_transcription(item_id, text, live.sent, wav_seconds)
+            return text
         loop = asyncio.get_running_loop()
         pieces: asyncio.Queue[str] = asyncio.Queue()
         task = asyncio.ensure_future(
@@ -1057,6 +1073,80 @@ class RealtimeSession:
                 usage={"type": "duration", "seconds": round(seconds, 2)},
             )
         )
+
+    def _live_transcriber(self):
+        """The session's transcriber when it decodes while the person speaks, else None."""
+        tr = getattr(self.session, "input_audio_transcription", None)
+        if tr is None:
+            return None
+        asr = self._asr_engine(tr)
+        return asr if getattr(asr, "can_stream_live", False) else None
+
+    def _asr_engine(self, tr: dict):
+        """The loaded transcriber the session asked for, else any loaded one."""
+        manager = getattr(self.registry, "model_manager", None)
+        entries = sorted(
+            manager.list_entries() if manager is not None else [],
+            key=lambda e: (
+                bool(tr.get("model"))
+                and getattr(e, "model_id", None) != tr.get("model")
+            ),
+        )
+        return next(
+            (
+                e.engine
+                for e in entries
+                if e.is_loaded and hasattr(e.engine, "transcribe")
+            ),
+            None,
+        )
+
+    async def _feed_live(self) -> None:
+        """Give the turn being spoken to a transcriber that takes audio as it arrives. With server VAD a turn starts
+        at speech_started (with its pre-roll); without it, at the first audio of the buffer."""
+        turns = self.__dict__.setdefault("_live_turns", {})
+        current = self._pending_user_item_id
+        for item_id, turn in list(turns.items()):  # a turn that will not be committed
+            if item_id != current and not turn.audio.closed:
+                turns.pop(item_id).cancel()
+        turn_detection = self.session.turn_detection
+        vad = semantic_turn.is_vad_type(turn_detection)
+        if not self._audio_buffer or (vad and not self._vad_speaking):
+            return
+        turn = turns.get(current) if current else None
+        if turn is None:
+            asr = self._live_transcriber()
+            if asr is None or not await self._check_key():
+                return
+            if current is None:
+                current = self._pending_user_item_id = f"item_{uuid.uuid4().hex[:8]}"
+            rate = (
+                8000
+                if "g711" in str(self.session.input_audio_format).lower()
+                else 24000
+            )
+            start = self._audio_origin
+            if vad:
+                pad = int(turn_detection.get("prefix_padding_ms", 300))
+                start += max(
+                    0,
+                    getattr(self, "_vad_speech_start_offset", 0)
+                    - int(pad / 1000 * rate) * 2,
+                )
+            turn = turns[current] = LiveTurn(
+                asr, rate, start, functools.partial(self._send_delta, current)
+            )
+            tasks = self.__dict__.setdefault("_lane_tasks", set())
+            tasks.add(turn.task)
+            turn.task.add_done_callback(tasks.discard)
+        turn.feed(self._audio_buffer, self._audio_origin)
+
+    def _end_live(self, item_id: str) -> None:
+        """The commit takes the buffer now: the turn being spoken gets its last audio and is over."""
+        turn = self.__dict__.get("_live_turns", {}).get(item_id)
+        if turn is not None:
+            turn.feed(self._audio_buffer, self._audio_origin)
+            turn.audio.close()
 
     async def _send_transcription(self, item_id: str, text: str) -> None:
         """A transcription that arrived in one piece."""
@@ -3160,6 +3250,7 @@ class RealtimeSession:
             # drop the rest instead of letting it fill the cap (overflow error ~3.5 min).
             if not self._vad_speaking:
                 self._trim_idle_audio(turn_detection)
+        await self._feed_live()
 
     def _drop_audio(self, count: int | None = None) -> None:
         """Remove the first ``count`` bytes (all when None) of the input buffer, keeping the timeline origin."""
@@ -3442,6 +3533,7 @@ class RealtimeSession:
 
         # The user item this audio becomes: the id the VAD events already announced (or a
         # fresh one for a manual commit); the item created after the ASR reuses it.
+        self._end_live(self._pending_user_item_id or "")
         _user_item_id = self._pending_user_item_id or f"item_{uuid.uuid4().hex[:8]}"
         self._pending_user_item_id = None
         return audio_data, _user_item_id
@@ -3578,25 +3670,15 @@ class RealtimeSession:
         import tempfile
 
         await asyncio.sleep(0.1)  # a response.create right behind the commit
-        while self._active_response is not None and not self._active_response.done():
+        live = item.item_id in self.__dict__.get("_live_turns", {})  # already decoded
+        while (
+            not live
+            and self._active_response is not None
+            and not self._active_response.done()
+        ):
             await asyncio.wait({self._active_response})
-        manager = self.registry.model_manager
         tr = self.session.input_audio_transcription or {}
-        entries = sorted(
-            manager.list_entries() if manager is not None else [],
-            key=lambda e: (
-                bool(tr.get("model"))
-                and getattr(e, "model_id", None) != tr.get("model")
-            ),
-        )
-        asr = next(
-            (
-                e.engine
-                for e in entries
-                if e.is_loaded and hasattr(e.engine, "transcribe")
-            ),
-            None,
-        )
+        asr = self._asr_engine(tr)
         if asr is None or not self.conversation.has_item(item.item_id):
             return
         fd, path = tempfile.mkstemp(suffix=".wav")
@@ -3846,6 +3928,7 @@ class RealtimeSession:
         self._reset_silero()
         if self._semantic is not None:
             self._semantic.reset()
+        await self._feed_live()  # drops the turn that was being spoken
         await self.send_event(events._event("input_audio_buffer.cleared"))
 
     async def _auto_commit_and_respond(

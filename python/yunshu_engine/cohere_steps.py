@@ -132,7 +132,8 @@ def cohere_v2_steps(
         5 * model.sample_rate,
         1600,
     )
-    segments, generated, position = [], 0, 0
+    segments: list[dict] = []
+    generated, position = 0, 0
     detected = None
     capture = (
         (model.config.word_timestamp_layer, model.config.word_boundary_layer)
