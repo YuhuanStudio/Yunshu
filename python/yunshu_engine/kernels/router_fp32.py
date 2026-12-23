@@ -23,9 +23,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from .. import engagement, install_registry
-from ..class_swaps import ClassSwaps
-from . import moe_rows
+from .. import engagement
+from ..blocks.owned import ClassSwaps
+from . import install_registry, moe_rows
 
 logger = logging.getLogger(__name__)
 
