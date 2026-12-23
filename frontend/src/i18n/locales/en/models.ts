@@ -155,7 +155,7 @@ const models: Shape<typeof zh> = {
   "unload.impact.some":
     "{n} in-flight requests use this model and may be interrupted:",
   "unload.impact.hint":
-    "The engine does not report whether an unload waits for requests to finish; these are the requests it could affect.",
+    "These are the requests on this model. You can let them finish first, or stop them.",
   "unload.impact.unattributed":
     "{n} more requests did not report their model and may be affected too.",
   "unload.impact.row": "{phase} · {elapsed} in",
@@ -181,7 +181,7 @@ const models: Shape<typeof zh> = {
   "fit.kv": "KV reserve",
   "fit.free": "Free now",
   "fit.spare": "Left after load",
-  "fit.wouldEvict": "These idle models would be unloaded first:",
+  "fit.wouldEvict": "These models would be unloaded first:",
   "fit.estimated":
     "≈ Estimate: derived from weight size and the KV reserve ratio, not measured.",
   "fit.dialogTitle": "Load {id}?",

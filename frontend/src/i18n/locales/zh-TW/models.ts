@@ -143,7 +143,7 @@ const models = {
   "unload.impact.none": "目前沒有請求使用這個模型。",
   "unload.impact.some": "{n} 個進行中的請求使用這個模型，卸載時可能被中斷：",
   "unload.impact.hint":
-    "引擎沒有回報卸載是否會等請求完成，這裡列出的是可能受影響的請求。",
+    "以上是這個模型上的請求。可以等它們完成，或直接中斷。",
   "unload.impact.unattributed":
     "另有 {n} 個請求沒有回報所屬模型，也可能受影響。",
   "unload.impact.row": "{phase} · 已 {elapsed}",
@@ -165,7 +165,7 @@ const models = {
   "fit.kv": "KV 預留",
   "fit.free": "目前可用",
   "fit.spare": "載入後剩餘",
-  "fit.wouldEvict": "載入前會先卸載這些閒置模型：",
+  "fit.wouldEvict": "載入前會先卸載這些模型：",
   "fit.estimated": "≈ 估算：依權重大小與 KV 預留比例推算，不是實測。",
   "fit.dialogTitle": "載入 {id}？",
   "fit.dialogTight": "記憶體偏緊，載入可能會卸載其他模型。",

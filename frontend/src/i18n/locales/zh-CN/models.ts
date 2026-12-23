@@ -146,7 +146,7 @@ const models: Shape<typeof zh> = {
   "unload.impact.none": "当前没有请求使用这个模型。",
   "unload.impact.some": "{n} 个进行中的请求使用这个模型，卸载时可能被中断：",
   "unload.impact.hint":
-    "引擎没有上报卸载是否会等请求完成，这里列出的是可能受影响的请求。",
+    "以上是这个模型上的请求。可以等它们完成，或直接中断。",
   "unload.impact.unattributed":
     "另有 {n} 个请求没有上报所属模型，也可能受影响。",
   "unload.impact.row": "{phase} · 已 {elapsed}",
@@ -168,7 +168,7 @@ const models: Shape<typeof zh> = {
   "fit.kv": "KV 预留",
   "fit.free": "当前可用",
   "fit.spare": "加载后剩余",
-  "fit.wouldEvict": "加载前会先卸载这些空闲模型：",
+  "fit.wouldEvict": "加载前会先卸载这些模型：",
   "fit.estimated": "≈ 估算：按权重大小与 KV 预留比例推算，不是实测。",
   "fit.dialogTitle": "加载 {id}？",
   "fit.dialogTight": "内存偏紧，加载可能会卸载其他模型。",
