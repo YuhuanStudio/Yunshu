@@ -247,7 +247,6 @@ async def _leave(run: _Run, way: str, solo: dict[str, str]) -> None:
             "the stop string did not take the row out of the driver"
         )
     elif way == "memory_refused":
-        run.driver.chunk = 16  # b's prompt takes several steps beside a
 
         def gate(row, _tokens):
             if run.who(row) == "b" and not run.fired:
@@ -255,12 +254,16 @@ async def _leave(run: _Run, way: str, solo: dict[str, str]) -> None:
                 return MemoryError("injected: no room for the next chunk")
             return None
 
-        first = asyncio.ensure_future(run.ask("a"))
+        first = asyncio.ensure_future(run.ask("a", 400))  # still decoding beside b
         await run.reached.wait()
-        patch.setattr(run.driver, "chunk_gate", gate, raising=False)
+        for name in ("chunk", "idle_budget"):  # b's prompt takes several steps
+            patch.setattr(run.driver, name, 16)
+        # the runner sets the driver's gate again every round when it has a memory gate
+        patch.setattr(run.engine._batch_runner, "_chunk_refusal", gate)
+        patch.setattr(run.driver, "chunk_gate", gate)
         second = asyncio.ensure_future(run.ask("b"))
         got = await asyncio.gather(first, second, return_exceptions=True)
-        assert got[0] == solo["a"] and run.fired, got
+        assert got[0].startswith(solo["a"]) and run.fired, got
         assert isinstance(got[1], BaseException), got
     elif way == "row_fault":
         real = batch_runner._row_fault
@@ -317,7 +320,9 @@ def _on_engine(layer, monkeypatch, body) -> None:
         engine = Engine(str(model))
         await engine.start()
         try:
-            await body(_Run(engine, monkeypatch))
+            # the run's own patches: a way undoes them, the test's settings stay
+            with monkeypatch.context() as patch:
+                await body(_Run(engine, patch))
         finally:
             await engine.stop()
 
@@ -329,14 +334,18 @@ def _on_engine(layer, monkeypatch, body) -> None:
 def test_a_row_leaves(layer, way, monkeypatch):
     # every run starts cold: alone and beside others prefill the same way (the restored case is the cell below)
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "0")
-    if layer == "flash_next":
+    # a drafting row queues no next step, so there is none to settle: that way runs Flash-Next with drafts off
+    drafting = layer == "flash_next" and way != "stop_in_settle"
+    if drafting:
         _pin_depth(monkeypatch)
+    elif layer == "flash_next":
+        monkeypatch.setenv("YUNSHU_MTP", "0")
 
     async def body(run) -> None:
         solo = await run.learn()
         assert run.driver.layer.name == layer
         await asyncio.wait_for(_leave(run, way, solo), 60)
-        if layer == "flash_next":
+        if drafting:
             assert run.drafted, "the Flash-Next rows did not draft"
 
     _on_engine(layer, monkeypatch, body)

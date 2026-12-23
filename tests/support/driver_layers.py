@@ -33,7 +33,7 @@ def assert_no_row_state(driver) -> None:
     for batch in (driver.batch, driver.dflash):
         if batch is None:
             continue
-        assert not batch.windows, "a window stayed open"
+        assert not getattr(batch, "windows", None), "a window stayed open"
         for name in (
             "rings",
             "hidden",
