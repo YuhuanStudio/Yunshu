@@ -20,6 +20,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Japanese speech with Kokoro is its own extra, `yunshu[audio-ja]` (about 250 MB installed).
 - A web page served from another address or port (a local web app on `http://localhost:3000`, say) can no longer change anything on the strength of running on this Mac: such a write is a 403 unless it carries an admin key. Programs without an `Origin` header and the console's own pages are unaffected. A local web app on another port that chats without a key uses the engine's port, not the console's. The Mac's Bonjour name (`<name>.local`) counts as this Mac.
 - Turning authentication off or changing the auth token through the settings API needs an admin key or the token, also on the Mac. In a terminal there, `yunshu config set` still works.
 - New: `yunshu keys list|create|revoke`.
