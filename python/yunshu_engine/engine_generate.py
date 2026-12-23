@@ -132,6 +132,32 @@ def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> 
     logger.error("batch runner streaming error: %s", exc, exc_info=True)
 
 
+def _record_completion(
+    model_id: str, prompt: int, completion: int, cached: int, finish: str | None
+) -> None:
+    """One finished (or abandoned: ``finish`` None) generation in the totals behind the console and ``/metrics``."""
+    try:
+        from .server_metrics import get_server_metrics
+
+        get_server_metrics().record_request_complete(
+            prompt_tokens=prompt,
+            completion_tokens=completion,
+            cached_tokens=cached,
+            model_id=model_id,
+        )
+        from . import gateway_link
+
+        sink = gateway_link.metrics()
+        labels = {"model_id": model_id}
+        if cached:
+            sink.inc_counter("kv_cached_prompt_tokens", labels=labels, amount=cached)
+        sink.inc_counter(
+            "requests_finished", labels={**labels, "finish_reason": finish or "none"}
+        )
+    except Exception:  # noqa: BLE001 - accounting never fails a reply
+        logger.debug("completion accounting failed", exc_info=True)
+
+
 class GenerateMixin:
     # Provided by Engine and the other mixins (declared for the type checker only; no attribute is created here).
     _model: Any
@@ -574,6 +600,7 @@ class GenerateMixin:
         )
         _prompt_tokens_count = 0
         _completion_tokens_count = 0
+        _cached_tokens_count = 0
         _model_id = self.model_name
 
         _ended_normally = False
@@ -612,6 +639,8 @@ class GenerateMixin:
                     _prompt_tokens_count = output.prompt_tokens
                 if output.completion_tokens > 0:
                     _completion_tokens_count = output.completion_tokens
+                if output.cached_tokens > 0:
+                    _cached_tokens_count = output.cached_tokens
                 # Record TTFT in Prometheus on the first token
                 if output.ttft_ms > 0:
                     try:
@@ -635,16 +664,13 @@ class GenerateMixin:
             if first_delivery is not None:
                 first_delivery.set()
             # Record in ServerMetrics for VLM streaming
-            try:
-                from .server_metrics import get_server_metrics
-
-                get_server_metrics().record_request_complete(
-                    prompt_tokens=_prompt_tokens_count,
-                    completion_tokens=_completion_tokens_count,
-                    model_id=_model_id,
-                )
-            except Exception:
-                pass
+            _record_completion(
+                _model_id,
+                _prompt_tokens_count,
+                _completion_tokens_count,
+                _cached_tokens_count,
+                _finish_seen,
+            )
             if not stream_task.done():
                 # Only an abnormal exit (client gone, error, timeout) cancels. The
                 # cancel event is shared with the router, which reads it after the
