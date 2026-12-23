@@ -11,7 +11,7 @@ mx = pytest.importorskip("mlx.core")
 from tests.support.lock_order import Tracker  # noqa: E402
 from yunshu_engine import apc_manager as am  # noqa: E402
 from yunshu_engine import settings  # noqa: E402
-from yunshu_engine.apc.shared_budget import whole  # noqa: E402
+from yunshu_engine.apc.shared_budget import Held  # noqa: E402
 from yunshu_engine.memory_ledger import Kind, MemoryLedger  # noqa: E402
 
 GB, MB = 1 << 30, 1 << 20
@@ -41,63 +41,75 @@ def ledger(monkeypatch, now):
 
 
 @pytest.mark.parametrize(
-    "held, sizes, want, keep, goes",
+    "background, persons, want, keep, goes",
     [
-        (19, (19,), 1, 15, (0, 0)),  # H94 P1a: whole, or not at all
-        (19, (4, 15), 1, 15, (1, 4)),
-        (19, (4, 15), 9, 15, (1, 4)),
-        (19, (4, 15), None, 0, (2, 19)),
-        (20, (4, 15), None, 0, (2, 19)),  # one byte belongs to no checkpoint
-        (19, (4, 5, 10), 4, 0, (1, 4)),
-        (19, (0, 4, 15), 3, 0, (2, 4)),  # a view owns nothing
-        (0, (), 5, 0, (0, 0)),
+        ((), (19,), 1, 15, (0, 0)),  # H94 P1a: whole, or not at all
+        ((), (4, 15), 1, 15, (1, 4)),
+        ((), (4, 15), 9, 15, (1, 4)),
+        ((), (4, 15), None, 0, (2, 19)),
+        ((), (4, 5, 10), 4, 0, (1, 4)),
+        ((), (0, 4, 15), 3, 0, (2, 4)),  # a view owns nothing
+        ((), (), 5, 0, (0, 0)),
+        # what only background work used goes first, and does not count for a person's part (H94 F2)
+        ((12, 3), (15,), 14, 15, (2, 15)),
+        ((12, 3), (15,), 16, 15, (2, 15)),
+        ((12, 3), (4, 15), 16, 15, (3, 19)),
+        ((12, 3), (4, 15), None, None, (2, 15)),
+        ((), (4, 15), 1, None, (0, 0)),
     ],
 )
-def test_checkpoints_go_whole(held, sizes, want, keep, goes):
-    assert whole(held, sizes, want, keep) == goes
+def test_checkpoints_go_whole(background, persons, want, keep, goes):
+    held = Held(sum(background) + sum(persons) + 1, background, persons)
+    assert held.goes(want, keep) == goes
 
 
 class Model:
     """A stand-in cache of whole checkpoints; sizes in GiB."""
 
     def __init__(self, ledger, name, own):
-        self.own, self.entries, self.replies = own * GB, [], 0
+        self.own, self.background, self.persons, self.replies = own * GB, [], [], 0
         self.share = ledger.caches.join(name, self, lambda: self.replies > 0)
 
     def own_max_bytes(self):
         return self.own
 
     def held(self):
-        return sum(self.entries), tuple(self.entries)
+        both = (tuple(self.background), tuple(self.persons))
+        return Held(sum(map(sum, both)), *both)
 
     def count_held(self):
         pass
 
     def give(self, want, keep):
-        n, freed = whole(*self.held(), want, keep)
-        del self.entries[:n]
+        n, freed = self.held().goes(want, keep)
+        ours = min(n, len(self.background))
+        del self.background[:ours], self.persons[: n - ours]
         return freed
 
     def store(self, gb, *, background=False):
-        """Whether it was kept in RAM (``YunshuAPCManager._make_room`` without the free memory)."""
-        size, held = gb * GB, sum(self.entries)
-        limit = self.share.limit(background=background)
+        """Whether it was kept in RAM (``YunshuAPCManager._shared_room`` without the free memory)."""
+        size, limit = gb * GB, self.share.limit(background=background)
         limit = self.own if limit is None else min(self.own, limit)
-        if size > limit or (background and self.share.in_use() and held + size > limit):
+        if size > limit:
             return False
+        kept = background and self.share.in_use()
+        short = self.held().nbytes + size - limit
+        if kept and self.held().goes(None, None)[1] < short:
+            return False
+        self.give(short, None if kept else 0)
         self.share.claim(
-            min(held + size, limit), background=background, worth=lambda n: True
+            min(self.held().nbytes + size, limit),
+            background=background,
+            worth=lambda n: True,
         )
-        while sum(self.entries) + size > limit:
-            self.entries.pop(0)
-        self.entries.append(size)
+        (self.background if background else self.persons).append(size)
         if not background:
             self.share.note_use()
         return True
 
     @property
     def gb(self):
-        return [n // GB for n in self.entries]
+        return [n // GB for n in (*self.background, *self.persons)]
 
 
 @pytest.mark.parametrize("n, weights", itertools.product([2, 3, 5], [0, 40, 60]))
@@ -107,7 +119,8 @@ def test_the_1_gib_in_front_of_the_ssd_stays_whole(ledger, n, weights):
     models = [Model(ledger, str(i), 1) for i in range(n)]
     for background in (False, True):
         for m in models:
-            m.entries.clear()
+            m.background.clear()
+            m.persons.clear()
             assert m.store(1, background=background)
     assert [m.gb for m in models] == [[1]] * n
 
@@ -144,8 +157,8 @@ def test_what_nobody_uses_goes_first_and_the_oldest_of_it(ledger, now):
 
 
 def test_a_person_never_loses_a_checkpoint_to_background_work(ledger):
-    """Every size of three checkpoints of a person against a batch on the other model, and on the same one."""
-    for sizes in itertools.product([2, 9, 15, 19], repeat=2):
+    """Every size of two checkpoints of a person and one of a batch, against a batch on the other model and the same one."""
+    for *sizes, old in itertools.product([2, 9, 15, 19], [2, 9, 15, 19], [0, 3, 8]):
         for batch in (1, 5, 12, 16, 29):
             for same in (False, True):
                 ledger.caches.leave("a")
@@ -153,11 +166,14 @@ def test_a_person_never_loses_a_checkpoint_to_background_work(ledger):
                 a, b = Model(ledger, "a", 30), Model(ledger, "b", 30)
                 for gb in sizes:
                     b.store(gb)
-                before = list(b.gb)
+                if old:
+                    b.store(old, background=True)
+                before = list(b.persons)
                 kept = (b if same else a).store(batch, background=True)
-                assert b.gb[: len(before)] == before, (sizes, batch, same)
+                assert b.persons == before, (sizes, old, batch, same)
                 assert sum(a.gb) + sum(b.gb) <= 30
-                assert kept is (sum(before) + batch <= 30)
+                # what an earlier batch holds is in nobody's way (H94 F2)
+                assert kept is (sum(before) // GB + batch <= 30)
 
 
 def test_an_unloaded_model_leaves_the_budget(ledger):
@@ -194,18 +210,22 @@ def _tokens(name, n=1024):
     return tuple(range(name * 100_000, name * 100_000 + n))
 
 
-def _store(mgr, name, mb, *, background=False):
-    """Store a checkpoint of ``mb`` MiB; whether it is in RAM."""
+def _kv(name, mb, n=1024):
     from mlx_vlm.models.cache import KVCache
 
     cache = KVCache()
-    # 2 arrays of 1 x 2 x 1024 x (128 per MiB) x 2 bytes
-    cache.keys = mx.full((1, 2, 1024, 128 * mb), name, dtype=mx.bfloat16)
-    cache.values = mx.ones((1, 2, 1024, 128 * mb), dtype=mx.bfloat16)
-    cache.offset = 1024
+    width = 128 * mb * 1024 // n  # 2 arrays of 1 x 2 x n x width x 2 bytes
+    cache.keys = mx.full((1, 2, n, width), name, dtype=mx.bfloat16)
+    cache.values = mx.ones((1, 2, n, width), dtype=mx.bfloat16)
+    cache.offset = n
     mx.eval(cache.keys, cache.values)
+    return cache
+
+
+def _store(mgr, name, mb, *, background=False):
+    """Store a checkpoint of ``mb`` MiB; whether it is in RAM."""
     with am.background_row(background):
-        mgr.store_exact_cache(_tokens(name), [cache])
+        mgr.store_exact_cache(_tokens(name), [_kv(name, mb)])
     return _tokens(name) in [tuple(e.token_ids) for e in mgr._exact_cache.values()]
 
 
@@ -317,13 +337,68 @@ def test_nothing_is_given_for_a_checkpoint_the_free_memory_refuses(
     assert _mb(b) == 19
 
 
-def test_a_cache_on_its_own_is_as_before(ledger, monkeypatch):
+@pytest.mark.parametrize("ssd", [True, False])
+def test_one_model_alone_keeps_a_persons_checkpoints_from_a_batch(
+    ledger, monkeypatch, now, ssd
+):
+    """H94 F1. A person's own turns replace each other as before."""
     a, _ = _pair(ledger, monkeypatch, 30)
+    monkeypatch.setattr(
+        am.YunshuAPCManager, "_tier_unreliable", lambda self, n: not ssd
+    )
     ledger.caches.leave("b")
     assert a.memory_max_bytes == 30 * MB
-    for i in range(1, 5):
-        assert _store(a, i, 12, background=i == 3)
-    assert _mb(a) == 24
+    assert _store(a, 1, 12) and _store(a, 2, 12)
+    assert not _store(a, 3, 8, background=True)
+    assert _store(a, 4, 6, background=True) and _store(a, 5, 5, background=True)
+    assert _mb(a) == 29 and _serves(a, 1) and _serves(a, 2)  # the batch's first went
+    assert _store(a, 6, 12)  # a person's: the batch's goes first, then the oldest
+    assert _mb(a) == 24 and _serves(a, 6) and not _serves(a, 1)
+    now[0] = IDLE_S + 1
+    assert _store(a, 7, 20, background=True)  # nobody uses it any more
+
+
+def test_only_the_persons_part_of_a_cache_is_kept(ledger, monkeypatch):
+    """H94 F2: a batch's 14 GiB beside a person's 5 in one model went unused by the other one."""
+    a, b = _pair(ledger, monkeypatch, 30)
+    # the person's turn is the older one, and nothing else protects it
+    b._exact_cache.protect = lambda key: False
+    assert _store(b, 1, 5) and _store(b, 2, 14, background=True)
+    assert _store(a, 3, 20)
+    assert (_mb(a), _mb(b)) == (20, 5) and _serves(b, 1)
+    # a person reads what a batch stored: it is that person's from then on
+    a, b = _pair(ledger, monkeypatch, 30)
+    assert _store(b, 1, 14, background=True) and _serves(b, 1)
+    assert not _store(a, 3, 20, background=True) and _serves(b, 1)
+
+
+@pytest.mark.parametrize("flush", [False, True])
+def test_a_turn_without_room_leaves_the_one_before_it(
+    ledger, monkeypatch, caplog, flush
+):
+    """No SSD: the longer checkpoint replaced the earlier one and was then not kept, so both were gone (H94 F3)."""
+    a, b = _pair(ledger, monkeypatch, 30)
+    assert _store(b, 1, 19) and _store(a, 2, 6)
+    longer = (*_tokens(2), *range(900_000, 901_024))
+    cache = _kv(2, 14, n=2048)
+    with caplog.at_level("WARNING"):
+        if flush:
+            assert a.kept_out([cache])
+        else:
+            assert not a.store_exact_cache(longer, [cache])
+    assert _serves(a, 2) and _serves(b, 1)
+    assert "is not kept" in caplog.text and "14.00 GiB" not in caplog.text
+    assert not a.kept_out([_kv(2, 10, n=2048)])
+
+
+def test_a_batchs_turn_without_room_leaves_its_earlier_one(ledger, monkeypatch):
+    a, _ = _pair(ledger, monkeypatch, 30)
+    assert _store(a, 1, 19) and _store(a, 2, 8, background=True)
+    longer = (*_tokens(2), *range(900_000, 901_024))
+    with am.background_row():
+        assert a.kept_out([_kv(2, 12, n=2048)])
+        assert not a.store_exact_cache(longer, [_kv(2, 12, n=2048)])
+        assert _serves(a, 2) and _serves(a, 1)
 
 
 def test_a_model_that_joins_finds_what_the_first_one_holds(ledger, monkeypatch):

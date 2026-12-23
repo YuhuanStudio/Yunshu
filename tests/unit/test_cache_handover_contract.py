@@ -752,7 +752,7 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager._try_adopt_exact_entry": "adoption",
     "apc_manager:YunshuAPCManager.admission_diagnostic": READS,
     "apc_manager:YunshuAPCManager.adoptable_protected_prefix": READS,
-    "apc_manager:YunshuAPCManager._whole_sizes_locked": READS,
+    "apc_manager:YunshuAPCManager._count_locked": READS,
     "apc_manager:YunshuAPCManager.anchor_bytes": READS,
     "apc_manager:YunshuAPCManager.cache_overview": READS,
     "apc_manager:YunshuAPCManager.console_snapshot": READS,
