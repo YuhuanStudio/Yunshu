@@ -129,5 +129,17 @@ const settings: Shape<typeof zh> = {
   "config.reloaded": "模型已重新加载",
   "config.reloadFailed": "重新加载失败，请到“模型库”手动卸载再加载。",
   "config.manualRestart": "手动重新启动的命令",
+  "backup.title": "备份 Playground",
+  "backup.help": "保存此服务的对话、预设和模型默认值，不包含密钥或令牌。",
+  "backup.export": "下载备份",
+  "backup.choose": "选择备份",
+  "backup.added": "新增",
+  "backup.replaced": "替换",
+  "backup.preview": "将新增 {added} 项，替换 {replaced} 项。",
+  "backup.restore": "恢复",
+  "backup.cancel": "取消",
+  "backup.done": "备份已恢复。",
+  "backup.failed": "无法读取或保存浏览器数据。",
+  "backup.invalid": "备份文件无效。",
 };
 export default settings;

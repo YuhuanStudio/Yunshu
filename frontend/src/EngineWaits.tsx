@@ -54,12 +54,34 @@ function reasonText(reason: string): string {
   if (match) return t("diagnostics.waits.reason.job", { job: match[1] });
   match = /^swap grew ([\d.]+) GiB$/.exec(reason);
   if (match) return t("diagnostics.waits.reason.swap", { size: match[1] });
-  match = /^needs ([\d.]+) GiB, ([\d.]+) GiB is free for background work$/.exec(reason);
-  if (match) return t("diagnostics.waits.reason.backgroundMemory", { need: match[1], free: match[2] });
-  match = /^needs ([\d.]+) GiB, headroom ([\d.]+) GiB \(keeping ([\d.]+) GiB free\)$/.exec(reason);
-  if (match) return t("diagnostics.waits.reason.headroom", { need: match[1], free: match[2], reserve: match[3] });
-  match = /^needs ([\d.]+) GiB, ([\d.]+) GiB free; waiting up to ([\d.]+) s for other programs$/.exec(reason);
-  if (match) return t("diagnostics.waits.reason.otherPrograms", { need: match[1], free: match[2], seconds: match[3] });
+  match = /^needs ([\d.]+) GiB, ([\d.]+) GiB is free for background work$/.exec(
+    reason,
+  );
+  if (match)
+    return t("diagnostics.waits.reason.backgroundMemory", {
+      need: match[1],
+      free: match[2],
+    });
+  match =
+    /^needs ([\d.]+) GiB, headroom ([\d.]+) GiB \(keeping ([\d.]+) GiB free\)$/.exec(
+      reason,
+    );
+  if (match)
+    return t("diagnostics.waits.reason.headroom", {
+      need: match[1],
+      free: match[2],
+      reserve: match[3],
+    });
+  match =
+    /^needs ([\d.]+) GiB, ([\d.]+) GiB free; waiting up to ([\d.]+) s for other programs$/.exec(
+      reason,
+    );
+  if (match)
+    return t("diagnostics.waits.reason.otherPrograms", {
+      need: match[1],
+      free: match[2],
+      seconds: match[3],
+    });
   return reason;
 }
 

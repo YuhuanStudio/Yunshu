@@ -125,5 +125,17 @@ const settings = {
   "config.reloaded": "模型已重新載入",
   "config.reloadFailed": "重新載入失敗，請到「模型庫」手動卸載再載入。",
   "config.manualRestart": "手動重新啟動的指令",
+  "backup.title": "備份 Playground",
+  "backup.help": "儲存此服務的對話、預設集和模型預設值，不包含金鑰或權杖。",
+  "backup.export": "下載備份",
+  "backup.choose": "選擇備份",
+  "backup.added": "新增",
+  "backup.replaced": "取代",
+  "backup.preview": "將新增 {added} 項，取代 {replaced} 項。",
+  "backup.restore": "還原",
+  "backup.cancel": "取消",
+  "backup.done": "已還原備份。",
+  "backup.failed": "無法讀取或儲存瀏覽器資料。",
+  "backup.invalid": "備份檔案無效。",
 };
 export default settings;
