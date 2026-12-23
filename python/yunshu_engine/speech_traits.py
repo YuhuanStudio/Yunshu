@@ -34,7 +34,7 @@ SPEECH_TRAITS: dict[str, SpeechTraits] = {
     "kokoro": SpeechTraits(first_sentence_apart=True),
     # Orpheus: the codec decodes a window of frames with its neighbours and keeps nothing between calls
     "llama": SpeechTraits(streams_by_interval=True),
-    # CSM: the Mimi streaming decoder keeps its state on the model, reset once per segment
+    # CSM: the Mimi streaming decoder keeps its state on the model (reset before each synthesis)
     "sesame": SpeechTraits(codec_keeps_state=True, streams_by_interval=True),
     "fish_drama3": SpeechTraits(
         named_voices=False,

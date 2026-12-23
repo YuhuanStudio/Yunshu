@@ -216,6 +216,20 @@ CPU evidence: SDK SDP create through ASGI/TestClient, two real aiortc peers exch
 session events and audio frames, PCM framing, queue bounds and cleanup in
 `tests/unit/test_respfeat.py`. M5 tiny real-server probe: `scripts/research/respfeat_routes.py --device m5` ([probe table](VERIFICATION.md#probe-scripts-that-run-directly)).
 
+### Which speech engines send audio while they generate
+
+Every other mlx-audio family sends each segment when it is complete.
+
+| Engine | Streamed audio | Why |
+| --- | --- | --- |
+| Qwen3-TTS | every `YUNSHU_TTS_STREAM_INTERVAL` seconds | the model's streaming vocoder; samples differ slightly from the one-pass decode |
+| Orpheus | every `YUNSHU_TTS_STREAM_INTERVAL` seconds | the codec decodes windows with their neighbours and keeps no state |
+| CSM | every `YUNSHU_TTS_STREAM_INTERVAL` seconds, one request at a time | the Mimi decoder keeps its state between chunks; its default voices need access to `sesame/csm-1b`, otherwise send `ref_audio` |
+| Drama-3 | every 0.32 s, one request at a time | built to stream |
+| Kokoro | per sentence, the first one alone | not autoregressive: a sentence is decoded as a whole |
+| Chatterbox | per segment | the Turbo vocoder renders the whole utterance anew, with new noise, for every chunk, so chunks would not join; the other model cannot stream |
+| Echo-TTS, Irodori, Higgs Audio v3, MOSS-TTS-Nano | per segment | upstream has not implemented streaming |
+
 ## 4. Unix domain socket
 
 `yunshu serve --uds /path/y.sock` (setting `YUNSHU_UDS`) serves the identical app on a socket instead of TCP

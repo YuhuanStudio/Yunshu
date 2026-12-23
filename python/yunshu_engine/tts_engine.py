@@ -126,6 +126,28 @@ async def _read_ahead(source):
             await task
 
 
+def _reset_codec(model: Any) -> None:
+    """On the MLX thread, before a synthesis: a streaming codec decoder (CSM's) keeps its state on the model, and
+    upstream resets it only when streaming, so one request's audio would be decoded into the next one's."""
+    decoder = getattr(model, "_streaming_decoder", None)
+    if decoder is not None:
+        decoder.reset()
+
+
+def _generator_of(model: Any):
+    """``model.generate``; a separate ``stream_generate`` only where ``generate`` cannot be asked to stream
+    (Orpheus and Chatterbox Turbo's forces streaming whatever was asked)."""
+    import inspect
+
+    stream = getattr(model, "stream_generate", None)
+    if (
+        callable(stream)
+        and "stream" not in inspect.signature(model.generate).parameters
+    ):
+        return stream
+    return model.generate
+
+
 def _traits(model: Any) -> SpeechTraits:
     kind = getattr(getattr(model, "config", None), "model_type", None)
     module = type(model).__module__
@@ -401,6 +423,7 @@ class TTSEngine(ModalityEngine):
                 _mx.random.seed(int(_seed))
             from . import tts_steps
 
+            _reset_codec(model)
             if _sliced and tts_steps.supported(model, gen_kwargs):
                 # Qwen3-TTS: the talker loop yields every slice of codec frames, the vocoder decode is a step of its own
                 results = tts_steps.qwen3_tts_steps(
@@ -585,13 +608,8 @@ class TTSEngine(ModalityEngine):
                     import mlx.core as _mx
 
                     _mx.random.seed(int(_seed))
-                gen_fn = (
-                    model.stream_generate
-                    if hasattr(model, "stream_generate")
-                    and callable(model.stream_generate)
-                    else model.generate
-                )
-                _state["iter"] = iter(gen_fn(**gen_kwargs))
+                _reset_codec(model)
+                _state["iter"] = iter(_generator_of(model)(**gen_kwargs))
             result = next(_state["iter"], None)
             if result is None:
                 return None

@@ -108,3 +108,48 @@ def test_csm_streams_one_request_at_a_time():
     _first_chunks(engine)
     assert model.asked["stream"] is True
     assert isinstance(engine._one_at_a_time(), asyncio.Lock)
+
+
+class _Codec:
+    """A decoder that remembers what it heard since its last reset."""
+
+    def __init__(self):
+        self.heard = 0
+
+    def reset(self):
+        self.heard = 0
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+def test_one_request_never_decodes_into_the_next(streamed):
+    class Csm(_Model):
+        _streaming_decoder = _Codec()
+
+        def generate(self, text, verbose=False, stream=False, streaming_interval=0.5):
+            self.before = self._streaming_decoder.heard
+            self._streaming_decoder.heard += 1
+            yield types.SimpleNamespace(audio=np.zeros(240), text="")
+
+    model = Csm("csm")
+    engine = _engine(model)
+
+    async def run():
+        seen = []
+        for _ in range(2):
+            if streamed:
+                async for _chunk in engine.synthesize_stream("Hello."):
+                    pass
+            else:
+                await engine.synthesize("Hello.")
+            seen.append(model.before)
+        return seen
+
+    assert asyncio.run(run()) == [0, 0]
+
+
+def test_a_forced_stream_generate_is_not_used_where_generate_can_stream():
+    class Orpheus(_Model):
+        def stream_generate(self, text, **kwargs):
+            raise AssertionError("streams whatever was asked")
+
+    _first_chunks(_engine(Orpheus("llama")))
