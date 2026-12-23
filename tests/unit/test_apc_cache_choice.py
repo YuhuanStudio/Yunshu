@@ -159,3 +159,58 @@ def test_a_shorter_write_does_not_beat_another_tier(tiers, make, plan, longer):
         best = 512
     _put(tiers, "writer", 256, make)
     assert _restored(tiers, plan, [256, 512, 576]) == best
+
+
+def _ledger(t):
+    m = t.m
+    return (len(m.lookups), m.tier_hits["none"], m.stats.misses, m.stats.hits)
+
+
+@pytest.mark.parametrize("source", ["ram", "writer", "ssd"])
+def test_a_refused_longer_one_counts_one_lookup_and_no_miss(tiers, make, source):
+    _reply(tiers, make)
+    _put(tiers, source, 1536, make)
+    before = _ledger(tiers)
+    assert _restored(tiers, True, [2048]) == REPLY
+    records, none, misses, hits = _ledger(tiers)
+    assert (records - before[0], none - before[1], misses - before[2]) == (1, 0, 0)
+    assert hits - before[3] == 1
+
+
+def test_the_standing_reply_beats_its_own_copy_at_the_writer(tiers, make):
+    tiers.c.offer_standing(PROMPT[:REPLY], make(REPLY), extra_hash=7)
+    _put(tiers, "writer", REPLY, make)
+    _put(tiers, "ram", 1536, make)
+    hit = tiers.c.lookup(
+        PROMPT,
+        extra_hash=7,
+        safe_lookup_min=0,
+        suffix_is_text_only=lambda n: n <= REPLY,  # the longer one is refused
+        prefix_has_media=lambda _: False,
+    )
+    assert hit["prefix_len"] == REPLY and hit.get("standing")
+
+
+@pytest.mark.parametrize(("read_bps", "want"), [(1.0, REPLY), (1e15, 1536)])
+def test_a_longer_one_on_the_ssd_must_save_more_than_reading_it_costs(
+    tiers, make, plan, read_bps, want
+):
+    _reply(tiers, make)
+    _put(tiers, "ssd", 1536, make)
+    tiers.disk.observe_prefill(1000, 1.0)
+    tiers.disk.eff_bps = read_bps
+    assert _restored(tiers, plan, [1536]) == want
+
+
+def test_an_ssd_read_and_a_prefill_are_measured_by_the_plain_store(tiers):
+    disk = tiers.disk
+    assert disk.worth_reading(0, 1)  # nothing measured yet
+    disk.observe_prefill(100, 1.0)  # too short to say anything
+    assert not disk.prefill_observed
+    disk.observe_prefill(2000, 1.0)
+    assert disk.prefill_tps == 2000
+    disk.exact_cache_bytes = lambda _h: 128 << 20
+    disk._note_read(1, 0.5)
+    assert disk.eff_bps == pytest.approx((128 << 20) / 0.5)
+    assert not disk.worth_reading(1, 64)  # half a second to save 32 ms
+    assert disk.worth_reading(1, 2000 * 2)

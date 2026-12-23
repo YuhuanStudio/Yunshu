@@ -917,8 +917,6 @@ class TieredDiskStore(SpillDiskStore):
     """The primary store plus ordered lower tiers; one ``disk`` for the APC manager."""
 
     prefill_tps: float = DEFAULT_PREFILL_TPS
-    prefill_observed = False
-    eff_bps = 0.0  # observed restore speed of the primary store (EMA, bytes / s)
     cost_rejected = (
         0  # candidates found but not worth restoring (slower than re-prefilling)
     )
@@ -980,15 +978,8 @@ class TieredDiskStore(SpillDiskStore):
             )
             self._mover.start()
 
-    def observe_prefill(self, tokens: int, seconds: float) -> None:
-        """A real prefill: ``tokens`` computed in ``seconds`` (EMA; drives the cost model)."""
-        if tokens < 256 or seconds <= 0:
-            return
-        tps = tokens / seconds
-        if not self.prefill_observed:
-            self.prefill_tps, self.prefill_observed = tps, True
-        else:
-            self.prefill_tps = 0.8 * self.prefill_tps + 0.2 * tps
+    def _note_read(self, cache_hash, seconds: float) -> None:
+        return  # ``load_exact_cache`` below measures the primary store itself, tiers apart
 
     # ── lookup ─────────────────────────────────────────────────────────
     def _worth(self, restore_s: float | None, gained_tokens: int) -> bool:

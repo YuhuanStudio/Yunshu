@@ -692,6 +692,10 @@ class SpillDiskStore(DiskBlockStore):
     # Set by the engine: ``validator(token_ids, prompt_cache) -> bool`` on a loaded
     # checkpoint (see ``check_loaded_cache``). None accepts what the format checks pass.
     validator = None
+    # measured on this machine by this process (0: not yet): what a read costs and what prefill computes
+    prefill_tps = 0.0
+    prefill_observed = False
+    eff_bps = 0.0
     # The root's shared DiskBudget (yunshu_engine.apc.disk_budget): global cap across namespaces,
     # free-space reserve, pause after a failed write. None keeps upstream's per-namespace cap.
     budget = None
@@ -1004,6 +1008,8 @@ class SpillDiskStore(DiskBlockStore):
         lock, regs = state
         with lock:
             entries = list(regs.items())
+        if not entries:
+            return None
         try:
             plen = len(prompt_tokens)
             ceiling = plen if max_tokens is None else min(plen, int(max_tokens))
@@ -2187,12 +2193,40 @@ class SpillDiskStore(DiskBlockStore):
         except Exception as exc:  # a diagnostic never replaces the failure it describes
             return f"(no read report: {type(exc).__name__}: {exc})"
 
+    def observe_prefill(self, tokens: int, seconds: float) -> None:
+        """A real prefill: ``tokens`` computed in ``seconds`` (EMA; drives the cost of reading against computing)."""
+        if tokens < 256 or seconds <= 0:
+            return
+        tps = tokens / seconds
+        if not self.prefill_observed:
+            self.prefill_tps, self.prefill_observed = tps, True
+        else:
+            self.prefill_tps = 0.8 * self.prefill_tps + 0.2 * tps
+
+    def _note_read(self, cache_hash, seconds: float) -> None:
+        nbytes = self.exact_cache_bytes(cache_hash)
+        if nbytes >= (64 << 20):  # smaller reads time the launch, not the device
+            bps = nbytes / max(seconds, 1e-6)
+            self.eff_bps = bps if not self.eff_bps else 0.7 * self.eff_bps + 0.3 * bps
+
+    def worth_reading(self, cache_hash, gained_tokens: int) -> bool:
+        """Whether reading this checkpoint is quicker than computing the ``gained_tokens`` it adds (unmeasured: yes)."""
+        if not self.eff_bps or not self.prefill_tps:
+            return True
+        return (
+            self.exact_cache_bytes(cache_hash) / self.eff_bps
+            < gained_tokens / self.prefill_tps
+        )
+
     def load_exact_cache(self, cache_hash, **kwargs):
         with self._index_lock:
             path = self._exact_index.get(cache_hash)
+        t0 = time.perf_counter()
         try:
             with _phase("load"):
                 loaded = super().load_exact_cache(cache_hash, **kwargs)
+            if loaded is not None:
+                self._note_read(cache_hash, time.perf_counter() - t0)
         except Exception as e:
             if _is_transient_load_error(e) and (
                 path is None or self._header_matches_payload(path)
@@ -3212,7 +3246,7 @@ class _Coordinator(APCCoordinator):
             reply = self._reply_length(token_ids, **kwargs)
         if reply and self._held_beyond(token_ids, reply, **kwargs):
             floor = max(int(kwargs.get("safe_lookup_min", 0) or 0), reply)
-            hit = find(token_ids, **{**kwargs, "safe_lookup_min": floor})
+            hit = self._longer_than(reply, find, token_ids, floor, kwargs)
             if hit is not None:
                 self._retire_standing()
                 return hit
@@ -3220,17 +3254,58 @@ class _Coordinator(APCCoordinator):
             tail = self._lookup_decode_tail(token_ids, **kwargs)
         return tail if tail is not None else find(token_ids, **kwargs)
 
+    def _longer_than(self, reply: int, find, token_ids, floor: int, kwargs):
+        """``find`` above the reply cache's length. Anything that is not strictly longer (nothing, or the reply's own
+        copy at the writer) leaves no trace: the reply cache then answers this lookup, and one lookup is one record."""
+        m = self.manager
+        misses, none_hits = m.stats.misses, m.tier_hits["none"]
+        last = m.lookups[-1] if m.lookups else None
+        hit = find(token_ids, **{**kwargs, "safe_lookup_min": floor})
+        if hit is not None and hit.get("prefix_len", 0) > reply:
+            return hit
+        if hit is not None:
+            m.retract_lookup(int(hit.get("prefix_len", 0)))
+        with m.lock:
+            m.stats.misses = misses
+        m.tier_hits["none"] = none_hits
+        while m.lookups and m.lookups[-1] is not last and m.lookups[-1].tier == "none":
+            m.lookups.pop()
+        return None
+
     def _held_beyond(self, token_ids, n: int, **kwargs) -> bool:
-        """Whether a checkpoint of more than ``n`` tokens of this prompt exists anywhere (metadata only)."""
+        """Whether something of more than ``n`` tokens of this prompt is worth asking for (metadata only): a checkpoint
+        in RAM or at the writer, or one on the SSD that saves more prefill than reading it costs."""
+        m = self.manager
         extra = int(kwargs.get("extra_hash", 0) or 0)
         maximum = len(token_ids) - 1
-        if self.manager.probe_exact_length(token_ids, extra, maximum, n):
+        if m.probe_exact_length(token_ids, extra, maximum, n, include_disk=False):
             return True
-        disk = self.manager.disk
-        return (
+        disk = m.disk
+        if disk is None:
+            return False
+        if (
             isinstance(disk, SpillDiskStore)
             and disk.serveable_prefix_write(token_ids, extra, n, maximum) is not None
+        ):
+            return True
+        found = disk.find_exact_prefix(
+            token_ids,
+            extra_hash=extra,
+            max_prefix_tokens=maximum,
+            min_prefix_tokens=n,
+            block_size=m.block_size,
         )
+        if found is None:
+            return False
+        if not isinstance(disk, SpillDiskStore):
+            return True
+        # the price matters only while the reply cache itself costs nothing to resume (standing, or in RAM)
+        standing = m.__dict__.get("_standing") is not None
+        if not standing and not m.probe_exact_length(
+            token_ids, extra, n, n - 1, include_disk=False
+        ):
+            return True
+        return disk.worth_reading(found[0], found[1] - n)
 
     def _retire_standing(self) -> None:
         """A longer checkpoint won: the standing reply cache's buffers go to the restore pool."""
@@ -3247,14 +3322,17 @@ class _Coordinator(APCCoordinator):
         all, a cut of plain attention rows, or 0)."""
         tokens, rows, salt = self.manager._standing
         n = len(tokens)
-        same = next(
-            (
-                i
-                for i, (a, b) in enumerate(zip(tokens, token_ids, strict=False))
-                if a != b
-            ),
-            min(n, len(token_ids)),
-        )
+        if tuple(token_ids[:n]) == tokens:  # the usual follow-up: one comparison in C
+            same = n
+        else:
+            same = next(
+                (
+                    i
+                    for i, (a, b) in enumerate(zip(tokens, token_ids, strict=False))
+                    if a != b
+                ),
+                min(n, len(token_ids)),
+            )
         if salt != int(kwargs.get("extra_hash", 0) or 0):
             return same, 0
         if same == n and n < len(token_ids) and kwargs["suffix_is_text_only"](n):
@@ -7562,7 +7640,10 @@ class YunshuAPCManager(APCManager):
     ) -> int:
         """Length the next lookup_exact_cache would restore (HOT / WARM / SSD index), read from
         metadata only: no restore, no promotion. 0 when nothing qualifies."""
-        tokens = tuple(map(int, token_ids))
+        if type(token_ids) in (list, tuple) and token_ids and type(token_ids[0]) is int:
+            tokens = tuple(token_ids)  # a long prompt: no per-id conversion
+        else:
+            tokens = tuple(map(int, token_ids))
         maximum = min(len(tokens) - 1, int(maximum))
         if maximum <= minimum:
             return 0
