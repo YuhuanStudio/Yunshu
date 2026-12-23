@@ -92,12 +92,13 @@ def remote_fit(
     *,
     hub: Any = None,
     config: dict | None = None,
+    patterns: list[str] | None = None,
 ) -> dict[str, Any]:
     """The download's size, the disk it needs and the memory verdict for ``repo``. Raises what the
     Hub raises for an unknown repository or no network."""
     from .downloads import DISK_MARGIN_MIN, HFHub, _existing_parent
 
-    files = (hub or HFHub()).list_files(repo, revision, None)
+    files = (hub or HFHub()).list_files(repo, revision, patterns)
     total = sum(size for _, size in files)
     weights = sum(size for name, size in files if name.endswith(".safetensors"))
     target = target or paths.models_dir() / repo

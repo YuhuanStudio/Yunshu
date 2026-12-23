@@ -25,7 +25,10 @@ class Hub:
         self.size = int(gib * GIB)
 
     def list_files(self, repo, revision, patterns):
-        return [("model.safetensors", self.size), ("config.json", 100)]
+        from yunshu_gateway.downloads import matches
+
+        files = [("model.safetensors", self.size), ("config.json", 100)]
+        return [(n, s) for n, s in files if matches(n, patterns)]
 
 
 @pytest.fixture(autouse=True)
@@ -110,4 +113,10 @@ def test_the_route_answers_the_console(monkeypatch):
         got = client.get("/v1/yunshu/downloads/fit", params={"repo": "org/m"})
         assert got.status_code == 200, got.text
         assert got.json()["memory"]["verdict"] == "fits"
+        # the patterns a download would use count only the files it would fetch
+        some = client.get(
+            "/v1/yunshu/downloads/fit",
+            params={"repo": "org/m", "allow_patterns": ["*.json"]},
+        ).json()
+        assert some["download_bytes"] == 100 and some["memory"] is None
         assert client.get("/v1/yunshu/downloads/fit?repo=../x").status_code == 400

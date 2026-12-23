@@ -180,6 +180,7 @@ async def download_fit(
     request: Request,
     repo: str = Query(min_length=3, max_length=200),
     revision: str | None = None,
+    allow_patterns: list[str] | None = Query(None, max_length=50),
 ) -> dict[str, Any]:
     """Size, disk and memory verdict for a Hugging Face repo, before anything is downloaded."""
     _check_permission(request, "admin")
@@ -196,6 +197,7 @@ async def download_fit(
             revision,
             local_target(repo),
             hub=dl.get_registry().hub,
+            patterns=allow_patterns,
         )
     except Exception as exc:  # noqa: BLE001 - an unknown repo, no network, a gated repo
         raise HTTPException(
