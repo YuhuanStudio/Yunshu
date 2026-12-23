@@ -123,6 +123,7 @@ def test_a_long_reply_is_scanned_once(text):
         "Wir sehen uns am 3. Oktober in Bonn. ",
         "Is that really what you wanted?! ",
         "Read [the guide. All of it](u) first please. ",
+        "See https://example.com/a?b=1!c now. ",
     ],
 )
 def test_a_sentence_stays_whole(text):
@@ -361,3 +362,44 @@ def test_each_sentence_is_read_in_the_language_of_the_reply_so_far():
         return voice.codes
 
     assert asyncio.run(run()) == ["after 0", "after 19"]
+
+
+def test_a_short_first_reference_is_lengthened_by_the_next_reply():
+    async def run():
+        session, _, _ = _session(None)
+        voice = _Cloning()
+        session.registry.model_manager.list_entries()[0].engine = voice
+        kept = session._session_voice()
+        lengths = []
+        for i, text in enumerate(
+            ["Yes it is.", "The museum opens at nine. " * 2, "Bye now then."]
+        ):
+            feed = SentenceFeed()
+            feed.push(text)
+            feed.close()
+            await session._synthesize_audio_response(feed, f"r{i}", f"i{i}")
+            lengths.append((kept.seconds, kept.text))
+        kept.close()
+        return lengths
+
+    one, two, three = asyncio.run(run())
+    assert one == (0.5, "Yes it is.")
+    assert two[0] >= one[0] and three[0] >= two[0]
+
+
+def test_a_voice_that_cannot_be_given_a_speaker_says_the_reply_in_one_go():
+    class Sampled(_Cloning):
+        def clone_blocker(self, kind):
+            return "cannot clone"
+
+    async def run():
+        session, _, _ = _session(None)
+        voice = Sampled()
+        session.registry.model_manager.list_entries()[0].engine = voice
+        feed = SentenceFeed()
+        feed.push("The first sentence. And the second one. ")
+        feed.close()
+        await session._synthesize_audio_response(feed, "r", "i")
+        return voice.said
+
+    assert asyncio.run(run()) == ["The first sentence. And the second one."]

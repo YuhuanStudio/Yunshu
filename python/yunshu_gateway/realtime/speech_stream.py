@@ -173,6 +173,12 @@ class SentenceFeed:
                 return 0
             if c == "." and not (text[i + 1].isspace() or text[i + 1] in _RUN):
                 return 0
+        if c in "!?":  # inside an address or a name it ends nothing
+            if i + 1 >= n:
+                return None
+            after = text[i + 1]
+            if not (after.isspace() or after in _RUN or _cjk(after)):
+                return 0
         clause = c in _CLAUSE or ascii_clause
         if clause and self.started:
             return 0
