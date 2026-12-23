@@ -1,6 +1,10 @@
-"""Who goes first: the request classes, the order of waiting requests, and how prefill and decode share the GPU.
+"""CPU-only ordering for canonical prefill atoms and bounded decode quanta.
 
-The rules only order work. Cache lookup, prompt spans and sampling do not depend on them.
+Estimates affect dispatch only. Cache lookup, token spans and sampling stay with
+those requests' existing generators. After one overtaking atom, an interactive
+waiter retains FIFO protection until its prefill completes. A selected atom that
+enters its final 2048-token window finishes that episode through first-token
+delivery before FIFO protection resumes; new arrivals cannot repeat the bypass.
 """
 
 from __future__ import annotations
@@ -9,9 +13,11 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
 AGING_S = 10.0
+MAX_PREFILL_SKIPS = 1
 # Decode-first (vLLM chunked prefill, SGLang mixed batches): every running row
 # advances alongside each prefill chunk. Separate generators cannot share a
 # forward pass here, so a prefill atom of t seconds earns decode time
@@ -36,6 +42,19 @@ DECODE_QUANTUM_MAX_S = 4.0
 # the next prefill atom, so a short tool call or answer completes inside a
 # single window instead of waiting for a second long atom (~2-3 s each).
 DECODE_FIRST_BURST_S = 1.0
+PRIMARY_HANDOFF_S = 0.10
+# A speculative-lane slice with a peer group keeps stepping the lane until one real round ran (a step
+# longer than SPEC_ROUND_S) or SPEC_SLICE_STEPS steps: its tokens leave one per step, and the peer's
+# step in between would otherwise cap the lane row at the peer's token rate.
+SPEC_ROUND_S = 0.008
+SPEC_SLICE_STEPS = 40
+# After a slice, a request still between templating and submit gets this long
+# (at most PREPARE_WAIT_MAX times per episode, 48 ms in all) to reach the queue
+# before the next prefill atom starts.
+PREPARE_WAIT_S = 0.004
+PREPARE_WAIT_MAX = 12
+PREFILL_TOKEN_S = 0.00121
+FIXED_S = 0.236
 
 
 def decode_quantum(atom_s: float, early: bool = True) -> float:
@@ -49,6 +68,34 @@ def decode_quantum(atom_s: float, early: bool = True) -> float:
     # No absolute floor: the old 75 ms floor (two 27B-class decode steps) owed rows of a small model (~1 ms steps) dozens of decode steps
     # after a 40 ms prefill step: a new 4K request on Qwen3.5-2B took 1.07 s beside two streams instead of 0.62 s (measured 2026-11-28).
     return min(DECODE_QUANTUM_MAX_S, share * atom_s)
+
+
+@dataclass(frozen=True)
+class Work:
+    arrived: float
+    last_service: float
+    uncached_tokens: int
+    priority: int = 0
+    restore_s: float = 0.0
+    skips: int = 0
+
+    def key(self, now: float) -> tuple[float, ...]:
+        waited = max(0.0, now - self.last_service)
+        if waited >= AGING_S or (
+            self.priority >= 0 and self.skips >= MAX_PREFILL_SKIPS
+        ):
+            return (0.0, self.arrived)
+        service = FIXED_S + PREFILL_TOKEN_S * max(1, self.uncached_tokens)
+        service += max(0.0, self.restore_s)
+        # HRRN until bounded overtaking promotes an interactive prefill to FIFO.
+        # Background work yields until idle. Smaller remaining work breaks equal ratios.
+        return (
+            1.0,
+            float(self.priority < 0),
+            -(1 + waited / service),
+            service,
+            self.arrived,
+        )
 
 
 class _Queued(Protocol):
@@ -101,36 +148,6 @@ class Policy:
         return sorted(
             jobs, key=lambda j: (j.subagent and now - j.queued < AGING_S, j.queued)
         )
-
-    # a prompt that starts from the cache may keep an older one waiting this long in all
-    CACHED_FIRST_S = AGING_S
-
-    @classmethod
-    def cached_first(
-        cls, waiting: list[tuple[int, int, int, float]], tokens_per_s: float
-    ) -> int | None:
-        """Which of the prompts to prefill (oldest first) goes before all of them because most of it is restored, or None:
-        arrival order stands. Each is (tokens left, tokens restored, prompt tokens, seconds younger prompts ran before it).
-        At least half of the prompt is restored, less is left of it than of every older one, and none of those is kept
-        waiting for more than ``CACHED_FIRST_S`` in all, whichever prompts passed it. So nobody starves: after that an
-        older prompt is not passed by this rule again. Without a measured speed nobody passes."""
-        if tokens_per_s <= 0:
-            return None
-        best = None
-        least_left = budget = float(
-            "inf"
-        )  # of the prompts older than the one looked at
-        for i, (left, restored, total, passed_s) in enumerate(waiting):
-            if (
-                i
-                and 2 * restored >= total
-                and left < least_left
-                and left / tokens_per_s <= budget
-            ):
-                best = i  # least_left falls, so a later match has less left than an earlier one
-            least_left = min(least_left, left)
-            budget = min(budget, cls.CACHED_FIRST_S - passed_s)
-        return best
 
     @staticmethod
     def interactive_present(priorities: Iterable[int], preparing: bool = False) -> bool:

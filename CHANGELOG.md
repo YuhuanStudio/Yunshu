@@ -30,7 +30,6 @@ beside it.
 - A WebRTC call keeps its model loaded until it ends, as a WebSocket session does.
 - While an agent runs its tools, its model is the last idle one to be unloaded, for up to 10 minutes after the reply, and a background load does not take its place.
 - The prefix caches of all loaded models share one RAM budget: `YUNSHU_APC_MEMORY_GB` is the total now, not an amount per model. Unset, each model keeps its 1 GiB in front of the SSD cache. A cache without an active conversation gives way first.
-- Of prompts that wait together, one that is at least half restored from the prefix cache goes before a longer cold one. A prompt is kept waiting this way for 10 s of prefill at most.
 - Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
 - Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
 - `yunshu serve` without a model now serves the models directory (every model listed, each loaded on its first request) instead of asking you to pick one. `yunshu serve MODEL` is unchanged. `yunshu service install` no longer requires `--model`.

@@ -16,14 +16,12 @@ def _row(name, left, done=8, held=False):
         name=name,
         req=SimpleNamespace(ids=list(range(done + left))),
         done=done,
-        hit=0,
-        passed_s=0.0,
         memory_wait_until=1e12 if held else 0.0,
     )
 
 
 def _order(rows):
-    me = SimpleNamespace(_short_streak=0, _prefill_rate=0.0)
+    me = SimpleNamespace(_short_streak=0)
     me._short_first = lambda w: RoundDriver._short_first(me, w)
     return [r.name for r in RoundDriver._prefill_order(me, rows)]
 
