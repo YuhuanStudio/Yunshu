@@ -633,7 +633,7 @@ def test_a_waiting_background_request_counts_its_pause_as_no_stall(
     now[0] += 1
     runner._drive_slice(resubmit=False)
     assert follow in runner._pending and "_wait_over" not in follow.__dict__
-    now[0] += 11  # a leader that stands still by itself is given up as before
+    now[0] += runner.PREFIX_WAIT_STALL_S + 1  # a leader that stands still by itself is given up as before
     runner._drive_slice(resubmit=False)
     assert follow not in runner._pending
 
