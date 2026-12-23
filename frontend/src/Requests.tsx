@@ -25,7 +25,6 @@ import {
 import { useFlip } from "./motion/flip";
 import { useCoalescedRows } from "./motion/useCoalescedRows";
 import {
-  Badge,
   Button,
   Card,
   CustomSelect,
@@ -1271,16 +1270,6 @@ export function Requests({
                                         <span className="md:hidden">
                                           {statusNode}
                                         </span>
-                                        {(row.class === "background" ||
-                                          row.queue_reason === "memory") && (
-                                          <Badge
-                                            variant="secondary"
-                                            className="shrink-0"
-                                            data-testid="request-class"
-                                          >
-                                            {waitLabel(row)}
-                                          </Badge>
-                                        )}
                                       </>
                                     }
                                     id={
@@ -1290,6 +1279,16 @@ export function Requests({
                                       </span>
                                     }
                                   />
+                                  {/* its own line: beside the name it pushed the name out of the column */}
+                                  {(row.class === "background" ||
+                                    row.queue_reason === "memory") && (
+                                    <p
+                                      className="mt-0.5 break-words text-xs text-muted-foreground"
+                                      data-testid="request-class"
+                                    >
+                                      {waitLabel(row)}
+                                    </p>
+                                  )}
                                   <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground md:hidden">
                                     {/* The time column is gone on phones; the time rides on this line. */}
                                     {when != null && (
