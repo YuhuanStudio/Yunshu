@@ -32,13 +32,36 @@ def stacks() -> str:
     )
 
 
+def batch_state() -> str:
+    """The in-process batch worker and the batches it would still pick up ("" when no batch module is loaded): a poll that
+    never ends is a line being retried, a worker that was not started, or an older batch in front of this one."""
+    module = sys.modules.get("yunshu_gateway.routers.batches")
+    if module is None:
+        return ""
+    runner = module.runner
+    lines = [f"batch worker: autostart={runner.autostart} task={runner._task}"]
+    store = module.get_store()
+    for api in ("openai", "anthropic"):
+        for rec in store.list_batches(api):
+            if rec["status"] in module.ACTIVE:
+                lines.append(
+                    f"  {api} {rec['id']} {rec['status']} created={rec['created_at']}"
+                    f" retry_at={rec.get('retry_at')} total={rec.get('total')}"
+                )
+    return "\n".join(lines) + "\n"
+
+
 def arm(name: str, after: float, path: str = LOG) -> threading.Timer:
     """Write ``stacks()`` to ``path`` if the returned timer is not cancelled within ``after`` seconds."""
 
     def dump() -> None:
+        try:
+            state = batch_state()
+        except Exception as error:  # the stacks matter more than the state
+            state = f"batch state unreadable: {error!r}\n"
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(
-                f"=== {name} still running after {after:.0f}s (pid {os.getpid()})\n{stacks()}\n"
+                f"=== {name} still running after {after:.0f}s (pid {os.getpid()})\n{state}{stacks()}\n"
             )
         print(
             f"\n{name} still running after {after:.0f}s: stacks in {path}",
