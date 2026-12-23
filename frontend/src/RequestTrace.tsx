@@ -34,6 +34,10 @@ export type Row = {
   eta_s?: number | null;
   queue_position?: number;
   queue_est_wait_ms?: number;
+  /** "interactive" (a person waits for it) or "background". */
+  class?: string;
+  /** Why a queued request waits: "memory" or "background". */
+  queue_reason?: string;
   ttft_ms?: number | null;
   decode_tps?: number | null;
   prefill_tps?: number | null;
@@ -111,7 +115,7 @@ export const phaseLabel = (phase: string): string =>
               ? t("requests.phase.ended")
               : phase === "unknown"
                 ? t("requests.phase.unknown")
-            : phase;
+                : phase;
 export const isLive = (phase: string) =>
   phase === "decode" || phase === "prefill" || phase === "starting";
 

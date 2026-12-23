@@ -35,6 +35,7 @@ export type RecentEntry = {
   itl_ms?: Row["itl_ms"];
   speculative?: Row["speculative"];
   cancelled?: boolean;
+  class?: string | null;
   latency?: unknown;
   energy?: unknown;
   /** Non-text requests: the family and what it measured (see model-activity.ts UNIT_KEYS). */
@@ -82,6 +83,7 @@ export function recentToRow(e: RecentEntry): Row {
     id: e.request_id,
     phase: "complete",
     model: e.model ?? undefined,
+    class: e.class ?? undefined,
     ...requestUnits(e),
     prompt_tokens: e.prompt_tokens ?? undefined,
     cached_tokens: e.cached_tokens ?? undefined,
