@@ -113,7 +113,7 @@ def _bonjour_name() -> str:
         except (OSError, subprocess.SubprocessError):
             name = ""
         _bonjour[:] = [time.monotonic(), name]
-    return _bonjour[1]
+    return str(_bonjour[1])
 
 
 def is_this_machine_name(value: str) -> bool:

@@ -26,7 +26,7 @@ def cross_origin_write(conn) -> bool:
     origin = conn.headers.get("origin")
     if not origin:
         return False
-    return urlsplit(origin).netloc.lower() != conn.headers.get("host", "").lower()
+    return bool(urlsplit(origin).netloc.lower() != conn.headers.get("host", "").lower())
 
 
 def local_operator(request: Request) -> bool:
