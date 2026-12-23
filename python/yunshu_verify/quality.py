@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import sys
 import time
@@ -108,6 +109,39 @@ def mem_gb(model: Path) -> float:
     return float(int(gib * 1.2 + 14) + 1)
 
 
+def _capture_kind(cmd: list[str]) -> tuple[str, str, str, str] | None:
+    """(model, server or teacher suite, level, shard) of a capture job's command. The shard matters: the last one of the reference is the 65K window."""
+
+    def value(flag: str, other: str = "") -> str:
+        return cmd[cmd.index(flag) + 1] if flag in cmd[:-1] else other
+
+    kind = value("--server") or (f"teacher-{s}" if (s := value("--suite")) else "")
+    model = value("--model")
+    return (
+        (model, kind, value("--level", "change"), value("--shard"))
+        if model and kind
+        else None
+    )
+
+
+def declared_gb(gq: Gpuq, argv: list[str], estimate: float) -> float:
+    """What a capture job declares: the largest peak that finished captures of this kind on this checkpoint had, and a tenth more. The estimate from the file sizes
+    declared 107 GB for Flash-Next, which used 60, so its jobs waited for ever (B-535), and 33 GB for a Qwen3.8-27B capture that used 39."""
+    kind = _capture_kind(argv)
+    peaks = []
+    for f in gq.jobs_dir.glob("*quality*.json"):
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        # a job that failed may have been stopped by the memory it used: its peak counts too
+        if d.get("ended") and d.get("peak_gb") and _capture_kind(d.get("cmd") or []) == kind:  # fmt: skip
+            peaks.append((float(d["peak_gb"]), d.get("state") == "done"))
+    if kind is None or not any(done for _, done in peaks):
+        return estimate
+    return float(math.ceil(max(p for p, _ in peaks) * 1.1))
+
+
 @dataclass
 class Ctx:
     model: Path
@@ -126,6 +160,7 @@ class Ctx:
         ""  # the reference scores every position of the windows: it serves every level
     )
     label: str = "quality"  # prefix of the capture jobs' gpuq labels
+    mem_fixed: bool = False  # --mem-gb: declared as given, whatever was measured
     jobs: dict = field(default_factory=dict)  # job id -> description
 
 
@@ -247,7 +282,7 @@ def submit_once(
             label,
             argv,
             timeout_min=timeout,
-            mem_gb=ctx.mem,
+            mem_gb=ctx.mem if ctx.mem_fixed else declared_gb(ctx.gq, argv, ctx.mem),
             stall_min=10,
             priority=ctx.priority,
             cwd=REPO_ROOT,
@@ -610,6 +645,7 @@ def run(a) -> int:
         level=level,
         ref_plan=ref_plan,
         label=getattr(a, "label", None) or "quality",
+        mem_fixed=bool(a.mem_gb),
     )
     if "quality" not in ctx.label:
         raise InfraError(f"--label {ctx.label!r} must contain 'quality'")

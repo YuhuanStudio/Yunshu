@@ -463,3 +463,32 @@ def test_a_release_needs_the_long_term_anchor(tmp_path, monkeypatch, capsys):
     code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True)
     assert code == quality.EXIT["INCONCLUSIVE"]
     assert "a release needs the long-term comparison" in out
+
+
+def test_a_capture_declares_what_captures_like_it_used(tmp_path):
+    """B-535: 107 GB from the file sizes for jobs that use 60."""
+
+    def argv(server, model="/m/fn", **kw):
+        extra = [x for k, v in kw.items() for x in (f"--{k}", v)]
+        return ["env", "python", "--model", model, "--server", server, *extra]
+
+    def job(i, cmd, peak, state="done"):
+        doc = dict(cmd=cmd, peak_gb=peak, state=state, ended=1.0)
+        (tmp_path / f"{i}-quality-x.json").write_text(json.dumps(doc))
+
+    gq = SimpleNamespace(jobs_dir=tmp_path)
+    assert quality.declared_gb(gq, argv("A"), 107.0) == 107.0  # nothing known yet
+    job(1, argv("A"), 57.2)
+    job(2, argv("A"), 60.0)
+    job(3, argv("B"), 90.0)
+    job(4, argv("A", model="/m/other"), 99.0)
+    job(5, argv("ref", shard="4/5"), 80.0)
+    assert quality.declared_gb(gq, argv("A"), 107.0) == 66.0
+    assert quality.declared_gb(gq, argv("A"), 33.0) == 66.0  # upwards too
+    assert quality.declared_gb(gq, argv("A", level="release"), 107.0) == 107.0
+    assert quality.declared_gb(gq, argv("ref", shard="0/5"), 107.0) == 107.0
+    # stopped at 85 GB: it needs at least that; alone it proves nothing
+    job(6, argv("A"), 85.0, "failed")
+    assert quality.declared_gb(gq, argv("A"), 107.0) == 94.0
+    job(7, argv("C"), 20.0, "failed")
+    assert quality.declared_gb(gq, argv("C"), 107.0) == 107.0
