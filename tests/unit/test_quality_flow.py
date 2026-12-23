@@ -281,6 +281,13 @@ def test_ensure_skips_a_finished_capture_that_covers_the_request(tmp_path):
         quality.SERVERS, quality._modules, quality.submit_once, quality._argv = orig
 
 
+def _stored(result: Path) -> dict:
+    """The verdict's result file."""
+    with result.open() as f:
+        doc: dict = json.load(f)
+    return doc
+
+
 def _verdict(tmp_path, monkeypatch, capsys, entered: bool, sees=True, noise=True):
     """Two paths, records inside the envelope, a candidate whose engine gained one function; ``entered``: the captures ran it."""
     ref = _ref(np.random.default_rng(5))
@@ -331,7 +338,7 @@ def test_a_pass_needs_the_captures_to_have_run_the_change(
     assert (
         "never ran: yunshu_engine/new.py:2 added (block, ran only while loading" in out
     )
-    doc = json.loads(result.read_text())
+    doc = _stored(result)
     assert doc["overall"] == "INCONCLUSIVE" and not doc["change"]["ok"]
     assert (doc["model"], doc["base"], doc["cand"]) == ("x", "base", "cand")
 
@@ -421,11 +428,11 @@ def test_what_the_short_suite_refuses_is_read_by_hand_and_stops_only_a_release(
     code, out, result = judge("change")
     assert code == quality.EXIT["PASS"], out
     assert "READ BY HAND" in out and refusal[0] in out
-    doc = json.loads(result.read_text())
+    doc = _stored(result)
     assert doc["overall"] == "PASS" and doc["read_by_hand"] == refusal
     code, out, result = judge("release")
     assert code == quality.EXIT["INCONCLUSIVE"]
-    assert refusal[0] in json.loads(result.read_text())["reasons"]
+    assert refusal[0] in _stored(result)["reasons"]
 
 
 def test_the_short_prompts_can_be_left_out_of_a_change_but_not_of_a_release(
@@ -446,7 +453,7 @@ def test_the_short_prompts_can_be_left_out_of_a_change_but_not_of_a_release(
     assert code == quality.EXIT["PASS"] and "left out (--skip-short)" in out
     code, out, result = judge("release")
     assert code == quality.EXIT["INCONCLUSIVE"]
-    assert any("--skip-short" in r for r in json.loads(result.read_text())["reasons"])
+    assert any("--skip-short" in r for r in _stored(result)["reasons"])
 
 
 def test_a_release_needs_the_long_term_anchor(tmp_path, monkeypatch, capsys):
@@ -517,13 +524,13 @@ def test_a_change_only_the_short_suite_ran_is_not_a_pass(tmp_path, monkeypatch, 
     code, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=False)
     assert code == quality.EXIT["INCONCLUSIVE"], out
     assert "ran in the short suite alone" in out and "yunshu_engine/new.py" in out
-    assert not json.loads(result.read_text())["change"]["ok"]
+    assert not _stored(result)["change"]["ok"]
 
 
 def test_a_release_counts_what_the_short_suite_ran(tmp_path, monkeypatch, capsys):
     _short_trace(tmp_path, monkeypatch, "release")
     _, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=False)
-    assert json.loads(result.read_text())["change"]["ok"], out
+    assert _stored(result)["change"]["ok"], out
 
 
 def test_a_short_suite_that_cannot_be_judged_leaves_the_main_verdict(
