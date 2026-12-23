@@ -11,6 +11,14 @@ from yunshu_cli import app
 ANSWER = "x = data[index] and list[int] [/INST] " + "long " * 40
 
 
+@pytest.fixture(autouse=True)
+def _a_named_model(monkeypatch):
+    """What the server lists is test_cli_default_model's subject, not this file's."""
+    monkeypatch.setattr(
+        "yunshu_cli.infer._model", lambda url, model, *kinds: model or "local"
+    )
+
+
 def _reply(monkeypatch, body):
     monkeypatch.setattr(
         httpx,

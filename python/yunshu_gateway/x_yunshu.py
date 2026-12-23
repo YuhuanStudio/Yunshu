@@ -201,6 +201,8 @@ class RequestInfo:
     engine_request_id: str | None = None
     stream: bool = False
     status: int = 0
+    # the family of the sending program (serve_log.client_family)
+    client: str | None = None
     t_first_chunk: float | None = None  # first content event seen on the wire
     t_done: float | None = None
     stats_sent: bool = False  # the stream carried the x_yunshu stats already
@@ -1191,6 +1193,11 @@ class YunshuExtensionsMiddleware:
             getattr(scope["app"].state, "registry", None) if "app" in scope else None
         )
         if tracked:
+            from .serve_log import client_family
+
+            info.client = client_family(
+                raw_headers.get(b"user-agent", b"").decode("latin-1")
+            )
             info.cache_store = not cache_store_off(
                 raw_headers.get(CACHE_STORE_HEADER.lower().encode())
             )
