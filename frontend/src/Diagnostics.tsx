@@ -1,6 +1,8 @@
 import { RestartControl } from "./Service";
 import { reloadModel } from "./admin-settings-api";
 import { pairText } from "./pair-text.ts";
+import { EngineWaits } from "./EngineWaits";
+import { LeaseRows } from "./LeaseRows";
 import { ScrollTabs } from "./ScrollTabs";
 import {
   Button,
@@ -563,6 +565,8 @@ export function Diagnostics({
         onClose={() => setRepairModel(null)}
       />
       <RealtimeHealth connection={connection} />
+      <EngineWaits status={status} />
+      <LeaseRows connection={connection} />
       <SupportBundlePreview endpoints={results.map((r) => r.path)} />
       {bundle.state !== "idle" && bundle.state !== "busy" && (
         <p

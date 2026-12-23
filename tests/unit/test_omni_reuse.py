@@ -86,7 +86,8 @@ def test_get_omni_engine_reuses_shared_model(monkeypatch):
     omni._omni_engine = None  # reset singleton
     model = SimpleNamespace(has_talker=True)
     processor = object()
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (model, processor))
+    served = SimpleNamespace(_model=model, _processor=processor)
+    monkeypatch.setattr(omni, "_speakable_engine", lambda _r: (served, None))
 
     eng = omni._get_omni_engine(registry())
     assert eng.model is model  # adopted, not loaded from a path

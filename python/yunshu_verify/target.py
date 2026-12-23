@@ -355,7 +355,7 @@ class Server:
                     self.url + "/health/ready",
                     timeout=3,
                     trust_env=False,
-                    headers=headers,
+                    headers={"X-Yunshu-Internal": "1"},
                 ).json()
                 last = f"/health/ready answered {json.dumps(ready)[:200]}"
                 if not ready.get("ready") and re.search(
