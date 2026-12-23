@@ -230,6 +230,19 @@ def main(argv: list[str]) -> int:
 
             code, raw = server.call("/v1/models/load", {"model": image})
             step("load image", code == 200, f"{code} {raw[:120]!r}")
+            # the control: what the same 40-step picture takes when nobody leaves, and that a finished picture is logged
+            t0 = time.time()
+            code, raw = server.call(
+                "/v1/images/generations",
+                {"model": image, "prompt": "control a lake", "num_inference_steps": 40},
+            )
+            full = time.time() - t0
+            logged = "prompt='control" in log.read_text(errors="replace")
+            step(
+                "control picture",
+                code == 200 and logged and full > 20,
+                f"{code} 40 steps took {full:.1f}s, logged={logged}",
+            )
             leave_a_picture(port, image, 8.0)
             t0 = time.time()
             code, raw = server.call(
@@ -238,10 +251,11 @@ def main(argv: list[str]) -> int:
             )
             waited = time.time() - t0
             finished = "prompt='cancelme" in log.read_text(errors="replace")
+            # still running, it would hold the engine for the rest of its 40 steps (full - 8 s)
             step(
                 "a left picture stops",
-                code == 200 and not finished,
-                f"next picture {code} after {waited:.1f}s; cancelled one finished={finished}",
+                code == 200 and not finished and waited < (full - 8) / 2,
+                f"next picture {code} after {waited:.1f}s of {full - 8:.1f}s left; cancelled one finished={finished}",
             )
         except Exception as exc:  # noqa: BLE001 - report, then fail
             step("run", False, f"{type(exc).__name__}: {exc}")
