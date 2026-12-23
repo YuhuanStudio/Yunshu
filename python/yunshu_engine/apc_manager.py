@@ -960,6 +960,11 @@ class SpillDiskStore(DiskBlockStore):
             for h in block_hashes:
                 regs.pop(int(h), None)
 
+    def in_flight(self) -> bool:
+        """A checkpoint is queued or being written."""
+        state = self.__dict__.get("_serve")
+        return bool(state and state[1])
+
     def serveable_prefix_write(
         self, prompt_tokens, extra_hash, min_tokens, max_tokens=None
     ):
@@ -6817,6 +6822,20 @@ class YunshuAPCManager(APCManager):
             }
             return (0, 0)
 
+    def _longest_ram_prefix(self, token_ids, args, kwargs) -> int:
+        """The longest checkpoint in RAM, under this lookup's salt, that the prompt starts with (0: none)."""
+        extra = self._extra_of(args, kwargs)
+        tokens = tuple(map(int, token_ids))
+        with self.lock:
+            return max(
+                (
+                    len(e.token_ids)
+                    for e in self._exact_cache.values()
+                    if e.extra_hash == extra and starts_with(tokens, e.token_ids)
+                ),
+                default=0,
+            )
+
     def _apply_inflight_serve(self, serve_hit, token_ids):
         """Apply DEFECT-4's serve-from-in-flight (the lead's 02:45 scope notes): the hit is the
         in-flight write's payload — ``(n, prompt_cache, cache_hash)`` from the serve registry.
@@ -6897,10 +6916,7 @@ class YunshuAPCManager(APCManager):
                 # still exact, the drift rule keeps its meaning). The registry is empty on
                 # every normal lookup: one dict get.
                 served0 = None
-                if (
-                    isinstance(self.disk, SpillDiskStore)
-                    and len(token_ids) >= HANDOFF_WAIT_MIN_TOKENS
-                ):
+                if isinstance(self.disk, SpillDiskStore):
                     served0 = self.disk.serveable_prefix_write(
                         token_ids, int(vals[0]), max(0, serve_min), serve_max
                     )
@@ -6938,8 +6954,25 @@ class YunshuAPCManager(APCManager):
         stats_before = [getattr(self.stats, f, 0) for f in stat_fields]
         skips_before = self.stats.memory_skips
         disk = self.disk
+        # A checkpoint the writer is queuing or writing is in memory and nowhere else yet: serving it costs no wait, so
+        # neither the prompt's length nor the queue's (the one being written has left it) decides (B-529: an 8K
+        # checkpoint evicted 25 ms before its lookup was prefilled cold).
+        if serve_hit is None and isinstance(disk, SpillDiskStore) and disk.in_flight():
+            floor = (
+                n
+                if policy is not None and policy[0] == id(self)
+                else self._longest_ram_prefix(token_ids, args, kwargs)
+            )
+            serve_hit = disk.serveable_prefix_write(
+                token_ids,
+                self._extra_of(args, kwargs),
+                max(floor, serve_min),
+                serve_max,
+            )
+            serve_now = serve_hit is not None
         if (
-            isinstance(disk, SpillDiskStore)
+            serve_hit is None
+            and isinstance(disk, SpillDiskStore)
             and len(token_ids) >= HANDOFF_WAIT_MIN_TOKENS
             and (
                 disk.handoff_outstanding_bytes() > 0
