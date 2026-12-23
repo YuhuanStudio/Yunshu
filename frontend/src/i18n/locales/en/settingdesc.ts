@@ -425,7 +425,7 @@ const settingdesc = {
   YUNSHU_AGENT_FROM_LAN:
     "Let another machine drive the console's coding agent with an admin credential. Off (default): the agent answers only this Mac, where it edits files and runs commands.",
   YUNSHU_AGENT_ROOTS:
-    "Directories the console's embedded coding agent may work in, comma-separated (default ~/Projects). The agent opens a project inside one of them and can touch nothing outside; every file write and shell command asks first. Listing a directory lets any console user with the admin scope work under it.",
+    "Directories the console's embedded coding agent may work in, comma-separated (default ~/Projects, or the home directory if it is missing). The agent opens a project inside one of them and can touch nothing outside; every file write and shell command asks first. Listing a directory lets any console user with the admin scope work under it.",
   YUNSHU_CONSOLE_ENGINE_TOKEN:
     "Bearer token the console process uses to read the engine while recording history. Unset: YUNSHU_AUTH_TOKEN.",
   YUNSHU_CONSOLE_DISCOVER_PORTS:
