@@ -37,8 +37,8 @@ _sys.path.insert(
 from bench_guard import CENSUS, bench_missing  # noqa: E402
 from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
-from tests.support.gateway_registry import gateway_registry  # noqa: E402,F401
 from tests.support import slow_dump  # noqa: E402
+from tests.support.gateway_registry import gateway_registry  # noqa: E402,F401
 from tests.support.leftovers import Watch  # noqa: E402
 
 _UPSTREAM_WATCH = Watch()
