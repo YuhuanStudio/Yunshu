@@ -44,7 +44,7 @@ uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstu
 yunshu doctor                                       # checks this Mac and says how to fix problems
 ```
 
-This installs the latest stable release. To try a pre-release from `main`, add `--prerelease allow`.
+This installs the latest stable release. To try a pre-release from `main`, add `--prerelease allow`. Update with `uv tool upgrade yunshu` (`brew upgrade yunshu`); remove with `yunshu service uninstall`, if you installed the service, then `uv tool uninstall yunshu` (`brew uninstall yunshu`).
 
 ## Quick start
 
@@ -132,6 +132,11 @@ It shows live requests, tok/s, cache hits, models, downloads, logs and API keys,
 
 ```bash runnable
 yunshu serve -m <model>
+```
+
+That terminal stays with the server. Open the console from another one, or paste the address into a browser:
+
+```bash
 open http://127.0.0.1:8100/console/
 ```
 

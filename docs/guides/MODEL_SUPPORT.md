@@ -4,7 +4,7 @@
 > Console docs: the maintained, translated version of this page is `/docs/guides/model-support` (source `frontend/docs/guides/model-support.mdx`). This file stays as the repository-side reference read by tooling.
 > The console's Docs section carries this guide in English, 繁體中文 and 简体中文 ([`frontend/docs/guides/model-support.mdx`](../../frontend/docs/guides/model-support.mdx)); this file is its GitHub-facing counterpart.
 
-Yunshu loads text models through mlx-lm and vision-language models through
+Yunshu loads text and vision-language models through
 mlx-vlm. Upstream loadability does not certify every Yunshu endpoint or feature.
 The server's `/v1/models` capability contract describes the loaded model; check it
 before using tools, structured output, logprobs or media. See
@@ -14,7 +14,7 @@ before using tools, structured output, logprobs or media. See
 |---|---|---|---|
 | First tier | Qwen3.8-27B (oQ4e-mtp), Qwen3.8-Flash-Next (`qwen4_exp`, default checkpoint oQ2.5e-mtp) and the official Qwen4-35B-A3B (`qwen4_moe`, oQ4e-mtp) | Fully tuned: own packed layer, MTP and DFlash2 drafting, split-invariant prefill, exact prefix cache; a change to any of these ships only through the [quality gate](VERIFICATION.md#quality-gate-yunshu-verify-quality) | Dated decode, TTFT and correctness evidence in BENCHMARKS; do not transfer numbers to other quantizations |
 | Tier 1 | The rest of the Qwen3.5 family (`qwen3_5`, `qwen3_6`, `qwen3_5_moe`: dense and MoE, any size) | Same packed layer, drafting and prefix cache as the first tier; exact feature support depends on checkpoint and backend | Per-checkpoint receipts below |
-| Generic | Every other mlx-vlm model (Gemma 4, Qwen3-Omni, DeepSeek-V4, GLM-5.3, Inkling-2-Mini, ...) and every text-only mlx-lm model | The model's own upstream forward, one call per row, on the round driver: prefix cache, sampling, constrained decoding, tools, concurrency; no packed kernels, no MTP / DFlash | Upstream support alone is not an endpoint certification; model-specific media, template and capability restrictions apply |
+| Generic | Every other mlx-vlm model (Gemma 4, Qwen3-Omni, DeepSeek-V4, GLM-5.3, Inkling-2-Mini, ...) and every text-only model mlx-vlm can load | The model's own upstream forward, one call per row, on the round driver: prefix cache, sampling, constrained decoding, tools, concurrency; no packed kernels, no MTP / DFlash | Upstream support alone is not an endpoint certification; model-specific media, template and capability restrictions apply |
 | Decisions | Clef / Clef-flash MLX joint schema head | Separate forward-only engine; [guide](DECISIONS.md); other decision heads are rejected | |
 | Other modalities | Audio, embeddings, image/video generation | Optional extras and model-specific routes; see API and configuration docs | |
 
@@ -31,7 +31,7 @@ the per-architecture feature manifests are generated in [architectures](../ARCHI
 | `glm5_next` (GLM-5.3, GLM-5.3-Flash) | `generic` (declared alias) | Generic layer | Optional checkpoint MTP head (`YUNSHU_GENERIC_HEAD`) |
 | `inkling2_loop` (Inkling-2-Mini, Thinking Machines) | `generic` (fallback; output framing and tool format declared in `arch/generic` Traits) | Generic layer: the loop (middle 12 of 24 layers, three passes) and the windowed / global attention run as upstream's own forward; one cache per layer application | None by default (the DSpark head in `mtp.safetensors` is not wired); n-gram / suffix opt-in |
 | Any other vision-language `model_type` | `generic` (fallback) | Generic layer: the model's upstream forward per row | n-gram / suffix, draft LM, Gemma-4 assistant, DeepSeek-V4 DSpark head: all opt-in |
-| Text-only mlx-lm model | `dense` (chosen by structure) when its probe accepts the model and the KV is bf16 or int8, else `generic` | Dense layer (shared slot-buffer decode) or generic layer | n-gram / suffix, draft LM: opt-in |
+| Text-only model | `dense` (chosen by structure) when its probe accepts the model and the KV is bf16 or int8, else `generic` | Dense layer (shared slot-buffer decode) or generic layer | n-gram / suffix, draft LM: opt-in |
 
 A Qwen3.5-family checkpoint serves on the generic layer instead (no drafter) when the packed layer cannot run it: its
 attention computes in a dtype other than bf16 (the `packed_layer_dtype` fallback; `Qwen35Hooks.wants_round_driver` logs

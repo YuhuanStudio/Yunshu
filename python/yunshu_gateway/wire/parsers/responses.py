@@ -78,6 +78,7 @@ def parse(
                 prompt_cache_options=req.prompt_cache_options,
             ),
             "logits_processors": req.logits_processors,
+            "cache_salt": req.cache_salt or None,
         },
     )
 
@@ -192,6 +193,9 @@ class ResponsesRequest(RequestCommon):
     include: list[str] | None = None
     max_tool_calls: int | None = Field(default=None, ge=1)
     prompt_cache_key: str | None = None
+    cache_salt: str | None = Field(
+        default=None, max_length=256
+    )  # vLLM: separates the prefix cache
     client_metadata: dict | None = None
     service_tier: str | None = None
     repetition_penalty: float = Field(default=None, ge=0.0, le=2.0)  # type: ignore[assignment]  # None until resolve_sampling

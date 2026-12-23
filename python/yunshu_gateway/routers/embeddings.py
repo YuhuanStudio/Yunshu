@@ -687,6 +687,18 @@ async def _native_embeddings(engine, texts: list[str]) -> list[list[float]] | No
     return out
 
 
+def _workspace(engine, texts: list[str]) -> int:
+    """What the engine says a slice of ``texts`` needs beyond its weights, for the memory ledger (0: no estimate)."""
+    estimate = getattr(engine, "workspace_bytes", None)
+    return estimate("embed", {"texts": texts}) if callable(estimate) else 0
+
+
+async def _release_batch(engine) -> None:
+    release = getattr(engine, "release_batch", None)
+    if callable(release):
+        await engine_run_on_mlx(engine, release)
+
+
 async def _generate_embeddings(
     engine, texts: list[str], model_id: str = "", pooling_type: str | None = None
 ) -> list[list[float]]:
@@ -706,9 +718,15 @@ async def _generate_embeddings(
         # one engine task per slice, as embed(): a large batch must not hold the main model until it is done
         from yunshu_engine.engine_work import run_sliced
 
-        vecs = await run_sliced(
-            engine, lambda part: engine.pool(part, pooling_type), texts
-        )
+        try:
+            vecs = await run_sliced(
+                engine,
+                lambda part: engine.pool(part, pooling_type),
+                texts,
+                workspace=_workspace(engine, texts),
+            )
+        finally:
+            await _release_batch(engine)
         # pool() returns UN-normalized vectors, but embed() (the
         # auto-detect path) returns L2-normalized ones and the OpenAI/vLLM
         # contract is unit vectors. L2-normalize here so the override doesn't
@@ -730,7 +748,13 @@ async def _generate_embeddings(
         # embed() is synchronous and does GPU work: run on the MLX thread
         from yunshu_engine.engine_work import run_sliced
 
-        return cast(list[list[float]], await run_sliced(engine, engine.embed, texts))
+        try:
+            out = await run_sliced(
+                engine, engine.embed, texts, workspace=_workspace(engine, texts)
+            )
+        finally:
+            await _release_batch(engine)
+        return cast(list[list[float]], out)
 
     # Fallback: pooled hidden states of the served language model (no dedicated embedder).
     tokenizer = getattr(engine, "_tokenizer", None)

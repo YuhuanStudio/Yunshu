@@ -834,7 +834,7 @@ class ImageGenEngine(ModalityEngine):
                 return
             except Exception as e:
                 logger.error(f"Image stream error: {e}", exc_info=True)
-                _put_terminal(None)
+                _put_terminal(e)  # raised to the caller: an empty stream is not success
                 return
             _put_terminal(
                 {
@@ -868,6 +868,8 @@ class ImageGenEngine(ModalityEngine):
                         continue
                 if chunk is None:
                     break
+                if isinstance(chunk, BaseException):
+                    raise chunk
                 yield chunk
                 if chunk.get("is_final"):
                     break

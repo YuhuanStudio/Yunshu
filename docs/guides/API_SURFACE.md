@@ -561,7 +561,7 @@ this section.
 | `POST /v1/chat/completions`, `POST /v1/messages` | `metadata` | chat keeps it on stored completions only; Messages `metadata.user_id` is accepted and dropped |
 | `POST /v1/messages` | `service_tier`; beta `thread`, `speed` | accepted, `usage.service_tier` not returned; `thread` and `speed` ignored |
 | `POST /v1/messages` | `top_n_sigma` | not a Messages field (dropped); the other extra samplers work |
-| `POST /v1/completions` | `suffix` | accepted, no effect (no fill-in-the-middle) |
+| `POST /v1/completions` | `suffix` | fill-in-the-middle when the tokenizer declares FIM tokens, otherwise 400; one text prompt, not with `echo` |
 | `POST /v1/completions` | `best_of` | implemented; 400 with `stream: true` or several prompts |
 | `POST /v1/responses` | `include: ["message.output_text.logprobs"]` | does not turn logprobs on; the extension `logprobs: true` does |
 | `GET /v1/responses/{id}` | stored background responses | carry no `x_yunshu` object (`api_matrix.json`, checked on the polled response) |
