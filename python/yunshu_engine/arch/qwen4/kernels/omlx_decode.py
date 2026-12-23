@@ -1580,14 +1580,14 @@ def router_gemv(weight):
 def softmax_topk_eligible(logits, max_rows: int = _MAX_ROWS) -> bool:
     """Whether ``softmax_topk_rows`` reproduces the routing of ``logits``
     ([..., NE], 1..``max_rows`` rows), so a launch may run its source:
-    bf16 or fp16 rows of MLX's single-row block softmax with whole simdgroups
+    fp32 rows of MLX's single-row block softmax with whole simdgroups
     (NE % 128 == 0, NE <= 4096)."""
     ne = logits.shape[-1]
     return (
         logits.size // ne <= max_rows
         and ne % 128 == 0
         and ne <= 4096
-        and logits.dtype == mx.float32
+        and bool(logits.dtype == mx.float32)
     )
 
 
