@@ -292,6 +292,8 @@ B522 = "B-522: a short restored prefix changes the answer"
 )
 def test_alone_cold_against_alone_restored(layer, monkeypatch):
     """B-522: the same prompt asked twice with the prefix cache on answers the same."""
+    if layer == "flash_next":
+        monkeypatch.setenv("YUNSHU_MTP", "0")  # B-528: only the restore may differ
 
     async def body(run) -> None:
         solo = await run.learn()
