@@ -2062,15 +2062,19 @@ class BatchRunner(SliceHost):
                     offer_restore_buffers(unclaimed[1])
         pending = (group, job, list(caches), window_store.take_decode_tail())
         self._decode_pending = pending
+        # The timer holds only this token: closing over ``pending`` kept the reply's whole cache list alive until
+        # the timer fired, so a release inside that window freed nothing.
+        self._decode_token = object()
+        self._arm_decode_timer()
+
+    def _arm_decode_timer(self) -> None:
+        """Ask for the idle store of the held reply in ``DECODE_STORE_IDLE_S``."""
         executor = getattr(self, "_executor", None)
         if executor is None:
             return
         import threading
 
-        # The timer holds only this token: closing over ``pending`` kept the reply's whole cache list alive until
-        # the timer fired, so a release inside that window freed nothing.
-        token = object()
-        self._decode_token = token
+        token = self.__dict__.get("_decode_token")
 
         def _schedule() -> None:
             held = self.__dict__.get("_decode_pending")
@@ -3568,10 +3572,13 @@ class BatchRunner(SliceHost):
 
     def _flush_decode_cache_if_idle(self, pending) -> None:
         """The idle timer's store, on the MLX thread: only if that reply is still held and
-        nothing else is queued or running."""
-        if self.__dict__.get("_decode_pending") is pending and not (
-            self._busy_for_decode_store()
-        ):
+        nothing else is queued or running. Busy: asked again, so a reply that ended beside a long row still
+        reaches the prefix cache (and its SSD tier) once the runner is idle."""
+        if self.__dict__.get("_decode_pending") is not pending:
+            return
+        if self._busy_for_decode_store():
+            self._arm_decode_timer()
+        else:
             self._flush_decode_cache()
 
     def _drive_slice_body(self, resubmit: bool) -> None:
