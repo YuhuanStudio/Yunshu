@@ -67,6 +67,7 @@ class IdleMemory:
         beat: Callable[[], None] | None = None,
         release: Callable[[], None] | None = None,
         held: Callable[[], bool] | None = None,
+        raise_limit: Callable[[], None] | None = None,
     ) -> None:
         self._submit = submit
         self._busy = busy
@@ -97,6 +98,9 @@ class IdleMemory:
         )
         self._beat = beat or _beat
         self._release = release or _release_wired
+        self._raise = raise_limit or (
+            lambda: hold_wired_for_generation("a job beside the idle models")
+        )
         # generation raises the limit for every model (hold_wired_for_generation, parity row 74 +
         # SPEC-49 outcome 3); the beat never does: the idle trim returns the limit at the window end
         # even when no beat ran
@@ -107,6 +111,8 @@ class IdleMemory:
         self._beats_open = False
         self._beat_timer: threading.Timer | None = None
         self._closed = False
+        # a job outside the server holds memory beside our idle models (``protect``)
+        self._protected = False
         self.collections = 0
         self.trims = 0
         self.beats = 0
@@ -178,6 +184,42 @@ class IdleMemory:
                     timer.cancel()
             self._timer = self._beat_timer = None
 
+    def protect(self, on: bool) -> None:
+        """While a job outside the server holds memory, the weights of our idle models stay wired: macOS compresses what is
+        not wired when that job, or any other program, needs more than was thought, and the next chat then waits for
+        all of it to come back (16 s, 12-23). The limit is raised once and the heartbeat goes on past the idle trim;
+        the memory is the models' in any case, so nothing is taken from anybody."""
+        with self._lock:
+            if self._closed or on == self._protected:
+                return
+            self._protected = on
+        logger.info("idle memory: weights %s", "stay wired" if on else "may idle again")
+        try:
+            self._submit(self._guard if on else self._unguard)
+        except Exception:  # noqa: BLE001
+            logger.debug("weights guard could not be scheduled", exc_info=True)
+
+    def _guard(self) -> None:
+        if self._busy() or not self._protected:
+            return  # a request holds the limit itself, and its drain starts the heartbeat
+        self._raise()
+        with self._lock:
+            self._beats_open = self._holding = True
+        self._arm_beat(max(1, self._beats_per_idle))
+
+    def _unguard(self) -> None:
+        with self._lock:
+            # a schedule that still runs releases the limit at its end
+            if self._protected or self._timer is not None or self._busy():
+                return
+            self._beats_open = False
+            if self._beat_timer is not None:
+                self._beat_timer.cancel()
+                self._beat_timer = None
+            self._holding = False
+        if self._held():
+            self._release()
+
     def drained(self) -> None:
         """The runner has no work left: start the idle schedule."""
         self._awake.release()
@@ -246,7 +288,7 @@ class IdleMemory:
             if not self._beats_open:
                 return
             self.beats += 1
-        self._arm_beat(left - 1)
+        self._arm_beat(left if self._protected else left - 1)
 
     def _arm(self, stage: int) -> None:
         if stage >= len(self._stages):
@@ -282,10 +324,15 @@ class IdleMemory:
             setattr(self, counter, getattr(self, counter) + 1)
         except Exception:  # noqa: BLE001
             logger.debug("idle memory stage %d failed", stage, exc_info=True)
-        if stage == len(self._stages) - 1:
+        last = stage == len(self._stages) - 1
+        if last and self._protected:
+            return (
+                self._guard()
+            )  # the heartbeat of this window may have ended before the trim
+        if last:
             with self._lock:
                 self._beats_open = False
-        if stage == len(self._stages) - 1 and (self._holding or self._held()):
+        if last and (self._holding or self._held()):
             with self._lock:
                 if self._beat_timer is not None:
                     self._beat_timer.cancel()
@@ -315,9 +362,9 @@ def recommended_wired_limit() -> int:
 def _wired_cap(limit: int) -> int:
     """Clamp a raised wired limit to the live load room — upstream mlx-serve a605f3a4's wiredCap
     (SPEC-46 L099): never promise more than what is already resident (the active memory) plus what
-    the OS can actually give right now (the admission gate's own available-bytes reading, beyond the
-    macOS reserve — the same measurement YUNSHU_MEMORY_ADMISSION holds requests on, so the wired
-    policy and the admission gate never disagree about the room). A failed OS query leaves ``limit``
+    the OS can actually give right now (``HostMemory.room``, beyond the macOS reserve — the same reading
+    YUNSHU_MEMORY_ADMISSION holds requests on, so the wired policy and the admission gate never disagree
+    about the room). A failed OS query leaves ``limit``
     unchanged: the clamp is a guard against pressure, not a new dependency. One-shot at the raise,
     like the upstream apply-time policy."""
     import mlx.core as mx
@@ -326,7 +373,7 @@ def _wired_cap(limit: int) -> int:
 
     try:
         total = memory_admission.total_memory_bytes()
-        avail = memory_admission.available_bytes()
+        avail = memory_admission.host_room(squeeze=True)
         if not total or avail is None:
             return limit
         reserve_gb = settings.get("YUNSHU_MEMORY_RESERVE_GB")

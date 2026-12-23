@@ -359,3 +359,23 @@ def test_a_paused_server_gives_the_machine_to_the_jobs(
     with presence.enter():
         running.step()
     assert job.stopped
+
+
+def test_the_idle_model_is_kept_wired_only_while_a_job_holds_memory(
+    running, ledger, sleeper, monkeypatch
+):
+    said = []
+    monkeypatch.setattr(ledger, "idle", lambda: SimpleNamespace(protect=said.append))
+    running.step()
+    assert said == [False]
+    job = running.jobs.ask("job", 1 * GB, sleeper().pid, gpu=False)
+    running.step()
+    assert job.state == "granted" and said[-1] is True
+    running._off = lambda: True  # a window: every model is out
+    running.step()
+    assert said[-1] is False
+    running._off = lambda: False
+    running.step()
+    running.jobs.release(job.id)
+    running._protect()
+    assert said[-2:] == [True, False]

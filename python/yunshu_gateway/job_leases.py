@@ -133,6 +133,11 @@ class LeaseLoop:
         ):
             self.jobs.revoke_newest("an interactive request needs the memory")
             self.ledger.admission().forget()
+        self._protect()
+
+    def _protect(self) -> None:
+        """Our idle models stay wired while a job holds memory beside them; with serving off there is none."""
+        self.ledger.idle().protect(self.jobs.holding() and not self._off())
 
     def report(self) -> None:
         """One log line for each long wait, when it becomes one."""
@@ -168,6 +173,7 @@ class LeaseLoop:
                 logger.warning("long waits not reported", exc_info=True)
             if not self.jobs.active():
                 self.jobs.note(*self.served())
+                self._protect()
                 continue
             try:
                 await asyncio.to_thread(self.step)
@@ -178,6 +184,7 @@ class LeaseLoop:
         """No job may stay stopped without a server to continue it."""
         self._loop = None
         self.jobs.close()
+        self.ledger.idle().protect(False)
         self.ledger.unregister_running_source(OWNER)
         PRESENCE.external_holds = lambda: False
         HostAdmission.external_promise = staticmethod(lambda: 0)
