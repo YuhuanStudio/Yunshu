@@ -13,6 +13,7 @@ const models: Shape<typeof zh> = {
   "size.unknownReason":
     "此引擎版本没有上报模型大小（size_gb）；升级后会显示。这里不猜测数字。",
   "size.unknownAria": "大小未知。{reason}",
+  "actions.partOnly": "配合其他模型使用，不能单独运行。",
   "actions.testTitleChat": "文本或视觉推理测试",
   "actions.testTitleApi": "此模型请使用 API 接入对应端点",
   "actions.test": "测试",

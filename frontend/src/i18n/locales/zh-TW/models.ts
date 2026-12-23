@@ -10,6 +10,7 @@ const models = {
   "size.unknownReason":
     "這個引擎版本沒有回報模型大小（size_gb）；升級後會顯示。這裡不猜測數字。",
   "size.unknownAria": "大小未知。{reason}",
+  "actions.partOnly": "搭配其他模型使用，不能單獨執行。",
   "actions.testTitleChat": "文字或視覺推理測試",
   "actions.testTitleApi": "此模型請使用 API 接入對應端點",
   "actions.test": "測試",

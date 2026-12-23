@@ -13,6 +13,7 @@ const models: Shape<typeof zh> = {
   "size.unknownReason":
     "This engine version does not report model size (size_gb); it will show after an upgrade. No number is guessed here.",
   "size.unknownAria": "Size unknown. {reason}",
+  "actions.partOnly": "Used with another model; it does not run on its own.",
   "actions.testTitleChat": "Text or vision inference test",
   "actions.testTitleApi": "Use the API to reach this model's endpoint",
   "actions.test": "Test",

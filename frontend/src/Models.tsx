@@ -49,6 +49,7 @@ import {
   fixed,
   LocalModelIcon,
   isOnline,
+  runsAlone,
   modelLabel,
   useMinWidth,
   useStoredChoice,
@@ -221,6 +222,7 @@ export function Models({
     if (
       target &&
       intent.action === "load" &&
+      runsAlone(target) &&
       !target.loaded &&
       !target.loading
     ) {
