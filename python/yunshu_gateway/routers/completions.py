@@ -168,15 +168,25 @@ async def create_completion(req: CompletionRequest, request: Request):
 
     reserve_quota((req.effective_max_tokens() or 1 << 40) * max(1, req.n))
 
-    # Resolve even on the token-count-only path: a suffix must never be silently ignored.
+    # Resolve the requested model once for suffix validation, counting and generation.
+    engine = None
     if req.suffix is not None:
-        _fim_engine = registry.get_engine()
-        if _fim_engine is None or not _fim_engine.is_loaded:
+        if (
+            isinstance(req.prompt, list)
+            and req.prompt
+            and (isinstance(req.prompt[0], int) or isinstance(req.prompt[0], list))
+        ):
+            raise HTTPException(
+                status_code=400, detail="suffix with token-id prompts is not supported"
+            )
+        if registry.model_manager is None:
+            engine = registry.get_engine()
+        if engine is None or not engine.is_loaded:
             try:
-                _fim_engine = await registry.get_engine_for_model(req.model)
+                engine = await registry.get_engine_for_model(req.model)
             except Exception as exc:
                 raise registry.resolution_error(req.model, exc) from None
-        _fim_prompt(getattr(_fim_engine, "_tokenizer", None), "", req.suffix)
+        _fim_prompt(getattr(engine, "_tokenizer", None), "", req.suffix)
 
     # Fast path: max_tokens=0 returns prompt_tokens only (OpenAI API behavior).
     _effective_mt = req.effective_max_tokens()
@@ -189,7 +199,7 @@ async def create_completion(req: CompletionRequest, request: Request):
         # Multi-model mode returns None from registry.get_engine() — must look up via
         # the model_manager so prompt_tok isn't silently 0.
         tokenizer = None
-        engine = registry.get_engine()
+        engine = engine or registry.get_engine()
         if engine and engine.is_loaded:
             tokenizer = getattr(engine, "_tokenizer", None)
         if tokenizer is None:
@@ -284,7 +294,7 @@ async def create_completion(req: CompletionRequest, request: Request):
         req.stop = [s for s in req.stop if s]
         if not req.stop:
             req.stop = None
-    engine = registry.get_engine()
+    engine = engine or registry.get_engine()
 
     # Single-model mode serves the loaded model under ANY requested name (placeholder),
     # like /chat/completions — accept the global engine when it's up instead of 404-ing on

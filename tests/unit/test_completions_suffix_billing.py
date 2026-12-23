@@ -126,3 +126,48 @@ def test_ollama_empty_suffix_still_uses_fim(monkeypatch):
     )
     assert r.status_code == 200, r.text
     assert engine.calls[-1]["prompt"] == "<PRE>hi<SUF><MID>"
+
+
+@pytest.mark.parametrize("max_tokens", [0, 5])
+def test_suffix_uses_requested_model(monkeypatch, max_tokens):
+    from tests.support.gateway_registry import registry
+    from tests.support.wire_harness import ScriptedEngine
+
+    client, default = install(monkeypatch)
+    target = ScriptedEngine()
+    target._tokenizer.get_vocab = lambda: dict.fromkeys(("<PRE>", "<SUF>", "<MID>"), 1)
+    target._tokenizer.encode = lambda text: list(text)
+    calls = []
+
+    async def resolve(model):
+        calls.append(model)
+        return target
+
+    monkeypatch.setattr(registry(), "model_manager", object())
+    monkeypatch.setattr(registry(), "get_engine_for_model", resolve)
+    r = client.post(
+        "/v1/completions",
+        json={
+            "model": "target",
+            "prompt": "hi",
+            "suffix": "tail",
+            "max_tokens": max_tokens,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert calls == ["target"]
+    assert not default.calls
+    if max_tokens:
+        assert target.calls[0]["prompt"] == "<PRE>hi<SUF>tail<MID>"
+    else:
+        assert r.json()["usage"]["prompt_tokens"] == len("<PRE>hi<SUF>tail<MID>")
+
+
+def test_suffix_with_token_ids_is_rejected(monkeypatch):
+    client, engine = install(monkeypatch)
+    engine._tokenizer.get_vocab = lambda: dict.fromkeys(("<PRE>", "<SUF>", "<MID>"), 1)
+    r = client.post(
+        "/v1/completions", json={"model": "m", "prompt": [1, 2], "suffix": "tail"}
+    )
+    assert r.status_code == 400
+    assert "token-id" in r.text
