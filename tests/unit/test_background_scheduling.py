@@ -771,23 +771,35 @@ def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence
         forget=lambda: None,
     )
 
+    rows = {}
+
     def ask(handle):
         runner.memory_gate = gate
+        row = rows.setdefault(
+            id(handle),
+            SimpleNamespace(
+                done=8,
+                req=SimpleNamespace(ids=[1] * 64, handle=handle),
+                memory_wait_until=0.0,
+            ),
+        )
         try:
-            row = SimpleNamespace(
-                done=8, req=SimpleNamespace(ids=[1] * 64, handle=handle)
-            )
             return runner._chunk_refusal(row, 8)
         finally:
             runner.memory_gate = None
 
     assert isinstance(ask(bg), MemoryBusyError)  # a background row waits for nobody's
+    assert not rows[id(bg)].memory_wait_until
     runner._submit(chat)
     runner._drive_slice(resubmit=False)
     assert ask(chat) is CHUNK_WAIT and presence.memory_wanted()
+    # the mark the driver orders prompts by: no younger one starts past it (review H71)
+    first = rows[id(chat)].memory_wait_until
+    assert first > vbr.time.monotonic()
+    assert ask(chat) is CHUNK_WAIT and rows[id(chat)].memory_wait_until >= first
     runner._drive_slice(resubmit=False)
     assert bg.terminal and not presence.memory_wanted()
-    assert ask(chat) is None
+    assert ask(chat) is None and not rows[id(chat)].memory_wait_until
 
     runner._chunk_short = True
     assert presence.memory_wanted()

@@ -2833,6 +2833,9 @@ class BatchRunner(SliceHost):
         ):
             # background rows give theirs up (``_yield_background``, one at a time); until then this row waits
             self._chunk_short = True
+            # held, like a row that waits for the writer (younger prompts must not take the room). The time only runs
+            # out once no background row is left: it is set anew at every question until then
+            row.memory_wait_until = time.monotonic() + CHUNK_WAIT_S
             return CHUNK_WAIT
         detail = (
             f"memory ran short after {row.done} of {len(row.req.ids)} prompt tokens "
