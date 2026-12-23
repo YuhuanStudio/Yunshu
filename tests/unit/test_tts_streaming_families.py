@@ -86,3 +86,13 @@ def test_an_interrupt_takes_no_step_after_the_running_one():
 )
 def test_the_first_sentence_is_a_segment_of_its_own(text, parts):
     assert first_sentence_apart(text).split("\n") == parts
+
+
+def test_orpheus_is_asked_to_stream_whatever_its_config_calls_it():
+    class Orpheus(_Model):
+        pass
+
+    Orpheus.__module__ = "mlx_audio.tts.models.llama.llama"
+    model = Orpheus("something_else")
+    _first_chunks(_engine(model))
+    assert model.asked["stream"] is True

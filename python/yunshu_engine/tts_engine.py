@@ -129,8 +129,9 @@ async def _read_ahead(source):
 def _traits(model: Any) -> SpeechTraits:
     kind = getattr(getattr(model, "config", None), "model_type", None)
     module = type(model).__module__
-    if not kind and module.startswith("mlx_audio.tts.models."):
-        kind = module.split(".")[3]  # a config that names no model_type
+    if module.startswith("mlx_audio.tts.models."):
+        # the family is the implementation: a config may name no model_type, or an alias (csm)
+        kind = module.split(".")[3]
     return speech_traits(kind)
 
 
@@ -595,7 +596,8 @@ class TTSEngine(ModalityEngine):
             if result is None:
                 return None
             audio = np.array(result.audio).flatten()
-            if speed != 1.0 and "speed" not in gen_kwargs:
+            # a stream may end on an empty chunk (Orpheus, CSM): nothing to resample
+            if speed != 1.0 and "speed" not in gen_kwargs and audio.size:
                 audio = _resample_for_speed(audio, speed)
             # NaN/Inf guard (np.clip passes NaN through and (NaN*32767).astype(int16) is a
             # garbage sample + a RuntimeWarning mid-stream). Mirrors audio_to_wav_bytes.

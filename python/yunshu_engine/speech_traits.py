@@ -32,6 +32,8 @@ SPEECH_TRAITS: dict[str, SpeechTraits] = {
     # the streaming vocoder keeps its state on the model
     "qwen3_tts": SpeechTraits(codec_keeps_state=True, streams_by_interval=True),
     "kokoro": SpeechTraits(first_sentence_apart=True),
+    # Orpheus: the codec decodes a window of frames with its neighbours and keeps nothing between calls
+    "llama": SpeechTraits(streams_by_interval=True),
     "fish_drama3": SpeechTraits(
         named_voices=False,
         instruct=False,
