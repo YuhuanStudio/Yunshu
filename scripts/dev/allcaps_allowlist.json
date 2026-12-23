@@ -413,7 +413,6 @@
   "yunshu_gateway/anthropic_version.py:NEW_VERSION": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_gateway/conversations_store.py:MAX_CREATE_ITEMS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_gateway/diagnostics/bundle.py:MAX_ERRORS": "unreviewed: PM-SWEEP-411 baseline",
-  "yunshu_gateway/diagnostics/models.py:WEIGHTS_WARN_FRACTION": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_gateway/downloads.py:MAX_JOBS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_gateway/downloads.py:RATE_WINDOW_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_gateway/downloads.py:SAMPLE_EVERY_S": "unreviewed: PM-SWEEP-411 baseline",

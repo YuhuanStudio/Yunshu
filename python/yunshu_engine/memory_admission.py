@@ -343,6 +343,31 @@ def plan_load(
     return plan
 
 
+def plan_for_config(
+    config: dict,
+    weights_bytes: int,
+    apc_gb: float,
+    *,
+    total_bytes: int,
+    model_path: str | Path | None = None,
+) -> LoadPlan:
+    """``plan_load`` with the KV geometry of ``config`` and the reserve of the settings: what a load
+    does, and what a check before the download says."""
+    from . import settings
+
+    reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
+    return plan_load(
+        total_bytes,
+        weights_bytes,
+        apc_gb,
+        kv_per_token=kv_bytes_per_token(config),
+        reserve_bytes=int(float(reserve) * GIB)
+        if reserve is not None
+        else default_reserve_bytes(total_bytes),
+        model_path=model_path,
+    )
+
+
 # ---------------------------------------------------------------- admission gate
 MEMORY_LIMIT_MARK = "[memory_limit] "
 PROMPT_TOO_LONG_MARK = "[prompt_too_long] "

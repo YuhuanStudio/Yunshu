@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
 from .common import Check, _sysctl
-
-# Weights above this share of the GPU working set leave too little for the KV
-# cache and activations of a long prompt.
-WEIGHTS_WARN_FRACTION = 0.8
 
 
 def weights_bytes(model_path: Path) -> int:
     return sum(f.stat().st_size for f in model_path.rglob("*.safetensors"))
 
 
-def check_model(model: str, info: dict, *, metadata_only: bool = False) -> list[Check]:
+def check_model(
+    model: str, info: dict, *, metadata_only: bool = False, hub: bool = False
+) -> list[Check]:
     """Does ``model`` (a path or a Hugging Face repo id) exist, and does it fit?"""
     from yunshu_engine.model_discovery import hf_cached_snapshot, weights_complete
 
@@ -61,7 +60,7 @@ def check_model(model: str, info: dict, *, metadata_only: bool = False) -> list[
         else:
             cached = hf_cached_snapshot(model)
         if cached is None:
-            return [
+            checks = [
                 Check(
                     "model",
                     "warn",
@@ -70,41 +69,65 @@ def check_model(model: str, info: dict, *, metadata_only: bool = False) -> list[
                     f"`yunshu pull {model}`.",
                 )
             ]
+            return checks + (_remote_checks(model, info) if hub else [])
         resolved = cached
     size = weights_bytes(resolved)
     checks = [Check("model", "ok", f"{resolved} ({size / 1024**3:.1f} GiB weights)")]
     total = info.get("memory_size") or int(_sysctl("hw.memsize") or 0)
-    working = info.get("max_recommended_working_set_size") or total
-    if total and size > total:
+    if total:
         checks.append(
-            Check(
-                "model fits",
-                "fail",
-                f"weights {size / 1024**3:.1f} GiB > {total / 1024**3:.0f} GiB memory",
-                "Use a smaller or more quantized model (for example a 4-bit MLX "
-                "build).",
-            )
-        )
-    elif working and size > WEIGHTS_WARN_FRACTION * working:
-        checks.append(
-            Check(
-                "model fits",
-                "warn",
-                f"weights {size / 1024**3:.1f} GiB use over "
-                f"{WEIGHTS_WARN_FRACTION:.0%} of the {working / 1024**3:.0f} GiB GPU "
-                "working set",
-                "Long prompts may run out of memory; consider a smaller quantization.",
-            )
-        )
-    elif working:
-        checks.append(
-            Check(
-                "model fits",
-                "ok",
-                f"{size / working:.0%} of the GPU working set",
+            _fit_check(
+                size,
+                _read_config(resolved),
+                total,
+                info.get("max_recommended_working_set_size"),
             )
         )
     return checks
+
+
+def _remote_checks(repo: str, info: dict) -> list[Check]:
+    """Size, disk and memory for a repository that is not downloaded yet (asks the Hub)."""
+    from ..model_fit import describe, remote_fit
+
+    try:
+        fit = remote_fit(repo)
+    except Exception as exc:  # noqa: BLE001 - no network, a gated or unknown repository
+        return [
+            Check("model fits", "warn", f"could not ask the Hub: {type(exc).__name__}")
+        ]
+    memory = fit.get("memory") or {}
+    if not fit["disk_ok"]:
+        status = "fail"
+    else:
+        status = {"wont_fit": "fail", "tight": "warn"}.get(memory.get("verdict"), "ok")
+    return [Check("model fits", status, describe(fit))]
+
+
+def _read_config(path: Path) -> dict:
+    try:
+        return json.loads((path / "config.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _fit_check(
+    weights: int, config: dict, total: int, working_set: int | None
+) -> Check:
+    from ..model_fit import memory_verdict
+
+    found = memory_verdict(
+        weights, config, total_bytes=total, working_set=working_set or total
+    )
+    status = {"fits": "ok", "tight": "warn", "wont_fit": "fail"}[found["verdict"]]
+    hint = (
+        ""
+        if status == "ok"
+        else "Use a smaller or more quantized model (for example a 4-bit MLX build)."
+    )
+    return Check(
+        "model fits", status, " ".join([found["reason"], *found["notes"]]), hint
+    )
 
 
 def _model_complete(p: Path, weights_complete) -> tuple[bool, str]:

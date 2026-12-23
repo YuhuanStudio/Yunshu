@@ -205,8 +205,8 @@ def pull(
     force: bool = typer.Option(
         False,
         "--force",
-        help="Download even if the model is already on disk. Only missing or "
-        "changed files are fetched; nothing is deleted.",
+        help="Download even if the model is already on disk, or does not fit this Mac. Only "
+        "missing or changed files are fetched; nothing is deleted.",
     ),
 ):
     """Download a model from Hugging Face into the models directory.
@@ -252,6 +252,7 @@ def pull(
             )
             return
 
+    fit = _check_fit(repo_id, revision, target, force)
     if not is_json():
         verb = "Resuming" if target.exists() else "Downloading"
         console.print(f"[bold]{verb}[/] {repo_id} → {target}")
@@ -269,6 +270,7 @@ def pull(
     emit(
         {
             "status": "downloaded",
+            "fit": fit,
             "revision": revision,
             "path": str(target),
             "repo_id": repo_id,
@@ -279,6 +281,40 @@ def pull(
             f"Serve it with: [bold]yunshu serve -m {target}[/]"
         ),
     )
+
+
+def _check_fit(
+    repo_id: str, revision: str | None, target: Path, force: bool
+) -> dict | None:
+    """Say the size and whether the model fits before downloading; stop when it cannot work."""
+    from yunshu_gateway.model_fit import describe, remote_fit
+
+    try:
+        fit = remote_fit(repo_id, revision, target)
+    except Exception as e:  # noqa: BLE001 - the download itself reports what is wrong
+        logger.debug("could not check %s before downloading", repo_id, exc_info=True)
+        if not is_json():
+            console.print(
+                f"[yellow]Could not check the size of {repo_id}: {type(e).__name__}[/]"
+            )
+        return None
+    if not is_json():
+        console.print(describe(fit), markup=False, soft_wrap=True)
+    if not fit["disk_ok"]:
+        fail(
+            f"Not enough disk space for {repo_id}: {fit['disk_needed_bytes'] / 1024**3:.1f} GiB "
+            f"needed, {fit['disk_free_bytes'] / 1024**3:.1f} GiB free.",
+            code=1,
+            fit=fit,
+        )
+    if not force and (fit.get("memory") or {}).get("verdict") == "wont_fit":
+        fail(
+            f"{repo_id} does not fit this Mac: {fit['memory']['reason']}. Pick a smaller or more "
+            "quantized model (`yunshu model starters`), or pass --force to download it anyway.",
+            code=1,
+            fit=fit,
+        )
+    return fit
 
 
 # `yunshu pull` is the command; `yunshu model download` stays as its alias.

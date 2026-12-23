@@ -66,6 +66,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- Whether a model fits is said before it is downloaded: `yunshu pull` prints the size, the free disk and the verdict of the engine's own memory plan, and stops for a model that cannot run (`--force` downloads it anyway). `yunshu doctor -m <repo>` does the same for a model that is not on disk, and `GET /v1/yunshu/downloads/fit?repo=` serves it to the console.
+
 - An alarm for a drafter that stops being accepted: when the share of accepted draft tokens falls to half of what it usually is for that model (the baseline is kept across restarts), `/v1/yunshu/status` lists it under `drafter_alarms`, the console records an alert and `yunshu status` says it.
 
 - A guide for HTTPS on the home network (`/docs/guides/https`): Tailscale serve or Caddy in front of the console, the forwarded headers that are trusted, and what a remote browser needs.

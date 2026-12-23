@@ -540,6 +540,7 @@ def _console_events(c: Ctx):
     "GET /v1/yunshu/downloads",
     "GET /v1/yunshu/downloads/{job_id}",
     "GET /v1/yunshu/downloads/search",
+    "GET /v1/yunshu/downloads/fit",
     "DELETE /v1/yunshu/downloads/{job_id}",
     served=True,
 )
@@ -581,6 +582,15 @@ def _console_downloads(c: Ctx):
         "list lacks the finished job",
     )
     expect(ls["free_bytes"], "list: no free-space figure")
+    fit = c.req(
+        "GET",
+        "/v1/yunshu/downloads/fit",
+        params={"repo": "mlx-community/Qwen2.5-0.5B-Instruct-4bit"},
+    )
+    expect(
+        fit.status_code == 200 and fit.json()["disk_ok"],
+        f"fit check {fit.status_code} {fit.text[:100]}",
+    )
     found = c.req("GET", "/v1/yunshu/downloads/search", params={"q": "qwen3 4b"})
     expect(
         found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}"
@@ -3493,15 +3503,22 @@ def console_host_latency(c):
     expect(isinstance(recent.json()["data"], list), "recent data must be a list")
 
 
-@check("console_icons", "GET /v1/yunshu/icons/{kind}/{name}", served=True, needs="multi")
+@check(
+    "console_icons", "GET /v1/yunshu/icons/{kind}/{name}", served=True, needs="multi"
+)
 def console_icons(c):
     """The Hub avatar of a developer comes back as a cached image (this reaches the public Hub: offline it fails, by design)."""
     got = c.req("GET", "/v1/yunshu/icons/hf/Qwen")
     expect(got.status_code == 200, got.text[:200])
-    expect(got.headers["content-type"].startswith("image/"), got.headers["content-type"])
+    expect(
+        got.headers["content-type"].startswith("image/"), got.headers["content-type"]
+    )
     expect(len(got.content) > 100, "icon body is empty")
     bad = c.req("GET", "/v1/yunshu/icons/site/localhost")
-    expect(bad.status_code == 400, f"a non-public host name must be refused, got {bad.status_code}")
+    expect(
+        bad.status_code == 400,
+        f"a non-public host name must be refused, got {bad.status_code}",
+    )
 
 
 @check(
