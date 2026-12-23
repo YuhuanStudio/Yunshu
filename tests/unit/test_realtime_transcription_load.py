@@ -1,0 +1,122 @@
+"""A transcription model the session names is loaded on demand; audio that arrives meanwhile is kept."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+
+from tests.support.gateway_registry import registry
+from yunshu_engine.model_manager import ModelType
+from yunshu_gateway.realtime.session import RealtimeSession
+
+
+class _ASR:
+    async def transcribe(self, path, **kwargs):
+        import wave
+
+        with wave.open(path, "rb") as w:
+            return {"text": f"heard {w.getnframes() / w.getframerate():.1f} s"}
+
+
+class _Entry:
+    model_id = "asr-model"
+    model_type = ModelType.ASR
+    is_loaded = False
+    engine = None
+
+
+class _Manager:
+    def __init__(self):
+        self.entry = _Entry()
+
+    def resolve_model_id(self, name):
+        return "asr-model" if name in ("asr-model", "org/asr-model") else None
+
+    def get_entry(self, name):
+        return self.entry if name == "asr-model" else None
+
+    def list_entries(self):
+        return [self.entry]
+
+
+class _Socket:
+    def __init__(self, sent):
+        self.sent = sent
+
+    async def send_json(self, data):
+        self.sent.append(data)
+
+    async def send_text(self, data):
+        self.sent.append(json.loads(data))
+
+
+def _run(model: str, fail: Exception | None = None):
+    reg = registry()
+    reg.model_manager = manager = _Manager()
+    loads: list[str] = []
+
+    async def load(name):
+        loads.append(name)
+        await asyncio.sleep(0.05)
+        if fail is not None:
+            raise fail
+        manager.entry.is_loaded, manager.entry.engine = True, _ASR()
+
+    reg.get_engine_for_model = load
+    sent: list[dict] = []
+
+    async def go():
+        session = RealtimeSession(_Socket(sent), reg)
+        session._secret_kind = "transcription"
+        await session._handle_session_update(
+            {
+                "session": {
+                    "input_audio_transcription": {"model": model},
+                    "turn_detection": None,
+                }
+            }
+        )
+        before = list(sent)
+        audio = base64.b64encode(bytes(48000)).decode()  # 1 s, during the load
+        await session._handle_input_audio_buffer_append({"audio": audio})
+        await session._handle_input_audio_buffer_commit({})
+        await asyncio.sleep(0.01)
+        return before
+
+    before = asyncio.run(go())
+    return before, sent, loads
+
+
+def _of(sent, suffix):
+    return [e for e in sent if e["type"].endswith(suffix)]
+
+
+def test_the_named_model_loads_and_the_early_audio_is_transcribed():
+    before, sent, loads = _run("org/asr-model")
+    assert loads == ["asr-model"]
+    assert "Loading" in before[-1]["x_yunshu_notice"]
+    assert [e["transcript"] for e in _of(sent, "transcription.completed")] == [
+        "heard 1.0 s"
+    ]
+    assert any(
+        "is loaded" in e.get("x_yunshu_notice", "")
+        for e in _of(sent, "session.updated")
+    )
+    assert not _of(sent, "error")
+
+
+def test_a_model_that_does_not_fit_says_so_and_no_other_takes_its_place():
+    from yunshu_engine.exceptions import MemoryError as EngineMemoryError
+
+    _, sent, _ = _run("asr-model", fail=EngineMemoryError("needs 5 GB, 1 free"))
+    failed = _of(sent, "transcription.failed")
+    assert failed and failed[0]["error"]["code"] == "insufficient_memory"
+    assert not _of(sent, "transcription.completed")
+
+
+def test_an_unknown_name_with_nothing_loaded_is_an_error_at_once():
+    before, _, loads = _run("nope")
+    assert not loads
+    codes = [e["error"].get("code") for e in before if e["type"] == "error"]
+    assert codes == ["model_not_found"]
