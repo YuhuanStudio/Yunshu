@@ -168,6 +168,8 @@ API keys from a terminal on the Mac: the way back when a key is lost. It writes 
 | `create NAME [--scope infer\|admin]` | A new key; the secret is shown once. |
 | `revoke ID_OR_NAME` | Delete a key. |
 
+Once an admin key exists, changes to keys, settings, CORS and model registration need it over HTTP, also from this Mac.
+
 ### `yunshu config`
 
 Show every stable setting with its effective value and source (`cli`, `env`, `file` or `default`), plus warnings and web search provider health.

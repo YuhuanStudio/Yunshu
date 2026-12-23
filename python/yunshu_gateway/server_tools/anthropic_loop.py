@@ -55,7 +55,9 @@ from .runtime import (
     decode_result,
     encode_result,
     format_search_text,
+    hosted_name_clash,
     mcp_args,
+    mcp_fname,
     mcp_tool_to_def,
     parse_tool_args,
     python_tool_description,
@@ -82,7 +84,7 @@ async def engine_round(req, request) -> RoundStream:
     from ..error_envelope import EngineStreamError
     from ..memory_refusal import anthropic_prompt_too_long
     from ..routers.anthropic import anthropic_round
-    from ..streaming import with_sse_keepalive
+    from ..streaming import anthropic_ping, with_sse_keepalive
 
     rnd = await anthropic_round(req, request)
     if rnd.response is not None:
@@ -121,7 +123,10 @@ async def engine_round(req, request) -> RoundStream:
             }
 
     kept = with_sse_keepalive(
-        source(), http_request=request, cancel_event=cast(Any, rnd.meta).cancel_event
+        source(),
+        http_request=request,
+        cancel_event=cast(Any, rnd.meta).cancel_event,
+        keepalive=anthropic_ping,
     )
     return RoundStream(kept, rnd=rnd)
 
@@ -296,6 +301,9 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
             "invalid_request_error",
             "The MCP connector is disabled (YUNSHU_MCP_CONNECTOR=0).",
         )
+    clash = hosted_name_clash(s.defs, s.client_tools)
+    if clash:
+        return _err(400, "invalid_request_error", clash)
     s.rt = ServerToolRuntime(
         s.defs, request.app.state.registry if request is not None else None
     )
@@ -682,6 +690,7 @@ def normalize_history(
     messages: list,
     sources: list[SearchResult] | None = None,
     owner: str | None = None,
+    defs: dict | None = None,
 ) -> list[dict]:
     """Assistant turns that carry server_tool_use / mcp_tool_use plus their results become the
     plain sequence the model saw: assistant(text, tool_use) -> user(tool_result) -> assistant(rest)."""
@@ -728,7 +737,8 @@ def normalize_history(
                         "id": b.get("id"),
                         "name": b.get("name")
                         if ty == "server_tool_use"
-                        else safe_fname(f"{b.get('server_name')}__{b.get('name')}"),
+                        else mcp_fname(defs or {}, b.get("server_name"), b.get("name"))
+                        or safe_fname(f"{b.get('server_name')}__{b.get('name')}"),
                         "input": b.get("input", {}),
                     }
                 )
@@ -1049,7 +1059,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
     sources: list[SearchResult] = []
     owner = replay_texts.actor()
     history = normalize_history(
-        setup.messages or req.messages, sources=sources, owner=owner
+        setup.messages or req.messages, sources=sources, owner=owner, defs=rt.defs
     )
     rt.note_messages(setup.messages or req.messages)
     total = _Usage()
@@ -1196,6 +1206,11 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     yield (ev + "\n\n").encode()
                     continue
                 t = ev.get("type")
+                if (
+                    t == "ping"
+                ):  # the round is silent (queue, prefill): so is the client
+                    yield _sse("ping", ev)
+                    continue
                 if t == "message_start":
                     m = ev.get("message", {})
                     round_usage.update(m.get("usage") or {})
