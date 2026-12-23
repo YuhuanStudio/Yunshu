@@ -279,11 +279,14 @@ class TTSEngine(ModalityEngine):
         outside would give every piece a new speaker."""
         return _traits(self._model).chunks_long_text
 
-    def _one_at_a_time(self) -> contextlib.AbstractAsyncContextManager:
+    def _one_at_a_time(
+        self, streaming: bool = False
+    ) -> contextlib.AbstractAsyncContextManager:
         """Drama-3 decodes audio with streaming state held in the model's codec, and generate() resets it: two
         requests taking turns on the MLX thread would decode into each other's state. Such a model runs one
         request at a time."""
-        if not _traits(self._model).codec_keeps_state:
+        traits = _traits(self._model)
+        if not (traits.codec_keeps_state or (streaming and traits.stream_keeps_state)):
             return contextlib.nullcontext()
         lock = getattr(self, "_codec_lock", None)
         if lock is None:
@@ -401,6 +404,8 @@ class TTSEngine(ModalityEngine):
         if _seed is not None and "seed" in gen_params:
             gen_kwargs["seed"] = _seed
 
+        if _traits(model).plain_needs_stream:
+            gen_kwargs["stream"] = True
         # Materialize base64 ref_audio (voice cloning) into a temp WAV path
         # since mlx_audio.utils.load_audio only accepts filesystem paths.
         _ref_tmp: str | None = None
@@ -558,15 +563,15 @@ class TTSEngine(ModalityEngine):
         await self.prepare_language(
             text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
         )
-        if traits.wants_stream_flag:
-            gen_kwargs["stream"] = True
-        if traits.streams_by_interval:
+        # a speed the model does not apply is resampled here, which only a whole segment survives: chunk by
+        # chunk it bends every border
+        if traits.streams_by_interval and (speed == 1.0 or "speed" in gen_kwargs):
             from . import settings
 
             interval = float(settings.get("YUNSHU_TTS_STREAM_INTERVAL"))
             if interval > 0:
                 gen_kwargs.setdefault("stream", True)
-                gen_kwargs.setdefault("streaming_interval", interval)
+                gen_kwargs.setdefault("streaming_interval", max(interval, 0.08))
         if traits.first_sentence_apart:
             gen_kwargs["text"] = first_sentence_apart(gen_kwargs["text"])
 
@@ -632,7 +637,7 @@ class TTSEngine(ModalityEngine):
 
             async def _made():
                 first_chunk = True
-                async with self._one_at_a_time():
+                async with self._one_at_a_time(bool(gen_kwargs.get("stream"))):
                     while True:
                         if cancel_event is not None and cancel_event.is_set():
                             _cancel.set()
@@ -657,7 +662,9 @@ class TTSEngine(ModalityEngine):
                         yield {"audio": raw_bytes, "text": seg_text, "is_final": False}
 
             made = _made()
-            if traits.codec_keeps_state:
+            if traits.codec_keeps_state or (
+                traits.stream_keeps_state and gen_kwargs.get("stream")
+            ):
                 made = _read_ahead(made)
             async with contextlib.aclosing(made) as chunks:
                 async for chunk in chunks:

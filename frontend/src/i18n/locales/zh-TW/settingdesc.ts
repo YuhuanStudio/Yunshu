@@ -273,7 +273,7 @@ const settingdesc = {
   YUNSHU_REALTIME_TURN_SESSIONS:
     "可同時使用回合模型的 Realtime 工作階段數，0 表示不限制；超出限制的工作階段使用能量 VAD、會收到通知，並在有空位時使用回合模型。每個工作階段最多占用約 0.65 GB，並在共用的 GPU 執行緒上每 320 ms 執行一次。",
   YUNSHU_TTS_STREAM_INTERVAL:
-    "可邊生成邊解碼的語音模型（Qwen3-TTS）串流輸出時每塊音訊的秒數。越短開始和停止越快；0 表示每段只送出一塊。",
+    "串流語音（Qwen3-TTS、Orpheus、CSM、Drama-3）每塊音訊的秒數，最小 0.08。越短開始和停止越快；0 表示每段只送出一塊。",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime：可緩衝的輸入音訊大小上限（位元組）。",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

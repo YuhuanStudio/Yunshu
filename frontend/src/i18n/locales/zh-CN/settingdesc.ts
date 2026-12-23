@@ -273,7 +273,7 @@ const settingdesc = {
   YUNSHU_REALTIME_TURN_SESSIONS:
     "可同时使用回合模型的 Realtime 会话数，0 表示不限制；超出限制的会话使用能量 VAD、会收到通知，并在有空位时使用回合模型。每个会话最多占用约 0.65 GB，并在共享的 GPU 线程上每 320 ms 运行一次。",
   YUNSHU_TTS_STREAM_INTERVAL:
-    "可边生成边解码的语音模型（Qwen3-TTS）流式输出时每块音频的秒数。越短开始和停止越快；0 表示每段只发送一块。",
+    "流式语音（Qwen3-TTS、Orpheus、CSM、Drama-3）每块音频的秒数，最小 0.08。越短开始和停止越快；0 表示每段只发送一块。",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime：可缓冲的输入音频大小上限（字节）。",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

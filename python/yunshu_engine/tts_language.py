@@ -163,16 +163,28 @@ def segments(text: str, code: str) -> str:
 
 
 # the end of a first sentence long enough to be worth its own audio: not after "Dr." or "e.g."
-_FIRST_SENTENCE = re.compile(
-    r"\A(.{6,}?(?:[。！？]|(?<=[^.\s]{4}[.!?])(?=\s)|(?<=[^.\s]{3}[!?])(?=\s)))\s*(?=\S)",
-    re.S,
+_SENTENCE_END = re.compile(
+    r"[。！？]|(?<=[^.\s]{4}[.!?])(?=\s)|(?<=[^.\s]{3}[!?])(?=\s)"
+)
+
+
+# a full stop after one of these ends no sentence (the Realtime sentence feed uses the same list)
+ABBREVIATIONS = frozenset(
+    "mr mrs ms dr prof sr jr st vs etc e.g i.e fig approx u.s u.k a.m p.m inc ltd co gen col mt".split()  # noqa: SIM905
 )
 
 
 def first_sentence_apart(text: str) -> str:
     """``text`` with a line break (a new segment) after its first sentence, so its audio does not wait for the
     rest."""
-    return _FIRST_SENTENCE.sub("\\1\n", text, count=1)
+    for match in _SENTENCE_END.finditer(text, 6):
+        end = match.end()
+        word = re.search(r"([A-Za-z.]+)\.$", text[max(0, end - 12) : end])
+        if not text[end:].strip():
+            break
+        if not (word and word[1].lower() in ABBREVIATIONS):
+            return text[:end] + "\n" + text[end:].lstrip()
+    return text
 
 
 def set_language(

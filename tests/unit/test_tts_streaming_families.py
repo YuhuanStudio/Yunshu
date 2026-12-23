@@ -1,6 +1,7 @@
 """Audio leaves while the model generates (B-081), and an interrupted synthesis takes no further step (B-156)."""
 
 import asyncio
+import time
 import types
 from concurrent.futures import ThreadPoolExecutor
 
@@ -153,3 +154,70 @@ def test_a_forced_stream_generate_is_not_used_where_generate_can_stream():
             raise AssertionError("streams whatever was asked")
 
     _first_chunks(_engine(Orpheus("llama")))
+
+
+@pytest.mark.parametrize("kind", ["qwen3_tts", "llama", "sesame", "fish_drama3"])
+def test_a_resampled_speed_is_not_streamed_in_chunks(kind):
+    model = _Model(kind)
+
+    async def run():
+        async for _chunk in _engine(model).synthesize_stream("Hello.", speed=1.25):
+            pass
+
+    asyncio.run(run())
+    assert model.asked["stream"] is False
+
+
+@pytest.mark.parametrize(
+    "setting, stream, interval",
+    [("", True, 0.32), ("0", False, 2.0), ("0.001", True, 0.08)],
+)
+def test_one_interval_rule_for_every_streaming_engine(
+    monkeypatch, setting, stream, interval
+):
+    if setting:
+        monkeypatch.setenv("YUNSHU_TTS_STREAM_INTERVAL", setting)
+    for kind in ("fish_drama3", "llama"):
+        model = _Model(kind)
+        _first_chunks(_engine(model))
+        assert (model.asked["stream"], model.asked["interval"]) == (stream, interval)
+
+
+class _Slow(_Model):
+    def generate(
+        self, text, verbose=False, stream=False, streaming_interval=2.0, voice=None
+    ):
+        self.asked = {"stream": stream}
+        for _ in range(1 if stream else 40):
+            time.sleep(0.01)
+            yield types.SimpleNamespace(audio=np.zeros(240), text="")
+
+
+@pytest.mark.parametrize("kind, waits", [("qwen3_tts", False), ("sesame", True)])
+def test_a_long_plain_request_blocks_streaming_only_where_state_is_shared(kind, waits):
+    engine = _engine(_Slow(kind))
+
+    async def run():
+        plain = asyncio.create_task(engine.synthesize("A long text."))
+        await asyncio.sleep(0.05)
+        async for _chunk in engine.synthesize_stream("Now."):
+            break
+        had_to_wait = plain.done()
+        await plain
+        return had_to_wait
+
+    assert asyncio.run(run()) is waits
+
+
+def test_csm_resets_between_paragraphs_of_a_plain_request_too():
+    model = _Model("sesame")
+    asyncio.run(_engine(model).synthesize("One.\nTwo."))
+    assert model.asked["stream"] is True
+
+
+def test_no_first_sentence_ends_at_an_abbreviation():
+    text = "It takes approx. ten minutes. Then we go."
+    assert first_sentence_apart(text).split("\n") == [
+        "It takes approx. ten minutes.",
+        "Then we go.",
+    ]

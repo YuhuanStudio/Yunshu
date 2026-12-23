@@ -17,7 +17,7 @@ beside it.
 - Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
 - Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
 - Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
-- Streamed speech from Qwen3-TTS starts while the model is still generating, and Kokoro sends its first sentence alone.
+- Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
 - Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
 
 ### Upgrade notes / breaking changes
@@ -88,6 +88,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Changed
 
+- Streamed Chatterbox Turbo now sends whole segments: its first audio comes later, and chunks from different renderings are no longer joined.
 - A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.
 - Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
@@ -97,6 +98,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- `speed` now works on Qwen3-TTS (the audio is resampled).
 - Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
 
 - Messages with server tools: a citation is sent as soon as its mark closes, not at the end of the block. Responses: a stored thought that preceded a function call is replayed with that call.

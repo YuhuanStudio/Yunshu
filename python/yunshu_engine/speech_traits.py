@@ -16,26 +16,32 @@ class SpeechTraits:
     chunks_long_text: bool = (
         False  # splits it itself and keeps the speaker across the pieces
     )
-    codec_keeps_state: bool = (
-        False  # streaming state lives on the model: one request at a time
+    codec_keeps_state: bool = False  # decoder state lives on the model, streamed or not: one request at a time
+    stream_keeps_state: bool = (
+        False  # the same, but only a streamed request touches that state
+    )
+    plain_needs_stream: bool = (
+        False  # upstream resets the decoder between paragraphs only when streaming
     )
     own_token_limit: bool = False  # the engine's default ``max_tokens`` does not fit
-    wants_stream_flag: bool = (
-        False  # yields chunk by chunk only when asked with ``stream=True``
-    )
     reference_needs_text: bool = False
-    streams_by_interval: bool = False  # as wants_stream_flag, every YUNSHU_TTS_STREAM_INTERVAL; 0 = whole segments
+    streams_by_interval: bool = False  # yields chunks only with ``stream=True``: every YUNSHU_TTS_STREAM_INTERVAL, 0 = never
     first_sentence_apart: bool = False  # audio only per whole segment: the first sentence is its own when streaming
 
 
 SPEECH_TRAITS: dict[str, SpeechTraits] = {
-    # the streaming vocoder keeps its state on the model
-    "qwen3_tts": SpeechTraits(codec_keeps_state=True, streams_by_interval=True),
+    # the streaming vocoder keeps its state on the model; the one-pass decode has none. Upstream takes ``speed``
+    # and does not apply it, so the audio is resampled here
+    "qwen3_tts": SpeechTraits(
+        native_speed=False, stream_keeps_state=True, streams_by_interval=True
+    ),
     "kokoro": SpeechTraits(first_sentence_apart=True),
     # Orpheus: the codec decodes a window of frames with its neighbours and keeps nothing between calls
     "llama": SpeechTraits(streams_by_interval=True),
     # CSM: the Mimi streaming decoder keeps its state on the model (reset before each synthesis)
-    "sesame": SpeechTraits(codec_keeps_state=True, streams_by_interval=True),
+    "sesame": SpeechTraits(
+        codec_keeps_state=True, plain_needs_stream=True, streams_by_interval=True
+    ),
     "fish_drama3": SpeechTraits(
         named_voices=False,
         instruct=False,
@@ -43,7 +49,7 @@ SPEECH_TRAITS: dict[str, SpeechTraits] = {
         chunks_long_text=True,
         codec_keeps_state=True,
         own_token_limit=True,
-        wants_stream_flag=True,
+        streams_by_interval=True,
         reference_needs_text=True,
     ),
 }

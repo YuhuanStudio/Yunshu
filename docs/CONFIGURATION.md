@@ -251,7 +251,7 @@ still wins at runtime (reported as `overridden`).
 
 | Setting | Type | Default | Default source | Applies | Description |
 |---|---|---|---|---|---|
-| `YUNSHU_TTS_STREAM_INTERVAL` | float | 0.32 | card: mlx-audio's Drama-3 streaming interval | live | Streamed speech from a model that can decode while it generates (Qwen3-TTS): seconds of audio per chunk. A shorter chunk starts sooner and stops sooner when interrupted. 0 = one chunk per segment, decoded in one piece (the streaming vocoder's samples differ slightly from that decode). Non-streamed synthesis is not affected. |
+| `YUNSHU_TTS_STREAM_INTERVAL` | float | 0.32 | card: mlx-audio's Drama-3 streaming interval | live | Streamed speech from a model that decodes while it generates (Qwen3-TTS, Orpheus, CSM, Drama-3): seconds of audio per chunk, at least 0.08. A shorter chunk starts sooner and stops sooner when interrupted. 0 = one chunk per segment. A speed the model does not apply itself also gives one chunk per segment. Non-streamed synthesis is not affected. |
 | `YUNSHU_REALTIME_OMNI` | `auto` \| `on` \| `off` \| `1` \| `0` \| `true` \| `false` \| `yes` \| `no` | auto | design: auto = native speech only when a speakable model is served, else cascade | restart | Native Qwen3-Omni speech on the Realtime socket: 'auto' when a speakable model is served, 'on', or 'off' (ASR -> LLM -> TTS cascade). |
 | `YUNSHU_OMNI_MODEL` | path | unset | off: unset = served model reused | restart | Voice path model when it differs from the served model (an omni served model is reused automatically). |
 | `YUNSHU_OMNI_PRELOAD` | bool | on | design: warm at boot so first voice request is not cold | restart | Warm the omni model at boot so the first voice request is not cold. |

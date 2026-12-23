@@ -218,16 +218,17 @@ session events and audio frames, PCM framing, queue bounds and cleanup in
 
 ### Which speech engines send audio while they generate
 
-Every other mlx-audio family sends each segment when it is complete.
+Every other mlx-audio family sends each segment when it is complete; several of them can stream upstream and have not
+been measured here yet. A `speed` the model does not apply itself (all of these but Kokoro) also gives whole segments.
 
 | Engine | Streamed audio | Why |
 | --- | --- | --- |
 | Qwen3-TTS | every `YUNSHU_TTS_STREAM_INTERVAL` seconds | the model's streaming vocoder; samples differ slightly from the one-pass decode |
 | Orpheus | every `YUNSHU_TTS_STREAM_INTERVAL` seconds | the codec decodes windows with their neighbours and keeps no state |
 | CSM | every `YUNSHU_TTS_STREAM_INTERVAL` seconds, one request at a time | the Mimi decoder keeps its state between chunks; its default voices need access to `sesame/csm-1b`, otherwise send `ref_audio` |
-| Drama-3 | every 0.32 s, one request at a time | built to stream |
+| Drama-3 | every `YUNSHU_TTS_STREAM_INTERVAL` seconds, one request at a time | built to stream |
 | Kokoro | per sentence, the first one alone | not autoregressive: a sentence is decoded as a whole |
-| Chatterbox | per segment | the Turbo vocoder renders the whole utterance anew, with new noise, for every chunk, so chunks would not join; the other model cannot stream |
+| Chatterbox | per segment | the Turbo vocoder renders the whole utterance anew, with new noise, for every chunk, so chunks would not join; its first audio comes later than in earlier versions. The other model cannot stream |
 | Echo-TTS, Irodori, Higgs Audio v3, MOSS-TTS-Nano | per segment | upstream has not implemented streaming |
 
 ## 4. Unix domain socket

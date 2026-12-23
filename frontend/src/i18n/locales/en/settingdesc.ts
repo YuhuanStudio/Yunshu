@@ -287,7 +287,7 @@ const settingdesc = {
   YUNSHU_REALTIME_TURN_SESSIONS:
     "Realtime sessions that may use the turn model at once, 0 for no limit; a session beyond the limit uses the energy VAD, is told so, and takes the next free place. Each holds up to about 0.65 GB and runs every 320 ms on the shared GPU thread.",
   YUNSHU_TTS_STREAM_INTERVAL:
-    "Seconds of audio per chunk of streamed speech from a model that decodes while it generates (Qwen3-TTS). Shorter starts and stops sooner; 0 sends one chunk per segment.",
+    "Seconds of audio per chunk of streamed speech (Qwen3-TTS, Orpheus, CSM, Drama-3), at least 0.08. Shorter starts and stops sooner; 0 sends one chunk per segment.",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime: largest buffered input audio, in bytes.",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
