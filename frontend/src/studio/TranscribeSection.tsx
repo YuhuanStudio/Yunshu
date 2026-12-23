@@ -38,7 +38,7 @@ interface Shown {
   blob: Blob | null;
 }
 
-export function TranscribeSection({ connection, engine }: { connection: Connection; engine: Engine }) {
+export function TranscribeSection({ connection, engine, visible = true }: { connection: Connection; engine: Engine; visible?: boolean }) {
   const models = useStudioModels(engine, KINDS.transcribe);
   const [model, setModel] = useChosenModel(models);
   const [task, setTask] = useState<"transcriptions" | "translations">("transcriptions");
@@ -50,6 +50,13 @@ export function TranscribeSection({ connection, engine }: { connection: Connecti
   const [time, setTime] = useState(0);
   const audio = useRef<HTMLAudioElement | null>(null);
   const rec = useRecorder();
+  // recording with the section out of sight would be a microphone nobody knows is on: keep the clip, stop
+  useEffect(() => {
+    if (!visible && rec.recording)
+      void rec
+        .stop()
+        .then((b) => b && setInput({ blob: b, name: "recording.webm" }));
+  }, [visible, rec.recording]);
   const run = useRun();
   const history = useStudioHistory("transcribe");
 
