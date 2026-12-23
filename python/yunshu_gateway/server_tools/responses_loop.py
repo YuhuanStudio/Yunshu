@@ -52,7 +52,9 @@ from .runtime import (
     ServerToolDef,
     ServerToolRuntime,
     format_search_text,
+    hosted_name_clash,
     mcp_args,
+    mcp_fname,
     mcp_tool_to_def,
     parse_tool_args,
     run_all,
@@ -667,6 +669,10 @@ async def _setup(req, request=None) -> _Setup | JSONResponse:
         if refused is not None:
             await s.rt.aclose()
             return refused
+    clash = hosted_name_clash(s.defs, s.client_tools)
+    if clash:
+        await s.rt.aclose()
+        return _err(400, clash, "invalid_value", "tools")
     for label, t in s.mcp_specs.items():
         try:
             conn = await s.rt.mcp_connect(
@@ -1211,7 +1217,8 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
         for dec in decisions:
             r = dec["request"]
             label, tname = r.get("server_label"), r.get("name")
-            fname = safe_fname(f"{label}__{tname}")
+            listed_as = mcp_fname(rt.defs, label, tname)
+            fname = listed_as or safe_fname(f"{label}__{tname}")
             call = {
                 "id": _new_id("mcp_"),
                 "type": "mcp_call",
@@ -1228,7 +1235,7 @@ async def run_stream(req, request, setup: _Setup, run: _Run):
             yield run.ev(
                 "response.mcp_call.in_progress", item_id=call["id"], output_index=idx
             )
-            if dec["approve"] and fname in rt.defs:
+            if dec["approve"] and listed_as:
                 async for b in _finish_mcp(run, rt, idx, call, fname, cap):
                     yield b
             else:
