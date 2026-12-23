@@ -77,7 +77,7 @@ def is_console_path(path: str, method: str = "GET") -> bool:
 
 ADMIN_KEY_MESSAGE = (
     "An admin API key exists, so keys, settings, CORS and model registration ask for it on this Mac too. "
-    "Send it as a bearer token (the console asks for it); `yunshu keys create --scope admin` makes a new one."
+    "Send it as a bearer token (the console asks for it); `yunshu keys create NAME --scope admin` makes a new one."
 )
 
 
@@ -87,7 +87,9 @@ def needs_admin_key(path: str, method: str) -> bool:
     if method in _READS:
         return False
     path = path.rstrip("/")
-    if path in ("/v1/yunshu/config", "/v1/yunshu/cors"):
+    if method == "POST" and path == "/v1/yunshu/downloads":
+        guarded = True  # a finished download registers the model by itself
+    elif path in ("/v1/yunshu/config", "/v1/yunshu/cors"):
         guarded = True
     else:
         guarded = any(

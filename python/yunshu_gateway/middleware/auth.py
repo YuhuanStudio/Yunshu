@@ -36,6 +36,7 @@ from yunshu_gateway.local_operator import (
     cross_origin_write,
     is_console_path,
     local_console_route,
+    local_operator,
     needs_admin_key,
     this_machine,
 )
@@ -393,6 +394,13 @@ class AuthMiddleware:
             request.state.principal = principal
             request.state.api_key_id = principal.key_id
             _stamp_identity(request, principal)
+            if (
+                "admin" in principal.scopes
+                and is_console_path(path, request.method)
+                and local_operator(request)
+            ):
+                # the person at this Mac was the owner here without a key; asking for one takes nothing away
+                request.state.role = "owner"
             if internal:
                 return None, None
             return None, principal.key_id

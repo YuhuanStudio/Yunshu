@@ -1,11 +1,43 @@
 /**
  * A change on the server can need more than the connection's credential. When one is refused (401 / 403),
- * the console asks for an admin key and sends it again. The key stays in page memory, for that address only.
+ * the console asks for an admin key and sends it again. The key is kept for this browser tab (sessionStorage,
+ * so a reload does not ask again), for that address only, until it is refused or the connection changes.
  */
 type Conn = { baseUrl: string; token: string };
 type Ask = { resolve: (key: string | null) => void; failed: boolean };
 
 const keys = new Map<string, string>();
+const STORE = "yunshu.console.adminKey:";
+
+/** Storage may be blocked or full: the key then lives in page memory only. */
+function tab<T>(use: (s: Storage) => T): T | undefined {
+  try {
+    return use(globalThis.sessionStorage);
+  } catch {
+    return undefined;
+  }
+}
+const kept = (base: string) =>
+  keys.get(base) ?? tab((s) => s.getItem(STORE + base)) ?? undefined;
+function keep(base: string, key: string) {
+  keys.set(base, key);
+  tab((s) => s.setItem(STORE + base, key));
+}
+function drop(base: string) {
+  keys.delete(base);
+  tab((s) => s.removeItem(STORE + base));
+}
+
+/** Signed out, or another connection: no kept key survives. */
+export function signOutAdminKeys() {
+  keys.clear();
+  tab((s) => {
+    for (let i = s.length - 1; i >= 0; i--) {
+      const name = s.key(i);
+      if (name?.startsWith(STORE)) s.removeItem(name);
+    }
+  });
+}
 const listeners = new Set<() => void>();
 let asking: Ask | null = null;
 let answer: Promise<string | null> | null = null;
@@ -39,9 +71,13 @@ export const isAdminWrite = (method: string, path: string) =>
   method !== "GET" &&
   /^\/(yunshu\/|models\/|requests\/|api\/(pull|copy|delete))/.test(path);
 
+/** A refusal another credential could lift. A setting nobody may change from here has its own code. */
 const refused = (error: unknown) => {
-  const status = (error as { status?: unknown } | null)?.status;
-  return status === 401 || status === 403;
+  const e = error as { status?: unknown; code?: unknown } | null;
+  return (
+    e?.status === 401 ||
+    (e?.status === 403 && e.code !== "exec_setting_read_only")
+  );
 };
 
 export async function withAdminKey<C extends Conn, T>(
@@ -50,25 +86,30 @@ export async function withAdminKey<C extends Conn, T>(
   send: (connection: C) => Promise<T>,
 ): Promise<T> {
   const base = connection.baseUrl.trim();
-  const known = keys.get(base);
+  const known = kept(base);
   const as = (key?: string) =>
     key ? { ...connection, token: key } : connection;
   try {
     return await send(as(known));
   } catch (error) {
-    if (!write || !refused(error)) throw error;
-    // a kept key that is refused is a wrong or revoked one
-    keys.delete(base);
+    if (!refused(error)) throw error;
+    // a kept key that is refused is a wrong, rotated or revoked one
+    if (known) drop(base);
+    if (!write) {
+      // a read on this Mac may need no key at all
+      if (known) return await send(connection);
+      throw error;
+    }
     for (let failed = false; ; failed = true) {
       const key = await ask(failed);
       if (!key) throw error;
       try {
         const result = await send(as(key));
-        keys.set(base, key);
+        keep(base, key);
         return result;
       } catch (again) {
         if (!refused(again)) {
-          keys.set(base, key);
+          keep(base, key);
           throw again;
         }
       }
@@ -78,6 +119,6 @@ export async function withAdminKey<C extends Conn, T>(
 
 /** For tests. */
 export function forgetAdminKeys() {
-  keys.clear();
+  signOutAdminKeys();
   answerKeyRequest(null);
 }

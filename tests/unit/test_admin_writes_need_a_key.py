@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from yunshu_console import app as console
-from yunshu_gateway.auth_guard import check_permission
+from yunshu_gateway.auth_guard import check_permission, is_owner
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.security import key_store
 
@@ -16,8 +16,13 @@ WRITES = [
     ("PATCH", "/v1/yunshu/cors"),
     ("POST", "/v1/yunshu/models/register"),
     ("DELETE", "/v1/yunshu/models/register/m"),
+    ("POST", "/v1/yunshu/downloads"),
 ]
-FREE = [("GET", "/v1/yunshu/keys"), ("POST", "/v1/yunshu/warmup")]
+FREE = [
+    ("GET", "/v1/yunshu/keys"),
+    ("POST", "/v1/yunshu/warmup"),
+    ("DELETE", "/v1/yunshu/downloads/j"),
+]
 
 
 @pytest.fixture(autouse=True)
@@ -78,3 +83,23 @@ def test_the_console_lends_no_credential_to_these_writes(store, monkeypatch):
     for method, path in WRITES:
         assert not console._lend_token(Conn(path, method), "engine-token")
     assert console._lend_token(Conn("/v1/yunshu/keys", "GET"), "engine-token")
+
+
+def test_an_admin_key_from_this_mac_is_the_owner_and_from_the_network_is_not(store):
+    app = FastAPI()
+
+    @app.patch("/v1/yunshu/config")
+    async def config(request: Request):
+        check_permission(request, "admin")
+        return {"owner": is_owner(request), "actor": request.state.actor}
+
+    app.add_middleware(AuthMiddleware)
+    rec, secret = store.create("root", ["admin"])
+    headers = {"authorization": f"Bearer {secret}"}
+    for peer, host, owner in (
+        ("127.0.0.1", "127.0.0.1:8000", True),
+        ("192.0.2.7", "192.0.2.1:8000", False),
+    ):
+        c = TestClient(app, client=(peer, 5000), base_url=f"http://{host}")
+        got = c.patch("/v1/yunshu/config", headers=headers).json()
+        assert got == {"owner": owner, "actor": f"key:{rec.id}"}

@@ -146,7 +146,11 @@ const Settings = lazyPage(async () => {
 const ApiView = lazyPage(() =>
   import("./ApiAccess").then((m) => ({ default: m.ApiView })),
 );
-import { pendingKeyRequest, subscribeKeyRequest } from "./admin-key.ts";
+import {
+  pendingKeyRequest,
+  signOutAdminKeys,
+  subscribeKeyRequest,
+} from "./admin-key.ts";
 import { operationResult } from "./operation-result";
 const Diagnostics = lazyPage(() =>
   import("./Diagnostics").then((m) => ({ default: m.Diagnostics })),
@@ -830,6 +834,11 @@ export default function App() {
   /** False when the change was refused (the engine is busy): nothing was applied. */
   function save(next: Connection): boolean {
     if (busy) return false;
+    if (
+      next.baseUrl !== connection.baseUrl ||
+      next.token !== connection.token
+    )
+      signOutAdminKeys();
     setConnection(next);
     setRevision((v) => v + 1);
     setNotice(null);
