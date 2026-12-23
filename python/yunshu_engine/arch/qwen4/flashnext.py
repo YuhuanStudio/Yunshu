@@ -39,6 +39,8 @@ from yunshu_engine.round_driver import contracts
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
 _C_QSA_PLANNED_ALL_DENSE = engagement.cheap("select.decline.qsa.planned.all dense")
+# width groups of packed steps whose rows' windows differed in width
+_C_QSA_WIDTH_GROUPS = engagement.cheap("qsa.width_groups")
 
 logger = logging.getLogger(__name__)
 
@@ -568,6 +570,36 @@ def _attend_collected(attention: Any, fwd: Any, out: list, collected: list, widt
         out[b] = fwd._linear(attention.o_proj, output * mx.sigmoid(gate))
 
 
+def _qsa_rows_by_width(
+    fwd: Any,
+    attention: Any,
+    windows: list,
+    caches: list,
+    positions: list,
+    masks: list,
+) -> list:
+    """``qsa_rows`` once per window width, the outputs back in row order. The rows' caches are separate, so
+    the order they are served in does not matter; a width only one row has takes the per-row call."""
+    groups: dict[int, list[int]] = {}
+    for b, window in enumerate(windows):
+        groups.setdefault(window.shape[1], []).append(b)
+    _C_QSA_WIDTH_GROUPS[0] += len(groups)
+    out: list = [None] * len(windows)
+    for width, rows in groups.items():
+        parts = qsa_rows(
+            fwd,
+            attention,
+            mx.concatenate([windows[b] for b in rows], axis=1),
+            [(i * width, (i + 1) * width) for i in range(len(rows))],
+            [caches[b] for b in rows],
+            [positions[b] for b in rows],
+            [masks[b] for b in rows],
+        )
+        for b, part in zip(rows, parts, strict=True):
+            out[b] = part
+    return out
+
+
 def qsa_rows(
     fwd: Any,
     attention: Any,
@@ -584,7 +616,7 @@ def qsa_rows(
     keeps the solo call's per-window arithmetic (same window width, the batch only offsets the
     rows), so each row's slice holds its solo bits, and each row's call takes its slice instead of
     projecting its window again; attention and the output projection stay per row. Rows of mixed
-    widths, and a narrower slice the verifier projects itself (an ordered-pair split), keep the
+    widths run as one such batch per width. A narrower slice the verifier projects itself (an ordered-pair split), keep the
     per-row projection.
 
     Uniform width-1 rows (the decode step) additionally hoist the q/k norm + MRoPE tail out of the
@@ -605,9 +637,9 @@ def qsa_rows(
     per-row dispatch on the collected artifacts."""
     windows = [mixed[:, s:e] for s, e in spans]
     widths = {e - s for s, e in spans}
-    if len(spans) < 2 or len(widths) != 1:
-        if len(widths) > 1:
-            fallbacks.record("qwen4_qsa_mixed_widths", f"widths {sorted(widths)}")
+    if len(widths) > 1:
+        return _qsa_rows_by_width(fwd, attention, windows, caches, positions, masks)
+    if len(spans) < 2:
         return [
             fwd._qsa_attention(attention, w, c, p, m)
             for w, c, p, m in zip(windows, caches, positions, masks, strict=True)

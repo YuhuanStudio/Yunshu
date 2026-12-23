@@ -515,6 +515,55 @@ def test_qsa_rows_wires_the_shadow_and_tears_it_down(cpu):
     assert "_linear" not in fwd.__dict__ and "_linears" not in fwd.__dict__
 
 
+def test_rows_of_two_widths_are_batched_per_width(cpu, monkeypatch):
+    """Widths 2, 4, 2, 4: two batches of two rows, each with the shared projection and the plans, and the
+    outputs in row order. (Before, one odd width sent every row back to the per-row flow.)"""
+    planned: list = []
+    monkeypatch.setattr(
+        flashnext,
+        "_rows_selection",
+        lambda attention, index, caches, positions, masks, width, current: (
+            planned.append((list(caches), width))
+        ),
+    )
+    monkeypatch.setattr(flashnext, "_rows_tail", lambda *a: None)
+
+    class Echo:
+        def __init__(self):
+            self.projected: list = []
+
+        def _linear(self, lin, x):
+            self.projected.append(tuple(x.shape))
+            return x
+
+        def _linears(self, lins, x):
+            return (x, x, x)
+
+        def _qsa_attention(self, attention, hidden, cache, position_ids, mask):
+            return hidden * 1
+
+    widths = [2, 4, 2, 4]
+    ends = [sum(widths[: i + 1]) for i in range(4)]
+    spans = [(e - w, e) for e, w in zip(ends, widths, strict=True)]
+    mixed = mx.arange(12 * 8).reshape(1, 12, 8)
+    fwd = Echo()
+    groups_before = flashnext._C_QSA_WIDTH_GROUPS[0]
+    out = flashnext.qsa_rows(
+        fwd,
+        _FakeSelAttention(_indexer()),
+        mixed,
+        spans,
+        list("abcd"),
+        [None] * 4,
+        [None] * 4,
+    )
+    assert flashnext._C_QSA_WIDTH_GROUPS[0] == groups_before + 2
+    assert fwd.projected == [(2, 2, 8), (2, 4, 8)]
+    assert planned == [(["a", "c"], 2), (["b", "d"], 4)]
+    for part, (s, e) in zip(out, spans, strict=True):
+        assert mx.array_equal(part, mixed[:, s:e])
+
+
 def test_qsa_rows_declined_batch_keeps_the_per_row_selection(cpu):
     """An all-dense batch: nothing to score, the plan declines, and every row runs the base
     ``select_from_projected`` (its dense early-return) with no shadow ever installed."""
