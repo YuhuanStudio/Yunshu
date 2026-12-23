@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from tests.support.driver_layers import layer_for
+from tests.support.driver_layers import assert_no_row_state, layer_for
 from tests.support.round_driver_dflash_support import (  # noqa: F401
     _draft,
     _no_credit,
@@ -139,7 +139,8 @@ def test_a_given_up_restore_hit_prefills_cold_and_drafts(family, monkeypatch):
     assert row.apc is None and not row.hit and not driver.dflash.windows
     assert id(row) not in driver.dflash.hidden  # nothing left of the dropped hit
     assert _drain(driver, {})[0] == cold
-    assert driver.drafted > 0 and not driver.dflash.hidden and not driver.dflash.rings
+    assert driver.drafted > 0
+    assert_no_row_state(driver)
 
 
 def test_a_dropped_plain_step_rolls_the_row_back(

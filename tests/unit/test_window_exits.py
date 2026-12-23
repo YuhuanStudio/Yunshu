@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.driver_layers import assert_no_row_state
+
 mx = pytest.importorskip("mlx.core")
 
 from yunshu_verify import paths
@@ -35,6 +37,8 @@ EXITS = (
     "unload",
     "row_fault",
     "abort_fails",
+    "stop_string",
+    "memory_refused",
 )
 PROMPTS = {"a": "alpha beta gamma. " * 6, "b": "delta epsilon zeta eta theta. " * 14}
 LONG, AT = 24, 5
@@ -51,6 +55,7 @@ class _Run:
         self.seen = {"a": 0, "b": 0}
         self.fired: list[str] = []
         self.reached = asyncio.Event()
+        self.drafted = 0
         loop = asyncio.get_running_loop()
         emit = RoundDriver._emit
 
@@ -64,6 +69,7 @@ class _Run:
             driver.stop_tokens = {committed[0]} if stop else set()
             try:
                 used = emit(driver, row, committed, extra, out)
+                self.drafted = max(self.drafted, driver.drafted)
             finally:
                 driver.stop_tokens = stops
             if who == "a" and row.generated >= AT:
@@ -80,13 +86,14 @@ class _Run:
     def driver(self):
         return self.engine._batch_runner.driver
 
-    async def ask(self, who: str, max_tokens: int = LONG) -> str:
+    async def ask(self, who: str, max_tokens: int = LONG, stop=None) -> str:
         out = await self.engine.generate(
             messages=[{"role": "user", "content": PROMPTS[who]}],
             max_tokens=max_tokens,
             temperature=0.0,
             enable_thinking=False,
             ignore_eos=True,  # a tiny model may end its turn at once
+            stop=stop,
         )
         return out["text"]
 
@@ -115,6 +122,11 @@ class _Run:
         assert len(self.ids) == 2
         self.reached.clear()
         return solo
+
+
+async def _idle(driver) -> None:
+    while driver.busy():
+        await asyncio.sleep(0.01)
 
 
 async def _leave(run: _Run, way: str, solo: dict[str, str]) -> None:
@@ -211,11 +223,45 @@ async def _leave(run: _Run, way: str, solo: dict[str, str]) -> None:
         first = asyncio.ensure_future(run.ask("a"))
         second = asyncio.ensure_future(run.ask("b"))
         await run.reached.wait()
-        batch = run.driver.batch
+        run.driver_before_stop = run.driver
         await run.engine.stop()
         await asyncio.gather(first, second, return_exceptions=True)
-        assert not batch.windows
+        assert_no_row_state(run.driver_before_stop)
         return
+    elif way == "stop_string":
+        stop = next(
+            s
+            for i in range(4, len(solo["a"]) - 4)
+            if "\ufffd" not in (s := solo["a"][i : i + 4])
+        )
+        remove = RoundDriver.remove
+
+        def removed(driver, handle, **kw):
+            run.fired += [run.who(r) for r in driver.rows if r.req.handle is handle]
+            return remove(driver, handle, **kw)
+
+        patch.setattr(RoundDriver, "remove", removed)
+        a, b = await asyncio.gather(run.ask("a", stop=[stop]), run.ask("b"))
+        assert a == solo["a"].split(stop)[0] and b == solo["b"]
+        assert "a" in run.fired, (
+            "the stop string did not take the row out of the driver"
+        )
+    elif way == "memory_refused":
+        run.driver.chunk = 16  # b's prompt takes several steps beside a
+
+        def gate(row, _tokens):
+            if run.who(row) == "b" and not run.fired:
+                run.fired.append("refused")
+                return MemoryError("injected: no room for the next chunk")
+            return None
+
+        first = asyncio.ensure_future(run.ask("a"))
+        await run.reached.wait()
+        patch.setattr(run.driver, "chunk_gate", gate, raising=False)
+        second = asyncio.ensure_future(run.ask("b"))
+        got = await asyncio.gather(first, second, return_exceptions=True)
+        assert got[0] == solo["a"] and run.fired, got
+        assert isinstance(got[1], BaseException), got
     elif way == "row_fault":
         real = batch_runner._row_fault
 
@@ -233,10 +279,28 @@ async def _leave(run: _Run, way: str, solo: dict[str, str]) -> None:
         got = await asyncio.gather(run.ask("a"), run.ask("b"), return_exceptions=True)
         assert run.fired and "injected dead end" in str(got[0]), got
         assert got[1] == solo["b"]
-    assert not run.driver.batch.windows, "a window stayed open"
+    await _idle(run.driver)
+    assert_no_row_state(run.driver)
     run.on_emit = None
     patch.undo()
     assert await run.ask("b") == solo["b"], "a request after it is not what it was"
+    await _idle(run.driver)
+    assert_no_row_state(run.driver)
+
+
+def _pin_depth(monkeypatch) -> None:
+    """Every round drafts one token: with a free depth the clock picks the window width, and another width moves the
+    log-probabilities (B-528). Depth 1 equals the plain step bit for bit on this checkpoint."""
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    pick = RoundDriver._depths
+
+    def one(driver, ready):
+        pick(driver, ready)
+        return [max(0, min(1, r.req.max_tokens - r.generated - 1)) for r in ready]
+
+    monkeypatch.setattr(RoundDriver, "_depths", one)
+    monkeypatch.setenv("YUNSHU_SPEC_COPY_ROWS", "0")  # copy windows are wider
 
 
 def _on_engine(layer, monkeypatch, body) -> None:
@@ -266,34 +330,23 @@ def test_a_row_leaves(layer, way, monkeypatch):
     # every run starts cold: alone and beside others prefill the same way (the restored case is the cell below)
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "0")
     if layer == "flash_next":
-        # B-528: with drafts on the depth follows the wall clock, and another window width moves the
-        # log-probabilities; the lane's failed round is its own cell (test_dflash_window_cells)
-        monkeypatch.setenv("YUNSHU_MTP", "0")
+        _pin_depth(monkeypatch)
 
     async def body(run) -> None:
         solo = await run.learn()
         assert run.driver.layer.name == layer
         await asyncio.wait_for(_leave(run, way, solo), 60)
+        if layer == "flash_next":
+            assert run.drafted, "the Flash-Next rows did not draft"
 
     _on_engine(layer, monkeypatch, body)
 
 
-B522 = "B-522: a short restored prefix changes the answer"
-
-
-@pytest.mark.parametrize(
-    "layer",
-    [
-        pytest.param(x, marks=pytest.mark.xfail(reason=B522, strict=False))
-        if x == "flash_next"
-        else x
-        for x in sorted(MODELS)
-    ],
-)
+@pytest.mark.parametrize("layer", sorted(MODELS))
 def test_alone_cold_against_alone_restored(layer, monkeypatch):
-    """B-522: the same prompt asked twice with the prefix cache on answers the same."""
+    """The same prompt asked twice with the prefix cache on answers the same."""
     if layer == "flash_next":
-        monkeypatch.setenv("YUNSHU_MTP", "0")  # B-528: only the restore may differ
+        _pin_depth(monkeypatch)  # only the restore may differ
 
     async def body(run) -> None:
         solo = await run.learn()

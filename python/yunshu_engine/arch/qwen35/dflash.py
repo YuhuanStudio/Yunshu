@@ -248,6 +248,7 @@ class DFlashBatch(DecodeSet):
             self.tails.pop(id(row), None)
             self.walk_rows.pop(id(row), None)
             self.prebuilt.pop(id(row), None)
+            self.stats.pop(id(row), None)  # a later row may get the same id
             gone_budget = self.budgets.pop(id(row), None)
             if gone_budget is not None:
                 self.mode_priors.learn(row.keyed is not None, gone_budget)
