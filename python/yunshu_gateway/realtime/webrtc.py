@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocketDisconnect
 from fastapi.responses import Response
 
 from yunshu_engine import settings
+from yunshu_engine.model_manager import lease_scope
 
 from . import client_secrets
 
@@ -359,7 +360,9 @@ async def _create_call(
         async def run():
             opened.set()
             try:
-                await session.run()
+                # the request that started the call has been answered and holds nothing any more
+                with lease_scope():
+                    await session.run()
             finally:
                 await close_call(identifier)
 
