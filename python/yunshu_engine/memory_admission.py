@@ -587,6 +587,8 @@ class HostAdmission:
     # bytes jobs outside the server were granted and have not taken yet: off this Mac's free memory, not off this
     # process's own working set (set by the gateway's lease loop)
     external_promise: Callable[[], int] = staticmethod(lambda: 0)
+    # raised when a promise ends whose memory an older reading does not show yet (``forget_all``)
+    _generation = 0
 
     def __init__(
         self,
@@ -611,6 +613,7 @@ class HostAdmission:
         self._lock = threading.Lock()
         self._cached: HostMemory | None = None
         self._cached_at = -1e9
+        self._cached_generation = 0
         self._swap_floor: int | None = None
         self._swap_seen: deque[tuple[float, int]] = deque()
         self.holds = 0  # distinct requests held at least once
@@ -622,7 +625,12 @@ class HostAdmission:
     def host(self) -> HostMemory | None:
         now = self._clock()
         with self._lock:
-            if now - self._cached_at >= self._ttl:
+            generation = HostAdmission._generation
+            if (
+                now - self._cached_at >= self._ttl
+                or generation != self._cached_generation
+            ):
+                self._cached_generation = generation
                 self._cached = self._read()
                 self._cached_at = now
                 if self._cached is not None:
@@ -662,6 +670,11 @@ class HostAdmission:
         """Read the host again at the next look: something was just allocated or released."""
         with self._lock:
             self._cached_at = -1e9
+
+    @staticmethod
+    def forget_all() -> None:
+        """``forget`` for every host of the process."""
+        HostAdmission._generation += 1
 
     def available(self) -> int | None:
         """Bytes a request or a load may still take: the host's room for what a person waits for and our freed buffers,

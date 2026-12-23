@@ -56,6 +56,7 @@ from .memory_admission import (
     BackgroundYieldedError,
     MemoryBusyError,
 )
+from .memory_ledger import current_load
 from .round_driver.contracts import CHUNK_WAIT
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
@@ -1118,6 +1119,7 @@ class BatchRunner(SliceHost):
             adapter=adapter or None,
             cache_salt=cache_salt or None,
             speech_tap=speech_tap,
+            load=current_load.get(),
         )
         job.allow_draft = driver_allow_draft(
             allow_draft,
@@ -2577,8 +2579,8 @@ class BatchRunner(SliceHost):
                 # the release can change what is adoptable: bill again
                 self._bill_adoption(job)
                 own = BatchRunner._ticket_held_bytes(job, gate)
-            committed = BatchRunner._promised_bytes(self, running)
-            busy = BatchRunner._any_active(self, running)
+            committed = BatchRunner._promised_bytes(self, running, job)
+            busy = BatchRunner._any_active(self, running, job)
             ref_min = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
             if (
                 ref_min > 0
@@ -2646,7 +2648,6 @@ class BatchRunner(SliceHost):
                 MemoryAdmissionError,
                 prompt_refusal,
             )
-            from .memory_ledger import Kind
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
             if getattr(decision, "busy", False):
@@ -2662,10 +2663,13 @@ class BatchRunner(SliceHost):
                 self._other_bytes(),
                 decision.detail,
                 needed_bytes=int(job.mem_est * (1 + ESTIMATE_MARGIN)),
-                other_running=self.ledger.total(Kind.WORKSPACE) > 0
-                or self.ledger.committed_bytes() > 0,
+                other_running=BatchRunner._any_active(self, running, job)
+                or BatchRunner._promised_bytes(self, running, job) > 0,
             )
+        load = getattr(job, "load", None)
         if decision.admit:
+            if load is not None:
+                load.says(None)
             job.idle_held_at = 0.0
             if job.mem_held_at:
                 job.stats.extra["memory_wait_ms"] = round(
@@ -2708,13 +2712,18 @@ class BatchRunner(SliceHost):
                 engagement.count("apc_admission_diagnostic_failed")
                 logger.debug("admission diagnostic failed", exc_info=True)
         held_s = time.perf_counter() - job.mem_held_at
+        longest = HELD_MAX_S
+        if load is not None:
+            # nobody else can load meanwhile: no longer than a load waits for its room
+            longest = self.ledger.HOLD_MAX_S
+            load.says(f"its test request waits for memory ({decision.detail})")
         self.ledger.want_idle_models(
             decision,
             lambda: not job.terminal and job.stats.queue_reason is not None,
             gate=gate,
             background=POLICY.is_background(job.priority),
         )
-        if held_s >= HELD_MAX_S and not (
+        if held_s >= longest and not (
             not POLICY.is_background(job.priority)
             and getattr(self, "yield_background", bool)()
         ):
@@ -2739,22 +2748,31 @@ class BatchRunner(SliceHost):
         given_back = sum(j.mem_est for j in running) - self._committed_bytes(running)
         return bool(need <= room + given_back - gate.reserve)
 
-    def _promised_bytes(self, running: list) -> int:
+    @staticmethod
+    def _load_of(job: _Job) -> dict[str, Any]:
+        """The load ``job`` is a part of (its test request), which it does not wait for."""
+        load = getattr(job, "load", None)
+        return {} if load is None else {"load": load}
+
+    def _promised_bytes(self, running: list, job: _Job) -> int:
         """What is admitted but not yet allocated: our rows, and every other host of this process."""
         other = getattr(self.ledger, "committed_bytes", None)
         mine = self.__dict__.get("_committed_owner")
-        return self._committed_bytes(running) + (other(exclude=mine) if other else 0)
+        return self._committed_bytes(running) + (
+            other(exclude=mine, **BatchRunner._load_of(job)) if other else 0
+        )
 
     def yield_background(self) -> bool:
         """True while background rows of any runner still hold memory: they give it up one at a time
         (``_yield_background``), so until then an interactive request is neither refused nor ended."""
         return PRESENCE.background_holds_memory()
 
-    def _any_active(self, running: list) -> bool:
+    def _any_active(self, running: list, job: _Job) -> bool:
         """Whether anything of this process is working besides this admission."""
         working = getattr(self.ledger, "working", None)
+        mine = self.__dict__.get("_committed_owner")
         return bool(running) or bool(
-            working and working(exclude=self.__dict__.get("_committed_owner"))
+            working and working(exclude=mine, **BatchRunner._load_of(job))
         )
 
     def _judge_job(self, job: _Job, gate: Any, own: int, running: list) -> Any:
@@ -2765,7 +2783,7 @@ class BatchRunner(SliceHost):
         follows = self._decode_follows(job)
 
         def judge() -> Any:
-            busy = BatchRunner._any_active(self, running)
+            busy = BatchRunner._any_active(self, running, job)
             estimate = max(0, job.mem_est - own)
             if not busy and follows:
                 # it continues the held reply: that cache is in memory already and is what the request will use
@@ -2777,7 +2795,7 @@ class BatchRunner(SliceHost):
             waited = time.perf_counter() - since if since and not busy else 0.0
             return self.ledger.judge(
                 estimate,
-                BatchRunner._promised_bytes(self, running),
+                BatchRunner._promised_bytes(self, running, job),
                 busy,
                 host=gate,
                 repeat=bool(job.mem_held_at),
@@ -3995,6 +4013,7 @@ class _Job:
     adapter: str | None = None  # LoRA adapter id of the request
     cache_salt: str | None = None  # the client's own prefix-cache partition
     speech_tap: Any = None  # round_driver.speech_tap.SpeechTap of a speech (Talker) row
+    load: Any = None  # the model load it is a part of (``memory_ledger.current_load``)
     out: queue.Queue = field(default_factory=queue.Queue)
     wake: Any = (
         None  # called after each queued item (an event-loop consumer, aiter_tokens)

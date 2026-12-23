@@ -28,7 +28,7 @@ from typing import Any, Literal
 import numpy as np
 
 from . import settings
-from .text_utils import detok_segment
+from .text_utils import detok_segment, final_segment
 
 logger = logging.getLogger(__name__)
 
@@ -799,8 +799,7 @@ class _ThinkerText:
         if self._held is not None and self._held not in self._stops:
             out = self._push(self._held)
         self._held = None
-        self._detok.finalize()
-        return out + str(detok_segment(self._detok))
+        return out + final_segment(self._detok)
 
 
 _TRANSCRIBE_PROMPT = "Transcribe the audio verbatim. Output only the spoken words."
