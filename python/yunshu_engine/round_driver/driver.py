@@ -710,6 +710,8 @@ class RoundDriver:
                     depth,
                     min_match=HEAD_MIN_MATCH,
                     needs_head=self.head is not None,
+                    # a head row verifies a sampled window through its keyed sampler, so a sampled row may copy
+                    sampled=self.head is not None,
                     label="head" if self.head is not None else "n-gram",
                 )
         # the drafter batch (DFlash rows own their step) replaces the layer decode set when there is one
@@ -2022,6 +2024,7 @@ class RoundDriver:
             engagement.request_end(
                 mtp=self.head is not None and any(r.generated for r in gone),
                 tokens=max((r.generated for r in gone), default=0),
+                batch=self.batch,
             )
         if gone and self.head is not None and any(r.generated for r in gone):
             # what the draft-depth allocator believed when this reply ended: per-width step cost,
@@ -3480,7 +3483,9 @@ class RoundDriver:
             extra, row.ahead, row.ahead_extra = row.ahead_extra, None, None
             self.ahead_steps += 1
             self._emit(row, [tok], extra, events)
-        self._close_open(any(not r.finished for r in rows))
+        # kept whole, also for the rows that finished here: the queued forward's input is the token BEFORE the one just
+        # emitted, a position a normal finish holds (only _drop_ahead rolls a queued step back)
+        self._close_open(True)
         gone = [r for r in rows if r.finished]
         self.rows = [r for r in self.rows if not r.finished]
         self._release(gone)
@@ -3695,7 +3700,7 @@ class RoundDriver:
             # allocation prices from measured steps of its own path (SPEC-27 lead review 12-15)
             self._cost_curve(len(rows), self._verify_mode(len(rows))).observe(at, ms)
         self._chain_deep = 0
-        engagement.step(sum(lens))
+        engagement.step(sum(lens), self.batch)
 
         events: list[Event] = []
         used_all: list[int] = []

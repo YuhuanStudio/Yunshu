@@ -100,6 +100,7 @@ LENGTH_ARG = re.compile(
     r"""["']--[a-z0-9-]*(?:ctx|size|words|chars|pp|prompt-?len|prompt-?tokens|context|lengths?)[a-z0-9-]*["']"""
 )
 ALLOW = {
+    "image_count.py": "SIZES are picture sizes in pixels; the script compares count_tokens with the served prompt tokens",
     "compaction_tool_calls.py": "--words sizes the filler of one chapter; the check asserts tool calls, compactions and answers, no result is labelled with a length",
     "tool_silence.py": "--tokens bounds the reply of a file-writing call; no result is labelled with a prompt length",
     "inkling2_engine_compare.py": "--ctx-size is a competitor server flag (context window), not a prompt length; the three prompts are fixed texts and the decode rate uses the served usage completion tokens",

@@ -2889,7 +2889,7 @@ class RealtimeSession:
                                         _spoken = None
                                 else:
                                     pcm = b"".join(_spoken)
-                                    if len(pcm) <= 15 * 2 * _in_rate:
+                                    if len(pcm) <= voices.MAX_SECONDS * 2 * _in_rate:
                                         longer = (
                                             pcm,
                                             _said,

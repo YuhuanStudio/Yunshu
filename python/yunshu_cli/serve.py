@@ -645,9 +645,13 @@ def _print_found_models(directory: Path) -> None:
         found = discover_hf_cache_models(found)
         where += " and the Hugging Face cache"
     if not found:
+        from .starters import recommended
+
+        pick = recommended()
+        example = pick["repo"] if pick else "mlx-community/Qwen3.5-0.8B-MLX-bf16"
         console.print(
-            f"No model in {where} yet. Get one with `yunshu pull <org/name>` (for example "
-            "`yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit`) or from the console's Models page.",
+            f"No model in {where} yet. Get one with `yunshu pull <org/name>` (for this Mac: "
+            f"`yunshu pull {example}`), `yunshu setup`, or the console's Models page.",
             markup=False,
             soft_wrap=True,
         )

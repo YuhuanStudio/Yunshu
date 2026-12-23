@@ -235,7 +235,7 @@ def test_c8_driver_reads_only_layer_caps_and_hooks():
 
 
 def test_a_sibling_layer_keeps_the_init_kwargs_and_shares_the_bound_blocks(generic_lm):
-    """The auxiliary (background) driver's layer is built from the main layer's recipe: same init kwargs (the
+    """The background driver's layer is built from the main layer's recipe: same init kwargs (the
     prefill-only admission room), the same bound blocks / installed model-call hooks (no second bind)."""
     room = lambda: 123  # noqa: E731
     main = ComposedLayer(GENERIC, generic_lm, prefill_only_room=room)

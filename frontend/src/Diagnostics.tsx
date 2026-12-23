@@ -1,9 +1,9 @@
 import { pairText } from "./pair-text.ts";
+import { ScrollTabs } from "./ScrollTabs";
 import {
   Button,
   Card,
   EmptyState,
-  NavTabs,
   SegmentedBar,
   StableHeight,
   StatusIndicator,
@@ -758,7 +758,7 @@ export function Diagnostics({
             }
           />
           <div>
-            <NavTabs
+            <ScrollTabs
               ariaLabel={t("diagnostics.tabs.aria")}
               activeKey={group}
               onChange={(value) => setGroup(value as Group)}

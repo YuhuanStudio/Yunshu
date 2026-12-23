@@ -931,9 +931,11 @@ async def create_transcription(
             status_code=400, detail="stream: only with response_format json or text"
         )
 
-    def _answer(result: dict, fmt: str, content: bytes):
+    def _answer(result: dict, fmt: str, content: bytes) -> dict:
         answer = _transcription_response(result, fmt, content)
-        return _transcript_events(result.get("text", "")) if stream else answer
+        if stream:  # FastAPI sends a Response as it is
+            return cast(dict, _transcript_events(result.get("text", "")))
+        return answer
 
     from ..auth_guard import check_permission as _check_permission
     from .models import check_model_access

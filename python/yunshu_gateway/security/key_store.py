@@ -29,6 +29,7 @@ from typing import Any
 from yunshu_common.keys import (
     QUOTA_FIELDS,
     RELOAD_CHECK_S,
+    REQUEST_CLASSES,
     SCOPES,
     SECRET_PREFIX,
     KeyRecord,
@@ -226,7 +227,13 @@ class KeyStore:
         why = unusable_reason(rec, now)
         if why:
             raise AuthFailureError(401, why)
-        return Principal("key", frozenset(rec.scopes), rec.id, rec.name)
+        return Principal(
+            "key",
+            frozenset(rec.scopes),
+            rec.id,
+            rec.name,
+            background=rec.request_class == "background",
+        )
 
     def admit(self, principal: Principal, now: float | None = None) -> None:
         """Count a request against the key's quotas; raise ``QuotaExceededError`` (nothing counted).
@@ -269,6 +276,12 @@ class KeyStore:
         return SECRET_PREFIX + secrets.token_urlsafe(32)
 
     @staticmethod
+    def _class(value: Any) -> str:
+        if value not in REQUEST_CLASSES:
+            raise ValueError(f"class must be one of {', '.join(REQUEST_CLASSES)}")
+        return str(value)
+
+    @staticmethod
     def _clean(
         scopes: Any, quotas: Any, expires: Any
     ) -> tuple[tuple[str, ...] | None, dict[str, int | None] | None, Any]:
@@ -308,6 +321,7 @@ class KeyStore:
         scopes: list[str] | None = None,
         quotas: dict | None = None,
         expires: float | None = None,
+        request_class: str = "interactive",
     ) -> tuple[KeyRecord, str]:
         if not name or not name.strip():
             raise ValueError("name is required")
@@ -322,6 +336,7 @@ class KeyStore:
             scopes=sc or ("infer",),
             expires=ex,
             quotas={k: (qu or {}).get(k) for k in QUOTA_FIELDS},
+            request_class=self._class(request_class),
         )
         with self._changing():
             keys = dict(self._keys)
@@ -352,6 +367,8 @@ class KeyStore:
                 new.quotas = {**rec.quotas, **qu}
             if "expires" in patch:
                 new.expires = ex
+            if "class" in patch:
+                new.request_class = self._class(patch["class"])
             keys = dict(self._keys)
             keys[key_id] = new
             self._commit(keys)

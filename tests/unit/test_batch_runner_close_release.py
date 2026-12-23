@@ -85,7 +85,7 @@ def _wire(roots: list[object]) -> tuple:
     runner.memory_gate = gate
     runner.apc_manager = apc
     runner.driver = object()
-    runner._aux_driver = None
+    runner._background_driver = None
     runner._vocab_owner = None
     runner._driver_jobs = {}
     runner.drafter = object()

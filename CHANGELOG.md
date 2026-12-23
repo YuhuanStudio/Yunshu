@@ -22,6 +22,8 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
+- Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
 - `yunshu serve` without a model now serves the models directory (every model listed, each loaded on its first request) instead of asking you to pick one. `yunshu serve MODEL` is unchanged. `yunshu service install` no longer requires `--model`.
 - With only a server token (`YUNSHU_AUTH_TOKEN`), the console no longer adds it to changes of keys, settings, CORS, model registration or downloads: it asks you for it once per browser tab, so another program on the Mac cannot make those changes through the console. An admin key made on the Keys page is used right away.
 - With `YUNSHU_HOME` set, the code-execution containers, the sandbox CLI install and the search-health, speech, OCR, icon and Neural Engine caches move with it, and the sandbox cannot read the state directory wherever it is.
@@ -68,6 +70,13 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- A guided first run: with no model on disk, `yunshu setup` offers the tested starter models that fit this Mac by number, the recommended one as the default; `yunshu model starters` marks it and judges by the engine's memory plan, and `GET /v1/yunshu/starters` serves the console.
+
+- Whether a model fits is said before it is downloaded: `yunshu pull` prints the size, the free disk and the verdict of the engine's own memory plan, and stops for a model that cannot run (`--force` downloads it anyway). `yunshu doctor -m <repo>` does the same for a model that is not on disk, and `GET /v1/yunshu/downloads/fit?repo=` serves it to the console.
+
+- Request classes: mark an API key as background on the Keys page, or send `X-Yunshu-Class: background`, and its requests run only while nobody interactive is being served, on any model. If a conversation needs their memory, they give it up and start again. When requests wait at the same time, Claude Code's main conversation starts before its subagents.
+- An alarm for a drafter that stops being accepted: when the share of accepted draft tokens falls to half of what it usually is for that model (the baseline is kept across restarts), `/v1/yunshu/status` lists it under `drafter_alarms`, the console records an alert and `yunshu status` says it.
+
 - A guide for HTTPS on the home network (`/docs/guides/https`): Tailscale serve or Caddy in front of the console, the forwarded headers that are trusted, and what a remote browser needs.
 
 - The SSD prefix cache writes less: a conversation is rewritten only after it grew by 8192 tokens, or when it leaves RAM or the server stops (estimated from a replay of logged writes: about half the bytes; a kill re-prefills at most 8191 tokens, under 3 s at 3000 tokens/s). A conversation too large for the RAM tier follows the same rule, so its turns in between prefill those tokens again instead of rewriting gigabytes. `yunshu cache status` and `/metrics` report the bytes written per day.
@@ -87,6 +96,12 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
+
+- Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
+
+- Messages with server tools: a citation is sent as soon as its mark closes, not at the end of the block. Responses: a stored thought that preceded a function call is replayed with that call.
+- A chat request with only system messages is answered; `size: "auto"`, transcription stream events and replies on the old MCP SSE transport behave like the reference API, and stream or format fields a route cannot honour are refused with an error.
+- A MiniMax-M3 tool call whose value contains the format's own element mark is dropped instead of running shortened or reshaped.
 
 - Long conversations with pictures are compacted again (the compaction was skipped): the summary request carries the picture, the newest one stays in the prompt after a compaction, and pictures and PDFs count towards the trigger at what they cost the model.
 

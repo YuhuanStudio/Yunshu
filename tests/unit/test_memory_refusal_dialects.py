@@ -125,3 +125,17 @@ def test_only_who_may_unload_is_told_about_the_other_model(monkeypatch, admin):
         assert status == 507
         assert ("another loaded model" in message) is admin
         assert ("20.0 GiB" in message) is admin
+
+
+def test_a_stream_ended_by_busy_memory_says_that_a_retry_helps():
+    """The terminal event of an OpenAI stream carries the code of the plain 503."""
+    import json
+
+    from yunshu_engine.memory_admission import MemoryBusyError
+    from yunshu_gateway.wire.errors import openai_error, openai_error_sse
+
+    exc = MemoryBusyError("a background reply gave its memory back", 7)
+    status, body = openai_error(exc)
+    assert status == 503 and body["error"]["code"] == "memory_busy"
+    event = json.loads(openai_error_sse(exc).decode().removeprefix("data: "))
+    assert event["error"]["x_yunshu"] == {"reason": "memory_busy", "retry_after_s": 7}

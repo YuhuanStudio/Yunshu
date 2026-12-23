@@ -44,3 +44,13 @@ def test_the_silence_a_player_hears_and_the_text_speed_beside_the_voice():
         "text_per_s_alone": 2.0,
         "text_per_s_voice": 0.5,
     }
+
+
+def test_a_reply_to_half_a_question_is_not_the_answer():
+    stop, audio = "input_audio_buffer.speech_stopped", run.AUDIO
+    early = [(4.0, stop), (5.0, audio)]
+    assert not run.answered(None, early, "completed")
+    assert not run.answered(6.0, early, "completed")
+    events = [*early, (6.5, stop), (7.0, audio)]
+    assert run.answered(6.0, events, "completed")
+    assert not run.answered(6.0, events, "cancelled")

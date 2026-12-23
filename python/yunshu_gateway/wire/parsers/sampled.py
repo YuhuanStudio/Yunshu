@@ -23,7 +23,6 @@ def parse(
 ) -> CanonicalRequest:
     """``sampling`` holds the resolved values of ``SAMPLING_KEYS``; ``fields`` are any other
     ``CanonicalRequest`` fields (stop, seed, enable_thinking, logit_bias, tool_kwargs, ...)."""
-    fields.setdefault("priority", 0)  # the engine's own default; None is not a priority
     return CanonicalRequest(
         max_tokens=max_tokens,
         **{k: cast(Any, sampling.get(k)) for k in SAMPLING_KEYS},
