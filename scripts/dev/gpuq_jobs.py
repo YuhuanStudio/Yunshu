@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import shutil
 import time
 from pathlib import Path
 
 from gpuq_contention import job_lock
+from gpuq_digest import output_paths
 from gpuq_state import _read, _write, clock, paths
 
 DEFAULT_MEM_GB = 24.0
@@ -89,6 +92,10 @@ def _job_protos() -> tuple[int, list]:
                 if old is not None and old[0] == sig:
                     fresh[e.name] = old
                 elif data := _read(paths.jobs / e.name):
+                    # one incomplete record must not make every submit and poll fail
+                    data.setdefault("id", e.name[:-5])
+                    data.setdefault("submitted", st.st_mtime)
+                    data.setdefault("state", "lost")
                     raw = None if data.get("state") in FINAL else json.dumps(data)
                     fresh[e.name] = (sig, data, raw)
         if c["dir"] != str(paths.jobs) or {k: v[0] for k, v in fresh.items()} != {
@@ -153,6 +160,7 @@ def archive_old(now: float | None = None, days: float | None = None) -> int:
         except OSError:
             continue
         (paths.jobs / (name + ".lock")).unlink(missing_ok=True)
+        shutil.rmtree(paths.tmps / name[:-5], ignore_errors=True)
         moved += 1
     if moved:
         _JOBS_CACHE["t"] = _JOBS_CACHE["t_full"] = 0.0  # rescan: the directory changed under the cache
@@ -280,12 +288,57 @@ def _patch_job(path: Path, **kw) -> None:
             _write(path, data)
 
 
+_ARG_KEYS: dict = {}
+
+
+def arg_key(job: dict) -> str:
+    """The command of a job without its label and its output paths, as a short hash: two jobs with the same one do the same work."""
+    cmd = tuple(str(w) for w in job.get("cmd") or [])
+    label, cwd = job.get("label") or "\0", job.get("cwd") or "."
+    known = (cmd, label, cwd, tuple(map(str, job.get("outputs") or [])))
+    if known not in _ARG_KEYS:
+        outs = {str(p) for p in output_paths(job)}
+        words = [
+            "OUT"
+            if str(Path(cwd) / w.split("=", 1)[-1]) in outs
+            else w.replace(label, "LABEL")
+            for w in cmd
+        ]
+        if len(_ARG_KEYS) > 20_000:
+            _ARG_KEYS.clear()
+        _ARG_KEYS[known] = hashlib.sha1("\0".join(words).encode()).hexdigest()[:12]
+    return _ARG_KEYS[known]
+
+
+# What only the command line writes into a record the daemon already holds in memory.
+CLI_KEYS = ("cancel", "cancel_reason")
+
+
+def _save_job(path: Path, job: dict) -> None:
+    """Write the daemon's record of a job it runs. A cancel the command line wrote since the daemon read the record is kept, in the file
+    and in ``job``: writing the memory copy over it let the job run to its end (R3-TESTS Q7)."""
+    with job_lock(path):
+        disk = _read(path)
+        job.update({k: disk[k] for k in CLI_KEYS if k in disk and k not in job})
+        _write(path, job)
+
+
+# A lead speed window raises its jobs to this priority after pausing production for them.
+WINDOW_PRIORITY = int(os.environ.get("GPUQ_WINDOW_PRIORITY", 9))
+
+
 def _reprioritize(path: Path, priority: int) -> bool:
     """Set a still-pending job's priority; False when it has started, finished or was cancelled."""
     with job_lock(path):
         data = _read(path)
         if not data or data.get("state") != "pending" or data.get("cancel"):
             return False
+        # what the owner gave the job: a window raises jobs to WINDOW_PRIORITY and must still tell new work from the backlog
+        before = int(data.get("priority", 0))
+        if priority < WINDOW_PRIORITY:
+            data["own_priority"] = priority
+        else:
+            data.setdefault("own_priority", before if before < WINDOW_PRIORITY else 0)
         data["priority"] = priority
         data["priority_requested"] = priority
         data["raised"] = clock.now()

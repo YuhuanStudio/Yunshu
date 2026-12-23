@@ -110,6 +110,17 @@ def _daemon_running() -> bool:
         return True
 
 
+def hold_state(now: float | None = None) -> dict | None:
+    """The operator's hold (`gpuq hold --until HH:MM`), or None when there is none or its time has passed. It needs no process to
+    stay alive and survives a daemon restart; an unreadable file holds nothing."""
+    data = _read(paths.root / "hold.json")
+    try:
+        until = float(data["until"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return data if (clock.now() if now is None else now) < until else None
+
+
 def _dlog(event: str, **kw) -> None:
     """One timestamped daemon.log line (epoch seconds with ms), so idle gaps can be attributed."""
     extra = " ".join(f"{k}={v}" for k, v in kw.items())

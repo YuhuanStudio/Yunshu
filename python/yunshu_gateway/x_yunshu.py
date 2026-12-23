@@ -56,6 +56,7 @@ from yunshu_engine.request_tracker import current_request_id, current_request_in
 from yunshu_engine.serving.work_scheduler import POLICY
 
 from . import modality_metrics
+from .draft_watch import watch as draft_watch
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -1029,6 +1030,10 @@ def record_done(info: RequestInfo, stats: dict) -> None:
     telemetry = get_telemetry()
     if telemetry is not None:
         telemetry.record(stats.get("energy") or {})
+    draft_watch.observe(
+        served_model(info.registry, getattr(info.gen, "model", None) or info.model),
+        stats.get("speculative"),
+    )
     registry.record_done(
         {
             "t": time.time(),
