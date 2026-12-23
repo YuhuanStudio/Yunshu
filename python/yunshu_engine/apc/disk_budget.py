@@ -364,6 +364,7 @@ class DiskBudget:
         self._hold_lock = threading.Lock()
         # set after an eviction whose space did not show up: nothing more is evicted until free space is above it
         self._reserve_floor: int | None = None
+        self._reserve_retry_at = 0.0
 
     # ── bookkeeping ─────────────────────────────────────────────────────
     def register_owner(
@@ -535,6 +536,8 @@ class DiskBudget:
             if used <= 0:
                 return False
             with self._lock:
+                if time.monotonic() < self._reserve_retry_at:
+                    return False
                 floor = self._reserve_floor
                 if floor is not None:
                     if free <= floor:
@@ -543,6 +546,7 @@ class DiskBudget:
                 room = size if used + free - self.reserve() >= size else 0
                 freed = self.enforce(keep=set(self._protected), room=room)
                 if freed <= 0:
+                    self._reserve_retry_at = time.monotonic() + self.recheck_s
                     return False
                 if self.free() - free < freed // 2:
                     self._reserve_floor = free + freed // 2

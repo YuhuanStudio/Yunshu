@@ -24,6 +24,7 @@ async def test_query_loads_before_session(monkeypatch, path):
     monkeypatch.setattr(realtime.RealtimeSession, "run", run)
     monkeypatch.setattr(realtime.settings, "get", lambda key: "")
     ws = AsyncMock()
+    ws.client = None  # in-process: no network address
     ws.app.state.registry = registry()
     ws.headers = {}
     ws.query_params = {"model": "alias"}
@@ -49,6 +50,7 @@ async def test_query_failure_does_not_start_session(monkeypatch, error, code):
     monkeypatch.setattr(realtime.RealtimeSession, "run", run)
     monkeypatch.setattr(realtime.settings, "get", lambda key: "")
     ws = AsyncMock()
+    ws.client = None  # in-process: no network address
     ws.app.state.registry = registry()
     ws.headers = {}
     ws.query_params = {"model": "missing"}
@@ -74,6 +76,7 @@ async def test_single_model_name_is_advisory(monkeypatch):
     monkeypatch.setattr(realtime.RealtimeSession, "run", run)
     monkeypatch.setattr(realtime.settings, "get", lambda key: "")
     ws = AsyncMock()
+    ws.client = None  # in-process: no network address
     ws.app.state.registry = registry()
     ws.headers = {}
     ws.query_params = {"model": "gpt-placeholder"}

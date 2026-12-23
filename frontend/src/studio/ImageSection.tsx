@@ -105,6 +105,8 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
   useEffect(() => {
     if (mode !== "edit") return;
     const onPaste = (e: ClipboardEvent) => {
+      // hidden behind another tab: the paste is not for this section
+      if (!/^#\/studio(\/image)?($|\?)/.test(location.hash)) return;
       const files = [...(e.clipboardData?.files ?? [])];
       if (files.some((f) => f.type.startsWith("image/"))) {
         e.preventDefault();

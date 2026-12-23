@@ -139,6 +139,10 @@ async def test_chat_never_runs_a_clients_tool(make_app, stream, name):  # noqa: 
     r = await _post(make_app, _Rounds(_call(name)), (path, body), manager)
     assert r.status == 200 and name in r.text, r.text
     assert manager.calls == [] and "mcp_tool_results" not in r.text
+    if not stream:
+        choice = json.loads(r.text)["choices"][0]
+        assert choice["finish_reason"] == "tool_calls"
+        assert choice["message"]["tool_calls"][0]["function"]["name"] == name
 
 
 @pytest.mark.parametrize("stream", [False, True])
