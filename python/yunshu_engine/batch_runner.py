@@ -2391,7 +2391,7 @@ class BatchRunner(SliceHost):
 
     def _job_salts(self, job: _Job) -> list[int]:
         """The APC namespaces this job's row can read."""
-        driver = self.driver
+        driver = getattr(self, "driver", None)
         if driver is None:
             return []
         extra = int(self._driver_extra_hash(job))
