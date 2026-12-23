@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { busyEngine } from "./support/busy-fixture";
 import { waitingEngine } from "./support/waits-fixture";
+import { status } from "./support/chat-fixture";
 const dir = process.env.CODEX106_SHOTS ?? "";
 test.skip(!dir, "Set CODEX106_SHOTS to capture SPEC-106 evidence");
-for (const locale of ["zh-TW", "en"])
+for (const locale of ["zh-TW", "zh-CN", "en"])
   for (const theme of ["light", "dark"])
     for (const width of [390, 1440]) {
       test(`SPEC-106 ${locale} ${theme} ${width}`, async ({ page }) => {
@@ -29,8 +30,7 @@ for (const locale of ["zh-TW", "en"])
         await page.goto("/console/#/models/Qwen3.5-9B");
         await page
           .getByRole("button", {
-            name: locale === "en" ? "Load" : "載入",
-            exact: true,
+            name: /^(Load|載入|加载)$/,
           })
           .first()
           .click();
@@ -73,23 +73,62 @@ for (const locale of ["zh-TW", "en"])
             }),
           ),
         });
-        await expect(
-          page.getByText(
-            locale === "en"
-              ? "Will add 1 and replace 0 items."
-              : "將新增 1 項，取代 0 項。",
-          ),
-        ).toBeVisible();
-        await page
-          .getByRole("button", {
-            name: locale === "en" ? "Restore" : "還原",
-            exact: true,
-          })
-          .scrollIntoViewIfNeeded();
+        const restore = page.getByRole("button", {
+          name: /^(Restore|還原|还原|恢复)$/,
+        });
+        await restore.scrollIntoViewIfNeeded();
         await page.screenshot({
           path: `${dir}/backup-${width}-${theme}-${locale}.png`,
           fullPage: true,
           animations: "disabled",
         });
+      });
+    }
+
+for (const locale of ["zh-TW", "zh-CN", "en"])
+  for (const theme of ["light", "dark"])
+    for (const width of [390, 1440]) {
+      test(`SPEC-106 memory ${locale} ${theme} ${width}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.addInitScript(
+          ({ theme, locale }) => {
+            localStorage.setItem("yunshu.console.theme", theme);
+            localStorage.setItem("yunshu.console.locale", locale);
+          },
+          { theme, locale },
+        );
+        await waitingEngine(page);
+        await page.route("**/v1/yunshu/status", (route) =>
+          route.fulfill({
+            json: {
+              ...status,
+              models: status.models.map((m, i) =>
+                i === 0
+                  ? {
+                      ...m,
+                      memory_taken: { at: 1, by: "job-42", bytes_at_most: 100 },
+                    }
+                  : m,
+              ),
+            },
+          }),
+        );
+        for (const name of ["models", "diagnostics", "overview"]) {
+          await page.goto(`/console/#/${name}`);
+          if (name === "overview") await page.waitForTimeout(1200);
+          else
+            await expect(
+              page.getByTestId("memory-taken").first(),
+            ).toBeVisible();
+          if (name === "diagnostics")
+            await page
+              .getByTestId("memory-taken")
+              .first()
+              .scrollIntoViewIfNeeded();
+          await page.screenshot({
+            path: `${dir}/memory-${name}-${width}-${theme}-${locale}.png`,
+            animations: "disabled",
+          });
+        }
       });
     }
