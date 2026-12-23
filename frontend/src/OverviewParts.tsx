@@ -229,9 +229,9 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
         }
         subtext={
           <>
+            {/* one line each, cut rather than wrapped: the card keeps its height while the words change */}
             <span
-              // breaks between the two parts first, and inside one only when it alone is wider than the card
-              className="inline-block max-w-full"
+              className="block truncate"
               data-testid={testId + "-label"}
               title={headline.note || undefined}
             >
@@ -252,8 +252,7 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
             </span>
             {testId === "speed-decode" && (
               <>
-                {" · "}
-                <span className="inline-block max-w-full">
+                <span className="block truncate">
                   {windowMean == null
                     ? t("overview.speed.windowNone", {
                         s: Math.round(f.windowS),
