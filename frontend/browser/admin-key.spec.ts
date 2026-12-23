@@ -53,7 +53,11 @@ async function server(page: Page) {
       return route.fulfill({ json: { ...row, secret: state.key } });
     }
     if (path === "/v1/yunshu/keys")
-      return route.fulfill({ json: { object: "list", data: [row] } });
+      return route.fulfill({
+        json: read
+          ? { object: "list", data: [row] }
+          : { ...row, secret: state.key },
+      });
     return route.fulfill({ status: 404, json: { detail: "n/a" } });
   });
   return { state, shots };
@@ -100,10 +104,41 @@ test("asked once per tab, and a rotated key does not break the reads", async ({
   await page.getByRole("menuitem", { name: "輪替" }).click();
   await page.getByRole("button", { name: "輪替", exact: true }).click();
   await expect(page.getByTestId("key-secret")).toBeVisible();
-  // the list is read again with the kept, now dead key: dropped, and read without one
+  // the rotated secret is the tab's key from then on: reads and the next change go through
+  await page.reload();
+  await expect(page.getByText("sk-abc").first()).toBeVisible();
+  await page.goto("/console/#/settings/config");
+  await changeSetting(page);
+  await expect(saved(page)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(state.writes.at(-1)).toBe("Bearer rotated-key");
+  // rotated elsewhere: the dead key is dropped by a refused read, which still answers
+  state.key = "rotated-elsewhere";
+  await page.goto("/console/#/keys");
   await page.reload();
   await expect(page.getByText("sk-abc").first()).toBeVisible();
   expect(
     await page.evaluate(() => Object.keys(sessionStorage).join()),
   ).not.toContain("adminKey");
+});
+
+test("the admin key just made here is not asked for", async ({ page }) => {
+  const { state } = await server(page);
+  // no key yet: the first create goes through without one, as on a fresh server
+  await page.route("**/v1/yunshu/keys", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ json: { ...row, secret: state.key } })
+      : route.fallback(),
+  );
+  await page.goto("/console/#/keys");
+  await page.getByRole("button", { name: "建立金鑰" }).first().click();
+  await page.getByLabel("名稱", { exact: true }).fill("root");
+  await page.getByRole("checkbox", { name: /管理/ }).check();
+  await page.getByRole("button", { name: "建立", exact: true }).click();
+  await expect(page.getByTestId("key-secret")).toBeVisible();
+  await page.goto("/console/#/settings/config");
+  await changeSetting(page);
+  await expect(saved(page)).toBeVisible();
+  await expect(page.getByTestId("admin-key-dialog")).toHaveCount(0);
+  expect(state.writes.at(-1)).toBe("Bearer admin-key");
 });

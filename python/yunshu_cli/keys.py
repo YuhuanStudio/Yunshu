@@ -53,6 +53,8 @@ def list_keys() -> None:
                 if row["enabled"] and not row["expired"]
                 else "  (disabled or expired)"
             )
+            if row["class"] == "background":
+                state = "  (background)" + state
             typer.echo(
                 f"{row['id']}  {','.join(row['scopes']):11}  {row['name']}{state}"
             )
@@ -68,16 +70,31 @@ def create_key(
         "--scope",
         help="infer (use the models) or admin (also manage the server).",
     ),
+    background: bool = typer.Option(
+        False,
+        "--background",
+        help="For batch jobs and worker agents: runs only while no interactive request is served.",
+    ),
 ) -> None:
     """Create a key. The secret is shown once."""
     try:
-        rec, secret = _store().create(name, scopes=[scope])
+        rec, secret = _store().create(
+            name,
+            scopes=[scope],
+            request_class="background" if background else "interactive",
+        )
     except ValueError as exc:
         fail(str(exc), code=2)
     except OSError as exc:
         fail(f"Cannot write the key file: {exc}")
     emit(
-        {"id": rec.id, "name": rec.name, "scopes": list(rec.scopes), "secret": secret},
+        {
+            "id": rec.id,
+            "name": rec.name,
+            "scopes": list(rec.scopes),
+            "class": rec.request_class,
+            "secret": secret,
+        },
         human=lambda: typer.echo(f"{secret}\n(shown once; id {rec.id})"),
     )
 

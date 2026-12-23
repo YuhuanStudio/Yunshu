@@ -130,21 +130,17 @@ def test_find_lru_victim_excludes_unprovable_engines():
 
 
 @pytest.mark.asyncio
-async def test_ensure_memory_no_livelock_with_only_nonllm_loaded():
-    """_ensure_memory_available must not spin forever when the only loaded model is
-    a non-evictable non-LLM engine — it must raise MemoryError, not hang."""
+async def test_a_load_does_not_wait_for_an_engine_that_cannot_say_it_is_idle():
+    """Such a model never becomes evictable: the load is refused at once, and the model stays."""
     mgr = ModelManager()
     mgr.max_memory_bytes = 1000
     _loaded_entry(
         mgr, "img", _NoActivityEngine(), ModelType.IMAGE_GEN, 900, last_access=1.0
     )
     charge(mgr, "img")
-    async with mgr._lock:
-        with pytest.raises(MemoryError):
-            # Need 500 more but only an un-evictable image model exists → must raise,
-            # not livelock. (Bounded by pytest's own runtime; a hang fails the suite.)
-            await mgr._ensure_memory_available(500)
-    # The image model was NOT torn down.
+    mgr.register_model("m", "/x", estimated_bytes=500, model_type=ModelType.IMAGE_GEN)
+    with pytest.raises(MemoryError, match="Cannot free enough memory"):
+        await mgr.get_engine("m")
     assert mgr._entries["img"].is_loaded is True
 
 
@@ -194,10 +190,11 @@ async def test_a_load_cannot_start_while_the_unload_restores_patches(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_load_plan_raises_before_any_eviction_when_the_slot_cannot_be_freed():
+async def test_a_load_that_must_wait_for_a_slot_evicts_nothing_yet():
     """The memory plan alone would evict the idle model; the slot plan needs a victim that is busy. One plan covers
-    both, so the load fails with the idle model still resident (it used to be evicted first, then the slot check
-    raised)."""
+    both, so the idle model is still resident while the load waits."""
+    from yunshu_engine.model_manager import _RoomWait
+
     mgr = ModelManager()
     mgr.max_memory_bytes = 1000
     mgr.max_models = 1
@@ -209,7 +206,8 @@ async def test_load_plan_raises_before_any_eviction_when_the_slot_cannot_be_free
     )
     charge(mgr, "idle")
     charge(mgr, "busy")
+    mgr.register_model("m", "/x", estimated_bytes=500, model_type=ModelType.IMAGE_GEN)
     async with mgr._lock:
-        with pytest.raises(MemoryError, match="model slot"):
-            mgr._check_room(500)
+        why = await mgr._make_room(mgr._entries["m"], _RoomWait())
+    assert "slot" in why
     assert mgr._entries["idle"].is_loaded is True

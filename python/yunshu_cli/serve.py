@@ -7,13 +7,14 @@ Starts the inference server in single-model or multi-model mode.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 console = Console()
 
@@ -173,7 +174,8 @@ def serve(
         None,
         "--model",
         "-m",
-        help="Model path or HuggingFace ID (single-model mode).",
+        help="Model path or HuggingFace ID (single-model mode). Without a model, every model in "
+        "the models directory is served and loaded on its first request.",
     ),
     models_dir: str | None = typer.Option(
         None,
@@ -405,16 +407,12 @@ def serve(
 
     effective_model = settings.get("YUNSHU_MODEL")
     effective_dir = settings.get("YUNSHU_MODELS_DIR")
-    if (
-        not effective_model
-        and not effective_dir
-        and not settings.get_bool("YUNSHU_MULTI_MODEL")
-    ):
-        from .setup import select_model
-
-        effective_model = select_model()
-        settings.set_override("YUNSHU_MODEL", effective_model)
-        env["YUNSHU_MODEL"] = effective_model
+    if not effective_model:
+        # No model named: serve the models directory, each model loaded on its first request.
+        settings.set_override("YUNSHU_MULTI_MODEL", True)
+        env["YUNSHU_MULTI_MODEL"] = "1"
+        effective_dir = effective_dir or str(paths.models_dir())
+        _print_found_models(Path(effective_dir).expanduser())
     if effective_model:
         from yunshu_engine.model_discovery import resolve_model_ref
 
@@ -430,9 +428,7 @@ def serve(
         _preflight_model(effective_model)
     for warning in auth_startup_warnings(host, settings.get("YUNSHU_AUTH_TOKEN")):
         console.print(f"[yellow]Warning:[/] {warning}")
-    is_multi = not effective_model and (
-        effective_dir is not None or settings.get_bool("YUNSHU_MULTI_MODEL")
-    )
+    is_multi = not effective_model
 
     # Native speech-to-speech is automatic: serving an omni model (one that has a
     # Talker) lights up the voice path by REUSING that same loaded model — no flag,
@@ -632,6 +628,47 @@ def _preflight_model(model: str) -> None:
             )
         if c.status == "warn":
             console.print(f"[yellow]Warning:[/] {c.detail}. {c.fix}")
+
+
+def _print_found_models(directory: Path) -> None:
+    """What a server started without a model will offer (the server's own discovery: the models
+    directory and, unless turned off, the Hugging Face cache), or how to get a model."""
+    from yunshu_engine.model_discovery import (
+        discover_hf_cache_models,
+        discover_models,
+        weights_complete,
+    )
+
+    found = discover_models(directory) if directory.is_dir() else {}
+    where = str(directory)
+    if settings.get_bool("YUNSHU_HF_CACHE_MODELS"):
+        found = discover_hf_cache_models(found)
+        where += " and the Hugging Face cache"
+    if not found:
+        from yunshu_gateway.starters import recommended
+
+        pick = recommended()
+        example = pick["repo"] if pick else "mlx-community/Qwen3.5-0.8B-MLX-bf16"
+        console.print(
+            f"No model in {where} yet. Get one with `yunshu pull <org/name>` (for this Mac: "
+            f"`yunshu pull {example}`), `yunshu setup`, or the console's Models page.",
+            markup=False,
+            soft_wrap=True,
+        )
+        return
+    console.print(
+        f"Serving {len(found)} model{'s' if len(found) > 1 else ''} from {where}, "
+        "each loaded on its first request:",
+        markup=False,
+        soft_wrap=True,
+    )
+    for name, info in found.items():
+        partial = (
+            ""
+            if weights_complete(Path(info.model_path))[0]
+            else " (download incomplete)"
+        )
+        console.print(f"  {name}{partial}", markup=False)
 
 
 def _print_startup_banner(

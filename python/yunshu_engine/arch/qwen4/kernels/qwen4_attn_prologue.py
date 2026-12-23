@@ -299,8 +299,8 @@ def qk_norm_rope_rows(
         output_shapes=[(b, heads, length, dim), (b, kv, length, dim)],
         output_dtypes=[mx.bfloat16, mx.bfloat16],
     )
-    engagement.bump("qsa.prologue.rows_calls")
-    if engagement.value("qsa.prologue.rows_calls") == 1:
+    _C_QSA_PROLOGUE_ROWS_CALLS[0] += 1
+    if _C_QSA_PROLOGUE_ROWS_CALLS[0] == 1:
         logger.info(
             "Qwen4 QSA rows: batched q / k tail (one rms_norm per operand + one rope kernel "
             "over the stacked rows)"
@@ -398,8 +398,8 @@ def prepare_projected_qkv(
     else:
         kv_seq_len += cache.offset + 1 if cache is not None else 0
 
-    engagement.bump("qsa.prologue.calls")
-    if engagement.value("qsa.prologue.calls") == 1:
+    _C_QSA_PROLOGUE_CALLS[0] += 1
+    if _C_QSA_PROLOGUE_CALLS[0] == 1:
         logger.info(
             "Qwen4 attention prologue fused (q / k norm + MRoPE, one kernel after the mean)"
         )
@@ -440,6 +440,9 @@ def _language() -> Any:
 
 from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.patching import PatchSet
+
+_C_QSA_PROLOGUE_CALLS = engagement.cheap("qsa.prologue.calls")
+_C_QSA_PROLOGUE_ROWS_CALLS = engagement.cheap("qsa.prologue.rows_calls")
 
 _PATCHES = PatchSet()
 

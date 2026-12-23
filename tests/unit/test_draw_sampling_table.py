@@ -147,14 +147,12 @@ def _reference(combo, sampler, generated, lg):
     return int(sampler.sample_positions(lp, [generated]).item())
 
 
-# n-gram rows are greedy only (RoundDriver.ngram_ok), so that pair does not exist
 @pytest.mark.parametrize(
     ("path", "sampled"),
     [
         pytest.param(p, s, id=f"{p}-{'sampled' if s else 'greedy'}")
         for p in ("plain", "mtp", "ngram", "guided", "dflash")
         for s in (False, True)
-        if not (p == "ngram" and s)
     ],
 )
 def test_every_combination_is_applied(path, sampled):

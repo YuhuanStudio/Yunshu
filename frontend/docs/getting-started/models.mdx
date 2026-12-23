@@ -47,6 +47,9 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit --revision main
 yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit --dir /path/to/models
 ```
 
+
+Before it downloads, `pull` prints the size, the free disk space and whether the model fits this Mac (the engine's own memory plan). It stops when the disk is too small, and for a model that would not load unless `--force` is given.
+
 | Option | Meaning |
 |---|---|
 | `--dir`, `-d` | Download under this directory instead of the models directory. |

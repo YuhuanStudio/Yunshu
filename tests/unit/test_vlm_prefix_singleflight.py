@@ -210,15 +210,22 @@ def test_a_request_that_never_reads_the_cache_does_not_wait():
     ids = list(range(9000))
     for change in (
         {"prompt_logprobs": 0},
-        {"priority": -1},
         {"cache_plan": {"writes": [], "points": []}},
         {"speech_tap": SimpleNamespace(needs_full_prefill=True)},
     ):
-        r, a, b = follower(ids)
-        a.priority = change.get("priority", 0)
+        r, _a, b = follower(ids)
         for k, v in change.items():
             setattr(b, k, v)
         assert not r._prefix_wait(b), change
+
+
+def test_background_rows_read_the_cache_and_wait_for_each_other_only():
+    """Background work uses the prefix cache; its leader is paused while an interactive request waits, so that one never
+    stands behind it."""
+    for leader, waiter, waits in ((-1, -1, True), (0, -1, True), (-1, 0, False)):
+        r, a, b = follower(list(range(9000)))
+        a.priority, b.priority = leader, waiter
+        assert r._prefix_wait(b) is waits, (leader, waiter)
 
 
 def test_a_reference_checkpoint_is_waited_for_until_the_join_and_never_to_the_end():

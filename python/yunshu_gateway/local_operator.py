@@ -81,9 +81,9 @@ ADMIN_KEY_MESSAGE = (
 )
 
 
-def needs_admin_key(path: str, method: str) -> bool:
-    """A write that stops being free for this Mac once an admin key exists: any local program reaches a loopback
-    port, and these writes decide who else may call the engine and what it runs."""
+def is_guarded_write(path: str, method: str) -> bool:
+    """A write that decides who else may call the engine and what it runs. Any local program reaches a loopback
+    port, so it takes the caller's own admin credential as soon as one exists."""
     if method in _READS:
         return False
     path = path.rstrip("/")
@@ -96,7 +96,12 @@ def needs_admin_key(path: str, method: str) -> bool:
             path == p or path.startswith(p + "/")
             for p in ("/v1/yunshu/keys", "/v1/yunshu/models/register")
         )
-    if not guarded:
+    return guarded
+
+
+def needs_admin_key(path: str, method: str) -> bool:
+    """``is_guarded_write`` with a working admin key on this server: no longer free for this Mac."""
+    if not is_guarded_write(path, method):
         return False
     from .security import key_store
 

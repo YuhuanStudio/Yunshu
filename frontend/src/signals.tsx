@@ -62,7 +62,7 @@ export interface Signals {
 const quiet: Signals = {
   ledger: null,
   ledgerState: { data: null, unsupported: false, error: "" },
-  recent: { supported: null, rows: [], capacity: 512, error: null },
+  recent: { supported: null, rows: [], capacity: 512, missed: 0, error: null },
   verdict: { level: "ok", reasons: [] },
   notifications: [],
   unread: 0,

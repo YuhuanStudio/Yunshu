@@ -15,6 +15,8 @@ from ...auth_guard import actor as _caller
 from ...auth_guard import check_permission as _check_permission
 from ...auth_guard import is_admin
 from ...console_contracts import HistoryPage, SpecAggregate
+from ...draft_watch import watch as draft_watch
+from ...job_leases import long_waits
 from ...ownership import may_access
 from ...x_yunshu import BOOT_ID, live_decode_rate, recent_rates, registry
 from .snapshot import (
@@ -105,8 +107,13 @@ async def status(request: Request) -> dict:
             ],
             "finished_dropped": registry.dropped,
         },
+        # background work that has made no progress for an hour (job_leases.long_waits)
+        "long_waits": long_waits(leases.jobs)
+        if (leases := getattr(request.app.state, "job_leases", None))
+        else [],
         "last": last if last and may_access(last.get("actor"), caller, admin) else None,
         "orphans": _orphans(),
+        "drafter_alarms": draft_watch.alarms(),
         "gpu": _gpu_busy(engine_registry),
         # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
         "optimizations": engagement.snapshot(),
@@ -134,6 +141,7 @@ def _for_client(view: dict) -> dict:
         "orphans": {},
         "gpu": {},
         "optimizations": {},
+        "long_waits": [],
         "load_error": failed if view["load_error"] else None,
         "models": [
             {**m, "error": failed} if m.get("error") else m for m in view["models"]
@@ -168,7 +176,9 @@ async def recent_requests(
         # Finished rows pushed out of the full ring since start (oldest dropped first).
         "dropped": registry.dropped,
         # Rows between the reader's ``after_seq`` and the oldest row still in the ring: lost to this reader.
-        "missed": registry.missed_since(after_seq),
+        "missed": registry.missed_since(after_seq)
+        if admin and model is None and since is None
+        else None,
         # The cursor: a reader keeps ``latest_seq`` and asks for ``after_seq`` next time;
         # a changed ``boot_id`` means the engine restarted and the sequence started over.
         "boot_id": BOOT_ID,

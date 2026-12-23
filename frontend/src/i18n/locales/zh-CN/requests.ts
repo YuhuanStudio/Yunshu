@@ -12,6 +12,7 @@ const requests: Shape<typeof zh> = {
   "outcome.completed": "完成",
   "outcome.cancelled": "已取消",
   "outcome.error": "错误",
+  "footer.missed": "更新之间遗漏了 {count} 条请求。",
   "recent.loadFailed": "无法获取完成记录",
   "trace.speculativeAccept": "接受 {rate}",
   "trace.stagesLabel": "请求阶段",
@@ -400,6 +401,7 @@ const requests: Shape<typeof zh> = {
   "tile.calmPaused": "暂停中",
   "tile.calmRestarting": "引擎重启中",
   "footer.calm": "{state}，结束后自动更新。",
-  "history.limited": "历史不完整：这个控制台只能读到引擎上自己的请求。要记录全部，请给它管理员密钥（YUNSHU_CONSOLE_ENGINE_TOKEN）。",
+  "history.limited":
+    "历史不完整：这个控制台只能读到引擎上自己的请求。要记录全部，请给它管理员密钥（YUNSHU_CONSOLE_ENGINE_TOKEN）。",
 };
 export default requests;

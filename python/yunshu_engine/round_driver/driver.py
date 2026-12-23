@@ -407,7 +407,7 @@ class Request:
     media: bool = (
         False  # the prompt carries media (APC checkpoints take the media rules)
     )
-    # n-gram speculation (generic layer, greedy rows; opt-in: per-request spec_decode or
+    # n-gram speculation (generic layer, greedy and keyed-sampler rows; opt-in: per-request spec_decode or
     # YUNSHU_NGRAM_DEFAULT). Ignored where the row cannot take it (``RoundDriver.ngram_ok``).
     ngram: bool = False
     # Speech row (generic layer): a ``speech_tap.SpeechTap`` collecting the Thinker accept-layer hidden rows the Talker
@@ -448,7 +448,9 @@ class _Row:
     ngram_logged: bool = False
     adapter_bank: Any = None  # the bank holding this row's adapter reference
     propose_s: float = 0.0  # seconds the drafter took to propose this step's window
-    ngram: Any = None  # NgramDrafter of a greedy generic-layer row that asked for n-gram speculation
+    ngram: Any = (
+        None  # NgramDrafter of a generic-layer row that asked for n-gram speculation
+    )
     nd: int = 0  # how many drafts ``draft_dev`` holds
     rates: list = field(default_factory=list)
     key: Any = None
@@ -744,6 +746,8 @@ class RoundDriver:
                     depth,
                     min_match=HEAD_MIN_MATCH,
                     needs_head=self.head is not None,
+                    # every window verifies a sampled row through its keyed sampler, so a sampled row may copy
+                    sampled=True,
                     label="head" if self.head is not None else "n-gram",
                 )
         # the drafter batch (DFlash rows own their step) replaces the layer decode set when there is one
@@ -842,10 +846,11 @@ class RoundDriver:
         with hit_stages.stage("flush"):
             self.flush_checkpoints()  # a lookup must see what earlier requests captured
         t_build = time.perf_counter()
+        ngram = self.ngram_ok(req)
         keyed = None
         if (
             req.sampling is not None
-            and req.draft
+            and (req.draft or ngram)
             and self._processors_draft(req.processors, req.logprobs, req.guide)
             and keyed_sampling.supports(req.sampling)
         ):
@@ -864,7 +869,6 @@ class RoundDriver:
             and self._processors_draft(req.processors, req.logprobs, req.guide)
             and (req.sampling is None or keyed is not None)
         )
-        ngram = self.ngram_ok(req)
         row = _Row(
             req=req,
             cache=self._new_cache(),
@@ -1011,13 +1015,13 @@ class RoundDriver:
 
     def ngram_ok(self, req: Request) -> bool:
         """Whether ``req`` takes the model-free n-gram drafter: the generic layer only (packed
-        layers keep their batch-invariant tree verify), a greedy row without guide or thinking budget,
+        layers keep their batch-invariant tree verify), a greedy or keyed-sampler row without guide or thinking budget,
         with windowable processors. Logprobs do not exclude a row: the draw never depends on them and a
         window reports each row through its own one-row reduction (``row_logprobs``), the plain step's bits."""
         return bool(
             req.ngram
             and self.layer.caps.ngram
-            and req.sampling is None
+            and (req.sampling is None or keyed_sampling.supports(req.sampling))
             and req.guide is None
             and req.budget is None
             and req.prompt_logprobs is None
@@ -2059,6 +2063,7 @@ class RoundDriver:
             engagement.request_end(
                 mtp=self.head is not None and any(r.generated for r in gone),
                 tokens=max((r.generated for r in gone), default=0),
+                batch=self.batch,
             )
         if gone and self.head is not None and any(r.generated for r in gone):
             # what the draft-depth allocator believed when this reply ended: per-width step cost,
@@ -3517,7 +3522,9 @@ class RoundDriver:
             extra, row.ahead, row.ahead_extra = row.ahead_extra, None, None
             self.ahead_steps += 1
             self._emit(row, [tok], extra, events)
-        self._close_open(any(not r.finished for r in rows))
+        # kept whole, also for the rows that finished here: the queued forward's input is the token BEFORE the one just
+        # emitted, a position a normal finish holds (only _drop_ahead rolls a queued step back)
+        self._close_open(True)
         gone = [r for r in rows if r.finished]
         self.rows = [r for r in self.rows if not r.finished]
         self._release(gone)
@@ -3732,7 +3739,7 @@ class RoundDriver:
             # allocation prices from measured steps of its own path (SPEC-27 lead review 12-15)
             self._cost_curve(len(rows), self._verify_mode(len(rows))).observe(at, ms)
         self._chain_deep = 0
-        engagement.step(sum(lens))
+        engagement.step(sum(lens), self.batch)
 
         events: list[Event] = []
         used_all: list[int] = []
@@ -3952,9 +3959,10 @@ class RoundDriver:
                 ]
             return lp
 
-        if getattr(row, "code_fault", None) is not None:
+        fault = getattr(row, "code_fault", None)
+        if fault is not None:
             row.generated += 1
-            self._fault_row(row, committed[0], row.code_fault, out)
+            self._fault_row(row, committed[0], fault, out)
             return 1
         per_row = isinstance(extra, PerRow)
         lp = report(committed[0], extra[0] if per_row else extra)

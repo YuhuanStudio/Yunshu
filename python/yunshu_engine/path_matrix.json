@@ -1391,7 +1391,7 @@
       "cells": {
         "batch": {
           "s": "na",
-          "why": "a background rehearsal is a priority < 0 row of the auxiliary driver; layer-group preemption wraps the Qwen3.5 decoder layer only (other layers run the rehearsal to its end)"
+          "why": "layer-group preemption wraps the Qwen3.5 decoder layer only (other layers run the rehearsal to its end)"
         },
         "generic": {
           "s": "na",

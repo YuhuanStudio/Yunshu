@@ -42,6 +42,8 @@ import mlx.core as mx
 from yunshu_engine import engagement
 from yunshu_engine.kernels import select
 
+_C_QSA_SCORE_SLOTS_CALLS = engagement.cheap("qsa.score_slots.calls")
+
 logger = logging.getLogger(__name__)
 
 NSG = 4  # simdgroups per threadgroup (the reference's QSA_SCORE_SLOTS_NSG)
@@ -222,9 +224,9 @@ def score_slots(queries: mx.array, banks: list, nbs: list) -> mx.array | None:
             nb_max, nb
         )  # the sheet is as wide as the largest bank; every bank fits
 
-    engagement.bump("qsa.score_slots.calls")
+    _C_QSA_SCORE_SLOTS_CALLS[0] += 1
     engagement.bump(f"qsa.score_slots.slots.{c}")
-    if engagement.value("qsa.score_slots.calls") == 1:
+    if _C_QSA_SCORE_SLOTS_CALLS[0] == 1:
         logger.info(
             "QSA decode block scoring runs as one per-slot kernel (slots<=%d, bf16 banks in place)",
             MAX_SLOTS,

@@ -1,41 +1,17 @@
-"""One scheduling policy: the gateway wait, the runner's slice filter and the queue order all ask POLICY.
-
-The reference functions below are the rules as they were spelled inline in three places before
-(admission.defer_auxiliary, BatchRunner._drive_slice_body, x_yunshu.queue_snapshot); the policy must agree on
-every recorded decision."""
+"""One scheduling policy: the runners and the gateway's queue position ask POLICY and PRESENCE."""
 
 import itertools
 
-from yunshu_engine.serving.work_scheduler import AGING_S, POLICY
-
-
-def _old_runner_filter(priority, waited, primary):
-    return priority >= 0 or not primary or waited >= AGING_S
-
-
-def _old_gateway_waits(info_priority, others, waited):
-    """True when the old loop kept waiting (an interactive peer exists and nothing aged)."""
-    return any(p >= 0 for p in others) and not waited >= AGING_S
+from yunshu_engine.serving.work_scheduler import POLICY, Presence
 
 
 def _old_ahead(prio, arrived, o_prio, o_arrived):
     return o_prio > prio or (o_prio == prio and o_arrived <= arrived)
 
 
-def test_may_start_matches_old_runner_filter_on_every_case():
-    for prio, waited, primary in itertools.product(
-        (-1, 0, 1, 3), (0.0, 1.0, AGING_S - 1e-9, AGING_S, AGING_S + 5), (False, True)
-    ):
-        assert POLICY.may_start(prio, waited, primary) == _old_runner_filter(
-            prio, waited, primary
-        )
-
-
-def test_gateway_wait_matches_old_loop_for_auxiliary_requests():
-    peers = [[], [-1], [-1, -1], [0], [-1, 0], [2, -1]]
-    for others, waited in itertools.product(peers, (0.0, 3.0, AGING_S, 99.0)):
-        waits = not POLICY.may_start(-1, waited, POLICY.interactive_present(others))
-        assert waits == _old_gateway_waits(-1, others, waited)
+def test_background_starts_only_without_interactive_work():
+    assert POLICY.may_start(0, True) and POLICY.may_start(0, False)
+    assert not POLICY.may_start(-1, True) and POLICY.may_start(-1, False)
 
 
 def test_interactive_present_counts_a_preparing_call():
@@ -52,8 +28,40 @@ def test_is_ahead_matches_old_queue_order():
         )
 
 
-def test_auxiliary_is_negative_priority_only():
-    assert POLICY.is_auxiliary(-1) and not POLICY.is_auxiliary(0)
+def test_background_is_negative_priority_only():
+    assert POLICY.is_background(-1) and not POLICY.is_background(0)
+    assert POLICY.class_of(-1) == "background" and POLICY.class_of(0) == "interactive"
+
+
+def test_presence_counts_requests_and_asks_the_runners():
+    import gc
+
+    class Runner:
+        busy = held = False
+
+        def interactive_work(self):
+            return self.busy
+
+        def memory_wanted(self):
+            return self.held
+
+    presence = Presence()
+    with presence.enter() as first:
+        second = presence.enter()
+        first.leave()
+        first.leave()  # leaving twice counts once
+        assert presence.interactive_present()
+        second.leave()
+        assert not presence.interactive_present()
+    assert not presence.interactive_present()
+    runner = Runner()
+    presence.add_runner(runner)
+    assert not presence.interactive_present() and not presence.memory_wanted()
+    runner.busy = runner.held = True
+    assert presence.interactive_present() and presence.memory_wanted()
+    del runner
+    gc.collect()
+    assert not presence.interactive_present()
 
 
 def test_no_other_module_spells_the_priority_rule():

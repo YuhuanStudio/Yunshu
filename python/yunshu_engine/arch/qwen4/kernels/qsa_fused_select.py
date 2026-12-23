@@ -200,9 +200,9 @@ def select_blocks(
     """Picked blocks ``[B, T, top_k]`` int32, ascending with ``-1`` first, of the raw fp32 scores
     ``[B, heads, T, blocks]``; ``complete`` is the per-row complete-block count ``[B, T]``."""
     batch, heads, rows, blocks = (int(n) for n in raw.shape)
-    engagement.bump("qsa.select.calls")
+    _C_QSA_SELECT_CALLS[0] += 1
     engagement.bump(f"qsa.select.heads.{heads}")
-    if engagement.value("qsa.select.calls") == 1:
+    if _C_QSA_SELECT_CALLS[0] == 1:
         logger.info(
             "QSA indexer block selection runs as one kernel after the score matmul (indexer heads=%d)",
             heads,
@@ -641,8 +641,8 @@ def plan_rows_selection(
         _plan_decline("all dense")
         return None
 
-    engagement.bump("qsa.planned.calls")
-    if engagement.value("qsa.planned.calls") == 1:
+    _C_QSA_PLANNED_CALLS[0] += 1
+    if _C_QSA_PLANNED_CALLS[0] == 1:
         logger.info(
             "QSA decode block selection plans one batched score across the rows (per-slot kernel)"
         )
@@ -656,7 +656,7 @@ def plan_rows_selection(
         # already run exactly as the base flow's would.
         if prepped is None or prepped.key_len // ratio <= topk:
             planned[b] = None
-            engagement.bump("qsa.planned.dense_rows")
+            _C_QSA_PLANNED_DENSE_ROWS[0] += 1
             continue
         sparse.append((b, prepped))
     divisor = math.sqrt(int(indexer.head_dim))
@@ -669,7 +669,7 @@ def plan_rows_selection(
         )
         if sheet is None:
             # the kernel declined the shapes: the base flow's own scoring from the same artifacts
-            engagement.bump("qsa.planned.fallback", len(sparse))
+            _C_QSA_PLANNED_FALLBACK[0] += len(sparse)
             for b, prepped in sparse:
                 selected = select_tiled(
                     prepped.query,
@@ -691,7 +691,7 @@ def plan_rows_selection(
             )
             for i, (b, prepped) in enumerate(sparse):
                 planned[b] = _planned_selection(picks[i : i + 1], prepped)
-    engagement.bump("qsa.planned.rows", len(sparse))
+    _C_QSA_PLANNED_ROWS[0] += len(sparse)
 
     def shadow(qk, cache, position_ids):
         got = current.get("row")
@@ -709,6 +709,12 @@ def plan_rows_selection(
 
 from yunshu_engine.kernels import install_registry
 from yunshu_engine.kernels.patching import PatchSet
+
+_C_QSA_PLANNED_CALLS = engagement.cheap("qsa.planned.calls")
+_C_QSA_PLANNED_DENSE_ROWS = engagement.cheap("qsa.planned.dense_rows")
+_C_QSA_PLANNED_FALLBACK = engagement.cheap("qsa.planned.fallback")
+_C_QSA_PLANNED_ROWS = engagement.cheap("qsa.planned.rows")
+_C_QSA_SELECT_CALLS = engagement.cheap("qsa.select.calls")
 
 _PATCHES = PatchSet()
 

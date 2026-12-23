@@ -61,7 +61,5 @@ def test_non_forced_tool_choice_keeps_only_tools():
     }
 
 
-def test_sampled_parse_defaults_priority_to_engine_default_zero():
-    req = sampled.parse({}, max_tokens=8)
-    assert req.priority == 0
-    assert req.max_tokens == 8
+def test_sampled_parse_carries_max_tokens():
+    assert sampled.parse({}, max_tokens=8).max_tokens == 8

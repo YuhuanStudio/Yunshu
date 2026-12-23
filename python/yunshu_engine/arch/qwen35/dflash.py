@@ -90,7 +90,6 @@ class DFlashBatch(DecodeSet):
         self.tails: dict[int, Any] = {}
         self.walk_rows: dict[int, Any] = {}
         # WindowTransaction: id(row) -> (verify result, prepared GPU walk) of the open tree window
-        self._held: dict[int, tuple[Any, Any]] = {}
         self.rings: dict[int, Any] = {}
         # prompt-copy runs (blocks/copy_draft.py), built at the first join
         self.copy_rows: CopyRows | None = None
@@ -207,24 +206,17 @@ class DFlashBatch(DecodeSet):
             tree_verify.reserve_decode(row.cache, row.req.max_tokens + 32)
 
     # -- WindowTransaction (blocks/speculative.py): the verify forward's result is the open window --------
-    def begin_window(self, row, n: int) -> None:
-        return None
+    # -- the open window of a row (DecodeSet): (tree verify result, prepared replay outputs or None) ---------
 
-    def hold(self, row, res, prepared=None) -> None:
-        """Attach the tree verify's result (the records ``commit_window`` replays) to the row's open window."""
-        self._held[id(row)] = (res, prepared)
-
-    def commit_window(self, row, path) -> None:
+    def _commit_window(self, row, handle: tuple, path) -> None:
         """Keep the accepted ``path`` rows of the open tree window: the cache keeps them, the row advances."""
-        res, prepared = self._held.pop(id(row))
+        res, prepared = handle
         tree_verify.tree_commit(self.lm, row.cache, res, list(path), prepared=prepared)
         row.n += len(path)
 
-    def abort_window(self, row) -> None:
-        """Undo the open tree window of the row: the verify forward's cache writes are rolled back."""
-        held = self._held.pop(id(row), None)
-        if held is not None:
-            tree_verify.tree_abort(row.cache, held[0])
+    def _abort_window(self, row, handle: tuple) -> None:
+        """The verify forward's cache writes are rolled back."""
+        tree_verify.tree_abort(row.cache, handle[0])
 
     def finish_tail(self, row) -> None:
         """A finished row's drafter window, held for ``store_decode_window`` (None: no window)."""
@@ -245,6 +237,7 @@ class DFlashBatch(DecodeSet):
         tail.add(rows, used)
 
     def leave(self, rows):
+        self.close_windows(rows)
         self._drop(rows)
         if self.copy_rows is not None:
             self.copy_rows.drop(rows)
@@ -252,9 +245,9 @@ class DFlashBatch(DecodeSet):
             self.rings.pop(id(row), None)
             self.hidden.pop(id(row), None)
             self.tails.pop(id(row), None)
-            self._held.pop(id(row), None)  # an open window holds the row's cache
             self.walk_rows.pop(id(row), None)
             self.prebuilt.pop(id(row), None)
+            self.stats.pop(id(row), None)  # a later row may get the same id
             gone_budget = self.budgets.pop(id(row), None)
             if gone_budget is not None:
                 self.mode_priors.learn(row.keyed is not None, gone_budget)
@@ -518,8 +511,10 @@ class DFlashBatch(DecodeSet):
                 gpu_window.mark("dflash.tree_commit")
                 self.hold(
                     r,
-                    res,
-                    gpu_walked.get(b) if used == len(kept) == len(path) else None,
+                    (
+                        res,
+                        gpu_walked.get(b) if used == len(kept) == len(path) else None,
+                    ),
                 )
                 self.commit_window(r, kept)
                 gpu_window.mark("dflash.post_commit")
@@ -548,7 +543,7 @@ class DFlashBatch(DecodeSet):
         except BaseException:
             for r, res in zip(rows, results, strict=True):
                 if id(r) not in committed_rows:
-                    self.hold(r, res)
+                    self.hold(r, (res, None))
                     self.abort_window(r)
             raise
         gone = [r for r in rows if r.finished]

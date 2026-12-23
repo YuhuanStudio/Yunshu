@@ -23,6 +23,19 @@ CODE = (
 )
 
 
+def require_rows_gdn(fwd, rows):
+    """Fail instead of reporting zero GDN time for an uninstrumented multi-row path."""
+    if rows > 1 and not hasattr(fwd, "_gated_delta_rows"):
+        raise ValueError(
+            "rows>1 capture needs _gated_delta_rows installed after engine start"
+        )
+
+
+def piece_text(piece):
+    """Hash generated text, not per-request timing or identifiers."""
+    return str(getattr(piece, "new_text", piece))
+
+
 class Cats:
     """Per-step accumulation of seconds and call counts per category."""
 
@@ -174,6 +187,11 @@ async def main(args) -> int:
     for name in ("_gated_delta_rows", "_gated_delta"):
         if hasattr(fwd, name):
             setattr(fwd, name, wrap(getattr(fwd, name), "gdn"))
+    try:
+        require_rows_gdn(fwd, args.rows)
+    except ValueError as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 2
     if args.ablate == "gdn":
         fwd._gated_delta_rows = lambda layer, mixed, *rest: mixed
         fwd._gated_delta = lambda layer, mixed, *rest: mixed
@@ -271,7 +289,9 @@ async def main(args) -> int:
         ):
             n += 1
             if max_tokens > 24:
-                texts.setdefault(i, []).append(str(piece))
+                # RequestOutput is a dataclass — str() would hash request_id/ttft metadata,
+                # not the text. Hash the delta text so identical prompts give identical shas.
+                texts.setdefault(i, []).append(piece_text(piece))
         return n
 
     await asyncio.gather(*(one(i, 24) for i in range(args.rows)))

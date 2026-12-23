@@ -1,0 +1,44 @@
+---
+title: 请求等级
+description: 后台请求（批量、评测、后台代理、标题生成）如何在同一块 GPU 与同一份内存上让位给交互请求。
+---
+
+这台 Mac 先服务坐在它前面的人。Yunshu 有两种请求等级：**交互**（默认）与**后台**。后台请求只在没有交互请求时运行，交互请求需要内存时，后台请求会让出来。
+
+## 哪些请求是后台
+
+| 来源 | 方式 |
+|---|---|
+| API 密钥 | 在控制台“密钥”页把请求等级设为“后台”，或用 `yunshu keys create NAME --background` 创建，或在[密钥 API](/docs/guides/auth-and-keys) 设置 `"class": "background"`。 |
+| 单个请求 | 发送 `X-Yunshu-Class: background`。 |
+| 批量与评测 | 一律是后台。 |
+| opencode 的标题请求 | 按截取到的完整文本识别。 |
+
+Claude Code 的子代理（`x-claude-code-request-class: subagent`）属于交互请求，不会被暂停或中止。只有在同时有多个请求等待时，其他交互请求会先开始，最多让 10 秒。发送了 `X-Yunshu-Class` 时会忽略这个提示。
+
+客户端只能降低自己的等级：后台密钥发送 `X-Yunshu-Class: interactive` 仍是后台。未知的值会得到 `400`。Realtime 连接一律是交互。
+
+请求的等级会出现在 `x_yunshu.class`、`GET /v1/yunshu/status` 与服务日志中。
+
+## 在 GPU 上
+
+- 后台文本请求在模型的队列中等待。流式客户端会收到带有 `"queue_reason": "background"` 的进度注释。
+- 后台请求在自己的驱动程序上运行，只有当进程中没有任何模型在服务交互请求时才前进。新来的交互请求只需等 GPU 上正在执行的那一步，不必等后台回复完成。
+- 后台的图像、语音与嵌入请求，会等到没有交互请求时才开始。
+- 如果交互请求接连不断，后台工作不会前进，也没有为它保留份额。
+
+## 内存
+
+暂停的后台请求仍占着内存。交互请求因内存而等待时，最新的后台请求会先让出内存，一次一个，直到放得下：
+
+- 还没发送任何内容的请求回到队列，之后从最后保存的检查点重新开始；
+- 一次发送整段回复的请求（非流式：批量、评测）会自行重新开始，客户端只看到一份回复，也只计费一次；
+- 已发送 token 的流式回复会以可重试的错误结束。
+
+后台请求和其他请求一样使用前缀缓存，但它保存的内容不会被当成进行中的对话保护，内存不足时会比你的对话先被清除。
+
+`YUNSHU_QUEUE_LIMIT` 对两种等级各自计算，后台工作不会占用交互请求的名额。
+
+## 代码位置
+
+规则（`POLICY`）与全进程状态（`PRESENCE`）在 `serving/work_scheduler.py`，等级判定在 `yunshu_gateway/request_class.py`，执行在 `batch_runner.py`。测试：`test_background_scheduling.py`、`test_request_class.py`、`test_interactive_only_unchanged.py`。

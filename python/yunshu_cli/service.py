@@ -396,7 +396,10 @@ def _installed_address(plist_path: Path) -> tuple[str, int] | None:
 @service_app.command("install")
 def install(
     model: str | None = typer.Option(
-        None, "--model", "-m", help="Model path or Hugging Face repo id to serve."
+        None,
+        "--model",
+        "-m",
+        help="Model path or Hugging Face repo id to serve. Default: every model in the models directory.",
     ),
     models_dir: str | None = typer.Option(
         None, "--models-dir", "-d", help="Serve every model in this directory."
@@ -485,13 +488,6 @@ def install(
         values[settings._normalize_key(key)] = value
     on = ("1", "true", "yes", "on")
     served = model or values.get("YUNSHU_MODEL")
-    multi = values.get("YUNSHU_MULTI_MODEL", "").lower() in on
-    if not (served or models_dir or values.get("YUNSHU_MODELS_DIR") or multi):
-        fail(
-            "Say what to serve: --model <path or repo id> or --models-dir <dir> "
-            "(or put YUNSHU_MODEL in the --config file).",
-            code=2,
-        )
     if served:
         from .doctor import check_model
 
@@ -845,7 +841,13 @@ def _healthy(url: str) -> bool:
         from ._client import http_kwargs
 
         return (
-            httpx.get(f"{url}/health", timeout=2, **http_kwargs(url)).status_code == 200
+            httpx.get(
+                f"{url}/health",
+                timeout=2,
+                headers={"X-Yunshu-Internal": "1"},
+                **http_kwargs(url),
+            ).status_code
+            == 200
         )
     except Exception:  # noqa: BLE001
         return False

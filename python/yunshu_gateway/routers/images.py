@@ -137,6 +137,11 @@ class ImageGenerateRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
+    # OpenAI fields: png is the only file written; no partial images are streamed
+    output_format: str | None = None
+    stream: bool | None = None
+    partial_images: int | None = None
+    quality: str | None = None
     num_inference_steps: int | None = Field(
         default=None, ge=1, le=100
     )  # None = the engine's default_steps
@@ -159,6 +164,14 @@ class ImageGenerateRequest(BaseModel):
     @model_validator(mode="after")
     def validate_request(self):
         require_text("prompt", self.prompt)
+        if self.size == "auto":
+            self.size = "1024x1024"
+        if self.stream:
+            raise ValueError("stream: image streaming is not supported; omit it")
+        if self.output_format not in (None, "png"):
+            raise ValueError(
+                f"output_format: only 'png' is written, got '{self.output_format}'"
+            )
         if self.background not in ("auto", "transparent", "opaque"):
             raise ValueError(
                 f"background: must be 'auto', 'transparent' or 'opaque', got '{self.background}'"
@@ -173,6 +186,9 @@ class ImageGenerateRequest(BaseModel):
 @router.post("/images/generations")
 async def create_image(req: ImageGenerateRequest, request: Request) -> JSONResponse:
     """Generate images from text prompt (OpenAI /v1/images/generations compatible)."""
+    from ..x_yunshu import note_ignored
+
+    note_ignored(req, ("quality", "partial_images"))
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
 
@@ -576,6 +592,12 @@ async def create_image_variation(request: Request) -> JSONResponse:
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
     img_engine = _select_image_engine(registry, manager, req.model)
+    if img_engine is None and manager is not None:
+        from yunshu_engine.image_engine import ImageGenEngine
+
+        engine = await load_media_engine(manager, req.model)
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
     from ..modality_metrics import note as _note_image
 
     _note_image(model=req.model)
@@ -743,6 +765,12 @@ async def create_image_edit(request: Request) -> JSONResponse:
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
     img_engine = _select_image_engine(registry, manager, req.model)
+    if img_engine is None and manager is not None:
+        from yunshu_engine.image_engine import ImageGenEngine
+
+        engine = await load_media_engine(manager, req.model)
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
     from ..modality_metrics import note as _note_image
 
     _note_image(model=req.model)

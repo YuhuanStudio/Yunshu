@@ -56,12 +56,15 @@ async def test_fake_engine_captures_hidden_tokens_and_finishes():
     class Engine:
         _apc_backend = None
 
-        def _runner_events(self):
+        async def _runner_events(self):
+            # the served path's event stream is an ASYNC generator (the engine
+            # wraps it in contextlib.aclosing); the double used to be sync,
+            # which hid the tool's sync capture wrapper from these tests.
             yield ("", 7, "reasoning", None, 0, None)
             yield ("red", 8, "normal", "stop", 0, None)
 
         async def generate_stream(self, **kwargs):
-            for event in self._runner_events():
+            async for event in self._runner_events():
                 yield SimpleNamespace(
                     new_text=event[0],
                     new_token_ids=[event[1]],
@@ -81,7 +84,7 @@ async def test_anthropic_probe_on_fake_http_before_loading_a_model():
     class Engine:
         _apc_backend = None
 
-        def _runner_events(self):
+        async def _runner_events(self):
             yield ("red", 8, "normal", "stop", 0, None)
 
     engine = Engine()
@@ -110,7 +113,8 @@ async def test_anthropic_probe_on_fake_http_before_loading_a_model():
             image, text = json["messages"][0]["content"]
             assert image["type"] == "image" and "cache_control" not in image
             assert text["cache_control"] == {"type": "ephemeral"}
-            list(engine._runner_events())
+            async for _ in engine._runner_events():
+                pass
             return Response()
 
     result = await p.anthropic_probe(engine, Client(), p.anthropic_body("omni"))
@@ -158,3 +162,23 @@ async def test_m3_has_no_valid_timing(monkeypatch):
         return dict(ttft_s=1)
 
     assert not (await p.measured(sample))["timing_valid"]
+
+
+def test_cold_control_clears_memory_and_disk():
+    from types import SimpleNamespace
+
+    calls = []
+    backend = SimpleNamespace(
+        clear=lambda: calls.append("memory"),
+        clear_tier=lambda tier: calls.append(tier),
+    )
+    p._clear_cold(SimpleNamespace(_apc_backend=backend))
+    assert calls == ["memory", "ssd"]
+
+
+def test_cold_control_rejects_busy_disk_entries():
+    from types import SimpleNamespace
+
+    backend = SimpleNamespace(clear=lambda: None, clear_tier=lambda tier: {"busy": 1})
+    with pytest.raises(RuntimeError, match="could not clear"):
+        p._clear_cold(SimpleNamespace(_apc_backend=backend))

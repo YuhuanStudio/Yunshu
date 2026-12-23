@@ -1,0 +1,201 @@
+"""A paused background row goes on exactly where it stopped, on real checkpoints.
+
+Each case runs one background request alone, then again with an interactive request arriving at a chosen point: in the
+middle of its prefill, or in its decode with a verify window (or a queued step) behind it. The background row must stand
+still while the other one runs, and its tokens must be those of the undisturbed run. Needs the tiny Qwen4 with its MTP
+head and Qwen3.5-0.8B (MTP head, or a small random DFlash2 drafter built here); each is skipped where absent.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import threading
+from pathlib import Path
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+
+from tests.support.dflash_dir import write_dflash_drafter
+from yunshu_engine import batch_runner as br
+from yunshu_verify import paths
+
+QWEN35, QWEN4 = "Qwen3.5-0.8B-MLX-bf16", "tiny/qwen4_moe"
+TOKENS = 64
+
+
+def _checkpoint(name: str) -> Path | None:
+    root = Path(os.environ.get("M3_MODELS", paths.MODELS_SECONDARY))
+    for candidate in (root / name, root / Path(name).name):
+        if list(candidate.glob("*.safetensors")):
+            return candidate
+    return None
+
+
+def _job(runner, ids, priority, **kw):
+    event = threading.Event()
+    event.scheduling_priority = priority
+    job = runner._new_job(ids, max_tokens=TOKENS, cancel_event=event, **kw)
+    runner._submit(job)
+    return job
+
+
+def _tokens(job) -> list[int]:
+    out = []
+    while not job.out.empty():
+        item = job.out.get()
+        if item is br._DONE:
+            return out
+        if isinstance(item, BaseException):
+            raise item
+        out.append(item[0])
+    raise AssertionError("no end")
+
+
+def _row(runner, job):
+    driver = runner._background_driver
+    rows = driver.rows if driver is not None else []
+    return next((r for r in rows if r.req.handle is job), None)
+
+
+def _reached(runner, job, point: str) -> bool:
+    row = _row(runner, job)
+    if row is None:
+        return False
+    if point == "prefill":
+        return not job.stats.t_first and 0 < row.done < len(job.ids)
+    driver = runner._background_driver
+    windows = driver.drafted > 0 or driver._open
+    return bool(job.stats.generated >= 8 and windows)
+
+
+def _drive(runner, job, limit=5000):
+    for _ in range(limit):
+        if job.terminal:
+            return
+        runner._drive_slice(resubmit=False)
+    raise AssertionError("the request did not end")
+
+
+def _forget_everything(runner):
+    """Every run starts cold: a restored prefix would be another computation."""
+    from yunshu_engine.blocks import window_store
+    from yunshu_engine.round_driver import replay
+
+    runner.release_held_decode()
+    if runner.apc_manager is not None:
+        runner.apc_manager.clear_tier("ram")
+    window_store.clear()
+    replay.clear()
+
+
+def _prompts(tokenizer, length: int) -> tuple[list[int], list[int]]:
+    """Varied text, so that the reply is not one token over and over."""
+    from scripts.research.qwen4_spec67_paths import document
+
+    def ids(text: str) -> list[int]:
+        return list(tokenizer.encode(text))
+
+    ask = ids("\nRetell the archive above as a story with new names and places:\n")
+    text = ids(document("Archive.", 7, length // 8))
+    assert len(text) >= length
+    return text[: length - len(ask)] + ask, ids(document("Letters.", 8, 6))
+
+
+def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[int]]:
+    _forget_everything(runner)
+    background = _job(runner, ids, -1, **sampling)
+    chat = None
+    if point is not None:
+        for _ in range(5000):
+            if _reached(runner, background, point):
+                break
+            assert not background.terminal, f"the run never reached {point}"
+            runner._drive_slice(resubmit=False)
+        else:
+            raise AssertionError(f"the run never reached {point}")
+        if how == "requeue":
+            with br.PRESENCE.hold():
+                runner._drive_slice(resubmit=False)
+            assert _row(runner, background) is None and not background.terminal
+        driver = runner._background_driver
+        before = (background.stats.generated, driver.steps)
+        at = _row(runner, background)
+        print(
+            f"{how} in {point}: {at.done if at else 0} of {len(ids)} prompt tokens, {before[0]} generated, "
+            f"{driver.drafted} drafted, step queued: {driver._open}"
+        )
+        chat = _job(runner, chat_ids, 0)
+        _drive(runner, chat)
+        assert (background.stats.generated, driver.steps) == before, "it was not paused"
+    _drive(runner, background)
+    return _tokens(background), _tokens(chat) if chat is not None else []
+
+
+CASES = [
+    (QWEN35, "mtp"),
+    (QWEN35, "dflash"),
+    (QWEN35, "off"),
+    (QWEN4, "mtp"),
+]
+
+
+@pytest.mark.parametrize("name,draft", CASES, ids=[f"{n[:7]}-{d}" for n, d in CASES])
+def test_a_paused_row_continues_with_the_same_tokens(
+    name, draft, tmp_path, monkeypatch
+):
+    model = _checkpoint(name)
+    if model is None:
+        pytest.skip(f"{name} is not installed")
+    from yunshu_engine.engine import Engine
+
+    setting = draft
+    if draft == "dflash":
+        setting = str(write_dflash_drafter(model, tmp_path / "drafter"))
+    monkeypatch.setenv("YUNSHU_DRAFT", setting)
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    monkeypatch.setattr(br.PRESENCE, "YIELD_EVERY_S", 0.0)
+
+    def all_runs(runner, tokenizer):
+        executor, runner._executor = runner._executor, None  # slices are driven here
+        try:
+            ids, chat_ids = _prompts(tokenizer, 2 * runner.driver.idle_budget + 77)
+            for sampling in ({}, {"temperature": 0.8, "top_p": 0.95, "seed": 5}):
+                alone, _ = _run(runner, ids, chat_ids, None, "", sampling)
+                again, _ = _run(runner, ids, chat_ids, None, "", sampling)
+                assert alone == again, "the run does not repeat itself: no baseline"
+                assert len(alone) >= 16 and len(set(alone)) >= 8, (
+                    "a reply that proves little"
+                )
+                driver = runner._background_driver
+                assert (driver.head is not None) == (draft == "mtp")
+                assert (driver.dflash is not None) == (draft == "dflash")
+                assert (driver.drafted > 0) == (draft != "off")
+                replies = []
+                for point, how in (
+                    ("prefill", "pause"),
+                    ("decode", "pause"),
+                    ("prefill", "requeue"),
+                ):
+                    got, reply = _run(runner, ids, chat_ids, point, how, sampling)
+                    assert got == alone, (point, how, sampling)
+                    replies.append(reply)
+                assert replies[0] == replies[1] == replies[2]
+        finally:
+            runner._executor = executor
+
+    async def main():
+        engine = Engine(str(model))
+        await engine.start()
+        try:
+            runner = engine._batch_runner
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(
+                runner._executor, all_runs, runner, engine._tokenizer
+            )
+        finally:
+            await engine.stop()
+
+    asyncio.run(main())
