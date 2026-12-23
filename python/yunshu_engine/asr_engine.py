@@ -110,7 +110,7 @@ class ASREngine(ModalityEngine):
             from mlx_audio.stt.utils import load_model
         except ImportError as e:
             raise ImportError(
-                "mlx-audio is required for ASR. Install with: pip install mlx-audio"
+                "mlx-audio is required for ASR. Install the audio extra in Yunshu’s environment (for example, uv sync --extra audio)"
             ) from e
 
         from .audio_patches import install_stt
