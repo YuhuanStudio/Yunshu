@@ -72,3 +72,30 @@ def test_the_other_drafting_row_is_untouched(target):
     )
     assert [h for h, _ in faults] == [1] and "bad processor" in str(faults[0][1])
     assert got[0] == want[0]
+
+
+def test_a_raising_grammar_in_the_tree_draw_marks_only_its_row(monkeypatch):
+    """The mask of a tree's positions is the row's own code too (review H86)."""
+    from types import SimpleNamespace
+
+    from yunshu_engine.round_driver import driver as drv
+
+    monkeypatch.setattr(drv, "masks_every_row", lambda guide: True)
+
+    def plan_tree(guide, toks, parents):
+        raise KeyError("broken matcher")
+
+    monkeypatch.setattr(drv, "plan_tree", plan_tree)
+    row = SimpleNamespace(
+        req=SimpleNamespace(guide=object(), processors=[], logprobs=False),
+        generic=False,
+        penalty=None,
+        keyed=None,
+        generated=0,
+        context=[1],
+        code_fault=None,
+    )
+    drawn = mx.zeros((1, 3, 8))
+    shape = SimpleNamespace(parents_array=lambda: mx.array([-1, 0, 1]))
+    targets, _ = drv.tree_targets(row, drawn, shape, mx.array([1, 2, 3]))
+    assert targets.shape == (3,) and isinstance(row.code_fault, KeyError)

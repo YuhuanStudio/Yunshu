@@ -869,6 +869,8 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         out["ignored_fields"] = list(info.ignored_fields)
     if info.tool_calls_not_delivered:
         out["tool_calls_not_delivered"] = info.tool_calls_not_delivered
+    if getattr(st, "stopped_by", None):
+        out["stopped_by"] = st.stopped_by
     return out
 
 
