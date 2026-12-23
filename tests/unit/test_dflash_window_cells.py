@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.driver_layers import layer_for
-from tests.support.round_driver_apc_support import _manager
 from tests.support.round_driver_dflash_support import (  # noqa: F401
     _draft,
     _no_credit,
@@ -24,7 +23,6 @@ pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
 
 from tests.support.round_driver_flashnext_support import (  # noqa: E402,F401
     CHUNK,
-    cpu,
     fresh_replay_store,
     tiny,
 )
@@ -38,6 +36,27 @@ LANE = {"qwen3_5": qwen35_dflash, "flash_next": flashnext_dflash}
 TOKENS = 14
 
 
+@pytest.fixture
+def flash_on_cpu():
+    """The tiny Flash-Next runs on the CPU; the Qwen3.5 lane kernels in this module need the GPU."""
+    previous = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    yield
+    mx.set_default_device(previous)
+
+
+def _manager():
+    from yunshu_engine.apc_manager import YunshuAPCManager
+
+    manager = YunshuAPCManager(
+        num_blocks=64,
+        block_size=16,
+        overrides={"memory_max_gb": 1, "checkpoint_interval_tokens": 256},
+    )
+    manager._memory_headroom = lambda: 64 << 30
+    return manager
+
+
 @pytest.fixture(params=FAMILIES)
 def family(request, monkeypatch):
     """(name, make_driver, prompt_of): the family's tiny target and drafter, and prompts of its vocabulary."""
@@ -47,6 +66,7 @@ def family(request, monkeypatch):
         draft, chunk, vocab = _draft(model), 128, 500
         host = model
     else:
+        request.getfixturevalue("flash_on_cpu")
         model = request.getfixturevalue("tiny")[0]
         draft, chunk, vocab = request.getfixturevalue("dflash"), CHUNK, 50
         host = SimpleNamespace(language_model=model)
@@ -122,7 +142,9 @@ def test_a_given_up_restore_hit_prefills_cold_and_drafts(family, monkeypatch):
     assert driver.drafted > 0 and not driver.dflash.hidden and not driver.dflash.rings
 
 
-def test_a_dropped_plain_step_rolls_the_row_back(tiny, dflash, monkeypatch):
+def test_a_dropped_plain_step_rolls_the_row_back(
+    flash_on_cpu, tiny, dflash, monkeypatch
+):
     host = SimpleNamespace(language_model=tiny[0])
     pin_mode(monkeypatch, lambda steps: True)
     driver = RoundDriver(

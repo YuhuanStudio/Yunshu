@@ -86,6 +86,7 @@ class _Run:
             max_tokens=max_tokens,
             temperature=0.0,
             enable_thinking=False,
+            ignore_eos=True,  # a tiny model may end its turn at once
         )
         return out["text"]
 
@@ -94,6 +95,10 @@ class _Run:
         from yunshu_engine.round_driver.driver import RoundDriver
 
         solo = {}
+        for who in ("a", "b"):
+            await self.ask(
+                who
+            )  # B-528: a process's first reply can differ from all later ones
         for who in ("a", "b"):
             lengths: list[int] = []
             emit = RoundDriver._emit
@@ -108,6 +113,7 @@ class _Run:
             # the row before may still emit (its reply ends above the driver before the driver drops it)
             self.ids[next(n for n in lengths if n not in self.ids)] = who
         assert len(self.ids) == 2
+        self.reached.clear()
         return solo
 
 
@@ -259,6 +265,10 @@ def _on_engine(layer, monkeypatch, body) -> None:
 def test_a_row_leaves(layer, way, monkeypatch):
     # every run starts cold: alone and beside others prefill the same way (the restored case is the cell below)
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "0")
+    if layer == "flash_next":
+        # B-528: with drafts on the depth follows the wall clock, and another window width moves the
+        # log-probabilities; the lane's failed round is its own cell (test_dflash_window_cells)
+        monkeypatch.setenv("YUNSHU_MTP", "0")
 
     async def body(run) -> None:
         solo = await run.learn()
