@@ -1,4 +1,5 @@
 import { failureMessage, statusMessage } from "./errors.ts";
+import { isAdminWrite, withAdminKey } from "./admin-key.ts";
 import { ApiError, type Connection, type RequestOptions } from "./api.ts";
 
 export interface ServerRequestOptions extends RequestOptions {
@@ -62,10 +63,22 @@ function publicError(
 }
 
 /** Request a server-root API path (`/api/*` or `/debug/*`) with bearer auth. */
-export async function requestServerJson<T = unknown>(
+export function requestServerJson<T = unknown>(
   connection: Connection,
   path: string,
   options: ServerRequestOptions = {},
+): Promise<T | undefined> {
+  return withAdminKey(
+    connection,
+    isAdminWrite(options.method ?? "GET", path),
+    (c) => serverOnce<T>(c, path, options),
+  );
+}
+
+async function serverOnce<T>(
+  connection: Connection,
+  path: string,
+  options: ServerRequestOptions,
 ): Promise<T | undefined> {
   const url = serverUrl(connection, path);
   const controller = new AbortController();
