@@ -318,5 +318,6 @@ const playground = {
   "export.assistant": "助手",
   "error.tooManyFiles": "一則提示最多附帶 {n} 個檔案。",
   "composer.pendingFiles": "待傳送的檔案",
+  "params.temperature": "溫度",
 };
 export default playground;

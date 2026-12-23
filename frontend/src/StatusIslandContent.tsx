@@ -96,13 +96,13 @@ export function StatusIslandContent({
   const status = engine.status;
   const show = (card: string) =>
     !focus || !FOCUS[focus] || FOCUS[focus].includes(card);
-  const { list, pause, denied, pin } = useEngineList(
+  const { list, pause, denied, unread, pin } = useEngineList(
     connection ?? { baseUrl: "", token: "" },
   );
   const switcher = (
     <>
       <PauseNotice pause={pause} />
-      {denied && <EnginesDenied />}
+      {(denied || unread) && <EnginesDenied unread={unread} />}
       {connection && list ? <EngineSwitcher list={list} pin={pin} /> : null}
     </>
   );

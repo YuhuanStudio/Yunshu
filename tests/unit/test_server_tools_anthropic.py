@@ -871,3 +871,10 @@ def test_a_running_server_tool_sends_pings(make, monkeypatch):
     assert raw.index("event: ping") < raw.index("web_search_tool_result")
     c, _ = make(list(rounds))
     assert c.post("/v1/messages", json=body([WS])).json()["stop_reason"] == "end_turn"
+
+
+def test_a_stop_string_is_named_with_server_tools_too(make):
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make([([text("one two")], "stop_sequence:END")])
+    m = c.post("/v1/messages", json=body([WS], stop_sequences=["END"])).json()
+    assert m["stop_reason"] == "stop_sequence" and m["stop_sequence"] == "END", m

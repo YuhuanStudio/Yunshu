@@ -199,6 +199,25 @@ def test_caches_go_before_models_and_only_once(pool, monkeypatch):
     assert asked == [10 * GB] and pool.gone == []
 
 
+def test_no_model_goes_for_memory_the_cache_has_already_given_back(pool, monkeypatch):
+    """What the cache drops is free only when the SSD has it; until then the load took an idle model as well."""
+    pool.add("idle", 10 * GB, loaded=True)
+    pool.add("image", 30 * GB)
+    pool.free["host"] = 20 * GB
+    coming = [12 * GB]
+    monkeypatch.setattr(pool.ledger, "coming_bytes", lambda: coming[0])
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("image"))
+        await asyncio.sleep(0.03)
+        assert not load.done() and pool.gone == []
+        coming[0], pool.free["host"] = 0, 32 * GB
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+    assert pool.gone == []
+
+
 def test_idle_models_make_room_least_recently_used_first(pool):
     pool.add("new", 10 * GB, loaded=True, last=2.0)
     pool.add("old", 10 * GB, loaded=True, last=1.0)

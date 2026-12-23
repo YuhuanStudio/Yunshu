@@ -15,7 +15,7 @@ export interface Integration {
 }
 
 /** The one token variable every snippet reads. */
-export const TOKEN_ENV = "YUNSHU_AUTH_TOKEN";
+export const TOKEN_ENV = "YUNSHU_API_KEY";
 
 /** `yunshu launch <client>` sets a client up in one command. */
 export const LAUNCH_COMMAND: Record<string, string> = {
@@ -71,7 +71,7 @@ export function buildIntegrations(
   const root = serviceRoot(baseUrl);
   const v1 = `${root}/v1`;
   const m = model || "local";
-  const key = '"${YUNSHU_AUTH_TOKEN:-local}"';
+  const key = '"${YUNSHU_API_KEY:-local}"';
   return [
     {
       id: "claude-code",
@@ -104,7 +104,7 @@ export function buildIntegrations(
         "[model_providers.yunshu]",
         'name = "Yunshu"',
         `base_url = "${v1}"`,
-        'env_key = "YUNSHU_AUTH_TOKEN"',
+        'env_key = "YUNSHU_API_KEY"',
         'wire_api = "responses"',
       ].join("\n"),
     },
@@ -122,7 +122,7 @@ export function buildIntegrations(
             yunshu: {
               npm: "@ai-sdk/openai-compatible",
               name: "Yunshu",
-              options: { baseURL: v1, apiKey: "{env:YUNSHU_AUTH_TOKEN}" },
+              options: { baseURL: v1, apiKey: "{env:YUNSHU_API_KEY}" },
               models: {
                 [m]: {
                   name: m,
@@ -150,7 +150,7 @@ export function buildIntegrations(
         "import os",
         "from openai import OpenAI",
         "",
-        `client = OpenAI(base_url=${JSON.stringify(v1)}, api_key=os.environ.get("YUNSHU_AUTH_TOKEN", "local"))`,
+        `client = OpenAI(base_url=${JSON.stringify(v1)}, api_key=os.environ.get("YUNSHU_API_KEY", "local"))`,
         "reply = client.chat.completions.create(",
         `    model=${JSON.stringify(m)},`,
         '    messages=[{"role": "user", "content": "Hello"}],',
@@ -167,7 +167,7 @@ export function buildIntegrations(
         "import os",
         "import anthropic",
         "",
-        `client = anthropic.Anthropic(base_url=${JSON.stringify(root)}, api_key=os.environ.get("YUNSHU_AUTH_TOKEN", "local"))`,
+        `client = anthropic.Anthropic(base_url=${JSON.stringify(root)}, api_key=os.environ.get("YUNSHU_API_KEY", "local"))`,
         "msg = client.messages.create(",
         `    model=${JSON.stringify(m)},`,
         "    max_tokens=512,",
@@ -183,7 +183,7 @@ export function buildIntegrations(
       language: "bash",
       code: [
         `curl ${v1}/chat/completions \\`,
-        `  -H "Authorization: Bearer ${"${YUNSHU_AUTH_TOKEN:-local}"}" \\`,
+        `  -H "Authorization: Bearer ${"${YUNSHU_API_KEY:-local}"}" \\`,
         '  -H "Content-Type: application/json" \\',
         `  -d '${JSON.stringify({ model: m, messages: [{ role: "user", content: "Hello" }] })}'`,
       ].join("\n"),

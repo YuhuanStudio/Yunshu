@@ -37,7 +37,7 @@ const api: Shape<typeof zh> = {
   "integration.claudeCode.description":
     "Uses the Anthropic Messages API; every model alias points to the current model.",
   "integration.codex.description":
-    "Add to ~/.codex/config.toml. Uses the Responses API and reads the token from the YUNSHU_AUTH_TOKEN environment variable.",
+    "Add to ~/.codex/config.toml. Uses the Responses API and reads the token from the YUNSHU_API_KEY environment variable.",
   "integration.curl.description": "Call chat completions directly.",
   "integration.openai.description":
     "The standard OpenAI API; just change base_url.",
