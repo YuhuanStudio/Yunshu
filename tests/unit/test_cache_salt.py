@@ -4,6 +4,7 @@ request the server builds for the engine on a client's behalf keeps the salt."""
 import pathlib
 import re
 import threading
+import time
 import types
 
 import pytest
@@ -36,6 +37,18 @@ def test_every_api_hands_the_salt_to_the_engine(monkeypatch, path, stream):
         path, json={**APIS[path], "stream": stream, "cache_salt": "tenant-a"}
     )
     assert r.status_code == 200, r.text
+    assert [c.get("cache_salt") for c in engine.calls] == ["tenant-a"]
+
+
+def test_a_background_response_keeps_the_salt(monkeypatch):
+    client, engine = install(monkeypatch, Script(pieces=["ok"]))
+    body = {"model": "m", "input": "hi", "background": True, "cache_salt": "tenant-a"}
+    with client:
+        r = client.post("/v1/responses", json=body)
+        assert r.status_code == 200, r.text
+        end = time.monotonic() + 10
+        while not engine.calls and time.monotonic() < end:
+            time.sleep(0.02)
     assert [c.get("cache_salt") for c in engine.calls] == ["tenant-a"]
 
 

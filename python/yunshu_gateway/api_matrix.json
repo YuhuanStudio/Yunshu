@@ -4996,15 +4996,17 @@
      ]
     },
     "responses/background": {
-     "s": "partial",
-     "why": "same request parser; no test sends the field with background=true",
-     "kind": "untested",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/wire/parsers/responses.py",
        "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_a_background_response_keeps_the_salt"
       ]
      ]
     },
