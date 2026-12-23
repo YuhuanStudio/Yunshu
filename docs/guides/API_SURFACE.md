@@ -121,6 +121,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | POST | `/v1/audio/transcriptions` | OpenAI | spec | Translations need a Whisper model, else 501 |
 | POST | `/v1/audio/translations` | OpenAI | spec | Translations need a Whisper model, else 501 |
 | POST | `/v1/audio/voice_consents` | OpenAI | spec | Custom voices and consent recordings |
+| DELETE | `/v1/audio/voice_consents/{consent_id}` | OpenAI | spec | Removes the consent and its recording |
+| DELETE | `/v1/audio/voices/{voice_id}` | OpenAI | spec | Removes the voice and its recording |
 | GET | `/v1/audio/voices` | OpenAI | spec | Custom voices and consent recordings |
 | POST | `/v1/audio/voices` | OpenAI | spec | Custom voices and consent recordings |
 | GET | `/v1/batches` | OpenAI | spec | Batches over a loopback worker |
