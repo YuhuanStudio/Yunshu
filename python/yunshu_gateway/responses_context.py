@@ -22,7 +22,7 @@ import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -623,7 +623,7 @@ async def summarize_history(
         if as_turn is not None and n == 1 and cut == len(pending):
             got = await as_turn(guidance)
             if got is not None:
-                return got
+                return cast("tuple[str, dict]", got)
         text, u = await summarize(request, model, build(cut), ctools)
         _add_usage(usage, u)
         pending = pending[cut:]
@@ -1389,12 +1389,14 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
         from .wire.parsers.responses import ResponsesRequest
 
         as_turn = as_next_turn(
-            ResponsesRequest(
-                model=model,
-                input=items or "",
-                instructions=instructions,
-                tools=tools,
-                previous_response_id=prev,
+            ResponsesRequest.model_validate(
+                {
+                    "model": model,
+                    "input": items or "",
+                    "instructions": instructions,
+                    "tools": tools,
+                    "previous_response_id": prev,
+                }
             ),
             request,
             items,
