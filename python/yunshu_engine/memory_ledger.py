@@ -41,6 +41,7 @@ from .idle_memory import IdleMemory
 from .memory_admission import (
     ESTIMATE_MARGIN,
     GIB,
+    IDLE_WAIT_S,
     Decision,
     HostAdmission,
     MemoryAdmissionError,
@@ -202,6 +203,8 @@ class MemoryLedger:
         self._submit = submit
         self._admission: HostAdmission | None = None
         self._idle: IdleMemory | None = None
+        # asks the model manager to unload idle models for a request that lacks this many bytes (it returns at once)
+        self.unload_idle_models: Callable[[int], None] = lambda short: None
         # The residency budget the model manager loads against (None = unlimited); set by whoever hosts models.
         self.budget_bytes: int | None = None
         self.holds = 0
@@ -505,6 +508,9 @@ class MemoryLedger:
                 if await self.areclaim(int(estimate)) > 0:
                     self.admission().forget()
                     continue
+                self.want_idle_models(
+                    decision, self._clock() - held_at if held_logged else 0.0
+                )
                 if not held_logged:
                     held_logged = True
                     if not POLICY.is_background(current_priority.get()):
@@ -546,6 +552,19 @@ class MemoryLedger:
             if lease is not None:
                 lease.release()
 
+    def want_idle_models(
+        self, decision: Decision, held_s: float, *, background: bool = False
+    ) -> None:
+        """A request the user waits for is short of memory after the caches went: models nobody uses are unloaded for it.
+        At once when nothing else runs; else only after ``IDLE_WAIT_S``, since running work may end first."""
+        if (
+            decision.short_bytes > 0
+            and (decision.idle or held_s >= IDLE_WAIT_S)
+            and not background
+            and not POLICY.is_background(current_priority.get())
+        ):
+            self.unload_idle_models(decision.short_bytes)
+
     async def _make_room(self, estimate: int) -> None:
         """Admission counts evictable caches as room; before the work runs they are given back if the room beyond
         them is short (a prefix cache is released by its own policy only when an LLM prefill needs it)."""
@@ -579,8 +598,7 @@ class MemoryLedger:
 
     def background_room(self, *, standing: bool = True) -> int:
         """Bytes a job outside the server may be granted now; 0 when the host cannot be read. Our caches are not counted
-        as room: they belong to the user's conversations. Nor is memory a program holds but does not use just now: the
-        idle model's own weights are that. ``standing``: leave room for a conversation's next turn."""
+        as room: they belong to the user's conversations. ``standing``: leave room for a conversation's next turn."""
         gate = self.admission()
         host = gate.host()
         if host is None:
@@ -591,10 +609,7 @@ class MemoryLedger:
             + (self.standing_reserve() if standing else 0)
             + gate.external_promise()
         )
-        free = host.available
-        if host.unclaimed is not None:
-            free = min(free, host.unclaimed)
-        return max(0, free + self.reclaimable_bytes() - taken)
+        return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
 
     def load_shortfall(self, nbytes: int) -> int:
         """Bytes missing now for ``nbytes`` of weights: what is free (this Mac's memory, our freed buffers, the working

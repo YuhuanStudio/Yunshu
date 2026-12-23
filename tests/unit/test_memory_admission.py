@@ -177,6 +177,7 @@ def _job(n_ids=1000, max_tokens=100):
         generated=0,
     )
     return SimpleNamespace(
+        priority=0,
         ids=[0] * n_ids,
         max_tokens=max_tokens,
         stats=stats,
@@ -1002,3 +1003,79 @@ def test_a_declared_workspace_bound_applies_from_its_context_and_never_above_the
     )
     gate.workspace_bound = (30_000, 131_072)  # a bound above the fit does not raise it
     assert gate.chunk_workspace(chunk, 200_000) == plain
+
+
+# ── one reading of the host (B-542) ─────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "available,unclaimed,own_idle,waited_for,for_jobs",
+    [
+        (
+            75,
+            25,
+            36,
+            39,
+            25,
+        ),  # 12-23: 36 of the 75 were the idle model, 14 other programs'
+        (75, 25, 0, 75, 25),  # its weights are wired: what is idle is other programs'
+        (
+            30,
+            25,
+            36,
+            25,
+            25,
+        ),  # its pages are not in the reading yet: never below what nobody holds
+        (40, 60, 0, 40, 40),  # file cache in use is not free
+        (40, None, 10, 30, 30),  # the split could not be read
+    ],
+)
+def test_room_never_counts_our_own_idle_model(
+    available, unclaimed, own_idle, waited_for, for_jobs
+):
+    host = ma.HostMemory(128, available, 0, 1, unclaimed, own_idle)
+    assert host.room(squeeze=True) == waited_for
+    assert host.room(squeeze=False) == for_jobs
+
+
+def test_our_memory_is_idle_only_while_it_is_not_wired(monkeypatch):
+    import mlx.core as mx
+
+    from yunshu_engine import idle_memory
+
+    monkeypatch.setattr(mx, "get_active_memory", lambda: 36)
+    monkeypatch.setattr(mx, "get_cache_memory", lambda: 2)
+    monkeypatch.setattr(idle_memory, "_WIRED_BEFORE", None)
+    assert ma.own_idle_bytes() == 38
+    monkeypatch.setattr(idle_memory, "_WIRED_BEFORE", 0)
+    assert ma.own_idle_bytes() == 0
+
+
+def _host_gate(available, unclaimed, own_idle, reserve=6):
+    return ma.HostAdmission(
+        reserve_bytes=reserve * GIB,
+        read=lambda: ma.HostMemory(
+            128 * GIB, available * GIB, 0, 1, unclaimed * GIB, own_idle * GIB
+        ),
+        ttl_s=0.0,
+    )
+
+
+def test_a_request_served_before_is_still_served(monkeypatch):
+    """45 GiB fitted the old reading (75, the idle model in it). It is short of 39 now: held while caches and idle models
+    go, and after the bounded wait it is served by compressing, never refused."""
+    gate = _host_gate(75, 25, 36)
+    first = gate.decide(45 * GIB, 0, False)
+    assert not first.admit and first.idle and not first.refuse
+    assert first.short_bytes == int(45 * GIB * (1 + ma.ESTIMATE_MARGIN)) - 39 * GIB
+    assert gate.decide(45 * GIB, 0, False, waited_s=ma.IDLE_WAIT_S).admit
+    beyond = gate.decide(80 * GIB, 0, False, waited_s=ma.IDLE_WAIT_S)
+    assert beyond.refuse and beyond.busy
+
+
+def test_a_request_beside_running_work_says_how_much_is_missing():
+    gate = _host_gate(40, 25, 20)
+    held = gate.decide(18 * GIB, 0, True)
+    need = int(18 * GIB * (1 + ma.ESTIMATE_MARGIN))
+    assert not held.admit and not held.idle
+    assert held.short_bytes == need + 6 * GIB - 25 * GIB

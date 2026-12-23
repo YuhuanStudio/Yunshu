@@ -125,9 +125,12 @@ def _host_uncached() -> dict[str, Any]:
         # 0 means "the system default", which is not a number: report it as unknown.
         put(out, "wired_limit", wired_mb * 1048576 if wired_mb else None, 2)
     try:
-        import psutil
+        from yunshu_engine.memory_admission import host_room
 
-        available = psutil.virtual_memory().available
+        # what a model load is judged by: without the memory of our own idle models, which macOS counts as available
+        available = host_room(squeeze=True)
+        if available is None:
+            return out
         if total is None or not 0 <= available <= total:
             # macOS can report available bytes above physical RAM. Preserve the raw
             # observation, but never use impossible counters as deployment headroom.
@@ -136,7 +139,7 @@ def _host_uncached() -> dict[str, Any]:
         else:
             put(out, "available", available, 2)
     except Exception:
-        logger.debug("psutil unavailable", exc_info=True)
+        logger.debug("host memory unreadable", exc_info=True)
     return out
 
 

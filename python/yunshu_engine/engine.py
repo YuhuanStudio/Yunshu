@@ -1776,7 +1776,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if head_mode != "off" and settings.get("YUNSHU_MEMORY_ADMISSION"):
             import mlx.core as mx
 
-            from .memory_admission import GIB, default_reserve_bytes
+            from .memory_admission import GIB, default_reserve_bytes, host_room
 
             total = self._memory_total_bytes()
             reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
@@ -1786,9 +1786,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 else default_reserve_bytes(total)
             )
             room = total - keep - int(mx.get_active_memory())
-            from .memory_admission import available_bytes
-
-            free = available_bytes()
+            free = host_room(squeeze=True)
             if (
                 free is not None
             ):  # what the host can still hand out, not just the ceiling arithmetic

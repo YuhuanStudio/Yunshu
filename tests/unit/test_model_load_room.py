@@ -474,3 +474,64 @@ def test_a_busy_load_keeps_its_retry_answer():
 
     with pytest.raises(MemoryBusyError):
         EngineRegistry().resolution_error("m", MemoryBusyError("held", 5))
+
+
+def test_a_load_does_not_take_the_idle_models_own_memory(pool):
+    """Two idle models: the second load counted the first one's weights as free, and pushed them into the compressor
+    (B-542). The first is unloaded instead."""
+    pool.manager.max_memory_bytes = None
+    pool.add("old", 40 * GB, loaded=True)
+    pool.add("new", 40 * GB)
+    # 20 free, and 40 of the idle model that macOS would hand out
+    pool.free["host"] = 20 * GB
+    pool.ledger._read = pool.ledger.admission()._read = lambda: HostMemory(
+        TOTAL,
+        pool.free["host"] + (0 if pool.gone else 40 * GB),
+        0,
+        1,
+        pool.free["host"],
+        0 if pool.gone else 40 * GB,
+    )
+    asyncio.run(pool.manager.get_engine("new"))
+    assert pool.gone == ["old"]
+
+
+def test_a_request_that_is_short_unloads_idle_models_only_when_that_helps(pool):
+    pool.add("old", 10 * GB, loaded=True, last=1.0)
+    pool.add("new", 10 * GB, loaded=True, last=2.0)
+    pool.add("chat", 10 * GB, loaded=True, active=True, last=0.0)
+    unload = pool.manager.unload_idle_models
+    assert asyncio.run(unload(30 * GB)) == [] and pool.gone == []
+    assert asyncio.run(unload(8 * GB)) == ["old"]
+    assert asyncio.run(unload(8 * GB)) == ["new"]
+    assert asyncio.run(unload(1 * GB)) == []  # the model in use stays
+
+
+def test_a_held_request_asks_for_idle_models(pool, monkeypatch):
+    monkeypatch.setattr(MemoryLedger, "HOLD_MAX_S", 10.0)
+    pool.free["host"] = 20 * GB
+    asked = []
+
+    def spare(short):
+        asked.append(short)
+        pool.free["host"] = 60 * GB
+        pool.ledger.admission().forget()
+
+    pool.ledger.unload_idle_models = spare
+
+    async def image(estimate):
+        async with pool.ledger.request("image", estimate):
+            pass
+
+    asyncio.run(asyncio.wait_for(image(30 * GB), 4))
+    assert len(asked) == 1 and asked[0] >= 10 * GB
+    asked.clear()
+    pool.free["host"] = 20 * GB
+    pool.ledger.admission().forget()
+    token = current_priority.set(-1)
+    try:
+        with pytest.raises(asyncio.TimeoutError):
+            asyncio.run(asyncio.wait_for(image(30 * GB), 0.3))
+    finally:
+        current_priority.reset(token)
+    assert asked == []  # background work unloads nobody's model

@@ -51,6 +51,8 @@ _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.Contex
 
 # how often a load that waits for room looks again (Ollama's convergence loop, server/sched.go)
 ROOM_POLL_S = 0.25
+# a request held for memory asks for idle models this often at most
+SPARE_EVERY_S = 1.0
 
 
 class LeaseScope:
@@ -653,6 +655,7 @@ class ModelManager:
     ) -> None:
         # The one memory ledger of the process: weights leases, the residency budget, the pressure / eviction policy.
         self._ledger = get_ledger()
+        self._sparing = 0.0  # when idle models were last asked to go for a request
         self.max_memory_bytes = max_memory_bytes  # None = unlimited
         self.kv_reserve_ratio = kv_reserve_ratio
         self.settle_timeout_s = settle_timeout_s
@@ -1580,6 +1583,15 @@ class ModelManager:
     async def sweep_loop(self, poll_s: float = 2.0) -> None:
         """The manager's one background loop: the ledger's eviction policy over the residency budget, then the
         keep-alive / TTL unload. Runs until cancelled."""
+        loop = asyncio.get_running_loop()
+
+        def spare(short: int) -> None:  # any thread; a held request asks at every poll
+            now = time.monotonic()
+            if now - self._sparing >= SPARE_EVERY_S:
+                self._sparing = now
+                asyncio.run_coroutine_threadsafe(self.unload_idle_models(short), loop)
+
+        self._ledger.unload_idle_models = spare
         while True:
             try:
                 if self.max_memory_bytes:
@@ -1600,6 +1612,26 @@ class ModelManager:
             except Exception:  # noqa: BLE001
                 logger.error("model manager sweep failed", exc_info=True)
             await asyncio.sleep(poll_s)
+
+    async def unload_idle_models(self, short: int) -> list[str]:
+        """Unload models nobody uses, least recently used first, for a request that lacks ``short`` bytes. None goes when
+        all of them together are not enough. Returns the ids."""
+        gone: list[str] = []
+        async with self._lock:
+            order = self._eviction_order()
+            if sum(e.estimated_bytes for e in order) < short:
+                return gone
+            for e in order:
+                if short <= 0:
+                    break
+                if await self._unload_model_locked(e.model_id):
+                    short -= e.estimated_bytes
+                    gone.append(e.model_id)
+                    self._eviction_stats["pressure_evictions"] += 1
+        if gone:
+            self._ledger.admission().forget()
+            logger.warning("Unloaded %s: a request needs the memory", ", ".join(gone))
+        return gone
 
     async def _evict_lru_model(self) -> str | None:
         """Evict the least-recently-used non-pinned, idle model.
@@ -2025,6 +2057,7 @@ class ModelManager:
         """
         # No new load starts from here, whether or not a model is resident yet
         self._shutting_down = True
+        self._ledger.unload_idle_models = lambda short: None
         # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):
             event.set()

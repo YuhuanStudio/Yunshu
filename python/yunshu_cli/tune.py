@@ -44,11 +44,12 @@ def _free_port(preferred: int | None) -> int:
 
 def memory_shortfall(model: Path) -> str:
     """Why a second copy of ``model`` does not fit now; "" when it does (or cannot be told)."""
-    import psutil
+    from yunshu_engine.memory_admission import host_room
 
     weights = sum(f.stat().st_size for f in model.glob("*.safetensors"))
-    free = psutil.virtual_memory().available
-    if not weights or weights * 1.1 < free:
+    # not what running programs hold idle: the model of the running server is that
+    free = host_room(squeeze=False)
+    if not weights or free is None or weights * 1.1 < free:
         return ""
     return (
         f"The measuring server loads its own copy of {model.name}, about {weights / 2**30:.0f} GB, "

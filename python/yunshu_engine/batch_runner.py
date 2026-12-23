@@ -2690,6 +2690,9 @@ class BatchRunner(SliceHost):
                 engagement.count("apc_admission_diagnostic_failed")
                 logger.debug("admission diagnostic failed", exc_info=True)
         held_s = time.perf_counter() - job.mem_held_at
+        self.ledger.want_idle_models(
+            decision, held_s, background=POLICY.is_background(job.priority)
+        )
         if held_s >= HELD_MAX_S and not (
             not POLICY.is_background(job.priority)
             and getattr(self, "yield_background", bool)()
@@ -2761,7 +2764,7 @@ class BatchRunner(SliceHost):
             )
 
         decision = judge()
-        short = getattr(decision, "short_bytes", 0)
+        short = decision.short_bytes if decision.idle else 0
         if short and not job.__dict__.get("_idle_released"):
             # once per wait: looking again every few ms must not empty the prefix cache entry by entry
             job.__dict__["_idle_released"] = True
@@ -2987,7 +2990,7 @@ class BatchRunner(SliceHost):
             return
         # the host's warning level asks for memory whatever is available: stop once shedding does not help
         host = gate.host()
-        available = host.available if host is not None else 0
+        available = host.room(squeeze=True) if host is not None else 0
         futile = 0
         if (last := self.__dict__.get("_idle_shed")) is not None:
             was, shed_before, futile = last

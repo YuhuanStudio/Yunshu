@@ -18,6 +18,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -55,12 +56,32 @@ SWAP_WINDOW_S = 60.0
 
 @dataclass(frozen=True)
 class HostMemory:
+    """One reading of this Mac's memory. ``room`` is the one answer to "how much may something new take"; everything
+    that asks goes through it."""
+
     total: int
+    # what macOS can hand out if it has to: free pages, and memory programs hold but have not used for a moment (it is
+    # compressed then). Our own idle model is such memory too
     available: int
     swap_used: int
     level: int = LEVEL_NORMAL
-    # bytes no program holds: ``available`` without the idle (inactive) memory of programs. None: not read
+    # the part of it no program holds (free, file cache, purgeable). None: not read
     unclaimed: int | None = None
+    # the part of it that is ours: MLX memory while the weights are not wired (``own_idle_bytes``)
+    own_idle: int = 0
+
+    def room(self, *, squeeze: bool) -> int:
+        """Bytes something new may take. Never our own idle memory: a model that is pushed out answers its next chat
+        after 16 s (12-23), so it is unloaded on purpose or left alone.
+
+        ``squeeze``: the user waits for it (a request, a model load, the wired limit of a reply), so macOS may compress
+        what other programs hold and do not use, as it does for any program. False for work that can wait (jobs beside
+        the server): it takes only what nobody holds."""
+        idle_too = max(0, self.available - self.own_idle)
+        if self.unclaimed is None:
+            return idle_too
+        nobodys = min(self.available, self.unclaimed)
+        return max(nobodys, idle_too) if squeeze else nobodys
 
 
 def default_reserve_bytes(total: int) -> int:
@@ -180,7 +201,8 @@ def _vm_pages() -> tuple[_VMStats64, int] | None:
 
 
 def available_bytes() -> int | None:
-    """``vm_stat``'s free + inactive + speculative + purgeable pages."""
+    """``vm_stat``'s free + inactive + speculative + purgeable pages. A part of ``read_host``: what may be taken is
+    ``HostMemory.room``."""
     read = _vm_pages()
     if read is None:
         return None
@@ -201,6 +223,23 @@ def unclaimed_bytes() -> int | None:
     # speculative pages are in free_count and are file-backed: counted once
     free = stats.free_count - stats.speculative_count
     return int(free + stats.external_page_count + stats.purgeable_count) * page
+
+
+def own_idle_bytes() -> int:
+    """Our own MLX memory (weights, caches, freed buffers) while it is not wired: macOS counts it as available. Under the
+    raised wired limit it is wired, and in no reading. 0 in a process without MLX."""
+    mx = sys.modules.get("mlx.core")
+    if mx is None:
+        return 0
+    from .idle_memory import wired_held
+
+    return 0 if wired_held() else int(mx.get_active_memory() + mx.get_cache_memory())
+
+
+def host_room(*, squeeze: bool) -> int | None:
+    """``HostMemory.room`` of a fresh reading; None when the host cannot be read."""
+    host = read_host()
+    return None if host is None else host.room(squeeze=squeeze)
 
 
 def _available_from_vm_stat() -> int | None:
@@ -231,7 +270,12 @@ def read_host() -> HostMemory | None:
         used = int.from_bytes(swap[16:24], "little") if swap and len(swap) >= 24 else 0
         level = _sysctl_int("kern.memorystatus_vm_pressure_level") or LEVEL_NORMAL
         return HostMemory(
-            int.from_bytes(total, "little"), available, used, level, unclaimed_bytes()
+            int.from_bytes(total, "little"),
+            available,
+            used,
+            level,
+            unclaimed_bytes(),
+            own_idle_bytes(),
         )
     except Exception:
         logger.debug("host memory unreadable", exc_info=True)
@@ -505,7 +549,9 @@ class Decision:
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
     idle: bool = False  # held with nothing of ours running: the bounded wait counts
     busy: bool = False  # a refusal because other programs hold the memory: retry (503), never "prompt too long"
-    short_bytes: int = 0  # held with nothing of ours running: bytes short (release idle caches, then re-judge)
+    short_bytes: int = (
+        0  # held: bytes short (release idle caches, then idle models, then re-judge)
+    )
 
 
 # How long a request with nothing else of ours running waits for memory another program holds before it is refused as
@@ -608,14 +654,15 @@ class HostAdmission:
             self._cached_at = -1e9
 
     def available(self) -> int | None:
-        """Bytes the engine can still grow into: host available + reclaimable buffers, bounded
-        by the configured ceiling when one is set."""
+        """Bytes a request or a load may still take: the host's room and our freed buffers, minus what outside jobs were
+        promised, bounded by the configured ceiling when one is set."""
         host = self.host()
+        return self._bounded(None if host is None else host.room(squeeze=True))
+
+    def _bounded(self, room: int | None) -> int | None:
         limits = []
-        if host is not None:
-            limits.append(
-                host.available + self._reclaimable() - self.external_promise()
-            )
+        if room is not None:
+            limits.append(room + self._reclaimable() - self.external_promise())
         cap = self._ceiling_free()
         if cap is not None:
             limits.append(cap)
@@ -653,7 +700,7 @@ class HostAdmission:
             # reserve, whatever pressure and swap say) is served at once, as an idle server always served it
             if estimate <= live:
                 return Decision(True)
-            return self._idle_short(estimate, live, waited_s)
+            return self._idle_short(estimate, live, waited_s, committed)
         why = None
         if host is not None and host.level >= LEVEL_CRITICAL:
             why = "host memory pressure is critical"
@@ -671,11 +718,19 @@ class HostAdmission:
         if why is None:
             return Decision(True)
         self.hold_checks += 1
-        return Decision(False, "memory", why)
+        return Decision(
+            False,
+            "memory",
+            why,
+            short_bytes=max(0, estimate + self.reserve - live),
+        )
 
-    def _idle_short(self, estimate: int, live: int, waited_s: float) -> Decision:
-        """A request that does not fit what is free while nothing of ours runs: release what we keep (``short_bytes``),
-        wait ``IDLE_WAIT_S`` for other programs, then refuse as busy."""
+    def _idle_short(
+        self, estimate: int, live: int, waited_s: float, committed: int
+    ) -> Decision:
+        """A request that does not fit what is free while nothing of ours runs: release what we keep, idle models
+        included (``short_bytes``), and wait ``IDLE_WAIT_S`` for that and for other programs. What fits then only by
+        compressing idle memory, our own model's too, is served all the same; else refuse as busy."""
         self.hold_checks += 1
         short = estimate - live
         why = f"needs {estimate / GIB:.2f} GiB, {max(0, live) / GIB:.2f} GiB free"
@@ -689,6 +744,13 @@ class HostAdmission:
             )
         # what fits once our own releasable caches go (another host's admission releases them after the verdict)
         if short <= max(0, int(self.apc_resident())) + self.held_bytes():
+            return Decision(True)
+        host = self.host()
+        most = self._bounded(None if host is None else host.available)
+        if most is not None and estimate <= most - committed:
+            logger.warning(
+                "Memory admission: served by compressing idle memory (%s)", why
+            )
             return Decision(True)
         return Decision(
             False,
@@ -707,10 +769,11 @@ class HostAdmission:
         host = self.host()
         if host is None:
             return 0
-        short = max(0, self.reserve - (host.available + self._reclaimable()))
+        room = host.room(squeeze=True)
+        short = max(0, self.reserve - (room + self._reclaimable()))
         if host.level >= LEVEL_WARN:
             # the kernel is short now: what is missing is wanted back, whatever the caches could still give
-            short = max(short, self.reserve - host.available)
+            short = max(short, self.reserve - room)
         return short
 
     def snapshot(self) -> dict:
