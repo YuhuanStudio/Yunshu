@@ -384,3 +384,27 @@ def test_the_check_waits_for_no_signal_on_the_event_loop(q, server):
         urllib.request.urlopen(server.url + "/v1/yunshu/leases", timeout=5).read()
         assert time.monotonic() - began < 0.5 and slow.is_alive()
     slow.join(10)
+
+
+@pytest.mark.parametrize("cmd,state", [(SHORT, "done"), (SLEEP, "cancelled")])
+def test_a_job_that_ended_before_gpuq_saw_the_grant_does_not_run_twice(
+    q, server, monkeypatch, cmd, state
+):
+    """Granted and ended for a request between two looks read as never granted, and the job ran twice under one id."""
+    get = q.gpuq_lease.Ledger.get
+
+    def late(self, lease_id, wait=0.0, seen=""):
+        if wait:
+            until(lambda: "ran" in log.read_text() or "up" in log.read_text())
+            if state == "cancelled":
+                server.jobs.revoke_newest("a request")
+        return get(self, lease_id, wait, seen)
+
+    log = q.paths.logs / "quick.log"
+    monkeypatch.setattr(q.gpuq_lease.Ledger, "get", late)
+    run(q, job(q, "quick", cmd)).join(20)
+    row = read(q, "quick")
+    assert row["state"] == state and bool(row.get("requeued_as")) == (
+        state == "cancelled"
+    )
+    assert len(server.jobs.leases()) == 1

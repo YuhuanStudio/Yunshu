@@ -177,7 +177,9 @@ def start(ledger: Ledger, job: dict, path: Path, pid: int, need_gb: float) -> st
             if left <= 0:
                 break
             lease = ledger.get(lease["id"], wait=min(left, 5.0), seen=lease["mark"])
-        if lease is not None and lease["state"] == "granted":
+        # any other state came after a grant: a request has already taken the memory back. The job has run,
+        # so it is followed like any job; put back in the queue it would run twice
+        if lease is not None and lease["state"] != "queued":
             job["granting"] = False
             _patch_job(path, granting=False)
             _dlog("lease granted", job=job["id"], lease=lease["id"])
