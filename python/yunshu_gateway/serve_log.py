@@ -400,7 +400,7 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
     log = get_log()
     if log is None:
         return
-    from .x_yunshu import dialect
+    from .x_yunshu import dialect, finish_of
 
     st = getattr(info, "stats", None)
     gen = getattr(info, "gen", None)
@@ -414,7 +414,7 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
         "dialect": dialect(path),
         "stream": getattr(info, "stream", False),
         "model": getattr(gen, "model", None),
-        "finish_reason": getattr(st, "finish_reason", None),
+        "finish_reason": finish_of(st),
         "concurrency_start": getattr(info, "concurrency_start", None),
         "concurrency_end": concurrency_end,
         "arm": current_arm(),
