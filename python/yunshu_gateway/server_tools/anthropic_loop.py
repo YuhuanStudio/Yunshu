@@ -1059,6 +1059,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
     out_index = 0
     started = False
     stop_reason = "end_turn"
+    turn_sequence: str | None = None
     stats: dict[str, Any] = {"rounds": 0, "tools": [], "round_usage": []}
     msg_id = _new_id("msg_")
     paused = False
@@ -1192,7 +1193,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             model_turn: list[
                 dict
             ] = []  # blocks as the model produced them (for the next round)
-            turn_stop = "end_turn"
+            turn_stop, turn_sequence = "end_turn", None
             round_usage: dict = {}
             async for name, ev in src:
                 if name == "__comment__":
@@ -1337,6 +1338,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                     )
                 elif t == "message_delta":
                     turn_stop = ev.get("delta", {}).get("stop_reason") or turn_stop
+                    turn_sequence = ev.get("delta", {}).get("stop_sequence")
                     round_usage.update(ev.get("usage") or {})
                 elif t == "error":
                     yield _sse("error", ev)
@@ -1492,7 +1494,10 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             st["web_fetch_requests"] = rt.counts["web_fetch"]
         if st:
             usage["server_tool_use"] = st
-        delta: dict[str, Any] = {"stop_reason": stop_reason, "stop_sequence": None}
+        delta: dict[str, Any] = {
+            "stop_reason": stop_reason,
+            "stop_sequence": turn_sequence if stop_reason == "stop_sequence" else None,
+        }
         if rt.container is not None:
             from datetime import datetime
 

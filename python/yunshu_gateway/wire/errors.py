@@ -231,6 +231,11 @@ def anthropic_error(exc: BaseException) -> tuple[int, dict]:
             "type": "error",
             "error": {"type": "overloaded_error", "message": info.message},
         }
+    if 400 <= info.status < 500:  # the request's fault: say which, never "server error"
+        return info.status, {
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": info.message},
+        }
     return 500, {
         "type": "error",
         "error": {"type": "api_error", "message": "Internal server error"},
