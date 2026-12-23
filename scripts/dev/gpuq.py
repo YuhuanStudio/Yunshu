@@ -234,6 +234,15 @@ def submit(
                 file=sys.stderr,
             )
             mem_gb = PARENT_MEM_GB
+    if serving_ok and mem_gb == 0 and device == "m5":
+        import gpuq_remote
+
+        named = sorted(p for p in cmd if gpuq_remote.model_sources([p], {})[0])
+        if named:
+            raise ValueError(
+                f"--serving-ok without --mem-gb refused: the command names a checkpoint ({named[0]}); a job beside production must declare "
+                "the memory it will use, or nothing checks that it fits"
+            )
     if serving_ok and mem_gb > gpuq_jobs.SERVING_OK_MAX_GB:
         raise ValueError(
             f"--serving-ok with --mem-gb {mem_gb:g} refused: a job beside production may declare at most "
@@ -317,7 +326,7 @@ def submit(
     planned = gpuq_policy._need_gb(
         {"label": label, "mem_gb": mem_gb, "workload": workload}
     )
-    if mem_gb > 0 and planned > mem_gb:
+    if planned > mem_gb:
         print(
             f"gpuq: memory raised to {planned:g} GB at submit (declared {mem_gb:g} GB; measured peaks "
             f"of this workload, capped at the machine budget); status, admission and the overrun watch use {planned:g} GB",

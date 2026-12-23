@@ -102,7 +102,8 @@ def test_todays_window(q):
     low = add(q, "s83-low", -3, 16 * H)
     for jid in old + new:
         raised(q, jid)
-    deploy = [add(q, "deploy-b", 0, 2), add(q, "deploy-a", -1, 1)]
+    add(q, "deploy-b", 0, 2)
+    add(q, "deploy-a", -1, 1)
     (q.paths.root / "WINDOW_FIRST").write_text("\ndeploy-a\ndeploy-b  # gate\n")
     order = run_window(q, gate(q))
     assert order[:2] == ["deploy-a", "deploy-b"]

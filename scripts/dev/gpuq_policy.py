@@ -73,12 +73,9 @@ IDLE_ADMIT_S = float(os.environ.get("GPUQ_IDLE_ADMIT_S", 600))
 
 
 def _admit_gb(job: dict, reserve_gb: float) -> float:
-    """The memory admission asks for: the stored ``mem_gb``, but a raise above what the submitter declared (``mem_requested_gb``) never exceeds
-    the budget, so records written before the cap (or on a bigger machine) cannot wait for memory no idle host has."""
-    need, req = float(job.get("mem_gb") or 0), job.get("mem_requested_gb")
-    if req is None or need <= float(req):
-        return need
-    return max(float(req), min(need, gpuq_overrun.budget_gb(reserve_gb)))
+    """The memory admission asks for: planned again now (``_need_gb``), because the peaks known at submit may since have been corrected or
+    joined by new ones; a declaration above the budget stays as declared."""
+    return _need_gb(job)
 
 
 def mem_blocked(job: dict, gate: ServingGate, free=free_memory_gb) -> bool:
@@ -1128,6 +1125,8 @@ def _preempting(jobs: list[dict], all_jobs: list[dict] | None = None) -> list[di
 
 
 KEY_PEAK_WINDOW_S = 30 * 24 * 3600
+LEARN_RUNS = 8  # the newest runs of a workload that say what it needs
+UNDECLARED_GB = 4.0  # a job declared at 0 GB is planned at its learned peak from here on; below it is not worth a memory check
 _LEARNED: dict = {"t": -1e18, "peaks": {}, "floors": {}, "cold": True}
 LEARNED_FILE_S = 120.0  # a cold process trusts learned.json this young
 _NUM_TOK = re.compile(r"^r?\d+$")
@@ -1151,7 +1150,7 @@ def _workload(job: dict) -> str:
 
 
 def _learn(now: float) -> dict:
-    """Largest peak and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
+    """Largest peak of the newest LEARN_RUNS runs and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
     jobs, cached 30 s (``_need_gb`` runs per pending job per poll)."""
     if _LEARNED.pop(
         "cold", False
@@ -1180,7 +1179,8 @@ def _learn(now: float) -> dict:
         ):
             _LEARNED.update(t=now, peaks=saved["peaks"], floors=saved["floors"])
     if now - _LEARNED["t"] > 30:
-        peaks: dict[str, float] = {}
+        machine = _machine_gb()
+        seen: dict[str, list[tuple[float, float]]] = {}
         last: dict[str, tuple[float, float]] = {}
         for j in _jobs() + _archived():
             t = j.get("ended", j.get("started", 0.0))
@@ -1188,11 +1188,16 @@ def _learn(now: float) -> dict:
                 continue
             k = _workload(j)
             gb = float(j.get("peak_gb") or 0.0)
-            if k and gb:
-                peaks[k] = max(peaks.get(k, 0.0), gb)
+            # a "peak" above the machine's physical memory is a measurement artefact, not a need (12-17: 146.5 and 139.6 GB on a 137 GB
+            # machine); it must not hide the real peaks of the other runs either
+            if k and 0 < gb <= machine:
+                seen.setdefault(k, []).append((t, gb))
             ov = float(j.get("overrun_gb") or 0.0)
-            if k and ov and t > last.get(k, (-1e18, 0.0))[0]:
+            if k and 0 < ov <= machine and t > last.get(k, (-1e18, 0.0))[0]:
                 last[k] = (t, ov)
+        peaks = {
+            k: max(gb for _, gb in sorted(v)[-LEARN_RUNS:]) for k, v in seen.items()
+        }
         floors = {
             k: round(v[1] * gpuq_overrun.OVERRUN_MARGIN, 1) for k, v in last.items()
         }
@@ -1214,27 +1219,23 @@ def _reserve_gb() -> float:
         return DEFAULT_RESERVE_GB
 
 
+def _machine_gb() -> float:
+    """Physical memory, from the budget derived from it."""
+    reserve = _reserve_gb()
+    return gpuq_overrun.budget_gb(reserve) / gpuq_overrun.ADMIT_SHARE + reserve
+
+
 def _need_gb(job: dict) -> float:
     """Memory a job needs: its declaration, raised to the largest peak footprint the same workload actually reached
     (declarations go stale: a 27B probe declared 24 GB and used 49) or to its last overrun peak + 5%. The raise is
     capped at the machine budget (total - production reserve): a number no admission can satisfy would block the job
     forever; a declaration above the budget is kept as declared."""
-    need = float(job.get("mem_gb", DEFAULT_MEM_GB))
-    if need <= 0:
-        return need
+    asked = job.get("mem_requested_gb")
+    need = float(job.get("mem_gb", DEFAULT_MEM_GB) if asked is None else asked)
     learned = _learn(clock.now())
     k = _workload(job)
     raised = max(learned["peaks"].get(k, 0.0), learned["floors"].get(k, 0.0))
-    if raised <= need:
+    # an impossible number may still come from a learned.json written by an older version
+    if raised <= need or raised > _machine_gb() or need <= 0 and raised < UNDECLARED_GB:
         return need
-    # a "peak" above the machine's physical memory is a measurement artefact, not a need (12-17: learned.json held
-    # 146.5 GB for the release ci-local and 139.6 GB for the gate's families stage on a 137 GB machine; raised to the
-    # 109 GB cap, neither could ever be admitted, and two windows held production paused for an hour each)
-    reserve = _reserve_gb()
-    budget = gpuq_overrun.budget_gb(reserve)
-    machine = (
-        budget / gpuq_overrun.ADMIT_SHARE + reserve
-    )  # the RAM the budget is derived from
-    if raised > machine:
-        return need
-    return max(need, min(raised, budget))
+    return max(need, min(raised, gpuq_overrun.budget_gb(_reserve_gb())))
