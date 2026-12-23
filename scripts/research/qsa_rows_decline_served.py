@@ -180,16 +180,41 @@ def status(port: int) -> dict:
     )
 
 
+def listeners(port: int) -> list[int]:
+    """The processes listening on ``port``, on any address."""
+    got = subprocess.run(
+        ["/usr/sbin/lsof", "-t", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"],
+        capture_output=True,
+        text=True,
+    )
+    return [int(pid) for pid in got.stdout.split()]
+
+
+def own(pids: list[int], group: int) -> bool:
+    """Whether the port's listeners are the server this run started (its own process group) and nobody else. A
+    resident server on every address leaves a bind to 127.0.0.1 possible and would be sent this run's requests."""
+    if not pids:
+        return False
+    foreign = [pid for pid in pids if os.getpgid(pid) != group]
+    if foreign:
+        raise RuntimeError(f"the port belongs to another process too: {foreign}")
+    return True
+
+
 def wait_up(proc: subprocess.Popen, port: int, timeout: float = 600.0) -> None:
+    """Until the server answers. No request leaves before the port's only listener is the server started here."""
     end = time.time() + timeout
     while time.time() < end:
         if proc.poll() is not None:
             raise RuntimeError(f"server exited rc={proc.returncode}")
-        try:
-            urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=3).read()
-            return
-        except OSError:
-            time.sleep(2)
+        if own(listeners(port), proc.pid):
+            try:
+                url = f"http://127.0.0.1:{port}/health"
+                urllib.request.urlopen(url, timeout=3).read()
+                return
+            except OSError:
+                pass
+        time.sleep(2)
     raise RuntimeError("server did not come up")
 
 
