@@ -63,6 +63,19 @@ const downloads: Shape<typeof zh> = {
   loadingTitle: "Loading",
   dir: "Models directory",
   pollError: "Download status is unavailable right now; showing the last data.",
+  "fit.size": "{size} to download · {free} free on disk",
+  "fit.noDisk":
+    "{size} to download needs {needed} of disk; only {free} is free",
+  "fit.fits": "Fits this Mac",
+  "fit.tight": "Tight on this Mac: little memory left for long prompts",
+  "fit.wont_fit": "Too large for this Mac",
+  "fit.weights": "weights {weights}, memory {memory}",
+  "fit.close": "Close",
+  "fit.confirmTitle": "This model does not fit this Mac",
+  "fit.confirmBody":
+    "{repo} can be downloaded, but it is not expected to load here.",
+  "fit.keep": "Don't download",
+  "fit.anyway": "Download anyway",
 };
 
 export default downloads;
