@@ -334,3 +334,30 @@ def test_a_voice_model_counts_as_in_use_between_two_sentences():
         return between, voice.has_active_requests()
 
     assert asyncio.run(run()) == (True, False)
+
+
+def test_each_sentence_is_read_in_the_language_of_the_reply_so_far():
+    class Reader(_Voice):
+        def __init__(self):
+            super().__init__()
+            self.codes = []
+
+        def text_language(self, text, voice, language, context=""):
+            return f"after {len(context)}"
+
+        async def synthesize_stream(self, text, lang_code=None, **kw):
+            self.codes.append(lang_code)
+            async for chunk in super().synthesize_stream(text):
+                yield chunk
+
+    async def run():
+        session, _, _ = _session(None)
+        voice = Reader()
+        session.registry.model_manager.list_entries()[0].engine = voice
+        feed = SentenceFeed()
+        feed.push("The first sentence. And the second. ")
+        feed.close()
+        await session._synthesize_audio_response(feed, "r", "i")
+        return voice.codes
+
+    assert asyncio.run(run()) == ["after 0", "after 19"]

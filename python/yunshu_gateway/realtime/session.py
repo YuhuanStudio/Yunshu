@@ -2814,9 +2814,13 @@ class RealtimeSession:
                         first: tuple[bytes, str] | None = None  # the reference so far
                         async for piece in _to_say(whole):
                             _hdr_stripped = False  # each synthesis has its own header
-                            async for chunk in engine.synthesize_stream(
-                                piece, **_tts_kw
-                            ):
+                            # one reading language for the reply, whatever one sentence looks like
+                            _kw = _tts_kw
+                            if reader := getattr(engine, "text_language", None):
+                                code = reader(piece, name, None, context=_said)
+                                if isinstance(code, str):
+                                    _kw = {**_tts_kw, "lang_code": code}
+                            async for chunk in engine.synthesize_stream(piece, **_kw):
                                 if chunk.get("error"):
                                     _spoken = None
                                     failed = True
