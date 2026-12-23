@@ -18,7 +18,7 @@ def _chunk(tmp_path):
 
 def _prefetch(monkeypatch, *files):
     monkeypatch.setattr(apc_prefetch, "looks_resident", lambda p: False)
-    apc_prefetch.DiskPrefetcher()._run(tuple(files))
+    apc_prefetch.DiskPrefetcher(apc_chunks.remove_if_same)._run(tuple(files))
 
 
 def test_a_damaged_chunk_is_removed_before_the_restore_reads_it(tmp_path, monkeypatch):
@@ -39,9 +39,30 @@ def test_a_whole_chunk_and_other_files_are_kept(tmp_path, monkeypatch):
 
 
 def test_a_read_error_is_not_damage(tmp_path):
-    assert not apc_chunks.chunk_damaged(tmp_path / "chunk_00.apcchunk", "00")
+    assert apc_chunks.damaged(tmp_path / "chunk_00.apcchunk") is None
     (tmp_path / "chunk_11.apcchunk").mkdir()  # opening it raises OSError
-    assert not apc_chunks.chunk_damaged(tmp_path / "chunk_11.apcchunk", "11")
+    assert apc_chunks.damaged(tmp_path / "chunk_11.apcchunk") is None
+
+
+def test_a_repair_between_the_check_and_the_delete_survives(tmp_path, monkeypatch):
+    path = _chunk(tmp_path)
+    good = path.read_bytes()
+    raw = bytearray(good)
+    raw[-1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    real = apc_chunks.damaged
+
+    def then_a_store_repairs_it(p):
+        seen = real(p)
+        new = tmp_path / "new.tmp"
+        new.write_bytes(good)
+        os.replace(new, p)  # what write_safetensors does
+        return seen
+
+    monkeypatch.setattr(apc_chunks, "damaged", then_a_store_repairs_it)
+    _prefetch(monkeypatch, path)
+    assert path.read_bytes() == good
+    assert [p.name for p in tmp_path.iterdir()] == [path.name]
 
 
 def test_a_chunk_already_in_the_page_cache_is_checked_too(tmp_path, monkeypatch):
@@ -50,5 +71,5 @@ def test_a_chunk_already_in_the_page_cache_is_checked_too(tmp_path, monkeypatch)
     raw[-1] ^= 0xFF
     path.write_bytes(bytes(raw))
     monkeypatch.setattr(apc_prefetch, "looks_resident", lambda p: True)
-    apc_prefetch.DiskPrefetcher()._run((path,))
+    apc_prefetch.DiskPrefetcher(apc_chunks.remove_if_same)._run((path,))
     assert not path.exists()

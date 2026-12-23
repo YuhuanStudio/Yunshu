@@ -1903,6 +1903,25 @@ class SpillDiskStore(DiskBlockStore):
         self._notify_write_callback(self._write_success_callback, len(block_hashes))
         return True
 
+    def discard_damaged(self, path, seen) -> None:
+        """The read-ahead thread found ``path`` (the file of stat ``seen``) damaged: delete it unless a store has
+        rewritten it meanwhile. The restore that wanted it is then a miss, and the next store writes it again."""
+        refs = self._chunks
+        with refs.lock if refs is not None else contextlib.nullcontext():
+            if not apc_chunks.remove_if_same(path, seen):
+                return
+        if not apc_chunks.is_chunk(path):
+            self.quarantine(path, "does not match its hash")
+            return
+        logger.warning("APC disk: %s does not match its hash, removed", path.name)
+        lineage = self.__dict__.get("_lineage")
+        if lineage is not None:
+            lineage.forget_chunk(
+                path.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
+            )
+        if self.budget is not None:
+            self.budget.forget(path)
+
     def quarantine(self, path, why: str) -> None:
         """Invalidate one persisted file: delete it and forget it, so it is never read
         again and the lookup that hit it prefills cold."""
@@ -7472,7 +7491,9 @@ class YunshuAPCManager(APCManager):
             return True
         prefetcher = self.__dict__.get("_prefetcher")
         if prefetcher is None:
-            prefetcher = self.__dict__["_prefetcher"] = apc_prefetch.DiskPrefetcher()
+            prefetcher = self.__dict__["_prefetcher"] = apc_prefetch.DiskPrefetcher(
+                self.disk.discard_damaged
+            )
         return prefetcher.ready(files)
 
     def probe_exact_length(

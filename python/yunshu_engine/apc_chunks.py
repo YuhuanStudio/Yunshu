@@ -19,6 +19,7 @@ Pure numpy and file I/O: the writer thread never runs an MLX op.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import struct
@@ -232,13 +233,34 @@ def read_failure_report(
 _VERIFIED: set[tuple[str, int, int]] = set()
 
 
-def chunk_damaged(path: Path, cid: str) -> bool:
-    """True only when the file was read and does not hold the bytes its name says; a missing file or a read error
-    (an unplugged drive) is not damage."""
+def damaged(path: Path) -> os.stat_result | None:
+    """The stat of the file when it was read and does not hold the bytes its name says (a chunk); None when it is
+    whole, not a chunk, missing or unreadable (an unplugged drive is not damage)."""
+    if not is_chunk(path):
+        return None
     try:
-        return not _proof(path, cid, None)
+        seen = path.stat()
+        ok = _proof(path, path.name[len(PREFIX) : -len(SUFFIX)], None)
+    except OSError:
+        return None
+    return None if ok else seen
+
+
+def remove_if_same(path: Path, seen: os.stat_result) -> bool:
+    """Delete ``path`` only if it is still the file ``seen`` was taken from. A store may rewrite a damaged file
+    under the same name at any moment, so the name is moved aside first (atomic) and what was moved is looked at;
+    a newer file is put back."""
+    aside = path.with_name(f"{path.name}.damaged.tmp")
+    try:
+        os.rename(path, aside)
+        same = aside.stat().st_ino == seen.st_ino
+        if not same:
+            with contextlib.suppress(FileExistsError):
+                os.link(aside, path)
+        aside.unlink()
     except OSError:
         return False
+    return same
 
 
 def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:

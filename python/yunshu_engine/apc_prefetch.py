@@ -80,21 +80,13 @@ def warm_files(files: Sequence[Path]) -> int:
     return total
 
 
-def drop_damaged_chunk(path: Path) -> None:
-    """A chunk the restore is about to take is checked (once per process, resident or not) against the hash in its name before the restore takes it (the
-    restore itself only checks shapes): a damaged one is removed, so the restore is a miss instead of wrong K/V,
-    and the next store writes it again."""
-    if apc_chunks.is_chunk(path) and apc_chunks.chunk_damaged(
-        path, path.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
-    ):
-        logger.warning("APC prefetch: %s does not match its hash; removed", path.name)
-        path.unlink(missing_ok=True)
-
-
 class DiskPrefetcher:
     """One worker thread (the SSD is one device) and a table of prefetches keyed by their file list."""
 
-    def __init__(self, ttl: float = READY_TTL_S) -> None:
+    def __init__(self, discard=None, ttl: float = READY_TTL_S) -> None:
+        # ``discard(path, stat)`` of the store: every file the restore is about to take is checked (once per
+        # process, resident or not; the restore itself only checks shapes) and a damaged one is handed to it
+        self._discard = discard
         self._pool = concurrent.futures.ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="apc-prefetch"
         )
@@ -137,7 +129,10 @@ class DiskPrefetcher:
             n = 0
             for path in key:
                 n += warm_files([path])
-                drop_damaged_chunk(Path(path))
+                if self._discard is not None:
+                    seen = apc_chunks.damaged(Path(path))
+                    if seen is not None:
+                        self._discard(Path(path), seen)
         except Exception:
             logger.warning("APC prefetch failed", exc_info=True)
             return 0
