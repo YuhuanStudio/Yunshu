@@ -459,3 +459,28 @@ async def test_memory_growth_while_a_model_loads_is_no_baseline(tmp_path):
     await poller.tick()
     assert len(poller.watch.samples) <= 1
     await client.aclose()
+
+
+def test_an_engine_on_this_mac_is_read_as_its_operator(tmp_path):
+    """The resident console holds an inference key, which is refused the host telemetry: the history had none."""
+    engine, clock, seen = FakeEngine(), Clock(), []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        keyed = "authorization" in request.headers
+        seen.append((request.url.path, keyed))
+        if request.url.path == "/v1/yunshu/host" and keyed:
+            return httpx.Response(403, json={})
+        if request.url.path == "/v1/yunshu/requests/recent" and not keyed:
+            return httpx.Response(401, json={})  # a route that asks for the key gets it
+        return engine.handler(request)
+
+    store = HistoryStore(tmp_path / "h.sqlite", FIELDS, clock=clock, flush_s=3600)
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(handler), base_url="http://127.0.0.1:8000"
+    )
+    poller = Poller(
+        "http://127.0.0.1:8000", store, client=client, clock=clock, token="k"
+    )
+    run(poller.tick())
+    assert ("/v1/yunshu/host", False) in seen and ("/v1/yunshu/host", True) not in seen
+    assert ("/v1/yunshu/requests/recent", True) in seen
