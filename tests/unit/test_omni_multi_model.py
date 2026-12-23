@@ -24,6 +24,9 @@ def _registry(entries, leased):
         def list_entries(self):
             return entries
 
+        def get_entry(self, model_id):
+            return next((e for e in entries if e.model_id == model_id), None)
+
         @contextlib.asynccontextmanager
         async def lease(self, model_id):
             leased.append(model_id)
@@ -40,6 +43,7 @@ def _entry(model_id, engine, loaded=True):
 def fresh(monkeypatch):
     monkeypatch.delenv("YUNSHU_OMNI_MODEL", raising=False)
     monkeypatch.setattr(omni, "_omni_engine", None)
+    monkeypatch.setattr(omni, "_omni_source", None)
 
 
 def test_a_loaded_manager_model_with_a_talker_is_used_and_leased():
@@ -70,6 +74,34 @@ def test_nothing_loaded_that_speaks_is_still_a_503():
     from fastapi import HTTPException
 
     reg = _registry([_entry("omni", _engine(), loaded=False)], [])
+    with pytest.raises(HTTPException) as got:
+        omni._get_omni_engine(reg)
+    assert got.value.status_code == 503
+
+
+def test_an_unloaded_model_is_let_go_at_once_and_not_served_again():
+    import gc
+    import weakref
+
+    from fastapi import HTTPException
+
+    from yunshu_engine.model_manager import notify_state_change
+
+    class _Model:
+        has_talker = True
+
+    speaking = _engine()
+    speaking._model = _Model()
+    ref = weakref.ref(speaking._model)
+    entry = _entry("omni", speaking)
+    reg = _registry([entry], [])
+    held = omni._get_omni_engine(reg)  # a session may keep the object past the reply
+
+    entry.is_loaded, entry.engine = False, None
+    del speaking
+    notify_state_change()  # what the manager does at an unload
+    gc.collect()
+    assert ref() is None and held.model is None
     with pytest.raises(HTTPException) as got:
         omni._get_omni_engine(reg)
     assert got.value.status_code == 503

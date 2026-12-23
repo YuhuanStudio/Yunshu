@@ -25,7 +25,7 @@ import os
 import tempfile
 import threading
 from contextlib import suppress
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
 
 import numpy as np
@@ -33,7 +33,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from yunshu_engine import settings
+from yunshu_engine import model_manager, settings
 from yunshu_engine.paths import confine_local_media
 from yunshu_gateway.auth_guard import check_permission as _check_permission
 from yunshu_gateway.x_yunshu import CACHE_STORE_HEADER, cache_store_off
@@ -171,6 +171,28 @@ AUDIO_SAMPLE_RATE = 24000  # Qwen3-Omni Talker output
 
 # Module-level singleton (single consumer; one resident omni model).
 _omni_engine = None
+# (model manager, model id) of the loaded model the singleton adopted, so its unload can let it go
+_omni_source: tuple[Any, str] | None = None
+
+
+def _drop_unloaded() -> None:
+    """Forget an adopted model the manager has unloaded: the voice path must not keep its weights alive (an
+    unload would free nothing) or serve the next request from it."""
+    global _omni_engine, _omni_source
+    if _omni_source is None:
+        return
+    manager, model_id = _omni_source
+    entry = manager.get_entry(model_id)
+    if entry is not None and entry.is_loaded:
+        return
+    held, _omni_engine, _omni_source = _omni_engine, None, None
+    if (
+        held is not None
+    ):  # also for a caller that still holds the object (a realtime session's last reply)
+        held.model = held.processor = held._runner = None
+
+
+model_manager.state_listeners.append(_drop_unloaded)
 
 
 def _speaks(engine) -> bool:
@@ -216,7 +238,8 @@ def _served_suppress_ids(engine) -> list[int] | None:
 
 
 def _get_omni_engine(registry: EngineRegistry):
-    global _omni_engine
+    global _omni_engine, _omni_source
+    _drop_unloaded()
     served, model_id = _speakable_engine(registry)
     # a shared model that was reloaded or evicted is no longer the one the singleton holds
     if (
@@ -236,6 +259,7 @@ def _get_omni_engine(registry: EngineRegistry):
             if model_id is not None:
                 manager = registry.model_manager
                 lease = functools.partial(manager.lease, model_id)
+                _omni_source = (manager, model_id)
             _omni_engine = OmniEngine(
                 model=served._model,
                 processor=served._processor,
