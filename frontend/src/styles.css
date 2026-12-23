@@ -674,3 +674,9 @@ html[data-island-from="bottom"] [data-yunui="status-island"] > div {
 [data-yunui="chat-composer"] > div:last-child > div:last-child {
   margin-left: auto;
 }
+
+/* Light theme: the third chart colour (teal) is 2.8:1 on a white card, below the 3:1 a line needs. The same hue a
+   step darker, 4.1:1. (Belongs in YunUI's chart palette: proposed there.) */
+:root:not(.dark, .true-black) {
+  --chart-3: #178f66;
+}
