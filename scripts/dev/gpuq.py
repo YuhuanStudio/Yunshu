@@ -436,27 +436,19 @@ def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
         print(f"gpuq: overrun watch failed: {exc}", file=sys.stderr)
 
 
+# What a job IS, as opposed to what happened to it: a requeued copy carries all of it. Every key ``submit`` writes is in one of these two
+# (tests/unit/test_gpuq_job_record.py), so a new option cannot be lost silently (gate, short, workload and the request were: Q9).
+JOB_SPEC = (
+    "device requested_device m3_refused label cmd cwd env timeout_s timeout_note stall_s priority priority_requested own_priority gate "
+    "short serving_ok mem_gb mem_requested_gb workload outputs expect_complete quiet contention_config"
+).split()
+RUN_STATE = "id remote_host rc pid contended submitted state".split()
+
+
 def _requeue(job: dict, path: Path) -> str:
     """Stop a backlog job (through the cancel path) and queue a fresh copy of it."""
     raw = _read(path)
-    keep = [
-        "device",
-        "requested_device",
-        "label",
-        "cmd",
-        "cwd",
-        "env",
-        "timeout_s",
-        "stall_s",
-        "priority",
-        "serving_ok",
-        "mem_gb",
-        "outputs",
-        "expect_complete",
-        "quiet",
-        "contention_config",
-    ]
-    clone = {k: raw[k] for k in keep if k in raw}
+    clone = {k: raw[k] for k in JOB_SPEC if k in raw}
     cmd = list(clone.get("cmd") or [])
     if (
         gpuq_preflight.program(cmd) == "yunshu_verify session"
