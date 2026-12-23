@@ -28,6 +28,8 @@ from typing import Any, ClassVar, Self, cast
 import mlx.core as mx
 import mlx.nn as nn
 
+from yunshu_engine.mrope import rows_positions
+
 from .attn_plain import head_counts
 from .protocol import Invariance, KVSpec
 from .registry import register
@@ -315,7 +317,9 @@ class StagedGQA:
             position_ids = mx.tile(base + steps, (3, 1, 1))
         return cast(
             tuple[mx.array, mx.array],
-            self.rope.apply_rotary(q, k, position_ids, unsqueeze_dim=1),
+            self.rope.apply_rotary(
+                q, k, rows_positions(position_ids, q.shape[0]), unsqueeze_dim=1
+            ),
         )
 
     def _native_mrope(

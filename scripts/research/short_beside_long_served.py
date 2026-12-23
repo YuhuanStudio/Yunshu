@@ -74,12 +74,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         try:
             served.wait_up(proc, port)
-            served.stream(port, short(0), 8)
-            alone = [served.stream(port, short(i), 8) for i in (1, 2, 3)]
+            model = served.model_name(port)
+            served.stream(port, model, short(0), 8)
+            alone = [served.stream(port, model, short(i), 8) for i in (1, 2, 3)]
             with cf.ThreadPoolExecutor(1) as pool:
                 long = pool.submit(
                     served.stream,
                     port,
+                    model,
                     [
                         {
                             "role": "user",
@@ -91,7 +93,9 @@ def main(argv: list[str] | None = None) -> int:
                 time.sleep(args.after)
                 shorts = []
                 while not long.done() and len(shorts) < 12:
-                    shorts.append(served.stream(port, short(10 + len(shorts)), 8))
+                    shorts.append(
+                        served.stream(port, model, short(10 + len(shorts)), 8)
+                    )
                     time.sleep(1.0)
                 big = long.result()
         finally:

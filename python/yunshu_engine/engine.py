@@ -2810,6 +2810,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         return getattr(self, "_tokenizer", None)
 
     @property
+    def processor(self) -> Any:
+        """The loaded multimodal processor (None before load, and for a text model)."""
+        return getattr(self, "_processor", None)
+
+    @property
     def hf_model(self) -> Any:
         """The loaded language-model object (None before load)."""
         return getattr(self, "_model", None)

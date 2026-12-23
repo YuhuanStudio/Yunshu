@@ -75,6 +75,7 @@ requires = ["settings_host"]
 tiers = ["release"]
 est_s = 8
 env = {YUNSHU_REPEAT_STOP_TOKENS = "8"}
+max_tokens_exact = true  # an exact output-token count is asserted: never scaled
 step = [
   {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "no no no no no no no no no no no no", max_tokens = 64, temperature = 0}, expect = [{status = 200}, {json = "choices.0.finish_reason", eq = "length"}, {json = "usage.completion_tokens", lte = 40}]},
 ]

@@ -30,6 +30,10 @@ The mode is resolved the way the request is rendered: Anthropic `thinking` (`ena
 
 Values are copied from the Hugging Face model cards (general-task sets; the cards' coding sets are not used). Other models fall through to `generation_config.json`, then the API default.
 
+## Ending a reply that repeats itself
+
+Off by default, because it changes output. With `YUNSHU_REPEAT_STOP_TOKENS=N`, a reply that has repeated one block at least three times over `N` tokens ends with `finish_reason: "length"` and `x_yunshu.stopped_by: "repeat"`. 512 is a sensible value; small values cut code and tables with many equal lines.
+
 ## See and change it
 
 - Every response reports `x_yunshu.sampling`: the values, the mode, why that mode, and the source of each field (`request`, `model_card`, `generation_config`, `api_default`).

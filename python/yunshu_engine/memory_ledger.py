@@ -37,6 +37,7 @@ from enum import StrEnum
 from typing import Any, Protocol, cast
 
 from . import settings
+from .apc.shared_budget import SharedBudget
 from .idle_memory import IdleMemory, gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -105,6 +106,11 @@ class _Source:
     order: int
     # bytes this cache has given back that are not free yet (the SSD writer still holds them)
     coming: Callable[[], int] | None = None
+
+
+# How long a model counts as expected back after a reply that called tools. 4,889 such replies served 12-17 to 12-23:
+# the next turn came within 541 s in 90 % of them, and 1,800 s would cover 1 % more.
+AGENT_TURN_S = 600.0
 
 
 # How long an eviction after a load waits for bytes the SSD writer still holds.
@@ -193,6 +199,10 @@ class MemoryLedger:
         self._admitting = (
             0  # non-LLM requests between their admit verdict and their workspace lease
         )
+        # the RAM budget the prefix caches of all loaded models share
+        self.caches = SharedBudget(clock, lambda: self.total(Kind.WEIGHTS))
+        # owner -> (when, prompt tokens) of each reply whose tool calls an agent is running now
+        self._agent_turns: dict[str, list[tuple[float, int]]] = {}
         self._yieldable: dict = {}  # owner -> bytes background rows hold and would give up
         self._committed: dict[str, Callable[[], int]] = {}
         self._scopes = 0
@@ -278,6 +288,7 @@ class MemoryLedger:
     def unregister_source(self, owner: str) -> None:
         with self._lock:
             self._sources.pop(owner, None)
+        self.caches.leave(owner)
 
     def evictable_bytes(self) -> int:
         with self._lock:
@@ -618,6 +629,30 @@ class MemoryLedger:
         with self._lock:
             self._grants = [g for g in self._grants if g[1] > nbytes]
             self._grants.append((now, nbytes))
+
+    def note_reply(self, owner: str, prompt_tokens: int, *, goes_on: bool) -> None:
+        """An interactive reply of ``owner`` has ended. ``goes_on``: it called tools, so the client sends the next turn when
+        they are done. The reply answers the turn before it, taken to be the longest one not longer than itself."""
+        now = self._clock()
+        with self._lock:
+            turns = self._agent_turns.get(owner, [])
+            turns = [t for t in turns if t[0] > now - AGENT_TURN_S]
+            before = max(
+                (t for t in turns if t[1] <= prompt_tokens),
+                key=lambda t: t[1],
+                default=None,
+            )
+            if before is not None:
+                turns.remove(before)
+            if goes_on:
+                turns.append((now, prompt_tokens))
+            self._agent_turns[owner] = turns
+
+    def expected_back_s(self, owner: str) -> float:
+        """For how long yet an agent's next turn is expected at ``owner``; 0: none is."""
+        with self._lock:
+            last = max((t[0] for t in self._agent_turns.get(owner, ())), default=None)
+        return 0.0 if last is None else max(0.0, last + AGENT_TURN_S - self._clock())
 
     def standing_reserve(self) -> int:
         """The largest interactive grant of a conversation that may still go on (``YUNSHU_APC_CONVERSATION_IDLE_S``):

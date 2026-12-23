@@ -30,6 +30,7 @@ from typing import Any, cast
 import mlx.core as mx
 
 from yunshu_engine import engagement, fallbacks
+from yunshu_engine.mrope import rows_positions
 
 _C_ATTN_CHAIN_EPILOGUE = engagement.cheap("attn_chain.epilogue")
 _C_ATTN_CHAIN_PROLOGUE = engagement.cheap("attn_chain.prologue")
@@ -222,6 +223,7 @@ def qk_norm_rope(
     """``(queries [B, H, L, D], keys [B, Hkv, L, D])``: both RMS-normed and rotated in one launch."""
     rope = at.rotary_emb
     b, length, _ = q_proj_output.shape
+    position_ids = rows_positions(position_ids, b)
     heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
     dim = int(keys.shape[-1]) // kv
     tg = _threads(dim)

@@ -29,6 +29,8 @@ from yunshu_engine.arch.qwen4.kernels import (  # noqa: E402
 HIDDEN, HEADS, KV_HEADS, HEAD_DIM = 2048, 16, 2, 256
 # row: the prefix its cache starts with. The indexer is dense up to 2052 tokens.
 LENGTHS = {"a": 2600, "b": 3001, "c": 3407, "d": 1500}
+PICTURE = "p"  # a picture row: positions in three axes
+LENGTHS |= {PICTURE: 2700} | {r: 2500 + 7 * i for i, r in enumerate("efghijklm")}
 # one step after another: {row: window width}
 STEPS = [
     {"a": 2, "b": 4},
@@ -37,6 +39,8 @@ STEPS = [
     {"b": 2, "c": 2, "d": 2},  # d joins, still dense
     {"a": 4, "b": 4, "c": 2, "d": 2},
     {"a": 2, "b": 2, "c": 2, "d": 2},
+    {"a": 2, "p": 2, "b": 2},  # the picture row beside two text rows
+    {r: 1 for r in "abcdefghijklm"},  # 13 rows: more than the score kernel's banks
 ]
 
 
@@ -136,6 +140,8 @@ def test_batched_steps_equal_the_rows_on_their_own(served):
         def inputs(caches, r, windows=windows, widths=widths):
             start = caches[r].offset
             position = (start + mx.arange(widths[r], dtype=mx.int32))[None]
+            if r == PICTURE:
+                position = mx.broadcast_to(position[None], (3, 1, widths[r]))
             mask = language._create_qwen3_5_attention_mask(windows[r], caches[r])
             return position, mask
 

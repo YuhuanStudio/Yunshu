@@ -63,6 +63,7 @@ def _clean(monkeypatch):
         list_entries=lambda: ENTRIES,
         effective_keep_alive=lambda e: None,
         taken_from=lambda e: None,
+        expected_back_s=lambda e: 0.0,
         expires_in=lambda e: None,
     )
     monkeypatch.setattr(registry(), "model_manager", manager)
