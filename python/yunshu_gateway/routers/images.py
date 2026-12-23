@@ -239,8 +239,8 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
         ) from None
     images_data = []
     _steps = req.num_inference_steps or getattr(img_engine, "default_steps", 4)
-    # client-disconnect cancellation for the control-image branch (the plain t2i
-    # branch is fast 4-step and left as-is). Register once; unregister in finally.
+    # client-disconnect cancellation: a many-step model and ``n`` pictures are not computed for nobody.
+    # Register once; unregister in finally.
     from ..modality_metrics import note
 
     note(model=req.model)
@@ -270,14 +270,21 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                 if png_bytes is None:  # client disconnected → stop the n-loop
                     break
             else:
-                png_bytes = await img_engine.generate_image(
-                    prompt=req.prompt,
-                    width=width,
-                    height=height,
-                    num_inference_steps=_steps,
-                    seed=_seed,
-                    background=req.background,
+                png_bytes = await run_with_disconnect_guard(
+                    request,
+                    img_engine.generate_image(
+                        prompt=req.prompt,
+                        width=width,
+                        height=height,
+                        num_inference_steps=_steps,
+                        seed=_seed,
+                        background=req.background,
+                        cancel_event=_img_cancel,
+                    ),
+                    cancel_event=_img_cancel,
                 )
+                if png_bytes is None:  # client disconnected → stop the n-loop
+                    break
 
             b64 = base64.b64encode(png_bytes).decode("ascii")
             if req.response_format == "b64_json":
@@ -410,6 +417,7 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
             or getattr(img_engine, "default_steps", 4),
             seed=_stream_seed,
             preview_interval=req.preview_interval,
+            cancel_event=_cancel_event,
         ):
             if _cancel_event is not None and _cancel_event.is_set():
                 yield f"data: {json.dumps({'type': 'cancelled'})}\n\n"
@@ -428,6 +436,10 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
                 yield f"data: {json.dumps({'step': chunk['step'], 'total_steps': chunk['total_steps'], 'progress': chunk['progress'], 'image': b64, 'is_final': False, 'is_preview': True})}\n\n"
             elif not chunk.get("is_final"):
                 yield f"data: {json.dumps({'step': chunk['step'], 'total_steps': chunk['total_steps'], 'progress': chunk['progress'], 'is_final': False})}\n\n"
+        # cancelled between two steps: the engine ends without another chunk
+        if _cancel_event is not None and _cancel_event.is_set():
+            yield f"data: {json.dumps({'type': 'cancelled'})}\n\n"
+            yield "data: [DONE]\n\n"
 
     from ..streaming import with_sse_keepalive
 
@@ -665,6 +677,10 @@ async def create_image_variation(request: Request) -> JSONResponse:
         )
     except MemoryError:
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e)) from None
+    except ValueError as e:  # e.g. more reference images than the model takes
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
         logger.error(f"Image variation error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Image variation failed") from None
@@ -837,6 +853,10 @@ async def create_image_edit(request: Request) -> JSONResponse:
         )
     except MemoryError:
         raise HTTPException(status_code=507, detail="Out of GPU memory") from None
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e)) from None
+    except ValueError as e:  # e.g. more reference images than the model takes
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
         logger.error(f"Image edit error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Image edit failed") from None
