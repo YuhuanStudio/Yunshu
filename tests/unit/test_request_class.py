@@ -26,7 +26,7 @@ CHAT = "/v1/chat/completions"
 IMAGE = "/v1/images/generations"
 
 
-def call(path, *, key_background=False, header=None, during=None):
+def call(path, *, key_background=False, header=None, hint=None, during=None):
     """Run one request through the class layer; what the app saw, and the messages sent."""
     seen, sent = {}, []
     info = RequestInfo("r", "POST", path)
@@ -45,7 +45,10 @@ def call(path, *, key_background=False, header=None, during=None):
         "type": "http",
         "method": "POST",
         "path": path,
-        "headers": [(b"x-yunshu-class", header.encode())] if header else [],
+        "headers": [
+            *([(b"x-yunshu-class", header.encode())] if header else []),
+            *([(b"x-claude-code-request-class", hint.encode())] if hint else []),
+        ],
         "state": {
             "principal": Principal(
                 "key", frozenset({"infer"}), "k", "k", background=key_background
@@ -88,6 +91,23 @@ def test_background_by_key_or_header(key_background, header, reason):
     seen, _ = call(CHAT, key_background=key_background, header=header)
     assert (seen["priority"], seen["reason"], seen["present"]) == (-1, reason, False)
     assert seen["detached"] == -1 and seen["generation"] == -1
+
+
+@pytest.mark.parametrize(
+    "hint,header,key_background,reason",
+    [
+        ("subagent", None, False, "claude-code-subagent"),
+        (" Subagent", None, False, "claude-code-subagent"),
+        ("main", None, False, None),
+        ("teammate", None, False, None),
+        ("main", None, True, "key"),  # a hint never raises
+        ("main", "background", False, "header"),
+        ("subagent", "interactive", False, None),  # the user's own word goes first
+    ],
+)
+def test_claude_codes_hint_only_lowers(hint, header, key_background, reason):
+    seen, _ = call(CHAT, key_background=key_background, header=header, hint=hint)
+    assert (seen["priority"], seen["reason"]) == (-1 if reason else 0, reason)
 
 
 def test_unknown_class_is_a_client_error():

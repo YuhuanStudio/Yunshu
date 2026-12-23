@@ -1,7 +1,7 @@
 """The class of a request: ``interactive`` (the default) or ``background``.
 
 A client can only lower itself: its API key is marked ``class: background``, or it sends
-``X-Yunshu-Class: background``. The Batch API worker and the evals runner send the header on every line. Background
+``X-Yunshu-Class: background``, or it is Claude Code and names the request a subagent's. The Batch API worker and the evals runner send the header on every line. Background
 rows run only while no interactive request is present and give their memory up to one that needs it (``serving/work_scheduler.py`` has the rule).
 """
 
@@ -20,25 +20,30 @@ from .modality_metrics import MODALITY_PATHS
 CLASS_HEADER = "X-Yunshu-Class"
 BACKGROUND = {CLASS_HEADER: "background"}
 _HEADER = CLASS_HEADER.lower().encode()
+# Claude Code (after 2.1.336) names its requests ``main`` or ``subagent``: a hint, so any other value says nothing
+_CLAUDE_CODE_HEADER = b"x-claude-code-request-class"
 _IDLE_POLL_S = 0.05
 _RETRY_MIN_S = 1.0
 
 
-def header_class(raw: bytes | None) -> str | None:
-    """The class named by the header value, None when absent. ValueError (the message for the client) when unknown."""
+def named_class(headers: dict[bytes, bytes]) -> tuple[str | None, str]:
+    """The class the request's headers name and where from: ours before the client's hint. None when they name none.
+    ValueError (the message for the client) when ours has an unknown value."""
+    raw = headers.get(_HEADER)
     if raw is None:
-        return None
+        hint = headers.get(_CLAUDE_CODE_HEADER, b"").strip().lower()
+        return ("background" if hint == b"subagent" else None), "claude-code-subagent"
     value = raw.decode("latin-1").strip().lower()
     if value not in POLICY.CLASSES:
         raise ValueError(
             f"{CLASS_HEADER} must be one of {', '.join(POLICY.CLASSES)}, got {value[:40]!r}"
         )
-    return value
+    return value, "header"
 
 
-def says_background(raw: bytes | None) -> bool:
+def says_background(headers: dict[bytes, bytes]) -> bool:
     try:
-        return header_class(raw) == "background"
+        return named_class(headers)[0] == "background"
     except ValueError:
         return False
 
@@ -63,7 +68,7 @@ class RequestClassMiddleware:
             await self.app(scope, receive, send)
             return
         try:
-            named = header_class(dict(scope.get("headers") or []).get(_HEADER))
+            named, source = named_class(dict(scope.get("headers") or []))
         except ValueError as exc:
             from .error_envelope import format_error_response
 
@@ -74,7 +79,7 @@ class RequestClassMiddleware:
         reason = (
             "key"
             if getattr(principal, "background", False)
-            else "header"
+            else source
             if named == "background"
             else None
         )
