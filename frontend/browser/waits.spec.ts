@@ -80,3 +80,19 @@ test("a diagnostics row with a complaint links to where it is put right", async 
     page.getByTestId("fix-engine").getByRole("button"),
   ).toBeVisible();
 });
+
+for (const [locale, phrase] of [
+  ["en", "Swap grew by 1.2 GiB"],
+  ["zh-CN", "交换空间增加 1.2 GiB"],
+  ["zh-TW", "交換空間增加 1.2 GiB"],
+] as const) {
+  test(`wait reasons in ${locale}`, async ({ page }) => {
+    await page.addInitScript(
+      (locale) => localStorage.setItem("yunshu.console.locale", locale),
+      locale,
+    );
+    await waitingEngine(page);
+    await page.goto("/console/#/diagnostics");
+    await expect(page.getByTitle("swap grew 1.2 GiB")).toContainText(phrase);
+  });
+}
