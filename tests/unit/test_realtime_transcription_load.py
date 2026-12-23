@@ -120,3 +120,34 @@ def test_an_unknown_name_with_nothing_loaded_is_an_error_at_once():
     assert not loads
     codes = [e["error"].get("code") for e in before if e["type"] == "error"]
     assert codes == ["model_not_found"]
+
+
+def test_a_transcription_connection_is_not_told_there_is_no_chat_model():
+    """The connect-time warning is for a session that will answer."""
+
+    class _Connection(_Socket):
+        async def accept(self, *args, **kwargs):
+            pass
+
+        async def close(self, *args, **kwargs):
+            pass
+
+        async def receive(self):
+            return {"type": "websocket.disconnect", "code": 1000}
+
+        async def receive_text(self):
+            from fastapi import WebSocketDisconnect
+
+            raise WebSocketDisconnect(1000)
+
+    async def go(kind):
+        reg = registry()
+        reg.model_manager = _Manager()
+        sent: list[dict] = []
+        session = RealtimeSession(_Connection(sent), reg)
+        session._secret_kind = kind
+        await asyncio.wait_for(session.run(), 10)
+        return [e["type"] for e in sent]
+
+    assert "error" not in asyncio.run(go("transcription"))
+    assert "error" in asyncio.run(go("realtime"))

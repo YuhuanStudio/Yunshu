@@ -143,6 +143,7 @@ class Chat:
             "model": model,
             "stream": True,
             "max_tokens": 6000,
+            "chat_template_kwargs": {"enable_thinking": False},
             "temperature": 0,
             "messages": [
                 {"role": "user", "content": "Write the numbers 1 to 2000 in words."}
@@ -176,6 +177,15 @@ class Chat:
         while not self.marks:
             if time.time() > end or not self._thread.is_alive():
                 raise RuntimeError("the chat model never answered")
+            time.sleep(0.1)
+
+    def wait_alive(self, after: float) -> None:
+        """The reply must still be going after ``after``: a chunk newer than it."""
+        end = time.time() + 30
+        while not self.marks or self.marks[-1][0] <= after:
+            if time.time() > end or not self._thread.is_alive():
+                last = self.marks[-1][0] - after if self.marks else None
+                raise RuntimeError(f"the chat reply ended early (last chunk {last} s)")
             time.sleep(0.1)
 
     def close(self) -> None:
@@ -283,6 +293,8 @@ def main(argv: list[str]) -> int:
                     alone = rate_between(reply.marks, t0, t0 + 8)
                     got = transcribe_live(port, name, pcm)
                     start, stop = got.pop("window")
+                    # a reply that ended early would read as a stalled one
+                    reply.wait_alive(stop)
                     got["chat_chars_per_s"] = {
                         "alone": alone,
                         "during_speech": rate_between(reply.marks, start, stop),

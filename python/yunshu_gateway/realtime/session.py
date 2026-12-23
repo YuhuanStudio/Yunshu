@@ -608,7 +608,8 @@ class RealtimeSession:
         )
 
         # Warn if no engine is available — prevents silent failures on response.create
-        if self._resolve_engine() is None:
+        # (a transcription session needs none: it loads the transcriber it names)
+        if self._secret_kind != "transcription" and self._resolve_engine() is None:
             await self.send_event(
                 events._event(
                     RealtimeEvent.ERROR,
