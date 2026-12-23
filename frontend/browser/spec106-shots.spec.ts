@@ -17,6 +17,7 @@ for (const theme of ["light", "dark"])
       await page.screenshot({
         path: `${dir}/unload-${width}-${theme}.png`,
         fullPage: true,
+        animations: "disabled",
       });
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toBeHidden();
@@ -30,6 +31,7 @@ for (const theme of ["light", "dark"])
       await page.screenshot({
         path: `${dir}/load-${width}-${theme}.png`,
         fullPage: true,
+        animations: "disabled",
       });
       await waitingEngine(page);
       await page.goto("/console/#/diagnostics");
@@ -37,41 +39,41 @@ for (const theme of ["light", "dark"])
       await page.screenshot({
         path: `${dir}/waits-${width}-${theme}.png`,
         fullPage: true,
+        animations: "disabled",
       });
       await page.goto("/console/#/settings");
-      await page
-        .locator('input[type="file"]')
-        .setInputFiles({
-          name: "backup.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(
-            JSON.stringify({
-              kind: "yunshu.playground",
-              schema: 1,
-              presets: [
-                {
-                  id: "one",
-                  name: "Example",
-                  system: "",
-                  temperature: 0.7,
-                  maxTokens: null,
-                  thinking: "auto",
-                  format: "text",
-                  model: "m",
-                },
-              ],
-              history: [],
-              modelDefaults: {},
-            }),
-          ),
-        });
+      await page.locator('input[type="file"]').setInputFiles({
+        name: "backup.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(
+          JSON.stringify({
+            kind: "yunshu.playground",
+            schema: 1,
+            presets: [
+              {
+                id: "one",
+                name: "Example",
+                system: "",
+                temperature: 0.7,
+                maxTokens: null,
+                thinking: "auto",
+                format: "text",
+                model: "m",
+              },
+            ],
+            history: [],
+            modelDefaults: {},
+          }),
+        ),
+      });
       await expect(page.getByText("將新增 1 項，取代 0 項。")).toBeVisible();
       await page
-        .getByText("備份 Playground", { exact: true })
+        .getByRole("button", { name: "還原", exact: true })
         .scrollIntoViewIfNeeded();
       await page.screenshot({
         path: `${dir}/backup-${width}-${theme}.png`,
         fullPage: true,
+        animations: "disabled",
       });
     });
   }
