@@ -20,6 +20,8 @@ SERVER_CELLS = [c for c in load_cells() if "server" in c.target]
 # A whitespace tokenizer and no chat template cannot answer these; a model session does.
 MODEL_ONLY = {
     "tokenizer_wire",
+    # a server started with the setting, and a model that repeats itself
+    "setting_yunshu_repeat_stop_tokens_8",
     # countTokens renders the real chat template (generate / stream / error legs: tests/unit/test_gemini_api.py)
     "gemini_wire",
     "responses_input_tokens",
