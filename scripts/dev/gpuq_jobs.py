@@ -280,12 +280,22 @@ def _patch_job(path: Path, **kw) -> None:
             _write(path, data)
 
 
+# A lead speed window raises its jobs to this priority after pausing production for them.
+WINDOW_PRIORITY = int(os.environ.get("GPUQ_WINDOW_PRIORITY", 9))
+
+
 def _reprioritize(path: Path, priority: int) -> bool:
     """Set a still-pending job's priority; False when it has started, finished or was cancelled."""
     with job_lock(path):
         data = _read(path)
         if not data or data.get("state") != "pending" or data.get("cancel"):
             return False
+        # what the owner gave the job: a window raises jobs to WINDOW_PRIORITY and must still tell new work from the backlog
+        before = int(data.get("priority", 0))
+        if priority < WINDOW_PRIORITY:
+            data["own_priority"] = priority
+        else:
+            data.setdefault("own_priority", before if before < WINDOW_PRIORITY else 0)
         data["priority"] = priority
         data["priority_requested"] = priority
         data["raised"] = clock.now()

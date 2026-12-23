@@ -21,6 +21,7 @@ from gpuq_contention import (
 from gpuq_jobs import (
     DEFAULT_MEM_GB,
     FINAL,
+    WINDOW_PRIORITY,
     _archived,
     _is_short,
     _jobs,
@@ -230,6 +231,11 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
         head.get("priority", 0)
     ):
         return winner
+    return _memory_hold(head, winner, now)
+
+
+def _memory_hold(head: dict, winner, now: float):
+    """None while ``head`` still waits for the last job's memory to come back (MEM_HOLD_MAX_S), then ``winner``."""
     started = head.get("mem_hold_started")
     if started is None:
         started = now
@@ -254,9 +260,6 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
 RESERVE_S = float(os.environ.get("GPUQ_RESERVE_S", 2 * 3600))
 RESERVE_MAX_S = float(os.environ.get("GPUQ_RESERVE_MAX_S", 3 * 3600))
 RESERVE_WINDOW_S = float(os.environ.get("GPUQ_RESERVE_WINDOW_S", 12 * 3600))
-# A lead speed window raises its jobs to this priority after pausing production for them; a reservation held by a job outside the
-# window must not idle the freed machine (12-20 window 235: a 100 GB p-3 job's reservation drained the lane for the whole window).
-WINDOW_PRIORITY = int(os.environ.get("GPUQ_WINDOW_PRIORITY", 9))
 RESERVE_MIN_GB = float(
     os.environ.get("GPUQ_RESERVE_MIN_GB", 60)
 )  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
@@ -266,7 +269,61 @@ RESERVE_MIN_GB = float(
 WINDOW_OPENING_S = float(os.environ.get("GPUQ_WINDOW_OPENING_S", 600))
 
 
-def _mark_window(jobs: list[dict], gate: ServingGate, now: float) -> None:
+# Inside a window a job of the owner's priority >= 0 counts as new work for this long; older ones are backlog.
+WINDOW_FRESH_S = float(os.environ.get("GPUQ_WINDOW_FRESH_S", 12 * 3600))
+
+
+def window_first(cfg: dict) -> list[str]:
+    """Job ids a window must run before anything else, in this order: one per line in the file ``window_first`` of serving.json names
+    (default $GPUQ_DIR/WINDOW_FIRST). Read at every admission, so a line added while the window is open counts at the next job."""
+    path = Path(cfg.get("window_first") or paths.root / "WINDOW_FIRST")
+    try:
+        lines = path.expanduser().read_text().splitlines()
+    except OSError:
+        return []
+    return [w[0] for line in lines if (w := line.split("#")[0].split())]
+
+
+def _window_rank(jobs: list[dict], first: list[str], now: float):
+    """Sort key of the pending jobs of an open window: the WINDOW_FIRST list in its order, then new work (the owner's priority >= 0,
+    submitted within WINDOW_FRESH_S), then the backlog. 2026-12-23: every raised job counted as p9, so quality jobs of the day before
+    ran for 20 minutes while the listed jobs and new p0 jobs waited."""
+    place = {jid: i for i, jid in enumerate(first)}
+    last: dict[str, float] = {}
+    for j in jobs:
+        if j.get("started") and _lane(j) == "m5":
+            last[_owner(j)] = max(last.get(_owner(j), 0.0), j["started"])
+
+    def rank(j: dict) -> tuple:
+        if j["id"] in place:
+            return (0, place[j["id"]])
+        own = int(j.get("own_priority", j.get("priority", 0)))
+        new = own >= 0 and now - j.get("submitted", now) < WINDOW_FRESH_S
+        # inside a group as outside a window: priority, verdict jobs, short checks, the owner that ran longest ago, age
+        return (1 if new else 2, -own, not j.get("gate"), not _is_short(j), last.get(_owner(j), 0.0), j.get("submitted", 0))  # fmt: skip
+
+    return rank
+
+
+def _window_pick(jobs: list[dict], blockers: dict, first: list[str], now: float):
+    """The next job of an open window. Its head may wait MEM_HOLD_MAX_S for memory; then the next one that fits runs."""
+    ready = [
+        j
+        for j in jobs
+        if blockers.get(j["id"], "-") in (None, "mem") and _lane(j) == "m5"
+    ]
+    ready.sort(key=_window_rank(jobs, first, now))
+    if not ready:
+        return None
+    winner = next((j for j in ready if blockers[j["id"]] is None), None)
+    if blockers[ready[0]["id"]] == "mem":
+        return _memory_hold(ready[0], winner, now)
+    return winner
+
+
+def _mark_window(
+    jobs: list[dict], gate: ServingGate, now: float, first: list[str] = ()
+) -> None:
     """Mark the pending jobs a speed window is open for (``in_window``): window priority on the M5 lane, and either raised (or
     submitted) within WINDOW_OPENING_S or production is off right now. A p9 job that merely waits outside a window is an
     ordinary high-priority job (review H29 C: it switched the admission of long-waiting jobs off for hours)."""
@@ -275,8 +332,11 @@ def _mark_window(jobs: list[dict], gate: ServingGate, now: float) -> None:
             j.get("state") == "pending"
             and not j.get("cancel")
             and _lane(j) == "m5"
-            and int(j.get("priority", 0)) >= WINDOW_PRIORITY
+            and (int(j.get("priority", 0)) >= WINDOW_PRIORITY or j["id"] in first)
         ):
+            if int(j.get("priority", 0)) < WINDOW_PRIORITY:
+                j["in_window"] = gate.production_off(now)
+                continue
             raised = float(j.get("raised") or j.get("submitted") or 0)
             j["in_window"] = now - raised < WINDOW_OPENING_S or gate.production_off(now)
 
@@ -425,20 +485,25 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     ]
     blocker = _preempt_blocker if preempt else _blocker
     now = clock.now()
-    _mark_window(pending, gate, now)
+    first = window_first(gate.cfg)
+    _mark_window(pending, gate, now, first)
     blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
-    starved = None if preempt else starved_job(jobs, pending, now)
     drained: set = set()
-    winner = _pick(
-        jobs,
-        lambda j: (
-            j["id"] in blockers
-            and blockers[j["id"]] is None
-            and (preempt or j is starved or not _backlog_grace_hold(jobs, j, now))
-        ),
-        interleave=not preempt,
-    )
-    if not preempt:
+    in_window = not preempt and window_waiting(jobs)
+    if in_window:
+        winner = _window_pick(jobs, blockers, first, now)
+    else:
+        starved = None if preempt else starved_job(jobs, pending, now)
+        winner = _pick(
+            jobs,
+            lambda j: (
+                j["id"] in blockers
+                and blockers[j["id"]] is None
+                and (preempt or j is starved or not _backlog_grace_hold(jobs, j, now))
+            ),
+            interleave=not preempt,
+        )
+    if not preempt and not in_window:
         winner = _hold_for_memory(jobs, blockers, winner, now)
         winner, drained = _drain_reservation(jobs, blockers, winner, now)
     for job in pending:
