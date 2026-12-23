@@ -940,12 +940,14 @@ class ModelManager:
                         self._cancelled_loads.discard(model_id)
 
     async def _one_more_goes(self, model_id: str, exc: Exception) -> bool:
-        """Unload the smallest idle model for a load of ``model_id`` that failed for lack of memory. False: there is none."""
-        if POLICY.is_background(current_priority.get()):
-            return False
+        """Unload the smallest idle model for a load of ``model_id`` that failed for lack of memory (background work: none an
+        agent is expected back at). ``MemoryBusyError`` when the others stay for now, False when there is no other."""
+        background = POLICY.is_background(current_priority.get())
         self._end_if_given_up(self._entries[model_id])
         async with self._lock:
             order = self._eviction_order(exclude_model_id=model_id)
+            if background:
+                order = [e for e in order if not self.expected_back_s(e)]
             for e in self._spare(order, 1, must=True):
                 if await self._unload_model_locked(e.model_id):
                     self._eviction_stats["pressure_evictions"] += 1
@@ -956,6 +958,12 @@ class ModelManager:
                         exc,
                     )
                     return True
+        now, later, names = self._other_models(f"model:{model_id}")
+        if now + later:
+            raise MemoryBusyError(
+                f"{exc}; other models hold the memory ({names})",
+                self._ledger.RETRY_AFTER_S,
+            )
         return False
 
     def _other_models(self, asking: str | None) -> tuple[int, int, str]:

@@ -306,6 +306,37 @@ def test_a_load_that_leaves_no_room_for_a_request_tries_again_with_less(
         assert len(tries) == 1
 
 
+@pytest.mark.parametrize("who", ["agent", "in use", "idle"])
+def test_a_batchs_load_that_leaves_no_room_is_told_to_come_back(mac, monkeypatch, who):
+    """It was a 503 without Retry-After, and the batch line was lost (gpuq 1224-061655)."""
+    mac.add("new", 4 * GB, loaded=False)
+    mac.add("other", 8 * GB, active=who == "in use")
+    if who == "agent":
+        mac.manager.note_reply("other", 9_000, goes_on=True)
+
+    async def load(entry, config):
+        if mac.used:
+            raise MemoryAdmissionError("'new' leaves no memory for a request")
+        return Engine()
+
+    monkeypatch.setattr(mac.manager, "_create_and_load_engine", load)
+
+    async def main():
+        token = current_priority.set(-1)
+        try:
+            await mac.manager.get_engine("new")
+        finally:
+            current_priority.reset(token)
+
+    if who == "idle":  # as a load of background work always did
+        asyncio.run(main())
+        assert mac.gone == ["other"]
+    else:
+        with pytest.raises(MemoryBusyError, match="'other'") as e:
+            asyncio.run(main())
+        assert e.value.retry_after_s > 0 and mac.gone == []
+
+
 def test_nobody_uses_a_reading_from_before_an_unload():
     """The real unload: the weights lease goes last, and whoever sees it gone reads the memory anew."""
     ledger = memory_ledger.get_ledger()
