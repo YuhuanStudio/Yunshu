@@ -10,6 +10,7 @@ A Mac serves the person in front of it first. Yunshu has two request classes: **
 |---|---|
 | An API key | Set its request class to Background on the console's Keys page, create it with `yunshu keys create NAME --background`, or `"class": "background"` in the [keys API](AUTH_AND_KEYS.md). |
 | One request | Send `X-Yunshu-Class: background`. |
+| Claude Code's subagents | Nothing: a request with `x-claude-code-request-class: subagent` is background, so the main conversation goes first. Send `X-Yunshu-Class: interactive` to keep them equal. |
 | Batches and evals | Always. |
 | opencode's title request | Recognized by its exact captured text. |
 
