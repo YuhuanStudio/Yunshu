@@ -57,3 +57,12 @@ def test_the_console_records_it_once():
     assert len(first["raised"]) == 1 and again["raised"] == []
     assert again["alerts"] == first["alerts"]
     assert watch.update(2, 1, (), None, [], [])["alerts"] == []
+
+
+def test_hours_of_copied_text_then_prose_do_not_raise(tmp_path):
+    """Edits accept near 98 % and prose far lower, for hours each (the range a week of production showed)."""
+    w = DraftWatch(tmp_path / "b.json")
+    _feed(w, 0.7, 3)
+    _feed(w, 0.98, 20)
+    _feed(w, 0.52, 20)  # the lowest window of that week
+    assert w.alarms() == []
