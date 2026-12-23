@@ -124,6 +124,7 @@ def test_batched_steps_equal_the_rows_on_their_own(served):
         name: engagement.value(name)
         for name in ("qsa.planned.calls", "qsa.planned.rows", "qsa.planned.dense_rows")
     }
+    attended = flashnext._SLOTS_ON[0]
     groups, lone = flashnext._C_QSA_WIDTH_GROUPS[0], flashnext._C_QSA_LONE_ROWS[0]
     differences = []
     for step, widths in enumerate(STEPS):
@@ -179,4 +180,5 @@ def test_batched_steps_equal_the_rows_on_their_own(served):
     assert gained["qsa.planned.calls"] >= 4
     assert gained["qsa.planned.rows"] >= 8
     assert gained["qsa.planned.dense_rows"] >= 1
+    assert flashnext._SLOTS_ON[0] > attended  # the batched attention launch too
     assert flashnext._C_QSA_WIDTH_GROUPS[0] - groups >= 2
