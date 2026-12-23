@@ -207,7 +207,7 @@ def serve(
     max_memory: str | None = typer.Option(
         None,
         "--max-memory",
-        help="Max GPU memory for models (e.g., 32GB, 'disabled'). Default: 80%% of system.",
+        help="Max GPU memory for models (e.g., 32GB, 'disabled'). Default: 80% of system.",
     ),
     auth_token: str | None = typer.Option(
         None,

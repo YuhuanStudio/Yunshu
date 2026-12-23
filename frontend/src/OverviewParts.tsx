@@ -196,7 +196,7 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
           headline.value == null ? (
             // Nothing decoded: say why in words, not "— tok/s".
             <EmptyValue
-              className="text-base font-semibold"
+              className="min-w-0 break-words text-base font-semibold"
               data-testid={testId + "-none"}
               label={
                 <>

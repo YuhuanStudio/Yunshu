@@ -59,6 +59,8 @@ class HostMemory:
     available: int
     swap_used: int
     level: int = LEVEL_NORMAL
+    # bytes no program holds: ``available`` without the idle (inactive) memory of programs. None: not read
+    unclaimed: int | None = None
 
 
 def default_reserve_bytes(total: int) -> int:
@@ -154,9 +156,9 @@ class _VMStats64(ctypes.Structure):
 _HOST_VM_INFO64 = 4
 
 
-def available_bytes() -> int | None:
-    """``vm_stat``'s free + inactive + speculative + purgeable pages, read with host_statistics64 (a
-    few microseconds; ``vm_stat`` was a fork+exec of the serving process on every admission)."""
+def _vm_pages() -> tuple[_VMStats64, int] | None:
+    """The kernel's page counts and the page size (host_statistics64: a few microseconds; ``vm_stat`` was a fork+exec
+    of the serving process on every admission)."""
     global _libc
     try:
         if _libc is None:
@@ -172,20 +174,33 @@ def available_bytes() -> int | None:
         ):
             return None
         page = _sysctl_int("hw.pagesize") or _sysctl_int("vm.pagesize")
-        if not page:
-            return None
-        # vm_stat prints "Pages free" as free_count - speculative_count (speculative pages have their own
-        # line), so the free + inactive + speculative + purgeable sum must not count them twice
-        free = stats.free_count - stats.speculative_count
-        pages = (
-            free
-            + stats.inactive_count
-            + stats.speculative_count
-            + stats.purgeable_count
-        )
-        return int(pages) * int(page)
+        return (stats, int(page)) if page else None
     except Exception:
         return None
+
+
+def available_bytes() -> int | None:
+    """``vm_stat``'s free + inactive + speculative + purgeable pages."""
+    read = _vm_pages()
+    if read is None:
+        return None
+    stats, page = read
+    # vm_stat prints "Pages free" as free_count - speculative_count (speculative pages have their own
+    # line), so the free + inactive + speculative + purgeable sum must not count them twice
+    return int(stats.free_count + stats.inactive_count + stats.purgeable_count) * page
+
+
+def unclaimed_bytes() -> int | None:
+    """Free, file-backed and purgeable pages: what a new program can take without another program's memory being
+    compressed. An idle model's weights are inactive pages after the wired limit is released, so ``available_bytes``
+    counts them as room: a job granted that room pushed them out, and the next chat waited 16 s for its first token."""
+    read = _vm_pages()
+    if read is None:
+        return None
+    stats, page = read
+    # speculative pages are in free_count and are file-backed: counted once
+    free = stats.free_count - stats.speculative_count
+    return int(free + stats.external_page_count + stats.purgeable_count) * page
 
 
 def _available_from_vm_stat() -> int | None:
@@ -215,7 +230,9 @@ def read_host() -> HostMemory | None:
         )  # xsw_usage: total, avail, used (u64 x3)
         used = int.from_bytes(swap[16:24], "little") if swap and len(swap) >= 24 else 0
         level = _sysctl_int("kern.memorystatus_vm_pressure_level") or LEVEL_NORMAL
-        return HostMemory(int.from_bytes(total, "little"), available, used, level)
+        return HostMemory(
+            int.from_bytes(total, "little"), available, used, level, unclaimed_bytes()
+        )
     except Exception:
         logger.debug("host memory unreadable", exc_info=True)
         return None

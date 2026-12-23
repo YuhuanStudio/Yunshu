@@ -22,6 +22,8 @@ export type Row = {
   model?: string;
   /** Family of a non-text request (embedding, asr, tts, image, rerank, ocr); absent for text. */
   modality?: string;
+  /** Our own probe: listed, left out of latency and hit rate figures. */
+  internal?: boolean;
   /** What that request measured: items, chars, audio_s, steps, images, docs, pages, and its duration_s. */
   units?: Record<string, number>;
   elapsed_s?: number;
@@ -34,6 +36,10 @@ export type Row = {
   eta_s?: number | null;
   queue_position?: number;
   queue_est_wait_ms?: number;
+  /** "interactive" (a person waits for it) or "background". */
+  class?: string;
+  /** Why a queued request waits: "memory" or "background". */
+  queue_reason?: string;
   ttft_ms?: number | null;
   decode_tps?: number | null;
   prefill_tps?: number | null;
@@ -111,7 +117,7 @@ export const phaseLabel = (phase: string): string =>
               ? t("requests.phase.ended")
               : phase === "unknown"
                 ? t("requests.phase.unknown")
-            : phase;
+                : phase;
 export const isLive = (phase: string) =>
   phase === "decode" || phase === "prefill" || phase === "starting";
 

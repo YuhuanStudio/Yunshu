@@ -401,7 +401,7 @@ print(resp.usage.completion_tokens_details.reasoning_tokens)
 | `logprobs` | integer | `0` 至 `5`。回應使用舊版的 `tokens`、`token_logprobs`、`top_logprobs`、`text_offset` 陣列。 | 支援 |
 | `best_of` | integer | 為每個提示詞產生這麼多候選，回傳平均 logprob 最佳的 `n` 個。必須不小於 `n`；不可搭配串流或多個提示詞。所有候選都計入 `usage`。 | 支援 |
 | `n` | integer | `1` 至 `128`。搭配 `stream: true` 時，區塊帶有 `choices[].index`，與 chat 路由相同。 | 支援 |
-| `suffix` | string | 會被接受。這裡沒有 fill-in-the-middle 模板，所以不會被使用，也不會附加到文字後面。 | 接受但忽略 |
+| `suffix` | string | 單一文字 prompt 的 fill-in-the-middle，模型 tokenizer 需宣告 FIM token；沒有時回 400。不可搭配 token 陣列、批次或 `echo`。 | 支援 |
 | `stop`、`seed`、`temperature`、`top_p`、`top_k`、`min_p`、各種 penalty、`logit_bias`、`stream_options` | | 與 chat 路由相同。 | 支援 |
 
 ```bash

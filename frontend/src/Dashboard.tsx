@@ -1,7 +1,12 @@
 import { ModelPicker } from "./LazyModelPicker";
 import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
-import { prefixHit, prefixHitWindow } from "./request-kpi";
+import {
+  prefixHit,
+  prefixHitWindow,
+  ttftSummary,
+  ttftWindow,
+} from "./request-kpi";
 import { gbTotalText } from "./byte-format";
 import { LiveNumber } from "./LiveNumber";
 import {
@@ -549,6 +554,11 @@ export function Dashboard({
       ),
     [recentRequests.rows],
   );
+  // Same definition and rows as the Requests page, so the two pages show one number.
+  const ttft = useMemo(
+    () => ttftSummary(recentRequests.rows),
+    [recentRequests.rows],
+  );
   const heroData = useMemo(() => chartRows(heroPoints), [heroPoints]);
   // Idle sparkline only when the last five minutes actually carried decode traffic.
   const recent = heroData.some((p) => {
@@ -828,29 +838,21 @@ export function Dashboard({
                   label={t("overview.stats.ttft")}
                   value={
                     <span title={t("overview.tip.ttft")}>
-                      {last?.ttft_ms == null ? (
+                      {ttft.median == null ? (
                         <EmptyValue
                           className="text-base font-semibold"
                           data-testid="ttft-none"
-                          label={
-                            <>
-                              {last
-                                ? t("overview.stats.notReported")
-                                : t("overview.stats.noneYet")}
-                            </>
-                          }
+                          label={<>{t("overview.stats.noneYet")}</>}
                         />
                       ) : (
-                        <StatValue text={formatMs(last.ttft_ms)} />
+                        <StatValue text={formatMs(ttft.median)} />
                       )}
                     </span>
                   }
                   subtext={
-                    last
-                      ? t("overview.stats.latestAge", {
-                          age: elapsed(Math.max(0, Date.now() / 1000 - last.t)),
-                        })
-                      : t("overview.stats.ttftFills")
+                    ttft.median == null
+                      ? t("overview.stats.ttftFills")
+                      : ttftWindow(ttft, recentRequests.supported === true, formatMs)
                   }
                 />
                 <StatCard

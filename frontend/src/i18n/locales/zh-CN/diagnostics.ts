@@ -2,6 +2,8 @@ import type zh from "../zh-TW/diagnostics.ts";
 import type { Shape } from "../../types.ts";
 
 const diagnostics: Shape<typeof zh> = {
+  "repair.title": "重新加载模型？",
+  "repair.message": "重新加载 {model}？进行中的请求可能会阻止重新加载。",
   "action.copied": "已复制",
   "action.copy": "复制诊断数据",
   "action.copyFailed": "无法写入剪贴板",
@@ -56,7 +58,8 @@ const diagnostics: Shape<typeof zh> = {
   "health.cpu.hint": "{n} 个逻辑核心。",
   "health.cpu.name": "主机 CPU",
   "health.debug.failed": "无法读取",
-  "health.debug.hintError": "/debug/system 读取不到（只读代理、权限不足或服务未开放），不计入健康判断。",
+  "health.debug.hintError":
+    "/debug/system 读取不到（只读代理、权限不足或服务未开放），不计入健康判断。",
   "health.debug.hintOk": "/debug/system 可读取。",
   "health.debug.name": "诊断接口",
   "health.debug.ok": "可用",
@@ -90,7 +93,8 @@ const diagnostics: Shape<typeof zh> = {
   "latency.title": "服务延迟百分位数",
   loading: "正在读取 {items}…",
   "observe.badge": "观察模式：引擎已开启所有观测功能",
-  "observe.unreadable": "引擎报告观察模式，但 /debug 无法读取（需要令牌，或从本机连接）。",
+  "observe.unreadable":
+    "引擎报告观察模式，但 /debug 无法读取（需要令牌，或从本机连接）。",
   "off.body":
     "以 {flag} 启动引擎后重新连接；另需访问令牌，或设置 {authFlag}。控制台不会自行更改引擎设置。",
   "off.description": "逐项诊断（主机、请求、缓存、解码、内存）需要它。",
@@ -124,6 +128,14 @@ const diagnostics: Shape<typeof zh> = {
   "tabs.system": "主机与引擎",
   "action.bundle": "下载诊断包",
   "action.bundling": "打包中",
+  "waits.title": "等待与较慢路径",
+  "waits.long": "{what} 已经 {time} 没有进展",
+  "waits.fallbacks": "走较慢路径的次数",
+  "lease.title": "借给服务器外任务的内存",
+  "lease.stopped": "服务请求时暂停",
+  "lease.granted": "运行中",
+  "lease.waiting": "等内存",
+  "lease.revoking": "正在归还内存",
   "bundle.done": "已下载 {name}。内容不含提示词和密钥。",
   "bundle.missing": "这个引擎还没有诊断包接口；请改用“复制诊断数据”。",
   "bundle.denied": "诊断包需要管理权限的密钥。",
@@ -134,19 +146,24 @@ const diagnostics: Shape<typeof zh> = {
   "verdict.logs": "查看日志",
   "preview.toggle": "支持包内容预览",
   "preview.title": "分享前先看：支持包里有什么",
-  "preview.desc": "两种方式的内容不同。引擎端诊断包写在这台机器的文件里，不会上传；复制诊断数据只含本页已获取的响应。",
+  "preview.desc":
+    "两种方式的内容不同。引擎端诊断包写在这台机器的文件里，不会上传；复制诊断数据只含本页已获取的响应。",
   "preview.included": "包含",
   "preview.redacted": "已脱敏",
   "preview.excluded": "不包含",
   "preview.engine": "下载诊断包（引擎端）",
   "preview.page": "复制诊断数据（本页）",
-  "preview.engine.included": "版本、平台与依赖包版本；只列出被改过的设置；路径；健康检查结果；SSD 缓存状态；最近的错误行及其请求编号。",
-  "preview.engine.redacted": "设置中的密钥与令牌；错误行里引用的输入内容片段（显示为 [OMITTED]）；每行最多 300 字。",
+  "preview.engine.included":
+    "版本、平台与依赖包版本；只列出被改过的设置；路径；健康检查结果；SSD 缓存状态；最近的错误行及其请求编号。",
+  "preview.engine.redacted":
+    "设置中的密钥与令牌；错误行里引用的输入内容片段（显示为 [OMITTED]）；每行最多 300 字。",
   "preview.engine.excluded": "提示词、回复内容、请求正文、模型权重。",
-  "preview.page.included": "引擎状态、/debug/system 响应，以及下列各端点的 HTTP 状态与响应：{endpoints}。",
+  "preview.page.included":
+    "引擎状态、/debug/system 响应，以及下列各端点的 HTTP 状态与响应：{endpoints}。",
   "preview.page.redacted": "没有额外脱敏，只含上面这些已显示在本页的响应。",
   "preview.page.excluded": "访问令牌、API 密钥、提示词与回复内容。",
-  "preview.source": "引擎端内容按诊断包的固定规格列出；引擎目前没有上报实际清单的接口，所以这里不是这次文件的逐项扫描。",
+  "preview.source":
+    "引擎端内容按诊断包的固定规格列出；引擎目前没有上报实际清单的接口，所以这里不是这次文件的逐项扫描。",
   "realtime.title": "Realtime 连接",
   "realtime.idle": "尚未测试",
   "realtime.running": "测试中…",
@@ -166,12 +183,14 @@ const diagnostics: Shape<typeof zh> = {
   "calm.waiting.hint": "引擎正在重启或切换，之后会自动恢复。",
   "realtime.notMeasured": "还没有量到：先点「测试连接」。",
   "realtime.serverMissing": "引擎没有回报这个数字，所以不显示。",
-  "realtime.note": "这是浏览器通过 {scheme} 打开一次 /v1/realtime 并等第一个事件，不发送音频，不占用 GPU；量到的是从这个浏览器到引擎的路径，不是语音推理延迟。",
+  "realtime.note":
+    "这是浏览器通过 {scheme} 打开一次 /v1/realtime 并等第一个事件，不发送音频，不占用 GPU；量到的是从这个浏览器到引擎的路径，不是语音推理延迟。",
   "verdict.waiting": "等待引擎",
   "health.engine.paused": "已暂停",
   "health.engine.pausedHint": "服务已暂停（{reason}）：推理请求会收到 503。",
   "health.models.hintPaused": "服务暂停期间模型已卸载。",
-  "health.debug.hintDenied": "/debug/system 被拒绝：此密钥需要 admin 权限。不计入健康判定。",
+  "health.debug.hintDenied":
+    "/debug/system 被拒绝：此密钥需要 admin 权限。不计入健康判定。",
   "stat.noAccess": "无权限",
   "stat.denied": "无权读取：需要 admin 权限",
   "stat.unread": "读取不到",

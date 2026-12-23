@@ -882,6 +882,14 @@ export default function App() {
         <SignalsProvider value={signals}>
           <Toaster position="bottom-center" offset={56} />
           <AdminKeyPrompt />
+          {engine.newConsoleBuild && (
+            <div
+              role="status"
+              className="text-center text-xs text-muted-foreground"
+            >
+              {t("shell.newVersion")}
+            </div>
+          )}
           <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
             <a href="#main-content" className="skip-link" onClick={skipToMain}>
               {t("shell.nav.skip")}

@@ -33,7 +33,19 @@ def is_embedding_only(engine) -> bool:
 
 
 def reject_embedding_only(engine, model: str | None = None) -> None:
-    """Raise a 400 when a generation route is pointed at an embedding model."""
+    """Raise a 400 when a generation route is pointed at an embedding model, or at any other
+    engine that writes no text reply (OCR, speech, image): never a 500 from deeper down."""
+    from yunshu_engine.modality_engine import ModalityEngine
+
+    if isinstance(engine, ModalityEngine) and not is_embedding_only(engine):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Model '{model or engine.model_name}' is served by "
+                f"{type(engine).__name__}, which has no chat interface; use its dedicated "
+                "endpoint (e.g. /v1/ocr for OCR)."
+            ),
+        )
     if engine is not None and is_embedding_only(engine):
         raise HTTPException(
             status_code=400,

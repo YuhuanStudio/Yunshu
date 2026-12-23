@@ -90,6 +90,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  MemoryBusy,
   describeStreamError,
   streamCompletion,
   type CompletionBody,
@@ -144,6 +145,8 @@ import {
   type Preset,
 } from "./playground-library.ts";
 import PlaygroundSampling from "./PlaygroundSampling";
+import PlaygroundModelDefault from "./PlaygroundModelDefault";
+import { readDefault } from "./playground-defaults.ts";
 import { wireSampling, type Sampling } from "./playground-sampling.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { useRouteAction } from "./useRouteAction";
@@ -991,6 +994,29 @@ function PlaygroundPage({
       ...(codeTool && dialect !== "chat" ? { codeInterpreter: true } : {}),
     };
   }
+  const [memoryWait, setMemoryWait] = useState(0);
+  /** Count the seconds down; a stop ends the wait with the abort. */
+  async function waitForMemory(seconds: number, signal: AbortSignal) {
+    try {
+      for (let left = Math.ceil(seconds); left > 0; left--) {
+        setMemoryWait(left);
+        await new Promise<void>((resolve, reject) => {
+          const stopped = () => {
+            clearTimeout(id);
+            reject(signal.reason);
+          };
+          const id = setTimeout(() => {
+            signal.removeEventListener("abort", stopped);
+            resolve();
+          }, 1000);
+          signal.addEventListener("abort", stopped, { once: true });
+          if (signal.aborted) stopped();
+        });
+      }
+    } finally {
+      setMemoryWait(0);
+    }
+  }
   /** Stream one reply; `patch` updates the owning Run state. Never throws on abort. */
   async function execute(
     c: AbortController,
@@ -1038,8 +1064,8 @@ function PlaygroundPage({
     );
     const requestId = randomId();
     inflightId.current = requestId;
-    try {
-      await streamCompletion(
+    const attempt = () =>
+      streamCompletion(
         connection,
         requestBody(cfg, history),
         (delta) => {
@@ -1072,6 +1098,15 @@ function PlaygroundPage({
         dialect,
         requestId,
       );
+    try {
+      try {
+        await attempt();
+      } catch (e) {
+        // no memory yet and nothing answered: wait as long as the engine asks, then ask once more
+        if (!(e instanceof MemoryBusy) || timing.chunks > 0) throw e;
+        await waitForMemory(e.retryAfterS, c.signal);
+        await attempt();
+      }
       batcher.flush();
       timing.endAt = performance.now();
       if (timing.thinkStart != null) timing.thinkEnd ??= timing.endAt;
@@ -1426,11 +1461,25 @@ function PlaygroundPage({
     format: jsonMode === "json" ? "json" : "text",
     model,
   });
+  // A model brings its saved parameters, except when a preset or a kept chat brought its own.
+  const keepSettings = useRef<string | null>(null);
+  useEffect(() => {
+    const keep = keepSettings.current === model;
+    keepSettings.current = null;
+    const saved =
+      !keep && model ? readDefault(connection.baseUrl, model) : null;
+    if (!saved) return;
+    setTemperature(saved.temperature);
+    setMaxTokens(saved.maxTokens);
+    setSampling(saved.sampling ?? {});
+    setThinking(saved.thinking);
+  }, [model, connection.baseUrl]);
   function applyPreset(p: Omit<Preset, "id" | "name">, name: string) {
     setSystem(p.system);
     setTemperature(p.temperature);
     setMaxTokens(p.maxTokens);
     setSampling(p.sampling ?? {});
+    if (p.model && p.model !== model) keepSettings.current = p.model;
     setThinking(p.thinking);
     setJsonMode(p.format);
     if (p.model && models.some((m) => m.id === p.model)) setModel(p.model);
@@ -1480,8 +1529,10 @@ function PlaygroundPage({
         ]),
       ),
     );
-    if (entry.model && models.some((m) => m.id === entry.model))
+    if (entry.model && models.some((m) => m.id === entry.model)) {
+      if (entry.model !== model) keepSettings.current = entry.model;
       setModel(entry.model);
+    }
     setMessages(entry.messages.map(asMessage));
     setLibraryOpen(false);
   }
@@ -2000,6 +2051,19 @@ function PlaygroundPage({
               </p>
             )}
           </div>
+          {model && !compare && (
+            <PlaygroundModelDefault
+              baseUrl={connection.baseUrl}
+              model={model}
+              current={{
+                temperature,
+                maxTokens,
+                ...(Object.keys(sampling).length ? { sampling } : {}),
+                thinking:
+                  thinking === "on" || thinking === "off" ? thinking : "auto",
+              }}
+            />
+          )}
           {wide && compareSampling}
           {wide && specNote}
         </div>,
@@ -2563,6 +2627,15 @@ function PlaygroundPage({
   };
   const dockNotices = (
     <>
+      {memoryWait > 0 && (
+        <p
+          className="mb-2 text-xs text-warning"
+          role="status"
+          data-testid="memory-wait"
+        >
+          {t("playground.error.memoryWait", { s: memoryWait })}
+        </p>
+      )}
       {error && (
         <ErrorNote
           className="mb-2"

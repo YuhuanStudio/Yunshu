@@ -107,6 +107,9 @@ class Session:
 
 class AgentManager:
     def __init__(self, adapters: dict[str, Adapter]) -> None:
+        from .harness import search_path
+
+        search_path()
         self.adapters = adapters
         self.sessions: dict[str, Session] = {}
 

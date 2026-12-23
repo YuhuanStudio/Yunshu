@@ -712,6 +712,10 @@ class TTSEngine(ModalityEngine):
             from .kokoro_spacy import ensure_english_model
 
             await asyncio.to_thread(ensure_english_model)
+        elif code == "j":
+            from .kokoro_ja import ensure_japanese_reader
+
+            ensure_japanese_reader()
 
     def text_language(
         self,

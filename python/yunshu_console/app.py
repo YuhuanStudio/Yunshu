@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+import re
 import sqlite3
 import time as _time
 from pathlib import Path
@@ -375,6 +376,14 @@ def create_app(
     app.include_router(agent)
     app.state.agent = agent.state  # type: ignore[attr-defined]
 
+    # Pin the identity of the build served when this process started.
+    try:
+        shell = (static_dir or default_static_dir()).joinpath("index.html").read_text()
+        match = re.search(r'<meta name="yunshu-build" content="([^"<>]+)"', shell)
+        console_build = match.group(1) if match else None
+    except OSError:
+        console_build = None
+
     # ── local answers (work with the engine down) ───────────────────────
     @app.get("/v1/yunshu/console")
     async def console_state(request: Request) -> dict:
@@ -382,6 +391,7 @@ def create_app(
         state = poller.state() if poller is not None else {"up": None}
         return {
             "object": "yunshu.console",
+            "build_id": console_build,
             "recording": store is not None,
             "store": (
                 {
@@ -456,6 +466,8 @@ def create_app(
             "object": "list",
             "enabled": True,
             "limited": bool(poller is not None and poller.limited),
+            # finished requests the recorder could not read before the engine's ring dropped them
+            "missed": poller.requests_missed if poller is not None else 0,
             **page,
         }
 

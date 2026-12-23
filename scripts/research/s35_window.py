@@ -39,8 +39,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "python"))
-
-from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+from yunshu_verify import paths as host  # noqa: E402
 
 # tiktoken / xgrammar for the Qwen4 tokenizer (see OVERLAY)
 sys.path.append(str(host.BUILD_ROOT / "tmp/s35/ov"))

@@ -57,6 +57,7 @@ from yunshu_engine.serving.work_scheduler import POLICY
 
 from . import modality_metrics
 from .draft_watch import watch as draft_watch
+from .net.loopback import is_internal_probe
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -204,6 +205,7 @@ class RequestInfo:
     engine_request_id: str | None = None
     stream: bool = False
     status: int = 0
+    internal: bool = False  # our own probe (``loopback.is_internal_probe``)
     # the family of the sending program (serve_log.client_family)
     client: str | None = None
     t_first_chunk: float | None = None  # first content event seen on the wire
@@ -361,7 +363,7 @@ class _Registry:
         modalities report their latest through each model's ``activity``."""
         with self._lock:
             for e in reversed(self._recent):
-                if e.get("modality") in (None, "text"):
+                if e.get("modality") in (None, "text") and not e.get("internal"):
                     return dict(e)
         return None
 
@@ -1077,6 +1079,8 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "cancelled": bool(stats.get("cancelled")),
             "latency": stats.get("latency"),
             "energy": stats.get("energy"),
+            # our own probe: listed like any request, left out of latency and hit rate figures
+            **({"internal": True} if info.internal else {}),
         }
     )
     with contextlib.suppress(Exception):
@@ -1225,6 +1229,7 @@ class YunshuExtensionsMiddleware:
             else None
         )
         info = RequestInfo(request_id, scope.get("method", ""), path)
+        info.internal = is_internal_probe(scope)
         info.scope_state = scope.setdefault("state", {})
         info.registry = (
             getattr(scope["app"].state, "registry", None) if "app" in scope else None
