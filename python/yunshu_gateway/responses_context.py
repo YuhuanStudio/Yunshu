@@ -897,10 +897,12 @@ def hidden_run(request: Request):
         yield inner
         return
     copy = dataclasses.replace(info, latency_marks={}, _gen_samples=[], gen=None)
+    info.hidden = copy  # a cancel or the deadline of the request stops this run too
     token = current_request_info.set(copy)
     try:
         yield inner
     finally:
+        info.hidden = None
         current_request_info.reset(token)
         info.quota_reserved = copy.quota_reserved  # a hold taken in here is settled
 

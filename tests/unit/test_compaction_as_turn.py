@@ -2,7 +2,9 @@
 as the turns the cache holds, the instruction last, and no tool call can come of it."""
 
 import json
+import threading
 import time
+import types
 from types import SimpleNamespace
 
 import pytest
@@ -309,6 +311,28 @@ def test_a_background_response_that_compacts_completes(monkeypatch):
             time.sleep(0.02)
     assert got["status"] == "completed", got
     assert len(engine.calls) == 2  # the summary and the reply
+
+
+def test_a_cancel_of_the_request_stops_the_summary_that_runs_for_it():
+    from fastapi import Request
+
+    from yunshu_engine.request_tracker import current_request_info
+    from yunshu_gateway.responses_context import hidden_run
+
+    info = x_yunshu.RequestInfo("r1", "POST", "/v1/responses")
+    token = current_request_info.set(info)
+    try:
+        with hidden_run(Request({"type": "http", "state": {}})):
+            running = types.SimpleNamespace(
+                cancelled=False, cancel_event=threading.Event()
+            )
+            current_request_info.get().gen = running  # as RequestTracker.register does
+            assert info.gen is None
+            info.stop()
+            assert running.cancelled and running.cancel_event.is_set()
+        assert info.hidden is None and info.cancel_requested
+    finally:
+        current_request_info.reset(token)
 
 
 def test_messages_holds_the_replys_tokens_not_the_summarys(monkeypatch):
