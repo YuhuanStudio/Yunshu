@@ -5,12 +5,11 @@ directory of the main plan is never written to."""
 
 from __future__ import annotations
 
-import hashlib
 import json
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import quality_teacher
 from .gpuq import InfraError
 
 if TYPE_CHECKING:
@@ -32,25 +31,7 @@ def beside(directory: Path) -> Path:
 
 
 def teacher_root(ctx: Ctx) -> Path:
-    """The teacher's records (``kldcap/teacher.py``): one set per checkpoint, texts, mlx and teacher source, whatever is compared."""
-    from kldcap import teacher
-
-    from . import refcache
-
-    qask, _ = modules()
-    source = Path(teacher.__file__)
-    h = hashlib.sha256(
-        json.dumps([ctx.ident, refcache.runtime_id(None), qask.sha()]).encode()
-    )
-    for f in (source, source.with_name("capture.py"), source.with_name("exactgdn.py")):
-        h.update(f.read_bytes())
-    return ctx_root() / f"teacher-short-{h.hexdigest()[:16]}"
-
-
-def ctx_root() -> Path:
-    from . import quality
-
-    return quality.ROOT
+    return quality_teacher.root(ctx, "short")
 
 
 def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
@@ -58,33 +39,7 @@ def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
     from . import quality
 
     qask, _ = modules()
-    for k in range(qask.TEACHERS):
-        out = teacher_root(ctx) / f"t{k}"
-        if (out / f"_done.teacher.{k}of{qask.TEACHERS}.json").is_file():
-            continue
-        out.mkdir(parents=True, exist_ok=True)
-        quality.submit_once(
-            ctx,
-            f"{ctx.label}-teacher{k}-{ctx.model.name}"[:60],
-            f"teacher/{k}of{qask.TEACHERS}",
-            [
-                "env",
-                f"PYTHONPATH={quality.REPO_ROOT / 'python'}:{quality.REPO_ROOT / 'scripts'}",
-                "MLX_ENABLE_TF32=0",
-                sys.executable,
-                "-m",
-                "kldcap.teacher",
-                "--model",
-                str(ctx.model),
-                "--suite",
-                "short",
-                "--out",
-                str(out),
-                "--shard",
-                f"{k}/{qask.TEACHERS}",
-            ],
-            ctx.timeout,
-        )
+    quality_teacher.ensure(ctx, "short")
     asked = [(s, beside(s.dir(ctx)), tuple(qask.GROUPS)) for s in specs]
     for spec, root, servers in asked:
         for server in servers:
