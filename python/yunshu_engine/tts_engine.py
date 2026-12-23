@@ -228,7 +228,17 @@ class TTSEngine(ModalityEngine):
     @property
     def has_named_voices(self) -> bool:
         """False for a model whose speaker is whatever it samples unless it is given a reference recording."""
-        return _traits(self._model).named_voices
+        model = self._model
+        if model is not None:
+            import inspect
+
+            config = getattr(model, "config", None)
+            if "voice" not in inspect.signature(model.generate).parameters or (
+                getattr(config, "model_type", None) == "qwen3_tts"
+                and getattr(config, "tts_model_type", "base") == "base"
+            ):
+                return False
+        return _traits(model).named_voices
 
     @property
     def splits_long_text(self) -> bool:

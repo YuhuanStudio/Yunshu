@@ -100,6 +100,37 @@ def medians(rows: list[dict]) -> dict:
     return {k: statistics.median(v) for k, v in have.items() if v}
 
 
+def reference_cost(client, url, model, short, long) -> dict:
+    """Milliseconds to the first and the last byte of a streamed sentence cloned from a short and from a long
+    reference (``(wav, text)`` each): what a session's longer reference costs before every sentence."""
+    out = {}
+    for name, (wav, text) in (("short", short), ("long", long)):
+        rows = []
+        for i in range(4):
+            body = {
+                "model": model,
+                "input": "The museum opens at nine tomorrow morning.",
+                "ref_audio": base64.b64encode(wav).decode(),
+                "ref_text": text,
+                "seed": 3,
+            }
+            start, first = time.perf_counter(), None
+            with client.stream(
+                "POST", f"{url}/v1/audio/speech/stream", json=body
+            ) as reply:
+                reply.raise_for_status()
+                for _ in reply.iter_bytes():
+                    first = first or time.perf_counter()
+            if i:  # the first call warms up
+                rows.append((first - start, time.perf_counter() - start))
+        out[name] = {
+            "reference_s": round((len(wav) - 44) / 48000, 1),
+            "first_ms": round(1000 * statistics.median(r[0] for r in rows)),
+            "total_ms": round(1000 * statistics.median(r[1] for r in rows)),
+        }
+    return out
+
+
 def realtime_turns(url, token, model, session, clips) -> list[dict]:
     """One socket, one turn per clip: sent at speaking pace, then silence until the reply is over."""
     from websockets.sync.client import connect
@@ -227,6 +258,17 @@ def main():
                 "ref_text": line,
             }
             said("clone", speak(client, srv.url, clone), other, "en")
+
+            refs = []
+            for text in (
+                "Sure, here is the plan.",
+                " ".join([line, other, line]),
+            ):
+                ref = {"model": args.drama.name, "input": text, "seed": 5}
+                row = speak(client, srv.url, ref)
+                refs.append((wav_bytes(row["pcm"], row.get("rate", 24000)), text))
+            cost = reference_cost(client, srv.url, args.drama.name, *refs)
+            check("reference_cost", True, cost)
 
             voice = None
             consent = client.post(

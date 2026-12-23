@@ -14,6 +14,8 @@ import tempfile
 from .heard_audio import wav_of
 
 SAVED_PREFIX = "voice_"
+# a reference shorter than this (an interrupted or one-word first reply) is lengthened by later replies
+GOOD_SECONDS = 5.0
 
 
 def voice_id(value: object) -> object:
@@ -33,6 +35,7 @@ class SessionVoice:
     def __init__(self) -> None:
         self.path: str | None = None
         self.text = ""
+        self.seconds = 0.0  # length of the reference
 
     @staticmethod
     def wanted(engine: object, voice: str | None) -> bool:
@@ -54,7 +57,7 @@ class SessionVoice:
         fd, path = tempfile.mkstemp(suffix=".wav")
         with os.fdopen(fd, "wb") as f:
             f.write(wav_of(pcm, rate))
-        self.path, self.text = path, text
+        self.path, self.text, self.seconds = path, text, samples / rate
 
     def replace(self, pcm: bytes, rate: int, text: str) -> None:
         """A longer recording of the same speaker takes the reference's place."""
@@ -69,4 +72,4 @@ class SessionVoice:
         if self.path:
             with contextlib.suppress(OSError):
                 os.unlink(self.path)
-            self.path = None
+            self.path, self.seconds = None, 0.0

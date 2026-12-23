@@ -2787,11 +2787,12 @@ class RealtimeSession:
                             voice = "alloy"
                             name, reference = self._reference_for(engine, voice)
                         _tts_kw: dict = {"voice": name, **reference}
-                        # the first reply of a model without voices becomes the session's
+                        # the first reply of a model without voices becomes the session's; while
+                        # that reference is short, later replies lengthen it
                         _spoken: list[bytes] | None = (
                             []
-                            if not reference
-                            and voices.SessionVoice.wanted(engine, voice)
+                            if voices.SessionVoice.wanted(engine, voice)
+                            and self._session_voice().seconds < voices.GOOD_SECONDS
                             else None
                         )
                         if self.session.speed != 1.0:
@@ -2811,84 +2812,94 @@ class RealtimeSession:
                             and not reference
                             and _spoken is None
                         )
-                        first: tuple[bytes, str] | None = None  # the reference so far
-                        async for piece in _to_say(whole):
-                            _hdr_stripped = False  # each synthesis has its own header
-                            # one reading language for the reply, whatever one sentence looks like
-                            _kw = _tts_kw
-                            if reader := getattr(engine, "text_language", None):
-                                code = reader(piece, name, None, context=_said)
-                                if isinstance(code, str):
-                                    _kw = {**_tts_kw, "lang_code": code}
-                            async for chunk in engine.synthesize_stream(piece, **_kw):
-                                if chunk.get("error"):
-                                    _spoken = None
-                                    failed = True
-                                    # without this the reply ends with no sound and no reason
-                                    # a missing language package says which, as /v1/audio/speech does
-                                    await _say_failed(chunk.get("missing_package"))
-                                if chunk.get("is_final"):
-                                    continue
-                                audio = chunk.get("audio", b"")
-                                if not audio:
-                                    continue
-                                # Strip the WAV header the first chunk carries → raw PCM16.
-                                if not _hdr_stripped:
-                                    audio = audio_codec._strip_wav_header(audio)
-                                    _hdr_stripped = True
-                                if _spoken is not None:
-                                    _spoken.append(audio)
-                                # Convert to the negotiated output format (g711 → 8 kHz μ/A-law).
-                                audio, _csz = self._encode_output_audio(
-                                    audio, _in_rate, fmt=out_fmt
+                        longer: tuple[bytes, str] | None = None  # a longer reference
+                        try:
+                            async for piece in _to_say(whole):
+                                _hdr_stripped = (
+                                    False  # each synthesis has its own header
                                 )
-                                # Stream in 20ms sub-chunks if the audio chunk is large
-                                record[-1][1] += len(audio) / ms_bytes
-                                offset = 0
-                                while offset < len(audio):
-                                    sub = audio[offset : offset + _csz]
-                                    chunk_b64 = base64.b64encode(sub).decode()
-                                    await self.send_event(
-                                        events._event(
-                                            RealtimeEvent.RESPONSE_AUDIO_DELTA,
-                                            response_id=response_id,
-                                            item_id=item_id,
-                                            output_index=0,
-                                            content_index=0,
-                                            delta=chunk_b64,
-                                        )
+                                # one reading language for the reply, whatever one sentence looks like
+                                _kw = _tts_kw
+                                if reader := getattr(engine, "text_language", None):
+                                    code = reader(piece, name, None, context=_said)
+                                    if isinstance(code, str):
+                                        _kw = {**_tts_kw, "lang_code": code}
+                                async for chunk in engine.synthesize_stream(
+                                    piece, **_kw
+                                ):
+                                    if chunk.get("error"):
+                                        _spoken = None
+                                        failed = True
+                                        # without this the reply ends with no sound and no reason
+                                        # a missing language package says which, as /v1/audio/speech does
+                                        await _say_failed(chunk.get("missing_package"))
+                                    if chunk.get("is_final"):
+                                        continue
+                                    audio = chunk.get("audio", b"")
+                                    if not audio:
+                                        continue
+                                    # Strip the WAV header the first chunk carries → raw PCM16.
+                                    if not _hdr_stripped:
+                                        audio = audio_codec._strip_wav_header(audio)
+                                        _hdr_stripped = True
+                                    if _spoken is not None:
+                                        _spoken.append(audio)
+                                    # Convert to the negotiated output format (g711 → 8 kHz μ/A-law).
+                                    audio, _csz = self._encode_output_audio(
+                                        audio, _in_rate, fmt=out_fmt
                                     )
-                                    offset += _csz
-                            _said += piece
-                            if (
-                                _spoken is None
-                                or failed
-                                or (
-                                    self._cancel_event is not None
-                                    and self._cancel_event.is_set()
-                                )
-                            ):
-                                pass
-                            elif first is None:
-                                # from the first synthesis alone: one speaker, however short
-                                pcm = b"".join(_spoken)
-                                self._session_voice().keep(
-                                    pcm, _in_rate, _said, least_s=0.2
-                                )
-                                if self._session_voice().path:
-                                    first = (pcm, _said)
-                                    name, reference = self._reference_for(engine, voice)
-                                    _tts_kw.update(voice=name, **reference)
+                                    # Stream in 20ms sub-chunks if the audio chunk is large
+                                    record[-1][1] += len(audio) / ms_bytes
+                                    offset = 0
+                                    while offset < len(audio):
+                                        sub = audio[offset : offset + _csz]
+                                        chunk_b64 = base64.b64encode(sub).decode()
+                                        await self.send_event(
+                                            events._event(
+                                                RealtimeEvent.RESPONSE_AUDIO_DELTA,
+                                                response_id=response_id,
+                                                item_id=item_id,
+                                                output_index=0,
+                                                content_index=0,
+                                                delta=chunk_b64,
+                                            )
+                                        )
+                                        offset += _csz
+                                _said += piece
+                                if (
+                                    _spoken is None
+                                    or failed
+                                    or (
+                                        self._cancel_event is not None
+                                        and self._cancel_event.is_set()
+                                    )
+                                ):
+                                    pass
+                                elif not self._session_voice().path:
+                                    # from the first synthesis alone: one speaker, however short
+                                    self._session_voice().keep(
+                                        b"".join(_spoken), _in_rate, _said, least_s=0.2
+                                    )
+                                    if self._session_voice().path:
+                                        name, reference = self._reference_for(
+                                            engine, voice
+                                        )
+                                        _tts_kw.update(voice=name, **reference)
+                                    else:
+                                        _spoken = None
                                 else:
-                                    _spoken = None
-                            else:
-                                pcm = b"".join(_spoken)
-                                if len(pcm) <= 15 * 2 * _in_rate:
-                                    first = (pcm, _said)  # more of the same speaker
-                            if failed:
-                                break
-                        if first is not None:
-                            self._session_voice().replace(first[0], _in_rate, first[1])
+                                    pcm = b"".join(_spoken)
+                                    if len(pcm) <= 15 * 2 * _in_rate:
+                                        longer = (
+                                            pcm,
+                                            _said,
+                                        )  # more of the same speaker
+                                if failed:
+                                    break
+                        finally:  # a barge-in keeps what was said to its end
+                            kept = self._session_voice()
+                            if longer and len(longer[0]) > 2 * _in_rate * kept.seconds:
+                                kept.replace(longer[0], _in_rate, longer[1])
                     else:
                         _raw_rate = getattr(engine, "sample_rate", 24000)
                         _in_rate = (
