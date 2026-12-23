@@ -66,6 +66,10 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- A guided first run: with no model on disk, `yunshu setup` offers the tested starter models that fit this Mac by number, the recommended one as the default; `yunshu model starters` marks it and judges by the engine's memory plan, and `GET /v1/yunshu/starters` serves the console.
+
+- Whether a model fits is said before it is downloaded: `yunshu pull` prints the size, the free disk and the verdict of the engine's own memory plan, and stops for a model that cannot run (`--force` downloads it anyway). `yunshu doctor -m <repo>` does the same for a model that is not on disk, and `GET /v1/yunshu/downloads/fit?repo=` serves it to the console.
+
 - An alarm for a drafter that stops being accepted: when the share of accepted draft tokens falls to half of what it usually is for that model (the baseline is kept across restarts), `/v1/yunshu/status` lists it under `drafter_alarms`, the console records an alert and `yunshu status` says it.
 
 - A guide for HTTPS on the home network (`/docs/guides/https`): Tailscale serve or Caddy in front of the console, the forwarded headers that are trusted, and what a remote browser needs.
@@ -87,6 +91,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
+
+- Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
 
 - Messages with server tools: a citation is sent as soon as its mark closes, not at the end of the block. Responses: a stored thought that preceded a function call is replayed with that call.
 - A chat request with only system messages is answered; `size: "auto"`, transcription stream events and replies on the old MCP SSE transport behave like the reference API, and stream or format fields a route cannot honour are refused with an error.

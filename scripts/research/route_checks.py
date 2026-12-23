@@ -540,6 +540,8 @@ def _console_events(c: Ctx):
     "GET /v1/yunshu/downloads",
     "GET /v1/yunshu/downloads/{job_id}",
     "GET /v1/yunshu/downloads/search",
+    "GET /v1/yunshu/downloads/fit",
+    "GET /v1/yunshu/starters",
     "DELETE /v1/yunshu/downloads/{job_id}",
     "POST /v1/yunshu/downloads/{job_id}/pause",
     "POST /v1/yunshu/downloads/{job_id}/resume",
@@ -584,6 +586,17 @@ def _console_downloads(c: Ctx):
         "list lacks the finished job",
     )
     expect(ls["free_bytes"], "list: no free-space figure")
+    fit = c.req(
+        "GET",
+        "/v1/yunshu/downloads/fit",
+        params={"repo": "mlx-community/Qwen2.5-0.5B-Instruct-4bit"},
+    )
+    expect(
+        fit.status_code == 200 and fit.json()["disk_ok"],
+        f"fit check {fit.status_code} {fit.text[:100]}",
+    )
+    picks = c.req("GET", "/v1/yunshu/starters")
+    expect(picks.status_code == 200 and picks.json()["data"], "starters: none")
     # a finished job ignores pause, resume and first: each answers it unchanged
     for action in ("pause", "resume", "first"):
         a = c.req("POST", f"/v1/yunshu/downloads/{job['id']}/{action}")

@@ -177,6 +177,36 @@ async def search_hub(
     return {"object": "list", "query": q, "data": results}
 
 
+@router.get("/yunshu/downloads/fit")
+async def download_fit(
+    request: Request,
+    repo: str = Query(min_length=3, max_length=200),
+    revision: str | None = None,
+    allow_patterns: list[str] | None = Query(None, max_length=50),
+) -> dict[str, Any]:
+    """Size, disk and memory verdict for a Hugging Face repo, before anything is downloaded."""
+    _check_permission(request, "admin")
+    if not _REPO.match(repo):
+        raise HTTPException(400, "repo must be a Hugging Face id like org/name")
+    if revision is not None and not _REVISION.match(revision):
+        raise HTTPException(400, "invalid revision")
+    from ..model_fit import remote_fit
+
+    try:
+        return await asyncio.to_thread(
+            remote_fit,
+            repo,
+            revision,
+            local_target(repo),
+            hub=dl.get_registry().hub,
+            patterns=allow_patterns,
+        )
+    except Exception as exc:  # noqa: BLE001 - an unknown repo, no network, a gated repo
+        raise HTTPException(
+            502, f"cannot read {repo} from the hub: {type(exc).__name__}: {exc}"
+        ) from exc
+
+
 @router.get("/yunshu/downloads/{job_id}")
 async def get_download(job_id: str, request: Request) -> dict[str, Any]:
     _check_permission(request, "can_manage_models")
@@ -306,6 +336,15 @@ def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
         "registered_as": reg_id,
         "loaded": is_loaded,
     }
+
+
+@router.get("/yunshu/starters")
+async def starter_models(request: Request) -> dict[str, Any]:
+    """Models known to work, with whether each fits this Mac; ``recommended`` marks one to start with."""
+    _check_permission(request, "can_manage_models")
+    from yunshu_cli.starters import starters_for
+
+    return {"object": "list", "data": await asyncio.to_thread(starters_for)}
 
 
 @router.get("/yunshu/models/local")

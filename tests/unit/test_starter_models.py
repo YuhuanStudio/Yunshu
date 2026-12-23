@@ -35,12 +35,25 @@ def test_fit_follows_memory():
         and not small["mlx-community/Qwen3.5-9B-MLX-4bit"]
     )
     assert all(by_repo(128).values())
-    assert all(v is None for v in by_repo(None).values())
+
+
+def test_one_starter_is_recommended():
+    pick = lambda ram: [
+        r["repo"] for r in starters.starters_for(ram) if r["recommended"]
+    ]  # noqa: E731
+    assert pick(4) == []
+    assert pick(64) == ["mlx-community/Qwen3.5-9B-MLX-4bit"]
 
 
 def test_cli_lists_starters_as_json(monkeypatch):
     monkeypatch.setattr(
         "yunshu_gateway.diagnostics.common._sysctl", lambda key: str(16 * 1024**3)
+    )
+    monkeypatch.setattr(
+        "yunshu_gateway.model_fit.total_memory_bytes", lambda: 16 * 1024**3
+    )
+    monkeypatch.setattr(
+        "yunshu_gateway.model_fit.working_set_bytes", lambda: 12 * 1024**3
     )
     got = []
     monkeypatch.setattr(model_cli, "is_json", lambda: True)
@@ -49,6 +62,38 @@ def test_cli_lists_starters_as_json(monkeypatch):
     assert r.exit_code == 0, r.output
     (data,) = got
     assert data["ram_gb"] == 16
-    assert {x["repo"] for x in data["starters"] if x["fits"]} >= {
-        "mlx-community/Qwen3.5-9B-MLX-4bit"
-    }
+    (pick,) = [x for x in data["starters"] if x["recommended"]]
+    assert pick["repo"] == "mlx-community/Qwen3.5-9B-MLX-4bit"
+
+
+def test_a_first_run_with_nothing_on_disk_offers_the_starters(tmp_path, monkeypatch):
+    import importlib
+
+    from yunshu_cli import app
+
+    setup = importlib.import_module("yunshu_cli.setup")
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setattr(
+        "yunshu_gateway.model_fit.total_memory_bytes", lambda: 36 * 1024**3
+    )
+    monkeypatch.setattr(
+        "yunshu_gateway.model_fit.working_set_bytes", lambda: 27 * 1024**3
+    )
+    monkeypatch.setattr(setup, "_interactive", lambda: True)
+    monkeypatch.setattr("yunshu_engine.model_discovery.scan_hf_cache", lambda: [])
+    pulled = []
+
+    def fake_pull(repo, **kwargs):
+        pulled.append(repo)
+        d = tmp_path / ".yunshu/models" / repo
+        d.mkdir(parents=True)
+        (d / "config.json").write_text('{"model_type": "qwen3"}')
+
+    monkeypatch.setattr(model_cli, "pull", fake_pull)
+    r = CliRunner().invoke(
+        app, ["setup"], input="\n"
+    )  # the default is the recommended one
+    assert r.exit_code == 0, r.output
+    assert pulled == ["mlx-community/Qwen3.5-9B-MLX-4bit"]
+    assert "recommended for this Mac" in r.output
