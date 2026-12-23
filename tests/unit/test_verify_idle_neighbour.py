@@ -64,6 +64,7 @@ def test_a_fast_first_token_beside_the_job_passes(run):
 
 
 def test_the_accident_of_12_23_fails(run):
+    """The negative control of the kind "idle_neighbour"."""
     out = run(Server([0.3, 0.1, 16.6, 0.1]))
     assert out.status == "FAIL" and "16.60 s" in out.reasons[0]
 
