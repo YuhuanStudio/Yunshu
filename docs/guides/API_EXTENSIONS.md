@@ -73,7 +73,7 @@ arrives while `YUNSHU_QUEUE_LIMIT` (default 64) requests are in flight gets `429
 `Retry-After` (the queue's estimated wait, 1-60 s) and `error.x_yunshu` = `{reason: "queue_full",
 queue_depth, queue_limit, retry_after_s}`; while MLX memory is above `YUNSHU_MEMORY_PRESSURE_REJECT`
 (default 0.95 of the Metal working set) *and other requests are running* it gets `503`
-(`memory_pressure`). An idle server never refuses on memory: waiting would not help. Image, speech and embedding requests (not generation) that wait 120 s behind running work get `503` `memory_busy` with `Retry-After: 5` and `error.x_yunshu` `{reason: "memory_busy", retry_after_s}`. Each dialect
+(`memory_pressure`). (That pressure ratio never refuses on an idle server. Admission does: a request the host cannot hold there waits 5 s and gets `503` `memory_busy`.) Image, speech and embedding requests (not generation) that wait 120 s behind running work get `503` `memory_busy` with `Retry-After: 5` and `error.x_yunshu` `{reason: "memory_busy", retry_after_s}`. Each dialect
 gets its own error type (`rate_limit_error` / `overloaded_error` on Messages; `rate_limit_error` /
 `server_error` with `code` on the OpenAI routes), and the OpenAI / Anthropic SDKs already retry both
 statuses and honour `Retry-After`.
@@ -210,10 +210,21 @@ real request is a warm one. The reply includes that generation's `x_yunshu`.
 pauses serving without stopping the server, for a benchmark or anything else that needs the machine's memory and GPU.
 Requests already running finish (forced after `drain_timeout_s`), then every model is unloaded and its memory goes back
 to the machine. Until `{"paused": false}`, inference routes answer `503` with `Retry-After` and the error code
-`serving_paused` (Anthropic routes: `overloaded_error`), model loads are refused the same way, `/health` reports
+`serving_paused` (Anthropic routes: `overloaded_error`) (the header never exceeds 60; `error.x_yunshu.retry_after_s` on OpenAI routes keeps the estimate), model loads are refused the same way, `/health` reports
 `"serving": "paused"` and `/health/ready` is `503`; `/v1/models`, `/metrics` and the console keep working. Resuming
-reloads the models that were loaded when the pause began. `GET /v1/yunshu/maintenance` shows the pause in force. Like
+reloads the models that were loaded when the pause began. A pause ends by itself after `max_s` seconds (default 4 h,
+at most 24 h) and reloads them, so a caller that dies does not leave serving off; post `"paused": true` again to renew
+it, and pass a longer `max_s` for a long job. A server started by `yunshu serve` keeps the pause in
+`~/.yunshu/maintenance-<port or socket>.json`, so a restart comes back paused until it expires or `"paused": false` is
+posted. `GET /v1/yunshu/maintenance` shows the pause in force. Like
 model load and unload, it needs the operator's access (a token, or the console on this machine).
+Batches wait out a pause (and any other `503` / `529` with `Retry-After`): no line is started while serving is paused,
+the batch stays `in_progress`, and it can still be cancelled or expire. Outside a pause, a line that still gets `503` /
+`529` after 15 minutes is recorded as failed. An OpenAI batch whose result
+files cannot be stored (file store full, result over the file limit, disk full) stays `finalizing` with the reason in
+`errors` and is retried; cancelling it gives the results up.
+Batches and their results are kept for ever unless `YUNSHU_FILES_TTL_DAYS` is set: then a finished batch (Message
+Batches included, whose results exist nowhere else) is deleted with its results that many days after it ended.
 
 ### Errors that say what to do
 
@@ -241,7 +252,15 @@ Responses object (`response.completed` / the JSON body) reports what the server-
 |---|---|
 | `rounds` | Generate / run tool / continue rounds the request took. |
 | `round_usage[]` | Per round: `input_tokens` (prefilled), `cache_read_input_tokens` / `cached_tokens` (served from the prefix cache), `output_tokens`. A continuation reads the shared prefix from the cache and prefills only the new turn. |
+| `input_tokens`, `cached_tokens`, `output_tokens` | Responses, Chat and Gemini (which run the same loop): the sums over all rounds. The reply's own usage reports the last round's input (the context now held, which clients such as Codex compact on) and all generated output; an API key is charged for every round. Messages `usage` stays cumulative, as Anthropic defines it. |
 | `tools[]` | Per call: `tool`, `kind` (`web_search` / `web_fetch` / `mcp`), `ok`, `error_code`, `ms`, `query`, `provider`, and `hint` when the tool is not configured (for web search: how to set a provider up). |
+
+While such a stream waits (queue, prefill, a running tool) it keeps sending events (`response.in_progress` on
+Responses, `ping` on Messages while a tool runs), since some clients ignore SSE comments in their idle timers.
+
+On a later turn the model reads each hosted result exactly as it did the first time, also when the client sends the
+call back without it (Responses with `store: false`, matched by item id) or as result blocks (Messages).
+The texts are held in memory per API key; after a restart they are rebuilt from what the client sends.
 
 `GET /v1/models` items carry `yunshu.server_tools` (`web_search.available` / `provider` / `setup`, `web_fetch`,
 `mcp_connector`) so a client or `yunshu launch` knows what the server can run before it sends a request.

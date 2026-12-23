@@ -185,9 +185,9 @@ def test_the_end_mode_publish_pads_to_the_next_turn_headroom(caplog):
     _ids, cache, _salt = apc.stored
     assert apc.flushed == 1
     assert cache[0].offset == 6  # the checkpoint boundary, as before
-    # the guard reads keys.shape[2]: logical + the headroom covers the next prompt
-    assert cache[0].keys.shape[-2] == 10 + REFERENCE_HEADROOM_TOKENS
-    assert cache[0].values.shape[-2] == 10 + REFERENCE_HEADROOM_TOKENS
+    # the guard reads keys.shape[2]: the checkpoint's length + the headroom covers the next prompt
+    assert cache[0].keys.shape[-2] == 6 + REFERENCE_HEADROOM_TOKENS
+    assert cache[0].values.shape[-2] == 6 + REFERENCE_HEADROOM_TOKENS
     # the pad tail is zeros and the logical rows are intact
     assert float(cache[0].keys[0, 0, 9, 0]) == 1.0
     assert float(cache[0].keys[0, 0, 10, 0]) == 0.0
@@ -266,3 +266,19 @@ def test_end_reference_head_is_padded_and_adoptable():
         mgr._try_adopt_exact_entry(list(range(20)), (), {"extra_hash": 11}, 6)
         is not None
     )
+
+
+def test_a_tip_that_already_carries_headroom_is_not_padded_again():
+    """A cancelled turn puts back an adopted buffer that already has its headroom; padding the capacity stacked 32768 rows
+    per cancel (SPEC-67 review F3)."""
+    from yunshu_engine.round_driver.driver import (
+        REFERENCE_HEADROOM_TOKENS,
+        RoundDriver,
+    )
+
+    cell = _kv_cell(10)
+    for _ in range(3):
+        apc = _RecordingAPC()
+        RoundDriver._republish_reference(None, _row(apc, "end", prefix=6), [cell])
+        cell = apc.stored[1][0]
+    assert cell.keys.shape[-2] == 6 + REFERENCE_HEADROOM_TOKENS

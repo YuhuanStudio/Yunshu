@@ -28,7 +28,7 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, fallbacks, module_cache
 from yunshu_engine.arch.qwen4.family import is_qwen4_module_name, qwen4_first_module
 from yunshu_engine.arch.qwen4.kernels.omlx_counters import COUNTERS
 from yunshu_engine.blocks import span
@@ -484,12 +484,20 @@ def _rows_selection(
     window instead of the per-row fp32 score matmul. The plan's own counters record the rows it
     scored and every whole-batch decline; the cells here count engagement the way the tail plan's
     do (a declined batch runs the per-row selection, picks unchanged)."""
-    from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import plan_rows_selection
+    from yunshu_engine.arch.qwen4.kernels.qsa_fused_select import (
+        plan_rows_selection,
+    )
 
+    dense_before = engagement.value("select.decline.qsa.planned.all dense")
     plan = plan_rows_selection(
         attention, packed_index, caches, positions, masks, width, current
     )
     (_SEL_ON if plan is not None else _SEL_OFF)[0] += 1
+    if (
+        plan is None
+        and engagement.value("select.decline.qsa.planned.all dense") == dense_before
+    ):
+        fallbacks.record("qwen4_qsa_unplanned", f"{len(caches)} rows, width {width}")
     return plan
 
 
@@ -599,6 +607,8 @@ def qsa_rows(
     windows = [mixed[:, s:e] for s, e in spans]
     widths = {e - s for s, e in spans}
     if len(spans) < 2 or len(widths) != 1:
+        if len(widths) > 1:
+            fallbacks.record("qwen4_qsa_mixed_widths", f"widths {sorted(widths)}")
         return [
             fwd._qsa_attention(attention, w, c, p, m)
             for w, c, p, m in zip(windows, caches, positions, masks, strict=True)
@@ -746,31 +756,31 @@ def ple_rows(
 
 # One packed row's HC + MoE kernels of a layer are a fixed graph: after one eager call (which validates the kernels) the
 # layer's segment runs under mx.compile, so a step replays it instead of rebuilding ~10 graph nodes per kernel in Python.
-_SEGMENTS: dict = {}
+_SEGMENTS = (
+    "_yunshu_segments"  # module_cache slot of a layer: its compiled bodies by shape
+)
 
 
-def forget_segments(model) -> int:
-    """Drop the segment bodies of one model's modules. Each entry closes over its layer and block (their weights) and the
-    compiled body holds them as constants, and the key is ``id(layer)``: left in place after the engine stops, they kept the whole
-    language model in memory (46 GiB) and could alias a later model's layer at the same address. Returns the entries dropped."""
-    ids = {id(model)}
-    ids.update(id(m) for m in model.modules())
-    keys = [k for k in _SEGMENTS if k[1] in ids]
-    for k in keys:
-        del _SEGMENTS[k]
-    return len(keys)
+def forget_segments(model) -> None:
+    """Drop the segment bodies of one model's layers when its engine stops: a body closes over its layer, so the pair
+    is a cycle that would hold the weights until a garbage collection."""
+    module_cache.drop(model, _SEGMENTS)
 
 
-def _segment(key, factory, args, counts):
+def _segment(owner, key, factory, args, counts):
     """``factory()(*args)`` -> tuple of arrays or None (declined): eager on the first call, ``mx.compile``d from the second,
     eager for good when the body declines or cannot be traced. ``counts`` = (hc calls, moe calls, packed rows) the body makes."""
-    entry = _SEGMENTS.get(key)
+    table = module_cache.get(owner, _SEGMENTS)
+    if table is None:
+        table = module_cache.put(owner, _SEGMENTS, {})
+    entry = table.get(key)
     if entry is None:
         body = factory()
         out = body(*args)
-        _SEGMENTS[key] = ["warm", body]
+        table[key] = ["warm", body]
         if out is None:
-            _SEGMENTS[key][0] = "eager"
+            table[key][0] = "eager"
+            fallbacks.record("qwen4_segment_eager", f"{key[0]} segment declined")
         return out
     state, fn = entry
     if state == "eager":
@@ -783,6 +793,7 @@ def _segment(key, factory, args, counts):
             logger.info(
                 "qwen4 oMLX segment stays eager (%s: %s)", type(exc).__name__, exc
             )
+            fallbacks.record("qwen4_segment_eager", f"{type(exc).__name__}: {exc}")
             entry[0] = "eager"
             return fn(*args)
         entry[0], entry[1] = "compiled", compiled
@@ -919,7 +930,8 @@ def fused_chain_forward(
             ):
                 if True:
                     got = _segment(
-                        ("a", id(layer), pending is None, total),
+                        layer,
+                        ("a", pending is None, total),
                         lambda layer=layer, first=pending is None: (
                             lambda *a: omlx_hc(
                                 layer.attn_hyper_connection,
@@ -990,7 +1002,8 @@ def fused_chain_forward(
             if use_omlx and "ple" not in layer:
                 # the layer's MLP hyper-connection and routed MoE: one compiled segment (None: a path declined)
                 both = _segment(
-                    ("b", id(layer), total),
+                    layer,
+                    ("b", total),
                     lambda layer=layer, block=block: (
                         lambda *a: _mlp_segment(omlx_hc, layer, block, *a)
                     ),
@@ -1253,6 +1266,17 @@ class FlashNextBatch(DecodeSet):
     def begin_window(self, row: Any, n: int) -> None:
         return None
 
+    def leave(self, gone: list) -> None:
+        last = getattr(self, "_last", None)
+        if last is not None:
+            # a row that leaves with its window open (a failed step) takes the transaction, which holds its whole
+            # cache, with it; the others keep theirs, still in row order
+            ids = {id(r) for r in gone}
+            self._last = [
+                t for r, t in zip(self.rows, last, strict=True) if id(r) not in ids
+            ] or None
+        super().leave(gone)
+
     def _open_for(self, row: Any) -> tuple[int, Any]:
         assert self._last is not None
         b = next(i for i, r in enumerate(self.rows) if r is row)
@@ -1267,7 +1291,11 @@ class FlashNextBatch(DecodeSet):
         row.n += len(path)
 
     def abort_window(self, row: Any) -> None:
+        if self._last is None:
+            return  # the forward raised before it opened anything: keep that error
         b, transaction = self._open_for(row)
+        if transaction is None:
+            return
         transaction.abort()
         self._last[b] = None  # type: ignore[index]
 

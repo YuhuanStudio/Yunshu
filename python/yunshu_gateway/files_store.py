@@ -28,13 +28,14 @@ import re
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 from .ownership import may_access, valid_handle
-from .stores._jsonstore import StoreError, atomic_write
+from .stores._jsonstore import StoreError, atomic_write, cut_torn_line
 
 _ID_RE = re.compile(r"^(file|batch|msgbatch)[_-][0-9a-f]{24}$")
 _lock = threading.RLock()
@@ -189,6 +190,34 @@ class FileStore:
             self._total = total
         return self._total
 
+    def held_bytes(self) -> int:
+        """Bytes held by uploads and batch files, counting hard links only once."""
+        total = self.total_bytes()
+        seen = set()
+        for p in (self.root / "batches").glob("*.jsonl"):
+            try:
+                st = p.stat()
+                key = (st.st_dev, st.st_ino)
+                if key in seen:
+                    continue
+                seen.add(key)
+                rec = self.load_batch(p.name.split(".")[0])
+                fid = (
+                    rec.get("input_file_id")
+                    if rec and p.name.endswith(".in.jsonl")
+                    else None
+                )
+                if (
+                    fid
+                    and self._blob(fid).exists()
+                    and self._blob(fid).stat().st_ino == st.st_ino
+                ):
+                    continue
+                total += st.st_size
+            except OSError:
+                continue
+        return total
+
     def _blob_gone(self, fid: str) -> None:
         """Unlink a blob and take its size off the running total."""
         try:
@@ -212,7 +241,7 @@ class FileStore:
             return dict(hit[1])
         try:
             rec = json.loads(p.read_text())
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return None
         if not isinstance(rec, dict):
             return None
@@ -246,7 +275,11 @@ class FileStore:
 
         def stale(p: Path) -> bool:
             try:
-                return p.stat().st_mtime < old
+                stat = p.stat()
+                # a batch input is a hard link and keeps the upload's age: its ctime says when the link was made
+                linked = p.name.endswith(".in.jsonl")
+                born = max(stat.st_mtime, stat.st_ctime) if linked else stat.st_mtime
+                return born < old
             except OSError:
                 return False
 
@@ -263,7 +296,7 @@ class FileStore:
             for p in list(metas.glob("file_*.json")):
                 try:
                     meta = json.loads(p.read_text())
-                except (OSError, json.JSONDecodeError):
+                except (OSError, ValueError):
                     meta = None
                 fid = p.name.removesuffix(".json")
                 expired = bool(
@@ -281,6 +314,35 @@ class FileStore:
                     removed += 1
             if removed:
                 self._total = None  # recomputed by the next quota check
+            for p in list((self.root / "batches").glob("*.in.jsonl")):
+                record = p.with_name(p.name.removesuffix(".in.jsonl") + ".json")
+                if not record.exists() and stale(p):  # stopped between the two writes
+                    p.unlink(missing_ok=True)
+                    removed += 1
+            removed += self._expire_batches(now)
+        return removed
+
+    def _expire_batches(self, now: float) -> int:
+        """Ended batches go after the files' own lifetime (``ttl_days``; kept when unset)."""
+        if not self.ttl_days:
+            return 0
+        removed = 0
+        for p in list((self.root / "batches").glob("*.json")):
+            try:
+                rec = json.loads(p.read_text())
+            except (OSError, ValueError):
+                continue
+            ended = max(
+                (
+                    rec.get(k) or 0
+                    for k in ("completed_at", "cancelled_at", "expired_at", "failed_at")
+                ),
+                default=0,
+            )
+            if rec.get("status") in ("completed", "cancelled", "expired", "failed"):
+                if ended and ended + self.ttl_days * 86400 <= now:
+                    self.delete_batch(rec["id"])
+                    removed += 1
         return removed
 
     # -- paths -------------------------------------------------------------
@@ -330,9 +392,9 @@ class FileStore:
             meta["owner"] = owner
         with _lock:
             if self.max_total_bytes:
-                if self.total_bytes() + len(data) > self.max_total_bytes:
+                if self.held_bytes() + len(data) > self.max_total_bytes:
                     self.gc()  # reap expired files before refusing
-                if self.total_bytes() + len(data) > self.max_total_bytes:
+                if self.held_bytes() + len(data) > self.max_total_bytes:
                     raise FileStoreError(
                         413,
                         f"File store is full (limit {self.max_total_bytes} bytes)",
@@ -363,7 +425,7 @@ class FileStore:
         fid = self._check(file_id)
         try:
             meta: dict[str, Any] = json.loads(self._meta(fid).read_text())
-        except (FileNotFoundError, json.JSONDecodeError):
+        except (FileNotFoundError, ValueError):
             raise FileNotFound(file_id) from None
         if meta.get("expires_at") and meta["expires_at"] <= time.time():
             self.delete(fid)
@@ -416,7 +478,7 @@ class FileStore:
     def load_batch(self, bid: str) -> dict[str, Any] | None:
         try:
             return cast(dict[str, Any], json.loads(self._bpath(bid).read_text()))
-        except (FileNotFoundError, json.JSONDecodeError):
+        except (FileNotFoundError, ValueError):
             return None
 
     def update_batch(self, bid: str, **fields: Any) -> dict[str, Any] | None:
@@ -428,6 +490,20 @@ class FileStore:
             rec.update(fields)
             self.save_batch(rec)
             return rec
+
+    def change_batch(
+        self, bid: str, change: Callable[[dict[str, Any]], dict[str, Any] | None]
+    ) -> tuple[dict[str, Any] | None, bool]:
+        """Decide and write under the lock, from the record as it is now (finalizing runs in a
+        thread): ``change(rec)`` returns the fields to set, or None to leave it. (record, written)."""
+        with _lock:
+            rec = self.load_batch(bid)
+            fields = None if rec is None else change(rec)
+            if rec is None or fields is None:
+                return rec, False
+            rec.update(fields)
+            self.save_batch(rec)
+            return rec, True
 
     def list_batches(self, api: str) -> builtins.list[dict[str, Any]]:
         out = []
@@ -441,15 +517,38 @@ class FileStore:
         for suffix in (".json", ".in.jsonl", ".out.jsonl", ".err.jsonl"):
             self._bpath(bid, suffix).unlink(missing_ok=True)
 
+    def write_batch_input(self, bid: str, data: bytes) -> None:
+        """A new batch's request file, under the same limits as an uploaded file."""
+        with _lock:
+            if (
+                self.max_total_bytes
+                and self.held_bytes() + len(data) > self.max_total_bytes
+            ):
+                self.gc()
+                if self.held_bytes() + len(data) > self.max_total_bytes:
+                    raise FileStoreError(
+                        413,
+                        f"File store is full (limit {self.max_total_bytes} bytes)",
+                        "storage_quota_exceeded",
+                    )
+            if self._below_reserve(len(data)):
+                self.gc()
+                if self._below_reserve(len(data)):
+                    raise StoreFullError(max(1, self._reserve_shortfall(len(data))))
+            atomic_write(self.batch_file(bid, "in"), data)
+
     def batch_file(self, bid: str, kind: str) -> Path:
         """kind: in | out | err."""
         return self._bpath(bid, f".{kind}.jsonl")
 
     def append_line(self, bid: str, kind: str, line: dict[str, Any]) -> None:
-        with _lock, open(self.batch_file(bid, kind), "ab") as fh:
-            fh.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        path = self.batch_file(bid, kind)
+        with _lock:
+            cut_torn_line(path)
+            with open(path, "ab") as fh:
+                fh.write(json.dumps(line, separators=(",", ":")).encode() + b"\n")
+                fh.flush()
+                os.fsync(fh.fileno())
 
     def read_lines(self, bid: str, kind: str) -> builtins.list[dict[str, Any]]:
         p = self.batch_file(bid, kind)
@@ -460,7 +559,7 @@ class FileStore:
             if raw.strip():
                 try:
                     out.append(json.loads(raw))
-                except json.JSONDecodeError:
+                except ValueError:
                     continue  # torn last line after a crash
         return out
 
@@ -471,7 +570,7 @@ _store: FileStore | None = None
 def get_store() -> FileStore:
     """Process-wide store; rebuilt when the configured directory changes."""
     global _store
-    root = settings.get("YUNSHU_FILES_DIR") or str(Path.home() / ".yunshu" / "files")
+    root = settings.get("YUNSHU_FILES_DIR") or str(paths.home() / "files")
     root = str(Path(str(root)).expanduser())
     with _lock:
         if _store is None or str(_store.root) != root:

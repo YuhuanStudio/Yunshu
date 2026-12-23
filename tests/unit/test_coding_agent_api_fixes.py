@@ -41,9 +41,9 @@ def test_thinking_flag():
     assert sw(None) == (False, None)  # absent = disabled (Anthropic default)
 
 
-def test_qwen_mid_conversation_system_messages_keep_instruction_priority():
+def test_qwen_mid_conversation_system_messages_stay_where_they_arrived():
     # Codex sends `developer` items and Claude Code sends per-turn notes after the first
-    # user turn; hoist them without lowering their instruction priority.
+    # user turn; moving them to the front would prefill the whole conversation again.
     msgs = [
         {"role": "system", "content": "base"},
         {"role": "user", "content": "hi"},
@@ -52,17 +52,13 @@ def test_qwen_mid_conversation_system_messages_keep_instruction_priority():
         {"role": "system", "content": "env"},
     ]
     out = QwenMessageAdapter().adapt(msgs)
-    assert [m["role"] for m in out] == ["system", "user", "assistant"]
-    assert [m["content"] for m in out] == ["base\n\npermissions\n\nenv", "hi", "ok"]
-
-
-def test_qwen_system_after_user_first_message_is_hoisted():
-    msgs = [
-        {"role": "user", "content": "u"},
-        {"role": "system", "content": "note"},
+    assert [m["role"] for m in out] == ["system", "user", "assistant", "user"]
+    assert [m["content"] for m in out] == [
+        "base",
+        "hi\n\n<system-reminder>\npermissions\n</system-reminder>",
+        "ok",
+        "[System note]\nenv\n[/System note]",
     ]
-    out = QwenMessageAdapter().adapt(msgs)
-    assert [m["role"] for m in out] == ["system", "user"]
 
 
 def test_qwen_leading_system_messages_merge():

@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import weakref
 from typing import Any
 
 ZWSP = "​"
@@ -57,7 +58,10 @@ _TOKEN_VARS = (
     "mask_token",
 )
 
-_cache: dict[int, tuple[Any, Any, re.Pattern | None]] = {}
+# weak keys: an entry goes with its tokenizer (a model unload), so this never keeps one alive
+_cache: weakref.WeakKeyDictionary[Any, tuple[Any, re.Pattern | None]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def _template_text(tokenizer: Any) -> str | None:
@@ -123,14 +127,15 @@ def _structural_strings(tokenizer: Any) -> list[str]:
 
 def _pattern(tokenizer: Any) -> re.Pattern | None:
     template = getattr(tokenizer, "chat_template", None)
-    hit = _cache.get(id(tokenizer))
-    if hit is not None and hit[0] is tokenizer and hit[1] is template:
-        return hit[2]
+    hit = None
+    with contextlib.suppress(TypeError):  # unhashable: built each time
+        hit = _cache.get(tokenizer)
+    if hit is not None and hit[0] is template:
+        return hit[1]
     specials = sorted(_structural_strings(tokenizer), key=len, reverse=True)
     pat = re.compile("|".join(re.escape(s) for s in specials)) if specials else None
-    if len(_cache) > 16:
-        _cache.clear()
-    _cache[id(tokenizer)] = (tokenizer, template, pat)
+    with contextlib.suppress(TypeError):
+        _cache[tokenizer] = (template, pat)
     return pat
 
 

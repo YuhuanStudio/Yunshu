@@ -21,6 +21,8 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from yunshu_engine import stop_budget
+
 HEARTBEAT_S = 10.0
 KEEPALIVE_S = 15.0
 # Set when the server starts shutting down (close_streams_on_signals, from the app's startup):
@@ -34,12 +36,17 @@ def close_streams() -> None:
     _CLOSING.set()
 
 
+def closing() -> bool:
+    return _CLOSING.is_set()
+
+
 def close_streams_on_signals(signals=(signal.SIGINT, signal.SIGTERM)) -> None:
     """Chain ``close_streams`` in front of the server's own handlers for ``signals``.
 
     Called from the app's startup, after uvicorn has installed its handlers, so a Ctrl-C or
     SIGTERM ends the event streams before uvicorn starts waiting for connections to close."""
     _CLOSING.clear()
+    stop_budget.reset()
     if threading.current_thread() is not threading.main_thread():
         return  # signal handlers can only be set from the main thread (tests run the app elsewhere)
     for sig in signals:
@@ -48,6 +55,7 @@ def close_streams_on_signals(signals=(signal.SIGINT, signal.SIGTERM)) -> None:
             continue
 
         def handler(signum, frame, previous=previous):
+            stop_budget.begin()
             close_streams()
             if callable(previous):
                 previous(signum, frame)
@@ -94,8 +102,9 @@ class Hub:
     topics: dict[str, Topic] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        self._state: dict[str, _State] = {}
-        self._samplers: dict[str, _Sampler] = {}
+        # keyed by (topic, view): what one viewer may see is sampled with that viewer's request
+        self._state: dict[tuple[str, str], _State] = {}
+        self._samplers: dict[tuple[str, str], _Sampler] = {}
         self._cond: asyncio.Condition | None = None
         self.seq = 0
         self.published = 0
@@ -109,8 +118,10 @@ class Hub:
         self.topics[topic.name] = topic
 
     # ── sampling ───────────────────────────────────────────────────────
-    async def _publish(self, topic: Topic, payload: Any, force: bool) -> bool:
-        st = self._state.setdefault(topic.name, _State())
+    async def _publish(
+        self, topic: Topic, payload: Any, force: bool, view: str = ""
+    ) -> bool:
+        st = self._state.setdefault((topic.name, view), _State())
         body = payload
         if topic.volatile and isinstance(payload, dict):
             body = {k: v for k, v in payload.items() if k not in topic.volatile}
@@ -131,19 +142,19 @@ class Hub:
             cond.notify_all()
         return True
 
-    async def _run(self, topic: Topic) -> None:
-        sampler = self._samplers[topic.name]
+    async def _run(self, topic: Topic, view: str) -> None:
+        sampler = self._samplers[topic.name, view]
         payload: Any = None
         while sampler.wanted > 0:
             if sampler.nudge is not None:
                 sampler.nudge.clear()  # before the sample, so a poke during it is not lost
             try:
                 payload = await topic.fetch(sampler.request)
-                await self._publish(topic, payload, False)
+                await self._publish(topic, payload, False, view)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - a bad sample must not kill the feed
-                st = self._state.setdefault(topic.name, _State())
+                st = self._state.setdefault((topic.name, view), _State())
                 st.error = f"{type(exc).__name__}: {exc}"[:200]
             try:
                 delay = max(0.05, float(topic.interval(payload)))
@@ -159,29 +170,29 @@ class Hub:
 
     def poke(self, *names: str) -> None:
         """Sample these topics now (thread-safe): something they report just changed."""
-        for n in names:
-            s = self._samplers.get(n)
-            if s is not None and s.loop is not None and s.nudge is not None:
+        for (name, _view), s in list(self._samplers.items()):
+            if name in names and s.loop is not None and s.nudge is not None:
                 with contextlib.suppress(RuntimeError):  # the loop is closing
                     s.loop.call_soon_threadsafe(s.nudge.set)
 
-    def _want(self, name: str, request: Any) -> None:
-        s = self._samplers.setdefault(name, _Sampler())
+    def _want(self, name: str, request: Any, view: str = "") -> None:
+        s = self._samplers.setdefault((name, view), _Sampler())
         s.wanted += 1
         s.request = request
         if s.task is None or s.task.done():
             s.loop = asyncio.get_running_loop()
             s.nudge = asyncio.Event()
-            s.task = s.loop.create_task(self._run(self.topics[name]))
+            s.task = s.loop.create_task(self._run(self.topics[name], view))
 
-    def _release(self, name: str) -> None:
-        s = self._samplers[name]
+    def _release(self, name: str, view: str = "") -> None:
+        s = self._samplers[name, view]
         s.wanted -= 1
         if s.wanted <= 0 and s.task is not None:
             s.task.cancel()
             s.task = None
             # the next subscriber starts from a fresh snapshot
-            self._state.pop(name, None)
+            self._state.pop((name, view), None)
+            del self._samplers[name, view]
 
     def samplers_running(self) -> int:
         return sum(1 for s in self._samplers.values() if s.task is not None)
@@ -195,11 +206,12 @@ class Hub:
         boot_id: str,
         is_disconnected: Callable[[], Awaitable[bool]] | None = None,
         keepalive_s: float = KEEPALIVE_S,
+        view: str = "",
     ):
         """Yield SSE text frames: ``hello``, then a snapshot and every change per topic."""
         names = [n for n in dict.fromkeys(names) if n in self.topics]
         for n in names:
-            self._want(n, request)
+            self._want(n, request, view)
         seen = {n: 0 for n in names}
         cond = self._condition()
         yield _frame("hello", self.seq, {"boot_id": boot_id, "topics": names})
@@ -212,7 +224,7 @@ class Hub:
                     return
                 wrote = False
                 for n in names:
-                    st = self._state.get(n)
+                    st = self._state.get((n, view))
                     if st is None or st.version == seen[n]:
                         continue
                     skipped = st.version - seen[n] - 1 if seen[n] else 0
@@ -228,7 +240,8 @@ class Hub:
 
                 def moved() -> bool:
                     return any(
-                        (st := self._state.get(n)) is not None and st.version != seen[n]
+                        (st := self._state.get((n, view))) is not None
+                        and st.version != seen[n]
                         for n in names
                     )
 
@@ -242,7 +255,7 @@ class Hub:
                     last_write = time.monotonic()
         finally:
             for n in names:
-                self._release(n)
+                self._release(n, view)
 
 
 def _frame(event: str, seq: int, data: dict) -> str:

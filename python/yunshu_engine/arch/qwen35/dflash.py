@@ -253,6 +253,7 @@ class DFlashBatch(DecodeSet):
             self.rings.pop(id(row), None)
             self.hidden.pop(id(row), None)
             self.tails.pop(id(row), None)
+            self._held.pop(id(row), None)  # an open window holds the row's cache
             self.walk_rows.pop(id(row), None)
             self.prebuilt.pop(id(row), None)
             gone_budget = self.budgets.pop(id(row), None)
@@ -480,10 +481,13 @@ class DFlashBatch(DecodeSet):
                         )[None]
                         penalty = None
                     else:
-                        for p in r.req.processors:
-                            # static bans (and a penalty: per window row below)
-                            if p is not r.penalty:
-                                drawn = p.pure_at(r.generated, drawn)
+                        from yunshu_engine.round_driver.contracts import (
+                            static_rows,
+                        )
+
+                        drawn = static_rows(
+                            r.req.processors, r.penalty, r.generated, drawn
+                        )
                         penalty = r.penalty
                     targets, lp = keyed_sampling.tree_target_rows(
                         drawn,

@@ -8,6 +8,8 @@ from typing import Any, cast
 
 from yunshu_engine import settings
 
+from . import voice as voices
+
 logger = logging.getLogger(__name__)
 
 
@@ -120,12 +122,16 @@ class SessionConfig:
         self.model = "default"
         self.modalities = ["text"]
         self.voice = Voice.ALLOY
+        # auto / direct / transcript; None takes YUNSHU_REALTIME_AUDIO_INPUT
+        self.input_audio_mode: str | None = None
         self.speed = 1.0  # spoken-reply speed, GA audio.output.speed
         self.input_audio_format = "pcm16"
         self.output_audio_format = "pcm16"
         self.turn_detection = _default_turn_detection()
         # {"type": "near_field" | "far_field"} or None: input noise reduction before VAD / ASR.
         self.input_audio_noise_reduction: dict | None = None
+        # "auto" (None), "disabled" or {"type": "retention_ratio", ...}: a prompt past the window.
+        self.truncation: str | dict | None = None
         # {"model": ..., "language": ..., "prompt": ...} or None: which loaded ASR model
         # transcribes committed audio, and in which language.
         self.input_audio_transcription: dict | None = None
@@ -171,7 +177,9 @@ class SessionConfig:
             "output_audio_format",
             "turn_detection",
             "input_audio_noise_reduction",
+            "truncation",
             "input_audio_transcription",
+            "input_audio_mode",
             "max_response_output_tokens",
             "temperature",
             "tools",
@@ -251,8 +259,13 @@ class SessionConfig:
         if key in ("input_audio_format", "output_audio_format"):
             if value not in self.SUPPORTED_AUDIO_FORMATS:
                 return None, f"unsupported audio format {value!r}"
+        elif key == "input_audio_mode":
+            if value is not None and value not in ("auto", "direct", "transcript"):
+                return None, "input_audio_mode must be auto, direct or transcript"
         elif key == "voice":
-            if not _is_valid_realtime_voice(value):
+            value = voices.voice_id(value)
+            # a saved voice's existence and owner are checked by the session
+            if not (voices.is_saved(value) or _is_valid_realtime_voice(value)):
                 return None, f"unsupported voice {value!r}"
         elif key == "speed":
             if not self._is_number(value, 0.25, 1.5):
@@ -274,6 +287,15 @@ class SessionConfig:
                 isinstance(value, dict) and supported(value.get("type"))
             ):
                 return None, "unsupported input_audio_noise_reduction"
+        elif key == "truncation":
+            ratio = value.get("retention_ratio") if isinstance(value, dict) else None
+            if value not in (None, "auto", "disabled") and not (
+                isinstance(ratio, (int, float)) and 0 < ratio <= 1
+            ):
+                return (
+                    None,
+                    "truncation must be auto, disabled or a retention_ratio object",
+                )
         elif key == "input_audio_transcription":
             if value is not None and not isinstance(value, dict):
                 return None, "input_audio_transcription must be an object or null"
@@ -362,5 +384,6 @@ class SessionConfig:
             "max_response_output_tokens": self.max_response_output_tokens,
             "temperature": self.temperature,
             "tools": self.tools,
+            **({"truncation": self.truncation} if self.truncation else {}),
             "instructions": self.instructions,
         }

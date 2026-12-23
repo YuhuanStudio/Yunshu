@@ -103,7 +103,7 @@ async def test_owner_sees_and_writes_every_setting_but_the_config_pointer():
             "settings"
         ]
         locked = {r["name"] for r in rows if r["read_only"]}
-        assert locked == {"YUNSHU_CONFIG"}
+        assert locked == {"YUNSHU_CONFIG", "YUNSHU_HOME"}
         for name in ("YUNSHU_MODELS_DIR", "YUNSHU_MCP_SERVERS", "YUNSHU_MODEL"):
             assert name in {r["name"] for r in rows}
         r = await c.patch(

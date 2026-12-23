@@ -264,9 +264,15 @@ class Qwen4Hooks(SpecInstall, LoadHooks):
 
     def forget(self, model) -> None:
         from yunshu_engine.arch.qwen4 import flashnext
-        from yunshu_engine.arch.qwen4.kernels import tf_hc_forward
+        from yunshu_engine.arch.qwen4.kernels import (
+            hc_prefill,
+            qwen4_gdn,
+            tf_hc_forward,
+        )
 
+        hc_prefill.forget(model)
         tf_hc_forward.forget(model)
+        qwen4_gdn.forget(model)
         flashnext.forget_segments(model)
 
     def fingerprint_extra(self) -> dict:

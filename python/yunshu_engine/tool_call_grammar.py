@@ -29,6 +29,7 @@ the mask only closes the paths to malformed ones.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -377,10 +378,30 @@ def detect_style(tokenizer: Any) -> str | None:
 
 # ── compiled grammar ────────────────────────────────────────────────────────
 
-_TOKENIZERS: dict[tuple[int, int], tuple[Any, Any]] = {}
+# Keyed by the tokenizer's content, so a model reload finds its table again instead of building (and keeping)
+# another one; each is ~0.3 GiB of native heap. A tokenizer whose content cannot be read is keyed by identity and
+# kept alive so the id stays unique.
+MAX_TOKEN_TABLES = 4
+_TOKENIZERS: dict[tuple[Any, int], tuple[Any, Any]] = {}
 _TOKENIZER_LOCK = threading.Lock()
-_TOKENIZER_BYTES: dict[tuple[int, int], int] = {}
-_BUILD_LOCKS: dict[tuple[int, int], threading.Lock] = {}
+_TOKENIZER_BYTES: dict[tuple[Any, int], int] = {}
+_BUILD_LOCKS: dict[tuple[Any, int], threading.Lock] = {}
+
+
+def _tokenizer_identity(hf: Any) -> str | int:
+    eos = getattr(hf, "eos_token_id", None)
+    cached = getattr(hf, "_yunshu_content_key", None)
+    if cached is not None and cached[0] == (len(hf), eos):  # changed since: hash again
+        return cast(str | int, cached[1])
+    to_str = getattr(getattr(hf, "backend_tokenizer", None), "to_str", None)
+    if to_str is None:
+        return id(hf)
+    digest = hashlib.sha256(to_str().encode("utf-8", "surrogatepass"))
+    digest.update(repr((eos, len(hf))).encode())
+    key = digest.hexdigest()
+    with contextlib.suppress(AttributeError):
+        hf._yunshu_content_key = ((len(hf), eos), key)
+    return key
 
 
 def _hf_tokenizer(tokenizer: Any) -> Any:
@@ -395,10 +416,11 @@ def llg_tokenizer(tokenizer: Any, vocab_size: int):
     """llguidance tokenizer for ``tokenizer`` with masks ``vocab_size`` wide (cached;
     building one walks the vocabulary, about a second)."""
     hf = _hf_tokenizer(tokenizer)
-    key = (id(hf), int(vocab_size))
+    key = (_tokenizer_identity(hf), int(vocab_size))
     with _TOKENIZER_LOCK:
         hit = _TOKENIZERS.get(key)
         if hit is not None:
+            _TOKENIZERS[key] = _TOKENIZERS.pop(key)  # most recently used last
             return hit[1]
         build_lock = _BUILD_LOCKS.setdefault(key, threading.Lock())
     # One build per key: a request that arrives while the load-time prewarm is still
@@ -414,8 +436,19 @@ def llg_tokenizer(tokenizer: Any, vocab_size: int):
         built = llguidance.hf.from_tokenizer(hf, n_vocab=int(vocab_size))
         grown = max(0, _heap_pages_bytes() - before)
         with _TOKENIZER_LOCK:
-            _TOKENIZERS[key] = (hf, built)  # keeps ``hf`` alive so its id stays unique
+            _TOKENIZERS[key] = (hf if isinstance(key[0], int) else None, built)
             _TOKENIZER_BYTES[key] = grown
+            dropped = []
+            while len(_TOKENIZERS) > MAX_TOKEN_TABLES:
+                old = next(iter(_TOKENIZERS))
+                dropped.append(_TOKENIZERS.pop(old)[1])
+                _TOKENIZER_BYTES.pop(old, None)
+                _BUILD_LOCKS.pop(old, None)
+    if dropped:
+        from .grammar_compile import ARTIFACTS
+
+        ids = {id(llt) for llt in dropped}
+        ARTIFACTS.discard(lambda k: k[0] == "matcher" and k[1] in ids)
     return built
 
 
@@ -893,6 +926,15 @@ class ToolCallGuide:
         if m.is_stopped() and token in self.grammar.eos_ids:
             return True  # the reply's end after a finished forced call
         if not m.consume_token(token):
+            if self.grammar.forced:
+                # a forced call must not become free text: this request fails (the runner reads ``fault``)
+                if not self._planning:
+                    self.fault = GrammarDeadEndError(
+                        "forced tool call: the grammar rejected the generated token"
+                    )
+                self.broken = True
+                self.phase = FREE
+                return False
             logger.warning(
                 "tool-call grammar rejected token %d (%s); decoding this reply unconstrained",
                 token,
@@ -972,7 +1014,11 @@ class ToolCallGuide:
         self.masked += 1
         try:
             lnp.fill_next_token_bitmask(self.matcher, out.reshape(1, -1), 0)
-        except Exception:
+        except Exception as exc:
+            if self.grammar.forced:
+                raise GrammarDeadEndError(
+                    f"forced tool call: the grammar mask failed ({exc})"
+                ) from exc
             logger.warning(
                 "tool-call mask failed; decoding unconstrained", exc_info=True
             )
@@ -1009,6 +1055,8 @@ class ToolCallGuide:
         walked along the draft path and the guide rewound; positions after a draft
         the grammar rejects, or that arms a constraint, are left unconstrained
         (the round discards them)."""
+        # draft prefixes after which nothing is valid: the token drawn there is meaningless
+        self.dead_paths = set()
         if not self.constrained:
             return None
         out = np.full((n_pos, self.grammar.words), -1, dtype=np.int32)
@@ -1016,7 +1064,14 @@ class ToolCallGuide:
         self._planning += 1
         try:
             for i in range(n_pos):
-                constrained = self.fill(out[i])
+                try:
+                    constrained = self.fill(out[i])
+                except GrammarDeadEndError:
+                    if not i:
+                        raise
+                    out[i] = 0
+                    self.dead_paths.add(tuple(int(d) for d in drafts[:i]))
+                    break
                 if i >= len(drafts):
                     break
                 tok = int(drafts[i])

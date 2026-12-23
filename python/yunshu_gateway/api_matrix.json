@@ -5004,8 +5004,8 @@
      "probe": "system_cache_control",
      "tests": [
       [
-       "tests/unit/test_production_hardening.py",
-       "TestAnthropicStreamingFormat::test_cache_usage_in_message_start"
+       "tests/unit/test_anthropic_thinking_cache_usage_routes.py",
+       "test_stream_system_breakpoint_is_billed_as_the_engine_written_count"
       ]
      ]
     }
@@ -7232,6 +7232,7 @@
   "python/yunshu_gateway/server_tools/anthropic_web_search.py": "Anthropic Messages WebSearch shortcut: answers a Claude Code nested WebSearch request directly from the configured provider, no model round (same ServerToolRuntime and result block as the loop) (row server_web_search)",
   "python/yunshu_gateway/server_tools/responses_loop.py": "loop driver for the Responses server tools (rows server_*)",
   "python/yunshu_gateway/server_tools/round_stream.py": "one generation round of either loop as wire dicts (shared by anthropic_loop and responses_loop)",
+  "python/yunshu_gateway/server_tools/replay_texts.py": "keeps each hosted tool result's text so a later turn reads it exactly as the first time (rows server_*)",
   "python/yunshu_gateway/server_tools/metasearch.py": "search provider backend behind web_search",
   "python/yunshu_gateway/server_tools/research": "deep-research helper behind web_search",
   "python/yunshu_gateway/server_tools/__init__.py": "package status() for /v1/models",

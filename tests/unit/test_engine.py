@@ -525,7 +525,7 @@ class TestApplyVLMTemplateWithCache:
         assert stats["misses"] == 1
         assert stats["template_entries"] == 1
 
-    def test_vision_path_hoists_mid_conversation_system_messages(self):
+    def test_vision_path_adapts_mid_conversation_system_messages(self):
         """Claude Code sends per-turn system notes mid-conversation; Qwen's template raises on
         them, so the vision path must run the same family adapter as the text path."""
         engine = Engine("/models/Qwen3.5-9B-MLX-4bit")
@@ -719,3 +719,16 @@ class TestProcessorThatCountsAudiosItself:
             engine._apply_vlm_template_with_cache(messages, num_audios=1)
             == "tpl audios=1"
         )
+
+
+def test_messages_that_differ_only_in_key_order_render_apart():
+    from yunshu_engine.engine_prompt import _VLMTextPromptCache
+
+    def turn(args):
+        return [
+            {"role": "assistant", "tool_calls": [{"function": {"arguments": args}}]}
+        ]
+
+    one = _VLMTextPromptCache._compute_messages_hash(turn({"a": 1, "b": 2}))
+    two = _VLMTextPromptCache._compute_messages_hash(turn({"b": 2, "a": 1}))
+    assert one != two

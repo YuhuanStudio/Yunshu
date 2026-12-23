@@ -39,13 +39,14 @@ from yunshu_gateway.middleware.body import (
     read_body,
     replay_receive,
 )
-from yunshu_gateway.security import key_store
+from yunshu_gateway.security import key_store, outward
 from yunshu_gateway.security.principal import (
     ADMIN_TOKEN,
     INTERNAL_HEADER,
     INTERNAL_KEY_HEADER,
     INTERNAL_SECRET,
     AuthFailureError,
+    Principal,
     QuotaExceededError,
 )
 
@@ -154,7 +155,9 @@ def _auth_failed(
 
 def _stamp_identity(request: Request, principal=None) -> None:
     """Record who the request is (see the module docstring); ``None`` = the local owner."""
-    if principal is not None and principal.key_id:
+    if getattr(principal, "kind", None) == "anonymous":
+        actor, role = principal.name, "anonymous"
+    elif principal is not None and principal.key_id:
         actor = f"key:{principal.key_id}"
         role = "admin" if "admin" in principal.scopes else "key"
     else:
@@ -242,10 +245,19 @@ class AuthMiddleware:
         if request.method == "OPTIONS":
             return None, None
 
-        # Check if auth is enabled; without it the one local user is the owner.
+        # Check if auth is enabled; without it the one local user is the owner, and a caller from
+        # the network is someone else (security/outward.py).
         if not self._is_auth_enabled():
-            _stamp_identity(request)
+            lan = outward.lan_in_open_mode(request)
+            outward.mark(lan)
+            if lan:
+                _stamp_identity(
+                    request, Principal("anonymous", frozenset(), None, outward.ACTOR)
+                )
+            else:
+                _stamp_identity(request)
             return None, None
+        outward.mark(False)
 
         auth_token = settings.get("YUNSHU_AUTH_TOKEN") or ""
         # A queued job's line (batches) runs as the key that submitted it.
@@ -323,6 +335,12 @@ class AuthMiddleware:
 
         # Stored API keys: enabled / expiry, then quotas (429 + Retry-After).
         store = key_store.get_store()
+        if store.locked():
+            # no key can be checked: the person at this Mac keeps the console routes, to repair it
+            if local_console_route(request, auth_token):
+                _stamp_identity(request)
+                return None, None
+            return _auth_failed(request, key_store.locked_message, count=False), None
         if store.has_keys():
             try:
                 principal = (

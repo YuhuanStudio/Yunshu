@@ -38,6 +38,14 @@ def status():
                 f"[bold]{r['cache']}[/] {r['dir']}: {r['files']} files, "
                 f"{_gib(r['valid_bytes'])} (cap {cap})"
             )
+            days = r.get("written_bytes_by_day") or {}
+            if days:
+                day = max(days)
+                mean = sum(days.values()) // len(days)
+                console.print(
+                    f"    written to the drive: {_gib(days[day])} on {day}, "
+                    f"{_gib(mean)} per active day over {len(days)} day(s)"
+                )
             for ns, n in sorted(r["namespaces"].items(), key=lambda kv: -kv[1]):
                 tag = " [stale]" if ns in r["stale_namespaces"] else ""
                 console.print(f"    {ns}: {_gib(n)}{tag}")

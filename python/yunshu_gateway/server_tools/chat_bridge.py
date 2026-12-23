@@ -40,6 +40,10 @@ def _part(role: str, p: dict) -> dict | None:
     if t == "image_url":
         url = (p.get("image_url") or {}).get("url", "")
         return {"type": "input_image", "image_url": url}
+    if t == "input_audio":
+        return {"type": "input_audio", "input_audio": p.get("input_audio") or {}}
+    if t == "file":
+        return {"type": "input_file", **(p.get("file") or {})}
     from fastapi import HTTPException
 
     raise HTTPException(400, f"web_search_options does not support {t!r} content parts")
@@ -246,6 +250,7 @@ def completion_from_response(resp: dict, model: str) -> dict:
     reasoning: list[str] = []
     tool_calls: list[dict] = []
     searches: list[dict] = []
+    logprobs: list[dict] = []
     for it in resp.get("output") or []:
         ty = it.get("type")
         if ty == "message":
@@ -256,6 +261,7 @@ def completion_from_response(resp: dict, model: str) -> dict:
                     text += _SEP
                 shift = len(text)
                 text += p.get("text", "")
+                logprobs += p.get("logprobs") or []
                 annotations += [_cite(a, shift) for a in p.get("annotations") or []]
         elif ty == "reasoning":
             r = _reasoning_text(it)
@@ -289,10 +295,10 @@ def completion_from_response(resp: dict, model: str) -> dict:
         message["reasoning_content"] = "\n".join(reasoning)
     if tool_calls:
         message["tool_calls"] = tool_calls
-    if tool_calls:
-        finish = "tool_calls"
-    elif resp.get("status") == "incomplete":
+    if resp.get("status") == "incomplete":
         finish = "length"
+    elif tool_calls:
+        finish = "tool_calls"
     else:
         finish = "stop"
     return {
@@ -305,11 +311,14 @@ def completion_from_response(resp: dict, model: str) -> dict:
                 "index": 0,
                 "message": message,
                 "finish_reason": finish,
-                "logprobs": None,
+                "logprobs": {"content": logprobs, "refusal": None}
+                if logprobs
+                else None,
             }
         ],
         "usage": _usage(resp.get("usage")),
-        "x_yunshu": {"web_search": searches},
+        # the usage is the context held; the sums over the search rounds are under server_tools
+        "x_yunshu": {**(resp.get("x_yunshu") or {}), "web_search": searches},
     }
 
 
@@ -330,7 +339,9 @@ class _ChunkWriter:
         self.role_sent = False
         self.finished = False
 
-    def _frame(self, delta: dict, finish=None, usage=None, extra=None) -> bytes:
+    def _frame(
+        self, delta: dict, finish=None, usage=None, extra=None, logprobs=None
+    ) -> bytes:
         obj: dict[str, Any] = {
             "id": self.id,
             "object": "chat.completion.chunk",
@@ -338,6 +349,8 @@ class _ChunkWriter:
             "model": self.model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
         }
+        if logprobs:
+            obj["choices"][0]["logprobs"] = {"content": logprobs, "refusal": None}
         if usage is not None:
             obj["usage"] = usage
         elif self.include_usage:
@@ -387,10 +400,10 @@ class _ChunkWriter:
                 self.part_shift[(oi, ev.get("content_index", 0))] = self.text_len
         elif t == "response.output_text.delta":
             d = ev.get("delta", "")
-            if d:
-                self.has_text = True
+            if d or ev.get("logprobs"):
+                self.has_text = self.has_text or bool(d)
                 self.text_len += len(d)
-                out.append(self._delta({"content": d}))
+                out.append(self._delta({"content": d}, logprobs=ev.get("logprobs")))
         elif t in (
             "response.reasoning_text.delta",
             "response.reasoning_summary_text.delta",
@@ -442,10 +455,10 @@ class _ChunkWriter:
                 i.get("type") == "function_call" for i in (r.get("output") or [])
             )
             finish = (
-                "tool_calls"
-                if calls
-                else "length"
+                "length"
                 if t == "response.incomplete"
+                else "tool_calls"
+                if calls
                 else "stop"
             )
             out.append(self._delta({}, finish=finish))

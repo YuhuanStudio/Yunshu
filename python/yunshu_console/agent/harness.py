@@ -8,16 +8,17 @@ console's engine credential. An ``Adapter`` knows how to find and describe it (`
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import os
 import shutil
-import signal
 import subprocess
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from yunshu_common import process_group
+from yunshu_engine import paths
 
 Emit = Callable[[dict[str, Any]], None]
 
@@ -64,7 +65,7 @@ class SessionSpec:
     max_output: int = 32768
     reasoning: bool = False
     tools: bool = True
-    home: Path = field(default_factory=lambda: Path.home() / ".yunshu" / "agent")
+    home: Path = field(default_factory=lambda: paths.home() / "agent")
 
 
 class HarnessProcess(ABC):
@@ -206,17 +207,8 @@ async def read_lines(
         handle(line.decode("utf-8", "replace").rstrip("\n"))
 
 
-async def stop_tree(proc: asyncio.subprocess.Process, grace: float = 6.0) -> None:
+async def stop_tree(proc: asyncio.subprocess.Process, grace: float = 3.0) -> None:
     """End a harness and everything it started (npx and node wrappers leave children): its whole process group.
 
     Harnesses are spawned with ``start_new_session=True``, so the group id is the pid."""
-    if proc.returncode is not None:
-        return
-    for sig, wait in ((signal.SIGTERM, grace), (signal.SIGKILL, 5.0)):
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(proc.pid, sig)
-        try:
-            await asyncio.wait_for(proc.wait(), wait)
-            return
-        except TimeoutError:
-            continue
+    await process_group.stop(proc, grace, 2.0)

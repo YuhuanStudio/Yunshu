@@ -75,6 +75,7 @@ import {
   StateStrip,
   TotalsLine,
 } from "./OverviewParts";
+import { ResumeServing } from "./ResumeServing";
 import { useSignals } from "./signals";
 import type { Connection, RequestRow } from "./api";
 import {
@@ -706,6 +707,7 @@ export function Dashboard({
                       : "reconnecting"
                 }
                 navigate={navigate}
+                resume={<ResumeServing connection={connection} />}
               />
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-muted-foreground">
                 {(!online || (status && status.state !== "running")) && (

@@ -36,16 +36,22 @@ SHAPES = [
 ]
 
 
-@pytest.mark.parametrize("n,k", SHAPES)
+# the gate is a table of shapes: a declined shape takes the stock one-row call, so there is nothing to compare there
+ADMITTED = [shape for shape in SHAPES if row_lockstep.supported(*shape)]
+
+
+def test_the_gate_admits_some_shapes():
+    assert len(ADMITTED) >= 4, ADMITTED
+
+
+@pytest.mark.parametrize("n,k", ADMITTED)
 def test_rows_equal_the_one_row_stock_gemv_where_the_gate_admits(n, k):
     mx.random.seed(n + k)
     w = (mx.random.normal((n, k)) * 0.05).astype(mx.bfloat16)
     x = mx.random.normal((8, k)).astype(mx.bfloat16)
     ref = mx.concatenate([x[r : r + 1] @ w.T for r in range(8)])
-    got = row_lockstep.rows_matmul(w, x) if row_lockstep.supported(n, k) else None
-    mx.eval(ref)
-    if got is None:
-        return  # declined: stock one-row call
+    got = row_lockstep.rows_matmul(w, x)
+    mx.eval(ref, got)
     assert bool(mx.array_equal(got, ref)), (
         f"rows_matmul differs from the one-row GEMV at N={n} K={k}"
     )

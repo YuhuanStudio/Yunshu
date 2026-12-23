@@ -12,17 +12,20 @@ from __future__ import annotations
 import argparse
 import concurrent.futures as cf
 import http.client
+import itertools
 import json
 import os
 import signal
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
 
 DEFAULT_CELLS = (
     "16k:2:shared,16k:4:shared,16k:8:shared,64k:2:shared,64k:4:shared,64k:8:shared,"
-    "16k:4:control,64k:4:control,64k:4:cancel"
+    "16k:2:control,16k:4:control,16k:8:control,64k:2:control,64k:4:control,64k:8:control,"
+    "16k:2:cancel,16k:4:cancel,16k:8:cancel,64k:2:cancel,64k:4:cancel,64k:8:cancel"
 )
 
 
@@ -34,6 +37,13 @@ def parse_cells(text: str) -> list[tuple[int, int, str]]:
             raise ValueError(f"unknown cell kind {kind!r}")
         out.append((int(ctx.lower().removesuffix("k")) * 1024, int(n), kind))
     return out
+
+
+def _waits(port: int) -> int:
+    url = f"http://127.0.0.1:{port}/v1/yunshu/status"
+    status = json.load(urllib.request.urlopen(url, timeout=30))
+    entry = (status.get("optimizations") or {}).get("apc_prefix_wait") or {}
+    return int(entry.get("count", 0))
 
 
 def summarize(rows: list[dict]) -> dict:
@@ -49,6 +59,66 @@ def summarize(rows: list[dict]) -> dict:
         "cached_tokens": sum(r["cached"] for r in done),
         "prefilled_tokens": sum(r["prompt_tokens"] - r["cached"] for r in done),
     }
+
+
+def rate(marks: list[tuple[float, int]], start: float, end: float) -> float:
+    """Characters per second of a stream between two times, from (arrival, length) marks."""
+    if end <= start:
+        return 0.0
+    return sum(n for t, n in marks if start < t <= end) / (end - start)
+
+
+class Bystander(threading.Thread):
+    """A short request that is already decoding when a cell's burst arrives; its text rate shows what the burst costs
+    a running row. It reads until ``stop`` and fails the run if it ends on its own."""
+
+    def __init__(self, port: int, tag: str) -> None:
+        super().__init__(daemon=True)
+        self.port, self.marks, self.stop = port, [], threading.Event()
+        self.first, self.error = threading.Event(), ""
+        self.body = json.dumps(
+            {
+                "model": "m",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": f"{tag}: write the integers from 1 to 20000, one per line, nothing else.",
+                    }
+                ],
+                "max_tokens": 60000,
+                "temperature": 0,
+                "stream": True,
+                "chat_template_kwargs": {"enable_thinking": False},
+            }
+        )
+
+    def run(self) -> None:
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=900)
+        try:
+            conn.request(
+                "POST",
+                "/v1/chat/completions",
+                self.body,
+                {"Content-Type": "application/json"},
+            )
+            resp = conn.getresponse()
+            for raw in resp:
+                if self.stop.is_set():
+                    return
+                line = raw.decode().strip()
+                if not line.startswith("data:") or line.endswith("[DONE]"):
+                    continue
+                delta = (json.loads(line[5:]).get("choices") or [{}])[0].get("delta")
+                text = (delta or {}).get("content") or ""
+                if text:
+                    self.marks.append((time.perf_counter(), len(text)))
+                    self.first.set()
+            self.error = "the running row ended before the cell did"
+        except Exception as exc:  # reported by the caller
+            self.error = repr(exc)
+        finally:
+            self.first.set()
+            conn.close()
 
 
 def stream(port: int, prompt: str, max_tokens: int, cancel_after: float = 0.0) -> dict:
@@ -146,6 +216,13 @@ def main() -> int:
                         f"cell {index} {base} Question {i}: name item{i} and reply ok."
                         for i in range(n)
                     ]
+                by = Bystander(a.port, f"cell {index}")
+                by.start()
+                if not by.first.wait(120) or by.error:
+                    raise RuntimeError(f"running row did not start: {by.error}")
+                time.sleep(3.0)
+                before = _waits(a.port)
+                burst = time.perf_counter()
                 with cf.ThreadPoolExecutor(n) as ex:
                     futs = []
                     for i, pr in enumerate(prompts):
@@ -153,17 +230,36 @@ def main() -> int:
                         futs.append(ex.submit(stream, a.port, pr, a.max_tokens, cancel))
                         time.sleep(a.stagger)
                     rows = [f.result() for f in futs]
-                status = json.load(
-                    urllib.request.urlopen(
-                        f"http://127.0.0.1:{a.port}/v1/yunshu/status", timeout=30
-                    )
-                )
-                waits = (status.get("optimizations") or {}).get("apc_prefix_wait") or {}
+                done = time.perf_counter()
+                by.stop.set()
+                if by.error:
+                    raise RuntimeError(f"running row: {by.error}")
                 cell = {
                     "ctx": ctx,
                     "n": n,
                     "kind": kind,
-                    "waits_total": waits.get("count", 0),
+                    "waits": _waits(a.port) - before,
+                    "leader_ttft": None
+                    if rows[0].get("cancelled")
+                    else round(rows[0]["ttft"], 2),
+                    "follower_ttft_mean": round(
+                        sum(r["ttft"] for r in rows[1:]) / (len(rows) - 1), 2
+                    ),
+                    "running_chars_s_before": round(
+                        rate(by.marks, burst - 2.0, burst), 1
+                    ),
+                    "running_chars_s_during": round(rate(by.marks, burst, done), 1),
+                    "running_gap_max_s": round(
+                        max(
+                            (
+                                t1 - t0
+                                for (t0, _), (t1, _) in itertools.pairwise(by.marks)
+                                if t1 > burst and t0 < done
+                            ),
+                            default=0.0,
+                        ),
+                        2,
+                    ),
                     **summarize(rows),
                 }
                 cell["rows"] = rows

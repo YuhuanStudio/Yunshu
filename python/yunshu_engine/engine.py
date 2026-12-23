@@ -27,9 +27,7 @@ import asyncio
 import collections
 import contextlib
 import gc
-import json
 import logging
-import os
 import threading
 import time
 from pathlib import Path
@@ -40,8 +38,11 @@ import mlx.core as mx
 from . import (
     fallbacks,
     gc_policy,
+    media_keys,
+    module_cache,
     next_turn,
     settings,
+    stop_budget,
 )
 from .arch import registry
 from .engine_generate import GenerateMixin, _RunnerCall
@@ -49,6 +50,7 @@ from .engine_load import LoadMixin
 from .engine_media import MediaMixin
 from .engine_prompt import PromptMixin, _VLMTextPromptCache
 from .engine_stats import StatsMixin
+from .exceptions import EngineStoppedError
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
 )
@@ -88,6 +90,15 @@ def clamp_to_context(model: Any, prompt_tokens: int, max_tokens: int) -> int:
     return max_tokens
 
 
+async def _end_on_stop(events):
+    """``events``, ended with an error when a server stop is about to cut the reply."""
+    async with contextlib.aclosing(events):
+        async for event in events:
+            if stop_budget.replies_must_end():
+                raise EngineStoppedError("the server is shutting down")
+            yield event
+
+
 class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     """Multimodal (mlx-vlm) model engine.
 
@@ -106,6 +117,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     )
     _kv_format = "bf16"  # the resolved KV storage format (load sets it); the default for an engine built without load
 
+    _media_refusal: str | None = None  # why this model takes no media (load)
     _text_only: bool = False  # set by load: model_manager classifies the checkpoint as a text model (ModelType.LLM)
     _split_prefill: bool  # set by runner_build: the load's split decision (the family install label)
 
@@ -520,6 +532,62 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             except Exception:
                 logger.warning("Warm prompt prefill failed", exc_info=True)
 
+    def _forget_modules(self) -> None:
+        """Drop what the family's kernels keep per module (plans holding weights) for the model and its drafters."""
+        from .blocks import window_store
+        from .round_driver import replay
+
+        hooks = self._family_hooks()
+        runner = self._batch_runner
+        for module in (
+            self._model,
+            getattr(runner, "drafter", None),
+            getattr(runner, "head_drafter", None),
+        ):
+            if module is None:
+                continue
+            try:
+                hooks.forget(module)
+            except Exception:  # noqa: BLE001 - the rest of the cleanup must still run
+                logger.warning(
+                    "forgetting a model's kernel tables failed", exc_info=True
+                )
+        lms = [
+            getattr(getattr(runner, "driver", None), "lm", None),
+            getattr(self._model, "language_model", None),
+            self._model,
+        ]
+        # prompt-end blocks of this model (up to 768 MiB); other engines keep theirs
+        replay.drop({module_cache.token(m) for m in lms if m is not None})
+        targets = {
+            target
+            for m in lms
+            if isinstance(target := getattr(m, "_yunshu_window_target", None), str)
+        }
+        window_store.drop(targets)
+
+    async def _stop_step(self, what: str, fn) -> None:
+        """One of ``stop``'s jobs on the MLX thread. A failure is logged and never aborts the stop (the model
+        would stay held); with no MLX thread left to take it, the job runs here. A slow one is logged."""
+        began = time.monotonic()
+        try:
+            try:
+                job = asyncio.get_running_loop().run_in_executor(
+                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                    fn,
+                )
+            except (
+                RuntimeError
+            ):  # shut down or broken: nothing else can be using the tables
+                fn()
+            else:
+                await job
+        except Exception:  # noqa: BLE001
+            logger.warning("engine stop: %s failed", what, exc_info=True)
+        took = time.monotonic() - began
+        if took > stop_budget.ENGINE_WAIT_SECONDS or stop_budget.overdue():
+            logger.warning("engine stop: %s took %.1fs", what, took)
+
     async def stop(self) -> None:
         """Stop and release resources.
 
@@ -531,11 +599,17 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         # to prevent use-after-free on _model during in-flight inference.
         import time as _time_mod
 
-        deadline = _time_mod.monotonic() + 10.0
+        deadline = _time_mod.monotonic() + stop_budget.limit(
+            stop_budget.ENGINE_WAIT_SECONDS
+        )
         while self.has_active_requests() and _time_mod.monotonic() < deadline:
             await asyncio.sleep(0.1)
         if self.has_active_requests():
             logger.warning("VLM stop(): active requests still pending after 10s wait")
+            runner = self._batch_runner
+            if runner is not None:
+                # end them with an error before anything is torn down (on the MLX thread, between two steps)
+                await self._stop_step("ending active requests", runner.fail_active)
         arenas = getattr(self, "_estream_arenas", None)
         if arenas:
             from . import expert_stream
@@ -563,16 +637,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if apc is not None:
             # Persist resident checkpoints to the SSD tier (if any) before dropping them. close() decodes and
             # evaluates cache arrays, so it runs on the MLX thread like every other array work.
-            try:
-                await asyncio.get_running_loop().run_in_executor(
-                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-                    apc.close,
-                )
-            except Exception:  # noqa: BLE001
-                logger.warning(
-                    "APC close failed: SSD checkpoints not saved", exc_info=True
-                )
-        self._family_hooks().forget(self._model)
+            await self._stop_step("saving the prefix cache", apc.close)
+        # on the MLX thread: these tables are shared with engines that are serving
+        await self._stop_step("forgetting kernel tables", self._forget_modules)
         lm = getattr(self._model, "language_model", None)
         if lm is not None:
             from . import ane_ffn_runtime
@@ -606,14 +673,17 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             guard_counts.clear()
         self._backend_caps = None
 
+        # the embedder's method keeps the object that holds the model
+        self.__dict__.pop("embed", None)
+
         gc.collect()
-        loop = asyncio.get_running_loop()
+        from .kernels.buffer_cache import release_pool
         from .mlx_executor import sync_and_clear_cache
 
-        await loop.run_in_executor(
-            self._executor,  # type: ignore[arg-type]  # ScopedExecutor, not a concurrent.futures.Executor subclass
-            sync_and_clear_cache,
-        )
+        # the pooled K/V buffers of a finished reply have nothing left to serve (tens of MiB to GiB, held until the
+        # next idle trim); standing reply caches are their conversations' and stay
+        await self._stop_step("dropping the restore buffers", release_pool)
+        await self._stop_step("clearing the cache", sync_and_clear_cache)
 
     def resolve_model_id(self, model_id: str) -> bool:
         return model_id in {
@@ -682,10 +752,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return True
         try:
             tokens = tuple(input_ids.tolist())
+            # tokens only: the driver stores under its row salt (round_driver ``apc_salt``), which never equals the
+            # semantic hash, and admission does not know the row's salt yet. The lookup stays salted.
             with manager.lock:
                 return any(
-                    entry.extra_hash == self._apc_semantic_hash
-                    and len(entry.token_ids) >= 512
+                    len(entry.token_ids) >= 512
                     and len(entry.token_ids) < len(tokens)
                     and tokens[: len(entry.token_ids)] == entry.token_ids
                     for entry in manager._exact_cache.values()
@@ -1817,6 +1888,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     events = recover_tool_events(
                         events, observation_id=ids[0], formats=formats, tools=tools
                     )
+        events = _end_on_stop(events)
         path = settings.get_str("YUNSHU_DEBUG_STREAM_CAPTURE")
         if not path:
             async with contextlib.aclosing(events):
@@ -1829,7 +1901,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         prompt_list: list[int] = []
         round_trip = None
         with contextlib.suppress(Exception):
-            from .roundtrip_capture import RoundTripTracker, flatten_ids
+            from .roundtrip_capture import (
+                RoundTripTracker,
+                append_capture,
+                flatten_ids,
+            )
 
             prompt_list = flatten_ids(input_ids)
             tracker = getattr(self, "_roundtrip_tracker", None)
@@ -1855,13 +1931,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     "finish": finish,
                     "round_trip": round_trip,
                 }
-                os.makedirs(
-                    os.path.dirname(os.path.abspath(path)), mode=0o700, exist_ok=True
-                )
-                # generated text: readable by this user only
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-                with os.fdopen(fd, "a") as fh:
-                    fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+                append_capture(path, row)
                 self._roundtrip_tracker.add(prompt_list, ids)
 
     def _count_prefix_cache(self, cached_tokens: int) -> None:
@@ -2377,6 +2447,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             )
         if self._batch_runner is None:
             raise RuntimeError("VLM engine has no batch runner (model not loaded)")
+        if (image_paths or audio_paths or videos) and self._media_refusal:
+            raise ValueError(self._media_refusal)
         if (image_paths or videos) and not self._has_vision:
             raise ValueError(
                 f"model {self.model_name!r} has no vision encoder; image input is "
@@ -2405,19 +2477,17 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     ):
         """Run the vision tower of an image-only request as one engine task per slice (``vision_steps``), so the
         other engines' decode rounds run between them; None when the model's tower is not one the slicer
-        reproduces, the call carries other media, or ``YUNSHU_AUX_SLICE_MS`` is 0."""
+        reproduces, the call carries other media, or (without a feature store) ``YUNSHU_AUX_SLICE_MS`` is 0. With a
+        feature store only the images it does not hold are encoded."""
         from . import settings, vision_steps
         from .engine_work import run_stepped
 
         slice_ms = float(settings.get("YUNSHU_AUX_SLICE_MS") or 0.0)
         runner = self._batch_runner
-        if (
-            slice_ms <= 0
-            or runner is None
-            or not image_paths
-            or audio_paths
-            or videos
-            or not vision_steps.supported(self._model)
+        if runner is None or not image_paths or audio_paths or videos:
+            return None
+        if getattr(runner, "feature_store", None) is None and (
+            slice_ms <= 0 or not vision_steps.supported(self._model)
         ):
             return None
         loop = asyncio.get_running_loop()
@@ -2578,6 +2648,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             fallbacks.record("cache_breakpoints_dropped", lambda exc=exc: str(exc))
             return None
         minimum = 0
+        # a content-keyed media prompt (media_keys): the row brings its whole prompt's embeddings, so an endpoint in
+        # front of an image is as good as any; it only may not end inside one (below)
+        keys = media_keys.prompt_keys(prompt_kwargs)
+        keyed = keys is not None and media_keys.span_scope(prompt_kwargs)
         if prompt_kwargs is not None:
             from .media_ids import media_token_ids
             from .prompt_caching import image_token_wrappers
@@ -2600,7 +2674,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 points["lookup_points"] = [n for n, _ in lookup]
                 from mlx_vlm.apc import media_safe_prefix_min
 
-                minimum = media_safe_prefix_min(ids, media)
+                minimum = 0 if keyed else media_safe_prefix_min(ids, media)
                 # Earlier system/text endpoints may precede a later image.
                 # The upstream restore contract requires a text-only suffix;
                 # keep safe endpoints instead of failing an otherwise valid turn.
@@ -2617,7 +2691,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 return None
         manager = getattr(self, "_apc_backend", None)
         aligned = bool(getattr(manager, "aligned_points", False))
-        if prompt_kwargs is None and plan.get("protocol") != "openai":
+        if (prompt_kwargs is None or keyed) and plan.get("protocol") != "openai":
             # Anthropic breakpoints sit on content blocks, so the last one can end well before the prompt
             # (the first turn's task text follows Claude Code's last marker). The prompt's own tail is what
             # the next turn of an append-only conversation shares, so it is always a checkpoint too.
@@ -2637,6 +2711,23 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 maximum=len(ids) - manager.exact_cache_guard_tokens,
                 minimum=minimum,
             )
+        if keyed:
+            floor = manager.align_prefill_boundary if aligned else (lambda n: n)
+
+            def cut(n: int) -> int:
+                return media_keys.cut_outside_spans(keys, n, floor)
+
+            for key in ("points", "writes"):
+                merged: dict[int, int] = {}
+                for n, ttl in points[key]:
+                    if (m := cut(n)) > 0:
+                        merged[m] = max(
+                            ttl, merged.get(m, ttl)
+                        )  # as align_prefill_plan
+                points[key] = sorted(merged.items())
+            points["lookup_points"] = sorted(
+                {m for n in points["lookup_points"] if (m := cut(n)) > 0}
+            )
         plan.update(points)
         if plan.get("tail"):
             plan["tail"] = (
@@ -2644,6 +2735,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 if aligned
                 else plan["tail"]
             )
+            if keyed:
+                # it must name the checkpoint that is stored, or the next turn does not know it may restore it
+                plan["tail"] = cut(plan["tail"])
         plan["resolved"] = True
         logger.info("Prompt cache rendered token boundaries: %s", plan["points"])
         return plan

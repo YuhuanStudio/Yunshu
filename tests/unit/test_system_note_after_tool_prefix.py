@@ -79,7 +79,7 @@ def test_note_before_assistant_stays_in_place_and_multiple_merge():
     _render(out)  # the system-first template accepts it
 
 
-def test_note_between_tool_results_is_still_hoisted():
+def test_note_between_tool_results_moves_to_the_system_message():
     call = {"type": "function", "function": {"name": "R", "arguments": {}}}
     msgs = [
         {"role": "user", "content": "x"},

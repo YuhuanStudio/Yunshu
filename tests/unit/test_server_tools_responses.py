@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -112,9 +113,9 @@ def test_web_search_non_stream(make):
         )
         assert a["title"]
     assert m["status"] == "completed" and m["object"] == "response"
-    assert m["usage"]["input_tokens"] == 20 and m["usage"]["output_tokens"] == 10
-    assert m["usage"]["total_tokens"] == 30
-    assert m["usage"]["input_tokens_details"]["cached_tokens"] == 4
+    assert m["usage"]["input_tokens"] == 10 and m["usage"]["output_tokens"] == 10
+    assert m["usage"]["total_tokens"] == 20
+    assert m["usage"]["input_tokens_details"]["cached_tokens"] == 2
     assert m["usage"]["output_tokens_details"]["reasoning_tokens"] == 2
     assert m["x_yunshu"]["server_tools"]["rounds"] == 2
     assert m["tools"] == [WS]
@@ -191,7 +192,7 @@ def test_web_search_stream_events(make):
     assert done["output"][3]["content"][0]["annotations"][0]["url"].startswith(
         "https://example.com"
     )
-    assert done["usage"]["total_tokens"] == 30
+    assert done["usage"]["total_tokens"] == 20
     assert done["x_yunshu"]["server_tools"]["tools"][0]["ok"] is True
     part_done = [d for n, d in evs if n == "response.content_part.done"][-1]
     assert part_done["part"]["annotations"]
@@ -851,3 +852,90 @@ def test_search_round_spends_the_budget_then_the_response_says_incomplete(make):
     assert m["status"] == "incomplete"
     assert m["incomplete_details"] == {"reason": "max_output_tokens"}
     assert len(inner.requests) == 1
+
+
+# ── a waiting stream sends real events ────────────────────────────────────────
+def _event_names(raw: str) -> list[str]:
+    return [n for n, _ in parse_sse(raw)]
+
+
+def test_keepalive_is_a_real_event_while_the_round_waits(make, monkeypatch):
+    """Clients with an idle timer (Codex: 300 s) count parsed events only, not SSE comments."""
+    monkeypatch.setattr(responses_loop, "KEEPALIVE_SECONDS", 0.05)
+    c, _ = make([[text("hi")]])
+    inner_round = responses_loop.engine_round
+
+    async def slow(req, request):
+        await asyncio.sleep(0.2)  # admission / prefill: nothing from the engine yet
+        return await inner_round(req, request)
+
+    monkeypatch.setattr(responses_loop, "engine_round", slow)
+    search.set_provider_for_tests(FakeSearch())
+    raw = c.post("/v1/responses", json=body([WS], stream=True)).text
+    events = parse_sse(raw)
+    names = [n for n, _ in events]
+    before = names[: names.index("response.output_item.added")]
+    assert before.count("response.in_progress") >= 3  # the first one plus two waiting
+    seqs = [d["sequence_number"] for _, d in events]
+    assert seqs == sorted(set(seqs))
+    assert names[0] == "response.created" and names[-1] == "response.completed"
+
+
+def test_keepalive_while_a_server_tool_runs(make, monkeypatch):
+    monkeypatch.setattr(responses_loop, "KEEPALIVE_SECONDS", 0.05)
+
+    class SlowSearch(FakeSearch):
+        async def search(self, *a, **kw):
+            await asyncio.sleep(0.2)
+            return await super().search(*a, **kw)
+
+    search.set_provider_for_tests(SlowSearch())
+    c, _ = make([[call("web_search", {"query": "yunshu"})], [text("done [1].")]])
+    raw = c.post("/v1/responses", json=body([WS], stream=True)).text
+    names = _event_names(raw)
+    start = names.index("response.web_search_call.searching")
+    end = names.index("response.web_search_call.completed")
+    assert names[start:end].count("response.in_progress") >= 2
+    # the merged JSON answer is unaffected
+    c, _ = make([[call("web_search", {"query": "yunshu"})], [text("done [1].")]])
+    assert c.post("/v1/responses", json=body([WS])).json()["status"] == "completed"
+
+
+def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
+    """Codex compacts on the reported total: it must be the context held, while the sums over the
+    rounds are reported beside it (the key pays for every round: test_key_token_accounting)."""
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make([[call("web_search", {"query": "a"})], [text("done [1].")]])
+    inner_round = responses_loop.engine_round
+    sizes = iter([(1000, 900, 10), (1200, 1000, 20)])
+
+    async def sized(req, request):
+        rnd = await inner_round(req, request)
+        i, cached, o = next(sizes)
+        events = rnd._source
+
+        async def patched():
+            async for ev in events:
+                if isinstance(ev, dict) and ev.get("type") == "response.completed":
+                    ev["response"]["usage"].update(
+                        input_tokens=i,
+                        output_tokens=o,
+                        total_tokens=i + o,
+                        input_tokens_details={"cached_tokens": cached},
+                    )
+                yield ev
+
+        rnd._source = patched()
+        return rnd
+
+    monkeypatch.setattr(responses_loop, "engine_round", sized)
+    m = c.post("/v1/responses", json=body([WS])).json()
+    u = m["usage"]
+    assert (u["input_tokens"], u["output_tokens"], u["total_tokens"]) == (
+        1200,
+        30,
+        1230,
+    )
+    assert u["input_tokens_details"]["cached_tokens"] == 1000
+    sums = m["x_yunshu"]["server_tools"]
+    assert (sums["input_tokens"], sums["cached_tokens"]) == (2200, 1900)

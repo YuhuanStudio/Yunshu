@@ -164,6 +164,7 @@ _add("YUNSHU_MAX_PREFILL_TOKENS", "int", 0, "Reject prompts longer than this man
 _add("YUNSHU_STARTUP_TIMEOUT", "float", 300.0, "Seconds to wait for the model to load before startup fails.", "server", minimum=0.0)
 _add("YUNSHU_DRAIN_TIMEOUT", "float", 30.0, "Seconds to wait for in-flight requests on shutdown.", "server", minimum=0.0)
 _add("YUNSHU_KEEP_ALIVE_TIMEOUT", "int", 5, "Seconds an idle HTTP connection stays open.", "server", minimum=0, default_source="card: 5 s = uvicorn timeout_keep_alive default")
+_add("YUNSHU_PREVENT_SLEEP", "bool", True, "Keep the Mac from idle-sleeping while a request is being generated (an IOKit assertion, released when the engine is idle; the display may still sleep). 0 disables.", "server", default_source="design: a sleeping Mac cuts a remote client's reply")
 _add("YUNSHU_UDS", "path", None, "Serve on this Unix domain socket instead of a TCP port (same app; curl --unix-socket, httpx uds=).", "server", default_source="off: unset = serve on TCP port")
 _add("YUNSHU_WS_MAX_INFLIGHT", "int", 16, "Text WebSocket (/v1/stream, wss /v1/responses): maximum concurrent requests per connection.", "server", minimum=1)
 _add("YUNSHU_WS_PING_INTERVAL", "float", 15.0, "Text WebSocket: seconds between server heartbeat pings (0 disables).", "server", minimum=0.0)
@@ -177,10 +178,11 @@ _add("YUNSHU_RESPONSES_STORE_MAX_BYTES", "int", 256 * 1024 * 1024, "Responses AP
 _add("YUNSHU_BATCH_MAX_ITEMS", "int", 100000, "Batch API: maximum requests per batch (also capped by the protocol limits: 50,000 OpenAI, 100,000 Anthropic).", "server", minimum=1, default_source="spec: 100,000 = Anthropic Batches limit (OpenAI 50,000 also enforced)")
 _add("YUNSHU_BATCH_TIMEOUT", "float", 0.0, "Batch API: timeout in seconds for each request a batch runs (0: no timeout); a request that times out is recorded as failed.", "server", minimum=0.0, default_source="off: 0 = no timeout")
 _add("YUNSHU_ALLOW_LOCAL_FILES", "bool", False, "Allow requests to reference any local file path (default: only under YUNSHU_MEDIA_DIR).", "server", host_access=True, default_source="off: off by default (safety)")
+_add("YUNSHU_TTS_CACHE_DIR", "path", "~/.yunshu/cache/tts", "Cache directory for speech language resources.", "server", default_source="platform: ~/.yunshu/cache/tts")
 _add("YUNSHU_MEDIA_DIR", "path", None, "Directory local media paths must live under. Unset: $TMPDIR/yunshu_media.", "server", default_source="platform: unset = $TMPDIR/yunshu_media (macOS temp convention)")
 _add("YUNSHU_FILES_DIR", "path", None, "Directory of the local Files / Batch API store. Unset: ~/.yunshu/files.", "server", default_source="platform: unset = ~/.yunshu/files (home-dir convention)")
 _add("YUNSHU_FILES_MAX_BYTES", "int", 536870912, "Files API: maximum size of one uploaded file in bytes (default 512 MB).", "server", minimum=1, default_source="spec: 512 MB = OpenAI Files API per-file limit")
-_add("YUNSHU_FILES_TTL_DAYS", "float", None, "Files API: delete uploaded files after this many days. Unset: keep forever.", "server", minimum=0.0, default_source="off: unset = keep forever")
+_add("YUNSHU_FILES_TTL_DAYS", "float", None, "Files API: delete uploaded files, and finished batches with their results (Message Batches included), after this many days. Unset: keep forever.", "server", minimum=0.0, default_source="off: unset = keep forever")
 _add("YUNSHU_FILES_MAX_TOTAL_BYTES", "int", 0, "Files API: total bytes the store may hold; an upload that would exceed it fails with 413 storage_quota_exceeded (expired files are reaped first). 0: unlimited.", "server", minimum=0, default_source="off: 0 = unlimited")
 _add("YUNSHU_EVALS_DIR", "path", None, "Directory of the local Evals API JSON store. Unset: ~/.yunshu/evals.", "server", default_source="platform: unset = ~/.yunshu/evals (home-dir convention)")
 _add("YUNSHU_CONVERSATIONS_DIR", "path", None, "Directory of the Conversations API store (JSON, one file per conversation). Unset: ~/.yunshu/conversations.", "server", default_source="platform: unset = ~/.yunshu/conversations (home-dir convention)")
@@ -194,10 +196,10 @@ _add("YUNSHU_HOST", "str", "127.0.0.1", "Bind host of `yunshu serve` (`--host` w
 _add("YUNSHU_AUTH_TOKEN", "str", None, "Bearer token. When set, every request except health/version/docs needs it; unset: inference is open and operational endpoints are denied.", "auth", secret=True, default_source="off: unset = inference open, operational endpoints denied")
 _add("YUNSHU_ADMIN_WRITE_EXEC_SETTINGS", "bool", False, "Let `PATCH /v1/yunshu/config` (the console settings editor) change settings that run host code or touch arbitrary host paths: every path setting, YUNSHU_MCP_SERVERS (stdio commands), YUNSHU_TRUST_REMOTE_CODE, YUNSHU_CODE_EXECUTION, YUNSHU_ALLOW_LOCAL_FILES. Off (default): they are read-only over HTTP (403 `exec_setting_read_only`); edit the config file or `yunshu config set` on the host instead. Not writable over HTTP itself.", "auth", default_source="off: off by default (host-code settings read-only over HTTP)")
 _add("YUNSHU_AUTH_DISABLED", "bool", False, "Disable auth entirely (operational endpoints open too). Local development only.", "auth", default_source="off: off by default (auth enforced)")
-_add("YUNSHU_OBSERVE", "bool", False, "Observe mode (`yunshu serve --observe`): turn on every observability feature you did not set yourself: /debug/* routes, host telemetry, the serve log, the audit log file (~/.yunshu/logs/audit.log), exact token ids in logprobs, and the generation capture file (~/.yunshu/logs/stream_capture.jsonl). A value you set explicitly (flag, env, config file) always wins and shows its own source; the others show source 'observe'. Costs: telemetry adds about +1.8% follow-up TTFT at 1K (27B A/B), the logs and capture write small files; keep it off for speed benchmarks. Without a token, /debug/* answers loopback clients only.", "observability", default_source="off: off by default; +1.8% follow-up TTFT at 1K (27B A/B) in description")
+_add("YUNSHU_OBSERVE", "bool", False, "Observe mode (`yunshu serve --observe`): turn on every observability feature you did not set yourself: /debug/* routes, host telemetry, the serve log, the audit log file (~/.yunshu/logs/audit.log), and exact token ids in logprobs. It never records prompt or reply text (the reply capture, YUNSHU_DEBUG_STREAM_CAPTURE, is separate). A value you set explicitly (flag, env, config file) always wins and shows its own source; the others show source 'observe'. Costs: telemetry adds about +1.8% follow-up TTFT at 1K (27B A/B), the logs write small files; keep it off for speed benchmarks. Without a token, /debug/* answers loopback clients only.", "observability", default_source="off: off by default; +1.8% follow-up TTFT at 1K (27B A/B) in description")
 _add("YUNSHU_DEBUG_ROUTES", "bool", False, "Mount the /debug/* diagnostic routes (engine, system, kv-cache, spec-decode, ...). They need the auth token or YUNSHU_AUTH_DISABLED. /metrics is always mounted.", "observability", default_source="off: off by default")
 _add("YUNSHU_DEBUG_TREE_PROFILE", "bool", False, "Debugging aid: time every stage of the DFlash tree verify (GDN mixer, attention, MLP, residual norms, commit) by evaluating after each one, and log the per-round means when a request ends. The sync after each stage lengthens the round; the split is for finding the dominant stage, not for speed.", "observability", default_source="off: off by default (debug aid)")
-_add("YUNSHU_DEBUG_STREAM_CAPTURE", "path", None, "Debugging aid: append one JSON line per VLM-runner generation to this file with the generated token ids, the text pieces the engine handed to the gateway and their joined text, so a delivered answer can be compared with what was generated (soak invariant check). Off when unset.", "observability", stability="internal", default_source="off: unset = off")
+_add("YUNSHU_DEBUG_STREAM_CAPTURE", "path", None, "Debugging aid: append one JSON line per VLM-runner generation to this file with the generated token ids, the text pieces the engine handed to the gateway and their joined text, so a delivered answer can be compared with what was generated (soak invariant check). The file holds every reply's full text (0600); at 64 MiB it is renamed to <name>.1, replacing the previous one. Observe mode does not set it. Off when unset.", "observability", stability="internal", default_source="off: unset = off")
 _add("YUNSHU_ACTOR_IDENTITY", "str", "owner", "Identity recorded for authenticated requests in the audit log.", "auth", default_source="design: 'owner' = single-user audit label for authenticated requests")
 _add("YUNSHU_RATE_LIMIT_RPM", "int", 0, "Per-client request rate limit in requests per minute; 0 (default) turns rate limiting off. A local single-user engine has no need for it; set it when the server is exposed to other machines.", "auth", minimum=0, default_source="off: off by default (0 = no rate limit)")
 _add("YUNSHU_TRUSTED_PROXIES", "list", (), "Comma-separated proxy IPs whose X-Forwarded-For header is trusted.", "auth", default_source="off: off by default (empty = trust no proxy)")
@@ -221,7 +223,7 @@ _add("YUNSHU_APC_CONVERSATION_IDLE_S", "float", 1800.0, "Conversation activity b
 _add("YUNSHU_APC_MEMORY_GB", "float", None, "batch runner prefix cache (APC) RAM budget in GiB; 0 disables the prefix cache. Unset: half of the memory left after the model weights and an OS / activation reserve (a quarter of the machine, 4 to 16 GiB), at most a quarter of the machine and 1 GiB (a hot tier over the SSD tier; memory first; 32 GiB when the SSD tier is off or its volume has under 8 GiB above the free-space reserve, so long checkpoints are not dropped), and 0 (off) when under 1 GiB would be left (128 GB machine, 27B model: 1; 8 GB machine, 4B model: 0). A 27B checkpoint costs about 130 KiB per cached token.", "engine", minimum=0.0, default_source="measured: Qwen4 32K cold peak 54.4 -> 40.9 GB at 1 GiB, warm 32K +23 ms (SSD tier)")
 _add("YUNSHU_APC_DISK", "bool", True, "APC SSD tier: prefix checkpoints that RAM evicts (and, at shutdown, those still resident) are written to disk and read back instead of re-prefilling (bit-exact states, lossless; a 27B checkpoint reloads about 20x faster than it prefills). Set 0 to keep the prefix cache in RAM only.", "engine", default_source="measured: on: 27B checkpoint reloads ~20x faster than prefill (description; lossless)")
 _add("YUNSHU_APC_RESERVE_GB", "float", None, "Memory in GiB the prefix cache (APC) keeps free under the Metal working set when it decides whether to store a checkpoint in RAM (a checkpoint that would leave less is skipped, `memory_skips`). Unset: where the model's prefill workspace was measured at load (the generic layer), what the gate estimates the next request at the checkpoint's own context needs (its KV, expansion and measured prefill workspace), so a checkpoint is stored whenever the conversation's next turn still fits; elsewhere the upstream default of a tenth of the working set. Lossless; scheduling only.", "engine", minimum=0.0, default_source="card: unset = upstream mlx-vlm APC default (a tenth of the working set) or measured prefill workspace")
-_add("YUNSHU_APC_PERSIST", "enum", "store", "When a prefix checkpoint reaches the APC SSD tier. 'store' (default): it is queued to the disk writer thread as soon as it is stored (off the request path, atomic temp file + rename, the disk cap and free-space reserve apply; a newer checkpoint of the same conversation replaces it), so a killed or crashed server restarts with its cache. 'evict': written only when RAM evicts it and at a clean shutdown (fewest SSD writes; a kill loses what was still in RAM).", "engine", choices=("store", "evict"), default_source="design: store: survive crash/kill restart; off request path, atomic rename (description)")
+_add("YUNSHU_APC_PERSIST", "enum", "store", "When a prefix checkpoint reaches the APC SSD tier. 'store' (default): it is queued to the disk writer thread as soon as it is stored (off the request path, atomic temp file + rename, the disk cap and free-space reserve apply; a newer checkpoint of the same conversation replaces it), so a killed or crashed server restarts with its cache. A checkpoint that adds fewer than 8192 tokens to what is already on disk is written only when RAM evicts it or at a clean shutdown (a kill re-prefills at most that many tokens; estimated from a replay of logged writes to halve the bytes written to the drive). A checkpoint too large for the RAM tier follows the same rule, and the turns in between prefill those tokens again (under 3 s at 3000 tokens/s). 'evict': written only when RAM evicts it and at a clean shutdown (fewest SSD writes; a kill loses what was still in RAM).", "engine", choices=("store", "evict"), default_source="design: store: survive crash/kill restart; off request path, atomic rename (description)")
 _add("YUNSHU_APC_DISK_DIR", "path", None, "Directory of the APC SSD tier. Unset: ~/.yunshu/cache/apc (internal disk). Put it on a fast volume to keep the internal disk clean.", "engine", default_source="platform: unset = ~/.yunshu/cache/apc (home-dir convention)")
 _add("YUNSHU_DECODE_ATTN_QUANT", "enum", "off", "Decode-only quantized copies of the dense attention projections of an Inkling-class model (lossy; speed and bandwidth vs quality): 'off' (lossless, the default: the exact dense weights read at every step), '8' or '6' (affine group-64 codes of that many bits for the single-token decode step, about 0.5x / 0.4x the attention weight bytes read per token; measured on Inkling-2-Mini: decode +7 to +10% (8-bit) and +10 to +13% (6-bit), mean KL 1e-3 against the dense decode on two of three prompts, top-1 agreement 188/192 teacher-forced steps at 8-bit, and a few high-entropy steps on a repetitive code prompt where the quantized decode diverges sharply, KL up to 7.7 at one step where the model is numerically hypersensitive: the lossless owned decode and the stock module differ from each other by KL 5.0 there, and group-32 copies do not shrink it, so it is not specific to the side copies). Prefill, speculative verify blocks and the prefix cache keep the dense weights, so a reply never depends on whether other requests overlapped it; the side copies cost 8/16 or 6/16 of the attention weights again in memory. Applies to the Inkling-2 attention modules (the only family with dense bf16 attention under native NVFP4 experts so far); other families ignore it.", "engine", choices=("off", "8", "6"), default_source="off: off: lossless default; 8 / 6 are lossy user options (precision-is-user-choice)")
 _add("YUNSHU_KV_PRECISION", "enum", "bf16", "KV cache precision of the decode rows (the one KV setting; every value but bf16 is lossy: memory vs quality): 'bf16' (lossless, the default; an explicit 'bf16' also beats model_settings.json ``kv_precision``), 'int8' (int8 codes + one fp16 scale per 32-dim group: ~0.53x the KV memory and read bandwidth for a small attention error; every decode row's target KV is int8, a lone request and concurrent rows alike, and speculative drafting and verification read the int8 KV, so a reply never depends on whether other requests overlapped it; prefill and the prefix cache stay bf16, a row is quantized once when it joins the decode batch), or, on text-only checkpoints, 'auto' (8-bit once the row's KV would exceed ~2 GiB) and 'q2' / 'q3' / 'q4' (that many bits, affine group-quantized; a quantized row's reply cache is never stored). int8 applies to the packed Qwen3.5 layer (dense and MoE attention), the dense text layer and generic-layer rows (there it only saves KV memory); Flash-Next keeps a bf16 KV and refuses every other value at load (the load fails naming the setting); a vision-language checkpoint carries bf16 or int8.", "engine", choices=("bf16", "int8", "auto", "q2", "q3", "q4"), default_source="off: bf16: lossless default; lossy KV is a user option (precision-is-user-choice)")
@@ -309,6 +311,8 @@ _add("YUNSHU_REALTIME_BARGE_IN_MS", "int", 120, "Sustained speech needed to inte
 _add("YUNSHU_REALTIME_VAD_THRESHOLD", "float", 0.5, "Server VAD speech-detection threshold.", "voice", minimum=0.0, default_source="spec: OpenAI Realtime server_vad threshold default 0.5")
 _add("YUNSHU_REALTIME_PREFIX_PADDING_MS", "int", 300, "Server VAD: audio kept before detected speech, in ms.", "voice", minimum=0, default_source="spec: OpenAI Realtime server_vad prefix_padding_ms default 300")
 _add("YUNSHU_REALTIME_TURN_MODEL", "path", None, "Converted Fish ATD checkpoint (scripts/convert_fish_atd.py): turn_detection.type=semantic_vad uses it for turn start, end, backchannel and held drafts. Unset: semantic_vad runs on the energy VAD.", "voice", default_source="off: unset = no ATD checkpoint, the energy VAD answers")
+_add("YUNSHU_REALTIME_AUDIO_INPUT", "enum", "auto", "Realtime cascade, for a chat model that declares audio input: 'direct' sends it the committed audio, 'transcript' sends the ASR model's words. 'auto' is 'transcript' until a measurement supports hearing. A session may override it with input_audio_mode.", "voice", choices=("auto", "direct", "transcript"), default_source="design: unchanged behaviour until scripts/research/realtime_audio_modes.py has measured both ways")
+_add("YUNSHU_REALTIME_TURN_SESSIONS", "int", 0, "Realtime sessions that may use the turn model at once, 0 for no limit; a session beyond the limit uses the energy VAD, is told so, and takes the next free place. Each holds up to about 0.65 GB and runs every 320 ms on the shared GPU thread (about 80 to 90 ms beside a decoding model).", "voice", minimum=0, default_source="design: 0 = unlimited, as before the limit existed; a limit is the operator's choice")
 _add("YUNSHU_REALTIME_VAD", "enum", "energy", "Server VAD implementation: 'energy' or 'silero'.", "voice", choices=("energy", "silero"), default_source="design: energy VAD needs no model download or dependency")
 _add("YUNSHU_REALTIME_VAD_MODEL", "str", "mlx-community/silero-vad", "Silero VAD model id when YUNSHU_REALTIME_VAD=silero.", "voice", default_source="card: mlx-community silero-vad MLX conversion of Silero VAD")
 _add("YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES", "int", 10 * 1024 * 1024, "Realtime: largest buffered input audio, in bytes.", "voice", minimum=1)
@@ -319,6 +323,7 @@ _add("YUNSHU_DIFFUSION_SCHEDULER", "enum", "", "Image sigma schedule. '' = the p
 
 # ── embeddings ─────────────────────────────────────────────────────────
 _add("YUNSHU_AUX_PLACEMENT", "str", "", "Where each non-LLM engine runs, as modality=device pairs (modalities: ocr, asr, tts, embedding, rerank, image; devices: gpu, ane, cpu), for example 'ocr=ane,rerank=ane'. gpu is the shared MLX thread. ane and cpu each get one dedicated worker thread that never queues on the MLX thread, and only an engine with a backend that is not MLX honours them: rerank=ane and embedding=ane run bge-reranker, Qwen3-Reranker, BERT / XLM-R encoders and Qwen3-Embedding on the native Neural Engine programs (fp16, lossy; no Core ML), ocr=ane / ocr=cpu run Apple Vision instead of the GLM-OCR checkpoint (plain text only). Any other request is logged as aux_placement ... unavailable=<reason> and the engine stays on gpu. Unset: everything on gpu.", "embeddings", default_source="off: unset = every engine on the shared MLX thread; the ane and cpu backends are lossy options measured in rsi/results/s31 (never a default)")
+_add("YUNSHU_VISION_CACHE_GB", "float", None, "RAM for encoded image features kept by content, so a turn of a conversation with images encodes only its new ones (Qwen3.5 / Qwen4 towers). Unset: room for 64 screenshots of the loaded model (4608 tokens x its vision output width x 2 bytes: 1.1 GiB for Qwen4-35B), at most 2% of physical RAM. Least recently used first out; listed in the memory ledger and given back first under pressure. 0 = encode every image of every request.", "engine", minimum=0.0, default_source="measured: production screenshot turns grew the prompt by about 4700 tokens each and one agent conversation held 35 images (serve_log 12-22); the bytes follow the model's out_hidden_size")
 _add("YUNSHU_AUX_SLICE_MS", "float", 40.0, "Fairness between aux calls and the main LLM on the one MLX thread: an embedding batch or a rerank list is run as separate MLX tasks of about this many milliseconds, a speech synthesis as one task per audio chunk and a text-to-image call as one task per denoise step (and the text encoder and VAE decode), queued one at a time, so at most one slice runs between two decode rounds. 0 = one task per call (a 300 ms embedding batch then holds decode for 300 ms). Outputs do not change.", "embeddings", minimum=0.0, default_source="measured: SPEC-28 step-1 table, embedding beside Qwen4 decode kept 8% -> 50%, worst decode gap 283 -> 44 ms, outputs identical")
 
 # ── MCP ────────────────────────────────────────────────────────────────
@@ -391,6 +396,9 @@ _add("YUNSHU_CONSOLE_HOST", "str", None, "Bind host of the console process. Unse
 _add("YUNSHU_CONSOLE_ENGINE", "str", None, "Engine URL the console process watches and proxies to. Unset: the engine that started it, else http://127.0.0.1:8000. Point it at a LAN or remote engine to watch that one. `auto` follows whichever local engine is running (see YUNSHU_CONSOLE_DISCOVER_PORTS).", "console", default_source="off: unset: engine that started it, else http://127.0.0.1:8000")
 _add("YUNSHU_CONSOLE_DISCOVER_PORTS", "str", "all", "Where the console looks for Yunshu engines with `--engine auto` (or YUNSHU_CONSOLE_ENGINE=auto). `all` (default): every TCP port listening on this Mac (read in-process, refreshed every 10 s), minus console processes; one engine reached through a proxy port is listed once. Or comma-separated ports and ranges on 127.0.0.1, e.g. `8000,18990-18999`. A port counts only when its /health answers like a Yunshu engine; a port that answered as something else is re-probed after 60 s. The console keeps the engine it follows while that one is healthy, then follows the most recently started one; pin one in the status island.", "console", default_source="design: all local listening ports, health-probed so only real Yunshu engines count")
 _add("YUNSHU_CONSOLE_DISCOVER_S", "float", 2.0, "Seconds between the console's engine discovery probes in `--engine auto` mode (short-timeout GET /health on each candidate, asynchronous).", "console", minimum=0.5)
+_add("YUNSHU_HOME", "path", None, "State directory: API keys, console tokens, stored conversations, files and logs. Environment only (not the config file or the console). A second instance with its own value leaves the first one's state alone.", "server", host_access=True, default_source="platform: ~/.yunshu")
+_add("YUNSHU_OPEN_LAN_TOOLS", "bool", False, "With no token and no API key (open mode): let callers from other machines use paid web search, code execution and MCP servers. Off: those are for this Mac only.", "auth", host_access=True, default_source="off: off by default (they spend money or act from this Mac)")
+_add("YUNSHU_AGENT_FROM_LAN", "bool", False, "Let a caller on another machine drive the console's coding agent with the admin token or an admin-scope key. Off: the agent answers only this Mac (the agent edits files and runs shell commands here).", "console", host_access=True, default_source="off: off by default (the agent acts on this Mac)")
 _add("YUNSHU_AGENT_ROOTS", "list", ("~/Projects",), "Directories the console's embedded coding agent may work in, comma-separated. The agent opens a project inside one of them and can touch nothing outside (symlinks and `..` are resolved before the check). Listing a directory here lets any console user with the admin scope read and, after approving each write or shell command, change files under it. Directories that do not exist are ignored; with none left the agent refuses to start.", "console", sensitive=True, default_source="design: the home Projects folder; the operator lists the directories an agent may work in")
 _add("YUNSHU_CONSOLE_ENGINE_TOKEN", "str", None, "Bearer token the console process uses to read the engine while it records history. Unset: YUNSHU_AUTH_TOKEN, then the secret in ~/.yunshu/console-engine-token (0600; `yunshu service install` writes it as an admin-scope key named `console` when the engine has API keys). The browser's own token is passed through to the engine unchanged.", "console", secret=True, default_source="off: unset: falls back to YUNSHU_AUTH_TOKEN")
 _add("YUNSHU_CONSOLE_DRAIN_TIMEOUT", "float", 5.0, "Seconds the console process lets open proxied streams finish after SIGTERM / Ctrl-C; then it cancels them and exits. 0 cancels at once. Without a bound uvicorn waits for open streams until launchd kills the job.", "console", minimum=0.0, default_source="design: bounded so a restart is prompt; shorter than the engine's 30 s drain because the console only relays")
@@ -428,6 +436,8 @@ _add("YUNSHU_HF_ENDPOINT", "str", None, "Hugging Face Hub endpoint for `yunshu s
 APPLIES_CLASSES = ("live", "reload", "restart")
 _LIVE = frozenset(
     {
+        "YUNSHU_AGENT_FROM_LAN",
+        "YUNSHU_OPEN_LAN_TOOLS",
         "YUNSHU_AGENT_ROOTS",
         "YUNSHU_SHARED_PREFIX",
         "YUNSHU_APC_DISK_PREFETCH",
@@ -461,6 +471,7 @@ _LIVE = frozenset(
         "YUNSHU_BATCH_MAX_ITEMS",
         "YUNSHU_BATCH_TIMEOUT",
         "YUNSHU_ALLOW_LOCAL_FILES",
+        "YUNSHU_TTS_CACHE_DIR",
         "YUNSHU_MEDIA_DIR",
         "YUNSHU_FILES_DIR",
         "YUNSHU_FILES_MAX_BYTES",
@@ -487,6 +498,8 @@ _LIVE = frozenset(
         "YUNSHU_REALTIME_VAD",
         "YUNSHU_REALTIME_VAD_MODEL",
         "YUNSHU_REALTIME_TURN_MODEL",
+        "YUNSHU_REALTIME_TURN_SESSIONS",
+        "YUNSHU_REALTIME_AUDIO_INPUT",
         "YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES",
         "YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS",
         "YUNSHU_AUX_SLICE_MS",
@@ -572,6 +585,7 @@ _RELOAD = frozenset(
         "YUNSHU_APC_DISK_CHUNKS",
         "YUNSHU_PREFILL_MATMUL",
         "YUNSHU_PREFILL_BUFFER_CACHE_GB",
+        "YUNSHU_VISION_CACHE_GB",
         "YUNSHU_PREFILL_GDN",
         "YUNSHU_PREFILL_ATTENTION",
         "YUNSHU_APC_DISK_TIERS",
@@ -602,6 +616,7 @@ _RELOAD = frozenset(
 )
 _RESTART = frozenset(
     {
+        "YUNSHU_HOME",
         "YUNSHU_MLX_MAX_OPS_PER_BUFFER",
         "YUNSHU_MLX_MAX_MB_PER_BUFFER",
         "YUNSHU_MLX_INT8_QMM",
@@ -620,6 +635,7 @@ _RESTART = frozenset(
         "YUNSHU_STARTUP_TIMEOUT",
         "YUNSHU_DRAIN_TIMEOUT",
         "YUNSHU_KEEP_ALIVE_TIMEOUT",
+        "YUNSHU_PREVENT_SLEEP",
         "YUNSHU_UDS",
         "YUNSHU_MAX_REQUEST_SIZE",
         "YUNSHU_SLOW_REQUEST_THRESHOLD",
@@ -710,6 +726,10 @@ _file_checked: tuple[float, tuple] | None = (
 _now = time.monotonic  # tests patch this to age the cache
 
 
+class ConfigFileError(ValueError):
+    """The config file cannot be read or is not TOML; the message names the file and what to do."""
+
+
 def _setting(name: str) -> Setting:
     try:
         return REGISTRY[name]
@@ -744,9 +764,23 @@ def _invalidate_file_cache() -> None:
     _file_checked = None
 
 
+# read from the environment only: the state directory decides which config file and key file are read, so a
+# value inside it (or written by the console) would split the state, and a server would start with no keys
+ENV_ONLY = {
+    "YUNSHU_HOME": "YUNSHU_HOME is read from the environment only (export it for the server, or before the "
+    "service is installed); a config file or the console cannot set it",
+}
+
+
+def state_dir() -> Path:
+    """The state directory: ``YUNSHU_HOME`` of the environment, else ``~/.yunshu``."""
+    configured = os.environ.get("YUNSHU_HOME")
+    return Path(configured).expanduser() if configured else Path.home() / ".yunshu"
+
+
 def user_config_path() -> Path:
     """The per-user config file (``yunshu config set`` writes it)."""
-    return Path.home() / ".yunshu" / "config.toml"
+    return state_dir() / "config.toml"
 
 
 def _config_path() -> str | None:
@@ -783,12 +817,22 @@ def load_config_file(path: str | os.PathLike | None) -> dict[str, str]:
                 flat[_normalize_key(key)] = _to_text(value)
 
     walk(data)
+    for name in ENV_ONLY.keys() & flat.keys():
+        logger.warning("%s: %s is ignored. %s", path, name, ENV_ONLY[name])
+        del flat[name]
     return flat
 
 
 def _file() -> dict[str, str]:
     global _file_values, _file_path_loaded, _file_checked
-    inputs = (_overrides.get("YUNSHU_CONFIG"), os.environ.get("YUNSHU_CONFIG"))
+    # everything that decides which file is read: a change rechecks at once
+    inputs = (
+        _overrides.get("YUNSHU_CONFIG"),
+        os.environ.get("YUNSHU_CONFIG"),
+        os.environ.get("HOME"),
+        os.environ.get("YUNSHU_HOME"),
+        user_config_path,
+    )
     now = _now()
     if (
         _file_values is not None
@@ -797,6 +841,7 @@ def _file() -> dict[str, str]:
         and now - _file_checked[0] < _FILE_RECHECK_S
     ):
         return _file_values
+    same_inputs = _file_checked is not None and _file_checked[1] == inputs
     _file_checked = (now, inputs)
     path = _config_path()
     try:
@@ -804,7 +849,17 @@ def _file() -> dict[str, str]:
     except OSError:
         key = (path, None)
     if key != _file_path_loaded or _file_values is None:
-        _file_values = load_config_file(path) if path else {}
+        try:
+            values = load_config_file(path) if path else {}
+        except (OSError, ValueError) as exc:  # TOMLDecodeError is a ValueError
+            message = f"Cannot read {path}: {exc}. Fix the file, then try again."
+            if _file_values is None or not same_inputs:
+                _file_checked = None  # never answer from another file's values
+                raise ConfigFileError(message) from exc
+            # a running server whose file is being edited keeps the values it has
+            logger.error("%s The settings read before stay in use.", message)
+            values = _file_values
+        _file_values = values
         _file_path_loaded = key
     return _file_values
 
@@ -814,6 +869,32 @@ def active_config_path() -> Path:
     ``YUNSHU_CONFIG``), else the user file."""
     path = _config_path()
     return Path(path).expanduser() if path else user_config_path()
+
+
+def _list_items(text: str) -> tuple[str, ...]:
+    """A list setting's items: comma-separated, or a JSON array of strings. Before 12-22 the console saved
+    the JSON text of a list unchanged (``["a","b"]``), which the comma split read as ``["a"`` and ``"b"]``."""
+    stripped = text.strip()
+    if stripped.startswith("["):
+        try:
+            items = json.loads(stripped)
+        except ValueError:
+            items = None
+        if isinstance(items, list) and all(isinstance(i, str) for i in items):
+            return tuple(i.strip() for i in items if i.strip())
+    return tuple(p.strip() for p in stripped.split(",") if p.strip())
+
+
+def check_list_write(name: str, text: str) -> None:
+    """Refuse to store list items that carry quoting or half a bracket: they are a mistyped JSON list, not a
+    host, path or address (``[::1]`` is whole and allowed)."""
+    if _setting(name).type != "list":
+        return
+    for item in (p.strip() for p in text.split(",")):
+        if '"' in item or item.count("[") != item.count("]"):
+            raise SettingError(
+                f"{name}: {item!r} is not a list item. Separate items with commas, without brackets or quotes."
+            )
 
 
 def write_config_values(
@@ -826,10 +907,13 @@ def write_config_values(
     values = load_config_file(target) if target.is_file() else {}
     for name, value in changes.items():
         s = _setting(name)
+        if value is not None and s.name in ENV_ONLY:
+            raise SettingError(ENV_ONLY[s.name])
         if value is None:
             values.pop(name, None)
         else:
             text = _to_text(value)
+            check_list_write(s.name, text)
             _parse(s, text)  # raises SettingError on a bad value
             values[name] = text
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -859,14 +943,13 @@ def write_config_value(name: str, value: Any | None, path: Path | None = None) -
 
 
 def _observe_values() -> dict[str, str]:
-    base = str(Path.home() / ".yunshu" / "logs")
+    base = str(state_dir() / "logs")
     return {
         "YUNSHU_DEBUG_ROUTES": "1",
         "YUNSHU_TELEMETRY": "on",
         "YUNSHU_SERVE_LOG": "1",
         "YUNSHU_AUDIT_LOG_FILE": os.path.join(base, "audit.log"),
         "YUNSHU_REPLAY_TOKEN_IDS": "1",
-        "YUNSHU_DEBUG_STREAM_CAPTURE": os.path.join(base, "stream_capture.jsonl"),
     }
 
 
@@ -876,7 +959,6 @@ OBSERVE_SETTINGS = (
     "YUNSHU_SERVE_LOG",
     "YUNSHU_AUDIT_LOG_FILE",
     "YUNSHU_REPLAY_TOKEN_IDS",
-    "YUNSHU_DEBUG_STREAM_CAPTURE",
 )
 
 
@@ -941,7 +1023,7 @@ def _parse(s: Setting, text: str) -> Any:
                 )
             return out
         elif s.type == "list":
-            return tuple(p.strip() for p in value.split(",") if p.strip())
+            return _list_items(value)
         elif s.type == "json":
             return json.loads(value)
         elif s.type == "path":

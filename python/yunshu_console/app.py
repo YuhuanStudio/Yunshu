@@ -20,9 +20,11 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+import sqlite3
 import time as _time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket
@@ -36,6 +38,8 @@ from starlette.responses import (
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
+from . import credentials
+from .agent import orphans
 from .discovery import Discovery
 from .pause import Pause
 from .poller import FIELDS, Poller
@@ -151,12 +155,26 @@ def check_access(request: Request) -> None:
         )
 
 
+def _require_operator_when_open(request: Request) -> None:
+    """With no token and no key, changes and the request history (which the engine refuses to others) stay on
+    this Mac."""
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import local_operator
+
+    if settings.get("YUNSHU_AUTH_DISABLED") or settings.get("YUNSHU_AUTH_TOKEN"):
+        return  # disabled on purpose, or check_access already asked for the credential
+    if not _key_reader().has_keys() and not local_operator(request):
+        raise HTTPException(
+            403, "Only the person at this Mac can do this without a key."
+        )
+
+
 def proxy_url(base: str, path: str, query: bytes = b"") -> httpx.URL:
     """Use the attached origin exactly as the reverse proxy does."""
     return httpx.URL(base).copy_with(path="/" + path.lstrip("/"), query=query or None)
 
 
-def proxy_headers(request: Request) -> list[tuple[str, str]]:
+def proxy_headers(request: Request | WebSocket) -> list[tuple[str, str]]:
     """Shared caller-auth forwarding policy for proxy and local docs inference."""
     headers = [
         (k, v)
@@ -170,7 +188,30 @@ def proxy_headers(request: Request) -> list[tuple[str, str]]:
         chain.append(request.client.host)
     if chain:
         headers.append(("x-forwarded-for", ", ".join(chain)))
+    if _unvouched_loopback(request):
+        # Host and Origin are dropped here, so say what the engine can no longer see (RFC 7239).
+        headers.append(("forwarded", "for=unknown"))
     return headers
+
+
+def _unvouched_loopback(request: Request | WebSocket) -> bool:
+    """A loopback caller whose Host or Origin a web page could have chosen (DNS rebinding, another
+    site's page): the engine must not take it for the person at this Mac."""
+    from yunshu_gateway.middleware.host_guard import rebind_proof
+    from yunshu_gateway.net.loopback import is_loopback_peer
+
+    if not request.client or not is_loopback_peer(request.client.host):
+        return False  # a remote caller is already named by x-forwarded-for
+    host = request.headers.get("host")
+    if host and not rebind_proof(host):
+        return True
+    origin = request.headers.get("origin")
+    if not origin:
+        return False
+    parts = urlsplit(origin)
+    if parts.scheme not in ("http", "https", ""):
+        return False  # app://, vscode-webview://: not a page a DNS name can serve
+    return not (parts.netloc and rebind_proof(parts.netloc))
 
 
 class StampConsole:
@@ -206,9 +247,12 @@ def create_app(
     poll: bool = True,
     client: httpx.AsyncClient | None = None,
     discovery: Discovery | None = None,
-    engine_token: str | None = None,
+    engine_token: Any = None,
+    bind_host: str = "127.0.0.1",
 ) -> FastAPI:
     """Build the app. ``poll=False`` serves and proxies without the recorder (tests).
+
+    ``bind_host``: the address this console listens on; the Host check follows it, not the engine's.
 
     ``engine_token``: the console's own engine credential. The person at this Mac (``local_operator``) who
     presents none gets it on proxied requests, so the Playground and Studio work on a keyed engine without
@@ -237,6 +281,7 @@ def create_app(
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
+        await asyncio.to_thread(orphans.sweep)
         if store is not None:
             store.start()
         task = None
@@ -252,6 +297,8 @@ def create_app(
         try:
             yield
         finally:
+            # first: they can still edit files, and this process may not be given long
+            await app.state.agent.shutdown()
             if found is not None:
                 found.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -266,7 +313,6 @@ def create_app(
                 await poller.aclose()
             if store is not None:
                 store.close()
-            await app.state.agent.shutdown()
             if owns_client:
                 await http.aclose()
 
@@ -282,7 +328,7 @@ def create_app(
     # rebinding page from the console UI: refuse it here, at the browser-facing port.
     from yunshu_gateway.middleware.host_guard import HostGuardMiddleware, origin_ok
 
-    app.add_middleware(HostGuardMiddleware)
+    app.add_middleware(HostGuardMiddleware, bind=bind_host)
     app.state.store = store
     app.state.poller = poller
     app.state.http = http
@@ -358,6 +404,7 @@ def create_app(
     ) -> dict:
         """Finished requests, newest first, from the recorded log (metadata only)."""
         check_access(request)
+        _require_operator_when_open(request)  # as the engine answers this path
         if not 1 <= limit <= 512:
             raise HTTPException(400, "limit must be between 1 and 512")
         if store is None:
@@ -372,7 +419,12 @@ def create_app(
             page = await asyncio.to_thread(store.requests_page, limit, before, model)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
-        return {"object": "list", "enabled": True, **page}
+        return {
+            "object": "list",
+            "enabled": True,
+            "limited": bool(poller is not None and poller.limited),
+            **page,
+        }
 
     # ── engines (auto-follow) ───────────────────────────────────────────
     def _pause_state() -> dict | None:
@@ -415,6 +467,7 @@ def create_app(
         """Body ``{"url": "http://127.0.0.1:18990"}`` (or ``{"port": 18990}``) pins that live
         engine; ``{"url": null}`` unpins and returns to automatic selection."""
         check_access(request)
+        _require_operator_when_open(request)  # it changes where everyone's requests go
         if discovery is None:
             raise HTTPException(
                 409, "the console follows a fixed engine (not --engine auto)"
@@ -478,7 +531,7 @@ def create_app(
     async def forward(path: str, request: Request) -> Response:
         headers = proxy_headers(request)
         if _lend_token(request, engine_token):
-            headers.append(("authorization", f"Bearer {engine_token}"))
+            headers.append(("authorization", f"Bearer {_value(engine_token)}"))
         base = discovery.current_url if discovery is not None else engine_url
         url = proxy_url(base, path, request.url.query.encode())
         has_body = (
@@ -522,19 +575,40 @@ def create_app(
             websocket,
             discovery.current_url if discovery is not None else engine_url,
             path,
-            lend=engine_token if _lend_token(websocket, engine_token) else None,
+            lend=_value(engine_token) if _lend_token(websocket, engine_token) else None,
         )
 
     return app
 
 
-def _lend_token(conn, engine_token: str | None) -> bool:
+def _value(token: Any) -> str | None:
+    """A credential given as a string, or looked up on each use."""
+    value: str | None = token() if callable(token) else token
+    return value
+
+
+def _lend_token(conn, engine_token: Any) -> bool:
     """The console's engine credential goes only to a caller with none of its own who is this Mac's operator."""
     if not engine_token or _presented(conn.headers) is not None:
         return False
-    from yunshu_gateway.local_operator import local_operator
+    from yunshu_engine import settings
+    from yunshu_gateway.local_operator import is_console_path, local_operator
 
-    return local_operator(conn)
+    path = conn.url.path
+    if path.startswith(("/api/copy", "/api/delete", "/api/pull", "/metrics")):
+        return False  # managing model files takes the caller's own admin key
+
+    # On a keyed engine the console's own pages need no credential from this Mac, and an infer
+    # key would shut them: lend nothing there.
+    if (
+        is_console_path(path, getattr(conn, "method", "GET"))
+        and not settings.get("YUNSHU_AUTH_TOKEN")
+        and _key_reader().has_keys()
+    ):
+        return False
+
+    # looked up last: it may make the browser key, only for the person at this Mac
+    return local_operator(conn) and bool(_value(engine_token))
 
 
 async def _proxy_websocket(
@@ -556,6 +630,12 @@ async def _proxy_websocket(
     }
     if lend:
         extra["authorization"] = f"Bearer {lend}"
+    # the same caller address the HTTP proxy sends
+    extra.update(
+        (k, v)
+        for k, v in proxy_headers(websocket)
+        if k in ("x-forwarded-for", "forwarded")
+    )
     try:
         upstream = await websockets.connect(
             ws_url,
@@ -603,6 +683,11 @@ async def _proxy_websocket(
             await task
 
 
+def _damaged(exc: Exception) -> bool:
+    text = str(exc)
+    return "not a database" in text or "malformed" in text
+
+
 def open_store(path: Path | None = None) -> HistoryStore | None:
     """The history store from settings, or None when ``YUNSHU_CONSOLE_HISTORY`` is off or the disk
     refuses (the console still serves and proxies)."""
@@ -612,23 +697,45 @@ def open_store(path: Path | None = None) -> HistoryStore | None:
         return None
     try:
         configured = settings.get("YUNSHU_CONSOLE_DB")
-        return HistoryStore(
+        db = Path(
             path
             or (Path(str(configured)).expanduser() if configured else None)
-            or paths.home() / "console-history.sqlite",
-            FIELDS,
-            retention_days=float(settings.get("YUNSHU_CONSOLE_RETENTION_DAYS") or 30),
-            max_bytes=int(
+            or paths.home() / "console-history.sqlite"
+        )
+        kw: dict[str, Any] = {
+            "retention_days": float(
+                settings.get("YUNSHU_CONSOLE_RETENTION_DAYS") or 30
+            ),
+            "max_bytes": int(
                 float(settings.get("YUNSHU_CONSOLE_DB_MAX_MB") or 64) * 1048576
             ),
-        )
+        }
+        try:
+            return HistoryStore(db, FIELDS, **kw)
+        except sqlite3.DatabaseError as exc:
+            if not _damaged(exc):
+                raise  # locked, full or unwritable: the file may be fine
+            aside = f"{db.name}.damaged-{int(_time.time())}"
+            logger.error(
+                "console history %s is damaged (%s): kept as %s, starting a new one",
+                db,
+                exc,
+                aside,
+            )
+            for suffix in ("", "-wal", "-shm"):
+                part = db.with_name(db.name + suffix)
+                if part.exists():
+                    part.rename(db.with_name(aside + suffix))
+            return HistoryStore(db, FIELDS, **kw)
     except Exception:
         logger.warning("console history store unavailable", exc_info=True)
         return None
 
 
 def build_from_settings(
-    engine_url: str | None = None, static_dir: str | Path | None = None
+    engine_url: str | None = None,
+    static_dir: str | Path | None = None,
+    bind_host: str | None = None,
 ) -> FastAPI:
     """The app as ``yunshu console`` runs it: settings decide the engine, token, store and cadence."""
     from yunshu_engine import settings
@@ -641,19 +748,27 @@ def build_from_settings(
     if auto:
         url = "http://127.0.0.1:8000"
     from yunshu_common.keys import read_console_token
+    from yunshu_common.local_address import is_this_machine
 
     # The credential `yunshu service install` left for a keyed engine is the last resort.
     token = (
         settings.get("YUNSHU_CONSOLE_ENGINE_TOKEN")
-        or settings.get("YUNSHU_AUTH_TOKEN")
-        or read_console_token()
+        or (settings.get("YUNSHU_AUTH_TOKEN") if is_this_machine(url) else None)
+        or (read_console_token() if is_this_machine(url) else None)
     )
+    lent: Any = token
+    collector: Any = token
+    if is_this_machine(url):
+        creds = credentials.Credentials(token, settings.get("YUNSHU_AUTH_TOKEN"))
+        collector = creds.recorder
+        lent = creds.lent
+
     store = open_store()
     pause = Pause(settings.get("YUNSHU_CONSOLE_PAUSE_FILE"))
     poller = Poller(
         url,
         store,
-        token=token,
+        token=collector,
         pause=pause,
         interval_s=float(settings.get("YUNSHU_CONSOLE_POLL_S") or 1.0),
     )
@@ -670,7 +785,7 @@ def build_from_settings(
             port_source=listening_ports if every_port else None,
             skip_port=skip,
             default_url=url,
-            token=token,
+            token=collector,
             pause=pause,
             interval_s=float(settings.get("YUNSHU_CONSOLE_DISCOVER_S") or 2.0),
         )
@@ -680,7 +795,8 @@ def build_from_settings(
         poller=poller,
         static_dir=Path(static_dir) if static_dir else None,
         discovery=discovery,
-        engine_token=token,
+        engine_token=lent,
+        bind_host=bind_host or settings.get("YUNSHU_CONSOLE_HOST") or "127.0.0.1",
     )
 
 

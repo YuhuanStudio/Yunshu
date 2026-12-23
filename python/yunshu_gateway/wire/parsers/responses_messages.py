@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 from ...reasoning_token import reasoning_text_of
@@ -19,43 +22,99 @@ def _input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]
     return input_item_to_messages(item, texts)
 
 
-def input_file_text(block: dict) -> str:
-    """Text of an ``input_file`` part: a text file's content inline, else a note the model can act on."""
+# PDFs of this request's input, parsed once and off the event loop: the conversion below runs several
+# times per request, on the loop, and only looks them up.
+_PARSED: ContextVar[dict[bytes, str] | None] = ContextVar("input_pdfs", default=None)
+
+
+def _file_blocks(value: Any):
+    if hasattr(value, "model_dump"):
+        value = value.model_dump()
+    if isinstance(value, dict):
+        if value.get("type") == "input_file":
+            yield value
+            return
+        value = list(value.values())
+    if isinstance(value, list):
+        for v in value:
+            yield from _file_blocks(v)
+
+
+async def extract_input_files(items: Any) -> None:
+    """Parse the PDFs of a request's input before it is converted. Busy, too large and too slow are the
+    client's errors; an unreadable file stays a note to the model."""
+    parsed = _PARSED.get()
+    if parsed is None:
+        parsed = {}
+        _PARSED.set(parsed)
+    for block in _file_blocks(items):
+        decoded = _decode_input_file(block)
+        if decoded and decoded[1] == "application/pdf":
+            key = hashlib.sha256(decoded[2]).digest()
+            if key not in parsed:
+                parsed[key] = await asyncio.to_thread(
+                    _pdf_input_text, decoded[0], decoded[2]
+                )
+
+
+def _decode_input_file(block: dict) -> tuple[str, str, bytes] | None:
+    """``(name, mime, bytes)`` of an ``input_file`` part that carries ``file_data``."""
     import base64 as _b64
 
-    name = block.get("filename") or "file"
     data = block.get("file_data")
-    if isinstance(data, str) and data:
-        mime = "text/plain"
-        payload = data
-        if data.startswith("data:"):
-            head, _, payload = data.partition(",")
-            mime = head[5:].split(";")[0] or "text/plain"
-        try:
-            raw = _b64.b64decode(payload)
-        except Exception:
-            return ""
-        if mime.startswith("text/") or mime in (
-            "application/json",
-            "application/xml",
-            "application/x-yaml",
-        ):
-            return f"[file: {name}]\n{raw.decode('utf-8', errors='replace')}"
-        if mime == "application/pdf":
-            # The same text-layer ingestion chat file parts and Anthropic documents use.
-            from fastapi import HTTPException
+    if not isinstance(data, str) or not data:
+        return None
+    mime = "text/plain"
+    payload = data
+    if data.startswith("data:"):
+        head, _, payload = data.partition(",")
+        mime = head[5:].split(";")[0] or "text/plain"
+    try:
+        raw = _b64.b64decode(payload)
+    except Exception:
+        return None
+    return block.get("filename") or "file", mime, raw
 
-            from ...file_ingest import pdf_text_block
 
-            try:
-                text, _ = pdf_text_block(name, raw)
-            except HTTPException:
-                text = ""
-            if text:
-                return text
-            return f"[file: {name} (PDF without a text layer) cannot be read as text by this model]"
-        return f"[file: {name} ({mime}) cannot be read as text by this model]"
-    return ""
+def _pdf_input_text(name: str, raw: bytes) -> str:
+    # The same text-layer ingestion chat file parts and Anthropic documents use.
+    from fastapi import HTTPException
+
+    from ...file_ingest import pdf_text_block
+
+    try:
+        text, _ = pdf_text_block(name, raw)
+    except HTTPException as exc:
+        if exc.status_code != 400:
+            raise
+        text = ""
+    if text:
+        return text
+    return f"[file: {name} (PDF without a text layer) cannot be read as text by this model]"
+
+
+def input_file_text(block: dict) -> str:
+    """Text of an ``input_file`` part: a text file's content inline, else a note the model can act on."""
+    data = block.get("file_data")
+    if not isinstance(data, str) or not data:
+        return ""
+    decoded = _decode_input_file(block)
+    if decoded is None:
+        return ""
+    name, mime, raw = decoded
+    if mime.startswith("text/") or mime in (
+        "application/json",
+        "application/xml",
+        "application/x-yaml",
+    ):
+        from ...file_ingest import text_of
+
+        return f"[file: {name}]\n{text_of(raw)}"
+    if mime == "application/pdf":
+        parsed = _PARSED.get()
+        done = None if parsed is None else parsed.get(hashlib.sha256(raw).digest())
+        return _pdf_input_text(name, raw) if done is None else done
+    return f"[file: {name} ({mime}) cannot be read as text by this model]"
 
 
 def extract_input_text(content) -> str | list:

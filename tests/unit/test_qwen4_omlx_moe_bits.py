@@ -76,7 +76,6 @@ def block(bits, seed=0):
 @pytest.fixture(autouse=True)
 def _enabled():
     od._DISABLED = False
-    od._BLOCKERS.clear()
     yield
 
 

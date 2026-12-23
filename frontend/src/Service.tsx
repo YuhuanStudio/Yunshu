@@ -11,7 +11,8 @@ import {
 import { CodeBlock } from "./LazyCodeBlock";
 import { Banner, SettingRow } from "@yuhuanowo/yunui/patterns";
 import { CircleAlert, Globe, Plus, Server } from "lucide-react";
-import type { Connection } from "./api";
+import { ApiError, requestJson, type Connection } from "./api";
+import { exposureOf, type Binds } from "./exposure.ts";
 import {
   AdminError,
   getCors,
@@ -280,22 +281,46 @@ function ServiceBody({
 
 // ── network (read-only) and CORS (editable) ─────────────────────────
 
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-
-export function bindScope(hostname: string): "loopback" | "lan" {
-  return LOOPBACK.has(hostname.toLowerCase()) ? "loopback" : "lan";
+/** The bind addresses the engine and the console process report; fields stay null when unread. */
+function useBinds(connection: Connection): Binds {
+  const [binds, setBinds] = useState<Binds>({ engine: null });
+  useEffect(() => {
+    const controller = new AbortController();
+    const read = (path: string) =>
+      requestJson<Record<string, unknown>>(connection, path, {
+        signal: controller.signal,
+        timeoutMs: 4000,
+      });
+    const bind = (body: Record<string, unknown>) =>
+      typeof body.bind_host === "string" ? body.bind_host : null;
+    void Promise.all([
+      read("/yunshu/status").then(bind, () => null),
+      // 404: no console process in front of this engine. Any other failure: it may be there, unheard.
+      read("/yunshu/console").then(bind, (e: unknown) =>
+        e instanceof ApiError && e.status === 404 ? undefined : null,
+      ),
+    ]).then(([engine, consoleBind]) => {
+      if (!controller.signal.aborted)
+        setBinds({ engine, console: consoleBind });
+    });
+    return () => controller.abort();
+  }, [connection.baseUrl, connection.token]);
+  return binds;
 }
 
 export function NetworkSection({ connection }: { connection: Connection }) {
+  const binds = useBinds(connection);
   let host = "—",
-    scope: "loopback" | "lan" = "loopback";
+    browserHost = "";
   try {
     const u = new URL(connection.baseUrl);
     host = u.host;
-    scope = bindScope(u.hostname);
+    browserHost = u.hostname;
   } catch {
     /* invalid address: the connection card reports it */
   }
+  const scope = exposureOf(browserHost || "localhost", binds);
+  const unsaid = t("service.network.bindUnknown");
   return (
     <SectionCard
       icon={Globe}
@@ -314,15 +339,34 @@ export function NetworkSection({ connection }: { connection: Connection }) {
       <SettingRow
         divider={false}
         title={t("service.network.exposure")}
-        description={t("service.network.exposureHelp")}
+        description={
+          <>
+            {t("service.network.exposureHelp")}{" "}
+            <span data-testid="network-binds">
+              {t("service.network.engineBind", {
+                host: binds.engine ?? unsaid,
+              })}
+              {binds.console !== undefined &&
+                ` · ${t("service.network.consoleBind", { host: binds.console ?? unsaid })}`}
+            </span>
+          </>
+        }
         control={
           <StatusIndicator
-            status={scope === "lan" ? "away" : "online"}
+            status={
+              scope === "lan"
+                ? "away"
+                : scope === "loopback"
+                  ? "online"
+                  : "neutral"
+            }
             className="gap-1.5 text-sm text-muted-foreground"
           >
             {scope === "lan"
               ? t("service.network.lan")
-              : t("service.network.loopback")}
+              : scope === "loopback"
+                ? t("service.network.loopback")
+                : t("service.network.unknown")}
           </StatusIndicator>
         }
       />

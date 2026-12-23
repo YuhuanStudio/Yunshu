@@ -61,7 +61,7 @@ Both routes accept these fields.
 | `options.num_predict` | both | supported | Positive values are the token limit. `-1` (no limit), `-2` (fill the context) or omitted run to the model's output limit or the context window, like the other routes. |
 | `options.stop` | both | supported | String or list. |
 | `options.num_ctx`, `num_batch`, `num_gpu`, `mirostat*`, `typical_p`, `penalize_newline`, `use_mmap` and other runner options | both | accepted and ignored | The context size is a property of the loaded model. |
-| `keep_alive` | both | accepted and ignored | Model lifetime is managed by Yunshu, not per request. |
+| `keep_alive` | both | sets how long the model stays loaded | Admin callers only (multi-model mode); ignored from others, see API keys. |
 | `template`, `raw`, `context`, `suffix`, `truncate` | generate/chat | accepted and ignored | Prompt templating always uses the model's own chat template. |
 
 Message `images` are base64 strings (data is wrapped as a PNG data URL) and need a vision-language model.
@@ -169,7 +169,7 @@ These routes only work in multi-model mode (`yunshu serve --models-dir`), and ne
 | Embeddings (`/api/embed`, `/api/embeddings`) | <Support status="supported">supported</Support> |
 | Tags, show, ps, version | <Support status="supported">supported</Support> |
 | Pull, create, copy, delete | <Support status="partial">native MLX repositories and aliases only</Support> |
-| Runner options such as `num_ctx`, `keep_alive`, Modelfile `template` | <Support status="partial">accepted and ignored</Support> |
+| Runner options such as `num_ctx`, Modelfile `template` | <Support status="partial">accepted and ignored</Support> |
 | Registry upload (`/api/push`), GGUF import, blobs | <Support status="unsupported">not supported</Support> |
 
 ## Related

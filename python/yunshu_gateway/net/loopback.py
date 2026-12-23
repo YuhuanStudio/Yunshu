@@ -67,3 +67,35 @@ def is_loopback_peer(host: str | None) -> bool:
         return ipaddress.ip_address(h.split("%")[0]).is_loopback
     except ValueError:
         return False
+
+
+def is_own_address(host: str | None) -> bool:
+    """``host`` is an IP address of one of this machine's interfaces (a socket can be bound to it)."""
+    try:
+        ip = ipaddress.ip_address((host or "").strip().strip("[]").split("%")[0])
+    except ValueError:
+        return False
+    if ip.is_unspecified or ip.is_multicast:
+        return False
+    family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            probe.bind((str(ip), 0))
+    except OSError:
+        return False
+    return True
+
+
+def is_this_machine_peer(host: str | None) -> bool:
+    return is_loopback_peer(host) or is_own_address(host)
+
+
+def is_this_machine_name(value: str) -> bool:
+    """A Host or Origin name that means this machine and that no other site can claim: loopback, one of its own
+    addresses, or its own host name."""
+    if is_local_host(value):
+        return True
+    name = _split_host(value).strip("[]").rstrip(".").lower()
+    own = socket.gethostname().lower().rstrip(".")
+    short = own.split(".")[0]
+    return name in (own, short, f"{short}.local") or is_own_address(name)

@@ -41,7 +41,12 @@ import {
   shortModelName,
 } from "./status-island";
 import { routeHref } from "./route";
-import { EngineSwitcher, PauseNotice, useEngineList } from "./EngineSwitcher";
+import {
+  EngineSwitcher,
+  EnginesDenied,
+  PauseNotice,
+  useEngineList,
+} from "./EngineSwitcher";
 import type { Connection } from "./api";
 import type { Engine } from "./ui";
 
@@ -91,12 +96,13 @@ export function StatusIslandContent({
   const status = engine.status;
   const show = (card: string) =>
     !focus || !FOCUS[focus] || FOCUS[focus].includes(card);
-  const { list, pause, pin } = useEngineList(
+  const { list, pause, denied, pin } = useEngineList(
     connection ?? { baseUrl: "", token: "" },
   );
   const switcher = (
     <>
       <PauseNotice pause={pause} />
+      {denied && <EnginesDenied />}
       {connection && list ? <EngineSwitcher list={list} pin={pin} /> : null}
     </>
   );
@@ -177,7 +183,13 @@ export function StatusIslandContent({
     <>
       <StatusIslandHeader
         indicator={<StatusIndicator status={dot} />}
-        title={first ? shortModelName(first.id) : t("shell.island.noModel")}
+        title={
+          status.serving_paused
+            ? t("shell.engine.live.paused")
+            : first
+              ? shortModelName(first.id)
+              : t("shell.island.noModel")
+        }
         tag={
           first && loaded.length > 1
             ? `+${loaded.length - 1}`
@@ -202,7 +214,11 @@ export function StatusIslandContent({
       {show("live") && (
         <StatusIslandCard
           title={t("shell.island.live.title")}
-          note={phaseLabels[a.phase]}
+          note={
+            status.serving_paused && a.phase === "idle"
+              ? t("shell.engine.live.paused")
+              : phaseLabels[a.phase]
+          }
           data-testid="island-live"
         >
           {/* Always present (— when nothing decodes): the card keeps its height when decoding starts or stops. */}
@@ -360,16 +376,16 @@ function MachineCard({ host, now }: { host: HostState; now: number }) {
         label={t("shell.island.host.busy")}
         value={num(busy)}
         unit={unit(busy, "%")}
-        title={busy == null ? why("gpu.active_ratio", "gpu") : undefined}
+        title={busy == null ? why("gpu.active_residency_ratio", "gpu") : undefined}
       />
       <StatusIslandMetric
         label={t("shell.island.host.power")}
         value={
           tm.watts.gpu == null
             ? DASH
-            : tm.watts.package == null
+            : tm.watts.domainsSum == null
               ? fixed(tm.watts.gpu, 1)
-              : pairText(fixed(tm.watts.gpu, 1), fixed(tm.watts.package, 1))
+              : pairText(fixed(tm.watts.gpu, 1), fixed(tm.watts.domainsSum, 1))
         }
         unit={tm.watts.gpu == null ? undefined : "W"}
         title={tm.watts.gpu == null ? why("watts.gpu", "watts") : undefined}

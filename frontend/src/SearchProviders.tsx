@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { lazyPart } from "./lazy-page";
 const LocalProviderIcon = lazyPart(() => import("./LocalProviderIcon"));
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Input, PasswordInput, Switch } from "@yuhuanowo/yunui";
 import { Globe } from "lucide-react";
 import {
@@ -13,7 +13,7 @@ import type { Connection } from "./api";
 import { t } from "./i18n/index.ts";
 import {
   getProviders,
-  setProviderEnabled,
+  providerToggles,
   setProviderKey,
   testProvider,
   type SearchProviderRow,
@@ -52,12 +52,12 @@ function healthLine(row: SearchProviderRow): string {
 function ProviderRow({
   connection,
   row,
-  rows,
+  toggle,
   onChanged,
 }: {
   connection: Connection;
   row: SearchProviderRow;
-  rows: SearchProviderRow[];
+  toggle: (id: string, enabled: boolean) => Promise<PatchResult>;
   onChanged: () => void;
 }) {
   const [key, setKey] = useState(""),
@@ -141,9 +141,7 @@ function ProviderRow({
               checked={row.enabled && row.configured}
               disabled={busy || !row.configured}
               onCheckedChange={(on) =>
-                void write(() =>
-                  setProviderEnabled(connection, rows, row.id, on),
-                )
+                void write(() => toggle(row.id, on))
               }
             />
           </div>
@@ -257,6 +255,11 @@ export function SearchProviders({ connection }: { connection: Connection }) {
       });
     return () => controller.abort();
   }, [connection, tick]);
+  const rows = load.state === "ok" ? load.rows : undefined;
+  const toggle = useMemo(
+    () => providerToggles(connection, rows ?? []),
+    [connection, rows],
+  );
   return (
     <SectionCard
       id="settings-search"
@@ -288,7 +291,7 @@ export function SearchProviders({ connection }: { connection: Connection }) {
               key={row.id}
               connection={connection}
               row={row}
-              rows={load.rows}
+              toggle={toggle}
               onChanged={() => setTick((n) => n + 1)}
             />
           ))}

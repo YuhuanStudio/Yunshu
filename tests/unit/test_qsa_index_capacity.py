@@ -4,6 +4,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.qsa_segments import install_reader  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity as cap  # noqa: E402
 
 
@@ -241,6 +242,7 @@ def small_segments(monkeypatch):
     monkeypatch.setattr(cap, "seg_min", 16)
     monkeypatch.setattr(cap, "seg_tail", 8)
     monkeypatch.setattr(cap, "seg_rows_max", 2)
+    install_reader(monkeypatch)
 
 
 def test_short_cache_does_not_segment(small_segments):
@@ -424,3 +426,30 @@ def test_flagged_head_cycle_is_bit_identical_to_the_plain_path(small_segments):
     assert mx.array_equal(k.view(mx.uint8), kp.view(mx.uint8))
     assert mx.array_equal(v.view(mx.uint8), vp.view(mx.uint8))
     assert flagged.offset == plain.offset
+
+
+@pytest.mark.parametrize(
+    "arch,two_part", [("applegpu_g13px", False), ("applegpu_g17s", True)]
+)
+def test_a_capped_gpu_never_hands_out_a_two_part_kv(
+    small_segments, monkeypatch, arch, two_part
+):
+    """M1 / M2 do not install the strided kernels nor their dispatcher, so a long row must stay one array (R3-FORWARD F13).
+    Every producer of segments goes through ``update_segments``, the head's flagged cache included."""
+    from yunshu_engine.kernels import gpu_probe
+
+    caps = gpu_probe.build_caps(
+        {"architecture": arch, "device_name": "Apple GPU"},
+        os_version="26.2",
+        mlx_version="0.32.4",
+        metallib_nax=True,
+    )
+    monkeypatch.setattr(gpu_probe, "caps", lambda: caps)
+    c = _cache()
+    _fill(c, 32)  # past the (patched) segment threshold
+    got = cap.update_segments(c, _kv(1, 32), _kv(1, 1032))
+    assert (got is not None) is two_part
+    flagged = cap.flag_head_segments([_cache()])[0]
+    _fill(flagged, 32)
+    k, _ = flagged.update_and_fetch(_kv(1, 32), _kv(1, 1032))
+    assert isinstance(k, mx.array) is not two_part

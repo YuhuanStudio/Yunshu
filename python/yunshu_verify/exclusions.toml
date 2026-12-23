@@ -1499,7 +1499,7 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:qwen4_moe_prefill_fused@batch"
+id = "feature:moe_prefill_grouped@batch"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
 owner = "rsi-1"
@@ -1507,7 +1507,7 @@ expires = 2027-01-31
 tests = ["tests/unit/test_qwen4_moe_prefill.py::test_full_block_path_is_bit_identical_to_the_stock_call", "tests/unit/test_qwen4_moe_prefill.py::test_gather_identities_at_the_served_geometry"]
 
 [[exclude]]
-id = "feature:qwen4_moe_prefill_fused@arch:flashnext"
+id = "feature:moe_prefill_grouped@arch:flashnext"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
 owner = "rsi-1"
@@ -5581,3 +5581,46 @@ reason = "conversation-activity bound for the APC eviction guard (SPEC-67 B2, SG
 owner = "rsi-2"
 expires = 2027-01-31
 tests = ["tests/unit/test_apc_fresh_tip_and_queued_wait.py::test_manager_records_and_ages_fresh_tips", "tests/unit/test_apc_adoption_billing.py::test_the_probe_records_its_verdict_and_decline_reason", "tests/unit/test_apc_supersede_retention.py::test_the_newest_older_prefix_is_kept_while_the_conversation_is_active"]
+
+[[exclude]]
+id = "setting:YUNSHU_VISION_CACHE_GB=default"
+kind = "unit-tested"
+reason = "the default byte bound follows the feature width of the loaded model and a new turn encodes only its new image"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = [
+  "tests/unit/test_vision_feature_cache.py::test_the_default_bound_follows_the_models_feature_width",
+  "tests/unit/test_vision_feature_cache.py::test_a_new_turn_encodes_only_its_new_image",
+]
+
+[[exclude]]
+id = "setting:YUNSHU_VISION_CACHE_GB=min"
+kind = "unit-tested"
+reason = "zero keeps no features: the store is bounded in bytes and gives back the oldest first"
+owner = "line-verify2"
+expires = 2027-01-31
+tests = ["tests/unit/test_vision_feature_cache.py::test_the_store_is_bounded_in_bytes_and_gives_back_oldest_first"]
+
+[[exclude]]
+id = "kernel:moe_prefill"
+kind = "unit-tested"
+reason = "the route floor, the load self-test's verdicts and which module takes the path; the engaged kernels run on NAX hardware (scripts/research/moe_grouped_probe.py, job 1223-014226)"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_moe_prefill_shared.py::test_certify_passes_only_a_bit_identical_path", "tests/unit/test_moe_prefill_shared.py::test_only_a_certified_module_takes_the_long_path_and_rows_come_back_in_route_order"]
+
+[[exclude]]
+id = "kernel:moe_grouped_gemm"
+kind = "unit-tested"
+reason = "the grouped GEMM against mlx's sorted gather, bit for bit, where the hardware admits it"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_qwen4_moe_prefill.py::test_grouped_gemm_is_bit_exact_vs_sorted_gather", "tests/unit/test_qwen4_moe_prefill.py::test_grouped_decline_matrix"]
+
+[[exclude]]
+id = "feature:moe_prefill_grouped@omni_speech"
+kind = "unit-tested"
+reason = "Qwen3-Omni's thinker takes the path by structure through the same install; served with identical output through Engine (job 1223-013214), no speech request made"
+owner = "line-refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_moe_prefill_shared.py::test_a_module_is_found_by_its_shape_and_another_activation_takes_the_grouped_path"]

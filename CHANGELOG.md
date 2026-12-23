@@ -7,30 +7,112 @@ Release steps: [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
-Changes on main after 0.1.9; not part of a published package yet.
+Changes on main after 0.1.9; not part of a published package yet. Long agent conversations are the focus: they reuse
+their previous turn, restore from SSD without freezing other requests, and a long prefill no longer silences the streams
+beside it.
 
 ### Highlights
 
+- Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
+- Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
+- Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
+- Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
+
 ### Upgrade notes / breaking changes
+
+- **Yunshu now tells this Mac and your network apart.** Without an API key, phones and other computers can still chat with your models, but they no longer use your paid web search, run code (`python_tests` eval graders included) or call MCP servers, they no longer see this Mac's memory, disk and history, and they do not see what you stored. To allow the tools again, create an API key for that device, or set `YUNSHU_OPEN_LAN_TOOLS=1`. An `infer` key no longer reads the machine's state; use an `admin` key to manage Yunshu from another computer. If your old `console` key was admin-scope, the console makes an `infer` key (`console-browser`) for this Mac's browser and the agent; the old one stays valid until you revoke it on the Keys page.
+- Copying, deleting and pulling models from the console now ask for an admin key, also on the Mac.
+- `YUNSHU_HOME` (environment only) moves the state directory (keys, console tokens, stored objects, logs, config). Unset: `~/.yunshu`, as before.
+- A Mac that starts with a clock far in the future no longer deletes the console's history at once: age-based retention waits an hour for the clock to be set right. (A wrong clock no longer locks an API key either.)
+- **The console records without a key of its own.** On the Mac, it reads its pages' routes from the engine with no credential. With a static token it uses that token; an engine elsewhere with an `infer` key shows it only that key's requests, and the Requests page says so.
+- **Open mode (no token, no key): other machines are not you.** A caller from the network can still use the models, but its stored files, conversations and responses are its own (not the Mac user's), and it may not use paid web search, code execution or MCP tools. `YUNSHU_OPEN_LAN_TOOLS=1` allows those tools. Nothing changes when a token or a key is configured.
+- **Keys without the admin scope no longer read the machine.** An `infer` key still lists models, sends requests, reads its own requests and `/v1/yunshu/status` (without process id, bind address, engine internals or error texts). Memory, host, history, downloads, the local model inventory, cache tiers and tuning state answer 403, and the event stream offers only `status` and `requests`. Use an admin key for those (the console on the Mac itself needs none).
+- **Coding agent: this Mac only.** A caller on another machine can no longer drive the console's coding agent, not even with the admin token or an admin key (it edits files and runs commands on the Mac). A browser on the Mac, by `localhost` or by the Mac's own address, works as before. To allow other machines set `YUNSHU_AGENT_FROM_LAN=1` on the Mac.
+- A list setting saved as JSON text by the old console (for example `["a","b"]`) is now read as that list. This includes `["*"]` in `YUNSHU_ALLOWED_HOSTS`: it had no effect before and now allows every Host, as it was typed. Check with `yunshu config`.
+- Non-streaming Chat Completions no longer executes a tool call whose name a server-configured MCP server also has
+  (the call ran on the server and was also returned, so the client ran it again). `mcp_tool_results` is gone. To have
+  the server run an MCP tool, send it as a hosted MCP tool: `{"type": "mcp", ...}` on Responses or `mcp_servers` on
+  Messages. There is no setting that restores the old behaviour.
+- `YUNSHU_FILES_TTL_DAYS`, when set, now also deletes finished batches and their results (Message Batches included)
+  that many days after they ended. Unset (the default) deletes nothing.
+- `/v1/images/edits` with a `mask` is a 400: it was dropped and the whole image changed.
+- A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
+  function the client declared.
+- `yunshu eval` has no accuracy any more: `--json` drops `accuracy`, `average_accuracy` and `category_scores` (it says `smoke_check`, `correct`, `total`), and `--quick` is gone.
+- `yunshu status --json` replaces `system` and `engine` with `status`, `serving_paused` and `details_error`.
+
+- Dependencies move to MLX main 9898e9925 and mlx-vlm 0.8.4. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
+- Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
+- Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
 
 ### Performance
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
+| M5 Max | Qwen4-35B-A3B-oQ4e-mtp, DFlash | decode, served: prose / code / 8K | +10.3% / +12.2% / +9.1% (math -1.6%, noise) | commit 1419bf9d2 |
+| M5 Max | Qwen4-35B-A3B-oQ4e | slowest gap of a streaming reply while a cold 32K / 128K prompt prefills beside it | 462 / 551 ms → 175 / 192 ms | commit 3bd33774a |
+| M5 Max | Qwen4-35B-A3B-oQ4e | first token of a new request beside a streaming one (and the stream's longest silence) | 3.5 s (3.3 s) → 1.1 s (0.9 s) | commit 82a665117 |
+| M5 Max | Qwen4-shaped 800K-token SSD restore | restore time / peak memory, page cache | 12.2 s / 42.0 GiB → 0.99 s / 22.6 GiB | commit 7937c27d8 |
+| M5 Max | 820K-token SSD restore beside a decoding request | longest stall of the other request | 828 ms → 32 ms | commit b8ca5646d |
+
+The newcomer trades some time for the streams beside it: while others stream, its own first token is later (32K prompt 9.5 s to 12.4 s); a request running alone is unchanged.
 
 ### Added
 
+- The SSD prefix cache writes less: a conversation is rewritten only after it grew by 8192 tokens, or when it leaves RAM or the server stops (estimated from a replay of logged writes: about half the bytes; a kill re-prefills at most 8191 tokens, under 3 s at 3000 tokens/s). A conversation too large for the RAM tier follows the same rule, so its turns in between prefill those tokens again instead of rewriting gigabytes. `yunshu cache status` and `/metrics` report the bytes written per day.
+
 - Playground: edit a sent prompt and resend it, switch between regenerated replies and edited prompts with a "2 / 3" control, paste or drop an image or document onto the composer, and press Up Arrow in an empty composer to edit the last prompt. Built in YunUI (`AgentChat` `edit` / `versions`, `ChatComposer` `onFiles` / `onEditLast`). The history library searches, renames and exports a conversation to Markdown or JSON, and a saved conversation keeps its versions. One prompt carries up to eight images and documents (paste, drop or pick several), and the shortcuts sheet (`?`) lists the Playground's editing keys.
+- Console Agent page: opencode, Codex, pi and DeepSeek Harness run against this engine, limited to the folders in `YUNSHU_AGENT_ROOTS`.
+- Realtime voice: semantic turn detection with barge-in, backchannels that do not interrupt a reply, and a reply held ready while the turn ends. Fish weights are never bundled; the licence notice is shown when a Fish model is loaded.
+- Model and provider icons are fetched by the engine when the console has no artwork (`YUNSHU_ICON_LOOKUP`, on by default).
 
 ### Changed
 
+- A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
+- `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.
 - Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
 
 - Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
+- `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
 
+- Prompt cache with Claude Code: a tool call it sends back with its keys reordered, `replace_all: false` added to `Edit`, or trailing blanks stripped from the text of a file tool is rendered as the model wrote it, so the reply is no longer prefilled again from that call on. The model then reads trailing blanks that are not in the file, so a later edit that quotes them may not match.
+- `yunshu eval` no longer reports the 5 to 20 bundled questions per set as MMLU / GSM8K / HumanEval accuracy: it is a smoke check that prints correct / total. `--quick` (which changed nothing) is gone and `eval all` honors `--sample 0`.
+
+- `yunshu config set` no longer prints a secret value.
+
+- `yunshu chat` keeps the conversation when the connection drops mid-answer or `/save` cannot write, and `chat` / `complete` say when the answer stopped at the token limit. Thinking off is now sent to the server, so a model whose template thinks by default stops thinking.
+
+- `yunshu status` reads `/v1/yunshu/status` (the debug routes it used are off by default), says when serving is paused instead of "Healthy", and says when the server refuses the key; `top` and the status line show the pause too.
+
+- `yunshu launch` and the other clients send the key from `YUNSHU_API_KEY` (or, to a server on this Mac, `YUNSHU_AUTH_TOKEN`), pick the loaded chat model when none is named, and pass the server's address on as given (`https`, proxy path, IPv6). A project's Claude Code status line is kept, and `launch pi --dry-run` prints the entry.
+
+- A config file that is not valid TOML: every `yunshu` command now says so in one line and exits 2 instead of printing a traceback, and a running server keeps the settings it has instead of failing a request while the file is being edited.
+- Stopping the server: the whole stop has one bound and the service definition allows for it (run `yunshu service install` again on an existing installation; `service status` and `doctor` say so); replies still running get a retryable 503; downloads and tuning jobs no longer keep the process alive or outlive it.
+- A request whose prompt was already almost entirely cached no longer waits in the queue as if it needed memory for all of it.
+- The next turn of a long conversation hits its previous turn instead of an old checkpoint.
+- Stalls of 2 to 3 s when a request was admitted or released are gone.
+- The first long cache lookup after a restart no longer stops the engine for about 2.4 s.
+- A paused or cleanly shut down server keeps its SSD prefix cache.
+- Qwen4 MTP drafting uses the fast expert kernels again; decode gaps of 400 to 700 ms with no event are gone.
+- A client that stops reading is disconnected after `YUNSHU_STREAM_STALL_S` (60 s) and frees its slot; a failed step ends every affected request with an error.
+- A stream that fails after the response has started ends with the protocol's error object instead of a cut connection.
+- Yunmo-Next replies no longer leak channel markers into the answer, and `reasoning_effort` reaches the prompt.
+- `yunshu launch claude` no longer switches Claude Code's automatic compaction off: a long session compacts below the served model's window instead of growing until the server refuses it. `launch pi` tells Pi the model's context window, output limit, reasoning and vision support.
+
+- `yunshu service install` no longer reports success for a service that cannot run: it saves the shell's `YUNSHU_*` settings (never secrets or ones that lower protection) to the config file, refuses an open network bind or a busy port, and waits for the engine to answer.
+- `yunshu transcribe` and `ocr` print the text (they printed an empty line); `complete`, `detokenize` and `rerank` print model text as it is, square brackets included.
+- `yunshu launch --dry-run` no longer prints the API key.
+- `yunshu service install` no longer reports success for a service that cannot run: it carries the shell's `YUNSHU_*` settings into the agent, refuses an open network bind or a busy port, and waits for the engine to answer.
+
+- `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
+- `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
+- Prompt cache: a system or developer message that arrives after a user or assistant turn (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the conversation is no longer prefilled again. After a user turn the model reads it as a `<system-reminder>` block at the end of that turn, after an assistant turn as a `[System note]` user turn. After tool results it is placed as before (its own turn when the model answers next, else the system prompt). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
+
 ### Security
+
+- The new icon fetcher only reaches public https addresses and accepts image types only (never SVG).
 
 [Full changelog: v0.1.9...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.9...main)
 

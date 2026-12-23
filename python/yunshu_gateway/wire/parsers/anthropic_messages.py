@@ -18,6 +18,8 @@ from fastapi import HTTPException
 
 from yunshu_engine.paths import stage_media_file
 
+from ... import tool_echo
+
 if TYPE_CHECKING:
     from .anthropic import AnthropicMessage
 
@@ -170,10 +172,13 @@ def _convert_impl(
                     # json.dumps handles any JSON-serializable input (Anthropic spec
                     # says object, but a list/scalar must still be valid JSON, not str()'s
                     # single-quoted Python repr which downstream arg-parsing can't json.loads).
-                    try:
-                        _args = json.dumps(tool_input)
-                    except (TypeError, ValueError):
-                        _args = json.dumps({"value": str(tool_input)})
+                    # A call of this server's own is rendered as the model wrote it.
+                    _args = tool_echo.restore(tool_id, tool_name, tool_input)
+                    if _args is None:
+                        try:
+                            _args = json.dumps(tool_input)
+                        except (TypeError, ValueError):
+                            _args = json.dumps({"value": str(tool_input)})
                     tool_calls.append(
                         {
                             "id": tool_id,
@@ -442,6 +447,32 @@ def _convert_image_block(
         )
     else:
         intermediate.append({"role": "user", "content": f"[Image: {media_type}]"})
+
+
+def inline_staged(messages: list[dict], staged: list[str]) -> list[dict]:
+    """``messages`` with the pictures ``convert_messages`` staged as data URLs, for a request over the
+    HTTP API: it refuses every ``file://`` URL. Only the files in ``staged`` are read."""
+    import base64
+    import mimetypes
+
+    ours = {f"file://{path}": path for path in staged}
+
+    def inline(part: dict) -> dict:
+        image = part.get("image_url") if isinstance(part, dict) else None
+        path = ours.get(image.get("url", "")) if isinstance(image, dict) else None
+        if image is None or path is None:
+            return part
+        mime = mimetypes.guess_type(path)[0] or "image/png"
+        with open(path, "rb") as fh:
+            data = base64.b64encode(fh.read()).decode()
+        return {**part, "image_url": {**image, "url": f"data:{mime};base64,{data}"}}
+
+    return [
+        {**m, "content": [inline(p) for p in m["content"]]}
+        if isinstance(m.get("content"), list)
+        else m
+        for m in messages
+    ]
 
 
 def unlink_staged(paths: list[str]) -> None:

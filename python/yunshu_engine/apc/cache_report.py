@@ -55,6 +55,7 @@ def scan_caches(apply: bool) -> list[dict]:
                 "reclaimable_bytes": sum(f.bytes for f in rep.findings),
                 "freed_bytes": rep.freed,
                 "applied": apply,
+                "written_bytes_by_day": disk_budget.written_by_day(directory),
             }
         )
     return rows

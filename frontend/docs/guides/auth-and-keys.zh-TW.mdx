@@ -58,7 +58,7 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 對金鑰使用 `PATCH` 與 `DELETE` 可編輯與移除，`POST /v1/yunshu/keys/{id}/rotate` 會重新簽發。超過配額時，會以該路由自己的錯誤格式回傳 `429` 並附 `Retry-After`。這些路由列於 [Yunshu 擴充](/docs/api/extensions)與[維運](/docs/api/operations)。
 
-金鑰不是租戶。infer 金鑰只看得到自己建立的 Files 與 Conversations（其他金鑰的物件回 404）；靜態 token、關閉驗證模式與 admin 金鑰看得到全部。已儲存的 completions 與 Evals 資料仍共用，沒有 RBAC。Realtime WebSocket 接受金鑰，但不計算配額。
+金鑰不是租戶。infer 金鑰只看得到自己建立的物件（檔案、對話、已儲存的 completions 與回應、影片、evals；其他金鑰的物件回 404）；靜態 token、關閉驗證模式與 admin 金鑰看得到全部。沒有 RBAC。載入、卸載與釘住模型（載入與卸載路由、warmup、`keep_alive`）僅限管理員：其他呼叫者的 `keep_alive` 會被忽略、請求照常處理，而 Ollama 的卸載請求（空提示加 `keep_alive: 0`）會被拒絕。在 Realtime WebSocket 上，每個回應都算一次金鑰配額的請求，轉錄工作階段的每一輪也是。
 
 ### 金鑰可見與可用的範圍
 
@@ -66,6 +66,19 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 - 每個請求的中繼資料與檔案及對話一樣依擁有者區分：`/v1/yunshu/requests/recent` 與狀態路由的請求列，只向金鑰顯示該金鑰自己的請求（admin 金鑰看得到全部；狀態計數則是整個伺服器的）；Tavily 研究任務與 `/tavily/logs` 列屬於呼叫的金鑰；MCP 用戶端的伺服器與工具名稱（`/v1/mcp/client/tools`、`/mcp/client/status` 的詳細內容）僅限 admin。
 - `/debug/*` 接受靜態 token 或 admin 範圍的金鑰。主控台讀取（歷史、請求、日誌與引擎代理）需要 token、admin 範圍的金鑰，或本機操作者（loopback 呼叫端）；僅有 infer 的金鑰會得到 `403`。
 - Files 儲存區會拒絕會使磁碟低於快取可用空間保留量（`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`）的上傳，回傳 `507 insufficient_storage`（附上仍需的空間）。
+
+### 金鑰檔損壞時
+
+建立過金鑰後，`~/.yunshu/keys.configured` 會記下這件事。之後若 `keys.json` 無法讀取或不見了，驗證仍維持開啟，修復前一律拒絕金鑰（`401`）。在執行 Yunshu 的 Mac 上仍可開啟主控台的「金鑰」頁：還原檔案，或在那裡建立新金鑰（損壞的檔案會保留為 `keys.json.unreadable-<時間>`）。若要不使用金鑰，請同時刪除 `keys.json` 與 `keys.configured`。在主控台刪除最後一把金鑰仍會照舊關閉驗證。
+
+### 區網上的其他機器能做什麼
+
+引擎與主控台綁定到本機以外時：
+
+- **有權杖或金鑰。** 管理員憑證可從任何地方管理伺服器。`infer` 金鑰可以列出模型、送出請求、讀自己的請求，以及一份不含機器細節的狀態；記憶體、主機狀態、歷史、下載與本機模型清單回 `403`。主控台的 coding agent 只回應這台 Mac，即使持有管理員金鑰也一樣，除非設定 `YUNSHU_AGENT_FROM_LAN=1`。
+- **兩者都沒有（開放模式）。** 網路上的呼叫者可以使用模型，但它儲存的內容屬於它自己而不是你，且不能使用付費網頁搜尋、程式碼執行或 MCP 工具，除非設定 `YUNSHU_OPEN_LAN_TOOLS=1`。
+
+主控台在這台 Mac 上透過自己的路由記錄歷史，不需要金鑰，因此沒有可遺失的主控台管理員金鑰。它借給本機瀏覽器與 agent 的是 `infer` 金鑰。
 
 ## 寫入設定
 
@@ -84,7 +97,7 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 ## Host 與 Origin 檢查
 
-綁定在 loopback 位址的伺服器會檢查 `Host` 標頭，網頁因此無法經 DNS rebinding 連到它。接受 `localhost`（含 `localhost.` 與 `*.localhost`）、任何 `127.0.0.0/8` 寫法（`127.0.0.1`、`127.1`）、`[::1]` 與未指定位址（`0.0.0.0`、`[::]`），任何埠號。其他一律回 `403`，訊息會指出該標頭值與對應設定。綁定 `0.0.0.0` 的伺服器在未設定 `YUNSHU_ALLOWED_HOSTS` 時不做檢查。
+綁定在 loopback 位址的伺服器會檢查 `Host` 標頭，網頁因此無法經 DNS rebinding 連到它。接受 `localhost`（含 `localhost.` 與 `*.localhost`）、任何 `127.0.0.0/8` 寫法（`127.0.0.1`、`127.1`）、`[::1]` 與未指定位址（`0.0.0.0`、`[::]`），任何埠號。其他一律回 `403`，訊息會指出該標頭值與對應設定。綁定 `0.0.0.0` 的伺服器在未設定 `YUNSHU_ALLOWED_HOSTS` 時不做檢查。主控台（`yunshu console`）依它自己的綁定位址套用同一規則，而非引擎的；本機呼叫者只有在使用 loopback 名稱、IP 位址、這台 Mac 的名稱或清單內主機作為 `Host` 時，才視為本機操作者。
 
 - 反向代理、`tailscale serve`、cloudflared 通道或 `ssh -L` 若把對外名稱當作 `Host` 轉給 loopback 伺服器，必須把該名稱加入 `YUNSHU_ALLOWED_HOSTS`（以逗號分隔；`*` 關閉檢查）。
 - loopback 綁定不接受 `host.docker.internal`：容器要連到主機 loopback，伺服器必須監聽 loopback 以外（`YUNSHU_HOST=0.0.0.0`），此時檢查本來就關閉。

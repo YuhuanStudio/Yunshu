@@ -24,13 +24,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
+from ..auth_guard import actor as _actor
+from ..auth_guard import check_permission as _check_permission
+from ..auth_guard import resolve_owner
 from ..model_guards import wrong_modality_detail
+from ..ownership import may_access
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +75,7 @@ class VideoJob:
     seed: int
     steps: int | None
     turbo: bool = False
+    owner: str = ""  # empty = open (the single local user, or made before owners)
     created_at: int = field(default_factory=lambda: int(time.time()))
     status: str = "queued"
     progress: float = 0.0
@@ -250,11 +257,26 @@ async def _run(
             tracker.unregister(job.id)
 
 
-@router.post("/videos")
-async def create_video(req: VideoCreateRequest, request: Request) -> JSONResponse:
-    registry = request.app.state.registry
-    from ..auth_guard import check_permission as _check_permission
+async def _create_body(request: Request) -> VideoCreateRequest:
+    """The create body as JSON, or as the multipart form the OpenAI SDK always sends."""
+    try:
+        if "multipart/form-data" in request.headers.get("content-type", ""):
+            raw: Any = dict(await request.form())
+        else:
+            raw = await request.json()
+        return VideoCreateRequest.model_validate(raw)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**e, "loc": ("body", *e["loc"])} for e in exc.errors()]
+        ) from None
+    except ValueError:
+        raise HTTPException(400, "Request body must be valid JSON") from None
 
+
+@router.post("/videos")
+async def create_video(request: Request) -> JSONResponse:
+    req = await _create_body(request)
+    registry = request.app.state.registry
     _check_permission(request, "can_infer")
     if req.input_reference is not None:
         raise HTTPException(
@@ -262,12 +284,11 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
         )
     engine = _select_video_engine(registry, registry.model_manager, req.model)
     if engine is None and registry.model_manager is not None:
-        with contextlib.suppress(Exception):
-            from yunshu_engine.h3.engine import H3VideoEngine
+        from yunshu_engine.h3.engine import H3VideoEngine
 
-            loaded = await registry.model_manager.get_engine(req.model)
-            if isinstance(loaded, H3VideoEngine):
-                engine = loaded
+        loaded = await load_media_engine(registry.model_manager, req.model)
+        if isinstance(loaded, H3VideoEngine):
+            engine = loaded
     if engine is None:
         raise HTTPException(
             404,
@@ -297,9 +318,12 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
         seed=req.seed if req.seed is not None else secrets.randbits(48),
         steps=req.num_inference_steps,
         turbo=req.turbo,
+        owner=resolve_owner(request),
     )
     job.cancel_event = (
-        get_request_tracker().register(job.id, req.model or "video").cancel_event
+        get_request_tracker()
+        .register(job.id, req.model or "video", owner=job.owner or None)
+        .cancel_event
     )
     store = _store(request)
     store.add(job)
@@ -311,7 +335,9 @@ async def create_video(req: VideoCreateRequest, request: Request) -> JSONRespons
 
 @router.get("/videos")
 async def list_videos(request: Request) -> JSONResponse:
-    jobs = _store(request).list()
+    _check_permission(request, "can_infer")
+    viewer = _actor(request)
+    jobs = [j for j in _store(request).list() if may_access(j.owner, *viewer)]
     return JSONResponse(
         {
             "object": "list",
@@ -324,8 +350,10 @@ async def list_videos(request: Request) -> JSONResponse:
 
 
 def _job(request: Request, video_id: str) -> VideoJob:
+    """The job as the caller may see it: another key's reads as not found."""
+    _check_permission(request, "can_infer")
     job = _store(request).get(video_id)
-    if job is None:
+    if job is None or not may_access(job.owner, *_actor(request)):
         raise HTTPException(404, f"No video with id '{video_id}'")
     return job
 

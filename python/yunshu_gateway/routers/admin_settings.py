@@ -40,6 +40,7 @@ _HOST = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?")
 # Not writable through the API: the pointer to the config file itself.
 _READ_ONLY = {
     "YUNSHU_CONFIG": "choose the config file with `yunshu serve --config`",
+    "YUNSHU_HOME": settings.ENV_ONLY["YUNSHU_HOME"],
 }
 # Writable by the owner (static token / this machine), not by a managed admin-scope key.
 _OWNER_ONLY = {
@@ -213,6 +214,7 @@ def _validate_one(name: str, value: Any) -> Any:
             f"{name}: a secret cannot be empty (send null to remove it)"
         )
     text = settings._to_text(value)
+    settings.check_list_write(s.name, text)
     settings._parse(s, text)  # type, choices, minimum
     if name == "YUNSHU_CORS_ORIGINS":
         origins = ["*"] if text.strip() == "*" else text.split(",")

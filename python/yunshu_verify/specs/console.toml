@@ -69,7 +69,7 @@ tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (i
 covers = [
   "ui:api/admin-keys-api.createKey", "ui:api/admin-keys-api.deleteKey", "ui:api/admin-keys-api.epochToLocal",
   "ui:api/admin-keys-api.getUsage", "ui:api/admin-keys-api.listKeys", "ui:api/admin-keys-api.localToEpoch",
-  "ui:api/admin-keys-api.parseKey", "ui:api/admin-keys-api.parseKeyList", "ui:api/admin-keys-api.parseUsage",
+  "ui:api/admin-keys-api.parseKey", "ui:api/admin-keys-api.parseKeyList", "ui:api/admin-keys-api.parseKeyProblem", "ui:api/admin-keys-api.getKeyList", "ui:api/admin-keys-api.parseUsage",
   "ui:api/admin-keys-api.patchKey", "ui:api/admin-keys-api.rotateKey", "ui:api/admin-keys-api.todayUsage",
 ]
 level = "L0"

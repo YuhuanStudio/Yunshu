@@ -123,6 +123,9 @@ def test_the_probe_path_adopts_the_candidate_boundary_in_place(caplog):
     assert engagement._counts.get("apc_lookup_adopted", 0) == before + 1
     # the entry retired: its buffers moved to the row — ONE copy for the conversation
     assert key not in manager._exact_cache
+    assert (
+        "_adopt_retired" not in manager.__dict__
+    )  # the hand-over ended with the lookup
 
 
 def test_a_refused_adoption_puts_the_entry_back():

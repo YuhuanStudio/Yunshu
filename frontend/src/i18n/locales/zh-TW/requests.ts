@@ -3,6 +3,8 @@ const requests = {
   "phase.starting": "準備中",
   "phase.prefill": "預填",
   "phase.decode": "解碼",
+  "phase.ended": "已結束",
+  "phase.unknown": "狀態不明",
   "phase.complete": "已結束",
   "outcome.completed": "完成",
   "outcome.cancelled": "已取消",
@@ -396,5 +398,6 @@ const requests = {
   "tile.calmPaused": "暫停中",
   "tile.calmRestarting": "引擎重啟中",
   "footer.calm": "{state}，結束後自動更新。",
+  "history.limited": "歷史不完整：這個主控台只能讀到引擎上自己的請求。要記錄全部，請給它管理員金鑰（YUNSHU_CONSOLE_ENGINE_TOKEN）。",
 };
 export default requests;

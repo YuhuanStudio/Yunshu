@@ -93,3 +93,25 @@ def test_stream_speech_is_served_by_the_requested_tts_model(client_for):
         ]
         header = next(e for e in events if e["type"] == "header")
         assert header["sample_rate"] == rate, model
+
+
+def test_stream_kokoro_missing_resource_returns_503(client_for, monkeypatch):
+    from yunshu_engine import kokoro_spacy
+
+    class Kokoro(_TTSModel):
+        __module__ = "mlx_audio.tts.models.kokoro.kokoro"
+
+    engine = _tts(24000)
+    engine._model = Kokoro(24000)
+
+    def offline():
+        raise ImportError("offline; install with uv pip install model")
+
+    monkeypatch.setattr(kokoro_spacy, "ensure_english_model", offline)
+    client = client_for(_entry("kokoro", engine))
+    response = client.post(
+        "/v1/audio/speech/stream",
+        json={"model": "kokoro", "input": "hello", "voice": "alloy"},
+    )
+    assert response.status_code == 503
+    assert "offline" in response.text and "uv pip install" in response.text

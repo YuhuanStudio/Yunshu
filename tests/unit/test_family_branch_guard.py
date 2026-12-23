@@ -51,6 +51,7 @@ FAMILY_OWNED: dict[str, str] = {
     "yunshu_engine/arch/qwen35/tree_verify.py": "Qwen3.5 tree verify",
     "yunshu_engine/decision_engine.py": "family names are registry data / spec names; the branches moved to arch Traits (S2)",
     "yunshu_engine/tool_format.py": "family names are registry data / spec names; the branches moved to arch Traits (S2)",
+    "yunshu_engine/tool_partial.py": "keys are wire-format names (tool_format's), the tables of how each writes arguments",
     "yunshu_gateway/server_tools/research/rank.py": "family names are registry data / spec names; the branches moved to arch Traits (S2)",
     "yunshu_engine/engine_load.py": "the quantization_config method name 'bitnet' in the unsupported-quantization check: a quant method, not a model branch",
     "yunshu_engine/settings.py": "setting names YUNSHU_GEMMA4_ASSISTANT / YUNSHU_QWEN4_*: the settings registry names its flags",

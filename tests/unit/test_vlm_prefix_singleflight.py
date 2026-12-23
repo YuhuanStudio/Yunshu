@@ -154,3 +154,27 @@ def test_a_wait_is_counted_once_per_request():
     before = engagement.snapshot().get("apc_prefix_wait", {}).get("count", 0)
     assert r._prefix_wait(b) and r._prefix_wait(b)
     assert engagement.snapshot()["apc_prefix_wait"]["count"] == before + 1
+
+
+def test_no_wait_behind_another_namespace_or_background_work():
+    r = runner()
+    ids = list(range(3000))
+    a, b = job(ids), job(ids)
+    r._prefix_producers = [(a, [2048])]
+    assert r._prefix_wait(b)
+    b.adapter = "lora-x"
+    assert not r._prefix_wait(b)
+    b.adapter = None
+    a.priority = -1
+    assert not r._prefix_wait(b)
+    b.priority = -1
+    assert r._prefix_wait(b)
+    # a follower that drafts differently reads another cache namespace
+    a.priority = b.priority = 0
+    a.apc_salt = 11
+    drv = SimpleNamespace(
+        will_draft=lambda **kw: kw["draft"], apc_salt=lambda e, d, n: 11 if d else 12
+    )
+    for follower, drafts, waits in ((job(ids), True, True), (job(ids), False, False)):
+        follower.driver, follower.allow_draft = drv, drafts
+        assert r._prefix_wait(follower) is waits

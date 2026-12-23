@@ -88,5 +88,9 @@ const service: Shape<typeof zh> = {
   "cors.alreadyDefault": "Already the default",
   "cors.saved": "Saved",
   "cors.help": "Default: {default}.",
+  "network.unknown": "Not reported",
+  "network.bindUnknown": "not reported",
+  "network.engineBind": "The engine listens on {host}",
+  "network.consoleBind": "the console on {host}",
 };
 export default service;

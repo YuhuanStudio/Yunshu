@@ -290,6 +290,33 @@ def parse_tool_args(raw) -> dict:
     return val if isinstance(val, dict) else {"__raw__": val}
 
 
+_UNPARSED = "__unparsed__"
+
+
+def mcp_args(raw) -> dict:
+    """The arguments an MCP tool is run with: exactly the JSON object the model wrote. Anything
+    else is marked, and the tool is not run (``parse_tool_args`` salvages truncated JSON, which
+    is fine for a search and not for a call with side effects)."""
+    if isinstance(raw, dict):
+        return raw
+    if raw is None or not str(raw).strip():
+        return {}
+    try:
+        value = json.loads(raw)
+    except (ValueError, TypeError):
+        value = None
+    return value if isinstance(value, dict) else {_UNPARSED: True}
+
+
+def unused_fname(name: str, taken) -> str:
+    """``name``, or a variant of it no function in ``taken`` has: a tool the client declared
+    is the client's, so a server tool never takes its name."""
+    out, i = name, 2
+    while out in taken:
+        out, i = f"{name[:60]}_{i}", i + 1
+    return out
+
+
 def extract_fetch_url(args) -> tuple[str | None, str]:
     """(url, problem): the URL a web_fetch call means, tolerating the usual model
     slips (``uri`` / ``link`` key, a bare string, nested ``input``, markdown link,
@@ -347,6 +374,15 @@ def _log_failure(fname: str, args: Any, out: ToolOutcome) -> None:
 
 
 _URL_IN_TEXT = re.compile(r"https?://[^\s\"'<>\]\\)]+", re.I)
+# Chinese, Japanese and Korean write no space after a URL: CJK letters and full-width punctuation end one.
+_CJK = re.compile(
+    "[\u2018-\u2027\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uff00-\uffef]"
+)
+# "example.com/docs" without a scheme, as people type it (not the domain of an email address).
+_BARE_URL = re.compile(
+    r"(?<![A-Za-z0-9_@./:-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?::\d+)?"
+    r"(?:/[A-Za-z0-9._~%!$&*+,;=:@/?#-]*)?(?![A-Za-z0-9_@-])"
+)
 
 
 def _url_key(url: str) -> str:
@@ -527,9 +563,13 @@ class ServerToolRuntime:
         ] = {}  # rel path -> container.file record, this request
 
     # ── fetch allow-list ─────────────────────────────────────────────────────
-    def note_text(self, text: str) -> None:
+    def note_text(self, text: str, *, bare: bool = False) -> None:
         for m in _URL_IN_TEXT.findall(text or ""):
-            self._known_urls.add(_url_key(m))
+            self._known_urls.add(_url_key(m))  # also the long form: it may be an IRI
+            self._known_urls.add(_url_key(_CJK.split(m, maxsplit=1)[0]))
+        if bare:
+            for m in _BARE_URL.findall(text or ""):
+                self._known_urls.add(_url_key("https://" + m))
 
     def note_messages(self, messages) -> None:
         """URLs the user wrote, and those in tool results already in the history (assistant text is not a source)."""
@@ -552,7 +592,7 @@ class ServerToolRuntime:
             role, content = m.get("role"), m.get("content")
             if role == "user":
                 for t in strings(content):
-                    self.note_text(t)
+                    self.note_text(t, bare=True)
             elif isinstance(content, list):
                 for b in content:
                     if isinstance(b, dict) and str(b.get("type", "")).endswith(
@@ -751,7 +791,7 @@ class ServerToolRuntime:
                 "find_in_page",
             ):
                 return ToolOutcome(
-                    "web_search", "Error: invalid action", True, "invalid_input"
+                    "web_search", "Error: invalid action", True, "invalid_tool_input"
                 )
             from .research.pipeline import open_page
 
@@ -766,7 +806,7 @@ class ServerToolRuntime:
                     "web_search",
                     "Error: url and find pattern required",
                     True,
-                    "invalid_input",
+                    "invalid_tool_input",
                 )
             if len(pattern) > MAX_QUERY_LEN:
                 return ToolOutcome(
@@ -849,7 +889,12 @@ class ServerToolRuntime:
                 "an earlier web search / fetch returned. Search first, or ask the user for the link."
             )
             return ToolOutcome(
-                "web_fetch", f"Error: {msg}", True, "url_not_allowed", msg, query=url
+                "web_fetch",
+                f"Error: {msg}",
+                True,
+                "url_not_in_prior_context",
+                msg,
+                query=url,
             )
         cap = None
         if d.spec.get("max_content_tokens"):
@@ -1110,10 +1155,11 @@ class ServerToolRuntime:
             return ToolOutcome(
                 "mcp", "Error: MCP server is not connected.", True, "unavailable"
             )
+        if not isinstance(args, dict) or _UNPARSED in args:
+            why = "the arguments are not a JSON object, so the tool was not run"
+            return ToolOutcome("mcp", f"Error: {why}", True, "invalid_input", why)
         try:
-            r = await conn.call_tool(
-                d.tool_name or "", args if isinstance(args, dict) else {}
-            )
+            r = await conn.call_tool(d.tool_name or "", args)
         except McpError as e:
             return ToolOutcome(
                 "mcp", f"Error: {e.message}", True, "mcp_error", e.message

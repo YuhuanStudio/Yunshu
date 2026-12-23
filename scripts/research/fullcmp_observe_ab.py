@@ -70,7 +70,6 @@ OBSERVE_ADDS = [
     "YUNSHU_SERVE_LOG=1: one numbers-only JSON line per finished request to a rotated file under HOME/.yunshu/logs",
     "YUNSHU_AUDIT_LOG_FILE=HOME/.yunshu/logs/audit.log: audit log file written",
     "YUNSHU_REPLAY_TOKEN_IDS=1: exact token ids in logprobs",
-    "YUNSHU_DEBUG_STREAM_CAPTURE=HOME/.yunshu/logs/stream_capture.jsonl: generation capture file (VLM-runner generations per settings.py)",
 ]
 
 

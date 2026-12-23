@@ -53,6 +53,8 @@ import {
   appliesLabel,
   canReset,
   draftIsValid,
+  draftsToSend,
+  fieldText,
   experimentalNames,
   fieldKind,
   filterConfig,
@@ -173,10 +175,14 @@ export function ConfigView({
     setSaveFailure(null);
     setErrors({});
     try {
-      const out = await patchConfig(connection, drafts, {
-        dryRun,
-        confirmExperimental: experimental.length > 0,
-      });
+      const out = await patchConfig(
+        connection,
+        draftsToSend(data?.rows ?? [], drafts),
+        {
+          dryRun,
+          confirmExperimental: experimental.length > 0,
+        },
+      );
       setResult(out);
       if (!dryRun) {
         setDrafts({});
@@ -354,10 +360,11 @@ export function ConfigView({
                 : t("settings.config.save")}
             </Button>
           </div>
-          <ScrollFade className="max-h-[40rem] overflow-auto">
+          <ScrollFade className="max-h-[40rem] overflow-auto max-md:px-3">
             <Table
               scrollLabel={t("diagnostics.config.table.aria")}
               className={TABLE_CLASS}
+              responsive
             >
               <Thead>
                 <Tr>
@@ -489,9 +496,10 @@ function ConfigRowView({
       data-name={row.name}
       data-dirty={edited ? "true" : undefined}
       data-changed={isChanged(row) ? "true" : undefined}
-      className={edited ? "bg-muted/60" : undefined}
+      // stacked on a phone, every card is outlined (the table drops the last row's line)
+      className={`max-md:border! ${edited ? "bg-muted/60" : ""}`}
     >
-      <Td label={t("diagnostics.config.table.name")} className={ENTITY_CELL}>
+      <Td label={t("diagnostics.config.table.name")} className={`${ENTITY_CELL} max-md:max-w-none`}>
         <div
           className="min-w-0"
           title={`${row.name} · ${t("diagnostics.config.table.default")} ${formatConfigValue(row.default)}`}
@@ -558,10 +566,13 @@ function ConfigRowView({
           </p>
         )}
       </Td>
-      <Td label={t("settings.config.applies")} className="text-center">
+      <Td
+        label={t("settings.config.applies")}
+        className="text-center max-md:text-left"
+      >
         {applies && (
           <StatusIndicator
-            className="justify-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground"
+            className="justify-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground max-md:justify-start"
             status={
               row.applies === "live"
                 ? "online"
@@ -576,7 +587,7 @@ function ConfigRowView({
       </Td>
       <Td
         label={t("diagnostics.config.table.source")}
-        className="hidden whitespace-nowrap text-center sm:table-cell"
+        className="hidden whitespace-nowrap text-center sm:table-cell max-md:text-left"
       >
         <span
           className={`text-xs ${row.source === "default" ? "text-muted-foreground" : "font-medium"}`}
@@ -678,13 +689,7 @@ function RowControl({
     <Input
       aria-label={label}
       className="font-mono text-xs"
-      value={
-        value == null
-          ? ""
-          : typeof value === "string"
-            ? value
-            : JSON.stringify(value)
-      }
+      value={fieldText(value)}
       placeholder={t("diagnostics.config.value.unset")}
       onChange={(e) => onEdit(e.target.value)}
     />

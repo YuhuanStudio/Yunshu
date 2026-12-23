@@ -26,7 +26,12 @@ class _OneShotStreamer:
     def process_token(self, text):
         return []
 
-    def flush(self):
+    lost_call = False
+    broken_call = False
+    not_delivered: tuple = ()
+    delivered_call = True
+
+    def flush(self, *, cut=False):
         call = SimpleNamespace(id="call_1", name="f", arguments='{"x": 1}')
         return [
             SimpleNamespace(

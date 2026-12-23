@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from yunshu_engine import settings
 
 from ..wire import responses_dialect as rd
-from ..wire.errors import openai_error, public_failure
+from ..wire.errors import openai_error, public_failure, retry_headers
 from ..wire.parsers.responses import (
     ResponseInputText,
     ResponsesRequest,
@@ -134,6 +134,7 @@ from ..wire.encoders.responses import (
 )
 from ..wire.parsers.responses_messages import (
     convert_to_messages,
+    extract_input_files,
 )
 from ._api_common import file_access_for
 from ._api_common import record_metrics as _record_metrics
@@ -220,15 +221,18 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
     if key_id:
         request.state.slot_moved = True
 
+    from ..x_yunshu import begin_background_charges
+
     async def _runner():
         from yunshu_engine.request_tracker import current_request_info
 
         current_request_info.set(None)  # this task's copy: not the settled HTTP request
+        charges = begin_background_charges(key_id)
         try:
             await _generate()
         finally:
             if key_id:
-                account_background_usage(key_id, response_id)
+                account_background_usage(key_id, charges)
 
     async def _generate():
         # Flip queued → in_progress so a poll mid-generation reflects reality.
@@ -367,6 +371,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
 
     from ..sampling_defaults import resolve_sampling
 
+    await extract_input_files(req.input)
     set_request_echo(chat_echoes_reasoning(convert_to_messages(req)))
 
     resolve_sampling(registry, req)
@@ -386,12 +391,18 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     enforce_responses(registry, req)
     from ..responses_context import (
         ContextError,
+        check_conversation,
         error_json,
         needs_state,
         run_stateful_response,
     )
 
-    if needs_state(req):
+    # a background request keeps its conversation: the runner re-enters here with it, so the
+    # items are read, and the reply appended, when the generation runs
+    if needs_state(req) and req.background:
+        if (refused := check_conversation(req, request)) is not None:
+            return refused
+    elif needs_state(req):
         # conversation / compaction items / auto compaction: rewrite the request, re-enter here
         return await run_stateful_response(req, request, create_response)
     from ..wire.encoders.responses import RESPONSES_ECHO
@@ -400,6 +411,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     req, refusal = rd.resolve_input_file_refs(req, lambda: file_access_for(request))
     if refusal is not None:
         return JSONResponse(status_code=refusal[0], content=refusal[1])
+    await extract_input_files(req.input)  # file_id references are inline now
     if req.generate is False:
         return await _prewarm_response(req, request)
     # OpenAI background mode: return a queued response immediately and run the
@@ -419,7 +431,7 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         # The engine sees named functions; the outward custom schema is preserved.
         req = req.model_copy(update={"tools": _fn_tools})
     messages = convert_to_messages(req)
-    _own_input_messages = rd.own_input_messages(messages)
+    _own_input_messages = rd.own_input_messages(messages, req.instructions)
 
     # previous_response_id chaining: replay prior turns when store=true on
     # the predecessor. The Responses API contract says the chain provides
@@ -469,18 +481,17 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
             # Don't leak the nested exception message — produces redundant
             # "Model 'X' not found: ... not found in model manager" output.
             logger.debug("responses model resolution failed for %s: %s", req.model, e)
+            failure = registry.resolution_error(req.model, e)
             # When the client requested a stream, OpenAI clients expect SSE
             # framing even for terminal errors — returning a JSON 4xx body
             # breaks SSE parsers. Emit response.failed + [DONE].
-            if req.stream:
+            if req.stream and failure.status_code == 404:
                 return StreamingResponse(
                     rd.model_not_found_events(req.model),
                     media_type="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
                 )
-            raise HTTPException(
-                status_code=404, detail=f"Model '{req.model}' not found"
-            ) from None
+            raise failure from None
 
     from ..model_guards import reject_embedding_only
 
@@ -629,6 +640,7 @@ async def create_response(req: ResponsesRequest, request: Request):
                     request,
                     _own_input_messages,
                     cancel_event=_ns_cancel_event or threading.Event(),
+                    charge_prompt=i == 0,
                 )
                 try:
                     await rd.fold_response_choice(rnd, bodies[i], _tok)
@@ -712,7 +724,7 @@ async def create_response(req: ResponsesRequest, request: Request):
         status, body = openai_error(
             e if isinstance(e, rd.ForcedCallMissingError) else public_failure(e)
         )
-        return JSONResponse(status_code=status, content=body)
+        return JSONResponse(status_code=status, content=body, headers=retry_headers(e))
     finally:
         release_lora_adapter(engine, loaded_adapter)
         if _ns_tracker is not None:
@@ -731,6 +743,7 @@ def _open_response_stream(
     own_input_messages=None,
     *,
     cancel_event=None,
+    charge_prompt: bool = True,
 ) -> Round:
     """A prepared streaming Responses round: the pipeline events and the encoder of one response, the
     request registered with the tracker. ``complete()`` stores the response and records metrics after
@@ -772,9 +785,9 @@ def _open_response_stream(
 
     _tok = getattr(engine, "_tokenizer", None)
 
-    def _resolve_calls(text, finish_reason):
+    def _resolve_calls(text, finish_reason, matched_stop=None):
         return rd.resolve_tool_calls(
-            req, engine, _resp_tool_streamer, text, finish_reason
+            req, engine, _resp_tool_streamer, text, finish_reason, matched_stop
         )
 
     def _logprobs_of(ev):
@@ -803,6 +816,7 @@ def _open_response_stream(
         ),
         tool_streamer=_resp_tool_streamer,
         drop_tool_calls=req.tool_choice == "none",
+        charge_prompt=charge_prompt,
     )
     _done = {"recorded": False}
 
@@ -1163,6 +1177,7 @@ async def count_input_tokens(request: Request):
     fn_tools = function_tools(req.tools)
     if fn_tools != req.tools:
         req = req.model_copy(update={"tools": fn_tools})
+    await extract_input_files(req.input)
     try:
         messages = rd.apply_previous_response_chain(
             req, convert_to_messages(req), request
@@ -1170,7 +1185,9 @@ async def count_input_tokens(request: Request):
     except ContextError as exc:
         return error_json(exc)
     messages, native = rd.plan_tools(
-        req, messages, cast(Any, registry.get_engine() if req.tools else None)
+        req,
+        messages,
+        cast(Any, registry.engine_if_loaded(req.model) if req.tools else None),
     )
     return {
         "object": "response.input_tokens",

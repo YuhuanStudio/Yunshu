@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import re
 import secrets
@@ -26,17 +27,19 @@ import time
 from pathlib import Path
 from typing import Any, cast
 
-from yunshu_engine import settings
+from yunshu_engine import paths, settings
 
 from .stores._jsonstore import (
     StoreError,
     atomic_write,
     atomic_write_json,
+    cut_torn_line,
 )
 from .stores._jsonstore import check_metadata as _check_metadata
 from .stores._jsonstore import new_id as _new_id
 
 _ID_RE = re.compile(r"^conv_[0-9a-f]{24}$")
+logger = logging.getLogger(__name__)
 _lock = threading.RLock()
 
 MAX_CREATE_ITEMS = 20
@@ -203,7 +206,7 @@ class ConversationStore:
                 try:
                     items.append(json.loads(line))
                 except ValueError:
-                    break  # torn last line from a crash
+                    logger.warning("conversation %s: skipped a damaged line", rec["id"])
         return items
 
     @staticmethod
@@ -295,10 +298,29 @@ class ConversationStore:
             self._items_path(conv_id).unlink(missing_ok=True)
 
     # -- items ---------------------------------------------------------------
+    def check_room(self, conv_id: str, adding: int) -> None:
+        """Refuse, before anything is generated, a turn the conversation has no room for."""
+        with _lock:
+            held = self._count(self._load(conv_id))
+        if held + adding > self.max_items:
+            raise ConversationError(
+                400,
+                f"the conversation is full ({held} of {self.max_items} items); start a new one "
+                "or delete items",
+                "too_many_items",
+                "conversation",
+            )
+
     def add_items(
-        self, conv_id: str, items: list, *, cap: int | None = None
+        self,
+        conv_id: str,
+        items: list,
+        *,
+        cap: int | None = None,
+        finishing_turn: bool = False,
     ) -> list[dict]:
-        """Append items; ``cap`` (API: 20) bounds one call, the store limit bounds the total."""
+        """Append items; ``cap`` (API: 20) bounds one call, the store limit bounds the total.
+        ``finishing_turn``: the answer of a turn ``check_room`` let in is saved whole."""
         if not isinstance(items, list):
             raise ConversationError(
                 400, "items must be an array", "invalid_type", "items"
@@ -313,7 +335,7 @@ class ConversationStore:
         norm = [normalize_item(i) for i in items]
         with _lock:
             rec = self._load(conv_id)
-            if self._count(rec) + len(norm) > self.max_items:
+            if not finishing_turn and self._count(rec) + len(norm) > self.max_items:
                 raise ConversationError(
                     400,
                     f"a conversation can hold at most {self.max_items} items",
@@ -324,6 +346,7 @@ class ConversationStore:
                 self._write_items(rec, rec["items"] + norm)
             else:
                 path = self._items_path(conv_id)
+                cut_torn_line(path)
                 size = path.stat().st_size if path.exists() else 0
                 try:  # a failed append (full disk) leaves the file as it was
                     with open(path, "ab") as fh:
@@ -396,7 +419,7 @@ def get_store() -> ConversationStore:
     """Process-wide store; rebuilt when the configured directory changes."""
     global _store
     root = settings.get("YUNSHU_CONVERSATIONS_DIR") or str(
-        Path.home() / ".yunshu" / "conversations"
+        paths.home() / "conversations"
     )
     root = str(Path(str(root)).expanduser())
     with _lock:

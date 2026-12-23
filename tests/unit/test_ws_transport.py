@@ -478,12 +478,12 @@ def test_uds_websocket_client_helper(uds_server):
     asyncio.run(main())
 
 
-def test_responses_ws_store_false_response_chains_then_is_dropped():
+def test_responses_ws_store_false_responses_chain_until_the_socket_closes():
     """OpenAI's WebSocket mode keeps the latest ``store: false`` response of the connection so
     the next turn can chain off it. Since fd670b87 an unknown ``previous_response_id`` is a 404,
     so the second turn of a ``store: false`` conversation failed (route check ``ws_responses``,
-    2026-10-24). The response stays unstored for everyone else: it is dropped when a newer one
-    replaces it and when the socket closes, and the client still sees ``store: false``."""
+    2026-10-24). The responses stay unstored for everyone else: they are dropped when the socket
+    closes, and the client still sees ``store: false``."""
 
     app = FastAPI()
     app.state.registry = registry()
@@ -532,18 +532,11 @@ def test_responses_ws_store_false_response_chains_then_is_dropped():
         )
         second = turn(ws, first["response"]["id"])
         assert second["type"] == "response.completed", second
-        # the newest one is the chain head; the older one is gone
-        import time as _t
-
-        for _ in range(50):
-            if stored_responses.get_stored_response(first["response"]["id"]) is None:
-                break
-            _t.sleep(0.02)
-        assert stored_responses.get_stored_response(first["response"]["id"]) is None
-        assert (
-            stored_responses.get_stored_response(second["response"]["id"]) is not None
-        )
-        head = second["response"]["id"]
+        # every hop lives while the socket does: the next turn's chain walks all of them
+        third = turn(ws, second["response"]["id"])
+        assert third["type"] == "response.completed", third
+        assert stored_responses.get_stored_response(first["response"]["id"]) is not None
+        head = first["response"]["id"]
     for _ in range(100):
         if stored_responses.get_stored_response(head) is None:
             break

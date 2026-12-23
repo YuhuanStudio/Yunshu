@@ -373,6 +373,13 @@ export function livePill(
       tone: liveTone("connecting", outage),
     };
   const a = activity(status);
+  // A maintenance pause refuses every request: "idle" would read as ready.
+  if (status.serving_paused && a.phase === "idle")
+    return {
+      phase: t("shell.engine.live.paused"),
+      detail: "",
+      tone: "away",
+    };
   // A model that is loading is work the engine is doing: never "idle".
   const loading = status.models.find((m) => m.loading);
   if (a.phase === "idle" && loading)

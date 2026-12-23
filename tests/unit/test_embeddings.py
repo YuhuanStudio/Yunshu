@@ -10,9 +10,8 @@ Tests:
 - Endpoint-level integration via FastAPI TestClient
 """
 
-import base64
 import os
-import struct
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -114,80 +113,6 @@ class TestInputParsing:
 # ── Response Format Tests ──
 
 
-class TestEmbeddingResponseFormat:
-    """Test the OpenAI embeddings response format."""
-
-    def test_response_structure(self):
-        """Verify expected structure of embeddings response."""
-        response = {
-            "object": "list",
-            "data": [
-                {
-                    "object": "embedding",
-                    "index": 0,
-                    "embedding": [0.1, 0.2, 0.3],
-                }
-            ],
-            "model": "text-embedding",
-            "usage": {
-                "prompt_tokens": 2,
-                "total_tokens": 2,
-            },
-        }
-        assert response["object"] == "list"
-        assert isinstance(response["data"], list)
-        assert len(response["data"]) == 1
-        assert response["data"][0]["object"] == "embedding"
-        assert response["data"][0]["index"] == 0
-        assert isinstance(response["data"][0]["embedding"], list)
-        assert response["model"] == "text-embedding"
-        assert "prompt_tokens" in response["usage"]
-        assert "total_tokens" in response["usage"]
-
-    def test_multiple_embeddings_response(self):
-        """Response should have correct indices for multiple embeddings."""
-        embeddings = [[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]]
-        data = []
-        for i, emb in enumerate(embeddings):
-            data.append(
-                {
-                    "object": "embedding",
-                    "index": i,
-                    "embedding": emb,
-                }
-            )
-        assert len(data) == 3
-        assert data[0]["index"] == 0
-        assert data[1]["index"] == 1
-        assert data[2]["index"] == 2
-
-    def test_base64_encoding_format(self):
-        """Base64 encoding should pack floats as little-endian."""
-        emb = [0.1, 0.2, 0.3]
-        packed = struct.pack(f"{len(emb)}f", *emb)
-        b64_value = base64.b64encode(packed).decode("ascii")
-
-        # Decode back to verify
-        decoded = base64.b64decode(b64_value)
-        unpacked = struct.unpack(f"{len(emb)}f", decoded)
-        assert len(unpacked) == 3
-        # Floats should be approximately equal (within float32 precision)
-        for orig, dec in zip(emb, unpacked, strict=False):
-            assert abs(orig - dec) < 1e-6
-
-    def test_float_encoding_format(self):
-        """Float encoding should return the raw list of floats."""
-        emb = [0.1, 0.2, 0.3]
-        # In float mode, embedding value is the list itself
-        assert isinstance(emb, list)
-        assert all(isinstance(v, float) for v in emb)
-
-    def test_usage_tokens_sum(self):
-        """Usage total_tokens should equal prompt_tokens for embeddings."""
-        usage = {"prompt_tokens": 42, "total_tokens": 42}
-        assert usage["total_tokens"] == usage["prompt_tokens"]
-
-
 # ── Embedding Generation Tests ──
 
 
@@ -259,6 +184,25 @@ def _setup_engine():
     os.environ.pop("YUNSHU_AUTH_DISABLED", None)
 
 
+@pytest.fixture
+def embedder(monkeypatch):
+    """A stand-in embedding model behind the real route: 512 values per input."""
+    from yunshu_gateway.routers import embeddings as routes
+
+    seen: list = []
+
+    async def resolve(_registry, model):
+        return None if model == "nonexistent" else SimpleNamespace(_tokenizer=None)
+
+    async def generate(engine, texts, **kw):
+        seen.append(list(texts))
+        return [[float(i + 1)] * 512 for i in range(len(texts))]
+
+    monkeypatch.setattr(routes, "_resolve_embedding_engine", resolve)
+    monkeypatch.setattr(routes, "_generate_embeddings", generate)
+    return seen
+
+
 def _client():
     from yunshu_gateway.main import create_app
 
@@ -289,67 +233,47 @@ class TestEmbeddingsEndpoint:
         resp = client.post("/v1/embeddings", json={"model": "test"})
         assert resp.status_code in (400, 422)
 
-    def test_embeddings_no_model_loaded(self, _setup_engine):
-        """Should fail with 404 when embedding model is not found."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_no_model_loaded(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "nonexistent",
-                "input": "hello world",
-            },
+            json={"model": "nonexistent", "input": "hello world"},
         )
-        assert resp.status_code in (404, 500, 503)
+        assert resp.status_code == 404, resp.text
 
-    def test_embeddings_accepts_string_input(self, _setup_engine):
-        """Should accept string input without schema error."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_accepts_string_input(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "test-embedding",
-                "input": "hello world",
-            },
+            json={"model": "e", "input": "hello world"},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert embedder == [["hello world"]]
+        assert len(resp.json()["data"]) == 1
 
-    def test_embeddings_accepts_list_input(self, _setup_engine):
-        """Should accept list of strings input without schema error."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_accepts_list_input(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "test-embedding",
-                "input": ["hello", "world"],
-            },
+            json={"model": "e", "input": ["hello", "world"]},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert [d["index"] for d in resp.json()["data"]] == [0, 1]
 
-    def test_embeddings_accepts_base64_format(self, _setup_engine):
-        """Should accept base64 encoding format without schema error."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_accepts_base64_format(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "test-embedding",
-                "input": "hello",
-                "encoding_format": "base64",
-            },
+            json={"model": "e", "input": "hello", "encoding_format": "base64"},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        assert isinstance(resp.json()["data"][0]["embedding"], str)
 
-    def test_embeddings_accepts_dimensions(self, _setup_engine):
-        """Should accept dimensions parameter without schema error."""
-        client = _client()
-        resp = client.post(
+    def test_embeddings_accepts_dimensions(self, _setup_engine, embedder):
+        resp = _client().post(
             "/v1/embeddings",
-            json={
-                "model": "test-embedding",
-                "input": "hello",
-                "dimensions": 256,
-            },
+            json={"model": "e", "input": "hello", "dimensions": 256},
         )
-        assert resp.status_code in (200, 404, 500, 503)
+        assert resp.status_code == 200, resp.text
+        vector = resp.json()["data"][0]["embedding"]
+        assert len(vector) == 256
+        assert abs(sum(v * v for v in vector) - 1.0) < 1e-5
 
     def test_embeddings_rejects_empty_input(self):
         """Should reject empty input list at model validation level."""
@@ -357,46 +281,6 @@ class TestEmbeddingsEndpoint:
 
         with pytest.raises(ValidationError, match="empty list"):
             EmbeddingRequest(model="test", input=[])
-
-
-class TestEmbeddingIndexCorrespondence:
-    """Verify that embeddings maintain 1:1 index correspondence with inputs."""
-
-    def test_matryoshka_truncation_renormalizes(self):
-        """Truncated embeddings should be re-normalized to unit vectors."""
-        import math
-
-        # Simulate a 4-dim embedding
-        emb = [0.5, 0.5, 0.5, 0.5]
-        norm = math.sqrt(sum(x * x for x in emb))
-        normalized = [x / norm for x in emb]
-
-        # Truncate to 2 dims
-        truncated = normalized[:2]
-        renorm = math.sqrt(sum(x * x for x in truncated))
-        if renorm > 0:
-            truncated = [x / renorm for x in truncated]
-
-        # Should still be a unit vector
-        assert math.sqrt(sum(x * x for x in truncated)) == pytest.approx(1.0)
-
-    def test_matryoshka_dimensions_larger_than_embedding(self):
-        """dimensions > embedding dim should return full embedding unchanged."""
-        emb = [0.1, 0.2, 0.3]
-        dimensions = 100
-        truncated = emb[:dimensions]
-        assert truncated == emb  # Python slice returns full list
-
-    def test_base64_roundtrip(self):
-        """Base64 encoding should roundtrip correctly."""
-        emb = [0.1, 0.2, 0.3]
-        packed = struct.pack(f"{len(emb)}f", *emb)
-        b64_value = base64.b64encode(packed).decode("ascii")
-
-        decoded = base64.b64decode(b64_value)
-        unpacked = struct.unpack(f"{len(emb)}f", decoded)
-        for orig, dec in zip(emb, unpacked, strict=False):
-            assert abs(orig - dec) < 1e-6
 
 
 class TestPoolingOverrideW742:
@@ -422,3 +306,11 @@ class TestPoolingOverrideW742:
         from yunshu_gateway.routers.embeddings import EmbeddingRequest
 
         assert EmbeddingRequest(model="m", input="hi").pooling_type is None
+
+
+def test_dimensions_larger_than_the_model_are_refused(_setup_engine, embedder):
+    resp = _client().post(
+        "/v1/embeddings", json={"model": "e", "input": "hello", "dimensions": 4096}
+    )
+    assert resp.status_code == 400, resp.text
+    assert "native embedding dimension 512" in resp.json()["error"]["message"]

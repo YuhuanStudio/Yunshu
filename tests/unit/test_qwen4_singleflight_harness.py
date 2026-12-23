@@ -5,7 +5,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "research"))
 
-from qwen4_singleflight import DEFAULT_CELLS, parse_cells, summarize  # noqa: E402
+from qwen4_singleflight import DEFAULT_CELLS, parse_cells, rate, summarize  # noqa: E402
 
 
 def test_cells_parse():
@@ -13,7 +13,7 @@ def test_cells_parse():
         (16384, 4, "shared"),
         (65536, 2, "cancel"),
     ]
-    assert len(parse_cells(DEFAULT_CELLS)) == 9
+    assert len(parse_cells(DEFAULT_CELLS)) == 18
     with pytest.raises(ValueError):
         parse_cells("16k:4:other")
 
@@ -27,3 +27,9 @@ def test_summary_leaves_out_the_cancelled_request():
     s = summarize(rows)
     assert (s["requests"], s["prefilled_tokens"], s["cached_tokens"]) == (2, 136, 64)
     assert (s["ttft_min"], s["ttft_mean"], s["ttft_max"]) == (1.0, 2.0, 3.0)
+
+
+def test_running_row_rate_counts_only_the_window():
+    marks = [(1.0, 10), (2.0, 4), (2.5, 6), (9.0, 100)]
+    assert rate(marks, 1.0, 3.0) == 5.0
+    assert rate(marks, 3.0, 3.0) == 0.0

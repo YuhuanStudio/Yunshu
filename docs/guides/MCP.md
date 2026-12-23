@@ -78,13 +78,11 @@ JSON array in place of the object.
 YUNSHU_MCP_CONFIG=~/mcp.json yunshu serve -m /path/to/model
 ```
 
-Two places use the connected tools:
+The connected tools are listed, not run: a tool call the model makes is always the client's to run.
+To have the server run an MCP tool, name the MCP server in the request (section 3). The list is at:
 
 - `GET /v1/mcp/client/status` reports the connected server count and tool count. `GET /v1/mcp/client/tools`
   lists the discovered tools in MCP form and in OpenAI function form.
-- On a non-streaming `POST /v1/chat/completions`, a tool call that names a connected MCP tool is executed on the
-  server. Its results are returned in `mcp_tool_results` as `{tool_call_id, output}` objects. Calls to tools the
-  client declares itself are left for the client.
 
 Stdio servers run on this machine with your user's rights. Keep `YUNSHU_MCP_CONFIG` and the headers in it
 private; `YUNSHU_MCP_SERVERS` is a secret setting and is read-only over HTTP unless

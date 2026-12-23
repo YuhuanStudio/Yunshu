@@ -14,7 +14,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import engagement, gc_policy, runner_build, settings
+from . import (
+    engagement,
+    gc_policy,
+    remote_code,
+    runner_build,
+    settings,
+    template_limit,
+)
 from .arch import registry
 from .moe_pack import tensor_quantization_override, unsupported_pack_reason
 
@@ -513,7 +520,12 @@ class LoadMixin:
                     "produced with group_size matching the weight shapes."
                 ) from e
             raise RuntimeError(f"mlx_vlm could not load {model_path.name}: {e}") from e
-        self._tokenizer = load_tokenizer(self._hooks.tokenizer_dir(model_path))
+        template_limit.install()
+        tokenizer_dir = self._hooks.tokenizer_dir(model_path)
+        with remote_code.explained(tokenizer_dir):
+            self._tokenizer = load_tokenizer(
+                tokenizer_dir, {"trust_remote_code": remote_code.trusted()}
+            )
         if self._text_only:
             self._setup_text_only(model_path)
         from .text_utils import cache_tokenizer_vocab
@@ -623,13 +635,6 @@ class LoadMixin:
             )
             language_model.row_adapters = bank
             self._lora_manager = bank
-        from .model_patches import apply_model_patches
-
-        patches = apply_model_patches(
-            language_model, self._tokenizer, str(self._model_path)
-        )
-        if patches:
-            logger.info("Model patches applied: %s", patches)
         # per-model settings.json: the checkpoint's default for enable_thinking and the MoE top-k cap
         from .model_settings import load_model_settings
 
@@ -944,6 +949,7 @@ class LoadMixin:
 
         # The processor prepares image/audio/video inputs and renders media
         # chat templates; every mlx_vlm model needs it for media requests.
+        self._media_refusal = None
         if not self._text_only:
             try:
                 from mlx_vlm.utils import load_processor
@@ -953,9 +959,15 @@ class LoadMixin:
                 install_image_fixes()  # PIL images read channels-last (mlx-vlm 8dd7746)
                 _import_family_processing(self._config.get("model_type"))
                 hooks = getattr(self, "_hooks", None)
-                self._processor = load_processor(
-                    Path(hooks.tokenizer_dir(model_path) if hooks else model_path)
-                )
+                source = Path(hooks.tokenizer_dir(model_path) if hooks else model_path)
+                with remote_code.explained(source):
+                    self._processor = load_processor(
+                        source, trust_remote_code=remote_code.trusted()
+                    )
+            except remote_code.RemoteCodeRefusedError as e:
+                # text does not need the processor: serve it, and refuse media with this reason
+                self._media_refusal = str(e)
+                logger.warning("Image, audio and video input is off: %s", e)
             except Exception as e:
                 logger.warning(f"Could not load VLM processor: {e}")
 
@@ -967,6 +979,15 @@ class LoadMixin:
                 self.__dict__.pop("_chat_profile_cache", None)
                 self.__dict__.pop("_reasoning_markers_cache", None)
                 self._resolve_reasoning_channel_ids()
+
+        from .chat_profile import template_text
+        from .reasoning_parser import declare_reasoning_format
+
+        declare_reasoning_format(
+            str(self._model_path),
+            template_text(self._tokenizer, getattr(self, "_processor", None)),
+            str(self._config.get("model_type") or ""),
+        )
 
         # Large VLMs (e.g. 30B-MoE) GPU-hang under sustained load unless the MLX
         # buffer pool is released between requests. Use the on-disk weight size

@@ -6,6 +6,15 @@ import pytest
 
 from tests.support.patchset_installs_support import _keep_process_patches  # noqa: F401,F811
 
+# patches allowed to decline on the test machine, with why; any other decline is the failure the test exists to report
+MAY_DECLINE: dict[str, str] = {}
+
+
+def _declined(name: str) -> None:
+    if name in MAY_DECLINE:
+        pytest.skip(f"{name} declined to install: {MAY_DECLINE[name]}")
+    pytest.fail(f"{name} declined to install in this environment")
+
 
 @pytest.mark.parametrize(
     ("mod_name", "target_path", "attr"),
@@ -137,7 +146,7 @@ def test_kernel_uninstall_restores_the_attribute(
     install()
     if getattr(target, attr) is stock:
         getattr(kernel, uninstall_name)()
-        pytest.skip(f"{mod_name} declined to install in this environment")
+        _declined(mod_name)
     getattr(kernel, uninstall_name)()
     assert getattr(target, attr) is stock
 
@@ -228,7 +237,7 @@ def test_omlx_patches_uninstall_restores_every_attribute(
     changed = [a for a in attrs if getattr(target, a) is not stock[a]]
     if not changed:
         getattr(kernel, uninstall)()
-        pytest.skip(f"{module} declined to install in this environment")
+        _declined(module)
     getattr(kernel, uninstall)()
     assert {a: getattr(target, a) for a in attrs} == stock
 

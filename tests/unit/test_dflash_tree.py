@@ -85,3 +85,13 @@ def test_walk_follows_matching_children():
     assert dflash_tree.walk(window, parents, [11, 14, 0, 0, 7, 0]) == [0, 1, 4]
     # deep path
     assert dflash_tree.walk(window, parents, [11, 13, 0, 15, 0, 5]) == [0, 1, 3, 5]
+
+
+def test_walk_zero_acceptance_keeps_only_root():
+    # every draft row is rejected: the accepted path is the root alone, and the
+    # root's target token (the bonus token) is what the verify commits next
+    window = [10, 11, 12, 13]
+    parents = [-1, 0, 0, 2]
+    target = [77, 0, 0, 0]
+    assert dflash_tree.walk(window, parents, target) == [0]
+    assert target[0] not in window[1:]

@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from yunshu_engine import remote_code
 from yunshu_engine.active_tracking import tracks_active
 from yunshu_engine.arch import registry
 from yunshu_engine.modality_engine import ModalityEngine
@@ -601,7 +602,9 @@ class DecisionEngine(ModalityEngine):
         def load():
             from mlx_vlm.utils import load as vlm_load
 
-            model, processor = vlm_load(self._model_path)
+            model, processor = vlm_load(
+                self._model_path, trust_remote_code=remote_code.trusted()
+            )
             self._head = load_head_weights(self._dir, head_cfg)
             self._head_cfg = head_cfg
             self._model = model
