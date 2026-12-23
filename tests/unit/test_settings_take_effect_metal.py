@@ -52,7 +52,7 @@ def test_orphan_grace_and_count(monkeypatch):
     (stream,) = [
         v
         for k, v in vars(mixin).items()
-        if "orphan_adoption.run(" in __import__("inspect").getsource(v) and callable(v)
+        if callable(v) and "orphan_adoption.run(" in __import__("inspect").getsource(v)
     ]
 
     async def drain():
@@ -99,7 +99,11 @@ def test_ssd_tier_chunks(monkeypatch, tmp_path, on):
     _set(monkeypatch, "YUNSHU_APC_DISK_CHUNKS", int(on))
     (tmp_path / "m").mkdir()
     (tmp_path / "m" / "config.json").write_text("{}")
-    fake = types.SimpleNamespace(_model_path=str(tmp_path / "m"), model_name="m")
+    fake = types.SimpleNamespace(
+        _model_path=str(tmp_path / "m"),
+        model_name="m",
+        _apc_disk_namespace=lambda: "m",
+    )
     disk = Engine._apc_disk_tier(fake)
     assert disk is not None
     assert bool(disk.chunking) is on
@@ -109,13 +113,9 @@ def test_ple_read_threads(monkeypatch):
     from yunshu_engine.arch.qwen4 import ple_prefetch
 
     monkeypatch.setattr(ple_prefetch, "_RowReader", lambda table: None)
-    cls = next(
-        c
-        for c in vars(ple_prefetch).values()
-        if isinstance(c, type) and "lookahead" in vars(c)
-    )
     _set(monkeypatch, "YUNSHU_PLE_READ_THREADS", 3)
-    assert cls(None, None)._threads == 3
+    table = types.SimpleNamespace(_read_rows=None)
+    assert ple_prefetch.PLEPrefetch(table, None)._threads == 3
 
 
 def test_qsa_sparse_prefill_is_installed_only_when_on(monkeypatch):
