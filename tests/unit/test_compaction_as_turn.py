@@ -11,7 +11,6 @@ from yunshu_engine import answer_now
 from yunshu_gateway.request_common import answer_only_extra
 from yunshu_gateway.responses_context import (
     ContextError,
-    as_next_turn,
     implausibly_short,
     pass_on,
 )
@@ -244,13 +243,3 @@ def test_a_refusal_is_passed_on_not_asked_again(status):
         pass_on(status, "no")
     assert got.value.status == status
     pass_on(400, "the turn form's own fault")  # the old form is asked then
-
-
-def test_a_salted_conversation_is_not_summed_up_in_the_shared_cache():
-    """The salt is kept for the turn form and for the chat form that stands in for it."""
-    request = SimpleNamespace(state=SimpleNamespace())
-    as_next_turn(SimpleNamespace(cache_salt="team-a"), request, [])
-    assert request.state.compaction_salt == "team-a"
-    plain = SimpleNamespace(state=SimpleNamespace())
-    as_next_turn(SimpleNamespace(), plain, [])
-    assert not hasattr(plain.state, "compaction_salt")

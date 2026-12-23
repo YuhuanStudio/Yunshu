@@ -882,6 +882,11 @@ export default function App() {
         <SignalsProvider value={signals}>
           <Toaster position="bottom-center" offset={56} />
           <AdminKeyPrompt />
+          {engine.staleConsoleBuild && (
+            <div role="status" className="text-center text-xs text-warning">
+              {t("shell.staleBuild")}
+            </div>
+          )}
           {engine.newConsoleBuild && (
             <div
               role="status"
@@ -1386,7 +1391,12 @@ export default function App() {
                             )}
                             {page === "qa" && <Qa connection={connection} />}
                             {page === "keys" && (
-                              <Keys connection={connection} />
+                              <Keys
+                                connection={connection}
+                                useHere={(token) =>
+                                  save({ ...connection, token })
+                                }
+                              />
                             )}
                             {page === "docs" && <Docs sub={sub} />}
                             {page === "cache" && (

@@ -44,7 +44,8 @@ export const ENTRY_BUDGET_KB = 281;
 // +2 KB (2026-12-18): AgentReply's JsonView / token confidence and AgentCompare replace the console's compare grid and confidence panel (measured 331.1 KB, vendor 60bac22).
 // +3 KB (2026-12-18): edit and resend, version switcher, paste and drop (YunUI MessageEditor / MessageVersions / ChatComposer files) and the Playground's version state (measured 334.2 KB, vendor f87e737).
 // +2 KB (2026-12-18): several files per prompt, history search / rename / export and the version restore (measured 335.4 KB, vendor f87e737).
-export const PLAYGROUND_BUDGET_KB = 338;
+// 342 since 12-23: stored chats, defaults per model and the wait after a memory refusal.
+export const PLAYGROUND_BUDGET_KB = 342;
 // Fumadocs and the OpenAPI playground are only loaded inside Docs. The shell
 // and all other routes retain their existing budgets. Docs carries fumadocs' own layout
 // (sidebar drawer, page tree, table of contents, footer; 328 KB measured 2026-10-28)

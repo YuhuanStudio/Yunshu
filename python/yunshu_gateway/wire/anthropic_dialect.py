@@ -411,9 +411,6 @@ def _guidance(instructions: str | None, messages: list) -> str | None:
 def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
     """The summary as the conversation's next turn: the same route, system, tools and messages, the summarize
     instruction last (the Responses form is ``responses_context.as_next_turn``)."""
-    from ..responses_context import keep_salt
-
-    keep_salt(request, req)
 
     async def ask(guidance: str | None):
         from ..responses_context import (
@@ -555,6 +552,7 @@ async def compact_context(
             None,
             _guidance(edit.get("instructions"), covered),
             as_turn=_as_next_turn(req, request),
+            cache_salt=req.cache_salt,
         )
     except (
         ContextError

@@ -1,3 +1,4 @@
+import Quality from "./Quality";
 import { pairText } from "./pair-text.ts";
 import { useState } from "react";
 import { PageHead } from "./PageHead";
@@ -613,6 +614,7 @@ export default function Qa({ connection }: { connection: Connection }) {
           title={t("qa.unsupportedTitle")}
           description={t("qa.unsupportedDescription")}
         />
+        <Quality connection={connection} />
       </DashboardPage>
     );
   if (!runs.data)
@@ -627,6 +629,7 @@ export default function Qa({ connection }: { connection: Connection }) {
             description={runs.error || undefined}
           />
         </Card>
+        <Quality connection={connection} />
       </DashboardPage>
     );
   const latest = list[0];
@@ -886,6 +889,7 @@ export default function Qa({ connection }: { connection: Connection }) {
       {coverageTrend.data && coverageTrend.data.length > 0 && (
         <CoverageTrend runs={coverageTrend.data} />
       )}
+      <Quality connection={connection} />
     </DashboardPage>
   );
 }

@@ -1,7 +1,7 @@
 import { SectionCard, type Engine } from "./ui";
 import { Hourglass } from "lucide-react";
 import { elapsed, number } from "./ui";
-import { t } from "./i18n/index.ts";
+import { has, t, tr } from "./i18n/index.ts";
 
 type Wait = {
   kind: string;
@@ -13,6 +13,27 @@ type Wait = {
 
 /** What the engine reports as slow: background work stuck for an hour, and steps down to a slower
  *  path. Nothing is drawn while there is nothing to report. */
+const fallbackLabels: Record<
+  string,
+  | "apcFullRestore"
+  | "specOffGrammar"
+  | "apcReference"
+  | "specUnsupported"
+  | "mtpHeadMissing"
+  | "dflashUnusable"
+  | "apcLookupFailed"
+  | "apcStoreFailed"
+> = {
+  apc_full_restore: "apcFullRestore",
+  spec_off_for_grammar: "specOffGrammar",
+  apc_reference: "apcReference",
+  spec_unsupported: "specUnsupported",
+  mtp_head_missing: "mtpHeadMissing",
+  dflash_drafter_unusable: "dflashUnusable",
+  apc_lookup_failed: "apcLookupFailed",
+  apc_store_failed: "apcStoreFailed",
+};
+
 export function EngineWaits({ status }: { status: Engine["status"] }) {
   const raw = status as unknown as {
     long_waits?: Wait[];
@@ -50,8 +71,12 @@ export function EngineWaits({ status }: { status: Engine["status"] }) {
             <ul className="mt-1 space-y-1">
               {fallbacks.map(([kind, count]) => (
                 <li key={kind} className="flex justify-between gap-3">
-                  <span className="min-w-0 break-all font-mono text-xs">
-                    {kind}
+                  <span className="min-w-0 break-words" title={kind}>
+                    {fallbackLabels[kind]
+                      ? t(`diagnostics.waits.${fallbackLabels[kind]}`)
+                      : has(`diagnostics.fallback.${kind}`)
+                        ? tr(`diagnostics.fallback.${kind}`)
+                        : kind}
                   </span>
                   <span className="tabular-nums">{number(count)}</span>
                 </li>

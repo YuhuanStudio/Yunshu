@@ -7,10 +7,12 @@ export const LATENCY_STAGES = [
   { id: "model_lease", from: "model_lease_start", to: "model_lease" },
   { id: "gateway_admit", from: "gateway_receive", to: "gateway_admit" },
   { id: "engine_queue", from: "engine_submit", to: "engine_admit" },
+  { id: "media_prepare", from: "media_start", to: "media_end" },
   { id: "template_tokenize", from: "template_start", to: "template_end" },
   { id: "apc_lookup_restore", from: "apc_start", to: "apc_end" },
   { id: "prefill", from: "prefill_start", to: "prefill_end" },
   { id: "first_decode", from: "prefill_end", to: "first_decode" },
+  { id: "decode", from: "first_decode", to: "decode_end" },
   { id: "sse_first_flush", from: "first_decode", to: "sse_first_flush" },
 ] as const;
 export type LatencyStageId = (typeof LATENCY_STAGES)[number]["id"];

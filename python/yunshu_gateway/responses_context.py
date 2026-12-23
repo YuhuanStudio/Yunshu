@@ -462,6 +462,7 @@ async def summarize(
     model: str,
     messages: list[dict],
     tools: list[dict] | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[str, dict]:
     """Ask this server (loopback chat completions, same model) to summarize ``messages``
     (which already end with the summarize instruction)."""
@@ -480,8 +481,8 @@ async def summarize(
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "none"
-    if salt := getattr(getattr(request, "state", None), "compaction_salt", None):
-        body["cache_salt"] = salt
+    if cache_salt:  # the history is the caller's: it is read and stored under the caller's salt only
+        body["cache_salt"] = cache_salt
     async with _client(request) as c:
         r = await c.post("/v1/chat/completions", json=body)
     if r.status_code != 200:
@@ -583,6 +584,7 @@ async def summarize_history(
     tools: list[dict] | None = None,
     progress: Callable[[int, int], None] | None = None,
     as_turn: AsTurn | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[str, dict]:
     """Summary of ``entries``. One call when the whole history fits the model window (the
     messages are the prompt prefix, so the cache the conversation built is reused); otherwise
@@ -626,7 +628,8 @@ async def summarize_history(
             got = await as_turn(guidance)
             if got is not None:
                 return cast("tuple[str, dict]", got)
-        text, u = await summarize(request, model, build(cut), ctools)
+        salted = {"cache_salt": cache_salt} if cache_salt else {}
+        text, u = await summarize(request, model, build(cut), ctools, **salted)
         _add_usage(usage, u)
         pending = pending[cut:]
         if not pending:
@@ -709,6 +712,7 @@ async def compact_entries(
     progress: Callable[[int, int], None] | None = None,
     threshold: int | None = None,
     as_turn: AsTurn | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[list[dict], dict]:
     """Kept user/developer messages and still-unanswered calls verbatim, then one ``compaction``
     item; plus the usage."""
@@ -730,7 +734,15 @@ async def compact_entries(
         model,
     )
     summary, usage = await summarize_history(
-        request, model, entries, instructions, guidance, tools, progress, as_turn
+        request,
+        model,
+        entries,
+        instructions,
+        guidance,
+        tools,
+        progress,
+        as_turn=as_turn,
+        cache_salt=cache_salt,
     )
     registry = request.app.state.registry
     pairs = latest_pairs(
@@ -774,6 +786,7 @@ async def _triggered_compaction(req, request: Request, items: list[dict]) -> Any
             req.instructions,
             tools=_tool_dicts(req),
             as_turn=as_next_turn(req, request, items),
+            cache_salt=req.cache_salt,
         )
 
     head = {
@@ -866,16 +879,9 @@ def implausibly_short(output_tokens: int, input_tokens: int) -> bool:
     )
 
 
-def keep_salt(request: Request, req) -> None:
-    """The conversation's cache salt, for a summary that goes through chat completions instead."""
-    if salt := getattr(req, "cache_salt", None):
-        request.state.compaction_salt = salt
-
-
 def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
     """The summary of ``items`` as the next turn of the conversation ``req`` carries: the same route, instructions,
     tools and items, the summarize instruction as the last user message. The tools are rendered and cannot be run."""
-    keep_salt(request, req)
 
     async def ask(guidance: str | None) -> tuple[str, dict] | None:
         from .routers.responses import create_response
@@ -1237,6 +1243,7 @@ async def run_stateful_response(req, request: Request, inner):
                     tools=_tool_dicts(req),
                     threshold=thr,
                     as_turn=as_next_turn(req, request, items),
+                    cache_salt=req.cache_salt,
                 )
                 compaction = out[-1]
                 items = out[:-1] + [
@@ -1302,6 +1309,7 @@ def _compacting_stream(
                 threshold=_threshold(req),
                 progress=lambda n, total: marks.append((n, total)),
                 as_turn=as_next_turn(req, request, items),
+                cache_salt=req.cache_salt,
             )
         )
         yield b": compacting conversation\n\n"
@@ -1477,7 +1485,13 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
     except Exception:
         logger.debug("compaction: no turn form of this request", exc_info=True)
     out, usage = await compact_entries(
-        request, model, entries, instructions, tools=tools, as_turn=as_turn
+        request,
+        model,
+        entries,
+        instructions,
+        tools=tools,
+        as_turn=as_turn,
+        cache_salt=body.get("cache_salt"),
     )
     return {
         "id": f"resp_{secrets.token_hex(12)}",

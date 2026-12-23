@@ -333,6 +333,58 @@ def test_plan_matches_the_per_row_flow(cpu):
         _assert_same(base_sels, plan_sels, base_caches, plan_caches)
 
 
+def _verify_window_masks(caches, width):
+    """The masks the served step hands ``qsa_rows``: the model's own mask builder on each row's cache."""
+    window = mx.zeros((1, width, 8), mx.bfloat16)
+    return [language._create_qwen3_5_attention_mask(window, c) for c in caches]
+
+
+def test_a_two_position_step_is_planned_with_the_models_own_mask(cpu):
+    """A packed MTP step is two positions per row, and the model's mask for two positions is the string
+    "causal", not None: the plan takes it (the sparse path hands the kernel no mask and asks for causal
+    attention either way; a dense row goes back to the base flow with the mask it came with). Served,
+    this was 764 of 867 planned selections declined."""
+    lengths = [2600, 3400]
+    projected, caches, positions, keys = _batch(lengths, 2)
+    masks = _verify_window_masks(caches, 2)
+    assert masks == ["causal", "causal"]
+    indexer, base_sels, base_caches = _base_arm(lengths, 2, keys, projected)
+    current: dict = {}
+    shadow = fused.plan_rows_selection(
+        SimpleNamespace(indexer=indexer),
+        projected,
+        caches,
+        positions,
+        masks,
+        2,
+        current,
+    )
+    assert shadow is not None
+    sels = []
+    for b in range(len(lengths)):
+        current["row"] = (2, b)
+        sels.append(shadow(projected[b : b + 1], caches[b], positions[b]))
+    _assert_same(base_sels, sels, base_caches, caches)
+
+
+def test_a_left_padded_decode_mask_still_declines(cpu):
+    projected, caches, positions, _ = _batch([2600, 3400], 1)
+    before = _declines("planned").get("row contract: mask", 0)
+    assert (
+        fused.plan_rows_selection(
+            SimpleNamespace(indexer=_indexer()),
+            projected,
+            caches,
+            positions,
+            [None, "left_padded_decode"],
+            1,
+            {},
+        )
+        is None
+    )
+    assert _declines("planned").get("row contract: mask", 0) == before + 1
+
+
 def test_the_score_decline_falls_back_to_the_per_row_scoring(cpu):
     """A kernel decline after the prep scores each sparse row with the base flow's own fp32
     matmul from the same artifacts -- the picks are the base arm's bit for bit (same function,
@@ -461,6 +513,101 @@ def test_qsa_rows_wires_the_shadow_and_tears_it_down(cpu):
         assert c.index_keys.shape[1] == n + 1
     assert "select_from_projected" not in vars(attention.indexer)
     assert "_linear" not in fwd.__dict__ and "_linears" not in fwd.__dict__
+
+
+def test_rows_of_two_widths_are_batched_per_width(cpu, monkeypatch):
+    """Widths 2, 4, 2, 4: two batches of two rows, each with the shared projection and the plans, and the
+    outputs in row order. (Before, one odd width sent every row back to the per-row flow.)"""
+    planned: list = []
+    monkeypatch.setattr(
+        flashnext,
+        "_rows_selection",
+        lambda attention, index, caches, positions, masks, width, current: (
+            planned.append((list(caches), width))
+        ),
+    )
+    monkeypatch.setattr(flashnext, "_rows_tail", lambda *a: None)
+
+    class Echo:
+        def __init__(self):
+            self.projected: list = []
+
+        def _linear(self, lin, x):
+            self.projected.append(tuple(x.shape))
+            return x
+
+        def _linears(self, lins, x):
+            return (x, x, x)
+
+        def _qsa_attention(self, attention, hidden, cache, position_ids, mask):
+            return hidden * 1
+
+    widths = [2, 4, 2, 4]
+    ends = [sum(widths[: i + 1]) for i in range(4)]
+    spans = [(e - w, e) for e, w in zip(ends, widths, strict=True)]
+    mixed = mx.arange(12 * 8).reshape(1, 12, 8)
+    fwd = Echo()
+    groups_before = flashnext._C_QSA_WIDTH_GROUPS[0]
+    lone_before = flashnext._C_QSA_LONE_ROWS[0]
+    out = flashnext.qsa_rows(
+        fwd,
+        _FakeSelAttention(_indexer()),
+        mixed,
+        spans,
+        list("abcd"),
+        [None] * 4,
+        [None] * 4,
+    )
+    assert flashnext._C_QSA_WIDTH_GROUPS[0] == groups_before + 2
+    assert flashnext._C_QSA_LONE_ROWS[0] == lone_before
+    assert fwd.projected == [(2, 2, 8), (2, 4, 8)]
+    assert planned == [(["a", "c"], 2), (["b", "d"], 4)]
+    for part, (s, e) in zip(out, spans, strict=True):
+        assert mx.array_equal(part, mixed[:, s:e])
+
+
+def test_a_step_of_two_widths_and_two_rows_is_counted_as_lone_rows(cpu):
+    groups, lone = flashnext._C_QSA_WIDTH_GROUPS[0], flashnext._C_QSA_LONE_ROWS[0]
+    fwd = SimpleNamespace(_qsa_attention=lambda attention, w, c, p, m: c)
+    got = flashnext.qsa_rows(
+        fwd,
+        None,
+        mx.zeros((1, 6, 8)),
+        [(0, 2), (2, 6)],
+        ["a", "b"],
+        [None] * 2,
+        [None] * 2,
+    )
+    assert got == ["a", "b"]
+    assert flashnext._C_QSA_WIDTH_GROUPS[0] == groups
+    assert flashnext._C_QSA_LONE_ROWS[0] == lone + 2
+
+
+def test_wide_windows_that_split_into_pairs_share_no_projection(cpu):
+    """Past the sparse start a window wider than two is cut into pairs that project themselves."""
+    seen: list = []
+
+    class Fwd:
+        def _linear(self, lin, x):
+            raise AssertionError("a shared projection nobody would read")
+
+        _linears = _linear
+
+        def _qsa_attention(self, attention, hidden, cache, position_ids, mask):
+            seen.append(hidden.shape[1])
+            return hidden
+
+    _, caches, _, _ = _batch([2600, 3400], 4)
+    flashnext.qsa_rows(
+        Fwd(),
+        _FakeSelAttention(_indexer()),
+        mx.zeros((1, 8, 8)),
+        [(0, 4), (4, 8)],
+        caches,
+        [None] * 2,
+        [None] * 2,
+    )
+    assert seen == [4, 4]
 
 
 def test_qsa_rows_declined_batch_keeps_the_per_row_selection(cpu):
