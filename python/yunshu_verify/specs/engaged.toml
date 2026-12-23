@@ -43,7 +43,6 @@ request = [{method = "POST", path = "/v1/chat/completions", headers = {"X-Yunshu
 covers = ["feature:thinking_budget@generic"]
 level = "L1"
 kind = "engagement_case"
-cost = 1  # an engagement counter is structural: a tiny checkpoint shows it
 target = ["server"]
 requires = ["chat"]
 tiers = ["merge", "release", "bringup"]
@@ -82,7 +81,6 @@ request = [{method = "GET", path = "/v1/models"}]
 covers = ["feature:penalties_in_spec@generic", "feature:guided_spec@generic"]
 level = "L1"
 kind = "engagement_case"
-cost = 1  # an engagement counter is structural: a tiny checkpoint shows it
 target = ["server"]
 requires = ["mtp_head"]
 tiers = ["release", "bringup"]
