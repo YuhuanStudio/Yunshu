@@ -1407,6 +1407,8 @@ class ModelManager:
         if background and PRESENCE.interactive_present():
             return "an interactive request is served"
         order = self._eviction_order(exclude_model_id=entry.model_id)
+        if background:
+            order = [e for e in order if not self.expected_back_s(e)]
         paused = [] if background else self._held_by_background(entry.model_id)
         order += paused
         take = 0
@@ -1438,7 +1440,7 @@ class ModelManager:
             return "the prefix cache is being written to the SSD"
         kept = [e for e in order[take:] if e not in paused]
         if short > 0:
-            more = self._least_loss(kept, short, must=True) or kept
+            more = self._spare(kept, short, must=True) or kept
             victims += more
             short -= sum(e.estimated_bytes for e in more)
             for e in order[take:]:
@@ -1455,8 +1457,10 @@ class ModelManager:
                 entry.estimated_bytes - freed, keep_ours=True
             )
             if ours >= COMPRESS_FREELY_BYTES:
+                if background and self._agent_away(entry.model_id):
+                    return "an agent's next turn needs the memory"
                 rest = [e for e in kept if e not in victims]
-                instead = self._least_loss(rest, ours, must=False)
+                instead = self._spare(rest, ours, must=False)
                 if not instead:
                     self._left_to_macos(ours, f"loading {entry.model_id}", but=victims)
                 victims += instead
@@ -1514,9 +1518,8 @@ class ModelManager:
         if not wait.ours and waited >= IDLE_WAIT_S:
             wait.gave_up_on_others = True
         # a background load waits for the user's work without a bound, as its rows do
-        paused = (
-            POLICY.is_background(current_priority.get())
-            and PRESENCE.interactive_present()
+        paused = POLICY.is_background(current_priority.get()) and (
+            PRESENCE.interactive_present() or self._agent_away(entry.model_id)
         )
         if paused:
             wait.since = now
@@ -1527,6 +1530,12 @@ class ModelManager:
                 self._ledger.RETRY_AFTER_S,
             )
         await asyncio.sleep(ROOM_POLL_S)
+
+    def _agent_away(self, but: str) -> bool:
+        """An agent runs its tools and is expected back at a loaded model other than ``but``."""
+        return any(
+            e.model_id != but and self.expected_back_s(e) > 0 for e in self._loaded()
+        )
 
     def _kv_reserve_bytes(self, entry: ModelEntry) -> int:
         """KV headroom the load-time check adds to the weights: zero for a model that keeps no KV."""
@@ -1694,6 +1703,14 @@ class ModelManager:
             return None
         return {k: t[k] for k in ("at", "by", "bytes_at_most")}
 
+    def _spare(
+        self, order: list[ModelEntry], missing: int, *, must: bool
+    ) -> list[ModelEntry]:
+        """``_least_loss`` among the models no agent is expected back at, if those are enough; else among all."""
+        free = [e for e in order if not self.expected_back_s(e)]
+        enough = sum(e.estimated_bytes for e in free) >= missing
+        return self._least_loss(free if enough else order, missing, must=must)
+
     @staticmethod
     def _least_loss(
         order: list[ModelEntry], missing: int, *, must: bool
@@ -1733,9 +1750,9 @@ class ModelManager:
             if short <= 0:
                 return gone
             order = self._eviction_order()
-            some = self._least_loss(order, short, must=least is not None)
+            some = self._spare(order, short, must=least is not None)
             if least is not None:
-                some = some or self._least_loss(order, least, must=True)
+                some = some or self._spare(order, least, must=True)
             elif not some:
                 self._left_to_macos(short, "a request")
             for e in some:
@@ -1822,7 +1839,7 @@ class ModelManager:
         self, exclude_model_id: str | None = None, *, excluded: set[str] | None = None
     ) -> list[ModelEntry]:
         """The models an eviction may take, least recently used first: loaded, unpinned, not loading, not leased and
-        PROVABLY idle (the unloader refuses anything else, and nominating one it would refuse livelocks a load
+        PROVABLY idle, those an agent is expected back at last (the unloader refuses anything else, and nominating one it would refuse livelocks a load
         holding ``self._lock``). ``exclude_model_id`` skips a model the caller must not evict (the one JUST loaded
         has no active requests yet, so it would otherwise be a valid victim and evict ITSELF). The one list the load
         path, ``fit_check`` and the console preview all read."""
@@ -1837,7 +1854,18 @@ class ModelManager:
             and not self._held(e)
         ]
         safe = [v for v in victims if idle_state(v.engine) == "idle"]
-        return sorted(safe, key=lambda e: e.last_access)
+        return sorted(safe, key=lambda e: (self.expected_back_s(e) > 0, e.last_access))
+
+    def expected_back_s(self, entry: ModelEntry) -> float:
+        """For how long yet an agent that runs its tools is expected back at this model (0: none is). Until then other
+        idle models go first, and no background load takes its place. A person's load or request still may."""
+        return self._ledger.expected_back_s(f"model:{entry.model_id}")
+
+    def note_reply(self, model: str, prompt_tokens: int, *, goes_on: bool) -> None:
+        """An interactive reply of ``model`` has ended (``MemoryLedger.note_reply``)."""
+        model_id = self.resolve_model_id(model)
+        if model_id is not None:
+            self._ledger.note_reply(f"model:{model_id}", prompt_tokens, goes_on=goes_on)
 
     def _find_lru_victim(
         self, exclude_model_id: str | None = None, *, excluded: set[str] | None = None
