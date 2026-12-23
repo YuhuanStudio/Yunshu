@@ -148,7 +148,7 @@ def test_a_long_turn_keeps_its_checkpoint(mac):
 @pytest.mark.parametrize("size", [1.5, 0.45, 1.0])
 def test_loading_a_second_model(mac, size, pinned, monkeypatch):
     """``size``: 1.5 GiB (speech), or that share of all that can be handed out. The chat model goes only when the load
-    needs it, or when most of it would be compressed instead; a pinned one never. The load does not wait.
+    or the new model's first request needs it, or when most of it would be compressed instead; a pinned one never. The load does not wait.
 
     Here a line may differ from the old rule on purpose: it kept both and compressed most of the chat model. The expected
     value is the rule's own formula, so this shows the wiring, not that ``UNLOAD_SHARE`` is right; that is a choice."""
@@ -188,7 +188,9 @@ def test_loading_a_second_model(mac, size, pinned, monkeypatch):
         ma.COMPRESS_FREELY_BYTES, model_manager.UNLOAD_SHARE * mac.ours * GIB
     )
     assert new <= mac.available * GIB  # before: loaded at once, nothing unloaded
-    assert gone == (["chat"] if worth and not pinned else [])
+    # its first request needs room as well (H97: the model was read twice for it, or its first user was refused)
+    room = new + model_manager.FIRST_REQUEST_BYTES <= mac.available * GIB
+    assert gone == (["chat"] if (worth or not room) and not pinned else [])
     if size == 1.5:
         assert gone == []
 

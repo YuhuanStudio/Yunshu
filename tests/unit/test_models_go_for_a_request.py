@@ -280,61 +280,199 @@ def test_a_server_that_is_nearly_full_lets_a_request_in_if_an_idle_model_can_go(
     assert mac.ledger.pressure_refusal(1) > 0.95
 
 
-@pytest.mark.parametrize("others", [2, 0])
-def test_a_load_that_leaves_no_room_for_a_request_tries_again_with_less(
-    mac, monkeypatch, others
-):
-    """The weights fit and the first request did not: the load failed although an idle model could go."""
-    mac.add("new", 4 * GB, loaded=False)
-    for i in range(others):
-        mac.add(f"idle{i}", (5 + i) * GB)
-    tries = []
+def _loads(mac, monkeypatch, *, needs=2 * GB, busy=False):
+    """A stand-in for ``Engine.start``: the weights come in, then its test request, through the real ``_load_probe``."""
+    from yunshu_engine.engine import Engine as Real
+
+    reads, tests = [], []
+
+    class Chat(Real):
+        model_name = "new"
+
+        async def _generate_vlm_runner_text(self, *a, **k):
+            tests.append(mac.used)
+            load = memory_ledger.current_load.get()
+            if busy:  # it waited its 120 s beside running work
+                raise MemoryBusyError("waited 120 s for memory", 5)
+            if (short := needs - (CEILING - mac.used)) > 0:
+                load.short = short
+                raise MemoryAdmissionError("needs more")
+
+        async def stop(self):
+            mac.used -= 4 * GB
+
+        def _probe_prompt_ids(self):
+            return [1]
+
+        def _runner_kwargs(self, **k):
+            return k
 
     async def load(entry, config):
-        tries.append(mac.used)
-        if mac.used > 6 * GB or not others:
-            raise MemoryAdmissionError("'new' leaves no memory for a request")
+        reads.append(list(mac.gone))
+        mac.used += entry.estimated_bytes
+        await asyncio.sleep(0.02)
+        engine = object.__new__(Chat)
+        engine.__dict__.update(
+            _tokenizer=object(), _batch_runner=object(), _model_path="/m"
+        )
+        await engine._load_probe()
         return Engine()
 
     monkeypatch.setattr(mac.manager, "_create_and_load_engine", load)
-    if others:
-        asyncio.run(mac.manager.get_engine("new"))
-        assert mac.gone == ["idle0"] and len(tries) == 2
-    else:
-        with pytest.raises(MemoryAdmissionError, match="no memory for a request"):
-            asyncio.run(mac.manager.get_engine("new"))
-        assert len(tries) == 1
+    mac.add("new", 4 * GB, loaded=False)
+    return reads, tests
+
+
+async def _four(mac, model="new"):
+    return await asyncio.gather(
+        *(mac.manager.get_engine(model) for _ in range(4)), return_exceptions=True
+    )
+
+
+def test_what_the_first_request_needs_goes_before_the_files_are_read(mac, monkeypatch):
+    """The model was read twice: 4.7 GiB for nothing (gpuq 1224-061655)."""
+    mac.add("small", 5 * GB)
+    mac.add("big", 6 * GB)
+    reads, tests = _loads(mac, monkeypatch)
+    assert all(isinstance(e, Engine) for e in asyncio.run(_four(mac)))
+    assert reads == [["small"]] and len(tests) == 1
+
+
+def test_a_first_request_that_needs_more_than_expected_takes_it_with_the_weights_in_memory(
+    mac, monkeypatch
+):
+    """Four callers, one read, one model gone, four answers (H97 R1)."""
+    for i in range(3):
+        mac.add(f"idle{i}", (3 + i) * GB if i else 3 * GB)
+    mac.manager._entries["idle2"].estimated_bytes  # noqa: B018
+    # 12 GiB of others: the 1.5 GiB expected need idle0 gone, the 4 GiB it really needs one more
+    reads, tests = _loads(mac, monkeypatch, needs=4 * GB)
+    assert all(isinstance(e, Engine) for e in asyncio.run(_four(mac)))
+    assert len(reads) == 1 and len(tests) == 2
+    assert len(mac.gone) == 2 and mac.manager.loaded_count == 2
+
+
+def test_a_first_request_that_waited_in_vain_unloads_nothing(mac, monkeypatch):
+    """Each of four callers unloaded one more idle model for it (H97 R1b)."""
+    for i in range(4):
+        mac.add(f"idle{i}", 2 * GB)
+    reads, _ = _loads(mac, monkeypatch, busy=True)
+    said = asyncio.run(_four(mac))
+    assert [type(e) for e in said] == [MemoryBusyError] * 4
+    assert {e.retry_after_s for e in said} == {5} and len(reads) == 1
+    assert mac.gone == []
+
+
+def test_a_load_that_can_never_serve_a_request_says_so_to_all(mac, monkeypatch):
+    reads, _ = _loads(mac, monkeypatch, needs=13 * GB)
+    said = asyncio.run(_four(mac))
+    assert {type(e) for e in said} == {MemoryAdmissionError} and len(reads) == 1
+    assert "leaves no memory for a request" in str(said[0])
 
 
 @pytest.mark.parametrize("who", ["agent", "in use", "idle"])
-def test_a_batchs_load_that_leaves_no_room_is_told_to_come_back(mac, monkeypatch, who):
-    """It was a 503 without Retry-After, and the batch line was lost (gpuq 1224-061655)."""
-    mac.add("new", 4 * GB, loaded=False)
-    mac.add("other", 8 * GB, active=who == "in use")
+def test_a_batch_does_not_read_a_model_there_is_no_room_for(mac, monkeypatch, who):
+    """It read 4.7 GiB and got a 503 without Retry-After."""
+    mac.add("other", 11 * GB, active=who == "in use")
     if who == "agent":
         mac.manager.note_reply("other", 9_000, goes_on=True)
-
-    async def load(entry, config):
-        if mac.used:
-            raise MemoryAdmissionError("'new' leaves no memory for a request")
-        return Engine()
-
-    monkeypatch.setattr(mac.manager, "_create_and_load_engine", load)
+    reads, _ = _loads(mac, monkeypatch)
 
     async def main():
         token = current_priority.set(-1)
         try:
-            await mac.manager.get_engine("new")
+            return await asyncio.wait_for(mac.manager.get_engine("new"), 1.6)
         finally:
             current_priority.reset(token)
 
     if who == "idle":  # as a load of background work always did
         asyncio.run(main())
-        assert mac.gone == ["other"]
-    else:
-        with pytest.raises(MemoryBusyError, match="'other'") as e:
+        assert mac.gone == ["other"] and len(reads) == 1
+    elif who == "agent":  # it waits as long as the agent keeps coming back
+        with pytest.raises(TimeoutError):
             asyncio.run(main())
-        assert e.value.retry_after_s > 0 and mac.gone == []
+        assert reads == [] and mac.gone == []
+    else:
+        with pytest.raises(MemoryBusyError) as e:
+            asyncio.run(main())
+        assert e.value.retry_after_s > 0 and reads == [] and mac.gone == []
+
+
+# --- whose model it is -------------------------------------------------------------------------------------------
+
+
+def test_a_model_in_use_is_not_free_now(mac):
+    mac.add("mine", 6 * GB)
+    mac.add("busy", 3 * GB, active=True)
+    leased = mac.add("leased", 2 * GB)
+    mac.add("idle", GB)
+    ask = mac.manager._other_models
+    with lease_scope():
+        mac.manager.hold_loaded(leased)
+        other = contextvars.Context().run(ask, ("model:mine", None))
+        assert other == (GB, 5 * GB, "'busy', 'leased', 'idle'")
+        assert ask(("model:mine", None))[1] == 3 * GB  # its own is not waited for
+
+
+@pytest.mark.parametrize("held", ["busy", "idle"])
+def test_a_reply_does_not_wait_for_what_its_own_session_holds(mac, held):
+    """The round driver asks from its own thread: 120 s, then a 503, for the session's own voice (H97 R3)."""
+    mac.add("mine", 6 * GB)
+    voice = mac.add("voice", 8 * GB, active=held == "busy")
+
+    async def main():
+        mac.manager.hold_loaded(voice)
+        return await _chat(mac, 5 * GB)()
+
+    t = time.monotonic()
+    with pytest.raises(MemoryAdmissionError) as e:
+        asyncio.run(_with_manager(mac, main))
+    assert not isinstance(e.value, MemoryBusyError)
+    assert time.monotonic() - t < 0.5 and mac.gone == []
+
+
+@ways
+@pytest.mark.parametrize("ends", [True, False])
+def test_a_model_only_background_work_holds_gives_way_or_is_not_waited_for(
+    mac, way, ends
+):
+    """Background rows stand still while a person waits: 120 s, then a 503 (H97 R4)."""
+    mac.add("mine", 6 * GB)
+    batch = mac.add("batch", 8 * GB)
+    ended = asyncio.Event()
+    if ends:
+        batch.engine.active = True
+        batch.engine.interactive_work = lambda: False
+        batch.engine.end_background = lambda: (
+            setattr(batch.engine, "active", False),
+            ended.set(),
+        )
+
+    async def line():
+        token = current_priority.set(-1)
+        try:
+            with lease_scope():
+                mac.manager.hold_loaded(batch)
+                await ended.wait()
+        finally:
+            current_priority.reset(token)
+
+    async def main():
+        task = asyncio.create_task(line())
+        await asyncio.sleep(0.01)
+        try:
+            return await _with_manager(mac, way(mac, 5 * GB))
+        finally:
+            task.cancel()
+
+    t = time.monotonic()
+    if ends:
+        assert asyncio.run(main()) == 10 * GB and mac.gone == ["batch"]
+    else:
+        with pytest.raises(MemoryAdmissionError) as e:
+            asyncio.run(main())
+        assert not isinstance(e.value, MemoryBusyError) and mac.gone == []
+    assert time.monotonic() - t < 0.8
 
 
 def test_nobody_uses_a_reading_from_before_an_unload():

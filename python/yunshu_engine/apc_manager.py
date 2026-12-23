@@ -4365,7 +4365,15 @@ class YunshuAPCManager(APCManager):
             with self.lock:
                 left -= sum(self._count_locked()[0].persons)
         if size <= left:
-            return False
+            # the room _make_room asks for, if all this cache holds went
+            storing, self._storing = self._storing, True
+            try:
+                required = self.memory_reserve_bytes + self._prefill_reserve_bytes
+            finally:
+                self._storing = storing
+            left = self._memory_headroom() + self.resident_bytes() - required
+            if left >= 0:
+                return False
         logger.warning(
             "APC: a checkpoint of %.2f GiB is not kept, %.2f GiB of RAM are left to it and there is no SSD cache for it; the"
             " earlier one of its conversation stays",

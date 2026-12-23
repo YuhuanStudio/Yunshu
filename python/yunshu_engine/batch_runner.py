@@ -56,7 +56,7 @@ from .memory_admission import (
     BackgroundYieldedError,
     MemoryBusyError,
 )
-from .memory_ledger import current_load
+from .memory_ledger import Asking, current_load
 from .round_driver.contracts import CHUNK_WAIT
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
@@ -67,6 +67,7 @@ from .sampling_processors import (  # noqa: F401
     TokenMaskProcessor,
 )
 from .serving.busy_time import BusyMeter
+from .serving.lease_scope import lease_scope_now
 from .serving.work_scheduler import POLICY, PRESENCE
 from .slice_host import SliceHost
 from .text_logit_processors import GeneratedTokenPenalty
@@ -1120,6 +1121,7 @@ class BatchRunner(SliceHost):
             cache_salt=cache_salt or None,
             speech_tap=speech_tap,
             load=current_load.get(),
+            scope=lease_scope_now(),
         )
         job.allow_draft = driver_allow_draft(
             allow_draft,
@@ -2501,10 +2503,10 @@ class BatchRunner(SliceHost):
     # this model's own weights lease in the ledger (runner_build wires the engine's)
     weights_lease: Callable[[], Any] | None = None
 
-    def _weights_owner(self) -> str | None:
+    def _asking(self, job: _Job) -> Asking:
         ask = getattr(self, "weights_lease", None)
         lease = ask() if ask else None
-        return None if lease is None else lease.owner
+        return None if lease is None else lease.owner, getattr(job, "scope", None)
 
     def _other_bytes(self) -> int:
         """Ledger bytes this model does not own: other models' weights and caches, other work."""
@@ -2655,6 +2657,8 @@ class BatchRunner(SliceHost):
             )
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
+            if (load := getattr(job, "load", None)) is not None:
+                load.short = getattr(decision, "short_bytes", 0)
             if getattr(decision, "busy", False):
                 raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
             if decision.limit_bytes is None:
@@ -2728,7 +2732,7 @@ class BatchRunner(SliceHost):
             gate=gate,
             background=POLICY.is_background(job.priority) or load is not None,
             held_s=held_s,
-            asking=BatchRunner._weights_owner(self),
+            asking=BatchRunner._asking(self, job),
         )
         if held_s >= longest and not (
             not POLICY.is_background(job.priority)
@@ -2809,7 +2813,7 @@ class BatchRunner(SliceHost):
                 waited_s=waited,
                 person=not POLICY.is_background(job.priority)
                 and getattr(job, "load", None) is None,
-                asking=BatchRunner._weights_owner(self),
+                asking=BatchRunner._asking(self, job),
             )
 
         decision = judge()
@@ -2936,9 +2940,10 @@ class BatchRunner(SliceHost):
         now = time.monotonic()
         asked = getattr(row, "models_asked_at", 0.0) or now
         if (
-            self.ledger.other_models(self._weights_owner())[0] < short
+            (job := getattr(row.req, "handle", None)) is None
             or now - asked >= self.ledger.HOLD_MAX_S
-            or POLICY.is_background((job := row.req.handle).priority)
+            or POLICY.is_background(job.priority)
+            or self.ledger.other_models(self._asking(job))[0] < short
         ):
             return False
         row.models_asked_at = asked
@@ -4045,6 +4050,9 @@ class _Job:
     cache_salt: str | None = None  # the client's own prefix-cache partition
     speech_tap: Any = None  # round_driver.speech_tap.SpeechTap of a speech (Talker) row
     load: Any = None  # the model load it is a part of (``memory_ledger.current_load``)
+    scope: Any = (
+        None  # the lease scope of its request or session (``serving/lease_scope.py``)
+    )
     out: queue.Queue = field(default_factory=queue.Queue)
     wake: Any = (
         None  # called after each queued item (an event-loop consumer, aiter_tokens)

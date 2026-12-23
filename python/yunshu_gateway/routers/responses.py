@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
 from yunshu_engine.request_tracker import whole_reply
+from yunshu_engine.serving.lease_scope import lease_scope
 
 from ..wire import responses_dialect as rd
 from ..wire.errors import openai_error, public_failure, retry_headers
@@ -230,7 +231,9 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         current_request_info.set(None)  # this task's copy: not the settled HTTP request
         charges = begin_background_charges(key_id)
         try:
-            await _generate()
+            # the request that started it has been answered and holds nothing: its model is held between two tool rounds, too
+            with lease_scope():
+                await _generate()
         finally:
             if key_id:
                 account_background_usage(key_id, charges)

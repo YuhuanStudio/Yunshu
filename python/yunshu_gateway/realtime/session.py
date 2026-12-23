@@ -553,13 +553,65 @@ class RealtimeSession:
             await self.send_event(event)
 
     def _voice_available(self) -> bool:
-        if response_omni._omni_realtime_active(self.registry):
-            return True
-        manager = getattr(self.registry, "model_manager", None)
-        return manager is not None and any(
-            entry.is_loaded and hasattr(entry.engine, "synthesize")
-            for entry in manager.list_entries()
+        return (
+            response_omni._omni_realtime_active(self.registry)
+            or self._speech_entry() is not None
         )
+
+    def _speech_entry(self) -> Any:
+        """The loaded model that speaks for this session."""
+        manager = getattr(self.registry, "model_manager", None)
+        return next(
+            (
+                e
+                for e in (manager.list_entries() if manager is not None else ())
+                if e.is_loaded and hasattr(e.engine, "synthesize")
+            ),
+            None,
+        )
+
+    def _transcriber_entry(self) -> Any:
+        """The loaded model that transcribes for this session: the one ``input_audio_transcription.model`` names, else the
+        first."""
+        manager = getattr(self.registry, "model_manager", None)
+        want = (self.session.input_audio_transcription or {}).get("model")
+        entries = [
+            e
+            for e in (manager.list_entries() if manager is not None else ())
+            if e.is_loaded and hasattr(e.engine, "transcribe")
+        ]
+        named = [e for e in entries if getattr(e, "model_id", None) == want]
+        return next(iter(named or entries), None)
+
+    async def _hold_models(self) -> None:
+        """The session holds the models it uses until it ends or changes them: between two turns they are idle, and any
+        request that lacks memory could unload them. A reply that runs keeps the one it began with; the next one asks again.
+        Says at once if they do not leave room for a reply."""
+        manager = getattr(self.registry, "model_manager", None)
+        if manager is None or not hasattr(manager, "hold_only"):
+            return
+        if self._active_response is not None and not self._active_response.done():
+            return
+        chat = self._resolve_engine()
+        mine = [e for e in manager.list_entries() if e.engine is chat and e.is_loaded]
+        audio = "audio" in self.session.modalities
+        if audio or self.session.input_audio_transcription or not mine:
+            mine.append(self._transcriber_entry())
+        if audio:
+            mine.append(self._speech_entry())
+        mine = [e for e in mine if e is not None]
+        manager.hold_only(mine)
+        names = sorted(e.model_id for e in mine)
+        short = manager.session_shortfall() if chat is not None else 0
+        told = self.__dict__.get("_told_short")
+        self._told_short = names if short > 0 else None
+        if short > 0 and told != names:
+            await self._client_error(
+                f"The models of this session ({', '.join(names)}) leave no memory for a reply: {short / 2**30:.1f} GiB more "
+                "must be free. Choose smaller models, or raise the memory limit of the server.",
+                kind="server_error",
+                code="session_models_do_not_fit",
+            )
 
     async def run(self) -> None:
         """Main event loop for the WebSocket session."""
@@ -590,6 +642,8 @@ class RealtimeSession:
                     },
                 )
             )
+
+        await self._hold_models()
 
         # R8: frames are read by their own task and handled in arrival order by this one. Handling can wait on
         # the single MLX thread (Silero VAD scoring, ASR), and a response.cancel / buffer clear behind it must not
@@ -835,6 +889,7 @@ class RealtimeSession:
         if voice_unavailable:
             self.session.modalities = ["text"]
         self._leave_turn_model()
+        await self._hold_models()
         for field, reason in self.session.last_errors:
             await self._client_error(
                 f"Invalid session.{field}: {reason}",
@@ -1190,6 +1245,8 @@ class RealtimeSession:
                 )
             )
             return
+
+        await self._hold_models()
 
         response_config = event.get("response", {})
         if "input" in response_config and not isinstance(
@@ -3506,23 +3563,9 @@ class RealtimeSession:
         await asyncio.sleep(0.1)  # a response.create right behind the commit
         while self._active_response is not None and not self._active_response.done():
             await asyncio.wait({self._active_response})
-        manager = self.registry.model_manager
         tr = self.session.input_audio_transcription or {}
-        entries = sorted(
-            manager.list_entries() if manager is not None else [],
-            key=lambda e: (
-                bool(tr.get("model"))
-                and getattr(e, "model_id", None) != tr.get("model")
-            ),
-        )
-        asr = next(
-            (
-                e.engine
-                for e in entries
-                if e.is_loaded and hasattr(e.engine, "transcribe")
-            ),
-            None,
-        )
+        entry = self._transcriber_entry()
+        asr = None if entry is None else entry.engine
         if asr is None or not self.conversation.has_item(item.item_id):
             return
         fd, path = tempfile.mkstemp(suffix=".wav")

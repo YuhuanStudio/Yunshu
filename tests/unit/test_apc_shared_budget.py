@@ -391,6 +391,18 @@ def test_a_turn_without_room_leaves_the_one_before_it(
     assert not a.kept_out([_kv(2, 10, n=2048)])
 
 
+def test_a_turn_the_macs_memory_refuses_leaves_the_one_before_it(ledger, monkeypatch):
+    """Within the budget, but this Mac is short: both were gone (H97 R6)."""
+    a, _ = _pair(ledger, monkeypatch, 30)
+    assert _store(a, 1, 6)
+    longer = (*_tokens(1), *range(900_000, 901_024))
+    a._static_reserve = GB
+    with monkeypatch.context() as short:
+        short.setattr(am.YunshuAPCManager, "_memory_headroom", lambda self: 0)
+        assert not a.store_exact_cache(longer, [_kv(1, 8, n=2048)])
+    assert _serves(a, 1)
+
+
 def test_a_batchs_turn_without_room_leaves_its_earlier_one(ledger, monkeypatch):
     a, _ = _pair(ledger, monkeypatch, 30)
     assert _store(a, 1, 19) and _store(a, 2, 8, background=True)
