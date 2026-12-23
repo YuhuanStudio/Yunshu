@@ -122,6 +122,25 @@ def ctx_bucket(prompt_tokens: int | None) -> str | None:
     return "<=64k" if prompt_tokens <= 65536 else ">64k"
 
 
+# user-agent prefixes of the clients seen against this server; anything else is "other"
+CLIENTS = (
+    ("claude-cli", "claude-code"),
+    ("codex", "codex"),
+    ("opencode", "opencode"),
+    ("anthropic", "anthropic-sdk"),
+    ("openai", "openai-sdk"),
+    ("curl", "curl"),
+)
+
+
+def client_family(user_agent: str) -> str | None:
+    """Which program sent the request, from a fixed list: the header text itself is never logged."""
+    agent = user_agent.strip().lower()
+    if not agent:
+        return None
+    return next((name for prefix, name in CLIENTS if agent.startswith(prefix)), "other")
+
+
 def event_from_stats(stats: dict, ctx: dict) -> dict:
     """The log line for one request: a whitelist projection of ``x_yunshu`` ``stats`` and the
     request context ``ctx`` (route, dialect, model, finish_reason, t_start/t_end wall time,
@@ -141,12 +160,14 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "t_end": _num(ctx.get("t_end"), 3),
         "route": label(ctx.get("route")),
         "dialect": label(ctx.get("dialect")),
+        "client": label(ctx.get("client")),
         "stream": bool(ctx.get("stream")),
         "model": label(ctx.get("model")),
         "prompt_tokens": prompt,
         "completion_tokens": _num(stats.get("completion_tokens")),
         "cached_tokens": _num(stats.get("cached_tokens")),
         "ctx_bucket": ctx_bucket(int(prompt)) if prompt is not None else None,
+        "class": label(stats.get("class")),
         "queue_wait_ms": _num(stats.get("queue_wait_ms")),
         "ttft_ms": _num(stats.get("ttft_ms")),
         "prefill_ms": _num(stats.get("prefill_ms")),
@@ -181,9 +202,11 @@ def history_row(raw: dict) -> dict:
             "model",
             "route",
             "dialect",
+            "client",
             "spec_mode",
             "cache_tier",
             "finish_reason",
+            "class",
             "arm",
             "build",
         ):
@@ -400,7 +423,7 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
     log = get_log()
     if log is None:
         return
-    from .x_yunshu import dialect
+    from .x_yunshu import dialect, finish_of
 
     st = getattr(info, "stats", None)
     gen = getattr(info, "gen", None)
@@ -412,9 +435,10 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
         "t_end": time.time(),
         "route": path,
         "dialect": dialect(path),
+        "client": getattr(info, "client", None),
         "stream": getattr(info, "stream", False),
         "model": getattr(gen, "model", None),
-        "finish_reason": getattr(st, "finish_reason", None),
+        "finish_reason": finish_of(st),
         "concurrency_start": getattr(info, "concurrency_start", None),
         "concurrency_end": concurrency_end,
         "arm": current_arm(),

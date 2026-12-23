@@ -1287,3 +1287,7 @@ reason = "Fish Thinker converter synthetic tensor check needs a future model-spe
 [[keep]]
 legacy = "realmodel.check_fish_drama3"
 reason = "Drama-3 first-audio and real-time-factor measurement needs a future TTS verify cell and user-supplied checkpoint"
+
+[[keep]]
+legacy = "route_checks.lmstudio_native"
+reason = "LM Studio's native REST API: /api/v0 and /api/v1 models, chat plain and streamed; needs a cell on a served model"

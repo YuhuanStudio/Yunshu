@@ -345,5 +345,6 @@ const overview = {
   "resume.description": "這是有人刻意暫停的，通常是為了量測或升級。恢復後會中斷該工作，並重新載入暫停前的模型。",
   "resume.keep": "保持暫停",
   "resume.failed": "無法恢復服務",
+  "models.metalGb": "Metal 記憶體（GB）",
 };
 export default overview;

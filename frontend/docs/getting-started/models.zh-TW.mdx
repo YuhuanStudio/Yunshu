@@ -47,6 +47,9 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit --revision main
 yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit --dir /path/to/models
 ```
 
+
+下載前，`pull` 會印出大小、磁碟剩餘空間，以及模型是否適合這台 Mac（使用引擎自己的記憶體規劃）。磁碟不夠時停止；模型無法載入時也停止，除非加上 `--force`。
+
 | 選項 | 說明 |
 |---|---|
 | `--dir`、`-d` | 下載到此目錄，而非預設的模型目錄。 |

@@ -153,8 +153,7 @@ _add("YUNSHU_WARM_PROMPTS", "str", None, "Prompts prefilled at startup to warm t
 # ── server ─────────────────────────────────────────────────────────────
 _add("YUNSHU_CONFIG", "path", None, "TOML config file with YUNSHU_* settings (lower precedence than the environment).", "server", default_source="off: unset = no config file")
 _add("YUNSHU_DECODE_TAIL_SHARE", "float", 0.5, "Share of GPU time running decode rows are owed after each prefill atom of a newcomer, once every running row is past its first 48 tokens: a prefill atom of t seconds earns decode time share*t (up to 4 s, no floor). The same GPU time is divided either way. Measured on the 27B with one long reply running and a cold 4K / 32K prompt arriving (3 interleaved reps): 0.25 gave the running row 5.0 tok/s and the newcomer first token after 7.0 s / 58 s; 0.5 gave 7.6 tok/s at 7.8 s / 68 s; 1.0 gave 11.2 tok/s at 9.8 s (4K). Lower favors the newcomer's first token, higher the running reply.", "server", minimum=0.0, default_source="measured: 27B 3-rep interleaved 0.25/0.5/1.0 tradeoff in description")
-_add("YUNSHU_AUXILIARY_SCHEDULING", "bool", True, "Deprioritize captured opencode title requests: interactive VLM jobs run first; auxiliary rows pause between GPU slices and never read or write APC. Unknown fingerprints keep normal scheduling. Defaults on only with engaged qualified batch-invariant kernels; other backends require explicit opt-in. Disable to restore ordinary scheduling. In-flight GPU operations cannot be interrupted.", "server", default_source="design: on only with qualified batch-invariant kernels; captured opencode title requests")
-_add("YUNSHU_QUEUE_LIMIT", "int", 64, "Generation requests (chat, completions, messages, responses) in flight at once, running and waiting together. The next one is refused at once with 429, `Retry-After` and the queue depth in `error.x_yunshu` instead of waiting without bound. 0 = no limit.", "server", minimum=0, default_source="design: 64 in flight bounds queue; 429 + Retry-After instead of unbounded wait")
+_add("YUNSHU_QUEUE_LIMIT", "int", 64, "Generation requests (chat, completions, messages, responses) in flight at once, running and waiting together, for each request class (interactive, background) on its own. The next one is refused at once with 429, `Retry-After` and the queue depth in `error.x_yunshu` instead of waiting without bound. 0 = no limit.", "server", minimum=0, default_source="design: 64 in flight bounds queue; 429 + Retry-After instead of unbounded wait")
 _add("YUNSHU_MEMORY_PRESSURE_REJECT", "float", 0.95, "Share of the Metal working set (MLX active memory / recommended working set) above which, while other requests are running, a new generation request is refused with 503 and `Retry-After` (it would OOM the process). An idle server never refuses. 0 = off.", "server", minimum=0.0, default_source="design: 0.95 of Metal working set: refuse before OOM; idle never refuses")
 _add("YUNSHU_ORPHAN_GRACE_SECONDS", "float", 120.0, "Orphan adoption: when a client disconnects mid-generation (an agent timing out a long streamed reply), keep that generation running for this many seconds instead of cancelling it. An identical request (same model, messages, tools, constraints and sampling parameters, streaming or not) arriving inside the window is attached to it: the tokens already generated replay at once and the rest follow live, so the work is never repeated. Two live identical requests are never merged. A cancel request or deadline still stops at once; unadopted generations are cancelled when the window ends. Observed: Claude Code re-sends 5 s to 14 min after cutting a stream. 0 = cancel at disconnect.", "server", minimum=0.0, default_source="design: covers observed Claude Code re-sends (5 s to 14 min); 120 s itself is a chosen bound")
 _add("YUNSHU_ORPHAN_MAX", "int", 2, "Most orphaned generations kept at once (each still holds its decode row and KV until adopted or expired; the oldest is cancelled beyond this).", "server", minimum=1, default_source="design: 2: each orphan holds a decode row and KV until adopted or expired")
@@ -178,6 +177,7 @@ _add("YUNSHU_RESPONSES_STORE_MAX_BYTES", "int", 256 * 1024 * 1024, "Responses AP
 _add("YUNSHU_BATCH_MAX_ITEMS", "int", 100000, "Batch API: maximum requests per batch (also capped by the protocol limits: 50,000 OpenAI, 100,000 Anthropic).", "server", minimum=1, default_source="spec: 100,000 = Anthropic Batches limit (OpenAI 50,000 also enforced)")
 _add("YUNSHU_BATCH_TIMEOUT", "float", 0.0, "Batch API: timeout in seconds for each request a batch runs (0: no timeout); a request that times out is recorded as failed.", "server", minimum=0.0, default_source="off: 0 = no timeout")
 _add("YUNSHU_ALLOW_LOCAL_FILES", "bool", False, "Allow requests to reference any local file path (default: only under YUNSHU_MEDIA_DIR).", "server", host_access=True, default_source="off: off by default (safety)")
+_add("YUNSHU_TTS_STREAM_INTERVAL", "float", 0.32, "Streamed speech from a model that decodes while it generates (Qwen3-TTS, Orpheus, CSM, Drama-3): seconds of audio per chunk, at least 0.08. A shorter chunk starts sooner and stops sooner when interrupted. 0 = one chunk per segment. A speed the model does not apply itself also gives one chunk per segment. Non-streamed synthesis is not affected.", "voice", minimum=0.0, default_source="card: mlx-audio's Drama-3 streaming interval")
 _add("YUNSHU_TTS_CACHE_DIR", "path", "~/.yunshu/cache/tts", "Cache directory for speech language resources.", "server", default_source="platform: ~/.yunshu/cache/tts")
 _add("YUNSHU_MEDIA_DIR", "path", None, "Directory local media paths must live under. Unset: $TMPDIR/yunshu_media.", "server", default_source="platform: unset = $TMPDIR/yunshu_media (macOS temp convention)")
 _add("YUNSHU_FILES_DIR", "path", None, "Directory of the local Files / Batch API store. Unset: ~/.yunshu/files.", "server", default_source="platform: unset = ~/.yunshu/files (home-dir convention)")
@@ -253,7 +253,7 @@ _add("YUNSHU_MLX_MAX_MB_PER_BUFFER", "int", None, "Metal command-buffer size cap
 _add("YUNSHU_MEDIA_INSECURE_SSL", "bool", False, "Retry image downloads without TLS verification when verification fails.", "engine", default_source="off: off by default (TLS verification kept)")
 
 # ── speculative decoding ───────────────────────────────────────────────
-_add("YUNSHU_MTP", "bool", True, "Qwen3.5-family VLMs: draft with the checkpoint's MTP head (batch-invariant, spec on == spec off).", "speculative", default_source="design: on: checkpoint MTP head is lossless (spec on == spec off), Qwen3.5 family; PERF_TREND.md")
+_add("YUNSHU_MTP", "bool", True, "Qwen3.5-family VLMs: draft with the checkpoint's MTP head. With drafting on, greedy replies may differ between runs (the draft depth follows measured timing).", "speculative", default_source="design: on: checkpoint MTP head is lossless (spec on == spec off), Qwen3.5 family; PERF_TREND.md")
 _add("YUNSHU_SPEC_CALIBRATE", "bool", True, "Qwen3.5-family VLMs: when the automatic choice would be the checkpoint MTP head, decode a short greedy request with the head and with the head suspended at the first warm-up (in this process: no second model load), keep the faster (spec on == spec off, so this is lossless) and remember it per device + checkpoint + engine version; later loads read the verdict and a checkpoint measured plain never loads its head. Off: the static per-shape table (arch MEASURED_MTP_LOSS) decides.", "speculative", default_source="design: lossless choice by measurement; 0.8B MTP 81.9 vs plain 243.5 tok/s, 2B 30.6 vs 107.2, 9B 62.4 vs 72.5 (invcost-svs3/4)")
 _add("YUNSHU_DRAFT", "path", None, "Qwen3.5-family VLMs: speculative draft override. A DFlash drafter directory; 'mtp' forces the checkpoint MTP head; 'dmtp' (or 'mtp+dflash') runs the MTP head and a matching DFlash2 drafter together on Flash-Next, each round taking whichever measures faster on your text (a training-free combination of the two, not the trained-adapter DMTP of arXiv 2611.37561); 'off' disables drafting. Unset: the choice is per model type (arch MEASURED_DRAFT, each entry cites its A/B run): qwen3_5 uses a matching DFlash2 drafter when one is in the models dir or the Hugging Face cache; Flash-Next (qwen4) uses the checkpoint MTP head; a type with no entry takes the MTP head, then a drafter on disk if there is no head (batch-invariant verify, spec on == spec off). Which mode is fastest depends on the model, the machine and the kind of text: `yunshu tune spec MODEL` measures off, MTP and DFlash2 on your model and `--write` saves the winner here (the console's model page runs the same command).", "speculative", default_source="off: unset = auto DFlash2 drafter if present else MTP head")
 _add("YUNSHU_MTP_BLOCK_SIZE", "int", None, "Draft block size (DFlash: the ceiling its acceptance-driven depth stays under). Unset: 2 for Flash-Next (qwen4) MTP, 6 for other MTP, the drafter's trained block for DFlash, 5 (4 drafts) for the generic-layer DSpark head, 3 (2 drafts) for the generic-layer MTP head.", "speculative", minimum=2, default_source="measured: default 6 (MTP) kept after the spec-k8-copyrows probe; Flash-Next / Qwen4 2 checked 2026-12-11 (Qwen4-35B-A3B, 1K prose/code/math + code c8, 3 reps, quiet: block 3 and 4 within -6..+1.5% of 2, math -12% at 3)")
@@ -500,6 +500,7 @@ _LIVE = frozenset(
         "YUNSHU_REALTIME_TURN_MODEL",
         "YUNSHU_REALTIME_TURN_SESSIONS",
         "YUNSHU_REALTIME_AUDIO_INPUT",
+        "YUNSHU_TTS_STREAM_INTERVAL",
         "YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES",
         "YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS",
         "YUNSHU_AUX_SLICE_MS",
@@ -568,7 +569,6 @@ _RELOAD = frozenset(
         "YUNSHU_MAX_LORAS",
         "YUNSHU_TRUST_REMOTE_CODE",
         "YUNSHU_WARM_PROMPTS",
-        "YUNSHU_AUXILIARY_SCHEDULING",
         "YUNSHU_DECODE_TAIL_SHARE",
         "YUNSHU_DEFAULT_MAX_TOKENS",
         "YUNSHU_SAMPLING_DEFAULTS",
@@ -1045,7 +1045,10 @@ def get(name: str) -> Any:
     s = REGISTRY[name]
     if text is None:
         if s.type == "path" and isinstance(s.default, str):
-            # "~/..." defaults name the user's home, never a directory called "~".
+            # defaults under "~/.yunshu" follow the state directory (``YUNSHU_HOME``); other "~/..." defaults name
+            # the user's home, never a directory called "~".
+            if s.default.startswith("~/.yunshu/"):
+                return str(state_dir() / s.default.removeprefix("~/.yunshu/"))
             return os.path.expanduser(s.default)
         return s.default
     return _parse(s, text)
@@ -1161,11 +1164,3 @@ def effective(include: tuple[str, ...] = ("stable",)) -> list[dict[str, Any]]:
             }
         )
     return rows
-
-
-def scheduling_enabled(name: str, *, qualified: bool = False) -> bool:
-    """Resolve a stable scheduler override against the loaded backend's qualification."""
-    if name != "YUNSHU_AUXILIARY_SCHEDULING":
-        raise KeyError(name)
-    _, source = raw(name)
-    return qualified if source == "default" else get_bool(name)
