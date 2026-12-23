@@ -464,6 +464,7 @@ async def summarize(
     model: str,
     messages: list[dict],
     tools: list[dict] | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[str, dict]:
     """Ask this server (loopback chat completions, same model) to summarize ``messages``
     (which already end with the summarize instruction)."""
@@ -482,6 +483,8 @@ async def summarize(
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "none"
+    if cache_salt:  # the history is the caller's: it is read and stored under the caller's salt only
+        body["cache_salt"] = cache_salt
     async with _client(request) as c:
         r = await c.post("/v1/chat/completions", json=body)
     if r.status_code != 200:
@@ -572,6 +575,7 @@ async def summarize_history(
     guidance: str | None = None,
     tools: list[dict] | None = None,
     progress: Callable[[int, int], None] | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[str, dict]:
     """Summary of ``entries``. One call when the whole history fits the model window (the
     messages are the prompt prefix, so the cache the conversation built is reused); otherwise
@@ -609,7 +613,7 @@ async def summarize_history(
             cut = bounds[lo - 1]
         if progress:
             progress(n, MAX_SUMMARY_PASSES)
-        text, u = await summarize(request, model, build(cut), ctools)
+        text, u = await summarize(request, model, build(cut), ctools, cache_salt)
         _add_usage(usage, u)
         pending = pending[cut:]
         if not pending:
@@ -691,6 +695,7 @@ async def compact_entries(
     tools: list[dict] | None = None,
     progress: Callable[[int, int], None] | None = None,
     threshold: int | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[list[dict], dict]:
     """Kept user/developer messages and still-unanswered calls verbatim, then one ``compaction``
     item; plus the usage."""
@@ -712,7 +717,7 @@ async def compact_entries(
         model,
     )
     summary, usage = await summarize_history(
-        request, model, entries, instructions, guidance, tools, progress
+        request, model, entries, instructions, guidance, tools, progress, cache_salt
     )
     registry = request.app.state.registry
     pairs = latest_pairs(
@@ -755,6 +760,7 @@ async def _triggered_compaction(req, request: Request, items: list[dict]) -> Any
             entries,
             req.instructions,
             tools=_tool_dicts(req),
+            cache_salt=req.cache_salt,
         )
 
     head = {
@@ -1075,6 +1081,7 @@ async def run_stateful_response(req, request: Request, inner):
                     req.instructions,
                     tools=_tool_dicts(req),
                     threshold=thr,
+                    cache_salt=req.cache_salt,
                 )
                 compaction = out[-1]
                 items = out[:-1] + [
@@ -1139,6 +1146,7 @@ def _compacting_stream(
                 tools=_tool_dicts(req),
                 threshold=_threshold(req),
                 progress=lambda n, total: marks.append((n, total)),
+                cache_salt=req.cache_salt,
             )
         )
         yield b": compacting conversation\n\n"
@@ -1294,7 +1302,12 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
     # ``instructions`` is the conversation's own system prompt (as in POST /responses; Codex sends
     # its base instructions here), so it leads the summary request and shares the prefix cache.
     out, usage = await compact_entries(
-        request, model, entries, instructions, tools=tools
+        request,
+        model,
+        entries,
+        instructions,
+        tools=tools,
+        cache_salt=body.get("cache_salt"),
     )
     return {
         "id": f"resp_{secrets.token_hex(12)}",
