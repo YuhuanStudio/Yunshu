@@ -168,7 +168,9 @@ async def recent_requests(
         # Finished rows pushed out of the full ring since start (oldest dropped first).
         "dropped": registry.dropped,
         # Rows between the reader's ``after_seq`` and the oldest row still in the ring: lost to this reader.
-        "missed": registry.missed_since(after_seq),
+        "missed": registry.missed_since(after_seq)
+        if admin and model is None and since is None
+        else None,
         # The cursor: a reader keeps ``latest_seq`` and asks for ``after_seq`` next time;
         # a changed ``boot_id`` means the engine restarted and the sequence started over.
         "boot_id": BOOT_ID,
