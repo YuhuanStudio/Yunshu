@@ -161,7 +161,9 @@ def test_pressure_shortfall():
     gate.state["h"] = host(4.0)
     assert gate.pressure_shortfall() == 2 * GIB
     gate.state["h"] = host(10.0, level=2)
-    assert gate.pressure_shortfall() == 3 * GIB
+    assert gate.pressure_shortfall() == 0  # nothing is missing
+    gate.state["h"] = host(4.0, level=2)
+    assert gate.pressure_shortfall() == 2 * GIB
 
 
 # --------------------------------------------------------------- runner integration
@@ -240,19 +242,19 @@ def test_shed_idle_when_headroom_is_fine():
 
 
 def test_apc_shed_ram_drops_oldest_exact_entries_first(monkeypatch):
-    import collections
     import threading
 
     import mlx_vlm.apc as apc
 
     from yunshu_engine.apc_manager import YunshuAPCManager
+    from yunshu_engine.cache_observation import ObservedCache
 
     monkeypatch.setattr(apc, "_cache_nbytes", lambda cache: cache["n"])
     m = YunshuAPCManager.__new__(YunshuAPCManager)
     m.lock = threading.RLock()
-    m._exact_cache = collections.OrderedDict(
-        (k, SimpleNamespace(prompt_cache={"n": GIB})) for k in "abc"
-    )
+    m._exact_cache = ObservedCache(SimpleNamespace(event=lambda *a: None, reason=""))
+    for k in "abc":
+        m._exact_cache[k] = SimpleNamespace(prompt_cache={"n": GIB}, token_ids=())
     m._free_head = None
     m.stats = SimpleNamespace(evictions=0, memory_evictions=0)
     assert m.shed_ram(int(1.5 * GIB)) == 2 * GIB

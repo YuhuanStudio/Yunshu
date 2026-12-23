@@ -7,6 +7,7 @@ passed in); the slice loop the runner runs on is ``slice_host.SliceHost``.
 
 from __future__ import annotations
 
+import functools
 import logging
 from typing import Any
 
@@ -20,6 +21,13 @@ logger = logging.getLogger(
 # YUNSHU_APC_PERSIST=store: a tip that adds fewer tokens than this to what is on disk is not rewritten (a crash
 # re-prefills at most this many; estimated from a replay of a week of logged writes to save 54% of the bytes written; not measured)
 PERSIST_MIN_GAIN_TOKENS = 8192
+
+
+def reclaim_apc(apc, want: int) -> int:
+    """The ledger's APC source: bytes the SSD writer still holds are on their way, and asked again at once (as the
+    ledger does after a shed that "freed") it would empty the tier."""
+    rest = want - getattr(apc, "coming_bytes", lambda: 0)()
+    return int(apc.shed_ram(rest)) if rest > 0 else 0
 
 
 def note_missing_mtp_head(problem: str | None) -> None:
@@ -468,7 +476,6 @@ def build_batch_runner(eng: Any, model_path: str):
         apc_admit=eng._apc_capacity_allows,
         draft_kind=draft_kind,
         executor=eng._executor,
-        prefix_invariant=eng._prefix_invariant_dispatch,
         head_drafter=head,
     )
     runner.clear_on_idle = bool(getattr(eng, "_mx_large_model", False))
@@ -597,7 +604,10 @@ def build_batch_runner(eng: Any, model_path: str):
             runner._audio_cache_scope()
     if apc is not None:
         runner.register_ledger_source(
-            f"apc_ram:{owner}", apc.evictable_bytes, apc.shed_ram, order=1
+            f"apc_ram:{owner}",
+            apc.evictable_bytes,
+            functools.partial(reclaim_apc, apc),
+            order=1,
         )
     if (
         runner.memory_gate is not None
