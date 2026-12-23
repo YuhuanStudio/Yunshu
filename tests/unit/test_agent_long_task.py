@@ -143,3 +143,9 @@ def test_the_remote_compaction_arm_wants_an_answered_trigger(tmp_path):
     assert lt.compacted([dict(turns=[lt.turn_report("a", [row])])])
     failed = lt.request_row(dict(rec, status=400, resp_body="no"))
     assert not lt.compacted([dict(turns=[lt.turn_report("a", [failed])])])
+
+
+def test_the_remote_arm_asks_nothing_about_a_picture_it_never_showed():
+    turns = lt.remote_turns()
+    assert [t["name"] for t in turns] == list(lt.REMOTE_TURNS)
+    assert not any("pic" in t["prompt"] or t.get("image") for t in turns)

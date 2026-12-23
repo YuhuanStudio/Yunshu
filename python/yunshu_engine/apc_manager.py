@@ -3479,6 +3479,10 @@ class _Coordinator(APCCoordinator):
                 != digest
             ):
                 continue  # another prompt: its stored reply cache is not this prompt's prefix
+            if self.manager.holds_longer_prefix(token_ids, extra_hash, n):
+                # an older turn's reply (a later one was not stored: a cancel, another row still
+                # decoding) must not hide the longer checkpoint the canonical lookup finds
+                break
             cache, got = self.manager.lookup_exact_cache(
                 token_ids,
                 extra_hash=extra_hash,
@@ -6286,6 +6290,17 @@ class YunshuAPCManager(APCManager):
             for n in boundaries
             if self.align_prefill_boundary(n) > 0
         }
+
+    def holds_longer_prefix(self, token_ids, extra_hash, n: int) -> bool:
+        """Whether RAM holds a checkpoint longer than ``n`` that is a strict prefix of this prompt."""
+        tokens = tuple(map(int, token_ids))
+        with self.lock:
+            return any(
+                entry.extra_hash == extra_hash
+                and n < len(entry.token_ids) < len(tokens)
+                and starts_with(tokens, entry.token_ids)
+                for entry in self._exact_cache.values()
+            )
 
     def _canonical_bounds(self, tokens, extra_hash, maximum, minimum, policy):
         _, stride, final, head, semantic, tail = policy
