@@ -30,6 +30,7 @@ from fastapi import WebSocket, WebSocketDisconnect
 from yunshu_engine import settings
 from yunshu_engine.sse_frames import SSEFramer
 
+from .security import outward
 from .x_yunshu import sanitize_request_id
 
 logger = logging.getLogger(__name__)
@@ -223,6 +224,9 @@ class Job:
         self.response_id: str | None = None
 
 
+_MAX_EPHEMERAL = 512  # half of the response store
+
+
 class Connection:
     """Server side of one multiplexing WebSocket."""
 
@@ -239,12 +243,21 @@ class Connection:
         self._pinger: asyncio.Task | None = None
         self._ephemeral_ids: list[str] = []
 
-    def _drop_ephemeral(self, keep_last: bool) -> None:
-        """Forget the ``store: false`` responses of this socket (all, or all but the newest)."""
+    def _keep_ephemeral(self, response_id: str) -> None:
+        """One socket's ``store: false`` responses share the response store with everyone's stored
+        ones: past its share the oldest goes."""
         from . import stored_responses
 
-        drop = self._ephemeral_ids[:-1] if keep_last else self._ephemeral_ids
-        self._ephemeral_ids = self._ephemeral_ids[-1:] if keep_last else []
+        self._ephemeral_ids.append(response_id)
+        while len(self._ephemeral_ids) > _MAX_EPHEMERAL:
+            stored_responses.delete_stored_response(self._ephemeral_ids.pop(0))
+
+    def _drop_ephemeral(self) -> None:
+        """Forget the ``store: false`` responses of this socket, when it closes: until then every one
+        may be a hop of a ``previous_response_id`` chain (each holds only its own turn)."""
+        from . import stored_responses
+
+        drop, self._ephemeral_ids = self._ephemeral_ids, []
         for rid in drop:
             stored_responses.delete_stored_response(rid)
 
@@ -318,7 +331,7 @@ class Connection:
                     tasks.append(job.task)
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
-            self._drop_ephemeral(keep_last=False)
+            self._drop_ephemeral()
             side = [t for t in (self._pinger, self._writer) if t]
             for t in side:
                 t.cancel()
@@ -505,6 +518,8 @@ class Connection:
         for name in _FORWARD_HEADERS:
             if name in src:
                 h.append((name.encode(), src[name].encode("latin-1")))
+        if outward.lan_in_open_mode(self.ws):
+            h.append((outward.HEADER.encode(), b"1"))
         if "authorization" not in src:
             token = self.ws.query_params.get("token")
             if token:
@@ -608,12 +623,9 @@ class Connection:
             if job.ephemeral and job.response_id:
                 from . import stored_responses
 
-                # Only a response that reached the store replaces the kept one: a turn
-                # that was cancelled or failed after response.created has nothing to
-                # chain from, and evicting the last good response would break the next turn.
+                # One cancelled or failed after response.created never reached the store.
                 if stored_responses.get_stored_response(job.response_id) is not None:
-                    self._ephemeral_ids.append(job.response_id)
-                    self._drop_ephemeral(keep_last=True)
+                    self._keep_ephemeral(job.response_id)
             if job.stream_id is not None and not any(
                 j.stream_id == job.stream_id for j in self.jobs.values()
             ):

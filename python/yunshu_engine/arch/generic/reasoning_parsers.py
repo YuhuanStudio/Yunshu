@@ -202,6 +202,44 @@ _REGISTRY: dict[str, type[ReasoningParser]] = {
 }
 
 
+def declared_family(template: str, model_type: str) -> str | None:
+    """The parser family the checkpoint declares: the reasoning markers its chat template writes, else its
+    ``model_type``; None when neither says (the name is then the last resort)."""
+    if "<|channel|>" in template and "<|message|>" in template:
+        return "harmony"
+    for marker, family in _TEMPLATE_MARKERS:
+        if marker in template:
+            return family
+    for prefix, family in _MODEL_TYPES:
+        if model_type.startswith(prefix):
+            return family
+    # a template that writes think tags, on an architecture that names no family of its own
+    if "<think>" in template:
+        return "llama" if model_type in ("llama", "mllama") else "generic"
+    return None
+
+
+_TEMPLATE_MARKERS: tuple[tuple[str, str], ...] = (
+    ("<|channel>", "gemma"),
+    ("<start_think", "gemma"),
+    ("[THINK]", "mistral"),
+    ("<|START_THINKING|>", "cohere"),
+)
+# architectures that are one family (``llama`` / ``mistral`` are shared by unrelated finetunes: not here)
+_MODEL_TYPES: tuple[tuple[str, str], ...] = (
+    ("qwen", "qwen"),
+    ("deepseek", "deepseek"),
+    ("glm", "glm"),
+    ("gemma", "gemma"),
+    ("gpt_oss", "harmony"),
+    ("yunmo", "harmony"),
+    ("internvl", "internvl"),
+    ("phi3", "phi"),
+    ("phi4", "phi"),
+    ("cohere", "cohere"),
+)
+
+
 _MODEL_FAMILY_HINTS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"qwen", re.IGNORECASE), "qwen"),
     (re.compile(r"deepseek", re.IGNORECASE), "deepseek"),

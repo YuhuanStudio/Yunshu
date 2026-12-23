@@ -127,3 +127,14 @@ class StreamingLogMel:
             + c.norm_offset
         ) / c.norm_scale
         return np.pad(block, ((0, 0), (first - lo, 0)))
+
+
+def log_mel(pcm: np.ndarray, calibration: MelCalibration) -> np.ndarray:
+    """Normalised ``[128, frames]`` of one whole clip: the streaming front end fed once."""
+    stream = StreamingLogMel(calibration)
+    stream.append(pcm)
+    frames = stream._frames
+    c = calibration
+    return ((np.maximum(frames, c.floor) + c.norm_offset) / c.norm_scale).astype(
+        np.float32
+    )

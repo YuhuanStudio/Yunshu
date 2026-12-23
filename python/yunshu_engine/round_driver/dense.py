@@ -481,7 +481,9 @@ class DenseBatch(DecodeSet):
         return None
 
     def abort_window(self, row: Any) -> None:
-        return None
+        """Forget the window's positions: the forward counts them before the layers run."""
+        if id(row) in self._len:
+            self._len[id(row)] = int(row.n)
 
     def commit_window(self, row: Any, path: Any) -> None:
         u = len(path)

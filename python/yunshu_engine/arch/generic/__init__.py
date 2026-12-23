@@ -74,8 +74,6 @@ TRAITS: dict[str, Traits] = {
     # banded_additive_mask) and a second copy when it appends the sink column: a 2048-token chunk against 131K keys is
     # 24 heads x 2048 x 131K x 2 B = 12.9 GB twice. The atom size bounds that transient (measured 11-30, see HANDOFF).
     "inkling": Traits(prefill_chunk=512),
-    # GLM chat templates share the generic <tool_call> marker; the model name picks the GLM format
-    "glm": Traits(name_hints=("glm",), tool_format="glm47"),
     # Qwen3.5: the backbone the Clef joint schema head is defined on
     "qwen3_5": Traits(joint_head=True),
     # DeepSeek V4: the official 0731 chat encoder replaces the template and owns message shaping
@@ -83,7 +81,6 @@ TRAITS: dict[str, Traits] = {
     # Gemma 4: thinking off unless asked (its template opens a thought channel otherwise); assistant drafter
     "gemma4": Traits(
         thinking_default=False,
-        name_hints=("gemma-4",),
         assistant_setting="YUNSHU_GEMMA4_ASSISTANT",
     ),
     # GLM-5.3: a one-layer MTP head (num_nextn_predict_layers=1): eh_proj / enorm / hnorm / norm + one decoder block

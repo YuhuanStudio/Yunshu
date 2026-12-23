@@ -158,9 +158,12 @@ def test_tool_calls_have_object_arguments(client):
                 "messages": [{"role": "user", "content": "w?"}],
             },
         )
-        last = [json.loads(line) for line in r.text.splitlines()][-1]
-        tc = last["message"]["tool_calls"][0]["function"]
+        chunks = [json.loads(line) for line in r.text.splitlines()]
+        [called] = [c for c in chunks if c["message"].get("tool_calls")]
+        tc = called["message"]["tool_calls"][0]["function"]
         assert tc == {"name": "get_weather", "arguments": {"city": "Paris"}}
+        # streamed calls arrive before the final chunk, as Ollama sends them
+        assert called["done"] is not stream and chunks[-1]["done"] is True
 
 
 def test_tool_result_messages_are_translated(client):
@@ -477,3 +480,25 @@ def test_num_predict_unset_or_unlimited_sends_no_max_tokens(client, num_predict)
     )
     assert r.status_code == 200
     assert "max_tokens" not in client.seen[-1]
+
+
+def test_ps_says_when_a_loaded_model_unloads(client, monkeypatch):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    class Manager:
+        def __init__(self, left):
+            self.left = left
+            self.entry = SimpleNamespace(model_id="demo-4bit", is_loaded=True)
+
+        def list_entries(self):
+            return [self.entry]
+
+        def expires_in(self, entry):
+            return self.left
+
+    for left, low, high in ((300.0, 250, 350), (None, 10**8, 10**11)):
+        monkeypatch.setattr(registry(), "model_manager", Manager(left))
+        [m] = client.get("/api/ps").json()["models"]
+        at = datetime.fromisoformat(m["expires_at"].replace("Z", "+00:00"))
+        assert low < (at - datetime.now(UTC)).total_seconds() < high

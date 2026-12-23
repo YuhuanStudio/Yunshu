@@ -32,6 +32,7 @@ class _Row:
     copy_run: bool
     propose_s: float
     cache: Any
+fallbacks: Any
 class RoundDriver:
     batch: Any
     copy_rows: Any

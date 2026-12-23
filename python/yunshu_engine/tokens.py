@@ -100,6 +100,7 @@ def count_message_tokens(
     tokenizer=None,
     media_counter=None,
     text_counter: Callable[[str, Any], int] | None = None,
+    audio_counter: Callable[[dict], int] | None = None,
 ) -> int:
     """Count total tokens across a list of chat messages.
 
@@ -137,7 +138,11 @@ def count_message_tokens(
                         # Audio cost varies with duration; a fixed non-zero estimate
                         # stops an audio prompt silently counting 0 and bypassing
                         # context/prefill validation.
-                        total += IMAGE_TOKEN_ESTIMATE
+                        total += (
+                            audio_counter(part)
+                            if audio_counter
+                            else IMAGE_TOKEN_ESTIMATE
+                        )
                 elif isinstance(part, str):
                     total += count_text(part, tokenizer)
         # Account for tool_calls in assistant messages

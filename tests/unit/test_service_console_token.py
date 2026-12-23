@@ -21,7 +21,7 @@ def test_no_keys_means_no_console_credential(tmp_path, monkeypatch):
     assert read_console_token() is None
 
 
-def test_keyed_engine_gets_a_private_admin_credential_for_the_console(
+def test_keyed_engine_gets_a_private_infer_credential_for_the_console(
     tmp_path, monkeypatch
 ):
     keys = _home(tmp_path, monkeypatch)
@@ -30,13 +30,14 @@ def test_keyed_engine_gets_a_private_admin_credential_for_the_console(
     assert dest == console_token_path(keys)
     assert stat.S_IMODE(dest.stat().st_mode) == 0o600
     secret = read_console_token(keys)
-    assert KeyFileReader(keys).has_scope(secret, "admin")
+    assert KeyFileReader(keys).has_scope(secret, "infer")
+    assert not KeyFileReader(keys).has_scope(secret, "admin")
     # a second install keeps the working credential; a dead one is replaced
     assert service.ensure_console_token() is None
     assert read_console_token(keys) == secret
     dest.write_text("ysk-stale")
     assert service.ensure_console_token() == dest
-    assert KeyFileReader(keys).has_scope(read_console_token(keys), "admin")
+    assert KeyFileReader(keys).has_scope(read_console_token(keys), "infer")
 
 
 def test_the_secret_is_never_in_the_plist(tmp_path, monkeypatch):
@@ -63,4 +64,7 @@ def test_console_reads_the_credential_when_no_token_is_configured(
     monkeypatch.setattr(console_app, "open_store", lambda: None)
     monkeypatch.setattr(console_app, "create_app", lambda *a, **kw: None)
     console_app.build_from_settings("http://127.0.0.1:8000")
-    assert seen["token"] == read_console_token(keys)
+    # the recorder sends no key where the engine reads this Mac in full
+    url = "http://127.0.0.1:8000"
+    assert seen["token"](url, "/v1/yunshu/status") is None
+    assert seen["token"](url, "/v1/models") == read_console_token(keys)

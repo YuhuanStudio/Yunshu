@@ -28,6 +28,12 @@ CONFIG = {
 }
 
 
+class _Prev:
+    """The job of a held reply (weakly referenceable, as ``_Job`` is)."""
+
+    ids, generated = [7], [8]
+
+
 def host(avail_gib, swap_gib=0.0, level=1, total=128):
     return ma.HostMemory(total * GIB, int(avail_gib * GIB), int(swap_gib * GIB), level)
 
@@ -99,9 +105,13 @@ def test_estimate_counts_kv_and_chunk_attention_workspace():
     assert gate.estimate(n, 100, cached_tokens=n) == (n + 100) * 1000
 
 
-def test_gate_idle_server_always_admits():
-    gate = make_gate(host(0.5))
-    assert gate.decide(50 * GIB, 0, any_active=False).admit
+def test_gate_idle_server_follows_the_same_rule():
+    gate = make_gate(host(8.0))
+    assert gate.decide(1 * GIB, 0, any_active=False).admit
+    d = gate.decide(50 * GIB, 0, any_active=False)
+    assert not d.admit and not d.refuse and d.short_bytes > 0
+    late = gate.decide(50 * GIB, 0, any_active=False, waited_s=ma.IDLE_WAIT_S)
+    assert late.refuse and late.busy
 
 
 def test_gate_holds_when_no_headroom_and_reports_reason():
@@ -190,7 +200,7 @@ def test_runner_holds_then_admits_and_reports_wait():
     gate = make_gate(host(7.0))
     r = _runner(gate)
     running = _job(10_000, 2000)
-    assert r._memory_wait(running, []) is False  # idle: admitted
+    assert r._memory_wait(running, []) is False  # idle and it fits: admitted at once
     waiting = _job(20_000, 1000)  # ~0.5 GiB KV + 2.3 GiB scores: 7 - 2.8 < 6
     assert r._memory_wait(waiting, [running]) is True
     assert (
@@ -294,7 +304,7 @@ def _pending_reply(r, nbytes):
     cache = _Cache(nbytes)
     r._decode_pending = (
         SimpleNamespace(),
-        SimpleNamespace(ids=[7], generated=[8]),
+        _Prev(),
         [cache],
         None,
     )
@@ -365,7 +375,7 @@ def test_the_release_frees_a_reply_cache_while_its_idle_timer_is_still_pending(
     ref = weakref.ref(cache)
     r._defer_decode_cache(
         SimpleNamespace(gen=SimpleNamespace(apc=None)),
-        SimpleNamespace(ids=[7], generated=[8]),
+        _Prev(),
         caches=[cache],
     )
     del cache
@@ -809,7 +819,7 @@ def test_held_bytes_count_the_arrays_of_a_cache_without_nbytes():
     r = _runner(gate)
     r._decode_pending = (
         SimpleNamespace(),
-        SimpleNamespace(ids=[7], generated=[8]),
+        _Prev(),
         [_KVOnly()],
         None,
     )
@@ -853,7 +863,7 @@ def test_the_store_the_finished_reply_still_owes_is_committed_to_every_other_hos
     assert r.ledger.committed_bytes() == 0
     r._decode_pending = (
         SimpleNamespace(),
-        SimpleNamespace(ids=[7], generated=[8]),
+        _Prev(),
         [_KV()],
         None,
     )

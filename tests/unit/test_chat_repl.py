@@ -9,6 +9,7 @@ import json
 import subprocess
 import sys
 
+import httpx
 import pytest
 from rich.console import Console
 from typer.testing import CliRunner
@@ -91,6 +92,18 @@ def test_stream_events_split_reasoning_content_tools_and_stats(server):
     )
     assert turn.stats["decode_tps"] == 55.5 and turn.finish_reason == "tool_calls"
     assert server.requests[0]["stream_options"] == {"include_usage": True}
+
+
+def test_stream_without_done_is_an_error(monkeypatch):
+    response = httpx.Response(200, content=b'data: {"choices": []}\n\n')
+
+    @contextlib.contextmanager
+    def stream(*args, **kwargs):
+        yield response
+
+    monkeypatch.setattr(httpx, "stream", stream)
+    with pytest.raises(ChatError, match=r"without the \[DONE\] end mark"):
+        list(stream_turn("http://example.test", {"model": "m", "messages": []}, Turn()))
 
 
 def test_error_status_is_a_chat_error_with_the_server_message(server):
@@ -442,6 +455,21 @@ def test_piped_input_answers_once_in_plain_text(server):
     ]
 
 
+def test_piped_input_without_done_exits_one(server, monkeypatch):
+    response = httpx.Response(200, content=b'data: {"choices": []}\n\n')
+
+    @contextlib.contextmanager
+    def stream(*args, **kwargs):
+        yield response
+
+    monkeypatch.setattr(httpx, "stream", stream)
+    res = CliRunner().invoke(
+        app, ["chat", "--url", server.url, "-m", "fake-small"], input="hello\n"
+    )
+    assert res.exit_code == 1
+    assert "without the [DONE] end mark" in " ".join(res.output.split())
+
+
 # ── rendering ─────────────────────────────────────────────────────────────────────────────────────
 
 
@@ -557,3 +585,54 @@ def test_slash_completion_lists_commands_and_models():
 
     assert texts("/mo") == ["/model"] and "/save" in texts("/s")
     assert texts("/model fake-v") == ["fake-vlm"] and texts("hello") == []
+
+
+@pytest.mark.parametrize("partial", ["half an answ", ""])
+def test_a_lost_connection_keeps_the_conversation(monkeypatch, partial):  # B-088
+    def stream(url, payload, turn):
+        if partial:
+            turn.content += partial
+            yield "content", partial
+        raise ChatError("the connection was lost")
+
+    monkeypatch.setattr(chat_repl, "stream_turn", stream)
+    session = Session(model="m", url="http://127.0.0.1:18999")
+    session.add_user("question")
+    out = chat_repl.run_turn(session, Console(file=io.StringIO()), plain=True)
+    if partial:
+        assert [m["content"] for m in session.messages] == ["question", partial]
+        assert out.refill == ""
+    else:
+        assert session.messages == [] and out.refill == "question"
+
+
+def test_a_reset_stream_is_a_chat_error(monkeypatch):
+    def reset(*a, **kw):
+        raise httpx.ReadError("reset")
+
+    monkeypatch.setattr(httpx, "stream", reset)
+    with pytest.raises(ChatError, match="connection was lost"):
+        list(stream_turn("http://127.0.0.1:18999", {}, Turn()))
+
+
+def test_a_cut_answer_and_a_bad_save_path_are_said(monkeypatch, tmp_path):
+    def stream(url, payload, turn):
+        turn.content, turn.finish_reason = "a", "length"
+        yield "content", "a"
+
+    monkeypatch.setattr(chat_repl, "stream_turn", stream)
+    session = Session(model="m", url="http://127.0.0.1:18999")
+    session.add_user("q")
+    out = io.StringIO()
+    console = Console(file=out, width=200)
+    chat_repl.run_turn(session, console)
+    assert "token limit" in out.getvalue()
+    (tmp_path / "file").write_text("x")
+    chat_repl.handle_command(session, console, f"/save {tmp_path}/file/chat")
+    assert "Not saved" in out.getvalue() and len(session.messages) == 2
+
+
+@pytest.mark.parametrize("thinking", [True, False])
+def test_the_thinking_switch_is_always_sent(thinking):  # B-091
+    session = Session(model="m", url="u", thinking=thinking)
+    assert session.payload()["enable_thinking"] is thinking

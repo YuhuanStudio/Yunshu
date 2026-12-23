@@ -14,7 +14,7 @@ from yunshu_gateway.sandbox import containers, repl
 assert repl._pool is None and containers._delete_hooks == []
 pool = repl.get_pool()
 assert repl.get_pool() is pool
-assert containers._delete_hooks == [pool.drop]
+assert containers._delete_hooks == [pool.forget]
 print("ok")
 """
 

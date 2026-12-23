@@ -10,8 +10,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import typer
 from rich.console import Console
 from rich.text import Text
+
+from yunshu_engine.settings import mask_url_userinfo
 
 from ._client import Gateway, GatewayError
 from .chat_render import PlainRenderer, StreamRenderer, format_stats
@@ -60,6 +63,7 @@ class Outcome:
     resend: bool = False  # /retry, /result: run the conversation again
     # text to put back in the input line (a question the server could not answer)
     refill: str = ""
+    failed: bool = False  # the server did not give a whole answer
 
 
 def is_command(line: str) -> bool:
@@ -68,7 +72,7 @@ def is_command(line: str) -> bool:
 
 
 def _err(console: Console, message: str) -> None:
-    console.print(Text(message, style="red"))
+    console.print(Text(mask_url_userinfo(message), style="red"))
 
 
 def _info(console: Console, message: str) -> None:
@@ -159,7 +163,10 @@ def handle_command(session: Session, console: Console, line: str) -> Outcome:
     elif cmd == "/result":
         return _cmd_result(session, console, arg)
     elif cmd == "/save":
-        _info(console, f"Saved to {save_chat(session, arg or None)}")
+        try:
+            _info(console, f"Saved to {save_chat(session, arg or None)}")
+        except OSError as exc:
+            _err(console, f"Not saved: {exc}")
     elif cmd == "/load":
         _cmd_load(session, console, arg)
     elif cmd == "/stats":
@@ -323,18 +330,35 @@ def run_turn(session: Session, console: Console, *, plain: bool = False) -> Outc
         return Outcome()
     except ChatError as exc:
         renderer.finish()
+        if turn.content:  # part of the answer is on screen: keep it, and the question
+            session.messages.append({"role": "assistant", "content": turn.content})
+            _err(
+                console,
+                f"The answer was cut off ({exc}). The part above stays in the conversation; "
+                "/retry asks again.",
+            )
+            return Outcome(failed=True)
         text = session.drop_unanswered_user()
         if exc.connect:
             _err(
                 console,
-                f"Cannot reach the server at {session.url}. Start it with `yunshu serve`; your message is back in the input line.",
+                f"Cannot reach the server at {mask_url_userinfo(session.url)}. Start it with `yunshu serve`; your message is back in the input line.",
             )
         elif exc.status:
             _err(console, f"The server answered {exc.status}: {exc}")
         else:
             _err(console, str(exc))
-        return Outcome(refill=text)
+        return Outcome(refill=text, failed=True)
     session.record_turn(turn)
+    if turn.finish_reason == "length":
+        note = (
+            f"The answer stopped at the {session.max_tokens}-token limit "
+            "(/set max_tokens <n> or --max-tokens raises it)."
+        )
+        if plain:  # stdout is the answer
+            typer.echo(note, err=True)
+        else:
+            _info(console, note)
     if not plain:
         console.print(Text(stats_line(session, turn), style="dim"))
     return Outcome()

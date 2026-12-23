@@ -121,13 +121,11 @@ def test_the_restack_gate_declines_on_measured_misses_and_resumes_on_hits():
     # launch saves. The gate reads the decaying miss rate fed by _stacked (tag "verify", slot 0)
     # — never the row count — and the fallback is the bit-identical per-row loop.
     saved = dict(qwen4_gdn._STATE)
-    saved_stacks = dict(qwen4_gdn._STACKS)
     try:
         for k in list(qwen4_gdn._STATE):
             if k.startswith("stack_verify_s0") or k == "verify_restack_gate_declines":
                 del qwen4_gdn._STATE[k]
         layer = SimpleNamespace()
-        qwen4_gdn._STACKS.pop(id(layer), None)
 
         def miss_call():
             # a replaced entry: a fresh array every call, so the memo identity check never hits
@@ -144,7 +142,7 @@ def test_the_restack_gate_declines_on_measured_misses_and_resumes_on_hits():
         # hits feed the EMA down: a steady hit rate re-enables the launch (adaptive both ways)
         stacked = mx.zeros((2, C))
         parts = [stacked[i : i + 1] for i in range(2)]
-        qwen4_gdn._STACKS[id(layer)] = {0: (parts, stacked)}
+        qwen4_gdn._memo(layer)[0] = (parts, stacked)
         caches = [{0: p} for p in parts]
         for _ in range(200):
             assert qwen4_gdn._stacked(layer, 0, caches, "verify") is stacked
@@ -157,8 +155,6 @@ def test_the_restack_gate_declines_on_measured_misses_and_resumes_on_hits():
     finally:
         qwen4_gdn._STATE.clear()
         qwen4_gdn._STATE.update(saved)
-        qwen4_gdn._STACKS.clear()
-        qwen4_gdn._STACKS.update(saved_stacks)
 
 
 def test_verify_dispatch_mode_reports_the_gates_current_path():

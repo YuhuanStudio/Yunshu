@@ -14,6 +14,7 @@ export function useRecorder() {
   const [seconds, setSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const finish = useRef<((b: Blob) => void) | null>(null);
+  const alive = useRef(true);
 
   const start = useCallback(async () => {
     setError(null);
@@ -23,6 +24,11 @@ export function useRecorder() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!alive.current) {
+        // closed while the browser was still asking
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       const mr = new MediaRecorder(stream);
       chunks.current = [];
       mr.ondataavailable = (e) => e.data.size && chunks.current.push(e.data);
@@ -51,13 +57,14 @@ export function useRecorder() {
       }),
     [],
   );
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       window.clearInterval(timer.current);
       if (rec.current?.state === "recording") rec.current.stop();
-    },
-    [],
-  );
+    };
+  }, []);
   return { recording, seconds, error, start, stop };
 }
 

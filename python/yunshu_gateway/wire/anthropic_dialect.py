@@ -4,6 +4,7 @@ rules and the error envelope."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -30,6 +31,7 @@ from .parsers.anthropic import parse as _parse_anthropic
 from .parsers.anthropic_messages import (
     convert_messages,
     extract_text,
+    inline_staged,
     unlink_staged,
 )
 from .request import RequestError
@@ -266,6 +268,16 @@ def expand_compaction_blocks(req: AnthropicMessagesRequest) -> None:
         ),
         default=-1,
     )
+    # A deliberate difference from Anthropic, which ignores all that stands before the block: the
+    # task's picture stays, right behind the summary (where the compacting turn put it too).
+    picture = next(
+        (
+            m
+            for m in reversed(msgs[: max(last, 0)])
+            if _plain_user(m) and has_image_blocks(m.content)
+        ),
+        None,
+    )
     out: list[AnthropicMessage] = []
     for i, m in enumerate(msgs):
         if i < last and m.role != "system":
@@ -283,6 +295,8 @@ def expand_compaction_blocks(req: AnthropicMessagesRequest) -> None:
                 out.append(
                     AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary)
                 )
+                if picture is not None:
+                    out.append(picture)
             rest = [b for b in blocks(m) if b.get("type") != "compaction"]
             if not rest:
                 continue
@@ -292,60 +306,197 @@ def expand_compaction_blocks(req: AnthropicMessagesRequest) -> None:
         req.messages = out
 
 
+def _plain_user(m) -> bool:
+    return m.role == "user" and not (
+        isinstance(m.content, list)
+        and any(
+            isinstance(b, dict) and b.get("type") == "tool_result" for b in m.content
+        )
+    )
+
+
+def _text(m) -> str:
+    if not isinstance(m.content, list):
+        return m.content or ""
+    return "\n".join(
+        b.get("text", "")
+        for b in m.content
+        if isinstance(b, dict) and b.get("type") == "text"
+    )
+
+
+def _user_words(m) -> str:
+    """What the user typed in a message, also beside a tool result; the client's own
+    ``<system-reminder>`` blocks are not the user's words."""
+    if not isinstance(m.content, list):
+        return m.content or ""
+    return "\n".join(
+        b.get("text", "")
+        for b in m.content
+        if isinstance(b, dict)
+        and b.get("type") == "text"
+        and not str(b.get("text", "")).lstrip().startswith("<system-reminder>")
+    )
+
+
+def _current_task(messages: list, summary_prefix: str, fits) -> str:
+    """The user's own words for the current task: the newest ones, also those beside a tool
+    result, as many as ``fits``, the newest always. An earlier summary hands on what it carried."""
+    from ..responses_context import carried_task
+
+    out: list[str] = []
+    for m in reversed(messages):
+        if m.role != "user":
+            continue
+        text = _user_words(m)
+        summary = _plain_user(m) and text.startswith(summary_prefix)
+        if summary:
+            text = carried_task(text)
+        if text:
+            if out and not fits("\n\n".join([text, *out])):
+                break
+            out.insert(0, text)
+        if summary:
+            break
+    return "\n\n".join(out)
+
+
+def _unseen(messages: list, summary_prefix: str) -> list:
+    """What the model has not read yet, sent as it is: the last assistant turn with its tool
+    results and everything after them (or what follows the last assistant turn), a prefill
+    included, and before it the last user message with an image."""
+    end = len(messages) - 1
+    while end >= 0 and messages[end].role == "assistant":
+        end -= 1  # a prefill
+    last = next((i for i in range(end, -1, -1) if messages[i].role == "assistant"), -1)
+    start = last if last >= 0 else 0
+    if not any(
+        isinstance(m.content, list)
+        and any(
+            isinstance(b, dict) and b.get("type") == "tool_result" for b in m.content
+        )
+        for m in messages[start + 1 :]
+    ):
+        start = last + 1
+    tail = messages[start:]
+    seen_image = next(
+        (
+            m
+            for m in reversed(messages[:start])
+            if _plain_user(m) and has_image_blocks(m.content)
+        ),
+        None,
+    )
+    if seen_image is not None and not any(
+        _plain_user(m) and has_image_blocks(m.content) for m in tail
+    ):
+        tail = [seen_image, *tail]
+    return [
+        m
+        for m in tail
+        if not (m.role == "user" and _text(m).startswith(summary_prefix))
+    ]
+
+
+def _guidance(instructions: str | None, messages: list) -> str | None:
+    """The client's instructions for the summary; with pictures, also to describe them."""
+    if not any(has_image_blocks(m.content) for m in messages):
+        return instructions
+    note = "Describe every picture in the conversation in the summary."
+    return f"{instructions}\n{note}" if instructions else note
+
+
 async def compact_context(
-    req: AnthropicMessagesRequest, request: Request, edit: dict, count
+    req: AnthropicMessagesRequest, request: Request, edit: dict, count, media=None
 ) -> dict | None:
     """`compact_20260112`: when the input crosses the trigger, the served model summarizes the
     earlier turns (the Responses compaction machinery) and the request continues from the
     summary. Returns {content, usage, pause} or None when the trigger was not crossed."""
     from ..anthropic_context_edit import COMPACT_DEFAULT_TRIGGER, tokens
     from ..responses_context import (
+        KEPT_USER_TOKENS,
+        PAIRS_HEADER,
         SUMMARY_PREFIX,
+        TASK_HEADER,
+        ContextError,
+        cut_to,
         entries_from_messages,
+        kept_budget,
+        latest_pairs,
         summarize_history,
     )
 
     trigger = (edit.get("trigger") or {}).get("value", COMPACT_DEFAULT_TRIGGER)
     raw = [{"role": m.role, "content": m.content} for m in req.messages]
-    if tokens(raw, count) <= trigger:
+    size_before = await asyncio.to_thread(tokens, raw, count, media)
+    if size_before <= trigger:
         return None
-    # Keep the last plain user turn (and what follows it) verbatim; summarize what precedes it.
-    cut = max(
-        (
-            i
-            for i, m in enumerate(req.messages)
-            if m.role == "user"
-            and not (
-                isinstance(m.content, list)
-                and any(
-                    isinstance(b, dict) and b.get("type") == "tool_result"
-                    for b in m.content
-                )
-            )
-        ),
-        default=0,
-    )
-    head = [m for m in req.messages[:cut] if m.role != "system"]
-    if not head:
-        return None
+    covered = [m for m in req.messages if m.role != "system"]
+    if len(covered) < 2:
+        return None  # only the current message: nothing a summary could shorten
+    if _text(covered[0]).startswith(SUMMARY_PREFIX) and not any(
+        m.role == "assistant" for m in covered
+    ):
+        return None  # nothing new since the last summary: compacting again cannot help
     converted, staged = convert_messages(
-        head, has_images=any(has_image_blocks(m.content) for m in head)
+        covered, has_images=any(has_image_blocks(m.content) for m in covered)
     )
     try:
+        if (
+            staged
+        ):  # the summary call is an HTTP request, which takes no file:// picture
+            converted = await asyncio.to_thread(inline_staged, converted, staged)
         summary, usage = await summarize_history(
             request,
             req.model,
             entries_from_messages(converted),
             None,
-            edit.get("instructions"),
+            _guidance(edit.get("instructions"), covered),
         )
+    except (
+        ContextError
+    ) as exc:  # it does not fit a summary call: the request may still fit
+        logger.warning("compaction skipped: %s", exc)
+        return None
     finally:
         unlink_staged(staged)
-    keep = [m for m in req.messages[:cut] if m.role == "system"] + req.messages[cut:]
-    req.messages = [
-        AnthropicMessage(role="user", content=SUMMARY_PREFIX + summary),
-        *keep,
+    # The block's summary is all the next request keeps of these messages (the client may drop
+    # them too), so it carries the task and the newest tool results as text. The sections are
+    # always written, so only our own headings can be read back.
+    room = kept_budget(trigger)
+
+    def size(text: str) -> int:
+        return int(count(text))
+
+    task = _current_task(covered, SUMMARY_PREFIX, lambda t: size(t) <= KEPT_USER_TOKENS)
+    summary += TASK_HEADER + cut_to(task, KEPT_USER_TOKENS, size)
+    unseen = _unseen(covered, SUMMARY_PREFIX)
+    # This turn leaves out the kept results it sends as they are (the block has them all, for the
+    # turns after): the text up to the results is the same in both.
+    sent = {
+        b.get("tool_use_id")
+        for m in unseen
+        if isinstance(m.content, list)
+        for b in m.content
+        if isinstance(b, dict) and b.get("type") == "tool_result"
+    }
+
+    def with_pairs(messages: list[dict]) -> str:
+        pairs = latest_pairs(messages, room, size)
+        return summary + PAIRS_HEADER + pairs if pairs else summary
+
+    block = with_pairs(converted)
+    turn = with_pairs([m for m in converted if m.get("tool_call_id") not in sent])
+    messages = [
+        *[m for m in req.messages if m.role == "system"],
+        AnthropicMessage(role="user", content=SUMMARY_PREFIX + turn),
+        *unseen,
     ]
+    sent_raw = [{"role": m.role, "content": m.content} for m in messages]
+    if await asyncio.to_thread(tokens, sent_raw, count, media) >= size_before:
+        return None  # nothing gained: never a bigger request than the client's own
+    req.messages = messages
+    summary = block
     return {
         "content": summary,
         "usage": usage,
@@ -367,11 +518,21 @@ async def apply_context_management(
         return None, None
     edits = validate_edits(req.context_management)
     count = estimate_tokens
+    media = None
     try:
         engine = await resolve_engine(registry, req.model)
         tok = getattr(engine, "_tokenizer", None)
         if tok is not None:
             count = lambda text: len(tok.encode(text))  # noqa: E731
+        processor = getattr(engine, "_processor", None)
+        if (
+            processor is not None
+        ):  # what this model's processor makes of a picture's size
+            from yunshu_engine.media_tokens import make_media_token_counter
+
+            media = make_media_token_counter(
+                processor, getattr(engine, "_config", None)
+            )
     except Exception:  # the estimate is enough; the generation path reports a bad model
         logger.debug("context edit: no tokenizer, estimating", exc_info=True)
     msgs, applied = apply_edits(
@@ -385,7 +546,7 @@ async def apply_context_management(
     compaction = None
     compact = next((e for e in edits if e["type"] == COMPACT_EDIT), None)
     if compact is not None and request is not None:
-        compaction = await compact_context(req, request, compact, count)
+        compaction = await compact_context(req, request, compact, count, media)
     return applied, compaction
 
 
@@ -752,18 +913,15 @@ async def resolve_engine(registry: EngineRegistry, model_id: str):
         return engine
 
     # Multi-model mode
-
     try:
-        engine = await registry.get_engine_for_model(model_id)
-    except (KeyError, Exception):
-        engine = None
-
-    if engine is None:
-        if registry.get_engine() is None:
-            raise HTTPException(status_code=503, detail="Engine not initialized")
-        raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
-
-    return engine
+        return await registry.get_engine_for_model(model_id)
+    except Exception as exc:
+        if registry.model_manager is None:
+            raise HTTPException(
+                status_code=503, detail="Engine not initialized"
+            ) from None
+        logger.warning("messages: model %s not served: %s", model_id, exc)
+        raise registry.resolution_error(model_id, exc) from None
 
 
 def canonical(req, engine: GatewayEngine, **kw):
@@ -836,8 +994,8 @@ def resolve_file_refs(req, file_access):
 
 def lift_system(messages: list[dict], req) -> list[dict]:
     """One canonical system message: the top-level ``system`` field, then the leading
-    ``role="system"`` entries of ``messages``. Later ones stay where they are
-    (``place_instructions``, the rule Chat and Responses use too)."""
+    ``role="system"`` entries of ``messages``. ``place_instructions`` decides where later ones go, the rule Chat and
+    Responses use too."""
     from yunshu_engine.message_adapter import note_text, place_instructions
 
     messages = place_instructions(messages)

@@ -24,6 +24,8 @@ class Event:
     finish: str | None = None
     cached_tokens: int = 0
     prompt_logprobs: list | None = None
+    # this token is not a reply token: the request fails here, after the events in front of it
+    fault: BaseException | None = None
 
 
 class PerRow(list):

@@ -158,6 +158,25 @@ export async function getRecent(
   return (await response.json()) as { data?: RecentEntry[]; capacity?: number };
 }
 
+let limited = false;
+const limitedListeners = new Set<() => void>();
+
+/** The console process says its recorded history is only part of what the engine served. */
+export const historyLimited = {
+  get: () => limited,
+  set(next: boolean) {
+    if (next === limited) return;
+    limited = next;
+    for (const listener of limitedListeners) listener();
+  },
+  subscribe(listener: () => void) {
+    limitedListeners.add(listener);
+    return () => {
+      limitedListeners.delete(listener);
+    };
+  },
+};
+
 /** Pages of `GET /v1/yunshu/requests/history` (the console process's recorded log), newest first. */
 async function getHistory(
   connection: Connection,
@@ -184,7 +203,9 @@ async function getHistory(
     const body = (await response.json()) as {
       data?: RecentEntry[];
       next_cursor?: string | null;
+      limited?: boolean;
     };
+    historyLimited.set(body.limited === true);
     if (Array.isArray(body.data)) out.push(...body.data);
     before = body.next_cursor ?? null;
     if (!before) break;

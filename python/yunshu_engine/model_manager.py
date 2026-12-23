@@ -213,7 +213,10 @@ def _detect_model_type(model_path: str) -> ModelType:
     if any(str(a).endswith("DraftModel") for a in architectures):
         # DFlash2DraftModel and friends: offered as a chat model they failed to load (12-15 console model menu)
         return ModelType.DRAFTER
-    if any(str(a).endswith(("ForMaskedLM", "ForPreTraining")) for a in architectures):
+    if any(
+        str(a).endswith(("ForMaskedLM", "ForPreTraining", "ForTokenClassification"))
+        for a in architectures
+    ):
         return ModelType.ENCODER
     if not model_type and "_diffusers_version" in config:
         # A diffusers component (a lone DiT / UNet / transformer config) is never a chat model. Classified as an LLM it
@@ -338,7 +341,11 @@ def _detect_model_type(model_path: str) -> ModelType:
     if engine_kind.is_vision_type(remapped):
         has_vision = True
 
-    if has_vision or (mlx_vlm_supported and not mlx_lm_supported):
+    # an audio tower needs the processor and the media path as much as a vision one does
+    hears = isinstance(config.get("audio_config"), dict) and (
+        config.get("audio_token_id") is not None
+    )
+    if has_vision or hears or (mlx_vlm_supported and not mlx_lm_supported):
         return ModelType.VLM
 
     if not mlx_lm_supported and not mlx_vlm_supported:
@@ -810,12 +817,11 @@ class ModelManager:
         """
         if self._shutting_down:
             raise RuntimeError("ModelManager is shutting down, cannot get engine")
-        if self.paused is not None:
+        paused = self.paused
+        if paused is not None:
             from .exceptions import ServingPausedError
 
-            raise ServingPausedError(
-                self._paused["reason"], self._paused["retry_after_s"]
-            )
+            raise ServingPausedError(paused["reason"], paused["retry_after_s"])
         entry = self._entries.get(model_id)
         if entry is None:
             raise KeyError(f"Model not registered: {model_id}")
@@ -919,6 +925,7 @@ class ModelManager:
                 entry.lease = self._ledger.reserve(
                     f"model:{model_id}", Kind.WEIGHTS, entry.estimated_bytes
                 )
+                engine.weights_lease = entry.lease
                 counted = True
 
                 # Register model ownership in ModelRegistry to prevent

@@ -40,6 +40,7 @@ def _job(q, jid, device, pid, priority=0, **extra):
             "state": "running",
             "device": device,
             "pid": pid,
+            "pid_start": q.proc_start(pid),
             "priority": priority,
             "started": time.time() - 90,
             "submitted": 1,
@@ -96,8 +97,13 @@ def test_remote_job_does_not_extend_the_drain_when_daemon_is_down(
     assert q.restart(max_wait_s=0.2) == 0
 
 
-def test_status_names_the_job_the_drain_waits_on(q, fake_worker, capsys):
+def test_status_names_the_job_the_drain_waits_on(q, fake_worker, capsys, monkeypatch):
     _job(q, "loc", "m5", fake_worker, label="speed-27b")
+    # the flag below is two minutes old, so its writer (this process) must be older than that
+    me, real = __import__("os").getpid(), q.proc_start
+    monkeypatch.setattr(
+        q.gpuq_process, "proc_start", lambda pid: 1.0 if pid == me else real(pid)
+    )
     (q.paths.root / "drain").write_text(
         f"{__import__('os').getpid()} {time.time() - 120}"
     )

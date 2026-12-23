@@ -29,15 +29,15 @@ the contract."""
 from __future__ import annotations
 
 import logging
-from functools import cache
+from functools import cache, partial
 from typing import Any
 
 import mlx.core as mx
 
-from yunshu_engine.kernels import gpu_probe
+from yunshu_engine import engagement
+from yunshu_engine.kernels import gpu_probe, select
 
 logger = logging.getLogger(__name__)
-COUNTS: dict = {"calls": 0, "chunks": 0, "declines": {}}
 
 CHUNK = 3  # slots per launch: 4 non-contiguous pointers x 2 buffers each + 5 inputs + out = 30, under Metal's 31
 MAX_SLOTS = (
@@ -45,8 +45,7 @@ MAX_SLOTS = (
 )
 
 
-def _decline(reason: str) -> None:
-    COUNTS["declines"][reason] = COUNTS["declines"].get(reason, 0) + 1
+_decline = partial(select.count_decline, "qsa", "attn_slots")
 
 
 def _seg_parts(kv: Any) -> tuple:
@@ -264,7 +263,7 @@ def attend_slots(
             or vp.shape != kp.shape
             or vp.dtype != queries.dtype
         ):
-            _decline(f"row {b} arrays")
+            _decline("row arrays")
             return None
         for tail in (kt, vt):
             if tail is not None and (
@@ -274,7 +273,7 @@ def attend_slots(
                 or tail.shape[3] != d_size
                 or tail.dtype != queries.dtype
             ):
-                _decline(f"row {b} tail")
+                _decline("row tail")
                 return None
         if kv_heads < 0:
             kv_heads = int(kp.shape[1])
@@ -282,7 +281,7 @@ def attend_slots(
             _decline("kv heads")
             return None
         if int(kp.shape[3]) != d_size:
-            _decline(f"row {b} head dim")
+            _decline("row head dim")
             return None
         parts.append((kp, kt, vp, vt))
     if kv_heads <= 0 or q_heads % kv_heads != 0:
@@ -349,9 +348,9 @@ def attend_slots(
                 output_dtypes=[queries.dtype],
             )[0]
         )
-    COUNTS["calls"] += 1
-    COUNTS["chunks"] += len(outs)
-    if COUNTS["calls"] == 1:
+    engagement.bump("qsa.attn_slots.calls")
+    engagement.bump("qsa.attn_slots.chunks", len(outs))
+    if engagement.value("qsa.attn_slots.calls") == 1:
         logger.info(
             "QSA sparse attention attends %d rows' selected blocks in one launch per %d slots",
             c,

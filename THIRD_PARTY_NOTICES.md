@@ -23,7 +23,7 @@ comment. Summary of upstreams and licenses:
 | waybarrios/vllm-mlx | Apache-2.0 | inspired warm-prompt preloading (`warm_prompts.py`) |
 | incoai/splash | Apache-2.0 | inspired lossless (batch-invariant) speculative decoding; credited inside the vendored oMLX kernels |
 | bstnxbt/dflash-mlx, youssofal/MTPLX | Apache-2.0 | credited inside the vendored oMLX kernels |
-| raullenchai/Rapid-MLX | Apache-2.0 | derived `arch/qwen4/kernels/qwen4_moe_prefill.py`, `qwen4_moe_grouped_gemm.py` (Qwen4 MoE prefill: counting sort, fused combine, M5 grouped GEMM for the affine q4 experts) |
+| raullenchai/Rapid-MLX | Apache-2.0 | derived `kernels/moe_prefill.py`, `kernels/moe_grouped_gemm.py`, `arch/qwen4/kernels/qwen4_moe_prefill.py` (Qwen4 MoE prefill: counting sort, fused combine, M5 grouped GEMM for the affine q4 experts) |
 
 `nax_prefill.py` reuses installed MLX 0.32.3 Metal headers (Apple copyright, MIT) at tag `v0.32.3`, including `quantized_nax.h` and `steel/gemm/nax.h`. It preserves their dequantizer, NAX MAC and K accumulation, replacing only the global input loader for the lane layout and choosing measured M tiles. Runtime expansion preserves the original header copyright notices; source provenance is recorded in `vendor.json`.
 
@@ -294,7 +294,7 @@ United Kingdom, the Republic of Korea and the United States of America; the text
 See `docs/guides/VIDEO.md` for what the licence asks of an operator. `appautomaton/mlx-h3` (no licence file) was used only as
 a numerical oracle in a parity script and no code of it is in this repository.
 
-## Rapid-MLX MoE prefill — `python/yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py` and `qwen4_moe_grouped_gemm.py`
+## Rapid-MLX MoE prefill — `python/yunshu_engine/kernels/moe_prefill.py`, `moe_grouped_gemm.py` and `arch/qwen4/kernels/qwen4_moe_prefill.py`
 
 Derived from https://github.com/raullenchai/Rapid-MLX (Apache-2.0; per-file commits in `vendor.json`):
 `rapid_mlx/kernels/qwen4_moe_prefill.py` @ ebfc1dcc (the 256-bin counting sort that replaces the

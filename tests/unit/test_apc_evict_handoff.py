@@ -182,14 +182,16 @@ def test_spill_beyond_bound_is_dropped_not_written(tmp_path, gated_writer, monke
     first_cache = _big()
     size1 = _cache_nbytes(first_cache)
     monkeypatch.setattr(mgr, "_handoff_bound_bytes", lambda size=0: size1)
-    first, second = _key(_tokens(4096)), _key(_tokens(4095))
+    first, second = _key(_tokens(4096)), _key(_tokens(4000))
     mgr._spill(first, _Held(_tokens(4096), 0, first_cache))
     assert disk.handoff_outstanding_bytes() == size1  # 0 + size1 <= bound: handed off
+    # a cache that cannot be cut back is covered once a longer prefix of the same chain stays: here one of 4095
+    mgr._exact_cache[_key(_tokens(4095))] = _Held(_tokens(4095), 0, _cache(32))
 
     calls.clear()
     pending_before = int(disk.pending_bytes)
     t0 = time.perf_counter()
-    mgr._spill(second, _Held(_tokens(4095), 0, _big(4095)))
+    mgr._spill(second, _Held(_tokens(4000), 0, _big(4000)))
     drop_ms = (time.perf_counter() - t0) * 1e3
     # the bound is reached: the second spill is DROPPED -- nothing ran on the request
     # thread, nothing was enqueued, the lane is unchanged, and the drop is counted
@@ -207,6 +209,7 @@ def test_spill_beyond_bound_is_dropped_not_written(tmp_path, gated_writer, monke
     assert first in disk._exact_index  # the handed-off entry landed
     assert second not in disk._exact_index  # the dropped entry never persisted
     assert not disk._shard_path(disk._exact_id_for(second)).exists()
+    mgr._exact_cache.clear()
     mgr.close()
 
 
@@ -383,14 +386,15 @@ def test_entry_that_fits_is_queued_not_handed(tmp_path, gated_writer):
     mgr.close()
 
 
-def test_headroom_subtracts_outstanding_handoff(tmp_path, monkeypatch):
+def test_an_outstanding_handoff_is_not_taken_off_the_headroom(tmp_path, monkeypatch):
     from mlx_vlm.apc import APCManager
 
     monkeypatch.setattr(APCManager, "_memory_headroom", lambda self: 1 << 30)
     mgr, disk = _manager(tmp_path, "headroom")
     assert mgr._memory_headroom() == 1 << 30
+    # the writer's arrays are active memory, which the reading has already
     disk._mark_handoff(1234, 5 << 20)
-    assert mgr._memory_headroom() == (1 << 30) - (5 << 20)
+    assert mgr._memory_headroom() == 1 << 30
     disk._unmark_finished([1234])
     assert mgr._memory_headroom() == 1 << 30
     mgr.close()

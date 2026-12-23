@@ -21,6 +21,15 @@ from yunshu_gateway.realtime.dsp import NoiseReducer, supported
 from yunshu_gateway.routers import realtime as rt_router
 
 
+@pytest.fixture(autouse=True)
+def _a_speech_model_is_loaded(monkeypatch):
+    """These sessions speak through a stand-in; without a loaded speech model a session answers in text."""
+    monkeypatch.setattr(
+        "yunshu_gateway.realtime.session.RealtimeSession._voice_available",
+        lambda self: True,
+    )
+
+
 def _types(sent):
     return [e["type"] for e in sent]
 

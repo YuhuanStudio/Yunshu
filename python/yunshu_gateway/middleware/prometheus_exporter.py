@@ -550,6 +550,7 @@ class PrometheusMetrics:
             ("apc_entries", "Exact prefix-cache entries in RAM"),
             ("apc_head_checkpoints", "Head checkpoints among the entries"),
             ("apc_disk_bytes", "Bytes of the APC SSD tier"),
+            ("apc_disk_written_today_bytes", "Bytes written to the APC SSD tier today"),
             ("apc_disk_max_bytes", "Size cap of the APC SSD tier in bytes"),
             ("apc_disk_pending_bytes", "APC bytes queued for the SSD tier"),
             ("apc_warm_bytes", "Bytes of the APC WARM tier (compact form in RAM)"),

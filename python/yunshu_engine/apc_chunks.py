@@ -143,6 +143,9 @@ def write_safetensors(
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)
+        if is_chunk(path):
+            st = path.stat()  # its name is the hash of the bytes just written
+            _VERIFIED.add((str(path), st.st_ino, st.st_size))
     finally:
         tmp.unlink(missing_ok=True)
     return 8 + len(raw) + offset
@@ -223,6 +226,52 @@ def read_failure_report(
     except (OSError, ValueError, ImportError):
         pass
     return "\n".join(lines)
+
+
+# chunks whose bytes were hashed against their name in this process: (path, inode, size)
+_VERIFIED: set[tuple[str, int, int]] = set()
+
+
+def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:
+    """True when the chunk file may be referenced again: whole by its own header, and holding the bytes its name
+    says. A truncated or corrupt chunk that merely exists must be written again.
+
+    Only its bytes prove the content, so a chunk this process did not write is read once; ``reads`` (one-element
+    counter) limits how many such reads one store makes, the rest pass on their header and are read by later
+    stores. A rewrite replaces the file of the same name, so a late find still repairs every checkpoint."""
+    try:
+        with open(path, "rb") as f:
+            st = os.fstat(f.fileno())
+            (hlen,) = struct.unpack("<Q", f.read(8))
+            if hlen > st.st_size:
+                return False
+            header = json.loads(f.read(hlen))
+            header.pop("__metadata__", None)
+            end = max((int(v["data_offsets"][1]) for v in header.values()), default=0)
+            if st.st_size != 8 + hlen + end:
+                return False
+            key = (str(path), st.st_ino, st.st_size)
+            if key in _VERIFIED:
+                return True
+            if reads is not None:
+                if reads[0] <= 0:
+                    return True
+                reads[0] -= 1
+            data = np.frombuffer(f.read(end), dtype=np.uint8)
+        tensors = {}
+        for name, v in header.items():
+            start, stop = v["data_offsets"]
+            tensors[name] = (v["dtype"], v["shape"], data[start:stop])
+        ok = chunk_id(tensors) == cid
+    except (OSError, struct.error, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    if ok:
+        _VERIFIED.add(key)
+    elif reads is not None:
+        reads[0] += (
+            1  # damage found: the write path must find it again, not pass it on its header
+        )
+    return ok
 
 
 class ChunkLineage:

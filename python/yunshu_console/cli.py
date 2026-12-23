@@ -86,6 +86,7 @@ def run(args: argparse.Namespace) -> None:
     app = build_from_settings(
         args.engine, static_dir=args.static_dir, bind_host=bind_host
     )
+    app.state.poller.bind_host = bind_host
     shown = "127.0.0.1" if bind_host == "0.0.0.0" else bind_host
     print(
         f"Yunshu console http://{shown}:{bind_port}/console/  ->  engine {'auto (discovering)' if app.state.discovery else app.state.engine_url}",

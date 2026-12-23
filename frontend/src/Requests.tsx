@@ -20,6 +20,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  useSyncExternalStore,
 } from "react";
 import { useFlip } from "./motion/flip";
 import { useCoalescedRows } from "./motion/useCoalescedRows";
@@ -56,8 +57,7 @@ import {
   StatCard,
   StatGrid,
   TableState,
-  WorkspaceLayout,
-} from "@yuhuanowo/yunui/patterns";
+  WorkspaceLayout, Banner } from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
   Copy,
@@ -110,7 +110,7 @@ import {
   StatValue,
 } from "./ui";
 import type { Perform } from "./Models";
-import { finishLabel, outcomeLabel } from "./recentRequests";
+import { finishLabel, historyLimited, outcomeLabel } from "./recentRequests";
 import { useSignals } from "./signals";
 import { isCalm } from "./outage-view";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
@@ -258,6 +258,10 @@ export function Requests({
     [cancel, setCancel] = useState<Row | null>(null),
     opener = useRef<HTMLButtonElement | null>(null),
     detailOpener = useRef<HTMLButtonElement | null>(null);
+  // Requests whose end the detail poll found: the last sample of their phase is no longer true.
+  const [over, setOver] = useState<ReadonlyMap<string, "ended" | "unknown">>(
+    new Map(),
+  );
   const [detailError, setDetailError] = useState<string | null>(null),
     [detailUpdated, setDetailUpdated] = useState<number | null>(null);
   useEffect(() => {
@@ -278,16 +282,27 @@ export function Requests({
         if (controller.signal.aborted) return;
         if (value.request_id !== id)
           throw Error(t("requests.detail.idMismatch"));
+        // "done": finished, but the response is still draining. Nothing more will change here.
+        ended = value.phase === "done";
+        setDetailUpdated(Date.now());
+        if (ended) {
+          setOver((m) => new Map(m).set(id, "ended"));
+          setDetailError(t("requests.detail.ended"));
+          return;
+        }
         setDetail((current) =>
           current?.id === id ? ({ ...current, ...value, id } as Row) : current,
         );
         setDetailError(null);
-        setDetailUpdated(Date.now());
       } catch (e) {
         if (controller.signal.aborted) return;
-        ended = e instanceof ApiError && e.status === 404;
+        // Gone (404) and refused (401 / 403) do not change by asking again.
+        ended =
+          e instanceof ApiError && [401, 403, 404].includes(e.status ?? 0);
+        // gone or refused: the end was not seen, so the phase is unknown
+        if (ended) setOver((m) => new Map(m).set(id, "unknown"));
         setDetailError(
-          ended
+          e instanceof ApiError && e.status === 404
             ? t("requests.detail.ended")
             : e instanceof Error
               ? e.message
@@ -318,6 +333,12 @@ export function Requests({
     () => (recent.supported ? [...archive.rows].reverse() : sampled),
     [recent.supported, archive.rows, sampled],
   );
+  // The open request has finished and its record arrived: show that, not the last live sample.
+  useEffect(() => {
+    if (!detail || detail.phase === "complete") return;
+    const record = finished.find((r) => r.id === detail.id);
+    if (record) setDetail(record);
+  }, [finished, detail?.id, detail?.phase]);
   // The first tab is decided once from what is running, so it never flips under the reader:
   // 進行中 when something runs, otherwise the finished requests (the thing to investigate).
   useEffect(() => {
@@ -349,8 +370,12 @@ export function Requests({
         id: row.request_id,
         t0_wall: (engine.updatedAt ?? Date.now()) / 1000 - (row.elapsed_s ?? 0),
       } as Row);
+    for (const [id, phase] of over) {
+      const row = observed.get(id);
+      if (row && row.phase !== "complete") observed.set(id, { ...row, phase });
+    }
     return [...observed.values()].reverse();
-  }, [finished, engine.status, engine.updatedAt]);
+  }, [finished, engine.status, engine.updatedAt, over]);
   const scoped = rows.filter(
     (row) =>
       (filter === "all" ||
@@ -541,7 +566,7 @@ export function Requests({
       ),
     [finished],
   );
-  const view =
+  const sample =
     (detail &&
       finished.find(
         (r) =>
@@ -553,6 +578,8 @@ export function Requests({
     detail ||
     // Nothing chosen on a wide screen: the details column shows the newest finished request, not a blank card.
     (inline && !busyNow ? newestFinished : null);
+  const gone = sample && sample.phase !== "complete" && over.get(sample.id);
+  const view = sample && gone ? { ...sample, phase: gone } : sample;
   const done = view?.phase === "complete";
   const copyId = (id: string) => {
     void copyText(id).then(() => {
@@ -671,7 +698,7 @@ export function Requests({
         className="space-y-3"
         aria-label={t("requests.detail.stagesLabel")}
       >
-        {!done && <StageRail phase={view.phase} />}
+        {!done && !gone && <StageRail phase={view.phase} />}
         {view.phase === "queued" && (
           <div className="grid grid-cols-2 gap-5">
             <Readout
@@ -748,8 +775,15 @@ export function Requests({
     </div>
   ) : null;
   // The trend slot is reserved only once some tile has a trend to draw; before that the cards stay compact.
+  const partial = useSyncExternalStore(
+    historyLimited.subscribe,
+    historyLimited.get,
+  );
   return (
     <DashboardPage width="7xl" data-testid="requests">
+      {partial && (
+        <Banner tone="warning" title={t("requests.history.limited")} />
+      )}
       <PageHead
         title={t("requests.page.title")}
         description={t("requests.page.description")}

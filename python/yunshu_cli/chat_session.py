@@ -97,9 +97,9 @@ class Session:
             "messages": self.messages,
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
+            # Sent either way: a template that thinks by default ignores a missing switch.
+            "enable_thinking": self.thinking,
         }
-        if self.thinking:
-            body["enable_thinking"] = True
         if self.tools:
             body["tools"] = self.tools
         return body

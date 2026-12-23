@@ -107,6 +107,10 @@ export const phaseLabel = (phase: string): string =>
           ? t("requests.phase.decode")
           : phase === "complete"
             ? t("requests.phase.complete")
+            : phase === "ended"
+              ? t("requests.phase.ended")
+              : phase === "unknown"
+                ? t("requests.phase.unknown")
             : phase;
 export const isLive = (phase: string) =>
   phase === "decode" || phase === "prefill" || phase === "starting";

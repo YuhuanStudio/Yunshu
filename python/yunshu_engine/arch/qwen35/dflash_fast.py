@@ -257,27 +257,29 @@ class PrivateProjections:
         return view
 
 
-def _copy_with(module, lanes):
-    """``module`` as a new wrapper tree with ``lanes[id(child)]`` swapped in for those children."""
+def _converted(value, lanes):
+    # a module function: a nested one that calls itself is a cycle holding the module's weights
     import mlx.nn as nn
 
-    def convert(value):
-        if id(value) in lanes:
-            return lanes[id(value)]
-        if isinstance(value, nn.Module):
-            return _copy_with(value, lanes)
-        if isinstance(value, list):
-            return [convert(v) for v in value]
-        if isinstance(value, tuple):
-            return tuple(convert(v) for v in value)
-        if isinstance(value, dict):
-            return {k: convert(v) for k, v in value.items()}
-        return value
+    if id(value) in lanes:
+        return lanes[id(value)]
+    if isinstance(value, nn.Module):
+        return _copy_with(value, lanes)
+    if isinstance(value, list):
+        return [_converted(v, lanes) for v in value]
+    if isinstance(value, tuple):
+        return tuple(_converted(v, lanes) for v in value)
+    if isinstance(value, dict):
+        return {k: _converted(v, lanes) for k, v in value.items()}
+    return value
 
+
+def _copy_with(module, lanes):
+    """``module`` as a new wrapper tree with ``lanes[id(child)]`` swapped in for those children."""
     new = type(module).__new__(type(module))
     new.__dict__.update(module.__dict__)
     for key, value in dict.items(module):
-        dict.__setitem__(new, key, convert(value))
+        dict.__setitem__(new, key, _converted(value, lanes))
     return new
 
 

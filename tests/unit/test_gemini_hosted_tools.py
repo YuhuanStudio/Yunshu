@@ -20,6 +20,7 @@ from yunshu_gateway import gemini_tools
 from yunshu_gateway.routers import chat, gemini, ollama
 from yunshu_gateway.server_tools import responses_loop, search
 from yunshu_gateway.server_tools.webfetch import FetchResult
+from yunshu_gateway.wire.parsers import gemini as gemini_parser
 from yunshu_gateway.wire.parsers.openai_messages import extract_messages
 
 
@@ -214,3 +215,61 @@ def test_search_round_spends_the_budget_then_finish_reason_is_max_tokens(make):
     assert r.status_code == 200, r.text
     assert r.json()["candidates"][0]["finishReason"] == "MAX_TOKENS"
     assert len(inner.requests) == 1
+
+
+def test_a_turn_with_code_execution_parts_can_be_sent_back():
+    history = [
+        {"role": "user", "parts": [{"text": "6*7?"}]},
+        {
+            "role": "model",
+            "parts": [
+                {"executableCode": {"language": "PYTHON", "code": "print(6*7)"}},
+                {"codeExecutionResult": {"outcome": "OUTCOME_OK", "output": "42\n"}},
+                {"text": "It is 42."},
+            ],
+        },
+        {"role": "user", "parts": [{"text": "and doubled?"}]},
+    ]
+    msgs = gemini_parser._contents_to_messages(history)
+    assert [m["role"] for m in msgs] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "user",
+    ]
+    assert msgs[1]["tool_calls"][0]["function"] == {
+        "name": "code_interpreter",
+        "arguments": '{"code": "print(6*7)"}',
+    }
+    assert msgs[2]["content"] == "42\n"
+    assert msgs[3]["content"] == "It is 42."
+
+
+@pytest.mark.parametrize("sse", [True, False])
+def test_a_waiting_stream_sends_blank_lines(make, monkeypatch, sse):
+    """Nothing to say while the search runs or the model thinks: blank lines keep the stream
+    alive (the google-genai SSE reader skips them; it does not skip comment lines)."""
+    import asyncio
+
+    monkeypatch.setattr(gemini, "KEEPALIVE_SECONDS", 0.05)
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make([[text("Answer.")]])
+    inner_round = responses_loop.engine_round
+
+    async def slow(req, request):
+        await asyncio.sleep(0.2)
+        return await inner_round(req, request)
+
+    monkeypatch.setattr(responses_loop, "engine_round", slow)
+    url = "/v1beta/models/m:streamGenerateContent" + ("?alt=sse" if sse else "")
+    r = c.post(url, json=BODY)
+    assert r.status_code == 200, r.text
+    assert r.content.startswith(b"\r\n\r\n")
+    if sse:
+        [obj] = [json.loads(x[6:]) for x in r.text.split("\r\n") if x[:6] == "data: "][
+            -1:
+        ]
+    else:
+        obj = r.json()[-1]
+    assert obj["candidates"][0]["finishReason"] == "STOP"

@@ -80,5 +80,9 @@ const service = {
   "cors.alreadyDefault": "目前已是預設值",
   "cors.saved": "已儲存",
   "cors.help": "預設：{default}。",
+  "network.unknown": "未回報",
+  "network.bindUnknown": "未回報",
+  "network.engineBind": "引擎監聽 {host}",
+  "network.consoleBind": "主控台監聽 {host}",
 };
 export default service;

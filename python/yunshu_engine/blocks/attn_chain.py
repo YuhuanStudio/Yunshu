@@ -29,14 +29,13 @@ from typing import Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine import fallbacks
+from yunshu_engine import engagement, fallbacks
 
 logger = logging.getLogger(__name__)
 
 _HALF_SPLIT = "half_split"
 _EVEN_ODD = "even_odd"
 GROUP = 64
-STATS = {"prologue": 0, "epilogue": 0, "sums": 0}
 # Row bound of the fused row-sum / chain path: the lane matmul's own bound, kernels.tensorfold.lane_qmm.MAX_ROWS
 # (128, from upstream TensorFold lane_qmm.py). More rows fall back to unfused ops.
 SUM_ROWS = 128
@@ -262,14 +261,14 @@ def prepare_qkv(at: Any, q_proj_output, keys, values, cache, position_ids):
         )
     b, length, _ = q_proj_output.shape
     heads, kv = int(at.num_attention_heads), int(at.num_key_value_heads)
-    if not STATS["prologue"]:
+    if not engagement.value("attn_chain.prologue"):
         logger.info(
             "attention prologue fused (q/k norm + MRoPE, one launch): %d heads, %d kv heads, head dim %d",
             heads,
             kv,
             int(keys.shape[-1]) // kv,
         )
-    STATS["prologue"] += 1
+    engagement.bump("attn_chain.prologue")
     queries, k_out = qk_norm_rope(at, q_proj_output, keys, position_ids)
     values = values.reshape(b, length, kv, -1).transpose(0, 2, 1, 3)
     if cache is not None:
@@ -455,18 +454,18 @@ def gated_output(out: mx.array, gate: Any, *, consumer: Any = None) -> mx.array:
         assert arith is not None
         b, heads, length, dim = (int(s) for s in out.shape)
         want = _sums_wanted(consumer, b * length, heads * dim)
-        if not STATS["epilogue"]:
+        if not engagement.value("attn_chain.epilogue"):
             logger.info(
                 "attention epilogue fused (transpose + sigmoid gate%s, one launch)",
                 " + o_proj group sums" if want else "",
             )
-        STATS["epilogue"] += 1
+        engagement.bump("attn_chain.epilogue")
         act, xs = _run_epilogue(*arith, out, gate.source, want)
         if want:
             from ..kernels import swiglu_xsum
 
             swiglu_xsum.register(act, xs)
-            STATS["sums"] += 1
+            engagement.bump("attn_chain.sums")
         return cast(mx.array, act)
     gate_array = gate.array() if isinstance(gate, GateRef) else gate
     b, _, length, _ = out.shape

@@ -37,6 +37,9 @@ from pathlib import Path
 import numpy as np
 
 FORCED = 96  # tokens of the cold reply every phase is forced onto
+# the verify window widths the teacher cycles for a drafting row (qplan.SPEC_WIDTHS): the server keeps its MTP head, so the head
+# cells are restored and used, and the oracle drafts the true continuation; without them a drafting row drifts off the forced tokens
+SPEC_WIDTHS = [2, 3, 4, 6, 8]
 PATHS = {
     "warm": (
         "apc_lookup_adopted",
@@ -69,21 +72,20 @@ def limit_of(deployed: list[dict]) -> float:
     return 1.5 * max(d["mean"] for d in deployed) + 0.001
 
 
-def request(port: int, messages: list, max_tokens: int, cancel_after: float = 0.0) -> dict:
+def request(port: int, prompt: str, max_tokens: int, cancel_after: float = 0.0) -> dict:
     body = json.dumps(
         {
             "model": "m",
-            "messages": messages,
+            "prompt": prompt,
             "max_tokens": max_tokens,
             "temperature": 0,
             "stream": True,
             "stream_options": {"include_usage": True},
-            "chat_template_kwargs": {"enable_thinking": False},
         }
     )
     t0 = time.perf_counter()
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=900)
-    conn.request("POST", "/v1/chat/completions", body, {"Content-Type": "application/json"})
+    conn.request("POST", "/v1/completions", body, {"Content-Type": "application/json"})
     resp = conn.getresponse()
     if resp.status != 200:
         raise RuntimeError(f"status {resp.status}: {resp.read()[:300]!r}")
@@ -99,8 +101,7 @@ def request(port: int, messages: list, max_tokens: int, cancel_after: float = 0.
         ev = json.loads(data)
         if "error" in ev:
             raise RuntimeError(f"stream error: {ev['error']}")
-        delta = (ev.get("choices") or [{}])[0].get("delta") or {}
-        text += delta.get("content") or ""
+        text += (ev.get("choices") or [{}])[0].get("text") or ""
         usage = ev.get("usage") or usage
         if cancel_after and text:
             conn.close()
@@ -163,6 +164,46 @@ def stop(p, grace: float) -> None:
         p.wait(30)
 
 
+def judge_cross(table: dict) -> list[str]:
+    """``table``: phase.prompt -> divergence with ``cached``. A's own restore from the file is the yardstick; B and C must
+    restore something and stay within it."""
+    own = table["own.first"]
+    out = [f"{k}: nothing restored" for k, v in table.items() if not v["cached"]]
+    limit = limit_of([own])
+    out += [
+        f"{k}: mean {v['mean']:.4f} above A's own restore {limit:.4f}"
+        for k, v in table.items()
+        if k.startswith("cross.") and v["mean"] > limit
+    ]
+    return out
+
+
+def cross(result: dict, server, fresh_home, env: dict, a) -> int:
+    fresh_home()
+    with server("write", a.branch, env, 180) as s:
+        s.ask("first")
+    for phase, names in (("cross", ("sib_b", "sib_c")), ("own", ("first",))):
+        with server(phase, a.branch, env) as s:  # a new server: the RAM tier is empty, A comes from the file
+            for name in names:
+                s.ask(name)
+
+    def record(phase: str, key: str) -> dict:
+        with np.load(result["phases"][phase][key]["record"]) as z:
+            return {k: z[k] for k in ("pos", "next_lp", "ids")}
+
+    table = {
+        f"{phase}.{name}": {**divergence(record("cold", name), record(phase, name)), "cached": result["phases"][phase][name]["cached"]}
+        for phase, names in (("cross", ("sib_b", "sib_c")), ("own", ("first",)))
+        for name in names
+    }
+    result["table"] = table
+    result["failures"] += judge_cross(table)
+    print(json.dumps({"failures": result["failures"], "table": {k: (round(v["mean"], 5), round(v["max"], 3), v["cached"]) for k, v in table.items()}}), flush=True)
+    if a.out:
+        Path(a.out).write_text(json.dumps(result, indent=1))
+    return 1 if result["failures"] else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True)
@@ -172,6 +213,9 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=18996)
     ap.add_argument("--ctx", type=int, default=40960)
     ap.add_argument("--out", default="")
+    # only: conversations B and C restore A's checkpoint from the SSD (the sparse-attention index must be A's rows only up
+    # to the shared prefix, B-197), scored against their cold runs; the yardstick is A's own restore of the same file
+    ap.add_argument("--cross-only", action="store_true")
     a = ap.parse_args()
     here = Path(__file__).resolve().parent
     sys.path.insert(0, str(here))
@@ -183,6 +227,7 @@ def main() -> int:
         YUNSHU_DEBUG_ROUTES="1",
         YUNSHU_AUTH_DISABLED="1",
         YUNSHU_CONSOLE="0",
+        YUNSHU_NEXT_TURN_PREFILL="off",
         QH_HOOKS=str(Path(a.branch) / "scripts" / "kldcap"),
     )
     tok = prompt_len.load_tokenizer(a.model)
@@ -190,15 +235,15 @@ def main() -> int:
     def doc(marker: str, seed: int) -> str:
         return prompt_len.build_text(tok, document(marker, seed, a.ctx // 8), a.ctx - 64)
 
+    # raw completions: the checkpoint ships no chat template (the server renders one itself), so the ids are exactly the text's
     def user(text):
-        return [{"role": "user", "content": text}]
+        return text + "\n\n"
 
-    def follow(base: list, reply: str, question: str):
-        return [*base, {"role": "assistant", "content": reply}, *user(question)]
+    def follow(base: str, reply: str, question: str):
+        return base + reply + "\n\n" + question + "\n\n"
 
-    def ids_of(messages) -> list[int]:
-        out = tok.apply_chat_template(messages, add_generation_prompt=True, tokenize=True, enable_thinking=False)
-        return [int(t) for t in (out["input_ids"] if isinstance(out, dict) else out)]
+    def ids_of(prompt: str) -> list[int]:
+        return [int(t) for t in tok.encode(prompt, add_special_tokens=False)]
 
     big, other = doc("Archive alpha.", 11), doc("Archive omega.", 12)
     ask = " Continue this archive with an original story of at least 200 words."
@@ -218,12 +263,12 @@ def main() -> int:
 
     def write_plan(qdir: Path) -> None:
         reqs = []
-        for name, messages in prompts.items():
+        for name, prompt in prompts.items():
             if name not in forced:
                 continue
-            ids = ids_of(messages)
+            ids = ids_of(prompt)
             reqs.append(
-                {"wid": name, "tail": ids[-24:], "prompt_len": len(ids) - 8, "forced": forced[name], "ids": ids}
+                {"wid": name, "tail": ids[-24:], "prompt_len": len(ids) - 8, "forced": forced[name], "ids": ids, "spec_widths": SPEC_WIDTHS}
             )
         tmp = qdir / f"_plan.{threading.get_ident()}.tmp"  # the server re-reads the plan whenever it changes
         tmp.write_text(json.dumps({"group": "plain", "reqs": reqs}))
@@ -246,7 +291,8 @@ def main() -> int:
                 rec = self.qdir / "id" / "decode" / f"{name}.npz"
                 key = tag or name
                 if name in forced and not rec.exists():
-                    result["failures"].append(f"{self.phase}.{key}: no teacher-forced record")
+                    engaged = self.qdir / "_engage.json"
+                    raise SystemExit(f"{self.phase}.{key}: no teacher-forced record (hooks: {engaged.read_text() if engaged.exists() else None})")
                 elif rec.exists():
                     kept = self.qdir / f"{key}.npz"
                     rec.rename(kept)
@@ -293,6 +339,9 @@ def main() -> int:
     if result["failures"]:  # teacher forcing did not record: nothing after this could be judged
         print(json.dumps({"failures": result["failures"]}), flush=True)
         return 1
+
+    if a.cross_only:
+        return cross(result, server, fresh_home, ref_env, a)
 
     for tree_name, tree in (("deployed", a.deployed), ("branch", a.branch)):
         for kind, env in (("copy", copy_env), ("ref", ref_env)):

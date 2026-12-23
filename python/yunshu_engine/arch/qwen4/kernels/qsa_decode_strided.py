@@ -22,12 +22,12 @@ from typing import Any
 
 import mlx.core as mx
 
+from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 logger = logging.getLogger(__name__)
 _PATCHES = PatchSet()
-COUNTS = {"calls": 0}
 EXPECTED_PARAMETERS = (
     "queries",
     "keys",
@@ -271,9 +271,9 @@ def attend_segments(
         int(q_heads),
         int(kv_heads),
     )
-    COUNTS["calls"] += 1
-    COUNTS["segmented"] = COUNTS.get("segmented", 0) + 1
-    if COUNTS["segmented"] == 1:
+    engagement.bump("qsa.strided.calls")
+    engagement.bump("qsa.strided.segmented")
+    if engagement.value("qsa.strided.segmented") == 1:
         logger.info(
             "QSA sparse attention reads the two-segment KV cache (prefix + tail)"
         )
@@ -438,8 +438,8 @@ def attend(
         int(q_heads),
         int(kv_heads),
     )
-    COUNTS["calls"] += 1
-    if COUNTS["calls"] == 1:
+    engagement.bump("qsa.strided.calls")
+    if engagement.value("qsa.strided.calls") == 1:
         logger.info(
             "QSA sparse attention reads the KV cache in place (no K / V copies)"
         )
@@ -510,6 +510,15 @@ def qsa_sparse_attention(
         scale=scale,
         block_size=block_size,
     )
+
+
+def reads_segments(dispatch: Any) -> bool:
+    """``dispatch`` is this module's dispatcher, or wraps it (a wrapper names what it wraps in ``_yunshu_inner``)."""
+    while dispatch is not None:
+        if dispatch is dispatch_qsa_attention:
+            return True
+        dispatch = getattr(dispatch, "_yunshu_inner", None)
+    return False
 
 
 def install() -> None:

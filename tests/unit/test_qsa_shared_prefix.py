@@ -2,8 +2,11 @@
 
 import pytest
 
+from yunshu_engine import engagement
+
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.qsa_segments import install_reader  # noqa: E402
 from yunshu_engine.arch.qwen4.kernels import qsa_index_capacity as cap  # noqa: E402
 
 
@@ -15,9 +18,9 @@ def cpu_and_patch(monkeypatch):
     monkeypatch.setattr(cap, "seg_min", 16)
     monkeypatch.setattr(cap, "seg_tail", 8)
     monkeypatch.setattr(cap, "seg_rows_max", 2)
+    install_reader(monkeypatch)
     cap.install()
-    for key in cap.COUNTS:
-        cap.COUNTS[key] = 0
+    engagement.reset()
     yield
     cap.uninstall()
     mx.set_default_device(previous)
@@ -54,7 +57,7 @@ def test_restore_reads_the_source_rows_and_copies_the_indexer():
     want_k, want_v = _snapshot(src)
     row = src.restore_shared(tail_hint=8)
     assert row.offset == 20 and row._seg_shared
-    assert cap.COUNTS["merges"] == 0
+    assert engagement.value("qsa.index_capacity.merges") == 0
     got_k, got_v = _snapshot(row)
     assert mx.array_equal(got_k, want_k) and mx.array_equal(got_v, want_v)
     assert mx.array_equal(row.index_keys, src.index_keys)
@@ -67,7 +70,7 @@ def test_row_appends_of_any_width_leave_the_source_untouched():
     want_idx = src.index_keys
     mx.eval(want_idx)
     row = src.restore_shared(tail_hint=8)
-    merges = cap.COUNTS["merges"]
+    merges = engagement.value("qsa.index_capacity.merges")
     # a suffix-prefill chunk (5 rows, wider than seg_rows_max) and decode steps (2 rows), more than seg_tail in all
     nxt = 20
     for n in (5, 2, 2, 2, 2, 2, 2, 2):
@@ -76,7 +79,7 @@ def test_row_appends_of_any_width_leave_the_source_untouched():
         nxt += n
     mx.eval(*row.kv_buffers())
     assert (
-        row.offset == nxt and cap.COUNTS["merges"] == merges
+        row.offset == nxt and engagement.value("qsa.index_capacity.merges") == merges
     )  # the tail grew, the prefix was never rebuilt
     assert row._seg_shared and row._seg_t == nxt - 20
     after_k, after_v = _snapshot(src)
@@ -121,7 +124,7 @@ def test_tail_beyond_the_cap_merges_into_a_private_prefix(monkeypatch):
         row.update_segments(_kv(2, nxt), _kv(2, 1000 + nxt))
         nxt += 2
     mx.eval(*row.kv_buffers())
-    assert not row._seg_shared and cap.COUNTS["merges"] >= 1
+    assert not row._seg_shared and engagement.value("qsa.index_capacity.merges") >= 1
     assert row.offset == nxt
     after_k, _ = _snapshot(src)
     assert mx.array_equal(after_k, want_k)

@@ -15,9 +15,12 @@ import logging
 import threading
 import time
 import uuid
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+import numpy as np
 
 from yunshu_engine import settings
 
@@ -46,6 +49,27 @@ _HELD_PREFIXES = (
 
 _model_lock = threading.Lock()
 _model_cache: dict[str, tuple[Any, dict, Any] | None] = {}
+_users: set[int] = set()  # sessions holding a detector (event loop only)
+_detectors: weakref.WeakSet = weakref.WeakSet()  # for the memory ledger
+_weights_bytes = 0
+
+
+def _held_bytes() -> int:
+    held = sum(getattr(d, "state_bytes", lambda: 0)() for d in list(_detectors))
+    return _weights_bytes + held
+
+
+def _list_in_ledger(detector: object) -> None:
+    """The turn model's weights and every session's state have an owner in the memory ledger."""
+    from yunshu_engine.memory_ledger import get_ledger
+
+    with contextlib.suppress(
+        TypeError
+    ):  # a test's stand-in cannot be referenced weakly
+        _detectors.add(detector)
+    get_ledger().register_source(
+        "realtime:turn_model", "turn_model", _held_bytes, evictable=False
+    )
 
 
 def is_vad_type(td: object) -> bool:
@@ -75,6 +99,12 @@ def load_turn_model():
             weights, metadata = load_checkpoint(path)
             calibration = MelCalibration.load(Path(path) / "mel_calibration.json")
             loaded: tuple[Any, dict, Any] | None = (weights, metadata, calibration)
+            global _weights_bytes
+            from mlx.utils import tree_flatten
+
+            _weights_bytes = sum(
+                a.nbytes for _, a in tree_flatten(weights.parameters())
+            )
             logger.info("Realtime turn model loaded: %s", key)
         except Exception:
             logger.error(
@@ -112,11 +142,16 @@ class Draft:
 class SemanticTurn:
     """Per-session semantic turn detection; every method runs on the event loop except the detector call."""
 
+    sleep_after_s = 180.0  # of audio
+    quiet_rms = 33.0  # of 16-bit samples, -60 dBFS: a muted or idle input, well under quiet speech
+
     def __init__(self, session: RealtimeSession, detector_factory=make_detector):
+        self._quiet_s = 0.0
         self.s = session
         self._factory = detector_factory
         self.detector: Any = None
         self.failed = False
+        self.refused = False  # no place was free; asked again between turns
         self.actions = SemanticActions()
         self.draft: Draft | None = None
         self._hold: list[dict] | None = None
@@ -131,15 +166,53 @@ class SemanticTurn:
             return True
         if self.failed:
             return False
+        if self.refused and self.s._vad_speaking:
+            return False  # not in the middle of a turn the energy VAD has begun
+        limit = int(settings.get("YUNSHU_REALTIME_TURN_SESSIONS"))
+        if limit and id(self) not in _users and len(_users) >= limit:
+            if not self.refused:
+                self.refused = True
+                logger.warning(
+                    "semantic_vad: %d sessions already use the turn model "
+                    "(YUNSHU_REALTIME_TURN_SESSIONS); this one uses the energy VAD",
+                    len(_users),
+                )
+                await self.s._energy_vad_notice(limit)
+            return False
+        _users.add(id(self))
         det = await executor.run_on_mlx(self._factory)
         if det is None:
+            _users.discard(id(self))
             self.failed = True
             logger.warning(
                 "turn_detection.type=semantic_vad without a usable ATD model: using the energy VAD"
             )
             return False
         self.detector = det
+        _list_in_ledger(det)
         return True
+
+    def sleeps(self, pcm: bytes, rate: int, *, busy: bool) -> bool:
+        """True while this session has heard only silence for minutes: its detector state is dropped and its
+        place given back; the first sound wakes it (``ensure`` makes a fresh detector). ``busy``: a turn or a
+        reply is in progress, which keeps it awake."""
+        samples = np.frombuffer(pcm, "<i2").astype(np.float64)
+        loud = samples.size and float(np.sqrt(np.mean(samples**2))) >= self.quiet_rms
+        if loud or busy or self.draft is not None or self.playing():
+            self._quiet_s = 0.0
+            return False
+        self._quiet_s += samples.size / rate
+        if self._quiet_s < self.sleep_after_s:
+            return False
+        if self.detector is not None:
+            self.actions.reset()
+            self.close()
+        return True
+
+    def close(self) -> None:
+        """The session ended: its detector state goes and the next session may have its place."""
+        self.detector = None
+        _users.discard(id(self))
 
     def reset(self) -> None:
         """The input buffer was cleared or overflowed: forget the open turn (a held draft is dropped)."""
@@ -147,6 +220,11 @@ class SemanticTurn:
         if self.draft is not None:
             self.s._lane_run(self._drop(self.draft))
             self.draft = None
+
+    def keep(self, item_id: str) -> None:
+        """An item the client added: dropping a held draft must not take it along."""
+        if self.draft is not None:
+            self.draft.saved_ids.add(item_id)
 
     # ── playback clock (the ATD ``playing`` bit) ──
 
@@ -186,8 +264,6 @@ class SemanticTurn:
 
     async def feed(self, pcm: bytes) -> None:
         """``pcm``: decoded PCM16 at the session input rate, before noise reduction."""
-        import numpy as np
-
         s = self.s
         rate = 8000 if "g711" in str(s.session.input_audio_format).lower() else 24000
         pcm16k = s._resample_pcm16_linear(pcm, rate, DETECTOR_RATE, "_atd_lin_state")
@@ -254,7 +330,10 @@ class SemanticTurn:
                     and resp is not None
                     and not resp.done()
                 ):
+                    await s._cut_playback()
                     await s._handle_response_cancel({})
+                elif td.get("interrupt_response", True):
+                    await s._cut_playback()
             elif act == "speech_stopped":
                 s._vad_speaking = False
                 await s.send_event(
@@ -273,12 +352,12 @@ class SemanticTurn:
             elif act == "release_draft":
                 done, self.draft = self.draft, None
                 if done is not None:
-                    s._lane_run(self._release(done))
+                    end = s._audio_origin + len(s._audio_buffer)  # of the turn
+                    s._lane_run(self._release(done, end))
             elif act == "generate":
-                resp = s._active_response
-                if resp is None or resp.done():
-                    snap = s._take_commit_snapshot(vad_trim=True)
-                    s._lane_run(s._auto_commit_and_respond(snap, respond=True))
+                # also while a reply runs (interrupt_response off): it is answered after it
+                snap = s._take_commit_snapshot(vad_trim=True)
+                s._lane_run(s._auto_commit_and_respond(snap, respond=True))
             elif (
                 act == "commit"
                 and "generate" not in acts
@@ -313,7 +392,10 @@ class SemanticTurn:
     def _begin_draft(self) -> None:
         s = self.s
         resp = s._active_response
-        if self.draft is not None or (resp is not None and not resp.done()):
+        if self.draft is not None:
+            return
+        if resp is not None and not resp.done():
+            self.actions.draft = False  # so the turn end generates, after the reply
             return
         audio, item_id = self._snapshot_copy()
         if not audio:
@@ -364,10 +446,10 @@ class SemanticTurn:
         s._active_response = None
         s._active_modalities = []
 
-    async def _release(self, draft: Draft) -> None:
+    async def _release(self, draft: Draft, end: int) -> None:
         """The turn really ended: the held events go out in order, the draft's audio is consumed."""
         s = self.s
-        s._drop_audio()
+        s._drop_audio(max(0, end - s._audio_origin))  # later audio is the next turn's
         s._vad_silence_bytes = 0
         s._vad_speech_start_offset = 0
         s._pending_user_item_id = None

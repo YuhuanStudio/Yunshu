@@ -2,10 +2,12 @@
 
 import asyncio
 import functools
+import json
 import logging
 import math
 import re
 from collections import Counter
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from yunshu_engine import settings
@@ -49,9 +51,37 @@ def fuse(sparse: list[int], dense: list[int]) -> list[int]:
     return sorted(scores, key=lambda i: (-scores[i], i))
 
 
-def embedding_inputs(model: str, texts: list[str]) -> list[str]:
+def declared_query_prompt(model_path: str | None) -> str | None:
+    """The query prompt the checkpoint's sentence-transformers config declares (``prompts.query``); None when it
+    declares nothing (no directory, no file, no prompts table)."""
+    if not model_path:
+        return None
+    try:
+        config = json.loads(
+            (Path(model_path) / "config_sentence_transformers.json").read_text()
+        )
+        prompt = config["prompts"]["query"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return prompt if isinstance(prompt, str) else None
+
+
+def _query_instruction(model: str, model_path: str | None) -> str:
+    """The web-retrieval instruction for a checkpoint of the ``Instruct: ...`` query protocol. The checkpoint's own
+    declaration decides; the name is the last resort, for conversions that ship none (public DWQ 4-bit ones)."""
+    declared = declared_query_prompt(model_path)
+    if declared is None:
+        return registry.traits("", model).embedding_instruction
+    if not declared.startswith("Instruct:"):
+        return ""
+    return registry.traits("qwen3-embedding").embedding_instruction
+
+
+def embedding_inputs(
+    model: str, texts: list[str], model_path: str | None = None
+) -> list[str]:
     texts = list(texts)
-    prefix = registry.traits("", model).embedding_instruction
+    prefix = _query_instruction(model, model_path)
     if texts and prefix:
         texts[0] = prefix + texts[0]
     return texts
@@ -78,7 +108,10 @@ async def local_vectors(engines: "EngineRegistry | None", texts: list[str]):
     scope = LeaseScope()
     scope.add(entry)
     task = asyncio.create_task(
-        get_embeddings(entry.engine, embedding_inputs(model, texts))
+        get_embeddings(
+            entry.engine,
+            embedding_inputs(model, texts, getattr(entry, "model_path", None)),
+        )
     )
 
     def finished(future):

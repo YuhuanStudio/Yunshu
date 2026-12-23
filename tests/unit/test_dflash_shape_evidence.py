@@ -50,7 +50,9 @@ def evidence():
                 )
             )
     rows.append(dict(complete=True, success=True))
-    return rows, dict(state="done", rc=0, quiet=True, contended=False)
+    for row in rows:
+        row["device"] = "m5"
+    return rows, dict(state="done", rc=0, quiet=True, contended=False, device="m5")
 
 
 def test_complete_clean_matrix_counts_three_runs():

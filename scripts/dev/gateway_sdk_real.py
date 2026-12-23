@@ -132,24 +132,25 @@ def serve(pydir: str, py: str, models_dir: str, port: int):
         YUNSHU_MODELS_DIR=models_dir,
     )
     env.pop("YUNSHU_MODEL", None)
-    p = subprocess.Popen(
-        [
-            py,
-            "-m",
-            "uvicorn",
-            "--app-dir",
-            pydir,
-            "yunshu_gateway.main:app",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(port),
-        ],
-        env=env,
-        stdout=open(f"/tmp/gateway_sdk_real_{port}.log", "w"),
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
+    with open(f"/tmp/gateway_sdk_real_{port}.log", "w") as out:
+        p = subprocess.Popen(
+            [
+                py,
+                "-m",
+                "uvicorn",
+                "--app-dir",
+                pydir,
+                "yunshu_gateway.main:app",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(port),
+            ],
+            env=env,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
     for _ in range(300):
         try:
             urllib.request.urlopen(

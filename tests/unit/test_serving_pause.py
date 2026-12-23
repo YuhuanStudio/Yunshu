@@ -201,3 +201,16 @@ async def test_one_failed_reload_does_not_drop_the_others(monkeypatch):
             break
     task.cancel()
     assert loaded == ["bad", "good"]
+
+
+@pytest.mark.asyncio
+async def test_pause_snapshot_survives_concurrent_resume(monkeypatch):
+    mgr, _ = _mgr()
+
+    def paused_then_resumed(self):
+        self._paused = None
+        return {"reason": "maintenance", "retry_after_s": 17}
+
+    monkeypatch.setattr(ModelManager, "paused", property(paused_then_resumed))
+    with pytest.raises(ServingPausedError, match="maintenance"):
+        await mgr._get_engine("m")

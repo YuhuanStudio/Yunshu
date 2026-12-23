@@ -21,6 +21,15 @@ from tests.support.round_driver_generic_support import (  # noqa: E402
 from yunshu_engine import engagement, expert_stream  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _a_host_with_room(monkeypatch):
+    """The prefix cache declines a store when the machine has no free memory (rightly): these tests are about the step's
+    snapshots, so the reading is fixed instead of being whatever the machine running the suite has left."""
+    from mlx_vlm import apc as upstream
+
+    monkeypatch.setattr(upstream, "_free_ram_bytes", lambda: 64 << 30)
+
+
 def _drops():
     return {
         k: v

@@ -8,6 +8,8 @@ import difflib
 import json
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 K = ROOT / "python/yunshu_engine/kernels"
 A = (K / "omlx/gdn_prework.py").read_text()
@@ -86,3 +88,69 @@ def test_gdn_prework_fused_is_one_launcher_per_tree_and_each_builds_its_own_kern
         assert text.count("def gdn_prework_fused(") == 1
         assert "_kernel" in _function_names_called(text, "gdn_prework_fused")
     assert _kernel_source_expr(A) != _kernel_source_expr(B)
+
+
+def test_both_trees_dispatch_through_the_one_shared_launcher():
+    """The grid, template and output shapes are written once (kernels/gdn_msl.launch_prework); a tree binds its kernel only."""
+    for text in (A, B):
+        assert "launch_prework" in _attributes_called(text, "gdn_prework_fused")
+        assert "output_shapes" not in _source_of(text, "gdn_prework_fused")
+
+
+def _function(text: str, fn: str):
+    import ast
+
+    return next(
+        n
+        for n in ast.walk(ast.parse(text))
+        if isinstance(n, ast.FunctionDef) and n.name == fn
+    )
+
+
+def _attributes_called(text: str, fn: str) -> set[str]:
+    import ast
+
+    return {
+        c.func.attr
+        for c in ast.walk(_function(text, fn))
+        if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+    }
+
+
+def _source_of(text: str, fn: str) -> str:
+    import ast
+
+    return ast.unparse(_function(text, fn))
+
+
+@pytest.mark.parametrize("l2", [False, True])
+def test_the_shared_launcher_shapes_and_template(l2):
+    pytest.importorskip("mlx.core")
+    from types import SimpleNamespace
+
+    from yunshu_engine.kernels import gdn_msl
+
+    seen = {}
+    qkv = SimpleNamespace(shape=(2, 5, 96), dtype="bf16")
+    gdn_msl.launch_prework(
+        lambda **kw: seen.update(kw), qkv, 1, 2, 3, 4, 6, 8, 16, 32, l2
+    )
+    assert seen["inputs"] == [qkv, 1, 2, 3, 4]
+    assert dict(seen["template"]) == {
+        "T": "bf16",
+        "HK": 6,
+        "HV": 8,
+        "DK": 16,
+        "DV": 32,
+        "NKEEP": 3,
+        "C": 96,
+        "S": 5,
+        "L2": int(l2),
+    }
+    assert seen["grid"] == (32, 10, 20) and seen["threadgroup"] == (32, 1, 1)
+    assert seen["output_shapes"] == [
+        (2, 5, 6, 16),
+        (2, 5, 6, 16),
+        (2, 5, 8, 32),
+        (2, 3, 96),
+    ]

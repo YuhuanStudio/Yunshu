@@ -71,6 +71,13 @@ export function createEventParser(onEvent: (e: SseEvent) => void) {
   };
 }
 
+function enginesUrl(connection: Conn): URL {
+  const url = eventsUrl(connection, []);
+  url.pathname = url.pathname.replace(/events$/, "console/engines");
+  url.search = "";
+  return url;
+}
+
 function eventsUrl(connection: Conn, topics: string[]): URL {
   const url = new URL(connection.baseUrl.trim());
   const base = url.pathname.replace(/\/+$/, "");
@@ -131,6 +138,8 @@ class Feed {
   private lastVisibleAt = Date.now();
   private viaConsole = false;
   private tick: ReturnType<typeof setInterval> | undefined;
+  /** The engine the console process was following when this stream opened; null until it says. */
+  private following: string | null = null;
 
   readonly connection: Conn;
   constructor(connection: Conn) {
@@ -171,6 +180,43 @@ class Feed {
       this.controller?.abort();
       this.connected = false;
     }
+    if (this.role !== "follower" && this.connected && this.viaConsole)
+      void this.checkEngine();
+  }
+
+  /**
+   * The console process can follow another engine (`--engine auto`) while this stream stays open to
+   * the old one, which would keep feeding healthy-looking numbers. Ask it which engine it follows and
+   * start over when that changed.
+   */
+  private async checkEngine() {
+    let selected: unknown;
+    try {
+      const headers = new Headers();
+      if (this.connection.token.trim())
+        headers.set("Authorization", `Bearer ${this.connection.token.trim()}`);
+      const response = await fetch(enginesUrl(this.connection), {
+        headers,
+        signal: this.controller?.signal,
+      });
+      if (!response.ok) return;
+      selected = ((await response.json()) as { selected?: unknown }).selected;
+    } catch {
+      return; // no answer says nothing about a switch
+    }
+    if (typeof selected !== "string") return;
+    if (this.following !== null && this.following !== selected) this.restart();
+    this.following = selected;
+  }
+
+  /** Drop the open stream and everything it delivered; reconnect at once. */
+  restart() {
+    if (this.role === "follower") return;
+    this.following = null;
+    this.entries.clear();
+    this.connected = false;
+    this.controller?.abort();
+    this.kick();
   }
 
   private onVisibility = () => {
@@ -389,6 +435,8 @@ class Feed {
     this.lastMessageAt = Date.now();
     this.stats.live = true;
     this.viaConsole = response.headers.get("x-yunshu-console") === "1";
+    this.following = null;
+    if (this.viaConsole) void this.checkEngine();
     this.chan?.postMessage({
       t: "conn",
       c: true,
@@ -535,6 +583,10 @@ export function exposePushStats() {
 
 /** Two tabs of one browser are two Feeds on one channel: tests build them directly. */
 export const newFeedForTests = (c: Conn) => new Feed(c);
+
+export function restartPushStream(connection: Conn) {
+  feeds.get(keyOf(connection))?.restart();
+}
 
 export function resetPushForTests() {
   for (const f of feeds.values()) f.dispose();

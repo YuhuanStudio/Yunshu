@@ -199,20 +199,29 @@ async def create_voice(request: Request):
     return public(record)
 
 
-def resolve_voice(req, engine):
-    if not isinstance(req.voice, dict):
-        return req
-    record = get_record(req.voice["id"], "voice_")
+def reference_of(identifier, engine, ref_text=None) -> tuple[str, str | None]:
+    """``(recording path, transcript)`` of a saved voice the caller may use, for a model that can clone it."""
+    record = get_record(identifier, "voice_")
     get_record(record["_consent"], "cons_")
     if not engine.is_loaded:
         raise HTTPException(503, "TTS model is not loaded")
-    ref_text = req.ref_text or record.get("_ref_text")
+    ref_text = ref_text or record.get("_ref_text")
     blocker = engine.clone_blocker(ref_text)
     if blocker:
         raise HTTPException(400, blocker)
+    return str(get_store().blob_path(record["_recording"])), ref_text
+
+
+def resolve_voice(req, engine):
+    if isinstance(req.voice, dict):
+        identifier = req.voice["id"]
+    elif req.voice.startswith("voice_"):
+        identifier = req.voice
+    else:
+        return req
     if req.ref_audio:
         raise HTTPException(400, "Custom voice and ref_audio cannot be combined")
-    path = str(get_store().blob_path(record["_recording"]))
+    path, ref_text = reference_of(identifier, engine, req.ref_text)
     return req.model_copy(
         update={"voice": "alloy", "ref_audio": path, "ref_text": ref_text}
     )

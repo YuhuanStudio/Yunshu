@@ -168,5 +168,12 @@ const diagnostics: Shape<typeof zh> = {
   "realtime.serverMissing": "引擎没有回报这个数字，所以不显示。",
   "realtime.note": "这是浏览器通过 {scheme} 打开一次 /v1/realtime 并等第一个事件，不发送音频，不占用 GPU；量到的是从这个浏览器到引擎的路径，不是语音推理延迟。",
   "verdict.waiting": "等待引擎",
+  "health.engine.paused": "已暂停",
+  "health.engine.pausedHint": "服务已暂停（{reason}）：推理请求会收到 503。",
+  "health.models.hintPaused": "服务暂停期间模型已卸载。",
+  "health.debug.hintDenied": "/debug/system 被拒绝：此密钥需要 admin 权限。不计入健康判定。",
+  "stat.noAccess": "无权限",
+  "stat.denied": "无权读取：需要 admin 权限",
+  "stat.unread": "读取不到",
 };
 export default diagnostics;

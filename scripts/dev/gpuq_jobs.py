@@ -288,6 +288,7 @@ def _reprioritize(path: Path, priority: int) -> bool:
             return False
         data["priority"] = priority
         data["priority_requested"] = priority
+        data["raised"] = clock.now()
         _write(path, data)
         return True
 

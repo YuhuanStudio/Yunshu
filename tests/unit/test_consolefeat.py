@@ -61,7 +61,11 @@ def test_host_cache_and_fail_soft(client, monkeypatch):
 def test_admin_auth(client, monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "false")
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
-    assert client.get("/v1/yunshu/host").status_code == 200  # a read, like /status
+    client = TestClient(
+        client.app, client=("127.0.0.1", 50000), base_url="http://127.0.0.1"
+    )
+    assert client.get("/v1/yunshu/host").status_code == 200  # this Mac, no key
+    client = TestClient(client.app, client=("192.0.2.9", 50000))
     assert (
         client.post(
             "/v1/yunshu/models/register", json={"model": "test", "path": "/missing"}

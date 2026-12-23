@@ -115,6 +115,7 @@ def test_key_for_view_equals_list():
         hashlib.blake2b(
             np.asarray(list(ids[:32704]), dtype=np.int64).tobytes(), digest_size=16
         ).digest(),
+        None,  # no target model named
     )
     assert window_store.key_for(3, arr[:32704]) == old
     assert window_store.key_for(3, ids[:32704]) == old  # list input, slot untouched

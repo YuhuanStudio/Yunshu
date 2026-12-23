@@ -173,7 +173,7 @@ class Poller:
         engine_url: str,
         store: HistoryStore | None,
         *,
-        token: str | None = None,
+        token: Any = None,  # a string, or callable(engine url, path)
         interval_s: float = 1.0,
         client: httpx.AsyncClient | None = None,
         clock=time.time,
@@ -200,6 +200,9 @@ class Poller:
         self.boot_id: str | None = None
         self.seq: int | None = None
         self.requests_recorded = 0
+        self.limited = (
+            False  # the engine shows this credential only part of its history
+        )
         # finished requests the engine's ring dropped before this poller read them
         self.requests_missed = 0
         self._window: collections.deque[dict] = collections.deque()
@@ -210,6 +213,8 @@ class Poller:
         self._pid: int | None = None
         self._uptime: float | None = None
         self.ticks = 0
+        # The address the console process itself listens on (set by the command line).
+        self.bind_host: str | None = None
         self.errors = 0
         self.watch = DeploymentWatch()
         self.engine_started: float | None = (
@@ -240,12 +245,15 @@ class Poller:
         self.watch = DeploymentWatch()
 
     # ── http ────────────────────────────────────────────────────────────
-    def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+    def _headers(self, path: str) -> dict[str, str]:
+        token = (
+            self.token(self.engine_url, path) if callable(self.token) else self.token
+        )
+        return {"Authorization": f"Bearer {token}"} if token else {}
 
     async def _get(self, path: str, **params: Any) -> Any:
         response = await self._client.get(
-            path, params=params or None, headers=self._headers()
+            path, params=params or None, headers=self._headers(path)
         )
         response.raise_for_status()
         return response.json()
@@ -259,6 +267,7 @@ class Poller:
             status = await self._get("/v1/yunshu/status")
             if target != self.engine_url:  # switched while the read was in flight
                 return
+            self._note_view(now, status)
         except httpx.HTTPStatusError as exc:
             self._down(
                 now, f"HTTP {exc.response.status_code}", exc.response.status_code
@@ -269,6 +278,8 @@ class Poller:
             return
         self._reachable(now, status)
         await self._take_requests(now)
+        if target != self.engine_url:
+            return
         self._trim_window(now)
         row = row_from_status(status, list(self._window))
         row["rss_gb"] = self._rss_gb(status)
@@ -276,6 +287,8 @@ class Poller:
             self._host_at = now
             with contextlib.suppress(httpx.HTTPError, ValueError, OSError):
                 self._host = telemetry_fields(await self._get("/v1/yunshu/host"))
+        if target != self.engine_url:
+            return
         row.update(self._host)
         row["footprint_gb"] = memory_gib(status.get("memory") or {}, "footprint")
         watch = self.watch.update(
@@ -367,6 +380,9 @@ class Poller:
         }
 
     async def _take_requests(self, now: float) -> None:
+        # A switch while a read is in flight: that page belongs to the previous engine, so drop it and leave
+        # the new engine's cursor alone.
+        target = self.engine_url
         try:
             page = await self._get(
                 "/v1/yunshu/requests/recent",
@@ -375,6 +391,8 @@ class Poller:
             )
         except (httpx.HTTPError, ValueError, OSError):
             return
+        if target != self.engine_url:
+            return
         boot, latest = page.get("boot_id"), page.get("latest_seq")
         if self.boot_id is not None and boot != self.boot_id:
             # the engine restarted: the sequence started over; read everything that is in its ring
@@ -382,6 +400,8 @@ class Poller:
             try:
                 page = await self._get("/v1/yunshu/requests/recent", limit=512)
             except (httpx.HTTPError, ValueError, OSError):
+                return
+            if target != self.engine_url:
                 return
             latest = page.get("latest_seq")
         self.boot_id = boot
@@ -440,8 +460,22 @@ class Poller:
         if self._owns_client:
             await self._client.aclose()
 
+    def _note_view(self, now: float, status: Any) -> None:
+        """The engine shortens its status for a credential without the admin scope (no process id); then it also
+        shows only that credential's requests, so say so instead of recording a part as the whole."""
+        limited = isinstance(status, dict) and status.get("pid", 0) is None
+        if limited and not self.limited:
+            logger.warning(
+                "the engine shows the console only its own requests: give it an admin credential "
+                "(YUNSHU_CONSOLE_ENGINE_TOKEN) to record the history"
+            )
+            if self.store is not None:
+                self.store.add_event(now, "history_limited")
+        self.limited = limited
+
     def state(self) -> dict[str, Any]:
         return {
+            "history_limited": self.limited,
             "watch": self.watch.state,
             "up": self.up,
             "since": self.since,
@@ -449,6 +483,7 @@ class Poller:
             "last_error": self.last_error,
             "error_status": self.error_status,
             "engine_url": self.engine_url,
+            "bind_host": self.bind_host,
             "engine_started": self.engine_started,
             "engine": self.engine,
             "poll_s": self.interval_s,

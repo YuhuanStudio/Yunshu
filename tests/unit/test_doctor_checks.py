@@ -114,8 +114,10 @@ def test_disk_budget_warns_when_cache_cap_exceeds_free_space(tmp_path, monkeypat
 
 
 def test_cache_integrity_check_points_at_gc(tmp_path, monkeypatch):
+    from yunshu_engine.apc import disk_budget
+
     bad = tmp_path / "ns" / ("shard_" + "a" * 32 + ".safetensors")
-    bad.parent.mkdir()
+    disk_budget.write_marker(bad.parent, None, None)
     bad.write_bytes(b"\x01")
     monkeypatch.setattr(
         cache_report, "cache_targets", lambda: [("apc", tmp_path, None)]

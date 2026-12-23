@@ -110,7 +110,7 @@ class FakeEngine:
                 200,
                 json={
                     "telemetry": {
-                        "watts": {"gpu": 12.5, "package": 20.0},
+                        "watts": {"gpu": 12.5, "reported_domains_sum": 20.0},
                         "gpu": {"frequency_mhz": 1200, "active_residency_ratio": 0.5},
                         "temperature": {"die_max_c": 61},
                     }
@@ -414,3 +414,30 @@ def test_requests_the_ring_dropped_before_the_poller_read_them_are_counted(tmp_p
     clock.t += 1
     run(poller.tick())
     assert poller.requests_missed == 7
+
+
+@pytest.mark.asyncio
+async def test_a_switch_during_a_read_files_nothing_under_the_new_engine(tmp_path):
+    """A page read from the previous engine must not be recorded as the new one's (SF-A9)."""
+    engine = FakeEngine()
+    engine.finish("old-1", T0)
+    store = HistoryStore(tmp_path / "h.sqlite", FIELDS)
+    holder: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        response = engine.handler(request)
+        if request.url.path == "/v1/yunshu/requests/recent":
+            holder["poller"].retarget("http://127.0.0.1:18992")
+        return response
+
+    client = httpx.AsyncClient(
+        base_url="http://127.0.0.1:18991", transport=httpx.MockTransport(handler)
+    )
+    poller = holder["poller"] = Poller(
+        "http://127.0.0.1:18991", store, client=client, clock=lambda: T0
+    )
+    await poller.tick()
+    assert poller.requests_recorded == 0 and poller.seq is None
+    assert store.requests_page(10, None, None)["data"] == []
+    await client.aclose()
+    store.close()

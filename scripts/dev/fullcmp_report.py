@@ -84,7 +84,8 @@ def collect(raw: str) -> tuple[list[dict], dict]:
         except (StopIteration, ValueError, IndexError):
             continue
         try:
-            lines = [json.loads(x) for x in open(f, errors="replace") if x.strip()]
+            with open(f, errors="replace") as rows_file:
+                lines = [json.loads(x) for x in rows_file if x.strip()]
         except ValueError:
             continue
         for r in lines:
@@ -145,16 +146,18 @@ def progress(manifest: str, raw: str) -> list[dict]:
     if not manifest or not os.path.isfile(manifest):
         return []
     planned = defaultdict(int)
-    for x in open(manifest):
-        r = json.loads(x)
-        if r.get("status") == "unverified" and r.get("batch") in ("B1", "B2") and r.get("engine") in ENGINE_ORDER:
-            planned[(r["batch"], r["engine"])] += int(r.get("reps") or 2)
+    with open(manifest) as manifest_file:
+        for x in manifest_file:
+            r = json.loads(x)
+            if r.get("status") == "unverified" and r.get("batch") in ("B1", "B2") and r.get("engine") in ENGINE_ORDER:
+                planned[(r["batch"], r["engine"])] += int(r.get("reps") or 2)
     done = defaultdict(int)
     for f in glob.glob(os.path.join(raw, "*", "*-r[0-9]*.jsonl")):
         name = os.path.basename(f)
         if "telemetry" in name or "superseded" in name:
             continue
-        txt = open(f, errors="replace").read()
+        with open(f, errors="replace") as text_file:
+            txt = text_file.read()
         if '"part_done"' in txt or '"part": "part_done"' in txt or "part_done" in txt:
             try:
                 m = parse_cell_name(name)

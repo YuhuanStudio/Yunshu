@@ -14,9 +14,10 @@ import json
 import math
 import re
 import statistics
-from collections import defaultdict
 import sys
+from collections import defaultdict
 from pathlib import Path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 

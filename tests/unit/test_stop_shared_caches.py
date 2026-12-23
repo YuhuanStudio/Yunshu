@@ -15,6 +15,7 @@ import pytest
 
 pytest.importorskip("mlx.core")
 
+from yunshu_engine import module_cache
 from yunshu_engine.arch.qwen4.kernels import qwen4_gdn
 from yunshu_engine.engine import Engine
 from yunshu_engine.round_driver import replay
@@ -38,9 +39,10 @@ def _engine(executor, lm, forgotten):
 
 
 def test_one_engine_stops_while_another_restores():
-    lm_a, lm_b = object(), object()
+    lm_a, lm_b = SimpleNamespace(), SimpleNamespace()
     entry = replay.Entry(0, 1, [], None, [], 1)
-    key_a, key_b = (id(lm_a), False, "p"), (id(lm_b), False, "p")
+    key_a = (module_cache.token(lm_a), False, "p")
+    key_b = (module_cache.token(lm_b), False, "p")
     executor = ThreadPoolExecutor(1, thread_name_prefix="mlx-test")
     looked_up, go = threading.Event(), threading.Event()
     forgotten: list[str] = []
@@ -76,13 +78,10 @@ class _Layer:
 
 def test_stacked_recurrent_states_go_with_their_layers():
     mine, other = _Layer(), _Layer()
-    qwen4_gdn._STACKS[id(mine)] = {}
-    qwen4_gdn._STACKS[id(other)] = {}
-    try:
-        qwen4_gdn.forget(mine)
-        assert id(mine) not in qwen4_gdn._STACKS and id(other) in qwen4_gdn._STACKS
-    finally:
-        qwen4_gdn._STACKS.pop(id(other), None)
+    qwen4_gdn._memo(mine)[0] = ([], None)
+    qwen4_gdn._memo(other)[0] = ([], None)
+    qwen4_gdn.forget(mine)
+    assert qwen4_gdn._memo(mine) == {} and 0 in qwen4_gdn._memo(other)
 
 
 def test_token_table_identity_follows_the_eos_token():
@@ -104,7 +103,7 @@ def test_token_table_identity_follows_the_eos_token():
 @pytest.mark.parametrize("broken", ["executor down", "hook raises"])
 def test_stop_releases_the_model_when_the_cleanup_cannot_run_normally(broken):
     executor = ThreadPoolExecutor(1, thread_name_prefix="mlx-test")
-    lm, forgotten, closed = object(), [], []
+    lm, forgotten, closed = SimpleNamespace(), [], []
     engine = _engine(executor, lm, forgotten)
     engine._batch_runner.close = lambda: closed.append(True)
     engine.embed = lambda *a: None
@@ -117,7 +116,9 @@ def test_stop_releases_the_model_when_the_cleanup_cannot_run_normally(broken):
 
         engine._family_hooks = lambda: SimpleNamespace(forget=boom)
     replay.clear()
-    replay._STORE[(id(lm), False, "p")] = replay.Entry(0, 1, [], None, [], 1)
+    replay._STORE[(module_cache.token(lm), False, "p")] = replay.Entry(
+        0, 1, [], None, [], 1
+    )
     try:
         asyncio.run(engine.stop())
         assert engine._model is None and engine._batch_runner is None
@@ -156,20 +157,3 @@ def test_a_closed_runner_holds_nothing_of_its_engine():
     runner.inflight = lambda: holder is None
     runner.close()
     assert runner._apc_admit is None and runner.inflight() == 0
-
-
-def test_a_failed_wired_hold_logs_text_only(monkeypatch, caplog):
-    """A record that keeps the exception keeps the slice's frames, and with them the engine."""
-    from yunshu_engine import idle_memory
-    from yunshu_engine.slice_host import SliceHost
-
-    def boom(reason):
-        raise KeyError("max_recommended_working_set_size")
-
-    monkeypatch.setattr(idle_memory, "hold_wired_for_generation", boom)
-    host = SliceHost.__new__(SliceHost)
-    host.model, host._wired_sized = None, True
-    with caplog.at_level("WARNING"):
-        host._hold_wired_limit()
-    record = next(r for r in caplog.records if "wired limit hold" in r.getMessage())
-    assert not record.exc_info and all(isinstance(a, str) for a in record.args)

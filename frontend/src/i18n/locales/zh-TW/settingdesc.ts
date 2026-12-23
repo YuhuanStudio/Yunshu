@@ -138,8 +138,14 @@ const settingdesc = {
     "在 APC 檢查點旁保留 DFlash 草稿模型上下文視窗的記憶體預算（GiB，每份約 0.1 GiB）。前綴命中時草稿模型直接使用保存的視窗，恢復接受率。無損：每個草稿都由主模型驗證。0 表示關閉。",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "Conversations remain active for this long, and the newest checkpoint (tip) within the window is protected from APC budget eviction: the most recent store or exact hit refreshes the bound. The default 1800 seconds covers production conversation gaps of 3-17 minutes; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_PREVENT_SLEEP:
+    "產生回覆時不讓 Mac 因閒置而睡眠，遠端客戶端的回覆才不會中斷；螢幕仍可關閉。設為 0 則停用。",
+  YUNSHU_VISION_CACHE_GB:
+    "已編碼圖片特徵的記憶體（GiB），依圖片內容保存：含圖片的對話每一輪只需編碼新的圖片。未設定時約可容納目前模型的 64 張截圖，且不超過實體記憶體的 2%；記憶體吃緊時最先釋放。設為 0 則每次請求都重新編碼所有圖片。",
+  YUNSHU_TTS_CACHE_DIR:
+    "語音模型所需語言資料的資料夾（Kokoro 念英文用）。第一次念英文之前下載一次。",
   YUNSHU_APC_MEMORY_GB:
-    "VLM 執行器前綴快取（APC）的記憶體預算（GiB）；0 表示停用。未設定時取扣除權重與系統／啟動值保留後剩餘記憶體的一半，上限為機器的四分之一與 32 GiB，剩餘不足 1 GiB 時關閉。27B 檢查點每個快取 token 約需 130 KiB。",
+    "VLM 執行器前綴快取（APC）的記憶體預算（GiB）；0 表示停用。未設定時取扣除權重與系統／啟動值保留後剩餘記憶體的一半，上限為機器的四分之一與 1 GiB（SSD 層關閉或其磁碟區快滿時為 32 GiB），剩餘不足 1 GiB 時關閉。27B 檢查點每個快取 token 約需 130 KiB。",
   YUNSHU_APC_DISK:
     "APC 的 SSD 層：被記憶體淘汰的前綴檢查點（以及關閉時仍在記憶體中的）會寫入磁碟，之後讀回而非重新預填（位元精確、無損；27B 檢查點載回比預填快約 20 倍）。設為 0 則前綴快取只放記憶體。",
   YUNSHU_APC_DISK_DIR:
@@ -264,6 +270,10 @@ const settingdesc = {
     "`YUNSHU_REALTIME_VAD=silero` 時使用的 Silero VAD 模型 id。",
   YUNSHU_REALTIME_TURN_MODEL:
     "已轉換的 Fish ATD 檢查點：`semantic_vad` 回合偵測（回合開始與結束、附和語、暫存草稿回覆）使用它。未設定時 `semantic_vad` 使用能量 VAD。",
+  YUNSHU_REALTIME_AUDIO_INPUT:
+    "Realtime 串接模式下，針對宣告支援音訊輸入的聊天模型：`direct` 直接把送出的音訊交給它，`transcript` 交給它 ASR 模型的文字。在量測支持直接聽之前，`auto` 等同 `transcript`。工作階段可用 `input_audio_mode` 覆寫。",
+  YUNSHU_REALTIME_TURN_SESSIONS:
+    "可同時使用回合模型的 Realtime 工作階段數，0 表示不限制；超出限制的工作階段使用能量 VAD、會收到通知，並在有空位時使用回合模型。每個工作階段最多占用約 0.65 GB，並在共用的 GPU 執行緒上每 320 ms 執行一次。",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime：可緩衝的輸入音訊大小上限（位元組）。",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:
@@ -388,6 +398,12 @@ const settingdesc = {
     "主控台程序的綁定主機。未設定時：並行啟動沿用引擎的主機，單獨執行為 127.0.0.1（0.0.0.0 也服務區域網路）。",
   YUNSHU_CONSOLE_ENGINE:
     "主控台程序監看並轉送請求的引擎網址。未設定時：啟動它的引擎，否則為 http://127.0.0.1:8000。",
+  YUNSHU_HOME:
+    "狀態目錄：API 金鑰、主控台權杖、已儲存的物件、日誌與設定。第二個實例使用自己的值時不會動到第一個的資料。未設定：~/.yunshu。",
+  YUNSHU_OPEN_LAN_TOOLS:
+    "沒有權杖也沒有 API 金鑰時：允許其他機器使用付費網頁搜尋、程式碼執行與 MCP 伺服器。關閉（預設）：僅限這台 Mac。",
+  YUNSHU_AGENT_FROM_LAN:
+    "允許其他機器以管理員憑證操作主控台的程式代理。關閉（預設）：代理只回應這台 Mac，它會在這裡改檔案、執行指令。",
   YUNSHU_AGENT_ROOTS:
     "主控台內嵌程式代理可以工作的目錄，以逗號分隔（預設 ~/Projects）。代理只能開啟這些目錄內的專案，不能碰外面；每次寫檔與執行指令都先詢問。列入的目錄，任何具 admin 權限的主控台使用者都能在其中工作。",
   YUNSHU_CONSOLE_ENGINE_TOKEN:

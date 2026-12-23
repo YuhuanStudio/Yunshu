@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import tempfile
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
@@ -31,6 +31,7 @@ from ._limits import require_text
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
+from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
@@ -345,6 +346,23 @@ def _split_text_segments(text: str, max_chars: int = 300) -> list[str]:
 
 # ── TTS (Text-to-Speech) ──
 
+_VOICE_DESCRIPTIONS = {
+    "chelsie": "A cheerful young female voice with clear pronunciation",
+    "ethan": "A calm young male voice with warm tone",
+    "aiden": "A neutral young voice with moderate pace",
+}
+
+
+def _speech_instruct(req: Any, engine: Any) -> str | None:
+    """The request's own voice description; without one, a default from the voice name (VoiceDesign models need
+    one), unless the model takes none."""
+    own: str | None = req.instruct
+    if own is not None or not getattr(engine, "takes_default_instruct", True):
+        return own
+    return _VOICE_DESCRIPTIONS.get(
+        req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
+    )
+
 
 class TTSRequest(BaseModel):
     model: str
@@ -543,14 +561,11 @@ async def create_speech(request: Request) -> Response:
 
     if tts_engine is None and manager is not None:
         # Try loading by model name
-        try:
-            tts_engine = await manager.get_engine(req.model)
-        except (KeyError, Exception) as e:
-            logger.error(f"TTS model '{req.model}' load failed: {e}", exc_info=True)
+        tts_engine = await load_media_engine(manager, req.model)
+        if tts_engine is None:
             raise HTTPException(
-                status_code=404,
-                detail=f"TTS model '{req.model}' not found.",
-            ) from None
+                status_code=404, detail=f"TTS model '{req.model}' not found."
+            )
 
     from yunshu_engine.tts_engine import TTSEngine
 
@@ -584,18 +599,7 @@ async def create_speech(request: Request) -> Response:
     with file_access_for(request):
         req = resolve_voice(req, tts_engine)
     try:
-        # VoiceDesign models require 'instruct' for voice description
-        instruct = req.instruct
-        if instruct is None:
-            # Provide sensible defaults based on voice name
-            voice_defaults = {
-                "chelsie": "A cheerful young female voice with clear pronunciation",
-                "ethan": "A calm young male voice with warm tone",
-                "aiden": "A neutral young voice with moderate pace",
-            }
-            instruct = voice_defaults.get(
-                req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
-            )
+        instruct = _speech_instruct(req, tts_engine)
 
         wav_bytes = await _cancellable_engine_call(
             request,
@@ -622,6 +626,10 @@ async def create_speech(request: Request) -> Response:
         # bad-input ValueError → 400 not 500
         logger.warning(f"TTS validation: {e}")
         raise HTTPException(status_code=400, detail=str(e)) from None
+    except ImportError as e:
+        # a text package of this model's language is not installed: say which, a retry cannot help
+        logger.error(f"TTS package missing: {e}")
+        raise HTTPException(status_code=503, detail=str(e)) from None
     except Exception as e:
         logger.error(f"TTS synthesis error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Speech synthesis failed") from None
@@ -687,6 +695,15 @@ async def stream_speech(req: TTSRequest, request: Request):
     with file_access_for(request):
         req = resolve_voice(req, tts_engine)
 
+    # Check before the streaming response commits its status.
+    try:
+        if hasattr(tts_engine, "prepare_language"):
+            await tts_engine.prepare_language(req.input, req.voice, req.language)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     # advertise the model's REAL output rate (was hardcoded 24000
     # in both the SSE header event and X-Sample-Rate — non-24k models like dia=44100
     # played at the wrong speed/pitch).
@@ -715,24 +732,24 @@ async def stream_speech(req: TTSRequest, request: Request):
         # click/garbage. (Bug: this flag used to be set ONCE before the loop, so only
         # segment 0's header was stripped — every later segment leaked its header.)
 
-        # Mirror non-streaming instruct logic
-        stream_instruct = req.instruct
-        if stream_instruct is None:
-            voice_defaults = {
-                "chelsie": "A cheerful young female voice with clear pronunciation",
-                "ethan": "A calm young male voice with warm tone",
-                "aiden": "A neutral young voice with moderate pace",
-            }
-            stream_instruct = voice_defaults.get(
-                req.voice.lower(), f"A clear {req.voice} voice with natural intonation"
-            )
+        stream_instruct = _speech_instruct(req, tts_engine)
 
         # Split long text into segments for progressive synthesis
         text = req.input
-        if len(text) > req.segment_size:
+        if len(text) > req.segment_size and not getattr(
+            tts_engine, "splits_long_text", False
+        ):
             segments = _split_text_segments(text, req.segment_size)
         else:
             segments = [text]
+
+        try:
+            whole = tts_engine.text_language(text, req.voice, req.language)
+        except ValueError as e:
+            yield f"data: {json.dumps({'type': 'error', 'error': {'message': str(e), 'type': 'invalid_request_error'}})}\n\n"
+            yield "data: [DONE]\n\n"
+            return
+        spoken = {} if whole is None else {"lang_code": whole}
 
         for seg_idx, segment in enumerate(segments):
             if _tts_gen.cancel_event.is_set():
@@ -756,6 +773,7 @@ async def stream_speech(req: TTSRequest, request: Request):
                 ref_text=req.ref_text,
                 language=req.language,
                 seed=req.seed,
+                **spoken,
             ):
                 if _tts_gen.cancel_event.is_set():
                     yield f"data: {json.dumps({'type': 'cancelled'})}\n\n"
@@ -765,7 +783,7 @@ async def stream_speech(req: TTSRequest, request: Request):
                     # None that silently truncated the stream with NO terminal event). Surface a
                     # proper error event + [DONE] and stop — don't fall through to more segments.
                     # (Checked BEFORE is_final because the error chunk carries both.)
-                    yield f"data: {json.dumps({'type': 'error', 'error': {'message': 'TTS synthesis failed', 'type': 'server_error'}})}\n\n"
+                    yield f"data: {json.dumps({'type': 'error', 'error': {'message': chunk.get('missing_package') or 'TTS synthesis failed', 'type': 'server_error'}})}\n\n"
                     yield "data: [DONE]\n\n"
                     return
                 if chunk.get("is_final"):
@@ -954,14 +972,11 @@ async def create_transcription(
             )
 
     if asr_engine is None and manager is not None:
-        try:
-            asr_engine = await manager.get_engine(model)
-        except (KeyError, Exception) as e:
-            logger.error(f"ASR model '{model}' load failed: {e}", exc_info=True)
+        asr_engine = await load_media_engine(manager, model)
+        if asr_engine is None:
             raise HTTPException(
-                status_code=404,
-                detail=f"ASR model '{model}' not found.",
-            ) from None
+                status_code=404, detail=f"ASR model '{model}' not found."
+            )
 
     if not isinstance(asr_engine, ASREngine):
         raise HTTPException(
@@ -1084,8 +1099,7 @@ async def create_translation(
 
     asr_engine = _select_audio_engine(registry, manager, model, ASREngine)
     if asr_engine is None and manager is not None:
-        with contextlib.suppress(Exception):
-            asr_engine = await manager.get_engine(model)
+        asr_engine = await load_media_engine(manager, model)
     if not isinstance(asr_engine, ASREngine):
         raise HTTPException(
             status_code=404,

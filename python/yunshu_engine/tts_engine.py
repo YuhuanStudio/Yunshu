@@ -23,6 +23,8 @@ from .audio_wav import (
     materialize_ref_audio,
 )
 from .modality_engine import ModalityEngine
+from .speech_traits import SpeechTraits, speech_traits
+from .tts_language import lang_code, set_language
 from .types import EngineConfig
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
@@ -85,6 +87,41 @@ def _resample_for_speed(audio: np.ndarray, speed: float) -> np.ndarray:
     import scipy.signal
 
     return np.asarray(scipy.signal.resample(audio, max(1, round(len(audio) / speed))))
+
+
+# chunks a read-ahead holds for a listener that does not read: 4096 of a third of a second each, over 20 minutes
+_read_ahead_chunks = 4096
+
+
+async def _read_ahead(source):
+    """``source`` consumed as fast as it produces and handed on at the listener's pace, so what it holds while
+    producing (a model's one-request lock) is not held while the listener is slow."""
+    queue: asyncio.Queue = asyncio.Queue()
+    end = object()
+
+    async def fill():
+        try:
+            async with contextlib.aclosing(source) as made:
+                async for item in made:
+                    if queue.qsize() >= _read_ahead_chunks:
+                        raise RuntimeError("the listener stopped reading the speech")
+                    queue.put_nowait(item)
+        finally:
+            queue.put_nowait(end)
+
+    task = asyncio.create_task(fill())
+    try:
+        while (item := await queue.get()) is not end:
+            yield item
+        await task
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await task
+
+
+def _traits(model: Any) -> SpeechTraits:
+    return speech_traits(getattr(getattr(model, "config", None), "model_type", None))
 
 
 class TTSEngine(ModalityEngine):
@@ -173,14 +210,42 @@ class TTSEngine(ModalityEngine):
         if "ref_audio" not in inspect.signature(model.generate).parameters:
             return "This TTS model cannot clone voices; choose a model with ref_audio support or a built-in voice"
         config = getattr(model, "config", None)
-        if getattr(config, "model_type", None) == "fish_drama3" and not ref_text:
-            return "Drama-3 requires ref_text for each reference recording"
+        if _traits(model).reference_needs_text and not ref_text:
+            return "This model requires ref_text for each reference recording"
         if getattr(config, "model_type", None) == "qwen3_tts":
             if getattr(config, "tts_model_type", "base") != "base":
                 return "Qwen3-TTS CustomVoice/VoiceDesign ignore reference cloning; choose a Base model"
             if not ref_text:
                 return "Qwen3-TTS Base requires ref_text; provide the sample transcript at enrollment or in the speech request"
         return None
+
+    @property
+    def takes_default_instruct(self) -> bool:
+        """False for a model that rejects a voice description (Drama-3 takes delivery cues inside the text), so
+        a route must not make one up for it."""
+        return _traits(self._model).instruct
+
+    @property
+    def has_named_voices(self) -> bool:
+        """False for a model whose speaker is whatever it samples unless it is given a reference recording."""
+        return _traits(self._model).named_voices
+
+    @property
+    def splits_long_text(self) -> bool:
+        """True for a model that chunks long text itself and carries the speaker from chunk to chunk: splitting it
+        outside would give every piece a new speaker."""
+        return _traits(self._model).chunks_long_text
+
+    def _one_at_a_time(self) -> contextlib.AbstractAsyncContextManager:
+        """Drama-3 decodes audio with streaming state held in the model's codec, and generate() resets it: two
+        requests taking turns on the MLX thread would decode into each other's state. Such a model runs one
+        request at a time."""
+        if not _traits(self._model).codec_keeps_state:
+            return contextlib.nullcontext()
+        lock = getattr(self, "_codec_lock", None)
+        if lock is None:
+            lock = self._codec_lock = asyncio.Lock()
+        return lock
 
     def _resolve_voice(self, voice: str | None) -> str | None:
         """A model with local voice packs (Kokoro) takes a pack name: an OpenAI name maps to its pack and an unknown
@@ -248,40 +313,42 @@ class TTSEngine(ModalityEngine):
         # Route parameters based on model's generate() signature
         gen_params = inspect.signature(model.generate).parameters
         has_instruct_param = "instruct" in gen_params
-        is_drama = (
-            getattr(getattr(model, "config", None), "model_type", None) == "fish_drama3"
-        )
+        traits = _traits(model)
 
         if (
-            is_drama
+            not traits.named_voices
             and voice
             and voice.lower() != "alloy"
             and not kwargs.get("ref_audio")
         ):
             raise ValueError(
-                "Drama-3 has no named voice packs; provide reference audio and ref_text"
+                "This model has no named voice packs; provide reference audio and ref_text"
             )
 
-        if voice is not None and not is_drama:
+        if voice is not None and traits.named_voices:
             if "voice" in gen_params:
                 gen_kwargs["voice"] = voice
             elif has_instruct_param:
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs and not is_drama:
+        elif has_instruct_param and "instruct" not in gen_kwargs and traits.instruct:
             # VoiceDesign models require instruct — provide sensible default
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
-        if speed != 1.0 and "speed" in gen_params and not is_drama:
+        if speed != 1.0 and "speed" in gen_params and traits.native_speed:
             gen_kwargs["speed"] = speed
         if temperature is not None and "temperature" in gen_params:
             gen_kwargs["temperature"] = temperature
         _max_tokens = _tts_default_max_tokens(
             getattr(self, "_model_path", ""), gen_params
         )
-        if _max_tokens is not None and not is_drama:
+        if _max_tokens is not None and not traits.own_token_limit:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
+        set_language(gen_kwargs, gen_params, voice, text)
+        await self.prepare_language(
+            text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
+        )
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was
@@ -352,22 +419,23 @@ class TTSEngine(ModalityEngine):
 
         t0 = time.monotonic()
         try:
-            if _sliced:
-                # one engine task per chunk: decode rounds of the main LLM run between chunks
-                _flag = threading.Event()
-                try:
-                    result = await run_stepped(
-                        self,
-                        lambda: _synthesize_steps(_flag),
-                        cancel_event=cancel_event,
+            async with self._one_at_a_time():
+                if _sliced:
+                    # one engine task per chunk: decode rounds of the main LLM run between chunks
+                    _flag = threading.Event()
+                    try:
+                        result = await run_stepped(
+                            self,
+                            lambda: _synthesize_steps(_flag),
+                            cancel_event=cancel_event,
+                        )
+                    except asyncio.CancelledError:
+                        _flag.set()
+                        raise
+                else:
+                    result = await self._run_cancellable(
+                        lambda flag: lambda: _synthesize_sync(flag), cancel_event
                     )
-                except asyncio.CancelledError:
-                    _flag.set()
-                    raise
-            else:
-                result = await self._run_cancellable(
-                    lambda flag: lambda: _synthesize_sync(flag), cancel_event
-                )
         finally:
             if _ref_tmp is not None:
                 with contextlib.suppress(OSError):
@@ -411,40 +479,42 @@ class TTSEngine(ModalityEngine):
 
         gen_params = inspect.signature(model.generate).parameters
         has_instruct_param = "instruct" in gen_params
-        is_drama = (
-            getattr(getattr(model, "config", None), "model_type", None) == "fish_drama3"
-        )
+        traits = _traits(model)
 
         if (
-            is_drama
+            not traits.named_voices
             and voice
             and voice.lower() != "alloy"
             and not kwargs.get("ref_audio")
         ):
             raise ValueError(
-                "Drama-3 has no named voice packs; provide reference audio and ref_text"
+                "This model has no named voice packs; provide reference audio and ref_text"
             )
 
-        if voice is not None and not is_drama:
+        if voice is not None and traits.named_voices:
             if "voice" in gen_params:
                 gen_kwargs["voice"] = voice
             elif has_instruct_param:
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs and not is_drama:
+        elif has_instruct_param and "instruct" not in gen_kwargs and traits.instruct:
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
-        if speed != 1.0 and "speed" in gen_params and not is_drama:
+        if speed != 1.0 and "speed" in gen_params and traits.native_speed:
             gen_kwargs["speed"] = speed
         if temperature is not None and "temperature" in gen_params:
             gen_kwargs["temperature"] = temperature
         _max_tokens = _tts_default_max_tokens(
             getattr(self, "_model_path", ""), gen_params
         )
-        if _max_tokens is not None and not is_drama:
+        if _max_tokens is not None and not traits.own_token_limit:
             gen_kwargs["max_tokens"] = _max_tokens
         gen_kwargs.update(kwargs)
-        if is_drama:
+        set_language(gen_kwargs, gen_params, voice, text)
+        await self.prepare_language(
+            text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
+        )
+        if traits.wants_stream_flag:
             gen_kwargs["stream"] = True
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
@@ -509,31 +579,43 @@ class TTSEngine(ModalityEngine):
         loop = asyncio.get_running_loop()
         stream_t0 = time.monotonic()
         try:
-            _first_chunk = True
             _produced = False
-            while True:
-                if cancel_event is not None and cancel_event.is_set():
-                    _cancel.set()
-                if _cancelled():
-                    logger.info("TTS stream cancelled mid-generation")
-                    break
-                step = await loop.run_in_executor(self._executor, _next_chunk)
-                if step is None:
-                    break
-                _produced = True
-                raw_bytes, seg_text = step
-                if _first_chunk:
-                    # WAV header with data_size=0 signals unknown length: clients read until the
-                    # stream ends (no fabricated size that could overflow the 32-bit RIFF field).
-                    wav_header = make_wav_header(
-                        data_size=0,
-                        sample_rate=int(sample_rate),
-                        num_channels=1,
-                        streaming=True,
-                    )
-                    raw_bytes = wav_header + raw_bytes
-                    _first_chunk = False
-                yield {"audio": raw_bytes, "text": seg_text, "is_final": False}
+
+            async def _made():
+                first_chunk = True
+                async with self._one_at_a_time():
+                    while True:
+                        if cancel_event is not None and cancel_event.is_set():
+                            _cancel.set()
+                        if _cancelled():
+                            logger.info("TTS stream cancelled mid-generation")
+                            break
+                        step = await loop.run_in_executor(self._executor, _next_chunk)
+                        if step is None:
+                            break
+                        raw_bytes, seg_text = step
+                        if first_chunk:
+                            # WAV header with data_size=0 signals unknown length: clients read until the
+                            # stream ends (no fabricated size that could overflow the 32-bit RIFF field).
+                            wav_header = make_wav_header(
+                                data_size=0,
+                                sample_rate=int(sample_rate),
+                                num_channels=1,
+                                streaming=True,
+                            )
+                            raw_bytes = wav_header + raw_bytes
+                            first_chunk = False
+                        yield {"audio": raw_bytes, "text": seg_text, "is_final": False}
+
+            made = _made()
+            if traits.codec_keeps_state:
+                made = _read_ahead(made)
+            async with contextlib.aclosing(made) as chunks:
+                async for chunk in chunks:
+                    if _cancelled():
+                        break  # what was read ahead is not wanted either
+                    _produced = True
+                    yield chunk
             if not _produced and not _cancelled():
                 # synthesize() raises here: a stream must not end "successfully" with no audio at all
                 raise RuntimeError("TTS model produced no audio output")
@@ -543,7 +625,10 @@ class TTSEngine(ModalityEngine):
             # An ERROR-tagged terminal chunk (is_final=True), not a bare end: the route surfaces
             # a proper error event + [DONE] instead of a truncated stream that looks like a short
             # clip. The realtime consumer treats empty audio + is_final as a clean turn end.
-            yield {"audio": b"", "text": "", "error": str(e), "is_final": True}
+            last = {"audio": b"", "text": "", "error": str(e), "is_final": True}
+            if isinstance(e, ImportError):  # a retry cannot help: the caller is told
+                last["missing_package"] = str(e)
+            yield last
         finally:
             _cancel.set()
             stream_elapsed = time.monotonic() - stream_t0
@@ -553,6 +638,34 @@ class TTSEngine(ModalityEngine):
             if _ref_tmp is not None:
                 with contextlib.suppress(OSError):
                     _os.unlink(_ref_tmp)
+
+    async def prepare_language(
+        self,
+        text: str,
+        voice: str | None,
+        language: str | None,
+        code: str | None = None,
+    ) -> None:
+        """Prepare language data before dispatching synthesis to the MLX executor."""
+        if not type(self._model).__module__.startswith("mlx_audio.tts.models.kokoro"):
+            return
+        code = code or self.text_language(text, voice, language) or "a"
+        if code in ("a", "b"):
+            from .kokoro_spacy import ensure_english_model
+
+            await asyncio.to_thread(ensure_english_model)
+
+    def text_language(
+        self, text: str, voice: str | None, language: str | None
+    ) -> str | None:
+        """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them."""
+        import inspect
+
+        model: Any = self._model  # mlx-audio supplies model-specific implementations.
+        param = inspect.signature(model.generate).parameters.get("lang_code")
+        if param is None:
+            return None
+        return lang_code(param.default, self._resolve_voice(voice), text, language)
 
     def list_voices(self) -> list[str]:
         """Return voices available on this TTS model.

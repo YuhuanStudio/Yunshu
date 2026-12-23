@@ -52,6 +52,20 @@ def new_cache(lm: Any) -> list:
     return cast(list[Any], vlm_cache.make_prompt_cache(lm))
 
 
+def _row_per_visual_token(deep: Any, visual: int, length: int) -> bool:
+    """True for DeepStack features with one row per VISUAL token: a list of ``[rows, hidden]`` layers or a
+    ``[layers, rows, hidden]`` array. Other forms have a row per prompt position (cut as every sequence-aligned input
+    is) or carry their own position mask; they go on as they came."""
+    if visual == length:
+        return False
+    if isinstance(deep, list | tuple):
+        return all(
+            isinstance(x, mx.array) and x.ndim == 2 and x.shape[0] == visual
+            for x in deep
+        )
+    return isinstance(deep, mx.array) and deep.ndim == 3 and deep.shape[1] == visual
+
+
 class PromptFeatures:
     """A prompt's model inputs: the embeddings of every prompt token (``get_input_embeddings`` of the
     runner, text prompts too) and the model's other prompt kwargs (mRoPE positions, deepstack features,
@@ -91,8 +105,32 @@ class PromptFeatures:
     def span(self, start: int, end: int) -> dict:
         """The upstream call's keyword arguments for prompt positions ``[start, end)``."""
         out = dict(self.kwargs)
+        deep = self.kwargs.get("deepstack_visual_embeds")
+        mask = self.kwargs.get("visual_pos_masks")
+        whole_visual = (
+            isinstance(deep, mx.array)
+            and deep.ndim == 3
+            and deep.shape[1] == self.length
+        )
         for k in self.aware:
+            if whole_visual and k in ("visual_pos_masks", "deepstack_visual_embeds"):
+                continue
             out[k] = self._slice(k, out[k], start=start, stop=end)
+        if (
+            deep is not None
+            and mask is not None
+            and mask.shape[-1] == self.length
+            and _row_per_visual_token(deep, int(mask.sum().item()), self.length)
+        ):
+            # upstream moves these rows to the window only while the mask still has the whole prompt's length, which
+            # the span's no longer has; without this a later image got the first image's rows
+            before = int(mask[:, :start].sum().item())
+            count = int(mask[:, start:end].sum().item())
+            out["deepstack_visual_embeds"] = (
+                [layer[before : before + count] for layer in deep]
+                if isinstance(deep, list | tuple)
+                else deep[:, before : before + count]
+            )
         return out
 
     @property
@@ -836,6 +874,12 @@ class GenericBatch(DecodeSet):
             for name, value in before.items():
                 setattr(self.lm, name, value)
 
+    def leave(self, gone: list) -> None:
+        for row in gone:
+            self.__dict__.get("_open", {}).pop(id(row), None)
+            self.__dict__.get("_txns", {}).pop(id(row), None)
+        super().leave(gone)
+
     def can_trim(self, extra: int = 0, row: Any = None) -> bool:
         """Every cache of ``row`` (default: of the whole decode batch) can cut ``extra`` more window positions
         after appending them: by ``trim`` (plain KV) or by a cache transaction (sliding window, pooled KV,
@@ -878,11 +922,21 @@ class GenericBatch(DecodeSet):
                 c.trim(n - used)
 
     def abort_window(self, row: Any) -> None:
-        """Undo the row's open window (a failed forward leaves its cache as before it)."""
-        self._open.pop(id(row), None)
+        """Undo the row's open window: its caches hold ``row.n`` positions again. A cache that advanced and can do
+        neither (recurrent state outside a transaction) marks the row ``broken``: it must not be stepped again."""
+        opened = self._open.pop(id(row), None)
         txn = self._txns.pop(id(row), None)
         if txn is not None:
             txn.abort()
+        elif opened is not None:
+            for c in row.cache or ():
+                offset = getattr(c, "offset", None)  # a CacheList has none
+                if offset is None or not c.is_trimmable():
+                    row.broken = True
+                    continue
+                extra = int(offset) - int(row.n)
+                if extra > 0:
+                    c.trim(extra)
 
     def end_window(self) -> None:
         self._open.clear()

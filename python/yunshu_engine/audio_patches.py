@@ -187,8 +187,36 @@ def install_stt() -> dict[str, bool]:
     }
 
 
+def patch_kokoro_english_model() -> bool:
+    try:
+        from mlx_audio.tts.models.kokoro.pipeline import KokoroPipeline
+    except ImportError:
+        return False
+    original = KokoroPipeline.__init__
+    if getattr(original, "_yunshu_spacy", False):
+        return False
+
+    def init(self, *args, **kwargs):
+        from inspect import signature
+
+        bound = signature(original).bind(self, *args, **kwargs)
+        bound.apply_defaults()
+        if str(bound.arguments.get("lang_code", "")).lower() in ("a", "b"):
+            from .kokoro_spacy import check_english_model
+
+            check_english_model()
+        original(self, *args, **kwargs)
+
+    init._yunshu_spacy = True  # type: ignore[attr-defined]
+    _PATCHES.setattr(KokoroPipeline, "__init__", init)
+    return True
+
+
 def install_tts() -> dict[str, bool]:
-    return {"kokoro_local_voices": patch_kokoro_local_voices()}
+    return {
+        "kokoro_local_voices": patch_kokoro_local_voices(),
+        "kokoro_english_model": patch_kokoro_english_model(),
+    }
 
 
 def uninstall() -> None:

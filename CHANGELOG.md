@@ -22,7 +22,29 @@ beside it.
 
 - macOS 15 or newer is required (MLX 0.33.0 has no macOS 14 build). M5 Macs still need macOS 26.2 for the NAX kernels.
 - Dependencies move to the official MLX 0.33.0 and mlx-vlm 0.8.4; the published package requires exactly the versions it was tested with. MLX's new int8 path for quantized matrix products is off by default (`YUNSHU_MLX_INT8_QMM`): with it on, Qwen4 prefill lost accuracy (KL divergence against the fp32 reference 0.0183 to 0.0235) and was slower; with it off, output matches the earlier MLX bit for bit.
-- Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
+- A web page served from another address or port (a local web app on `http://localhost:3000`, say) can no longer change anything on the strength of running on this Mac: such a write is a 403 unless it carries an admin key. Programs without an `Origin` header and the console's own pages are unaffected. A local web app on another port that chats without a key uses the engine's port, not the console's. The Mac's Bonjour name (`<name>.local`) counts as this Mac.
+- Turning authentication off or changing the auth token through the settings API needs an admin key or the token, also on the Mac. In a terminal there, `yunshu config set` still works.
+- New: `yunshu keys list|create|revoke`.
+- **Yunshu now tells this Mac and your network apart.** Without an API key, phones and other computers can still chat with your models, but they no longer use your paid web search, run code (`python_tests` eval graders included) or call MCP servers, they no longer see this Mac's memory, disk and history, and they do not see what you stored. To allow the tools again, create an API key for that device, or set `YUNSHU_OPEN_LAN_TOOLS=1`. An `infer` key no longer reads the machine's state; use an `admin` key to manage Yunshu from another computer. If your old `console` key was admin-scope, the console makes an `infer` key (`console-browser`) for this Mac's browser and the agent; the old one stays valid until you revoke it on the Keys page.
+- Copying, deleting and pulling models from the console now ask for an admin key, also on the Mac.
+- `YUNSHU_HOME` (environment only) moves the state directory (keys, console tokens, stored objects, logs, config). Unset: `~/.yunshu`, as before.
+- A Mac that starts with a clock far in the future no longer deletes the console's history at once: age-based retention waits an hour for the clock to be set right. (A wrong clock no longer locks an API key either.)
+- **The console records without a key of its own.** On the Mac, it reads its pages' routes from the engine with no credential. With a static token it uses that token; an engine elsewhere with an `infer` key shows it only that key's requests, and the Requests page says so.
+- **Open mode (no token, no key): other machines are not you.** A caller from the network can still use the models, but its stored files, conversations and responses are its own (not the Mac user's), and it may not use paid web search, code execution or MCP tools. `YUNSHU_OPEN_LAN_TOOLS=1` allows those tools. Nothing changes when a token or a key is configured.
+- **Keys without the admin scope no longer read the machine.** An `infer` key still lists models, sends requests, reads its own requests and `/v1/yunshu/status` (without process id, bind address, engine internals or error texts). Memory, host, history, downloads, the local model inventory, cache tiers and tuning state answer 403, and the event stream offers only `status` and `requests`. Use an admin key for those (the console on the Mac itself needs none).
+- **Coding agent: this Mac only.** A caller on another machine can no longer drive the console's coding agent, not even with the admin token or an admin key (it edits files and runs commands on the Mac). A browser on the Mac, by `localhost` or by the Mac's own address, works as before. To allow other machines set `YUNSHU_AGENT_FROM_LAN=1` on the Mac.
+- A list setting saved as JSON text by the old console (for example `["a","b"]`) is now read as that list. This includes `["*"]` in `YUNSHU_ALLOWED_HOSTS`: it had no effect before and now allows every Host, as it was typed. Check with `yunshu config`.
+- Non-streaming Chat Completions no longer executes a tool call whose name a server-configured MCP server also has
+  (the call ran on the server and was also returned, so the client ran it again). `mcp_tool_results` is gone. To have
+  the server run an MCP tool, send it as a hosted MCP tool: `{"type": "mcp", ...}` on Responses or `mcp_servers` on
+  Messages. There is no setting that restores the old behaviour.
+- `YUNSHU_FILES_TTL_DAYS`, when set, now also deletes finished batches and their results (Message Batches included)
+  that many days after they ended. Unset (the default) deletes nothing.
+- `/v1/images/edits` with a `mask` is a 400: it was dropped and the whole image changed.
+- A hosted MCP tool is not run when the model's arguments are not a JSON object, and never takes the name of a
+  function the client declared.
+- `yunshu eval` has no accuracy any more: `--json` drops `accuracy`, `average_accuracy` and `category_scores` (it says `smoke_check`, `correct`, `total`), and `--quick` is gone.
+- `yunshu status --json` replaces `system` and `engine` with `status`, `serving_paused` and `details_error`.- Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 - Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
 
 ### Performance
@@ -39,6 +61,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- The SSD prefix cache writes less: a conversation is rewritten only after it grew by 8192 tokens, or when it leaves RAM or the server stops (estimated from a replay of logged writes: about half the bytes; a kill re-prefills at most 8191 tokens, under 3 s at 3000 tokens/s). A conversation too large for the RAM tier follows the same rule, so its turns in between prefill those tokens again instead of rewriting gigabytes. `yunshu cache status` and `/metrics` report the bytes written per day.
+
 - Playground: edit a sent prompt and resend it, switch between regenerated replies and edited prompts with a "2 / 3" control, paste or drop an image or document onto the composer, and press Up Arrow in an empty composer to edit the last prompt. Built in YunUI (`AgentChat` `edit` / `versions`, `ChatComposer` `onFiles` / `onEditLast`). The history library searches, renames and exports a conversation to Markdown or JSON, and a saved conversation keeps its versions. One prompt carries up to eight images and documents (paste, drop or pick several), and the shortcuts sheet (`?`) lists the Playground's editing keys.
 - Console Agent page: opencode, Codex, pi and DeepSeek Harness run against this engine, limited to the folders in `YUNSHU_AGENT_ROOTS`.
 - Realtime voice: semantic turn detection with barge-in, backchannels that do not interrupt a reply, and a reply held ready while the turn ends. Fish weights are never bundled; the licence notice is shown when a Fish model is loaded.
@@ -53,6 +77,19 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
+
+- Two hosted MCP servers whose label and tool names spell the same function name (`a` + `b__c`, `a__b` + `c`) now get two different names, so a call runs the tool the model asked for.
+
+- Prompt cache with Claude Code: a tool call it sends back with its keys reordered, `replace_all: false` added to `Edit`, or trailing blanks stripped from the text of a file tool is rendered as the model wrote it, so the reply is no longer prefilled again from that call on. The model then reads trailing blanks that are not in the file, so a later edit that quotes them may not match.
+- `yunshu eval` no longer reports the 5 to 20 bundled questions per set as MMLU / GSM8K / HumanEval accuracy: it is a smoke check that prints correct / total. `--quick` (which changed nothing) is gone and `eval all` honors `--sample 0`.
+
+- `yunshu config set` no longer prints a secret value.
+
+- `yunshu chat` keeps the conversation when the connection drops mid-answer or `/save` cannot write, and `chat` / `complete` say when the answer stopped at the token limit. Thinking off is now sent to the server, so a model whose template thinks by default stops thinking.
+
+- `yunshu status` reads `/v1/yunshu/status` (the debug routes it used are off by default), says when serving is paused instead of "Healthy", and says when the server refuses the key; `top` and the status line show the pause too.
+
+- `yunshu launch` and the other clients send the key from `YUNSHU_API_KEY` (or, to a server on this Mac, `YUNSHU_AUTH_TOKEN`), pick the loaded chat model when none is named, and pass the server's address on as given (`https`, proxy path, IPv6). A project's Claude Code status line is kept, and `launch pi --dry-run` prints the entry.
 
 - A config file that is not valid TOML: every `yunshu` command now says so in one line and exits 2 instead of printing a traceback, and a running server keeps the settings it has instead of failing a request while the file is being edited.
 - Stopping the server: the whole stop has one bound and the service definition allows for it (run `yunshu service install` again on an existing installation; `service status` and `doctor` say so); replies still running get a retryable 503; downloads and tuning jobs no longer keep the process alive or outlive it.
@@ -74,7 +111,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
-- Prompt cache: a system or developer message that arrives mid-conversation (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the whole conversation is no longer prefilled again. The model now reads it as a `[System note]` block at the end of the preceding user or tool message (its own user turn after an assistant turn). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
+- Prompt cache: a system or developer message that arrives after a user or assistant turn (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the conversation is no longer prefilled again. After a user turn the model reads it as a `<system-reminder>` block at the end of that turn, after an assistant turn as a `[System note]` user turn. After tool results it is placed as before (its own turn when the model answers next, else the system prompt). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
 
 ### Security
 

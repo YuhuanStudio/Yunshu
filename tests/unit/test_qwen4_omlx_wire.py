@@ -7,6 +7,8 @@ gate_proj / up_proj tensors, read in place: there is no restack.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import mlx.core as mx
 import mlx.nn as nn
 import pytest
@@ -212,9 +214,10 @@ def test_hc_rows_eligible_up_to_sixteen(total, expected):
 def test_segment_runs_eager_then_compiled_and_stays_eager_when_declined():
     import mlx.core as mx
 
+    from yunshu_engine import module_cache
     from yunshu_engine.arch.qwen4 import flashnext
 
-    flashnext._SEGMENTS.clear()
+    owner = SimpleNamespace()
     calls = []
 
     def factory():
@@ -226,12 +229,12 @@ def test_segment_runs_eager_then_compiled_and_stays_eager_when_declined():
 
     x, y = mx.array([1.0, 2.0]), mx.array([3.0, 4.0])
     for _ in range(4):
-        out = flashnext._segment(("t", 1), factory, (x, y), (0, 0, 1))
+        out = flashnext._segment(owner, ("t", 1), factory, (x, y), (0, 0, 1))
         assert out[0].tolist() == [4.0, 6.0] and out[1].tolist() == [3.0, 8.0]
-    assert flashnext._SEGMENTS[("t", 1)][0] == "compiled"
+    assert module_cache.get(owner, flashnext._SEGMENTS)[("t", 1)][0] == "compiled"
     assert len(calls) <= 3  # eager once, traced once, then replayed without the body
     assert (
-        flashnext._segment(("t", 2), lambda: lambda *a: None, (x,), (0, 0, 1)) is None
+        flashnext._segment(owner, ("t", 2), lambda: lambda *a: None, (x,), (0, 0, 1))
+        is None
     )
-    assert flashnext._SEGMENTS[("t", 2)][0] == "eager"
-    flashnext._SEGMENTS.clear()
+    assert module_cache.get(owner, flashnext._SEGMENTS)[("t", 2)][0] == "eager"
