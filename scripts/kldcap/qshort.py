@@ -10,7 +10,7 @@ So these paths are judged twice:
 * each arm against ITSELF: what the server computed behind a cut against what it computed in one span, both against the fp32 reference
   (``consistency``). A standing defect shows here, whatever the base does.
 
-48 conversations of three turns (``scripts/data/quality_short.jsonl``, about 80 to 3,800 tokens). Two servers per arm:
+48 conversations of three turns (``scripts/data/quality_short.jsonl``, about 80 to 3,800 tokens). Three servers per arm:
 
 * ``G`` (no prefix cache): every prompt cold (group ``shortcold``), then once more with drafts that hold one wrong token (``shortreject``): the server verifies the
   window, keeps the rows before the wrong token and takes back the rest. Every token after a rejection is scored, against the reference and against the same
@@ -18,6 +18,9 @@ So these paths are judged twice:
 * ``H`` (prefix cache as in production, replies stored for the next turn): turn 1, turn 1 again, turn 2, turn 2 again, turn 3, turn 3 again. A first request
   for turn 2 or 3 restores the conversation so far (``shortturn``), a repeated one the last checkpoint of its own prompt (``shortagain``). The server chooses the
   cuts; nothing here names one.
+* ``I`` (prefix cache with room for a few checkpoints only): the three turns of a conversation at once, so they share prefixes that are still being computed, beside
+  a request that continues the conversation and is given up by its client (``shortbusy``); then the same again (``shortafter``), from checkpoints that a
+  cancelled row, an eviction and rows of the same batch have had their hands on. A cache object two owners write to shows here (SPEC-67 passed 13 of 13 paths).
 
 Everything lies in directories of its own: adding or changing this suite never touches a capture of the main plan."""
 
@@ -32,15 +35,32 @@ import numpy as np
 from . import metrics, qjudge, qplan, qrule, qstats
 
 CORPUS_FILE = Path(__file__).resolve().parents[1] / "data" / "quality_short.jsonl"
-GROUPS = {"G": ("shortcold", "shortreject"), "H": ("shortturn", "shortagain")}
-PATHS = ("short_cold", "short_restore", "short_turn", "short_decode", "short_reject")
+GROUPS = {
+    "G": ("shortcold", "shortreject"),
+    "H": ("shortturn", "shortagain"),
+    "I": ("shortbusy", "shortafter"),
+}
+PATHS = (
+    "short_cold",
+    "short_restore",
+    "short_turn",
+    "short_decode",
+    "short_reject",
+    "short_busy",
+)
 WARM = ("short_restore", "short_turn")
 RECORDED = {  # request group -> the paths of its prefill and of its decode records
     "shortcold": ("short_cold", "short_cold_decode"),
     "shortturn": ("short_turn", "short_turn_decode"),
     "shortagain": ("short_restore", "short_restore_decode"),
     "shortreject": ("short_reject_decode",),
+    "shortbusy": ("short_busy_decode",),
+    "shortafter": ("short_after_decode",),
 }
+# the busy server's client: how it gives up a request that continues the conversation. After its first tokens, or while its prompt is computed
+CUT = {"shortbusy": "tokens", "shortafter": "prompt"}
+MIN_CUT, MIN_EVICTED = 24, 24
+CONVERSATIONS = 48  # half with tools, half chat
 STEPS = 16  # forced decode steps behind each prompt (fewer when the reply is shorter)
 MIN_REJECTED = 200  # verify windows with a rejected token an arm must have run
 MIN_CACHED = 32  # a warm request that restored less did not test a restore
@@ -103,6 +123,13 @@ def build(tok, rows: list[dict], server: str) -> list[qplan.Group]:
     rejected: list[qplan.Group] = []
     for c, conv in enumerate(rows):
         rejects: list[qplan.Req] = []
+        if server == "I":
+            reqs = [
+                qplan.Req(**{**r.__dict__, "record_prefill": False})
+                for r in prompts(tok, conv)
+            ]
+            out += [qplan.Group(g, reqs, concurrent=True) for g in GROUPS["I"]]
+            continue
         for i, req in enumerate(prompts(tok, conv)):
             if server == "G":
                 out.append(qplan.Group("shortcold", [req]))
@@ -150,12 +177,39 @@ def reject_check(engaged: dict) -> None:
         raise RuntimeError(f"short: only {got} verify windows rejected a draft token")
 
 
+def given_up(group: qplan.Group) -> tuple[str, str] | None:
+    """The request a client gives up beside ``group``: its text (longer than every scored prompt, so it matches none) and when."""
+    when = CUT.get(group.name)
+    return (group.reqs[-1].text + "Let me think about", when) if when else None
+
+
+def busy_check(engaged: dict, cells: dict) -> None:
+    """Fail closed: clients gave up, checkpoints were evicted, and the second round still restored something."""
+    cut, evicted = engaged.get("given_up", 0), engaged.get("ram_evictions", 0)
+    seen = (engaged.get("yunshu_counters") or {}).get("cancel", 0)
+    if cut < MIN_CUT or seen < MIN_CUT // 2 or evicted < MIN_EVICTED:
+        raise RuntimeError(
+            f"short: {cut} requests given up ({seen} seen by the engine) and {evicted} checkpoints evicted on the busy server"
+        )
+    again = [c["cached"] >= MIN_CACHED for k, c in cells.items() if k.endswith(":shortafter")]  # fmt: skip
+    if not again or np.mean(again) < 0.5:
+        raise RuntimeError(
+            f"short: only {sum(again)} of {len(again)} prompts restored anything on the busy server"
+        )
+
+
 # ---- judging -----------------------------------------------------------------------------------------------------------------------
 
 
 def records(arm: Path, path: str) -> dict[str, dict]:
     if path == "short_reject":
         return qjudge.load_path(arm, "id", "short_reject_decode")
+    if path == "short_busy":
+        return {
+            f"{wid}{group}": rec
+            for group in GROUPS["I"]
+            for wid, rec in qjudge.load_path(arm, "id", RECORDED[group][0]).items()
+        }
     if path != "short_decode":
         return qjudge.load_path(arm, "id", path)
     out = {}
@@ -220,18 +274,20 @@ def answers(ref, cold: dict[str, dict], warm: dict[str, dict], boot: int) -> dic
             max(float(reps[j].std(ddof=1)), qstats.SE_FLOOR),
         )
         cells[name] = dict(diff=d, se=se, t=d / se, n=len(rows))
-    return dict(
-        identical=bool((v[:, 2] == 0).all()),
-        cells=cells,
-        tmax=max(c["t"] for c in cells.values()),
-        tokens=len(rows),
-        base=dict(kld=float(v[:, 0].mean()), top1=float(v[:, 3].mean())),
-        cand=dict(kld=float(v[:, 1].mean()), top1=float(v[:, 4].mean())),
-        between=dict(
-            median=float(np.median(v[:, 2])),
-            mean=float(v[:, 2].mean()),
-            max=float(v[:, 2].max()),
-        ),
+    return few_texts(
+        dict(
+            identical=bool((v[:, 2] == 0).all()),
+            cells=cells,
+            tmax=0.0,
+            tokens=len(rows),
+            base=dict(kld=float(v[:, 0].mean()), top1=float(v[:, 3].mean())),
+            cand=dict(kld=float(v[:, 1].mean()), top1=float(v[:, 4].mean())),
+            between=dict(
+                median=float(np.median(v[:, 2])),
+                mean=float(v[:, 2].mean()),
+                max=float(v[:, 2].max()),
+            ),
+        )
     )
 
 
@@ -241,6 +297,22 @@ def _last(rec: dict):
     return int(rec["pos"][i]), metrics.Window(
         rec["ids"][at], rec["lp"][at], rec["next_lp"][at], rec["tokens"][at]
     )
+
+
+def few_texts(cmp: dict) -> dict:
+    """The rule's threshold is a normal one; an error estimated from 48 conversations (24 of one kind) has Student's tails. Widening the error by the ratio of
+    the two quantiles keeps the false-FAIL rate of the other paths, and it makes the margin harder to meet, not easier."""
+    for name, x in cmp["cells"].items():
+        x["se"] *= widen(CONVERSATIONS // (2 if "[" in name else 1) - 1)
+        x["t"] = x["diff"] / x["se"]
+    if cmp["cells"]:
+        cmp["tmax"] = max(x["t"] for x in cmp["cells"].values())
+    return cmp
+
+
+def widen(df: int, z: float = qrule.C) -> float:
+    """Student's quantile over the normal one at the tail probability of ``z`` (Cornish-Fisher, two terms)."""
+    return 1 + (z**2 + 1) / (4 * df) + (5 * z**4 + 16 * z**2 + 3) / (96 * df**2)
 
 
 def within(cmp: dict, margin: tuple[float, float]) -> qrule.Judged:
@@ -259,20 +331,21 @@ def consistency(
         both = pair(ref, cold, warm)
         if both is None:
             raise qjudge.RecordError(f"{path}: no prompt was computed both ways")
-        cmp = qjudge.compare_scores(*both, boot=boot)
+        cmp = few_texts(qjudge.compare_scores(*both, boot=boot))
         out[f"{path}:span"] = (cmp, within(cmp, MARGIN_SPAN))
         first = answers(ref, cold, warm, boot)
         out[f"{path}:answer"] = (first, within(first, MARGIN_ANSWER))
-    # the same tokens decoded one by one, and behind windows that lost a part of their draft
-    both = pair(
-        ref,
-        qjudge.load_path(arm, "id", "short_cold_decode"),
-        records(arm, "short_reject"),
-    )
-    if both is None:
-        raise qjudge.RecordError("short_reject: no reply was decoded both ways")
-    cmp = qjudge.compare_scores(*both, boot=boot)
-    out["short_reject:decode"] = (cmp, within(cmp, MARGIN_SPAN))
+    # the same tokens decoded alone and one by one, against: behind windows that lost a part of their draft; on the busy server
+    alone = qjudge.load_path(arm, "id", "short_cold_decode")
+    for path, plain in (
+        ("short_reject", alone),
+        ("short_busy", {f"{w}{g}": r for w, r in alone.items() for g in GROUPS["I"]}),
+    ):
+        both = pair(ref, plain, records(arm, path))
+        if both is None:
+            raise qjudge.RecordError(f"{path}: no reply was decoded both ways")
+        cmp = few_texts(qjudge.compare_scores(*both, boot=boot))
+        out[f"{path}:decode"] = (cmp, within(cmp, MARGIN_SPAN))
     return out
 
 
@@ -285,6 +358,6 @@ def against(
         both = pair(ref, records(base, path), records(cand, path))
         if both is None:
             raise qjudge.RecordError(f"{path}: no records of both arms")
-        cmp = qjudge.compare_scores(*both, boot=boot)
+        cmp = few_texts(qjudge.compare_scores(*both, boot=boot))
         out[path] = (cmp, within(cmp, MARGIN_SPAN))
     return out

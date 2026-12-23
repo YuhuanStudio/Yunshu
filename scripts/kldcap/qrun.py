@@ -11,6 +11,7 @@ does not leave its record (fail closed). Records already on disk are not capture
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -45,6 +47,7 @@ SETTINGS_G = SETTINGS_A  # the short conversations, every prompt cold
 SETTINGS_H = {  # ... with the prefix cache as production runs it: replies are stored for the next turn
     k: v for k, v in SETTINGS_C.items() if k != "YUNSHU_NEXT_TURN_PREFILL"
 }
+SETTINGS_I = {**SETTINGS_H, "YUNSHU_APC_MEMORY_GB": "1"}  # ... with too little room
 OWN_HOME = (
     "D",
     "E",
@@ -131,6 +134,30 @@ def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
     )
 
 
+def give_up(url: str, model: str, text: str, when: str) -> bool:
+    """A client that closes its stream: after the second event (``tokens``), or 0.1 s after sending (``prompt``). True when the reply was still open."""
+    host = urllib.parse.urlsplit(url)
+    con = http.client.HTTPConnection(host.hostname or "", host.port, timeout=600)
+    body = dict(model=model, prompt=text, max_tokens=256, temperature=0, stream=True)
+    try:
+        con.request(
+            "POST",
+            "/v1/completions",
+            json.dumps(body),
+            {"Content-Type": "application/json", "Authorization": "Bearer k"},
+        )
+        if when == "prompt":
+            time.sleep(0.1)
+            return True
+        reply = con.getresponse()
+        if reply.status != 200:
+            raise RuntimeError(f"/v1/completions {reply.status}")
+        lines = [reply.readline() for _ in range(3)]  # event, blank, event
+        return not any(b"[DONE]" in x for x in lines)
+    finally:
+        con.close()
+
+
 def outputs(out: Path, variants: list[str], group) -> list[Path]:
     return [
         out / v / p / f"{r.wid}.npz"
@@ -169,6 +196,11 @@ def note_cells(out: Path, kind: str, results: list[dict]) -> None:
     f.write_text(json.dumps(cells))
 
 
+def note_given_up(out: Path) -> None:
+    f = out / "_given_up.json"
+    f.write_text(json.dumps(1 + (json.loads(f.read_text()) if f.is_file() else 0)))
+
+
 def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     want = outputs(out, variants, group)
     if want and all(p.is_file() for p in want):
@@ -188,10 +220,21 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{r.wid}: {exc}")
 
+    leaving = qshort.given_up(group)
+
+    def leave():
+        try:
+            if give_up(srv.url, srv.model_id, *leaving):
+                note_given_up(out)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"the request to give up: {exc}")
+
     if group.concurrent:
         ts = [
             threading.Thread(target=one, args=(i, r)) for i, r in enumerate(group.reqs)
         ]
+        if leaving is not None:
+            ts.append(threading.Thread(target=leave))
         [t.start() for t in ts]
         [t.join() for t in ts]
     else:
@@ -202,7 +245,10 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     log.extend(results)
     if group.name in qplan.APC_LONG and not group.reqs[0].seed:
         long_cell_check(out, group, results)
-    if group.name in ("shortturn", "shortagain") and not group.reqs[0].seed:
+    if (
+        group.name in (*qshort.GROUPS["H"], *qshort.GROUPS["I"])
+        and not group.reqs[0].seed
+    ):
         note_cells(out, group.name, results)
     time.sleep(0.05)
     missing = [str(p.relative_to(out)) for p in want if not p.is_file()]
@@ -294,6 +340,7 @@ def main(argv=None) -> int:
         "F": SETTINGS_F,
         "G": SETTINGS_G,
         "H": SETTINGS_H,
+        "I": SETTINGS_I,
         "ref": SETTINGS_REF,
         "shortref": SETTINGS_REF,
     }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
@@ -385,6 +432,11 @@ def main(argv=None) -> int:
             shutil.rmtree(home, ignore_errors=True)
     if a.server == "G":
         qshort.reject_check(json.loads((out / "_engage.json").read_text()))
+    if a.server == "I":
+        engaged = json.loads((out / "_engage.json").read_text())
+        gone = out / "_given_up.json"
+        engaged["given_up"] = json.loads(gone.read_text()) if gone.is_file() else 0
+        qshort.busy_check(engaged, json.loads((out / "_cells.json").read_text()))
     if a.server == "H":
         qshort.warm_check(json.loads((out / "_cells.json").read_text()))
     result = dict(

@@ -114,6 +114,16 @@ def test_a_server_that_rejects_nothing_fails_the_capture():
             qshort.reject_check(engaged)
 
 
+def test_few_conversations_widen_the_error_as_student_does():
+    # t quantiles at the one-sided tail of 3.5 sigma (2.33e-4): 3.77 with 47 degrees of freedom, 4.10 with 23
+    assert qshort.widen(47) * 3.5 == pytest.approx(3.77, abs=0.02)
+    assert qshort.widen(23) * 3.5 == pytest.approx(4.10, abs=0.04)
+    cells = {"kld": dict(diff=1.0, se=0.25, t=4.0), "kld[chat]": dict(diff=1.0, se=0.25, t=4.0)}  # fmt: skip
+    got = qshort.few_texts(dict(cells=cells, tmax=4.0))
+    assert got["cells"]["kld"]["t"] > 3.5 > got["cells"]["kld[chat]"]["t"]
+    assert got["tmax"] == got["cells"]["kld"]["t"]
+
+
 # ---- one arm against itself ----
 
 
@@ -153,7 +163,15 @@ def _window(lg, nxt):
 NOISE = 0.03
 
 
-def _arm(root: Path, rng, truth, span_noise=0.0, last_noise=0.0, reject_noise=0.0):
+def _arm(
+    root: Path,
+    rng,
+    truth,
+    span_noise=0.0,
+    last_noise=0.0,
+    reject_noise=0.0,
+    busy_noise=0.0,
+):
     """``span_noise``: what computing behind a cut does to every token there; ``last_noise``: to the prompt's last token."""
     for wid, (lg, nxt) in truth.items():
         for letter, cut in zip("abc", (150, 300, 450), strict=True):
@@ -178,9 +196,15 @@ def _arm(root: Path, rng, truth, span_noise=0.0, last_noise=0.0, reject_noise=0.
                     np.savez(d / f"{wid}@{letter}.npz", **r)
             at = np.arange(cut, cut + 16)
             after = lg[at] + rng.normal(0, NOISE + reject_noise, (16, lg.shape[1]))
-            d = root / "X" / "id" / "short_reject_decode"
-            d.mkdir(parents=True, exist_ok=True)
-            np.savez(d / f"{wid}@{letter}.npz", **_record(after, nxt[at], at))
+            busy = lg[at] + rng.normal(0, NOISE + busy_noise, (16, lg.shape[1]))
+            for path, rows in (
+                ("short_reject_decode", after),
+                ("short_busy_decode", lg[at] + rng.normal(0, NOISE, after.shape)),
+                ("short_after_decode", busy),
+            ):
+                d = root / "X" / "id" / path
+                d.mkdir(parents=True, exist_ok=True)
+                np.savez(d / f"{wid}@{letter}.npz", **_record(rows, nxt[at], at))
     (root / "H").mkdir(parents=True, exist_ok=True)
     (root / "H" / "_cells.json").write_text(
         json.dumps({"a": dict(cached=64), "b": dict(cached=192), "device": "m5"})
@@ -194,6 +218,7 @@ def test_a_sound_restore_passes_against_the_same_prompt_in_one_span(tmp_path):
     assert set(got) == {
         *(f"{p}:{w}" for p in qshort.WARM for w in ("span", "answer")),
         "short_reject:decode",
+        "short_busy:decode",
     }
     assert {j.verdict for _, j in got.values()} == {"PASS"}, {
         p: (j.verdict, j.reason) for p, (_, j) in got.items()
@@ -224,6 +249,43 @@ def test_state_left_behind_by_a_rejected_draft_fails(tmp_path):
     assert got["short_reject:decode"][1].verdict == "FAIL"
     assert got["short_restore:span"][1].verdict == "PASS"
     assert qshort.against(ref, good, bad, 200)["short_reject"][1].verdict == "FAIL"
+
+
+def test_a_cache_that_a_cancelled_or_evicted_owner_changed_fails(tmp_path):
+    """Damage only in the second round of the busy server."""
+    rng, ref, truth = _world()
+    good = _arm(tmp_path / "good", rng, truth)
+    bad = _arm(tmp_path / "bad", rng, truth, busy_noise=1.0)
+    assert qshort.consistency(ref, bad, 200)["short_busy:decode"][1].verdict == "FAIL"
+    assert qshort.against(ref, good, bad, 200)["short_busy"][1].verdict == "FAIL"
+
+
+def test_the_busy_server_asks_all_turns_at_once_beside_a_client_that_leaves():
+    rows = qshort.corpus()[0][:2]
+    groups = qshort.build(Bytes(), rows, "I")
+    assert [g.name for g in groups] == ["shortbusy", "shortafter"] * 2
+    for g in groups:
+        assert g.concurrent and len(g.reqs) == 3
+        assert not any(r.seed or r.record_prefill for r in g.reqs)
+        text, when = qshort.given_up(g)
+        assert text.startswith(g.reqs[-1].text) and text != g.reqs[-1].text
+        assert when == qshort.CUT[g.name]
+    assert qshort.given_up(qshort.build(Bytes(), rows, "G")[0]) is None
+
+
+def test_a_busy_server_that_was_not_busy_fails_the_capture():
+    cells = {f"{i}:shortafter": dict(cached=64) for i in range(4)}
+    good = dict(given_up=48, ram_evictions=48, yunshu_counters=dict(cancel=40))
+    qshort.busy_check(good, cells)
+    for engaged, got in (
+        ({**good, "given_up": 0}, cells),
+        ({**good, "ram_evictions": 3}, cells),
+        ({**good, "yunshu_counters": dict(cancel=2)}, cells),
+        (good, {k: dict(cached=0) for k in cells}),
+        (good, {}),
+    ):
+        with pytest.raises(RuntimeError, match="busy"):
+            qshort.busy_check(engaged, got)
 
 
 def test_a_defect_both_arms_have_is_printed_and_stops_only_a_release(tmp_path):

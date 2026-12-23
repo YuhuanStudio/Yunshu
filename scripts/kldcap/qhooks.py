@@ -268,6 +268,8 @@ SCORED_DECODE = {
     "shortturn": "short_turn_decode",
     "shortagain": "short_restore_decode",
     "shortreject": "short_reject_decode",
+    "shortbusy": "short_busy_decode",
+    "shortafter": "short_after_decode",
 }
 
 
@@ -331,6 +333,7 @@ def install(
     install_decode(rec)
     install_chunk(rec)
     install_no_replay(rec)
+    install_eviction_count(rec)
     apply_mode(mode, rec)
     return rec
 
@@ -401,6 +404,23 @@ def install_no_replay(rec: Recorder) -> None:
         return original(*args, **kwargs)
 
     replay.lookup = lookup
+
+
+def install_eviction_count(rec: Recorder) -> None:
+    """How many checkpoints the cache dropped from memory (``ram_evictions``): the busy server's proof that its budget was too small."""
+    from yunshu_engine import apc_manager
+
+    table = getattr(apc_manager, "_SpillingDict", None)
+    if table is None:
+        return  # an older tree: the busy server's check then fails its capture
+    original = table.popitem
+
+    def popitem(self, *args, **kwargs):
+        out = original(self, *args, **kwargs)
+        rec.note("ram_evictions")
+        return out
+
+    table.popitem = popitem
 
 
 def install_chunk(rec: Recorder) -> None:

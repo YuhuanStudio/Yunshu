@@ -886,7 +886,7 @@ The other cache paths restore 832 tokens or more of plain text and compute about
 versions, and both had it. `scripts/kldcap/qshort.py` asks 48 conversations of three turns (`scripts/data/quality_short.jsonl`, 80 to 3,800 tokens, half with tool definitions),
 once cold and once through a prefix cache set up as in production: each turn, then the same turn again. The server chooses the cuts. They are judged twice:
 
-* **candidate against base**: `short_cold`, `short_restore` (the same prompt again), `short_turn` (the next turn), `short_decode`, `short_reject`;
+* **candidate against base**: `short_cold`, `short_restore` (the same prompt again), `short_turn` (the next turn), `short_decode`, `short_reject`, `short_busy`;
 * **each arm against itself**: what was computed behind a cut against the same positions in one span, both against fp32. `:span` is the mean over all tokens behind the cut
   (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
   conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
@@ -896,7 +896,12 @@ server verifies the window, keeps the rows before that token and takes back the 
 decode without drafts (`short_reject:decode`). Every second conversation decodes its three turns in one batch, so rows of one step keep different lengths. A capture with
 fewer than 200 such windows fails. The drafts come from the text, not from the MTP or DFlash head: how often a real head is right is a matter of speed, not of accuracy.
 
-Two more capture jobs per arm and two for the reference, in directories of their own: the captures of the other paths are not repeated.
+**A busy cache.** A third server has room for a few checkpoints only. The three turns of a conversation arrive at once, beside a request that continues the conversation and
+whose client leaves, once after the first tokens and once while its prompt is computed; then the three turns are asked again. Their replies are scored against the reference and
+against the same reply decoded alone (`short_busy:decode`). A cache object that two owners write to (SPEC-67 passed 13 of 13 paths with one) has to show here. A capture
+without 24 clients that left, 24 evictions and restores in half of the second requests fails.
+
+Three more capture jobs per arm and two for the reference, in directories of their own: the captures of the other paths are not repeated.
 
 ### The change must have run
 

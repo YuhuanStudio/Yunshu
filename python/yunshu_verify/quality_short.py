@@ -30,7 +30,7 @@ def beside(directory: Path) -> Path:
 
 
 def ensure(ctx: Ctx, ref_root: Path, specs: list[ArmSpec]) -> None:
-    """Submit what is missing: the reference of the conversations (once per base) and two servers per arm."""
+    """Submit what is missing: the reference of the conversations (once per base) and three servers per arm."""
     from . import quality
 
     _, qshort = modules()
@@ -107,7 +107,8 @@ def restored(directory: Path) -> dict:
 def reasons(doc: dict, level: str) -> list[str]:
     """Why the restore itself keeps this from being a PASS. A defect the base has too is not this candidate's fault: it is printed, and it stops a release."""
     what = {
-        "short_reject": "a reply decoded behind rejected drafts is worse than the same reply decoded token by token"
+        "short_reject": "a reply decoded behind rejected drafts is worse than the same reply decoded token by token",
+        "short_busy": "a reply on the busy server (shared prefixes, cancels, evictions) is worse than the same reply alone",
     }
     restore = "a restored short prompt answers worse than the same prompt in one span"
     out = []
@@ -137,6 +138,8 @@ def lines(doc: dict) -> list[str]:
             plain, other = (
                 ("token by token", "after rejected drafts")
                 if p.startswith("short_reject")
+                else ("alone", "busy server")
+                if p.startswith("short_busy")
                 else ("one span", "restored")
             )
             out.append(
