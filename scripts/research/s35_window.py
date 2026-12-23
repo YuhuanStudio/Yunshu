@@ -39,19 +39,23 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "python"))
-sys.path.append("/Volumes/P5Plus/yunshu-build/tmp/s35/ov")  # tiktoken / xgrammar for the Qwen4 tokenizer (see OVERLAY)
+
+from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
+
+# tiktoken / xgrammar for the Qwen4 tokenizer (see OVERLAY)
+sys.path.append(str(host.BUILD_ROOT / "tmp/s35/ov"))
 
 import s28_coexist as sc  # noqa: E402
 import s31_native as sn  # noqa: E402
 import s31_window as sw  # noqa: E402
 
-PY = "~/Yunshu/.venv/bin/python"
+PY = host.PYTHON
 # tiktoken / xgrammar / tvm_ffi for the trust_remote_code model: a 28 MB overlay, the main venv stays untouched
-OVERLAY = "/Volumes/P5Plus/yunshu-build/tmp/s35/ov"
+OVERLAY = str(host.BUILD_ROOT / "tmp/s35/ov")
 # oMLX's documented "audio" extra (misaki[en], for Kokoro TTS) only, as an overlay of the packages the oMLX venv lacks
-OMLX_OVERLAY = "/Volumes/P5Plus/yunshu-build/tmp/s35/ov-omlx"
-OMLX_VENV = "/Volumes/P5Plus/yunshu-build/competitors/venvs/omlx-0.7.4.dev1"
-MODELS = Path("/Volumes/P5Plus/models")
+OMLX_OVERLAY = str(host.BUILD_ROOT / "tmp/s35/ov-omlx")
+OMLX_VENV = str(host.COMPETITORS / "venvs/omlx-0.7.4.dev1")
+MODELS = host.MODELS_PRIMARY
 QWEN4_DIR = MODELS / "mlx-community" / "Qwen4-35B-A3B-oQ4e-mtp"
 OMLX_KEY = "local"
 AUX = {
