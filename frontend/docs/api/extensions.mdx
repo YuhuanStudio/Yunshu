@@ -115,6 +115,8 @@ Overload is refused instead of queued without bound. Chat, Completions, Messages
 
 `state` is `running`, `shutdown_requested` or `shutting_down`. Memory fields named `*_gb` use binary GiB (1 GiB is 1024^3 bytes) and each has an exact `*_bytes` sibling. In multi-model mode each model also has `size_gb`, `size_bytes`, `idle_s`, `keep_alive_s` and `expires_in_s`. `gpu` holds cumulative GPU-busy seconds per engine that tracks them.
 
+A model in the status list carries `memory_taken` (`at`, `by`, `bytes_at_most`) when a load or a request took memory while it was idle: macOS may have moved part of it to the SSD, so its next first token is slower. It stays until a minute after the model is used again.
+
 ## Warmup
 
 `POST /v1/yunshu/warmup` loads a model if needed, runs a small generation through the normal path (kernel compile, allocator warm-up) and leaves the given prompt in the prefix cache, so the first real request is warm.
