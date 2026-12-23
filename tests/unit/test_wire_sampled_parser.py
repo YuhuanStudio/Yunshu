@@ -12,12 +12,12 @@ from yunshu_gateway.wire.parsers import sampled
 from yunshu_gateway.wire.request import to_engine_kwargs
 
 
-def test_parse_keeps_sampling_and_defaults_priority():
+def test_parse_keeps_sampling_and_stop():
     smp = dict.fromkeys(sampled.SAMPLING_KEYS, None) | {"temperature": 0.3, "top_k": 7}
     creq = sampled.parse(smp, max_tokens=9, seed=5, stop=["x"])
     kw = to_engine_kwargs(creq, cancel_event=None)
     assert (kw["temperature"], kw["top_k"], kw["max_tokens"]) == (0.3, 7, 9)
-    assert (kw["seed"], kw["stop"], kw["priority"]) == (5, ["x"], 0)
+    assert (kw["seed"], kw["stop"]) == (5, ["x"])
 
 
 @pytest.mark.asyncio
@@ -52,4 +52,3 @@ async def test_mcp_generate_passes_the_canonical_kwargs():
         3,
         ["z"],
     )
-    assert seen["priority"] == 0

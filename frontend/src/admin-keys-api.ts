@@ -11,6 +11,8 @@ export const QUOTA_FIELDS = [
 ] as const;
 export type QuotaField = (typeof QUOTA_FIELDS)[number];
 export type Quotas = Record<QuotaField, number | null>;
+export const KEY_CLASSES = ["interactive", "background"] as const;
+export type KeyClass = (typeof KEY_CLASSES)[number];
 
 export interface ApiKey {
   id: string;
@@ -23,6 +25,7 @@ export interface ApiKey {
   expires: number | null;
   expired: boolean;
   quotas: Quotas;
+  requestClass: KeyClass;
   lastUsed: number | null;
   /** Rolling 24 h window counters. */
   window: { requests: number; tokens: number; inflight: number };
@@ -64,6 +67,7 @@ export function parseKey(raw: unknown): ApiKey | null {
       tokens_per_day: num(quotas.tokens_per_day),
       max_concurrent: num(quotas.max_concurrent),
     },
+    requestClass: raw.class === "background" ? "background" : "interactive",
     lastUsed: num(raw.last_used),
     window: {
       requests: num(window.requests) ?? 0,
@@ -160,6 +164,7 @@ export interface KeyDraft {
   name: string;
   scopes: Scope[];
   quotas: Quotas;
+  requestClass: KeyClass;
   /** Epoch seconds; null = never. */
   expires: number | null;
 }
@@ -198,6 +203,7 @@ export async function createKey(
       scopes: d.scopes,
       quotas: cleanQuotas(d.quotas),
       expires: d.expires,
+      class: d.requestClass,
     }),
   );
 }
@@ -224,11 +230,14 @@ export async function patchKey(
     enabled: boolean;
     scopes: Scope[];
     quotas: Quotas;
+    requestClass: KeyClass;
     expires: number | null;
   }>,
 ): Promise<ApiKey> {
+  const { requestClass, ...rest } = patch;
   const body = {
-    ...patch,
+    ...rest,
+    ...(requestClass ? { class: requestClass } : {}),
     ...(patch.quotas ? { quotas: cleanQuotas(patch.quotas) } : {}),
   };
   const key = parseKey(

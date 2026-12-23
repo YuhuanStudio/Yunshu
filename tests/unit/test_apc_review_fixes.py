@@ -257,7 +257,7 @@ def test_admission_settles_the_adoption_after_the_lookup(monkeypatch, adopts, me
     )
     r = BatchRunner.__new__(BatchRunner)
     r.driver = _Driver(manager, adopts)
-    r._aux_driver = r.drafter = None
+    r._background_driver = r.drafter = None
     r.apc_manager = manager
     r._driver_jobs = {}
     r._vocab_owner = None

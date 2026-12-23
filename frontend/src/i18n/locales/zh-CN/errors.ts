@@ -3,7 +3,7 @@ import type { Shape } from "../../types.ts";
 
 const errors: Shape<typeof zh> = {
   "adminKey.title": "这项更改需要管理员密钥",
-  "adminKey.body": "服务器拒绝了当前连接的权限。请在运行服务器的 Mac 上创建密钥，再粘贴到这里。这个浏览器标签页会保留它，直到被拒绝或连接变更为止。",
+  "adminKey.body": "服务器拒绝了当前连接的权限。请在运行服务器的 Mac 上创建密钥，或取用服务器的访问令牌，再粘贴到这里。这个浏览器标签页会保留它，直到被拒绝或连接变更为止。",
   "adminKey.field": "管理员密钥",
   "adminKey.submit": "重新发送",
   "adminKey.cancel": "取消",

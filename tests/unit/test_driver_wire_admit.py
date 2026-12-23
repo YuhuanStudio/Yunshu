@@ -20,7 +20,7 @@ class _Driver:
 def test_admission_marks_the_apc_lookup_span(monkeypatch):
     r = BatchRunner.__new__(BatchRunner)
     r.driver = _Driver()
-    r._aux_driver = None
+    r._background_driver = None
     r.drafter = None
     r.apc_manager = None
     r._driver_jobs = {}

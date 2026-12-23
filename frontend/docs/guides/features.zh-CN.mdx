@@ -58,7 +58,7 @@ description: 依领域列出 Yunshu 的每一项功能，附上状态与覆盖�
 | Tavily 兼容 API | search、extract、crawl、map、research 与 MCP，含供应商健康度退避 | 稳定 | [Tavily](/docs/guides/tavily) |
 | MCP | 原生 MCP 端点，以及请求中指名的远程 MCP 服务器 | 稳定 | [MCP](/docs/api/mcp) |
 | 客户端配置 | curl、OpenAI 与 Anthropic SDK、Open WebUI | 稳定 | [客户端](/docs/guides/clients) |
-| 合格的辅助请求调度 | 已截取的 opencode 标题指纹让位给交互式 VLM 回合并隔离 APC；未知请求维持常规优先级 | 稳定 | [辅助请求调度](/docs/developers/auxiliary-scheduling) |
+| 请求等级 | 后台请求（密钥等级、标头、批量、评测）只在没有交互请求时运行，并在需要时让出内存 | 稳定 | [请求等级](/docs/developers/request-classes) |
 
 ## 多模态
 

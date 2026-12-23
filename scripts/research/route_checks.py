@@ -540,7 +540,12 @@ def _console_events(c: Ctx):
     "GET /v1/yunshu/downloads",
     "GET /v1/yunshu/downloads/{job_id}",
     "GET /v1/yunshu/downloads/search",
+    "GET /v1/yunshu/downloads/fit",
+    "GET /v1/yunshu/starters",
     "DELETE /v1/yunshu/downloads/{job_id}",
+    "POST /v1/yunshu/downloads/{job_id}/pause",
+    "POST /v1/yunshu/downloads/{job_id}/resume",
+    "POST /v1/yunshu/downloads/{job_id}/first",
     served=True,
 )
 def _console_downloads(c: Ctx):
@@ -581,6 +586,24 @@ def _console_downloads(c: Ctx):
         "list lacks the finished job",
     )
     expect(ls["free_bytes"], "list: no free-space figure")
+    fit = c.req(
+        "GET",
+        "/v1/yunshu/downloads/fit",
+        params={"repo": "mlx-community/Qwen2.5-0.5B-Instruct-4bit"},
+    )
+    expect(
+        fit.status_code == 200 and fit.json()["disk_ok"],
+        f"fit check {fit.status_code} {fit.text[:100]}",
+    )
+    picks = c.req("GET", "/v1/yunshu/starters")
+    expect(picks.status_code == 200 and picks.json()["data"], "starters: none")
+    # a finished job ignores pause, resume and first: each answers it unchanged
+    for action in ("pause", "resume", "first"):
+        a = c.req("POST", f"/v1/yunshu/downloads/{job['id']}/{action}")
+        expect(
+            a.status_code == 200 and a.json()["state"] == "done",
+            f"{action}: {a.status_code} {a.text[:120]}",
+        )
     found = c.req("GET", "/v1/yunshu/downloads/search", params={"q": "qwen3 4b"})
     expect(
         found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}"
@@ -2624,6 +2647,34 @@ def _ollama_native(c: Ctx):
         ok_or_absent(c, "POST", path, family="ollama", json=body, timeout=120)
 
 
+@check(
+    "lmstudio_native",
+    "GET /api/v0/models",
+    "GET /api/v0/models/{model_id:path}",
+    "GET /api/v1/models",
+    "POST /api/v1/chat",
+    served=True,
+)
+def _lmstudio_native(c: Ctx):
+    data = c.req("GET", "/api/v0/models").json()["data"]
+    expect(data and data[0].get("type"), f"v0 models {str(data)[:200]}")
+    one = c.req("GET", f"/api/v0/models/{data[0]['id']}").json()
+    expect(one["id"] == data[0]["id"], f"v0 model {one}")
+    v1 = c.req("GET", "/api/v1/models").json()["models"]
+    expect(v1 and v1[0].get("key"), f"v1 models {str(v1)[:200]}")
+    body = {"model": c.model, "input": "Say hello.", "max_output_tokens": 64}
+    r = c.req("POST", "/api/v1/chat", json=body, timeout=120)
+    expect(
+        r.status_code == 200 and r.json()["stats"]["total_output_tokens"] > 0,
+        f"v1 chat {r.text[:200]}",
+    )
+    r = c.req("POST", "/api/v1/chat", json={**body, "stream": True}, timeout=120)
+    expect(
+        "event: chat.start" in r.text and "event: chat.end" in r.text,
+        f"v1 chat stream {r.text[:200]}",
+    )
+
+
 # ── websockets ───────────────────────────────────────────────────────────────────────────
 
 
@@ -3493,15 +3544,22 @@ def console_host_latency(c):
     expect(isinstance(recent.json()["data"], list), "recent data must be a list")
 
 
-@check("console_icons", "GET /v1/yunshu/icons/{kind}/{name}", served=True, needs="multi")
+@check(
+    "console_icons", "GET /v1/yunshu/icons/{kind}/{name}", served=True, needs="multi"
+)
 def console_icons(c):
     """The Hub avatar of a developer comes back as a cached image (this reaches the public Hub: offline it fails, by design)."""
     got = c.req("GET", "/v1/yunshu/icons/hf/Qwen")
     expect(got.status_code == 200, got.text[:200])
-    expect(got.headers["content-type"].startswith("image/"), got.headers["content-type"])
+    expect(
+        got.headers["content-type"].startswith("image/"), got.headers["content-type"]
+    )
     expect(len(got.content) > 100, "icon body is empty")
     bad = c.req("GET", "/v1/yunshu/icons/site/localhost")
-    expect(bad.status_code == 400, f"a non-public host name must be refused, got {bad.status_code}")
+    expect(
+        bad.status_code == 400,
+        f"a non-public host name must be refused, got {bad.status_code}",
+    )
 
 
 @check(

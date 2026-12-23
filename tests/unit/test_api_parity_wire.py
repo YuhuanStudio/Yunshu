@@ -88,7 +88,6 @@ PROBES: dict[str, dict[str, tuple[dict, dict]]] = {
         },
     ),
     "spec_decode": same({"spec_decode": True}, {"spec_decode": True}),
-    "priority": same({"priority": 2}, {"priority": 2}),
     "timeout": same({"timeout": 30}, {"timeout_seconds": 30}),
     "max_tokens": {
         "chat": ({"max_tokens": 7}, {"max_tokens": 7}),
@@ -245,7 +244,6 @@ BACKGROUND_FWD = (
     "mirostat",
     "dry",
     "spec_decode",
-    "priority",
     "timeout",
     "max_tokens",
     "stop",

@@ -22,6 +22,9 @@ FREE = [
     ("GET", "/v1/yunshu/keys"),
     ("POST", "/v1/yunshu/warmup"),
     ("DELETE", "/v1/yunshu/downloads/j"),
+    ("POST", "/v1/yunshu/downloads/j/pause"),
+    ("POST", "/v1/yunshu/downloads/j/resume"),
+    ("POST", "/v1/yunshu/downloads/j/first"),
 ]
 
 
@@ -103,3 +106,46 @@ def test_an_admin_key_from_this_mac_is_the_owner_and_from_the_network_is_not(sto
         c = TestClient(app, client=(peer, 5000), base_url=f"http://{host}")
         got = c.patch("/v1/yunshu/config", headers=headers).json()
         assert got == {"owner": owner, "actor": f"key:{rec.id}"}
+
+
+def test_the_console_lends_a_static_token_to_no_guarded_write(store, monkeypatch):
+    monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "engine-token")
+
+    class Conn:
+        client = type("C", (), {"host": "127.0.0.1"})()
+        headers = {"host": "127.0.0.1:8100"}
+        scope: dict = {}
+
+        def __init__(self, path, method):
+            self.url = type("U", (), {"path": path})()
+            self.method = method
+
+    for method, path in WRITES:
+        assert not console._lend_token(Conn(path, method), "engine-token")
+    assert console._lend_token(Conn("/v1/yunshu/config", "GET"), "engine-token")
+    assert console._lend_token(Conn("/v1/models/load", "POST"), "engine-token")
+
+
+def test_state_directory_takes_the_caches_and_is_denied_to_the_sandbox(
+    monkeypatch, tmp_path
+):
+    from yunshu_engine import settings, vision_ocr
+    from yunshu_engine.ane import small_models
+    from yunshu_gateway.sandbox import srt
+
+    monkeypatch.setenv("YUNSHU_HOME", str(tmp_path / "state"))
+    state = str(tmp_path / "state")
+    for name in (
+        "YUNSHU_TTS_CACHE_DIR",
+        "YUNSHU_WEB_SEARCH_HEALTH_FILE",
+        "YUNSHU_CODE_EXECUTION_ROOT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+        assert settings.get(name).startswith(state + "/"), name
+    assert str(vision_ocr.default_cache()).startswith(state)
+    assert str(small_models.default_cache()).startswith(state)
+    made = srt.build_settings(tmp_path / "boxes" / "c1")
+    assert state not in made["filesystem"]["denyRead"]  # "/" covers it
+    monkeypatch.setenv("YUNSHU_HOME", "/usr/local/yunshu-state")
+    made = srt.build_settings(tmp_path / "boxes" / "c1")
+    assert "/usr/local/yunshu-state" in made["filesystem"]["denyRead"]

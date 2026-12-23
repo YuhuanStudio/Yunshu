@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import socket
 import tempfile
@@ -735,9 +736,17 @@ def test_messages_that_differ_only_in_key_order_render_apart():
 
 
 def test_media_prompts_and_tools_that_differ_only_in_key_order_render_apart():
-    """(B-280) A template writes tool schemas and arguments in the order they have."""
-    import inspect
+    """(B-280) A template writes tool schemas in the order they have: the cache keeps them apart."""
+    engine = Engine("/models/some-vlm")
 
-    from yunshu_engine import engine_prompt
+    class Proc:
+        def apply_chat_template(self, messages, **kwargs):
+            return json.dumps(kwargs.get("tools"))
 
-    assert "sort_keys" not in inspect.getsource(engine_prompt)
+    engine._processor = Proc()
+    messages = [{"role": "user", "content": [{"type": "text", "text": "x"}]}]
+    rendered = [
+        engine._apply_vlm_template_with_cache(messages, template_extra={"tools": t})
+        for t in ([{"a": 1, "b": 2}], [{"b": 2, "a": 1}])
+    ]
+    assert rendered[0] != rendered[1], rendered

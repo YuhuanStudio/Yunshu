@@ -12,7 +12,7 @@ import { ModelPicker } from "./ModelPicker";
 import { SettingRow } from "@yuhuanowo/yunui/patterns";
 import { warmupModel, type Connection } from "./api";
 import { MemoryStick } from "lucide-react";
-import { SectionCard, type Engine } from "./ui";
+import { runsAlone, SectionCard, type Engine } from "./ui";
 import type { Perform } from "./Models";
 export function ModelLeaseSettings({
   connection,
@@ -26,7 +26,7 @@ export function ModelLeaseSettings({
   busy: boolean;
 }) {
   const eligible = (engine.status?.models ?? []).filter(
-    (model) => !model.pinned,
+    (model) => !model.pinned && runsAlone(model),
   );
   const [model, setModel] = useState(""),
     [keepAlive, setKeepAlive] = useState("5m");

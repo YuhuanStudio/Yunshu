@@ -1,0 +1,476 @@
+"""A model load is judged by the memory that is free, and waits for a model in use instead of failing."""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+from types import SimpleNamespace
+
+import pytest
+
+from yunshu_engine import memory_ledger, model_manager
+from yunshu_engine.memory_admission import HostMemory, MemoryBusyError
+from yunshu_engine.memory_ledger import Kind, MemoryLedger
+from yunshu_engine.model_manager import ModelManager, ModelType, lease_scope
+from yunshu_engine.request_tracker import current_priority, current_request_info
+from yunshu_engine.serving.work_scheduler import Presence
+
+GB = 1 << 30
+TOTAL = 128 * GB
+
+
+class Engine:
+    def __init__(self, active=False):
+        self.active = active
+        self.stopped = False
+        self.interactive = True  # the request that makes it active
+        self.ended = 0
+
+    def interactive_work(self):
+        return self.active and self.interactive
+
+    def end_background(self):
+        self.ended += 1
+        self.active = False
+
+    def has_active_requests(self):
+        return self.active
+
+    async def stop(self):
+        self.stopped = True
+
+
+@pytest.fixture(autouse=True)
+def fast(monkeypatch):
+    monkeypatch.setattr(model_manager, "ROOM_POLL_S", 0.005)
+    monkeypatch.setattr(model_manager, "IDLE_WAIT_S", 0.03)
+    monkeypatch.setattr(MemoryLedger, "HOLD_MAX_S", 0.3)
+
+
+@pytest.fixture
+def presence(monkeypatch):
+    fresh = Presence()
+    monkeypatch.setattr(model_manager, "PRESENCE", fresh)
+    monkeypatch.setattr(memory_ledger, "PRESENCE", fresh)
+    return fresh
+
+
+@pytest.fixture
+def pool(monkeypatch, presence):
+    """A manager whose engines are stubs, on a Mac with ``free["host"]`` bytes left; an unload gives them back."""
+    free = {"host": 100 * GB}
+    ledger = MemoryLedger(
+        read=lambda: HostMemory(TOTAL, free["host"], 0, 1),
+        working_set=lambda: None,
+        active_bytes=lambda: 0,
+        submit=lambda fn: fn(),
+    )
+    monkeypatch.setattr(ledger, "ceiling_free", lambda: None)
+    monkeypatch.setattr(ledger, "reclaimable_bytes", lambda: 0)
+    ledger.admission().reserve = 6 * GB
+    monkeypatch.setattr(model_manager, "get_ledger", lambda: ledger)
+    manager = ModelManager(max_memory_bytes=100 * GB, kv_reserve_ratio=0.0)
+
+    async def create(entry, config):
+        entry_free.append(free["host"])
+        free["host"] -= entry.estimated_bytes
+        return Engine()
+
+    async def unload(model_id, force=False):
+        entry = manager._entries[model_id]
+        if entry.engine.has_active_requests() or entry.leases:
+            return False
+        entry.is_loaded, entry.engine = False, None
+        entry.lease.release()
+        entry.lease = None
+        free["host"] += entry.estimated_bytes
+        gone.append(model_id)
+        return True
+
+    entry_free: list[int] = []
+    gone: list[str] = []
+    monkeypatch.setattr(manager, "_create_and_load_engine", create)
+    monkeypatch.setattr(manager, "_unload_model_locked", unload)
+
+    def add(name, size, *, loaded=False, active=False, pinned=False, last=0.0):
+        manager.register_model(
+            name, "/x/" + name, estimated_bytes=size, model_type=ModelType.LLM
+        )
+        entry = manager._entries[name]
+        entry.is_pinned, entry.last_access = pinned, last
+        if loaded:
+            entry.is_loaded, entry.engine = True, Engine(active)
+            entry.lease = ledger.reserve(f"model:{name}", Kind.WEIGHTS, size)
+            free["host"] -= size
+        return entry
+
+    return SimpleNamespace(
+        manager=manager, ledger=ledger, free=free, add=add, gone=gone
+    )
+
+
+def test_a_load_waits_until_the_model_in_use_is_free(pool):
+    """It was refused at once (B-048)."""
+    busy = pool.add("chat", 60 * GB, loaded=True, active=True)
+    pool.add("image", 60 * GB)
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("image"))
+        await asyncio.sleep(0.05)
+        assert not load.done() and pool.gone == []
+        assert not pool.manager._lock.locked()  # others still get their models
+        assert await pool.manager.get_engine("chat") is busy.engine
+        busy.engine.active = False
+        return await asyncio.wait_for(load, 2)
+
+    assert isinstance(asyncio.run(main()), Engine)
+    assert pool.gone == ["chat"]
+
+
+def test_a_load_held_too_long_ends_as_busy(pool, presence):
+    pool.add("chat", 60 * GB, loaded=True, active=True)
+    pool.add("image", 60 * GB)
+    with pytest.raises(MemoryBusyError, match="in use") as err:
+        asyncio.run(pool.manager.get_engine("image"))
+    assert err.value.retry_after_s > 0
+    assert not presence.memory_wanted()
+    assert pool.manager._entries["image"].load_error is None
+
+
+def test_what_never_fits_is_refused_at_once_and_evicts_nothing(pool):
+    pool.add("pinned", 60 * GB, loaded=True, pinned=True)
+    pool.add("idle", 20 * GB, loaded=True)
+    pool.add("big", 60 * GB)
+    with pytest.raises(MemoryError, match="pinned models") as err:
+        asyncio.run(pool.manager.get_engine("big"))
+    assert not isinstance(err.value, MemoryBusyError)
+    assert pool.gone == []
+
+
+def test_every_slot_pinned_is_refused_and_one_in_use_is_waited_for(pool):
+    pool.manager.max_models = 1
+    chat = pool.add("chat", 10 * GB, loaded=True, pinned=True)
+    pool.add("image", 10 * GB)
+    with pytest.raises(MemoryError, match="model slot"):
+        asyncio.run(pool.manager.get_engine("image"))
+    chat.is_pinned, chat.engine.active = False, True
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("image"))
+        await asyncio.sleep(0.03)
+        chat.engine.active = False
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+    assert pool.gone == ["chat"]
+
+
+def test_a_long_turns_memory_counts_against_a_load(pool):
+    """The budget looked at the sum of the weights only (B-045)."""
+    pool.add("chat", 36 * GB, loaded=True, active=True, pinned=True)
+    pool.add("image", 30 * GB)
+    pool.free["host"] = 40 * GB
+    turn = pool.ledger.reserve("chat", Kind.WORKSPACE, 25 * GB)
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("image"))
+        await asyncio.sleep(0.05)
+        assert not load.done()
+        turn.release()
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+
+
+def test_caches_go_before_models_and_only_once(pool, monkeypatch):
+    pool.add("idle", 10 * GB, loaded=True)
+    pool.add("image", 30 * GB)
+    pool.free["host"] = 20 * GB
+    asked = []
+
+    async def reclaim(want):
+        asked.append(want)
+        pool.free["host"] += 12 * GB
+        return 12 * GB
+
+    monkeypatch.setattr(pool.ledger, "evictable_bytes", lambda: 12 * GB)
+    monkeypatch.setattr(pool.ledger, "areclaim", reclaim)
+    asyncio.run(pool.manager.get_engine("image"))
+    assert asked == [10 * GB] and pool.gone == []
+
+
+def test_no_model_goes_for_memory_the_cache_has_already_given_back(pool, monkeypatch):
+    """What the cache drops is free only when the SSD has it; until then the load took an idle model as well."""
+    pool.add("idle", 10 * GB, loaded=True)
+    pool.add("image", 30 * GB)
+    pool.free["host"] = 20 * GB
+    coming = [12 * GB]
+    monkeypatch.setattr(pool.ledger, "coming_bytes", lambda: coming[0])
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("image"))
+        await asyncio.sleep(0.03)
+        assert not load.done() and pool.gone == []
+        coming[0], pool.free["host"] = 0, 32 * GB
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+    assert pool.gone == []
+
+
+def test_idle_models_make_room_least_recently_used_first(pool):
+    pool.add("new", 10 * GB, loaded=True, last=2.0)
+    pool.add("old", 10 * GB, loaded=True, last=1.0)
+    pool.add("image", 30 * GB)
+    pool.free["host"] = 22 * GB
+    asyncio.run(pool.manager.get_engine("image"))
+    assert pool.gone == ["old"]
+
+
+def test_memory_other_programs_hold_delays_a_load_but_does_not_refuse_it(pool):
+    """A small Mac with a browser open loaded its model before; macOS makes the room."""
+    pool.add("chat", 9 * GB)
+    pool.free["host"] = 5 * GB
+    assert isinstance(asyncio.run(pool.manager.get_engine("chat")), Engine)
+
+
+def test_a_loading_models_weights_are_a_promise(pool, monkeypatch):
+    pool.add("chat", 30 * GB)
+    seen = []
+    create = pool.manager._create_and_load_engine
+
+    async def watched(entry, config):
+        seen.append((pool.ledger.committed_bytes(), pool.ledger.working()))
+        return await create(entry, config)
+
+    monkeypatch.setattr(pool.manager, "_create_and_load_engine", watched)
+    asyncio.run(pool.manager.get_engine("chat"))
+    assert seen == [(30 * GB, True)]
+    assert pool.ledger.committed_bytes() == 0 and not pool.ledger.working()
+
+
+def test_a_failed_load_leaves_no_promise(pool, monkeypatch):
+    pool.add("chat", 30 * GB)
+
+    async def broken(entry, config):
+        raise RuntimeError("damaged")
+
+    monkeypatch.setattr(pool.manager, "_create_and_load_engine", broken)
+    with pytest.raises(RuntimeError, match="damaged"):
+        asyncio.run(pool.manager.get_engine("chat"))
+    assert pool.ledger.committed_bytes() == 0
+
+
+def test_a_waiting_interactive_load_takes_background_memory(pool, presence):
+    busy = pool.add("batch", 60 * GB, loaded=True, active=True)
+    pool.add("chat", 40 * GB)
+    pool.free["host"] = 20 * GB
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("chat"))
+        await asyncio.sleep(0.03)
+        assert presence.memory_wanted()
+        busy.engine.active = False
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+    assert not presence.memory_wanted()
+
+
+def test_a_missing_slot_or_budget_is_no_lack_of_memory(pool, presence):
+    """Background rows and outside jobs would end for nothing (review H68 B2)."""
+    busy = pool.add("one", 10 * GB, loaded=True, active=True)
+    pool.add("two", 10 * GB)
+    pool.manager.max_models = 1
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("two"))
+        await asyncio.sleep(0.03)
+        assert not load.done() and not presence.memory_wanted()
+        pool.manager.max_models = 0
+        pool.free["host"] = 8 * GB  # the reason changes
+        await asyncio.sleep(0.03)
+        assert presence.memory_wanted()
+        pool.free["host"] = 90 * GB
+        pool.manager.max_models = 1
+        await asyncio.sleep(0.03)
+        assert not load.done() and not presence.memory_wanted()
+        busy.engine.active = False
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+
+
+async def _batch_line(pool, name, until):
+    """A request of the background class that uses ``name`` until the event."""
+    token = current_priority.set(-1)
+    try:
+        with lease_scope():
+            await pool.manager.get_engine(name)
+            await until.wait()
+    finally:
+        current_priority.reset(token)
+
+
+@pytest.mark.parametrize("missing", ["budget", "slot", "memory"])
+def test_background_work_does_not_keep_the_user_from_loading(pool, presence, missing):
+    """Its rows are paused while the load waits: it never ended, and each try of the user was a 503 (review H68 B1)."""
+    batch = pool.add("batch", 60 * GB, loaded=True, active=True)
+    batch.engine.interactive = False
+    pool.add("chat", 60 * GB if missing == "budget" else 30 * GB)
+    if missing == "slot":
+        pool.manager.max_models = 1
+    if missing == "memory":
+        pool.free["host"] = 20 * GB
+
+    async def main():
+        ended = asyncio.Event()
+        batch.engine.end_background = ended.set  # its reply goes out, then its lease
+        line = asyncio.create_task(_batch_line(pool, "batch", ended))
+        await asyncio.sleep(0)
+        batch.engine.active = False
+        with presence.enter():
+            await asyncio.wait_for(pool.manager.get_engine("chat"), 0.2)
+        await line
+
+    asyncio.run(main())
+    assert pool.gone == ["batch"]
+
+
+def test_background_rows_give_memory_up_before_their_model_goes(pool, presence):
+    batch = pool.add("batch", 20 * GB, loaded=True, active=True)
+    batch.engine.interactive = False
+    pool.add("chat", 30 * GB)
+    pool.free["host"] = 25 * GB
+    holds = [True]
+    presence.background_holds_memory = lambda: holds[0]
+
+    async def main():
+        load = asyncio.create_task(pool.manager.get_engine("chat"))
+        await asyncio.sleep(0.03)
+        assert presence.memory_wanted() and not batch.engine.ended
+        holds[0] = False  # the rows are back in the queue
+        pool.free["host"] = 40 * GB
+        await asyncio.wait_for(load, 2)
+
+    asyncio.run(main())
+    assert not batch.engine.ended and pool.gone == []
+
+
+def test_work_of_the_user_on_a_model_is_never_ended(pool, presence):
+    chat = pool.add("chat", 60 * GB, loaded=True)
+    pool.add("image", 60 * GB)
+
+    async def main():
+        ended = asyncio.Event()
+        line = asyncio.create_task(_batch_line(pool, "chat", ended))
+        with lease_scope():
+            await pool.manager.get_engine("chat")
+            await asyncio.sleep(0)
+            other = contextvars.Context().run(
+                asyncio.create_task, pool.manager.get_engine("image")
+            )
+            with pytest.raises(MemoryBusyError):
+                await other
+        ended.set()
+        await line
+
+    asyncio.run(main())
+    assert not chat.engine.ended and pool.gone == []
+
+
+def test_a_request_does_not_wait_for_the_model_it_uses_itself(pool):
+    pool.add("text", 60 * GB, loaded=True)
+    pool.add("vision", 60 * GB)
+
+    async def main():
+        with lease_scope():
+            await pool.manager.get_engine("text")
+            with pytest.raises(MemoryError, match="this request uses") as err:
+                await asyncio.wait_for(pool.manager.get_engine("vision"), 0.1)
+        assert not isinstance(err.value, MemoryBusyError)
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("how", ["console", "client gone"])
+def test_a_waiting_load_can_be_ended(pool, how):
+    """The console's cancel answered "not loading", and a client that left still cost the other model its place."""
+    pool.add("chat", 60 * GB, loaded=True, active=True)
+    pool.add("image", 60 * GB)
+    gone = []
+
+    async def main():
+        with lease_scope(lambda: bool(gone)):
+            load = asyncio.create_task(pool.manager.get_engine("image"))
+            await asyncio.sleep(0.03)
+            if how == "console":
+                assert pool.manager.cancel_load("image")
+            else:
+                gone.append(1)
+            with pytest.raises(RuntimeError, match="cancelled"):
+                await asyncio.wait_for(load, 0.2)
+        assert not pool.manager.cancel_load("image")
+        assert not pool.manager._cancelled_loads and not pool.manager._room_waiters
+        pool.manager._entries["chat"].engine.active = False
+        await pool.manager.get_engine("image")  # the next request loads it
+
+    asyncio.run(main())
+
+
+def test_a_background_load_waits_for_the_users_work_without_a_bound(pool, presence):
+    pool.add("chat", 10 * GB, loaded=True)
+    pool.add("batch", 95 * GB)
+
+    async def main():
+        token = current_priority.set(-1)
+        try:
+            with presence.enter():
+                load = asyncio.create_task(pool.manager.get_engine("batch"))
+                await asyncio.sleep(0.5)  # longer than HOLD_MAX_S
+                assert not load.done() and pool.gone == []
+                assert not presence.memory_wanted()
+            await asyncio.wait_for(load, 2)
+        finally:
+            current_priority.reset(token)
+
+    asyncio.run(main())
+    assert pool.gone == ["chat"]
+
+
+def test_a_cancelled_request_stops_waiting(pool):
+    pool.add("chat", 60 * GB, loaded=True, active=True)
+    pool.add("image", 60 * GB)
+    info = SimpleNamespace(cancel_requested=False)
+
+    async def main():
+        token = current_request_info.set(info)
+        try:
+            load = asyncio.create_task(pool.manager.get_engine("image"))
+            await asyncio.sleep(0.03)
+            info.cancel_requested = True
+            with pytest.raises(RuntimeError, match="cancelled"):
+                await asyncio.wait_for(load, 0.2)
+        finally:
+            current_request_info.reset(token)
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize(
+    "pinned,active,verdict",
+    [(True, True, "wont_fit"), (False, True, "tight"), (False, False, "tight")],
+)
+def test_the_preview_says_what_the_load_does(pool, pinned, active, verdict):
+    pool.add("chat", 60 * GB, loaded=True, pinned=pinned, active=active)
+    pool.add("image", 60 * GB)
+    fit = pool.manager.fit_check("image")
+    assert fit["verdict"] == verdict
+    assert fit["would_evict"] == (["chat"] if not (pinned or active) else [])
+
+
+def test_a_busy_load_keeps_its_retry_answer():
+    from yunshu_gateway.registry import EngineRegistry
+
+    with pytest.raises(MemoryBusyError):
+        EngineRegistry().resolution_error("m", MemoryBusyError("held", 5))

@@ -63,22 +63,19 @@ It also passes `--settings` with a status line that runs `yunshu statusline` (pr
 </Tab>
 <Tab value="Codex">
 
-Writes two files and backs up an existing `config.toml` next to it with a `.<timestamp>.bak` suffix.
-
-- `~/.codex/config.toml`: sets `model`, `model_provider = "yunshu"`, `model_catalog_json`, `model_context_window`, `model_auto_compact_token_limit` (85% of the window), `web_search` and, for reasoning models, `model_reasoning_summary = "auto"`. It adds a `[model_providers.yunshu]` table with `base_url = "<server>/v1"`, `env_key = "YUNSHU_API_KEY"` and `wire_api = "responses"`. Other settings and tables in the file are kept.
-- `~/.codex/yunshu-models.json`: a model catalog entry with the real context window, the reasoning levels the chat template accepts, input modalities and a compact `base_instructions`. Codex never fetches model metadata from a custom provider; without the catalog it prints "Model metadata not found" and sends no reasoning effort.
+Nothing under `~/.codex` is written and your default model stays. The launch passes `-c` overrides on the command line: `model_provider = "yunshu"`, `model_providers.yunshu.*` (`base_url = "<server>/v1"`, `env_key = "YUNSHU_API_KEY"`, `wire_api = "responses"`), `model_context_window`, `model_auto_compact_token_limit` (85% of the window), `web_search` and, for reasoning models, `model_reasoning_summary = "auto"`. The model catalog (real context window, reasoning levels, input modalities, a compact `base_instructions`) is written to `~/.yunshu/launch/codex-models.json`: Codex never fetches model metadata from a custom provider.
 
 `web_search` is `"live"` when the model card reports server-side web search as available, otherwise `"disabled"`. The launcher exports `YUNSHU_API_KEY` (the API key, or `yunshu`) and starts `codex -m <model>`.
 
 </Tab>
 <Tab value="opencode">
 
-Updates `~/.config/opencode/opencode.json` (a timestamped `.bak` copy is kept) with a `provider.yunshu` entry and `"model": "yunshu/<id>"`. The provider uses `@ai-sdk/openai-compatible` with `baseURL` set to `<server>/v1`, and the model entry carries `tool_call`, `reasoning`, `limit.context`, `limit.output` and `modalities`. opencode does not fetch `/models` from custom providers, so these limits are what drives its context percentage and compaction.
+`opencode.json` is not written. The launch puts a `provider.yunshu` entry and `"model": "yunshu/<id>"` in `OPENCODE_CONFIG_CONTENT`, which OpenCode merges over its config files for that run. The provider uses `@ai-sdk/openai-compatible` with `baseURL` `<server>/v1`, and the model entry carries `tool_call`, `reasoning`, `limit.context`, `limit.output` and `modalities`, which drive its context percentage and compaction.
 
 </Tab>
 <Tab value="Pi">
 
-Updates `~/.pi/agent/models.json` (provider `yunshu`, `api: "openai-completions"`, `baseUrl` `<server>/v1`) and `~/.pi/agent/settings.json` (`defaultProvider`, `defaultModel`), then starts `pi --model yunshu/<model>`. Unlike the other three, the Pi entry does not carry context or output limits from the model card.
+Pi has no per-launch provider option, so `providers.yunshu` in `~/.pi/agent/models.json` is added or updated, with the model's context window, output limit, reasoning and vision support. Everything else in the file, comments included, is kept (the previous version is saved as `models.json.yunshu-bak`; a file that does not parse is left alone and the launch stops). `settings.json` is not written: the model is chosen with `pi --model yunshu/<model>`.
 
 </Tab>
 </Tabs>
@@ -195,6 +192,7 @@ Other things to know:
 - Known gaps in the request models: the deprecated chat `functions` / `function_call` fields, custom tools in chat, Responses `prompt` templates, and a Responses request with no `input`.
 - Claude Code keeps listing its built-in model rows in `/model`; those come from the client's own catalog. The context window it works with is the real one (check `/context`).
 - Agents send long prompts that repeat from turn to turn. Yunshu's prefix cache reuses the shared part, so after the first turn only the new tokens are prefilled.
+- A long session with pictures can be compacted like a text one: the newest picture the task is about stays in the prompt, and pictures and PDFs count towards the trigger at what they cost the model.
 
 ## SDK setup
 
