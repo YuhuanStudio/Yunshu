@@ -12,6 +12,8 @@ const requests: Shape<typeof zh> = {
   "outcome.completed": "Finished",
   "outcome.cancelled": "Cancelled",
   "outcome.error": "Error",
+  "footer.missedUncounted": "More requests finished between two updates than the engine keeps; some of yours may not be listed.",
+  "footer.unrecorded": "The console's recorder could not read {count} finished requests before the engine dropped them; they are not in this list.",
   "footer.missed": "{count} request rows were missed between updates.",
   "recent.loadFailed": "Could not load finished requests",
   "trace.speculativeAccept": "accepted {rate}",

@@ -9,6 +9,8 @@ const requests = {
   "outcome.completed": "完成",
   "outcome.cancelled": "已取消",
   "outcome.error": "錯誤",
+  "footer.missedUncounted": "兩次更新之間完成的請求超過引擎保留的筆數，你的部分請求可能未列出。",
+  "footer.unrecorded": "主控台的記錄程序有 {count} 筆已完成請求沒來得及讀取就被引擎丟棄，不在此列表中。",
   "footer.missed": "更新之間遺漏了 {count} 筆請求。",
   "recent.loadFailed": "無法取得完成記錄",
   "trace.speculativeAccept": "接受 {rate}",

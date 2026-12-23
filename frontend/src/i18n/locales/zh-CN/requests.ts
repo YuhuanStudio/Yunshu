@@ -12,6 +12,8 @@ const requests: Shape<typeof zh> = {
   "outcome.completed": "完成",
   "outcome.cancelled": "已取消",
   "outcome.error": "错误",
+  "footer.missedUncounted": "两次更新之间完成的请求超过引擎保留的条数，你的部分请求可能未列出。",
+  "footer.unrecorded": "控制台的记录进程有 {count} 条已完成请求没来得及读取就被引擎丢弃，不在此列表中。",
   "footer.missed": "更新之间遗漏了 {count} 条请求。",
   "recent.loadFailed": "无法获取完成记录",
   "trace.speculativeAccept": "接受 {rate}",

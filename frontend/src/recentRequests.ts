@@ -133,6 +133,8 @@ export type Recent = {
   rows: Row[];
   capacity: number;
   missed: number;
+  /** Rows were missed that this key cannot count (see `missedBetween`). */
+  missedUncounted?: boolean;
   error: string | null;
 };
 
@@ -144,24 +146,27 @@ export type RecentPage = {
   latest_seq?: number;
 };
 
-/** Count rows evicted between snapshots from the existing ring response. */
+/**
+ * Rows the ring dropped between two reads; null when some were dropped but this key cannot be told how many (a
+ * restricted view holds only its own rows, so a gap in the sequence numbers says nothing).
+ */
 export function missedBetween(
   previous: RecentPage | null,
   current: RecentPage,
-): number {
+): number | null {
   if (
     !previous ||
     !previous.boot_id ||
     previous.boot_id !== current.boot_id ||
-    typeof previous.latest_seq !== "number"
+    typeof previous.latest_seq !== "number" ||
+    !current.capacity
   )
     return 0;
-  if (
-    current.missed === null ||
-    !current.capacity ||
-    (current.data?.length ?? 0) < current.capacity
-  )
-    return 0;
+  if (current.missed === null)
+    return (current.latest_seq ?? 0) - previous.latest_seq > current.capacity
+      ? null
+      : 0;
+  if ((current.data?.length ?? 0) < current.capacity) return 0;
   const seqs = (current.data ?? [])
     .map((row) => row.seq)
     .filter((n): n is number => typeof n === "number");
@@ -199,24 +204,29 @@ export async function getRecent(
   return (await response.json()) as RecentPage;
 }
 
-let limited = false;
-const limitedListeners = new Set<() => void>();
+function shared<T>(initial: T) {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set(next: T) {
+      if (next === value) return;
+      value = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 /** The console process says its recorded history is only part of what the engine served. */
-export const historyLimited = {
-  get: () => limited,
-  set(next: boolean) {
-    if (next === limited) return;
-    limited = next;
-    for (const listener of limitedListeners) listener();
-  },
-  subscribe(listener: () => void) {
-    limitedListeners.add(listener);
-    return () => {
-      limitedListeners.delete(listener);
-    };
-  },
-};
+export const historyLimited = shared(false);
+/** Finished requests the console's recorder says it never read, since it started. */
+export const historyMissed = shared(0);
 
 /** Pages of `GET /v1/yunshu/requests/history` (the console process's recorded log), newest first. */
 async function getHistory(
@@ -245,8 +255,10 @@ async function getHistory(
       data?: RecentEntry[];
       next_cursor?: string | null;
       limited?: boolean;
+      missed?: number;
     };
     historyLimited.set(body.limited === true);
+    historyMissed.set(body.missed ?? 0);
     if (Array.isArray(body.data)) out.push(...body.data);
     before = body.next_cursor ?? null;
     if (!before) break;
@@ -329,7 +341,8 @@ export function useRecentRequests(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const staleness = createHistoryTracker();
     let previous: RecentPage | null = null;
-    let missed = 0;
+    let missed = 0,
+      uncounted = false;
     const loadHistory = () => {
       staleness.started();
       return (
@@ -359,7 +372,9 @@ export function useRecentRequests(
       try {
         const body = await getRecent(connection, controller.signal);
         if (controller.signal.aborted) return;
-        missed += missedBetween(previous, body);
+        const gap = missedBetween(previous, body);
+        if (gap === null) uncounted = true;
+        else missed += gap;
         previous = body;
         const data = Array.isArray(body.data) ? body.data : [];
         const ring = data.filter((e) => e?.request_id).map(recentToRow);
@@ -373,6 +388,7 @@ export function useRecentRequests(
           rows: [...ring, ...historyRef.current.filter((r) => !ids.has(r.id))],
           capacity: body.capacity ?? 512,
           missed,
+          missedUncounted: uncounted,
           error: null,
         });
       } catch (e) {

@@ -117,7 +117,12 @@ import {
   StatValue,
 } from "./ui";
 import type { Perform } from "./Models";
-import { finishLabel, historyLimited, outcomeLabel } from "./recentRequests";
+import {
+  finishLabel,
+  historyLimited,
+  historyMissed,
+  outcomeLabel,
+} from "./recentRequests";
 import { useSignals } from "./signals";
 import { isCalm } from "./outage-view";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
@@ -790,6 +795,10 @@ export function Requests({
   const partial = useSyncExternalStore(
     historyLimited.subscribe,
     historyLimited.get,
+  );
+  const unrecorded = useSyncExternalStore(
+    historyMissed.subscribe,
+    historyMissed.get,
   );
   return (
     <DashboardPage width="7xl" data-testid="requests">
@@ -1588,6 +1597,18 @@ export function Requests({
                   <p data-testid="missed-requests">
                     {t("requests.footer.missed", {
                       count: number(recent.missed, 0),
+                    })}
+                  </p>
+                )}
+                {recent.missedUncounted && (
+                  <p data-testid="missed-uncounted">
+                    {t("requests.footer.missedUncounted")}
+                  </p>
+                )}
+                {unrecorded > 0 && (
+                  <p data-testid="unrecorded-requests">
+                    {t("requests.footer.unrecorded", {
+                      count: number(unrecorded, 0),
                     })}
                   </p>
                 )}
