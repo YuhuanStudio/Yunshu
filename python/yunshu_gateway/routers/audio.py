@@ -123,46 +123,40 @@ def _strip_leading_wav_header(data: bytes) -> bytes:
     return data
 
 
-def _transcode_wav(wav_bytes: bytes, fmt: str) -> tuple[bytes, str, bool]:
-    """Convert engine WAV output to the client-requested ``fmt``.
+class _EncodeError(Exception):
+    """The reply could not be encoded as the format asked for; the message is for the client."""
 
-    Returns ``(payload, media_type, transcoded)``. Previously every
-    response_format returned raw WAV bytes labelled ``audio/wav`` regardless of
-    what the client asked for — a silent format mismatch (an ``mp3`` request got
-    WAV bytes). We now actually transcode in process (PyAV), fall back to ``pcm`` by
-    stripping the WAV header with the stdlib ``wave`` module, and — only when
-    the encoder fails for a compressed format — return honest WAV
-    with ``transcoded=False`` so the caller can flag the degradation in a header
-    rather than lying about the bytes.
-    """
+
+def _transcode_wav(wav_bytes: bytes, fmt: str) -> tuple[bytes, str]:
+    """The engine's WAV as ``fmt``: ``(payload, media_type)``. A format that cannot be produced is an error, never
+    WAV bytes under the name the client asked for (mp3 and the others are encoded in process by PyAV)."""
     if fmt == "wav":
-        return wav_bytes, _AUDIO_MIME["wav"], True
-
-    if fmt == "pcm":
-        # OpenAI 'pcm' = raw 16-bit signed little-endian, header-stripped. Emit the
-        # ACTUAL sample rate + channels in the L16 mime (RFC 2586) so the client can
-        # play it back at the right speed — non-24k TTS models (e.g. dia=44100) were
-        # otherwise unplayable since the bare "audio/L16" carried no rate.
-        import io
-        import wave
-
-        try:
-            with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
-                _sr = wf.getframerate()
-                _ch = wf.getnchannels()
-                _mime = f"audio/L16; rate={_sr}; channels={_ch}"
-                return wf.readframes(wf.getnframes()), _mime, True
-        except Exception:
-            logger.warning("pcm extraction failed; returning WAV", exc_info=True)
-            return wav_bytes, _AUDIO_MIME["wav"], False
-
-    from yunshu_engine.audio_codec import encode_wav
-
+        return wav_bytes, _AUDIO_MIME["wav"]
     try:
-        return encode_wav(wav_bytes, fmt), _AUDIO_MIME[fmt], True
-    except Exception:
-        logger.warning("WAV→%s transcode failed; returning WAV", fmt, exc_info=True)
-        return wav_bytes, _AUDIO_MIME["wav"], False
+        if fmt == "pcm":
+            # OpenAI 'pcm' = raw 16-bit little-endian; the L16 mime (RFC 2586) says the rate, since non-24k models
+            # (dia: 44100) play at the wrong speed otherwise
+            import io
+            import wave
+
+            with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
+                mime = (
+                    f"audio/L16; rate={wf.getframerate()}; channels={wf.getnchannels()}"
+                )
+                return wf.readframes(wf.getnframes()), mime
+        from yunshu_engine.audio_codec import encode_wav
+
+        return encode_wav(wav_bytes, fmt), _AUDIO_MIME[fmt]
+    except ImportError as e:
+        raise _EncodeError(
+            f"{fmt} needs the PyAV package of the audio extra ({e}): pip install 'yunshu[audio]', "
+            "or ask for response_format=wav"
+        ) from e
+    except Exception as e:
+        logger.warning("WAV→%s encoding failed", fmt, exc_info=True)
+        raise _EncodeError(
+            f"encoding the reply as {fmt} failed; ask for response_format=wav"
+        ) from e
 
 
 async def _transcode_wav_off_loop(wav_bytes: bytes, fmt: str):
@@ -346,7 +340,7 @@ class TTSRequest(BaseModel):
     voice: str | dict[str, str] = "alloy"
     speed: float = Field(default=1.0, ge=0.25, le=4.0)
     # mp3 / opus / aac / flac / wav / pcm (_OPENAI_FORMATS); validated below
-    response_format: str = "wav"
+    response_format: str = "mp3"
     stream_format: str | None = None  # OpenAI: only the audio bytes are served
     # temperature was unbounded → NaN/Inf accepted, downstream
     # sampler produced garbage tokens / crashed. Match chat.py bounds.
@@ -463,7 +457,7 @@ async def _parse_tts_request(request: Request) -> TTSRequest:
             "voice": _f("voice", default="alloy"),
             "speed": _to_float(_f("speed"), 1.0),
             # OpenAI uses "response_format"; accept "format" as a permissive alias.
-            "response_format": _f("response_format", "format", default="wav"),
+            "response_format": _f("response_format", "format", default="mp3"),
             "instruct": _f("instruct"),
             "ref_audio": _f("ref_audio"),
             "ref_text": _f("ref_text"),
@@ -611,16 +605,19 @@ async def create_speech(request: Request) -> Response:
         raise HTTPException(status_code=500, detail="Speech synthesis failed") from None
 
     note(audio_s=wav_seconds(wav_bytes))
-    # Transcode to the requested format (honest WAV fallback if the encoder fails).
-    payload, media_type, transcoded = await _transcode_wav_off_loop(
-        wav_bytes, req.response_format
+    try:
+        payload, media_type = await _transcode_wav_off_loop(
+            wav_bytes, req.response_format
+        )
+    except _EncodeError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from None
+    return Response(
+        content=payload,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename=speech.{req.response_format}"
+        },
     )
-    _ext = "wav" if not transcoded else req.response_format
-    _headers = {"Content-Disposition": f"attachment; filename=speech.{_ext}"}
-    if req.response_format not in ("wav", "pcm") and not transcoded:
-        # Be explicit that we degraded rather than silently mislabel the bytes.
-        _headers["X-Yunshu-Audio-Format-Fallback"] = "wav"
-    return Response(content=payload, media_type=media_type, headers=_headers)
 
 
 @router.post("/audio/speech/stream")

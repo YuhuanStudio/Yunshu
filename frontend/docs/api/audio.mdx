@@ -84,7 +84,7 @@ Translation is a Whisper capability. If neither the loaded model path nor the re
 | `model` | string | yes | TTS model id. | supported |
 | `input` | string | yes | Text to speak. Non-empty, at most 32768 characters. | supported |
 | `voice` | string or object | no | Voice name (default `alloy`), or `{"id": "voice_..."}` for a custom voice enrolled through `POST /v1/audio/voices`. Built-in names reported by `GET /v1/audio/voices`; the fallback list is `alloy`, `chelsie`, `ethan`, `aiden`. | supported |
-| `response_format` | string | no | `mp3`, `opus`, `aac`, `flac`, `wav`, `pcm`. The server default is `wav`; the official OpenAI SDK sends `mp3` unless you override it. `format` is accepted as an alias. | supported |
+| `response_format` | string | no | `mp3`, `opus`, `aac`, `flac`, `wav`, `pcm`. The default is `mp3`, as in the OpenAI API. `format` is accepted as an alias. | supported |
 | `speed` | number | no | 0.25 to 4.0, default 1.0. | supported |
 | `temperature` | number | no | 0 to 2. | supported |
 | `instruct` | string | no | Free-form voice description for VoiceDesign-style models. When omitted, a short description is derived from the voice name. | extension |
@@ -112,7 +112,7 @@ The engine produces WAV. Other formats are encoded in process with PyAV (the `au
 | `aac` | `audio/aac` | ADTS stream. |
 | `flac` | `audio/flac` | Lossless. |
 
-If the encoder fails, the server does not mislabel bytes. It returns the WAV audio as `audio/wav` with the response header `X-Yunshu-Audio-Format-Fallback: wav` and a `.wav` filename. Check that header if you depend on a compressed format. Video transcription reads the audio track with PyAV; a video without audio, or a file that cannot be decoded, fails with `415`.
+If a format cannot be produced (PyAV of the `audio` extra is missing, or the encoder fails), the request fails with `503` and says why; you never get WAV bytes under another name. Video transcription reads the audio track with PyAV; a video without audio, or a file that cannot be decoded, fails with `415`.
 
 ## Speech streaming
 
@@ -256,7 +256,7 @@ Streaming failures after the response has started arrive as an `error` event rat
 | Word timestamps | <Support status="partial">when the ASR model produces them</Support> |
 | Translation to English | <Support status="partial">Whisper models only; others return 501</Support> |
 | Speech `wav` and `pcm` | <Support status="supported">supported</Support> |
-| Speech `mp3`, `opus`, `aac`, `flac` | <Support status="supported">encoded in process (PyAV); WAV with a fallback header only if the encoder fails</Support> |
+| Speech `mp3`, `opus`, `aac`, `flac` | <Support status="supported">encoded in process (PyAV); `503` with the reason if that is not possible</Support> |
 | Compressed audio while streaming | <Support status="unsupported">raw PCM16 only</Support> |
 | Custom voices | <Support status="partial">needs a reference-audio capable TTS model</Support> |
 | Prompt-designed voices (`type` other than `audio_sample`) | <Support status="unsupported">rejected with 400</Support> |
