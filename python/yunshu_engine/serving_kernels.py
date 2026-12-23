@@ -360,7 +360,12 @@ def install(
     # routed MoE prefill: before a routed module may take the grouped GEMM, the first of its projection shape is
     # compared with its own call on its own weights, whatever the family
     from .blocks import mlp_experts
-    from .kernels import moe_prefill
+    from .kernels import moe_prefill, router_fp32
+
+    # every MoE router in fp32 (before moe_rows parks the blocks: its stacked call goes through these classes)
+    router_fp32.install(lm)
+    if drafter is not None:
+        router_fp32.install(drafter)
 
     _report_grouped("target", moe_prefill.certify_model(lm))
     if (
