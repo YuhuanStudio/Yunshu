@@ -576,6 +576,12 @@ async def create_image_variation(request: Request) -> JSONResponse:
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
     img_engine = _select_image_engine(registry, manager, req.model)
+    if img_engine is None and manager is not None:
+        from yunshu_engine.image_engine import ImageGenEngine
+
+        engine = await load_media_engine(manager, req.model)
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
     from ..modality_metrics import note as _note_image
 
     _note_image(model=req.model)
@@ -743,6 +749,12 @@ async def create_image_edit(request: Request) -> JSONResponse:
 
     # match by model_id (was first-of-type, ignoring req.model — wrong-model serving).
     img_engine = _select_image_engine(registry, manager, req.model)
+    if img_engine is None and manager is not None:
+        from yunshu_engine.image_engine import ImageGenEngine
+
+        engine = await load_media_engine(manager, req.model)
+        if isinstance(engine, ImageGenEngine):
+            img_engine = engine
     from ..modality_metrics import note as _note_image
 
     _note_image(model=req.model)

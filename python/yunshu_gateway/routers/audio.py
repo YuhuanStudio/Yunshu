@@ -238,30 +238,6 @@ def _select_audio_engine(registry: EngineRegistry, manager, model: str, engine_c
     return first_of_type if not model_lower else None
 
 
-def _enforce_no_auto_load(manager, model: str) -> None:
-    """Reject the request unless `model` is already loaded.
-
-    Bypassed when YUNSHU_ALLOW_AUTO_LOAD env var is truthy (1/true/yes).
-    """
-    if manager is None:
-        # Single-model mode: the served model is the global engine, always "loaded";
-        # there is nothing to auto-load and no manager to consult.
-        return
-    if settings.get_bool("YUNSHU_ALLOW_AUTO_LOAD"):
-        return
-    if not model or not model.strip():
-        # Empty model — leave to downstream validators
-        return
-    if _resolve_loaded_model_id(manager, model) is None:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                f"model '{model}' not loaded — POST /v1/models/load first "
-                "(or set YUNSHU_ALLOW_AUTO_LOAD=1 to permit on-demand loading)"
-            ),
-        )
-
-
 async def _extract_audio_from_video(video_path: str) -> str:
     """Extract the audio track from a video file (PyAV, off the event loop).
 
@@ -550,9 +526,6 @@ async def create_speech(request: Request) -> Response:
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
-    # Reject if requested model is not already loaded (unless auto-load enabled)
-    _enforce_no_auto_load(manager, req.model)
-
     # Find the TTS engine — the single-model global engine, or the loaded one whose
     # model_id matches (handles manager=None in single-model mode).
     from yunshu_engine.tts_engine import TTSEngine
@@ -669,16 +642,16 @@ async def stream_speech(req: TTSRequest, request: Request):
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
-    _enforce_no_auto_load(manager, req.model)
-
     from yunshu_engine.audio_wav import DEFAULT_SAMPLE_RATE, make_wav_header
     from yunshu_engine.tts_engine import TTSEngine
 
     # match by model_id (was: first loaded TTSEngine, ignoring req.model —
     # a `dia` stream could be served by `kokoro`, defeating the per-model rate).
     tts_engine = _select_audio_engine(registry, manager, req.model, TTSEngine)
+    if tts_engine is None and manager is not None:
+        tts_engine = await load_media_engine(manager, req.model)
 
-    if tts_engine is None:
+    if not isinstance(tts_engine, TTSEngine):
         raise HTTPException(
             status_code=404,
             detail=wrong_modality_detail(registry, "tts", req.model)
@@ -939,8 +912,6 @@ async def create_transcription(
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
-    _enforce_no_auto_load(manager, model)
-
     # Find ASR engine — match by model_id (was: first loaded ASREngine,
     # ignoring `model` → a request for whisper served by qwen3-asr when both loaded).
     from yunshu_engine.asr_engine import ASREngine
@@ -1093,8 +1064,6 @@ async def create_translation(
     note(model=model)
 
     manager = registry.model_manager
-    _enforce_no_auto_load(manager, model)
-
     from yunshu_engine.asr_engine import ASREngine
 
     asr_engine = _select_audio_engine(registry, manager, model, ASREngine)
