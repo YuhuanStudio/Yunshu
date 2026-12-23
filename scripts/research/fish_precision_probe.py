@@ -37,6 +37,47 @@ def quantization_of(in_dim: int, weight_last: int, scales_last: int) -> tuple[in
     return bits, group
 
 
+def positions_of(mx, batch: int, length: int):
+    """``[3, B, L]`` rotary positions: one row of them per batch row."""
+    return mx.tile(mx.arange(length)[None, None, :], (3, batch, 1))
+
+
+def quantized_forms(mx, w, s, b, picks, group: int, bits: int):
+    """``(apply(x), apply(matrix, x))``: the quantized kernel MLX serves, and the same product on a dense matrix."""
+    routed = w.ndim == 3
+
+    def quantized(a):
+        if routed:
+            return mx.gather_qmm(
+                a,
+                w,
+                s,
+                b,
+                rhs_indices=picks,
+                transpose=True,
+                group_size=group,
+                bits=bits,
+            )
+        return mx.quantized_matmul(
+            a, w, s, b, transpose=True, group_size=group, bits=bits
+        )
+
+    def dense(matrix, a):
+        if routed:
+            return mx.gather_mm(a, matrix.swapaxes(-1, -2), rhs_indices=picks)
+        return mx.matmul(a, matrix.T)
+
+    return quantized, dense
+
+
+def routes(mx, logits, k: int):
+    """``(experts, scores)`` as the MoE block picks them from the router's logits."""
+    gates = mx.softmax(logits, axis=-1, precise=True)
+    inds = mx.argpartition(gates, kth=-k, axis=-1)[..., -k:]
+    scores = mx.take_along_axis(gates, inds, axis=-1)
+    return inds, scores / scores.sum(axis=-1, keepdims=True)
+
+
 def load_script(name: str, folder: str = "research"):
     spec = importlib.util.spec_from_file_location(
         name, REPO / "scripts" / folder / f"{name}.py"
@@ -69,6 +110,13 @@ def child(args):
     f32, b16 = mx.float32, mx.bfloat16
     out: dict = {"tf32": os.environ.get("MLX_ENABLE_TF32", "1")}
 
+    def done(name, row):
+        out[name] = row
+        args.out.write_text(
+            json.dumps(out, indent=1)
+        )  # a later error keeps the earlier parts
+        print(json.dumps({name: row}), flush=True)
+
     def widen(x):
         return x.astype(f32) if mx.issubdtype(x.dtype, mx.floating) else x
 
@@ -92,7 +140,9 @@ def child(args):
         )
         if layer.is_linear:
             return layer.linear_attn(y, mask, None)
-        return layer.self_attn(y, mask=mask, cache=KVCache())
+        return layer.self_attn(
+            y, mask=mask, cache=KVCache(), position_ids=positions_of(mx, *x.shape[:2])
+        )
 
     wanted = sorted(set(ATTENTION_LAYERS + MOE_LAYERS))
     if args.inputs.exists():
@@ -121,12 +171,24 @@ def child(args):
     for i in ATTENTION_LAYERS:
         layer = teacher_layer(i)
         x = mx.array(saved[f"x{i}"])
+        rope = layer.self_attn.rotary_emb
+        fused = rope.fused_apply
+        rope.fused_apply = False  # the truth takes the plain cos / sin path, on the CPU
         mx.set_default_device(mx.cpu)
         truth = host(mixer(layer, x))
         one_cpu = host(mixer(layer, x[:1]))
         mx.set_default_device(mx.gpu)
+        rope.fused_apply = fused
         residual = float(np.linalg.norm(truth + saved[f"x{i}"]))
-        row = {"cpu_batch_of_one": round(quality.relative_error(one_cpu, truth[:1]), 6)}
+        row = {
+            "cpu_batch_of_one": round(quality.relative_error(one_cpu, truth[:1]), 6),
+            "output_over_residual": round(float(np.linalg.norm(truth)) / residual, 6),
+        }
+        # what the earlier comparison did: no positions given, four rows
+        y = layer.input_layernorm(x)
+        mask = nn.MultiHeadAttention.create_additive_causal_mask(x.shape[1])
+        implicit = layer.self_attn(y, mask=mask, cache=KVCache())
+        row["gpu_fp32_without_positions"] = err(implicit, truth)
         for name, t in (("gpu_fp32", f32), ("gpu_bf16", b16)):
             narrow = teacher_layer(i)
             if t == b16:
@@ -144,9 +206,7 @@ def child(args):
                 "one_at_a_time": round(quality.relative_error(alone, truth), 6),
                 "against_residual": round(diff / residual, 6),
             }
-        row["output_over_residual"] = round(float(np.linalg.norm(truth)) / residual, 6)
-        out[f"attention_{i}"] = row
-        print(json.dumps({f"attention_{i}": row}), flush=True)
+        done(f"attention_{i}", row)
         del layer
         mx.clear_cache()
 
@@ -220,7 +280,8 @@ def child(args):
                 "gpu": round(quality.relative_error(got, want[name]), 6),
                 "kernel": round(quality.relative_error(got, rounded_exact[name]), 6),
                 "gpu_fp32": err(fn(*inputs), want[name]),
-                "output_dtype": str(gpu.dtype),
+                # the least a bf16 output can be off: the truth itself, stored in bf16
+                "best_bf16": err(mx.array(want[name]).astype(b16), want[name]),
             }
         # candidates: which part of the chain would have to be fp32
         a = z.astype(b16)[..., None, None, :]
@@ -237,8 +298,34 @@ def child(args):
                 half.mlp.shared_expert_gate(z.astype(b16))
             ) * half_shared(z.astype(b16))
             row[name] = err(total, want["whole_moe"])
-        out[f"moe_{i}"] = row
-        print(json.dumps({f"moe_{i}": row}), flush=True)
+
+        # the router alone: which experts, with which weights
+        def moe_with(mlp, x, logits):
+            picked, weight = routes(mx, logits, k)
+            switch = mlp.switch_mlp
+            a = x[..., None, None, :]
+            up, gate = switch.up_proj(a, picked), switch.gate_proj(a, picked)
+            y = switch.down_proj(act(gate, up), picked).squeeze(-2)
+            total = (y * weight[..., None]).sum(axis=-2)
+            extra = mx.sigmoid(mlp.shared_expert_gate(x)) * mlp.shared_expert(x)
+            return total + extra, picked
+
+        exact_logits = moe.gate(z)
+        half_logits = half.mlp.gate(z.astype(b16))
+        row["router_logits_bf16"] = err(half_logits, host(exact_logits))
+        for name, mlp, x, logits in (
+            ("chain_router_bf16", half.mlp, z.astype(b16), half_logits),
+            ("chain_router_fp32", half.mlp, z.astype(b16), exact_logits),
+            ("fp32_chain_router_bf16", moe, z, half_logits),
+        ):
+            total, picked = moe_with(mlp, x, logits)
+            row[name] = {
+                "error": err(total, want["whole_moe"]),
+                "same_experts": quality.same_experts(
+                    host(exact_logits), host(logits), k
+                ),
+            }
+        done(f"moe_{i}", row)
         if i == MOE_LAYERS[0]:
             gather_inputs = (z, inds)
         del layer, half
@@ -266,36 +353,15 @@ def child(args):
                 ).shape[-2]
                 x = mx.random.normal((256, inner), key=mx.random.key(5))
             bits, group = quantization_of(x.shape[-1], w.shape[-1], s.shape[-1])
-            routed = w.ndim == 3
-            lhs = x[:, None, None, :] if routed else x
+            lhs = x[:, None, None, :] if w.ndim == 3 else x
             picks = inds[0, :256].astype(mx.uint32)
-
-            def apply(matrix, a):
-                if routed:
-                    return mx.gather_mm(a, matrix.swapaxes(-1, -2), rhs_indices=picks)
-                return mx.matmul(a, matrix.T)
+            quantized, apply = quantized_forms(mx, w, s, b, picks, group, bits)
 
             mx.set_default_device(mx.cpu)
             dense = mx.dequantize(w, s, b, group_size=group, bits=bits, dtype=f32)
             want = host(apply(dense, lhs))
             rounded = host(apply(dense, lhs.astype(b16).astype(f32)))
             mx.set_default_device(mx.gpu)
-
-            def quantized(a):
-                if routed:
-                    return mx.gather_quantized_mm(
-                        a,
-                        w,
-                        s,
-                        b,
-                        rhs_indices=picks,
-                        transpose=True,
-                        group_size=group,
-                        bits=bits,
-                    )
-                return mx.quantized_matmul(
-                    a, w, s, b, transpose=True, group_size=group, bits=bits
-                )
 
             got = host(quantized(lhs.astype(b16)))
             row[prefix.split(".layers.1.")[1]] = {
@@ -308,9 +374,25 @@ def child(args):
             }
             del dense
             mx.clear_cache()
-        out[label] = row
-        print(json.dumps({label: row}), flush=True)
-    args.out.write_text(json.dumps(out, indent=1))
+        # the router of the served checkpoint: bf16 logits out of a quantized gate
+        prefix = next(k for k in weights.map if k.endswith(".layers.1.mlp.gate.scales"))
+        prefix = prefix.removesuffix(".scales")
+        w, s, b = (weights.get(f"{prefix}.{n}") for n in ("weight", "scales", "biases"))
+        x = z[0, :256]
+        bits, group = quantization_of(x.shape[-1], w.shape[-1], s.shape[-1])
+        quantized, apply = quantized_forms(mx, w, s, b, None, group, bits)
+        mx.set_default_device(mx.cpu)
+        want = host(
+            apply(mx.dequantize(w, s, b, group_size=group, bits=bits, dtype=f32), x)
+        )
+        mx.set_default_device(mx.gpu)
+        got = host(quantized(x.astype(b16)))
+        row["router"] = {
+            "bits": bits,
+            "logits": round(quality.relative_error(got, want), 6),
+            "same_experts": quality.same_experts(want, got, 8),
+        }
+        done(label, row)
 
 
 def main():

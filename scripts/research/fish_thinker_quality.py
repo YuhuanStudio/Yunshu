@@ -193,7 +193,10 @@ def main():
         mask = causal.astype(x.dtype)
         if layer.is_linear:
             return layer.linear_attn(y, mask, None)
-        return layer.self_attn(y, mask=mask, cache=KVCache())
+        # positions per row: left to itself mlx-vlm makes [3, 1, L], which its fused rotary kernel reads as
+        # [3, B, L] and rotates a batch by memory that is not there
+        positions = mx.tile(mx.arange(x.shape[1])[None, None, :], (3, x.shape[0], 1))
+        return layer.self_attn(y, mask=mask, cache=KVCache(), position_ids=positions)
 
     def run(layer, states):
         out = []
