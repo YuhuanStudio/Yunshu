@@ -66,7 +66,7 @@ def main() -> int:
 
     def fill() -> None:
         for i in range(n):  # 256 MiB each, as the weights of a layer
-            arrays.append(mx.random.bits((1 << 26,), key=mx.random.key(i)))
+            arrays.append(mx.random.uniform(shape=(1 << 26,), key=mx.random.key(i)))
             mx.eval(arrays[-1])
         mx.synchronize()
         mx.clear_cache()
