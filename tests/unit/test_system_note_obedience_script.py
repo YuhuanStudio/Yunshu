@@ -51,7 +51,8 @@ def test_native_arm_keeps_a_system_turn(position):
     out = _rendered(mod.body(position, "word", 0, "native"), native=True)
     assert out[-1]["role"] == "system"
     inline = _rendered(mod.body(position, "word", 0, "inline"))
-    assert inline[-1]["role"] == "tool"
+    # since 7236b3c67 the engine itself gives a note after tool results its own user turn (or hoists it)
+    assert inline[-1]["role"] != "system"
 
 
 @pytest.mark.parametrize(

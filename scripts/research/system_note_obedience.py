@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Does the model still obey a mid-conversation system note where it now sits? (P-01)
 
+The arm "inline" measured the code of 4036c08d6 (a note appended inside the tool result). Since 7236b3c67 a
+client system message is placed by the engine's own rule, so "inline" now measures that rule.
+
 One `yunshu serve` of this tree (isolated HOME, loopback) answers generated /v1/messages conversations. The new
 placement is the request as a client sends it. The old placement is emulated in the request so that it renders the
 same prompt main rendered: hoisted notes go into ``system``, the after-a-tool-result note is a user message of its
