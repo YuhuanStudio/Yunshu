@@ -60,6 +60,8 @@ _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.Contex
 ROOM_POLL_S = 0.25
 # a request held for memory asks for idle models this often at most
 SPARE_EVERY_S = 1.0
+# a load that goes on waiting says so in the log this often
+WAIT_LOG_S = 30.0
 # Unload an idle model instead of letting macOS compress a part of it only when at least this share of it is missing.
 # A choice, not a measurement. The two measured rates alone (43 GB came back in 16.6 s, 2.6 GB/s; Qwen4 loads its 36 GiB
 # in 15 to 22 s, about 2 GB/s) say never: having all of it brought back is still quicker than loading it. What they leave
@@ -426,6 +428,9 @@ class ModelEntry:
     is_pinned: bool = False
     is_loaded: bool = False
     load_error: str | None = None
+    load_busy: MemoryBusyError | None = (
+        None  # the last load failed for lack of memory now
+    )
     load_time: float = (
         0.0  # monotonic timestamp when model was loaded (for /models endpoint)
     )
@@ -439,6 +444,25 @@ class ModelEntry:
     taken: dict[str, Any] | None = None
     # The ledger's weights claim of a loaded model (its ``estimated_bytes``); released on unload / failed load.
     lease: Lease | None = None
+    # What a load of it waits for now (status ``models[].waits_for``); None: nothing.
+    waits_for: str | None = None
+    _wait_logged: float = float("-inf")
+
+    def raise_load_error(self) -> None:
+        """For a request that waited for somebody else's load of this model."""
+        if self.load_error and self.load_busy is not None:
+            raise MemoryBusyError(str(self.load_busy), self.load_busy.retry_after_s)
+        if self.load_error:
+            raise RuntimeError(f"Model {self.model_id} load failed: {self.load_error}")
+
+    def waits(self, why: str | None) -> None:
+        self.waits_for = why
+        now = time.monotonic()
+        if why is None:
+            self._wait_logged = float("-inf")
+        elif now - self._wait_logged >= WAIT_LOG_S:
+            self._wait_logged = now
+            logger.warning("Loading '%s' waits: %s", self.model_id, why)
 
 
 @dataclass(frozen=True)
@@ -896,6 +920,8 @@ class ModelManager:
                     self._room_waiters[model_id] += 1
                 await self._wait_for_room(self._entries[model_id], wait, got.why)
         finally:
+            if (entry := self._entries.get(model_id)) is not None:
+                entry.waits(None)
             if wait.hold is not None:
                 wait.hold.leave()
             if wait.since:
@@ -950,10 +976,10 @@ class ModelManager:
             if entry.is_loaded and entry.engine is not None:
                 entry.last_access = time.monotonic()
                 return entry.engine
-            if entry.load_error:
-                raise RuntimeError(f"Model {model_id} load failed: {entry.load_error}")
+            entry.raise_load_error()
             raise KeyError(f"Model {model_id} not available after load attempt")
 
+        await self._wait_for_other_loads(entry)
         async with self._lock:
             # Double-check after acquiring lock
             if entry.is_loaded and entry.engine is not None:
@@ -982,10 +1008,7 @@ class ModelManager:
                     if entry.is_loaded and entry.engine is not None:
                         entry.last_access = time.monotonic()
                         return entry.engine
-                    if entry.load_error:
-                        raise RuntimeError(
-                            f"Model {model_id} load failed: {entry.load_error}"
-                        )
+                    entry.raise_load_error()
                     raise KeyError(f"Model {model_id} not available after load attempt")
                 raise RuntimeError(f"Model {model_id} is already being loaded")
 
@@ -999,16 +1022,19 @@ class ModelManager:
 
             # Load using the appropriate engine type
             entry.is_loading = True
+            entry.waits(None)
             notify_state_change()
             engine: Any = None
-            # until they are resident the weights are a promise every other host's admission counts
-            loading = self._ledger.reserve(
-                f"load:{model_id}", Kind.WORKSPACE, entry.estimated_bytes
-            )
             counted = False  # entry.lease holds the weights in the ledger
             owned_model = None  # the model object registered in ModelRegistry
             try:
-                with gpu_work():
+                # until they are resident the weights are a promise every other host's admission counts
+                with (
+                    self._ledger.loading(
+                        f"load:{model_id}", entry.estimated_bytes, entry.waits
+                    ),
+                    gpu_work(),
+                ):
                     engine = await self._create_and_load_engine(entry, engine_config)
 
                 if model_id in self._cancelled_loads:
@@ -1027,7 +1053,6 @@ class ModelManager:
                 entry.load_error = None
                 notify_state_change()
 
-                loading.release()
                 entry.lease = self._ledger.reserve(
                     f"model:{model_id}", Kind.WEIGHTS, entry.estimated_bytes
                 )
@@ -1079,6 +1104,7 @@ class ModelManager:
                 entry.is_loaded = False
                 entry.engine = None
                 entry.load_error = str(e) or type(e).__name__
+                entry.load_busy = e if isinstance(e, MemoryBusyError) else None
                 notify_state_change()
                 logger.error(f"Failed to load model {model_id}: {e!r}")
                 await self._dispose_failed_load(
@@ -1089,7 +1115,6 @@ class ModelManager:
 
             finally:
                 # Signal any waiters that loading is done (success or failure)
-                loading.release()
                 self._cancelled_loads.discard(model_id)
                 load_event.set()
                 self._loading_events.pop(model_id, None)
@@ -1492,6 +1517,28 @@ class ModelManager:
             self._eviction_stats[f"{kind}_evictions"] += 1
         return None
 
+    def _end_if_given_up(self, entry: ModelEntry) -> None:
+        """``RuntimeError`` when nobody waits for this load any more."""
+        info, scope = current_request_info.get(), _lease_scope_var.get()
+        if (
+            getattr(info, "cancel_requested", False)
+            or entry.model_id in self._cancelled_loads
+            or (scope is not None and scope.gone())
+        ):
+            raise RuntimeError("Model load cancelled")
+
+    async def _wait_for_other_loads(self, entry: ModelEntry) -> None:
+        """One model is loaded at a time. No limit of its own: the load in front has its room already, it ends when its files
+        are read and its test request, 120 s at most, is over; a limit here would refuse a load behind a big model that is
+        only slow to read. It ends when the client leaves."""
+        while others := [m for m in self._loading_events if m != entry.model_id]:
+            entry.waits(f"'{others[0]}' is being loaded")
+            self._end_if_given_up(entry)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    self._loading_events[others[0]].wait(), ROOM_POLL_S
+                )
+
     async def _wait_for_room(
         self, entry: ModelEntry, wait: _RoomWait, why: str
     ) -> None:
@@ -1500,20 +1547,14 @@ class ModelManager:
         now = time.monotonic()
         if not wait.since:
             wait.since = now
-            logger.warning("Loading '%s' waits: %s", entry.model_id, why)
+        entry.waits(why)
         if not wait.memory or POLICY.is_background(current_priority.get()):
             if wait.hold is not None:
                 wait.hold.leave()
                 wait.hold = None
         elif wait.hold is None:
             wait.hold = PRESENCE.hold()  # background rows give memory up
-        info, scope = current_request_info.get(), _lease_scope_var.get()
-        if (
-            getattr(info, "cancel_requested", False)
-            or entry.model_id in self._cancelled_loads
-            or (scope is not None and scope.gone())
-        ):
-            raise RuntimeError("Model load cancelled")
+        self._end_if_given_up(entry)
         waited = now - wait.since
         if not wait.ours and waited >= IDLE_WAIT_S:
             wait.gave_up_on_others = True

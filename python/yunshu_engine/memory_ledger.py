@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import logging
 import threading
 import time
@@ -95,6 +96,88 @@ class Lease:
         ledger, self._ledger = self._ledger, None
         if ledger is not None:
             ledger._drop(self)
+
+
+class LoadLease(Lease):
+    """The weights a load still has to bring into memory.
+
+    The whole estimate is promised while the files are read. When the job that reads them is done, on its own thread, what
+    it brought in leaves the promise in one step, before the load sends its own test request; the rest (weights that stay
+    lazy, an estimate that was too high) stays promised until the load ends. Nothing is missed at any moment. The price:
+    while the files are read, a part is both promised and in memory, so others see too little free memory and wait some
+    seconds longer. A finer reading has no sure source: MLX counts a buffer before the file is read into it, and the
+    process grows by other things as well."""
+
+    def __init__(
+        self,
+        owner: str,
+        nbytes: int,
+        ledger: MemoryLedger,
+        says: Callable[[str | None], None],
+    ) -> None:
+        super().__init__(owner, Kind.WORKSPACE, nbytes, None, ledger)
+        self._host = ledger
+        self._jobs = 0  # handed to a thread and not over
+        self._ended = False
+        # what the load waits for (None: nothing), for the status and the log
+        self.says = says
+
+    def job_begins(self) -> None:
+        with self._host._lock:
+            self._jobs += 1
+
+    def job_ends(self) -> None:
+        with self._host._lock:
+            self._jobs -= 1
+            if self._ended and not self._jobs:
+                self._drop()
+
+    def release(self) -> None:
+        """The load is over. If a thread still reads for it (the caller was cancelled, the thread is not), when that ends."""
+        with self._host._lock:
+            self._ended = True
+            if not self._jobs:
+                self._drop()
+
+    def _drop(self) -> None:
+        if self._ledger is not None:
+            HostAdmission.forget_all()  # a reading from before the last weights came in does not show them
+        super().release()
+
+    def read(self, fn: Callable[[], Any]) -> Any:
+        """Run ``fn``, which reads the weights and evaluates them, on the MLX thread, where nothing else runs meanwhile.
+        Weights it leaves lazy have no buffer yet and stay promised."""
+        before = self._host.active_bytes()
+        result = fn()
+        with self._host._lock:
+            brought = max(0, self._host.active_bytes() - before)
+            HostAdmission.forget_all()
+            self.nbytes = max(0, self.nbytes - brought)
+        return result
+
+
+# the load the running code is a part of: what it asks for itself is not judged against its own promise
+current_load: contextvars.ContextVar[LoadLease | None] = contextvars.ContextVar(
+    "yunshu_current_load", default=None
+)
+
+
+async def run_load(executor: Any, fn: Callable[[], Any], *, on_mlx: bool = True) -> Any:
+    """``fn``, the job that brings a model's weights in, on ``executor``. The load it belongs to keeps its promise until the
+    job is over, even if the caller is cancelled. ``on_mlx``: that is the MLX thread, so what the job brings in can be told
+    from other work; else it stays promised until the load ends."""
+    load = current_load.get()
+    if load is None:
+        return await asyncio.get_running_loop().run_in_executor(executor, fn)
+    load.job_begins()
+    try:
+        job = executor.submit(load.read, fn) if on_mlx else executor.submit(fn)
+    except BaseException:
+        load.job_ends()
+        raise
+    # also when it is cancelled before it began
+    job.add_done_callback(lambda _: load.job_ends())
+    return await asyncio.wrap_future(job)
 
 
 @dataclass(frozen=True)
@@ -240,6 +323,25 @@ class MemoryLedger:
         with self._lock:
             self._leases.append(lease)
         return lease
+
+    @contextlib.contextmanager
+    def loading(
+        self, owner: str, nbytes: int, says: Callable[[str | None], None]
+    ) -> Iterator[LoadLease]:
+        """A model of about ``nbytes`` is being loaded by the code inside. The promise ends once, whatever ends the load."""
+        lease = LoadLease(owner, nbytes, self, says)
+        with self._lock:
+            self._leases.append(lease)
+        token = current_load.set(lease)
+        try:
+            yield lease
+        finally:
+            try:
+                lease.release()
+            finally:
+                # ValueError: an abandoned load is closed from another context
+                with contextlib.suppress(ValueError):
+                    current_load.reset(token)
 
     def _resize(self, lease: Lease, nbytes: int) -> None:
         with self._lock:
@@ -400,12 +502,15 @@ class MemoryLedger:
             if nbytes is None or self._committed.get(owner) == nbytes:
                 self._committed.pop(owner, None)
 
-    def committed_bytes(self, exclude: str | None = None) -> int:
+    def committed_bytes(
+        self, exclude: str | None = None, load: Lease | None = None
+    ) -> int:
+        """What was promised to others. ``load``: the load the asking request is a part of."""
         with self._lock:
             leased = sum(
                 lz.nbytes
                 for lz in self._leases
-                if lz.kind == Kind.WORKSPACE and lz.owner != exclude
+                if lz.kind == Kind.WORKSPACE and lz.owner != exclude and lz is not load
             )
         return leased + self.unmaterialized_bytes(exclude)
 
@@ -482,10 +587,11 @@ class MemoryLedger:
         running and the work cannot fit even alone, exactly the LLM gate's rule."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION") or estimate <= 0:
             return Decision(True)
+        load = current_load.get()
         return self.judge(
             estimate,
-            self.committed_bytes(),
-            self.working(),
+            self.committed_bytes(load=load),
+            self.working(load=load),
             repeat=repeat,
             waited_s=waited_s,
         )
@@ -603,7 +709,11 @@ class MemoryLedger:
             return
         missing = gate.missing_without_ours(
             int(estimate * (1 + ESTIMATE_MARGIN))
-            + (self.committed_bytes() if committed is None else committed)
+            + (
+                self.committed_bytes(load=current_load.get())
+                if committed is None
+                else committed
+            )
         )
         if missing >= COMPRESS_FREELY_BYTES:
             self.unload_idle_models(lambda: missing if lives() else 0, None)
@@ -667,15 +777,16 @@ class MemoryLedger:
         """Bytes a job outside the server may be granted now; 0 when the host cannot be read. Our caches are not counted
         as room: they belong to the user's conversations. ``standing``: leave room for a conversation's next turn."""
         gate = self.admission()
-        host = gate.host()
-        if host is None:
-            return 0
+        # before the reading: what leaves the promises meanwhile is then in it
         taken = (
             gate.reserve
             + self.committed_bytes()
             + (self.standing_reserve() if standing else 0)
             + gate.external_promise()
         )
+        host = gate.host()
+        if host is None:
+            return 0
         return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
 
     def load_shortfall(self, nbytes: int, *, keep_ours: bool = False) -> int:
@@ -839,8 +950,9 @@ class MemoryLedger:
             sources = list(self._yieldable.values())
         return sum(max(0, int(fn())) for fn in sources)
 
-    def working(self, exclude: str | None = None) -> bool:
+    def working(self, exclude: str | None = None, load: Lease | None = None) -> bool:
         """The one definition of work in progress for admission: something but ``exclude`` is executing or is being
+        loaded (but ``load``, of which the asking request is a part) or is being
         admitted right now. A request held for memory is not (two hosts that each hold one would wait for each other).
         :meth:`busy` is only for the idle trim."""
         with self._lock:
@@ -848,7 +960,7 @@ class MemoryLedger:
                 self._scopes > 0
                 or self._admitting > 0
                 or any(
-                    lz.kind == Kind.WORKSPACE and lz.owner != exclude
+                    lz.kind == Kind.WORKSPACE and lz.owner != exclude and lz is not load
                     for lz in self._leases
                 )
             ):

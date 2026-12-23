@@ -53,6 +53,7 @@ from .engine_stats import StatsMixin
 from .exceptions import EngineStoppedError
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
+    MemoryBusyError,
 )
 from .reasoning_parser import get_reasoning_parser
 from .types import EngineConfig
@@ -271,13 +272,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return
         # Always load on the MLX executor thread — required for mlx-vlm models
         # whose weights must share the same GPU stream as compute
-        loop = asyncio.get_running_loop()
-        load = loop.run_in_executor(
-            self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-            self.load,
-        )
+        from .memory_ledger import run_load
+
         try:
-            await load
+            await run_load(self._executor, self.load)
         except BaseException as exc:
             # load() failed or the start was cancelled: do NOT set _running=True, and release what the load built
             # (patches, tables, the model) so nothing outlives the engine nobody holds. A cancelled start leaves
@@ -459,6 +457,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             logger.error("load probe failed for %s", self._model_path, exc_info=True)
             with contextlib.suppress(Exception):
                 await self.stop()
+            if isinstance(exc, MemoryBusyError):
+                # no fault of the model: the client is told why, and to try again
+                raise MemoryBusyError(
+                    f"Loading '{self.model_name}': its test request {exc}",
+                    exc.retry_after_s,
+                ) from exc
             raise RuntimeError(
                 f"{self.model_name}: load probe: {type(exc).__name__}: {exc}"
             ) from exc
