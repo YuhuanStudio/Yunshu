@@ -19,6 +19,8 @@ import threading
 from pathlib import Path
 from typing import cast
 
+from . import settings
+
 SOURCE = Path(__file__).parent / "native_vision" / "vision_ocr.swift"
 
 
@@ -27,9 +29,9 @@ class VisionUnavailableError(RuntimeError):
 
 
 def default_cache() -> Path:
-    return Path(
-        "~/.yunshu/cache/vision_ocr"
-    ).expanduser()  # a few hundred KB; the home-dir convention of the other caches
+    return (
+        settings.state_dir() / "cache" / "vision_ocr"
+    )  # a few hundred KB; beside the other caches
 
 
 def available() -> bool:

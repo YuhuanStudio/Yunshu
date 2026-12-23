@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import socket
 import tempfile
@@ -732,3 +733,20 @@ def test_messages_that_differ_only_in_key_order_render_apart():
     one = _VLMTextPromptCache._compute_messages_hash(turn({"a": 1, "b": 2}))
     two = _VLMTextPromptCache._compute_messages_hash(turn({"b": 2, "a": 1}))
     assert one != two
+
+
+def test_media_prompts_and_tools_that_differ_only_in_key_order_render_apart():
+    """(B-280) A template writes tool schemas in the order they have: the cache keeps them apart."""
+    engine = Engine("/models/some-vlm")
+
+    class Proc:
+        def apply_chat_template(self, messages, **kwargs):
+            return json.dumps(kwargs.get("tools"))
+
+    engine._processor = Proc()
+    messages = [{"role": "user", "content": [{"type": "text", "text": "x"}]}]
+    rendered = [
+        engine._apply_vlm_template_with_cache(messages, template_extra={"tools": t})
+        for t in ([{"a": 1, "b": 2}], [{"b": 2, "a": 1}])
+    ]
+    assert rendered[0] != rendered[1], rendered

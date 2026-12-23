@@ -180,7 +180,7 @@ Agents must run CPU-only test suites and builds directly under `nice -n 15`:
 
 ```bash
 PYTHONPATH=python nice -n 15 \
-  /Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python \
+  ~/Yunshu/.venv/bin/python \
   -m pytest tests/unit -q -p no:cacheprovider
 nice -n 15 uv run --no-sync ruff check python tests
 nice -n 15 npm run build
@@ -259,6 +259,21 @@ the PID holding `daemon.lock`, and start the replacement with `/usr/bin/python3`
 log, lock, and output files in place. These commands are for the lead to execute; workers must not restart the
 live daemon during measurement.
 
+`gpuq hold --until HH:MM [--reason TEXT]` keeps the GPU free for something else (a demo, a manual measurement): nothing new starts on
+either lane until that time (the next one on the clock), running jobs go on and are named, and submissions are still accepted.
+`gpuq status` shows the hold with its end; `gpuq release` ends it early. A time more than 12 hours away needs `--tomorrow`. A script
+passes `--owner NAME` to both commands: it then never replaces or releases a hold that is not its own (exit code 3). A hold survives a daemon restart and needs no process.
+
+While a speed window is open (jobs raised to p9 and production off), the next job is chosen in this order: the job ids in
+`$GPUQ_DIR/WINDOW_FIRST`, one per line, in that order (another file: `"window_first": "/path"` in `serving.json`); then new work, that
+is, jobs whose own priority is 0 or more and that were submitted within 12 hours, raised or not; then the backlog. After three picks of
+new work the oldest backlog job that fits runs. The file is read at every admission, so a line added while the window is open counts at
+the next job; `gpuq status` names ids in it that the queue does not know.
+
+Memory is planned from what was asked for (`mem_requested_gb` in the record; editing `mem_gb` by hand has no effect) and from measured
+peaks of the last 30 days: runs with the same arguments, else runs of the same workload; the largest of the newest eight, or of all when
+they are more than 1.5x apart.
+
 `gpuq restart` drains first (nothing new starts) and waits only for running **local** jobs: unpaused ones with a live pid. While it
 waits, `gpuq status` prints how long the drain has lasted and names each job the restart waits for with its label and run time. A
 running laptop (m3) job is not waited for, because its worker thread, ssh session and result rsync live in the daemon and the
@@ -266,7 +281,7 @@ replacement daemon's adoption would stop it and mark it lost. The restart theref
 the drain file is written; `gpuq restart --abandon-remote` restarts anyway and loses those jobs.
 
 ```bash
-cd /Users/yuhuan/Documents/YuhuanStudio/Yunshu
+cd ~/Yunshu
 export GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq
 scripts/dev/gpuq status                    # inspect running/paused jobs (adopted after restart)
 GPUQ_DAEMON_PID="$(lsof -t "$GPUQ_DIR/daemon.lock")"

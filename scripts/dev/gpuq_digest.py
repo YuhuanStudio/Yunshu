@@ -28,6 +28,7 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 import time
@@ -168,9 +169,33 @@ def load_jobs(root: Path, since: float | None = None) -> list:
     return jobs
 
 
+def output_sigs(job: dict) -> dict:
+    """[mtime, size] of every declared output FILE that exists now."""
+    sigs = {}
+    for path in output_paths(job):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            sigs[str(path)] = [st.st_mtime_ns, st.st_size]
+    return sigs
+
+
+def stale_outputs(job: dict) -> list:
+    """Declared outputs that are exactly as they were when the job started. A resuming session may rightly have nothing left to write."""
+    if "--skip-done" in (job.get("cmd") or []):
+        return []
+    now = output_sigs(job)
+    return [p for p, sig in (job.get("out_start") or {}).items() if now.get(p) == sig]
+
+
 def output_issues(job: dict) -> list:
     """Shared wait/digest output contract, including legacy command output flags."""
-    issues = []
+    issues = [
+        "output not written by this job (unchanged since before it started): %s" % p
+        for p in job.get("stale_outputs") or []
+    ]
     paths = output_paths(job)
     for path in paths:
         why = output_problem(path, bool(job.get("expect_complete")))

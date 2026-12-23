@@ -441,3 +441,21 @@ async def test_a_switch_during_a_read_files_nothing_under_the_new_engine(tmp_pat
     assert store.requests_page(10, None, None)["data"] == []
     await client.aclose()
     store.close()
+
+
+@pytest.mark.asyncio
+async def test_memory_growth_while_a_model_loads_is_no_baseline(tmp_path):
+    """Four of five "footprint grows" alerts came seconds before model_loaded (B-238)."""
+    engine = FakeEngine()
+    engine.models = [{"id": "org/m", "loaded": False, "loading": True}]
+    client = httpx.AsyncClient(
+        base_url="http://127.0.0.1:18991",
+        transport=httpx.MockTransport(engine.handler),
+    )
+    poller = Poller("http://127.0.0.1:18991", None, client=client, clock=lambda: T0)
+    await poller.tick()
+    assert not poller.watch.samples
+    engine.models = [{"id": "org/m", "loaded": True, "loading": False}]
+    await poller.tick()
+    assert len(poller.watch.samples) <= 1
+    await client.aclose()

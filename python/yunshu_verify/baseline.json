@@ -36,6 +36,7 @@
   "legacy:route_checks.embeddings",
   "legacy:route_checks.image_served",
   "legacy:route_checks.images_absent",
+  "legacy:route_checks.lmstudio_native",
   "legacy:route_checks.omni_media_cache",
   "legacy:route_checks.omni_video_in",
   "legacy:route_checks.realtime_voice_native",

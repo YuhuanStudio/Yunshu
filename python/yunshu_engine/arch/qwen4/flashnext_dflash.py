@@ -329,12 +329,6 @@ class FlashNextDFlash(DFlashBatch):
         block = min(PROPOSALS, int(self.draft.config.block_size) - 1)
         return max(1, min(cap, block) if cap else block)
 
-    @staticmethod
-    def _copyable(row) -> bool:
-        """A row whose window may be a copy chain: greedy, unguided, no generic processors (the chain verify
-        then compares exact top-1, so spec on == spec off as for the drafter's chain)."""
-        return row.keyed is None and row.req.guide is None and not row.generic
-
     def _chain(self, dh, anchor, row) -> mx.array:
         """The row's draft chain and its sureness per position as ``pack_draft`` [2, positions] from the drafter's hidden rows ``dh``
         [1, P, H]: the best candidate at each depth. A greedy row walks the drafter's trained candidate selector (``selector_chain``) when it
@@ -518,7 +512,9 @@ class FlashNextDFlash(DFlashBatch):
                 depth := setting_depth(flashnext.COPY_DEPTH)
             ):
                 # YUNSHU_SPEC_COPY_ROWS; the cap is the widest chain the verify is certified bit-equal to plain decode for
-                self.copy_rows = CopyRows(depth, label="Flash-Next DFlash")
+                self.copy_rows = CopyRows(
+                    depth, sampled=True, label="Flash-Next DFlash"
+                )
             row.slot = id(row)
             self.rows.append(row)
 

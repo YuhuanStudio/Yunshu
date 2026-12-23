@@ -168,7 +168,7 @@ Limits:
 - **A fixed voice.** Enroll a recording you have consent to use with `/v1/audio/voice_consents` and
   `/v1/audio/voices` (send `ref_text`, its transcript), then name the returned id: `"voice": "voice_..."` (or
   `{"id": "voice_..."}`) in `/v1/audio/speech` and in the Realtime session (`session.audio.output.voice`). Without
-  one, a Realtime session keeps the speaker of its first complete reply (1 to 60 s of audio).
+  one, a Realtime session keeps the speaker of its first spoken sentences (1 to 60 s of audio).
 - **Audio straight to the model (opt-in).** `YUNSHU_REALTIME_AUDIO_INPUT=direct`, or `input_audio_mode: "direct"`
   in `session.update`, gives a chat model that declares audio input (the Thinker, Gemma 4 E2B, ...) the committed turn
   as audio instead of an ASR transcript. The default `auto` is `transcript` until a measurement supports hearing;
@@ -183,6 +183,8 @@ Limits:
   reuse no prefix (every turn is prefilled again).
 - The Thinker's mel normalisation is taken from the ATD's `mel_calibration.json` (the Thinker ships none).
 - **Memory.** Weights add up: about 48 GiB for all three, plus the ASR and any other model you keep loaded.
+- A Realtime reply is spoken sentence by sentence while it is still being written (the first one also at a clause).
+  Thinking, tool calls, code blocks, markdown signs and URLs are not said; the transcript keeps the whole text.
 
 **Built with Fish Audio.** These Fish Audio Materials are licensed under the Fish Audio Community License
 (Version 1.1 for the Thinker and ATD; the Drama-3 weights ship Version 1.0). Copyright © 39 AI, INC. All Rights

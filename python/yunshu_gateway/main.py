@@ -137,6 +137,10 @@ def create_app() -> FastAPI:
     from .middleware.host_guard import HostGuardMiddleware
 
     app.add_middleware(HostGuardMiddleware)
+    # outside all of them: they see the /v1 path the request is served on
+    from .routers.lmstudio import LMStudioPaths
+
+    app.add_middleware(LMStudioPaths)
 
     # Auth: AuthMiddleware validates the static bearer token (YUNSHU_AUTH_TOKEN)
     # or a managed API key; the caller is the owner or ``key:<id>`` (see
@@ -280,6 +284,9 @@ def create_app() -> FastAPI:
     from .routers import ollama as ollama_mod
 
     app.include_router(ollama_mod.router)  # Ollama-compatible /api/*
+    from .routers import lmstudio as lmstudio_mod
+
+    app.include_router(lmstudio_mod.router)  # LM Studio native /api/v0, /api/v1
     from .routers import gemini as gemini_mod
 
     app.include_router(gemini_mod.router)  # Gemini API /v1beta

@@ -31,10 +31,13 @@ from yunshu_common.token_compare import tokens_equal
 from yunshu_engine import settings
 from yunshu_gateway.error_envelope import ANTHROPIC_PATHS, format_error_response
 from yunshu_gateway.local_operator import (
+    ADMIN_KEY_MESSAGE,
     CROSS_ORIGIN_MESSAGE,
     cross_origin_write,
     is_console_path,
     local_console_route,
+    local_operator,
+    needs_admin_key,
     this_machine,
 )
 from yunshu_gateway.middleware import auth_lockout as lockout
@@ -325,9 +328,14 @@ class AuthMiddleware:
         ):
             return _auth_failed(request, CROSS_ORIGIN_MESSAGE, 403, count=False), None
         else:
-            return _auth_failed(
-                request, "Missing or invalid Authorization header", count=False
-            ), None
+            message = "Missing or invalid Authorization header"
+            if (
+                not auth_token
+                and needs_admin_key(path, request.method)
+                and this_machine(request)
+            ):
+                message = ADMIN_KEY_MESSAGE
+            return _auth_failed(request, message, count=False), None
 
         if path == "/v1/realtime/calls" and request.method == "POST":
             from ..realtime.client_secrets import lookup
@@ -386,6 +394,13 @@ class AuthMiddleware:
             request.state.principal = principal
             request.state.api_key_id = principal.key_id
             _stamp_identity(request, principal)
+            if (
+                "admin" in principal.scopes
+                and is_console_path(path, request.method)
+                and local_operator(request)
+            ):
+                # the person at this Mac was the owner here without a key; asking for one takes nothing away
+                request.state.role = "owner"
             if internal:
                 return None, None
             return None, principal.key_id

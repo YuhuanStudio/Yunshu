@@ -1045,7 +1045,10 @@ def get(name: str) -> Any:
     s = REGISTRY[name]
     if text is None:
         if s.type == "path" and isinstance(s.default, str):
-            # "~/..." defaults name the user's home, never a directory called "~".
+            # defaults under "~/.yunshu" follow the state directory (``YUNSHU_HOME``); other "~/..." defaults name
+            # the user's home, never a directory called "~".
+            if s.default.startswith("~/.yunshu/"):
+                return str(state_dir() / s.default.removeprefix("~/.yunshu/"))
             return os.path.expanduser(s.default)
         return s.default
     return _parse(s, text)

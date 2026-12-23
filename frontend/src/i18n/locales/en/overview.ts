@@ -359,5 +359,6 @@ const overview: Shape<typeof zh> = {
   "resume.description": "Someone paused it, usually for a measurement or an upgrade. Resuming ends that and reloads the models that were loaded.",
   "resume.keep": "Stay paused",
   "resume.failed": "Could not resume",
+  "models.metalGb": "Metal GB",
 };
 export default overview;

@@ -15,6 +15,7 @@ from ...auth_guard import actor as _caller
 from ...auth_guard import check_permission as _check_permission
 from ...auth_guard import is_admin
 from ...console_contracts import HistoryPage, SpecAggregate
+from ...draft_watch import watch as draft_watch
 from ...ownership import may_access
 from ...x_yunshu import BOOT_ID, live_decode_rate, recent_rates, registry
 from .snapshot import (
@@ -107,6 +108,7 @@ async def status(request: Request) -> dict:
         },
         "last": last if last and may_access(last.get("actor"), caller, admin) else None,
         "orphans": _orphans(),
+        "drafter_alarms": draft_watch.alarms(),
         "gpu": _gpu_busy(engine_registry),
         # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
         "optimizations": engagement.snapshot(),

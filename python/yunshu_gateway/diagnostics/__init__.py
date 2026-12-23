@@ -81,7 +81,7 @@ def run_checks(
     checks.append(check_code_execution())
     checks += check_local_api_storage()
     if model:
-        checks += check_model(model, info, metadata_only=no_metal)
+        checks += check_model(model, info, metadata_only=no_metal, hub=True)
         checks += check_sampling(model)
         if not no_metal:
             checks += check_speculative(model)

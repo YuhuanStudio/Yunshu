@@ -787,7 +787,7 @@ class PromptMixin:
             enable_thinking,
         )
         if template_extra:
-            cache_key = f"{cache_key}|{json.dumps(template_extra, sort_keys=True)}"
+            cache_key = f"{cache_key}|{json.dumps(template_extra)}"
 
         cached_ids = self._text_prompt_cache.get_token_ids(cache_key)
         if cached_ids is not None:
@@ -838,8 +838,8 @@ class PromptMixin:
                 truncates to 1 image but messages may contain multiple image_url
                 entries.
         """
-        # Build cache key from messages + template kwargs
-        key_parts = [json.dumps(messages, sort_keys=True, ensure_ascii=False)]
+        # Build cache key from messages + template kwargs, key order included: a template writes it
+        key_parts = [json.dumps(messages, ensure_ascii=False)]
         if enable_thinking is not None:
             key_parts.append(f"thinking={enable_thinking}")
         if num_audios > 0:
@@ -850,7 +850,7 @@ class PromptMixin:
             key_parts.append(f"frames={frame_counts}")
         extra = template_extra or {}
         if extra:
-            key_parts.append(json.dumps(extra, sort_keys=True))
+            key_parts.append(json.dumps(extra))
         cache_key = hashlib.blake2b(
             "|".join(key_parts).encode(),
             digest_size=16,
