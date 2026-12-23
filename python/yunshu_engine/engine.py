@@ -1420,6 +1420,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from mlx_vlm.apc_adapters import ADAPTER_SCHEMA_VERSION
 
         from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc.key_settings import numeric_settings_key
 
         prune = float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE"))
         # lossy expert pruning changes every hidden state: its cached states are not the unpruned model's (only when on,
@@ -1428,6 +1429,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             {
                 "estream_prune": round(prune, 4),
                 "estream_prune_mode": str(settings.get("YUNSHU_ESTREAM_PRUNE_MODE")),
+                "estream_prune_criterion": str(
+                    settings.get("YUNSHU_ESTREAM_PRUNE_CRITERION")
+                ),
             }
             if prune > 0.0
             else {}
@@ -1436,6 +1440,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model_path,
             extra={
                 **pruned,
+                **numeric_settings_key(),
                 "kv_precision": self._kv_format,
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
                 "apc_layout": "exact_cache_v1",
