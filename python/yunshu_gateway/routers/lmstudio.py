@@ -173,7 +173,9 @@ def responses_request(body: dict) -> dict:
     tools = []
     for item in body.get("integrations") or []:
         if not isinstance(item, dict) or item.get("type") != "ephemeral_mcp":
-            raise _bad("integrations: only ephemeral_mcp servers (there are no plugins)")
+            raise _bad(
+                "integrations: only ephemeral_mcp servers (there are no plugins)"
+            )
         tool = {
             "type": "mcp",
             "server_label": item.get("server_label"),
@@ -302,9 +304,9 @@ async def chat_events(
                     "chat.end", result=chat_result(data["response"], store=store)
                 )
             elif kind in ("response.failed", "error"):
-                error = (data.get("response") or {}).get("error") or data.get(
-                    "error"
-                ) or {}
+                error = (
+                    (data.get("response") or {}).get("error") or data.get("error") or {}
+                )
                 for e in switch(""):
                     yield e
                 yield _event(
@@ -351,9 +353,7 @@ async def v1_chat(request: Request) -> Response:
 
     async def relay() -> AsyncIterator[str]:
         try:
-            async for event in chat_events(
-                inner.chunks(), body["model"], store=store
-            ):
+            async for event in chat_events(inner.chunks(), body["model"], store=store):
                 yield event
         finally:
             await inner.close()

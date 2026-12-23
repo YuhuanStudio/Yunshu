@@ -3521,15 +3521,22 @@ def console_host_latency(c):
     expect(isinstance(recent.json()["data"], list), "recent data must be a list")
 
 
-@check("console_icons", "GET /v1/yunshu/icons/{kind}/{name}", served=True, needs="multi")
+@check(
+    "console_icons", "GET /v1/yunshu/icons/{kind}/{name}", served=True, needs="multi"
+)
 def console_icons(c):
     """The Hub avatar of a developer comes back as a cached image (this reaches the public Hub: offline it fails, by design)."""
     got = c.req("GET", "/v1/yunshu/icons/hf/Qwen")
     expect(got.status_code == 200, got.text[:200])
-    expect(got.headers["content-type"].startswith("image/"), got.headers["content-type"])
+    expect(
+        got.headers["content-type"].startswith("image/"), got.headers["content-type"]
+    )
     expect(len(got.content) > 100, "icon body is empty")
     bad = c.req("GET", "/v1/yunshu/icons/site/localhost")
-    expect(bad.status_code == 400, f"a non-public host name must be refused, got {bad.status_code}")
+    expect(
+        bad.status_code == 400,
+        f"a non-public host name must be refused, got {bad.status_code}",
+    )
 
 
 @check(
