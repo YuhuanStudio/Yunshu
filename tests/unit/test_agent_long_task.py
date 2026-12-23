@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 sys.path.insert(
@@ -127,3 +128,18 @@ def test_two_jobs_do_not_share_an_agent_directory():
     a = lt.run_name("codex", Path("/d/out-1/dry"))
     assert a != lt.run_name("codex", Path("/d/out-2/dry"))
     assert a != lt.run_name("codex", Path("/d/out-1/real"))
+
+
+def test_the_remote_compaction_arm_wants_an_answered_trigger(tmp_path):
+    cfg = tmp_path / "config.toml"
+    cfg.write_text('[model_providers.yunshu]\nname = "x"\n')
+    lt.remote_compaction(cfg)
+    got = tomllib.loads(cfg.read_text())["model_providers"]["yunshu"]
+    assert got["capabilities"] == {"remote_compaction": "v2"}
+    req = {"stream": True, "input": [{"type": "compaction_trigger"}]}
+    rec = dict(method="POST", path="/v1/responses", status=200, body=req)
+    row = lt.request_row(dict(rec, resp_body=""))
+    assert row["compaction"] and not row["empty_reply"]
+    assert lt.compacted([dict(turns=[lt.turn_report("a", [row])])])
+    failed = lt.request_row(dict(rec, status=400, resp_body="no"))
+    assert not lt.compacted([dict(turns=[lt.turn_report("a", [failed])])])
