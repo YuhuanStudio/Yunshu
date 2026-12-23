@@ -23,3 +23,7 @@ def test_the_inputs_and_the_check_list():
     assert "banana" in str(pdf_text(raw))
     names = [n for n, _ in mod.checks(None, None, "m")]
     assert len(names) == len(set(names)) and "messages pdf" in names
+    assert [n for n, _ in mod.embedding_checks(None, "m")] == [
+        "embeddings",
+        "chat refused",
+    ]

@@ -159,7 +159,10 @@ def checks(oa, an, model):
         ).input_tokens
         said = "".join(b.text for b in m.content if b.type == "text")
         no_tags(said)
-        return f"count {counted}, prompt {m.usage.input_tokens}: {said[:60]!r}"
+        u = m.usage
+        prompt = u.input_tokens + (u.cache_read_input_tokens or 0)
+        prompt += u.cache_creation_input_tokens or 0
+        return f"count {counted}, prompt {prompt}: {said[:60]!r}"
 
     def completion():
         return (
@@ -169,7 +172,76 @@ def checks(oa, an, model):
         )
 
     def models():
-        return [m.id for m in oa.models.list().data]
+        one = oa.models.retrieve(model).id
+        return [m.id for m in oa.models.list().data], one, len(an.models.list().data)
+
+    def stored_chat():
+        r = oa.chat.completions.create(
+            model=model, messages=ask, max_tokens=8, store=True
+        )
+        got = oa.chat.completions.retrieve(r.id).id
+        assert got == r.id and oa.chat.completions.messages.list(r.id).data
+        return oa.chat.completions.delete(r.id).deleted
+
+    def stored_response():
+        r = oa.responses.create(
+            model=model, input="Say hi.", max_output_tokens=16, store=True
+        )
+        assert oa.responses.retrieve(r.id).id == r.id
+        items = oa.responses.input_items.list(r.id).data
+        more = oa.responses.create(
+            model=model, input="Again.", previous_response_id=r.id, max_output_tokens=16
+        )
+        oa.responses.delete(r.id)
+        return f"{len(items)} input items, chained {more.status}"
+
+    def conversation():
+        c = oa.conversations.create(
+            items=[{"type": "message", "role": "user", "content": "Remember: blue."}]
+        )
+        r = oa.responses.create(
+            model=model, input="Which color?", conversation=c.id, max_output_tokens=300
+        )
+        n = len(oa.conversations.items.list(c.id).data)
+        oa.conversations.delete(c.id)
+        assert n >= 3, n
+        return f"{n} items: {r.output_text[:40]!r}"
+
+    def files():
+        f = oa.files.create(file=("a.txt", b"hello"), purpose="user_data")
+        assert oa.files.content(f.id).read() == b"hello"
+        assert f.id in [x.id for x in oa.files.list().data]
+        return oa.files.delete(f.id).deleted
+
+    def message_batch():
+        b = an.messages.batches.create(
+            requests=[
+                {
+                    "custom_id": "a",
+                    "params": {"model": model, "max_tokens": 8, "messages": ask},
+                }
+            ]
+        )
+        for _ in range(120):
+            if an.messages.batches.retrieve(b.id).processing_status == "ended":
+                break
+            time.sleep(1)
+        [row] = list(an.messages.batches.results(b.id))
+        return row.result.type
+
+    def lmstudio(stream):
+        req = urllib.request.Request(
+            BASE + "/api/v1/chat",
+            json.dumps({"model": model, "input": "Say hello.", "stream": stream,
+                        "max_output_tokens": 64}).encode(),
+            {"content-type": "application/json"},
+        )  # fmt: skip
+        with urllib.request.urlopen(req, timeout=300) as r:
+            raw = r.read().decode()
+        if stream:
+            assert "event: chat.start" in raw and "event: chat.end" in raw, raw[-300:]
+            return f"{raw.count('event: ')} events"
+        return json.loads(raw)["stats"]
 
     return [
         ("chat", chat),
@@ -183,7 +255,33 @@ def checks(oa, an, model):
         ("messages pdf", lambda: messages("pdf")),
         ("completions", completion),
         ("models", models),
+        ("stored chat", stored_chat),
+        ("stored response", stored_response),
+        ("conversation", conversation),
+        ("files", files),
+        ("message batch", message_batch),
+        ("lmstudio chat", lambda: lmstudio(False)),
+        ("lmstudio chat stream", lambda: lmstudio(True)),
     ]
+
+
+def embedding_checks(oa, model):
+    def one():
+        r = oa.embeddings.create(model=model, input=["a cat", "a dog"])
+        return len(r.data), len(r.data[0].embedding), r.usage.prompt_tokens
+
+    def chat_refused():
+        import openai
+
+        try:
+            oa.chat.completions.create(
+                model=model, messages=[{"role": "user", "content": "x"}]
+            )
+        except openai.BadRequestError as e:
+            return str(e)[:100]
+        raise AssertionError("an embedding model answered a chat request")
+
+    return [("embeddings", one), ("chat refused", chat_refused)]
 
 
 def run_model(path):
@@ -219,7 +317,10 @@ def run_model(path):
         )
         an = anthropic.Anthropic(base_url=BASE, api_key="x", max_retries=0, timeout=300)
         failed = 0
-        for label, check in checks(oa, an, name):
+        todo = (
+            embedding_checks(oa, name) if "Embedding" in name else checks(oa, an, name)
+        )
+        for label, check in todo:
             try:
                 print(f"PASS {name} {label}: {check()}", flush=True)
             except Exception:
