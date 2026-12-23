@@ -1516,6 +1516,7 @@ class BatchRunner(SliceHost):
             driver = self._background_driver
         job.driver = driver
         driver.finish_hook = self._driver_store_decode
+        driver.reply_room = self._reply_room
         # a grammar dead end fails this row, not the driver step (``_step_driver`` reads ``fault``)
         from .tool_call_grammar import ToolCallProcessor
 
@@ -1900,8 +1901,19 @@ class BatchRunner(SliceHost):
             )
         return True
 
+    def _reply_room(self, row: Any) -> bool:
+        """Whether to copy a finished row's K/V out beside other rows: replies are stored for the next turn, and the
+        host has room for one more copy (the row's shared slots stay)."""
+        if settings.get("YUNSHU_NEXT_TURN_PREFILL") != "decode":
+            return False
+        gate = getattr(self, "memory_gate", None)
+        if gate is None:
+            return True
+        room = gate.available()
+        return room is None or gate.estimate(int(row.n), 0) <= room
+
     def _driver_store_decode(self, row: Any) -> bool:
-        """Round driver hook: the last row of a driver leaves finished, its K/V still in its own
+        """Round driver hook: a row of a driver leaves finished, its K/V in its own
         caches (the driver's rows never reach ``_finish``). The same deferred store as the
         speculative lane's. True: the store holds the buffers, the driver must not pool them (the
         flush offers them)."""
