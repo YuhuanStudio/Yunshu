@@ -12,7 +12,7 @@ import {
 } from "@yuhuanowo/yunui";
 import { StatCard } from "@yuhuanowo/yunui/patterns";
 import { ArrowRight, BookOpenText, ChevronDown, Zap } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, Fragment } from "react";
 import type { EngineStatus } from "./api";
 import {
   activity,
@@ -229,37 +229,51 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
         }
         subtext={
           <>
-            {/* Keep each label readable as its wording changes */}
-            <span
-              className="block break-words"
+            {/* a label wraps between its terms, never inside one, and is never cut */}
+            <div
               data-testid={testId + "-label"}
               title={headline.note || undefined}
             >
-              {headline.label}
-              {headline.kind === "last" && status.last
-                ? ` · ${t("overview.stats.ageShort", { age: elapsed(Math.max(0, Date.now() / 1000 - status.last.t)) })}`
-                : ""}
-              {headline.note &&
-              !(
-                testId === "speed-prefill" &&
-                headline.value == null &&
-                headline.short
-              ) &&
-              headline.kind !== "live" &&
-              (headline.kind !== "last" || status.requests.active > 0)
-                ? ` · ${headline.short ?? headline.note}`
-                : ""}
-            </span>
+              {[
+                headline.label,
+                headline.kind === "last" && status.last
+                  ? t("overview.stats.ageShort", {
+                      age: elapsed(
+                        Math.max(0, Date.now() / 1000 - status.last.t),
+                      ),
+                    })
+                  : null,
+                headline.note &&
+                !(
+                  testId === "speed-prefill" &&
+                  headline.value == null &&
+                  headline.short
+                ) &&
+                headline.kind !== "live" &&
+                (headline.kind !== "last" || status.requests.active > 0)
+                  ? (headline.short ?? headline.note)
+                  : null,
+              ]
+                .filter(Boolean)
+                .map((term, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && " · "}
+                    <span className="inline-block whitespace-nowrap">
+                      {term}
+                    </span>
+                  </Fragment>
+                ))}
+            </div>
             {testId === "speed-decode" && (
-              <>
-                <span className="block break-words">
+              <div>
+                <span className="inline-block whitespace-nowrap">
                   {windowMean == null
                     ? t("overview.speed.windowNone", {
                         s: Math.round(f.windowS),
                       })
                     : `${windowText} ${fixed(windowMean)}`}
                 </span>
-              </>
+              </div>
             )}
           </>
         }
