@@ -908,20 +908,31 @@ once cold and once through a prefix cache set up as in production: each turn, th
   (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
   conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
 
-**For now this suite does not decide a change.** Until it is calibrated, the verdict on a change is that of the main paths; what the short suite refuses is printed under `SHORT
-SUITE, READ BY HAND`. A change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review whatever the verdict says. `--level release` counts
-the suite. `--skip-short` leaves its captures out.
-A capture of it that fails is listed there as well and stops nothing, and what only its captures ran is no evidence that the change ran: the report names those blocks and asks for
-their tests.
+**When this suite runs.** For a release, and for a change of cache restore, cancel, eviction or draft rollback. Every other change uses `--skip-short`: the suite takes about 17 GPU
+minutes per arm on Qwen4-35B-A3B, the main paths 6.
+
+**What it decides.** `--level release` counts it. The verdict on a change is that of the main paths: what the suite refuses is printed under `SHORT SUITE, READ BY HAND`, and a capture of it
+that fails is listed there and stops nothing. What only its captures ran is no evidence that the change ran: the report names those blocks and asks for their tests.
+
+**A change of cache restore, cancel, eviction or draft rollback needs tests of its own and a second review**, whatever the verdict says. The busy cell covers cancel and eviction only:
+on 2026-12-24 it passed the commit with the SPEC-67 defect, because none of its requests took the defective ways.
 
 **Rejected drafts.** The `spec` path drafts the true text, so every draft is accepted there. Here each reply is decoded once more with one wrong token in every draft: the
 server verifies the window, keeps the rows before that token and takes back the rest, and every later token is scored, against the reference and against the same arm's
 decode without drafts (`short_reject:decode`). Every second conversation decodes its three turns in one batch, so rows of one step keep different lengths. A capture with
 fewer than 200 such windows fails. The drafts come from the text, not from the MTP or DFlash head: how often a real head is right is a matter of speed, not of accuracy.
 
+**Which ways a cell took.** The report ends with the engagement counters each request group moved, and those of the files it ran that no cell moved (`NOT ENTERED`). A green cell says nothing
+about a way that is not in its line.
+
+**A handover** (`scripts/kldcap/qhand.py`). SPEC-67 took a prefix out of an unfinished disk write, and let the next turn take over the last turn's checkpoint in place. Both need long prefixes
+and a request that follows at once. This cell uses the 17K and 65K windows: two concurrent prompts behind a checkpoint that lives only in its write (0.25 GiB of cache), a next turn
+sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. The tokens are
+scored against the teacher, the base, and the arm's own cold run. `--paths hand` runs it alone.
+
 **A busy cache.** A third server has room for a few checkpoints only; before anything is scored, texts of their own fill it until checkpoints are evicted. The three turns of a conversation arrive at once, beside a request that continues the conversation and
 whose client leaves, once after the first tokens and once while its long prompt is computed (orphan adoption is off here, so leaving is a cancel); then the three turns are asked again. Their replies are scored against the reference and
-against the same reply decoded alone (`short_busy:decode`). A cache object that two owners write to (SPEC-67 passed 13 of 13 paths with one) has to show here. A capture
+against the same reply decoded alone (`short_busy:decode`). A capture
 without 24 rows dropped in a reply, 24 in a prompt, 24 evictions and restores in half of the second requests fails.
 
 The errors of this suite are wider than the bootstrap says: Student's tails for 96 conversations, and 1.6 for `short_reject` and `short_busy`, whose concurrent rows
