@@ -459,6 +459,10 @@ def dry_problems(results: list[dict]) -> list[str]:
     ]
 
 
+def dry_passed(results: list[dict]) -> list[str]:
+    return [r["agent"] for r in results if r["turns"] and not dry_problems([r])]
+
+
 def main(argv=None) -> int:
     sys.path.insert(0, str(HERE.parents[2] / "python"))
     sys.path.insert(0, str(HERE))
@@ -525,9 +529,12 @@ def main(argv=None) -> int:
             )
     finally:
         srv.kill()
-    if a.dry:
-        broken += dry_problems(results)
-        print("dry problems:", broken, flush=True)
+    if a.dry:  # a client that fails here is left out of the real run; the others go on
+        problems = dry_problems(results)
+        print("dry problems:", broken + problems, flush=True)
+        ok = dry_passed(results)
+        (out / "agents_ok").write_text(",".join(ok))
+        return 0 if ok else 1
     return 1 if broken or not results else 0
 
 

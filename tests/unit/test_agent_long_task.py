@@ -119,3 +119,5 @@ def test_a_dry_run_reports_a_turn_that_did_not_reach_the_server():
     bad = dict(turn="feature", rc=2, generations=0, note="", stderr="unknown flag")
     got = lt.dry_problems([dict(agent="codex", turns=[ok, bad])])
     assert len(got) == 1 and "codex feature" in got[0] and "unknown flag" in got[0]
+    ran = [dict(agent="codex", turns=[ok, bad]), dict(agent="claude", turns=[ok])]
+    assert lt.dry_passed(ran) == ["claude"]
