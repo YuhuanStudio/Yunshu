@@ -13,6 +13,13 @@ const models: Shape<typeof zh> = {
   "size.unknownReason":
     "此引擎版本没有上报模型大小（size_gb）；升级后会显示。这里不猜测数字。",
   "size.unknownAria": "大小未知。{reason}",
+  "starters.title": "先下载一个模型",
+  "starters.description": "这台机器还没有任何模型。以下是实测可用的模型。",
+  "starters.recommended": "推荐",
+  "starters.download": "下载",
+  "starters.role.Qwen3_5-0_8B-MLX-bf16": "快速试跑用，可读图片",
+  "starters.role.Qwen2_5-3B-Instruct-4bit": "小型文字模型，速度快",
+  "starters.role.Qwen3_5-9B-MLX-4bit": "日常对话、工具与图片",
   "actions.partOnly": "配合其他模型使用，不能单独运行。",
   "actions.testTitleChat": "文本或视觉推理测试",
   "actions.testTitleApi": "此模型请使用 API 接入对应端点",

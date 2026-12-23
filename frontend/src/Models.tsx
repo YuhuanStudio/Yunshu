@@ -95,6 +95,7 @@ const ModelDetail = lazyPart(() =>
 );
 
 // The comparison opens on the first tick, never on first paint: its code loads then.
+const StarterModels = lazyPart(() => import("./StarterModels"));
 const ModelCompare = lazyPart(() =>
   import("./ModelCompare").then((m) => ({ default: m.ModelCompare })),
 );
@@ -741,6 +742,9 @@ export function Models({
                 )}
               </p>
             </Card>
+          )}
+          {engine.status && !engine.status.models.some(runsAlone) && (
+            <StarterModels connection={connection} />
           )}
           {!rows.length && !unregistered.length ? (
             <Card className="p-2">

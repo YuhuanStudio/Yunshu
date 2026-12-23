@@ -10,6 +10,13 @@ const models = {
   "size.unknownReason":
     "這個引擎版本沒有回報模型大小（size_gb）；升級後會顯示。這裡不猜測數字。",
   "size.unknownAria": "大小未知。{reason}",
+  "starters.title": "先下載一個模型",
+  "starters.description": "這台機器還沒有任何模型。以下是實測可用的模型。",
+  "starters.recommended": "建議",
+  "starters.download": "下載",
+  "starters.role.Qwen3_5-0_8B-MLX-bf16": "快速試跑用，可讀圖片",
+  "starters.role.Qwen2_5-3B-Instruct-4bit": "小型文字模型，速度快",
+  "starters.role.Qwen3_5-9B-MLX-4bit": "日常對話、工具與圖片",
   "actions.partOnly": "搭配其他模型使用，不能單獨執行。",
   "actions.testTitleChat": "文字或視覺推理測試",
   "actions.testTitleApi": "此模型請使用 API 接入對應端點",
