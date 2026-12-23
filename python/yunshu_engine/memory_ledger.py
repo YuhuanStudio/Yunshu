@@ -100,6 +100,12 @@ class _Source:
     evictable: bool
     reclaim: Callable[[int], int] | None
     order: int
+    # bytes this cache has given back that are not free yet (the SSD writer still holds them)
+    coming: Callable[[], int] | None = None
+
+
+# How long an eviction after a load waits for bytes the SSD writer still holds.
+RECLAIM_WAIT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -249,12 +255,15 @@ class MemoryLedger:
         evictable: bool,
         reclaim: Callable[[int], int] | None = None,
         order: int = 0,
+        coming: Callable[[], int] | None = None,
     ) -> None:
         """A cache the ledger cannot lease for (its size changes on its own: APC RAM, a held reply cache): listed in
         :meth:`snapshot` with its live size so every retained GiB has an owner. ``evictable`` bytes count as room for
         admission; ``reclaim(want) -> freed`` (on the MLX thread) gives them back on demand, cheapest ``order`` first."""
         with self._lock:
-            self._sources[owner] = _Source(kind, nbytes, evictable, reclaim, order)
+            self._sources[owner] = _Source(
+                kind, nbytes, evictable, reclaim, order, coming
+            )
 
     def unregister_source(self, owner: str) -> None:
         with self._lock:
@@ -542,6 +551,28 @@ class MemoryLedger:
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(get_mlx_executor(), self.reclaim, want)
 
+    def coming_bytes(self) -> int:
+        """Bytes the caches have given back that are still on their way."""
+        with self._lock:
+            sources = [s for s in self._sources.values() if s.coming is not None]
+        total = 0
+        for src in sources:
+            with contextlib.suppress(Exception):
+                assert src.coming is not None
+                total += int(src.coming())
+        return total
+
+    async def areclaim_over(self, threshold: float | None) -> int:
+        """Ask the caches for the overshoot, judged on the MLX thread just before asking (a prefill step may have
+        run, and shed, while this waited for it)."""
+        from .mlx_executor import get_mlx_executor
+
+        def ask() -> int:
+            short = self.over_bytes(threshold)
+            return self.reclaim(short) if short > 0 else 0
+
+        return await asyncio.get_running_loop().run_in_executor(get_mlx_executor(), ask)
+
     def reclaim(self, want: int) -> int:
         """Ask the registered caches, cheapest first, until ``want`` bytes came back; the bytes freed. MLX thread."""
         with self._lock:
@@ -600,9 +631,17 @@ class MemoryLedger:
             if why is None:
                 break
             # a cache is cheap to rebuild (and is on the SSD), a model is not
-            short = self.over_bytes(threshold)
-            if short > 0 and (freed := await self.areclaim(short)) > 0:
-                logger.info("Gave %.1f GiB of caches back (%s)", freed / GIB, why)
+            freed = await self.areclaim_over(threshold)
+            if freed > 0 or self.coming_bytes() > 0:
+                if freed > 0:
+                    logger.info("Gave %.1f GiB of caches back (%s)", freed / GIB, why)
+                if exclude is None:
+                    break  # the poll judges again next pass: what the SSD writer holds is not free yet
+                # after a load the caller waits: give the writer a moment before a model is chosen
+                for _ in range(int(RECLAIM_WAIT_S / 0.25)):
+                    if not self.coming_bytes():
+                        break
+                    await asyncio.sleep(0.25)
                 why = self.over_limit(threshold)
                 if why is None:
                     break

@@ -109,3 +109,37 @@ def test_the_mark_of_an_unrestorable_window_is_not_a_fault():
     """``row.broken`` is the decode sets' own flag (a window that could not be undone); a row's own failure is kept apart."""
     row = drv._Row(req=None, cache=None, mtp_cache=None)
     assert row.broken is False and row.code_fault is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[METAL] Command buffer execution failed: Caused GPU Timeout Error",
+        "[METAL] Command buffer execution failed: Caused GPU Hang Error",
+        "[metal::malloc] Attempting to allocate 1 bytes which is greater than the maximum",
+    ],
+)
+def test_a_gpu_failure_read_inside_a_processor_ends_every_row(text):
+    lm = TinyLM()
+    d = make(lm)
+
+    def gpu(*a, **k):
+        raise RuntimeError(text)
+
+    d.add(request(lm, prompt(10), n=6, handle="good"))
+    d.add(request(lm, prompt(12, salt=3), n=6, handle="bad", processors=[gpu]))
+    with pytest.raises(RuntimeError, match="metal|METAL"):
+        while d.busy():
+            d.step()
+            if d.failed:
+                raise d.failed[0][1]
+
+
+def test_a_row_whose_window_could_not_be_undone_is_not_stepped_again():
+    lm = TinyLM()
+    d = make(lm)
+    d.add(request(lm, prompt(10), n=6, handle="a"))
+    d.step()
+    d.rows[0].broken = True
+    d.step()
+    assert not d.rows and [h for h, _ in d.failed] == ["a"]
