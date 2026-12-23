@@ -90,6 +90,19 @@ def _forget_everything(runner):
     replay.clear()
 
 
+def _prompts(tokenizer, length: int) -> tuple[list[int], list[int]]:
+    """Varied text, so that the reply is not one token over and over."""
+    from scripts.research.qwen4_spec67_paths import document
+
+    def ids(text: str) -> list[int]:
+        return list(tokenizer.encode(text))
+
+    ask = ids("\nRetell the archive above as a story with new names and places:\n")
+    text = ids(document("Archive.", 7, length // 8))
+    assert len(text) >= length
+    return text[: length - len(ask)] + ask, ids(document("Letters.", 8, 6))
+
+
 def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[int]]:
     _forget_everything(runner)
     background = _job(runner, ids, -1, **sampling)
@@ -108,6 +121,11 @@ def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[i
             assert _row(runner, background) is None and not background.terminal
         driver = runner._background_driver
         before = (background.stats.generated, driver.steps)
+        at = _row(runner, background)
+        print(
+            f"{how} in {point}: {at.done if at else 0} of {len(ids)} prompt tokens, {before[0]} generated, "
+            f"{driver.drafted} drafted, step queued: {driver._open}"
+        )
         chat = _job(runner, chat_ids, 0)
         _drive(runner, chat)
         assert (background.stats.generated, driver.steps) == before, "it was not paused"
@@ -140,20 +158,17 @@ def test_a_paused_row_continues_with_the_same_tokens(
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
     monkeypatch.setattr(br.PRESENCE, "YIELD_EVERY_S", 0.0)
 
-    def all_runs(runner):
+    def all_runs(runner, tokenizer):
         executor, runner._executor = runner._executor, None  # slices are driven here
         try:
-            vocab = int(runner.model.language_model.args.vocab_size)
-            chunk = runner.driver.chunk
-            ids = [
-                1 + (i * i * 31 + 7 * i) % (vocab - 2) for i in range(2 * chunk + 77)
-            ]
-            chat_ids = [2 + (i * 13) % (vocab - 3) for i in range(90)]
+            ids, chat_ids = _prompts(tokenizer, 2 * runner.driver.idle_budget + 77)
             for sampling in ({}, {"temperature": 0.8, "top_p": 0.95, "seed": 5}):
                 alone, _ = _run(runner, ids, chat_ids, None, "", sampling)
                 again, _ = _run(runner, ids, chat_ids, None, "", sampling)
                 assert alone == again, "the run does not repeat itself: no baseline"
-                assert len(alone) >= 16
+                assert len(alone) >= 16 and len(set(alone)) >= 8, (
+                    "a reply that proves little"
+                )
                 driver = runner._background_driver
                 assert (driver.head is not None) == (draft == "mtp")
                 assert (driver.dflash is not None) == (draft == "dflash")
@@ -177,7 +192,9 @@ def test_a_paused_row_continues_with_the_same_tokens(
         try:
             runner = engine._batch_runner
             loop = asyncio.get_running_loop()
-            await loop.run_in_executor(runner._executor, all_runs, runner)
+            await loop.run_in_executor(
+                runner._executor, all_runs, runner, engine._tokenizer
+            )
         finally:
             await engine.stop()
 

@@ -28,9 +28,7 @@ def job(ids, *, salt=7):
 
 
 def runner():
-    return BatchRunner(
-        object(), object(), apc_manager=SimpleNamespace(), prefix_invariant=True
-    )
+    return BatchRunner(object(), object(), apc_manager=SimpleNamespace())
 
 
 def test_later_calls_copy_no_tokens_at_any_size():
@@ -71,6 +69,7 @@ def test_decisions_equal_the_old_slice_comparison():
         b = job(base[:cut] + [-1] + base[cut + 1 :])
         pts = sorted(rng.sample(range(1, len(base)), 5))
         r = runner()
+        r.PREFIX_WAIT_COST = 10**9  # the prefix decision alone, without the cost rule
         r._prefix_producers = [(a, pts)]
         old = any(n < len(b.ids) and b.ids[:n] == a.ids[:n] for n in pts)
         assert r._prefix_wait(b) == old

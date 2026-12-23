@@ -457,12 +457,14 @@ def test_requeued_row_is_estimated_as_if_it_had_just_arrived(runner):
     bg.mem_est, bg.shared_tokens = 5, 6
     bg.adopted_tokens, bg.adopt_saved = 7, 8
     bg.adopt_probe, bg.adopt_state = (7, 8), object()
+    bg.__dict__.update(_wait=(fresh, 1, (0, False), 0.0), _wait_over=True)
     bg.mem_held_at, bg.reference_only = 9.0, True
     runner._forget_admission(bg)
     fields = [f for f in vars(fresh) if f.startswith(("mem_", "adopt", "shared"))]
     assert len(fields) >= 6
     for name in [*fields, "reference_only", "driver"]:
         assert getattr(bg, name) == getattr(fresh, name), name
+    assert "_wait" not in bg.__dict__ and "_wait_over" not in bg.__dict__
 
 
 def test_new_request_ends_the_rest_of_a_paused_runner(runner, other_runner):
@@ -546,6 +548,12 @@ class PlanningDriver(FakeDriver):
     def planned_checkpoints(self, handle):
         return 7, [150]
 
+    def will_draft(self, **_):
+        return False
+
+    def apc_salt(self, *_):
+        return 7
+
     def step(self):
         if not self.publish:
             return []
@@ -604,6 +612,30 @@ def test_a_requeued_row_does_not_wait_for_its_own_checkpoint(runner, presence):
     runner._background_driver.publish = True
     _slices(runner, lambda: bg.terminal)
     assert bg.stats.generated == 2
+
+
+def test_a_waiting_background_request_counts_its_pause_as_no_stall(
+    runner, presence, monkeypatch
+):
+    """Leader and follower are paused together: the follower used to give up on return and prefill the prefix itself."""
+    request = _single_flight(runner)
+    lead, follow = request(-1, 900), request(-1, 901)
+    now = [1000.0]
+    monkeypatch.setattr(vbr.time, "monotonic", lambda: now[0])
+    runner._submit(lead)
+    runner._submit(follow)
+    runner._drive_slice(resubmit=False)
+    assert follow in runner._pending and "_wait" in follow.__dict__
+    with presence.enter():
+        for _ in range(4):
+            now[0] += 60
+            runner._drive_slice(resubmit=False)
+    now[0] += 1
+    runner._drive_slice(resubmit=False)
+    assert follow in runner._pending and "_wait_over" not in follow.__dict__
+    now[0] += 11  # a leader that stands still by itself is given up as before
+    runner._drive_slice(resubmit=False)
+    assert follow not in runner._pending
 
 
 def test_a_restore_shared_with_a_chat_goes_on(runner):
@@ -684,7 +716,7 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
     ledger = memory_ledger.MemoryLedger()
     ledger.HOLD_POLL_S = 0.0
 
-    def admit(owner, estimate, repeat=False):
+    def admit(owner, estimate, repeat=False, **_):
         if repeat:
             runner._drive_slice(resubmit=False)  # the runner's own next slice
         return Decision(not runner._driver_jobs, "memory")
@@ -699,36 +731,42 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
 
 
 def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence):
-    """The chunk check used to let the chunk run as soon as background rows held memory, before any was back."""
+    """The chunk check used to let the chunk run as soon as background rows held memory, before any was back. What it asks
+    for is asked by the chat's row: it ends with the row, however the row leaves (review H68 A1)."""
     from yunshu_engine.batch_runner import CHUNK_WAIT
 
-    bg = job(-1)
+    bg, chat = job(-1), job(0)
     bg.max_tokens = 50
+    chat.max_tokens = 50
     runner._submit(bg)
     runner._drive_slice(resubmit=False)
-
-    def available():
-        return 0 if runner._driver_jobs else 1 << 40
-
-    runner.memory_gate = SimpleNamespace(
+    gate = SimpleNamespace(
         host=lambda: None,
         chunk_workspace=lambda tokens, total: 1 << 30,
-        available=available,
+        available=lambda: 0 if id(bg) in runner._driver_jobs else 1 << 40,
         held_bytes=lambda: 0,
         forget=lambda: None,
     )
 
-    def ask(priority):
-        handle = SimpleNamespace(priority=priority)
-        row = SimpleNamespace(done=8, req=SimpleNamespace(ids=[1] * 64, handle=handle))
-        return runner._chunk_refusal(row, 8)
+    def ask(handle):
+        runner.memory_gate = gate
+        try:
+            row = SimpleNamespace(
+                done=8, req=SimpleNamespace(ids=[1] * 64, handle=handle)
+            )
+            return runner._chunk_refusal(row, 8)
+        finally:
+            runner.memory_gate = None
 
-    assert ask(0) is CHUNK_WAIT and presence.memory_wanted()
-    assert isinstance(ask(-1), MemoryBusyError)  # a background row waits for nobody's
-    runner.memory_gate, gate = None, runner.memory_gate
-    with presence.enter():
-        runner._drive_slice(resubmit=False)
+    assert isinstance(ask(bg), MemoryBusyError)  # a background row waits for nobody's
+    runner._submit(chat)
+    runner._drive_slice(resubmit=False)
+    assert ask(chat) is CHUNK_WAIT and presence.memory_wanted()
+    runner._drive_slice(resubmit=False)
     assert bg.terminal and not presence.memory_wanted()
-    runner.memory_gate = gate
-    assert ask(0) is None
-    runner.memory_gate = None
+    assert ask(chat) is None
+
+    runner._chunk_short = True
+    assert presence.memory_wanted()
+    runner._driver_jobs.clear()  # a failed step ends every row
+    assert not presence.memory_wanted()

@@ -25,6 +25,8 @@ const overview: Shape<typeof zh> = {
   "phase.running": "Running",
   "phase.idle": "Idle",
   "activity.rowActive": "Active requests",
+  "lane.cancel": "Cancel",
+  "lane.cancelFailed": "Could not cancel the request.",
   "lane.waiting": "Waiting for its prefill turn · {ahead} ahead",
   "lane.phases": "Queued {queue} · prefill {prefill} · {cached} cached",
   "speed.live": "Live total",
