@@ -11,6 +11,7 @@ does not leave its record (fail closed). Records already on disk are not capture
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import shutil
@@ -18,10 +19,11 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qplan
+from . import qask, qlevel, qplan, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -45,6 +47,7 @@ OWN_HOME = (
     "D",
     "E",
     "F",
+    "I",
 )  # servers that keep a HOME under --out (checkpoints are tens of GiB at most): never the internal disk
 HOME_HEADROOM = 16 * 2**30  # room a cell's checkpoints need above the APC disk reserve
 APC_RESERVE_PCT = 10.0  # YUNSHU_CACHE_RESERVE_PCT's default: the engine refuses writes that leave less free
@@ -98,6 +101,7 @@ EXPECT = {  # request group -> the paths its records land in
     "apcssd": ("apc_ssd_prefill", "apc_ssd_decode"),
     "apcshare": ("apc_shared_decode",),
     "ref": ("ref",),
+    **qask.RECORDED,
 }
 
 
@@ -126,13 +130,39 @@ def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
     )
 
 
+def give_up(url: str, model: str, text: str, when: str) -> bool:
+    """A client that closes its stream: after the second event (``tokens``), or 0.1 s after sending (``prompt``). True when the reply was still open."""
+    host = urllib.parse.urlsplit(url)
+    con = http.client.HTTPConnection(host.hostname or "", host.port, timeout=600)
+    body = dict(model=model, prompt=text, max_tokens=256, temperature=0, stream=True)
+    try:
+        con.request(
+            "POST",
+            "/v1/completions",
+            json.dumps(body),
+            {"Content-Type": "application/json", "Authorization": "Bearer k"},
+        )
+        if when == "prompt":
+            time.sleep(0.1)
+            return True
+        reply = con.getresponse()
+        if reply.status != 200:
+            raise RuntimeError(f"/v1/completions {reply.status}")
+        lines = [reply.readline() for _ in range(3)]  # event, blank, event
+        return not any(b"[DONE]" in x for x in lines)
+    finally:
+        con.close()
+
+
 def outputs(out: Path, variants: list[str], group) -> list[Path]:
-    wids = [r.wid for r in group.reqs if not r.seed]
     return [
-        out / v / p / f"{w}.npz"
+        out / v / p / f"{r.wid}.npz"
         for v in variants
         for p in EXPECT[group.name]
-        for w in wids
+        for r in group.reqs
+        if not r.seed
+        and (r.record_prefill or not p.endswith("prefill"))
+        and (len(r.forced) > 1 or not p.endswith("_decode"))
     ]
 
 
@@ -149,11 +179,22 @@ def long_cell_check(out: Path, group, results: list[dict]) -> None:
         raise RuntimeError(
             f"{group.name}: restored below {qplan.MIN_RESTORED} tokens or not from the SSD tier: {bad}"
         )
+    note_cells(out, group.name, results)
+
+
+def note_cells(out: Path, kind: str, results: list[dict]) -> None:
     f = out / "_cells.json"
     cells = json.loads(f.read_text()) if f.is_file() else {}
     for r in results:
-        cells[r["wid"]] = dict(kind=group.name, cached=r["cached"], tier=r.get("tier"))
+        # the short suite asks for one window twice: once as the next turn, once again
+        key = f"{r['wid']}:{kind}" if kind.startswith("short") else r["wid"]
+        cells[key] = dict(kind=kind, cached=r["cached"], tier=r.get("tier"))
     f.write_text(json.dumps(cells))
+
+
+def note_given_up(out: Path) -> None:
+    f = out / "_given_up.json"
+    f.write_text(json.dumps(1 + (json.loads(f.read_text()) if f.is_file() else 0)))
 
 
 def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
@@ -175,10 +216,21 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{r.wid}: {exc}")
 
+    leaving = qask.given_up(group)
+
+    def leave():
+        try:
+            if give_up(srv.url, srv.model_id, *leaving):
+                note_given_up(out)
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"the request to give up: {exc}")
+
     if group.concurrent:
         ts = [
             threading.Thread(target=one, args=(i, r)) for i, r in enumerate(group.reqs)
         ]
+        if leaving is not None:
+            ts.append(threading.Thread(target=leave))
         [t.start() for t in ts]
         [t.join() for t in ts]
     else:
@@ -189,6 +241,8 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     log.extend(results)
     if group.name in qplan.APC_LONG and not group.reqs[0].seed:
         long_cell_check(out, group, results)
+    if group.name in (*qask.GROUPS["H"], *qask.GROUPS["I"]) and not group.reqs[0].seed:
+        note_cells(out, group.name, results)
     time.sleep(0.05)
     missing = [str(p.relative_to(out)) for p in want if not p.is_file()]
     if missing:
@@ -211,13 +265,16 @@ def main(argv=None) -> int:
     p.add_argument("--python")
     p.add_argument("--out", required=True)
     p.add_argument(
-        "--server", choices=["A", "B", "C", "D", "E", "F", "ref"], required=True
+        "--server",
+        choices=["A", "B", "C", "D", "E", "F", "ref", *qask.SETTINGS],
+        required=True,
     )
     p.add_argument("--paths", default="")
     p.add_argument("--mode", default="base")
     p.add_argument("--variants", default="id")
     p.add_argument("--env", action="append", default=[])
     p.add_argument("--shard", default="0/1")
+    p.add_argument("--level", choices=qlevel.LEVELS, default="change")
     p.add_argument(
         "--limit",
         type=int,
@@ -244,14 +301,22 @@ def main(argv=None) -> int:
     k, n = (int(x) for x in a.shard.split("/"))
     groups: list = []
     kinds: list[str] = []
-    if a.server == "ref":
+    if a.server in qask.SETTINGS:
+        # a chain of turns: a rerun that skipped the finished ones would restore nothing
+        for old in ("id", "_cells.json"):
+            shutil.rmtree(out / old, ignore_errors=True)
+            (out / old).unlink(missing_ok=True)
+        conversations, _ = qask.corpus()
+        kinds = list(qask.GROUPS[a.server])
+        groups = qask.build(tok, conversations, a.server)
+    elif a.server == "ref":
         groups = qplan.shard(qplan.reference_group(tok, rows), k, n)
     else:
         kinds = [x for x in a.paths.split(",") if x] or list(qplan.GROUPS[a.server])
         for kind in kinds:
             if kind not in qplan.GROUPS[a.server]:
                 raise SystemExit(f"path {kind} is not served by server {a.server}")
-            built = qplan.build(tok, rows, kind)
+            built = qlevel.build(tok, rows, kind, a.level)
             groups += (
                 built[: a.limit * (2 if kind == "apc" else 1)] if a.limit else built
             )
@@ -262,6 +327,7 @@ def main(argv=None) -> int:
         "D": SETTINGS_D,
         "E": SETTINGS_E,
         "F": SETTINGS_F,
+        **qask.SETTINGS,
         "ref": SETTINGS_REF,
     }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
     env = {
@@ -290,10 +356,12 @@ def main(argv=None) -> int:
     tree = Path(a.tree)
     proc_env = {
         "QG_DIR": str(out),
+        "QG_TREE": str(tree),
         "PYTHONPATH": f"{tree / 'python'}:{tree}:{HERE.parent}",
         **env,
     }
     log: list = []
+    (out / "_given_up.json").unlink(missing_ok=True)  # of a failed capture before
     t0 = time.perf_counter()
     # QG_HOME_ROOT: a volume with room above the APC disk reserve (a full volume skips every checkpoint write and the SSD cell then misses)
     home_root = _home_root(out) if a.server in OWN_HOME else out
@@ -338,13 +406,26 @@ def main(argv=None) -> int:
             loaded = max(loaded, time.perf_counter() - t1)
             try:
                 for g in part:
+                    # from here to the next kind, the lines and counters the server runs are this kind's (the load probes' and the
+                    # warm-up request's are not)
+                    ran.ask(out, phase=g.name)
                     run_group(srv, out, g, variants, log)
+                ran.ask(out, flush=True)
             finally:
                 srv.stop(graceful=phase + 1 < len(phases))
     finally:
         (out / "_plan.json").unlink(missing_ok=True)
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
+    if a.server == "G":
+        qask.reject_check(json.loads((out / "_engage.json").read_text()))
+    if a.server == "I":
+        engaged = json.loads((out / "_engage.json").read_text())
+        gone = out / "_given_up.json"
+        engaged["given_up"] = json.loads(gone.read_text()) if gone.is_file() else 0
+        qask.busy_check(engaged, json.loads((out / "_cells.json").read_text()))
+    if a.server == "H":
+        qask.warm_check(json.loads((out / "_cells.json").read_text()))
     result = dict(
         job=os.environ.get("GPUQ_JOB_ID", ""),
         arm=a.arm,
