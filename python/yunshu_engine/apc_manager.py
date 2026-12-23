@@ -31,6 +31,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import contextvars
+import functools
 import hashlib
 import json
 import logging
@@ -3177,13 +3178,112 @@ class _Coordinator(APCCoordinator):
         self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
-            return self._lookup_canonical(token_ids, **kwargs)
-        # the previous reply's decode cache first, on this path too (a 32K follow-up
-        # carries a checkpoint plan and missed it: 30720 cached of 33303)
+            find = self._lookup_canonical
+        else:
+            find = functools.partial(self._lookup_planned, policy)
+        return self._lookup_choosing(token_ids, find, **kwargs)
+
+    def _lookup_choosing(self, token_ids, find, **kwargs):
+        """One choice among every source. The previous reply's cache is a candidate: when some tier (RAM, warm,
+        SSD, the writer's memory) holds more of this prompt, ``find`` runs with that length as its floor, and the
+        reply cache is taken unless it restored something longer (a reply stored by an older turn must not hide the
+        checkpoints of the later ones, and one the plan refuses must not cost the reply cache)."""
+        with hit_stages.stage("dtail"):
+            reply = self._reply_length(token_ids, **kwargs)
+        if reply and self._held_beyond(token_ids, reply, **kwargs):
+            floor = max(int(kwargs.get("safe_lookup_min", 0) or 0), reply)
+            hit = find(token_ids, **{**kwargs, "safe_lookup_min": floor})
+            if hit is not None:
+                self._retire_standing()
+                return hit
         with hit_stages.stage("dtail"):
             tail = self._lookup_decode_tail(token_ids, **kwargs)
-        if tail is not None:
-            return tail
+        return tail if tail is not None else find(token_ids, **kwargs)
+
+    def _held_beyond(self, token_ids, n: int, **kwargs) -> bool:
+        """Whether a checkpoint of more than ``n`` tokens of this prompt exists anywhere (metadata only)."""
+        extra = int(kwargs.get("extra_hash", 0) or 0)
+        maximum = len(token_ids) - 1
+        if self.manager.probe_exact_length(token_ids, extra, maximum, n):
+            return True
+        disk = self.manager.disk
+        return (
+            isinstance(disk, SpillDiskStore)
+            and disk.serveable_prefix_write(token_ids, extra, n, maximum) is not None
+        )
+
+    def _retire_standing(self) -> None:
+        """A longer checkpoint won: the standing reply cache's buffers go to the restore pool."""
+        standing = self.manager.__dict__.get("_standing")
+        if standing is None:
+            return
+        self.manager._standing = None
+        from .kernels.buffer_cache import offer_restore_buffers
+
+        offer_restore_buffers(standing[1])
+
+    def _standing_reach(self, token_ids, **kwargs) -> tuple[int, int]:
+        """(tokens the standing reply cache shares with this prompt, tokens of it that can resume in place:
+        all, a cut of plain attention rows, or 0)."""
+        tokens, rows, salt = self.manager._standing
+        n = len(tokens)
+        same = next(
+            (
+                i
+                for i, (a, b) in enumerate(zip(tokens, token_ids, strict=False))
+                if a != b
+            ),
+            min(n, len(token_ids)),
+        )
+        if salt != int(kwargs.get("extra_hash", 0) or 0):
+            return same, 0
+        if same == n and n < len(token_ids) and kwargs["suffix_is_text_only"](n):
+            return same, n
+        # the reply was re-tokenized differently past ``same`` (code replies often are): its keys up to there are
+        # still the prompt's, so the rows resume in place cut to that length (a plain attention cache needs no
+        # trim, the follow-up's prefill overwrites the rest). Any cut is lossless; a shorter head than the
+        # exact-cache minimum is not reused (same rule as a stored checkpoint: a tiny shared head would split a
+        # cold prompt's prefill)
+        if (
+            self.manager.exact_cache_min_tokens <= same < min(n, len(token_ids))
+            and _plain_kv_rows(rows)
+            and kwargs["suffix_is_text_only"](same)
+        ):
+            return same, same
+        return same, 0
+
+    def _stored_replies(self, token_ids, **kwargs):
+        """Lengths of the stored reply caches this prompt starts with, longest first."""
+        extra_hash = int(kwargs.get("extra_hash", 0) or 0)
+        tails = self.manager.__dict__.get("_decode_tail_lengths", {})
+        whole = None
+        for n, last, digest in sorted(tails.get(extra_hash, ()), reverse=True):
+            if n >= len(token_ids) or not kwargs["suffix_is_text_only"](n):
+                continue
+            if int(token_ids[n - 1]) != last:
+                continue
+            if whole is None:
+                whole = ids_array(token_ids)
+            if (
+                _sequence_hash(
+                    whole[:n] if whole is not None else tuple(token_ids[:n]),
+                    extra_hash,
+                    self.manager.block_size,
+                )
+                == digest
+            ):  # else another prompt: its stored reply cache is not this prompt's prefix
+                yield n
+
+    def _reply_length(self, token_ids, **kwargs) -> int:
+        """Length of the reply cache ``_lookup_decode_tail`` would resume, restoring nothing (0: none)."""
+        if self.manager.__dict__.get("_standing") is not None:
+            reach = self._standing_reach(token_ids, **kwargs)[1]
+            if reach:
+                return reach
+        return next(self._stored_replies(token_ids, **kwargs), 0)
+
+    def _lookup_planned(self, policy, token_ids, **kwargs):
+        """The longest checkpoint this request's plan may restore."""
         with hit_stages.stage("points"):
             points = self.checkpoint_lengths(token_ids, set(), begin=False)
         whole = ids_array(token_ids)  # converted once; each probe hashes a view of it
@@ -3371,12 +3471,8 @@ class _Coordinator(APCCoordinator):
         if standing is not None:
             tokens, rows, salt = standing
             n = len(tokens)
-            if (
-                salt == extra_hash
-                and n < len(token_ids)
-                and tuple(token_ids[:n]) == tokens
-                and kwargs["suffix_is_text_only"](n)
-            ):
+            same, reach = self._standing_reach(token_ids, **kwargs)
+            if reach == n:
                 self.manager._standing = None
                 with self.manager.lock:
                     self.manager.stats.hits += 1
@@ -3406,14 +3502,6 @@ class _Coordinator(APCCoordinator):
                 }
             # why the follow-up did not extend the standing reply: a cache miss must name its
             # cause (another conversation, a different salt, or a re-rendered reply)
-            same = next(
-                (
-                    i
-                    for i, (a, b) in enumerate(zip(tokens, token_ids, strict=False))
-                    if a != b
-                ),
-                min(n, len(token_ids)),
-            )
             logger.info(
                 "APC: standing reply cache not resumed: salt %s, prompt diverges at %d of %d "
                 "(held %r, prompt %r)",
@@ -3423,17 +3511,7 @@ class _Coordinator(APCCoordinator):
                 list(tokens[same : same + 4]),
                 list(token_ids[same : same + 4]),
             )
-            if (
-                salt == extra_hash
-                and self.manager.exact_cache_min_tokens <= same < min(n, len(token_ids))
-                and _plain_kv_rows(rows)
-                and kwargs["suffix_is_text_only"](same)
-            ):
-                # the reply was re-tokenized differently past ``same`` (code replies often are): its keys
-                # up to there are still the prompt's, so the rows resume in place cut to that length (a
-                # plain attention cache needs no trim, the follow-up's prefill overwrites the rest). Any cut
-                # is lossless; a shorter head than the exact-cache minimum is not reused (same rule as a stored
-                # checkpoint: a tiny shared head would split a cold prompt's prefill)
+            if reach:
                 self.manager._standing = None
                 for c in rows:
                     c.offset = same
@@ -3461,28 +3539,7 @@ class _Coordinator(APCCoordinator):
             from .kernels.buffer_cache import offer_restore_buffers
 
             offer_restore_buffers(rows)
-        tails = self.manager.__dict__.get("_decode_tail_lengths", {})
-        whole = None
-        for n, last, digest in sorted(tails.get(extra_hash, ()), reverse=True):
-            if n >= len(token_ids) or not kwargs["suffix_is_text_only"](n):
-                continue
-            if int(token_ids[n - 1]) != last:
-                continue
-            if whole is None:
-                whole = ids_array(token_ids)
-            if (
-                _sequence_hash(
-                    whole[:n] if whole is not None else tuple(token_ids[:n]),
-                    extra_hash,
-                    self.manager.block_size,
-                )
-                != digest
-            ):
-                continue  # another prompt: its stored reply cache is not this prompt's prefix
-            if self.manager.holds_longer_prefix(token_ids, extra_hash, n):
-                # an older turn's reply (a later one was not stored: a cancel, another row still
-                # decoding) must not hide the longer checkpoint the canonical lookup finds
-                break
+        for n in self._stored_replies(token_ids, **kwargs):
             cache, got = self.manager.lookup_exact_cache(
                 token_ids,
                 extra_hash=extra_hash,
@@ -3504,9 +3561,6 @@ class _Coordinator(APCCoordinator):
         return None
 
     def _lookup_canonical(self, token_ids, **kwargs):
-        tail = self._lookup_decode_tail(token_ids, **kwargs)
-        if tail is not None:
-            return tail
         stride = getattr(self.manager, "prefill_stride", 0)
         # Media processors may expand / reshape positions; retain their existing
         # boundary policy. Text prefixes use the same grid in cold and warm runs.
@@ -6291,17 +6345,6 @@ class YunshuAPCManager(APCManager):
             if self.align_prefill_boundary(n) > 0
         }
 
-    def holds_longer_prefix(self, token_ids, extra_hash, n: int) -> bool:
-        """Whether RAM holds a checkpoint longer than ``n`` that is a strict prefix of this prompt."""
-        tokens = tuple(map(int, token_ids))
-        with self.lock:
-            return any(
-                entry.extra_hash == extra_hash
-                and n < len(entry.token_ids) < len(tokens)
-                and starts_with(tokens, entry.token_ids)
-                for entry in self._exact_cache.values()
-            )
-
     def _canonical_bounds(self, tokens, extra_hash, maximum, minimum, policy):
         _, stride, final, head, semantic, tail = policy
 
@@ -6837,20 +6880,6 @@ class YunshuAPCManager(APCManager):
             }
             return (0, 0)
 
-    def _longest_ram_prefix(self, token_ids, args, kwargs) -> int:
-        """The longest checkpoint in RAM, under this lookup's salt, that the prompt starts with (0: none)."""
-        extra = self._extra_of(args, kwargs)
-        tokens = tuple(map(int, token_ids))
-        with self.lock:
-            return max(
-                (
-                    len(e.token_ids)
-                    for e in self._exact_cache.values()
-                    if e.extra_hash == extra and starts_with(tokens, e.token_ids)
-                ),
-                default=0,
-            )
-
     def _apply_inflight_serve(self, serve_hit, token_ids):
         """Apply DEFECT-4's serve-from-in-flight (the lead's 02:45 scope notes): the hit is the
         in-flight write's payload — ``(n, prompt_cache, cache_hash)`` from the serve registry.
@@ -6973,11 +7002,16 @@ class YunshuAPCManager(APCManager):
         # neither the prompt's length nor the queue's (the one being written has left it) decides (B-529: an 8K
         # checkpoint evicted 25 ms before its lookup was prefilled cold).
         if serve_hit is None and isinstance(disk, SpillDiskStore) and disk.in_flight():
-            floor = (
-                n
-                if policy is not None and policy[0] == id(self)
-                else self._longest_ram_prefix(token_ids, args, kwargs)
-            )
+            # the write wins only over what every tier holds (an SSD file or a cuttable RAM entry may be longer
+            # than the newest write once RAM pressure evicted an older checkpoint)
+            if policy is not None and policy[0] == id(self):
+                floor = n
+            elif adopt_at is not None:
+                floor = int(adopt_at)
+            else:
+                floor = self.probe_exact_length(
+                    token_ids, self._extra_of(args, kwargs), serve_max, serve_min
+                )
             serve_hit = disk.serveable_prefix_write(
                 token_ids,
                 self._extra_of(args, kwargs),
