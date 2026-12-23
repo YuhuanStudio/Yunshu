@@ -6,9 +6,9 @@ import asyncio
 import pytest
 
 from yunshu_engine.mcp_connection import McpTool
-from yunshu_gateway.routers.anthropic import AnthropicMessagesRequest
-from yunshu_gateway.routers.responses import ResponsesRequest
 from yunshu_gateway.server_tools import anthropic_loop, responses_loop, runtime
+from yunshu_gateway.wire.parsers.anthropic import AnthropicMessagesRequest
+from yunshu_gateway.wire.parsers.responses import ResponsesRequest
 
 SERVERS = {"a": "b__c", "a__b": "c"}
 
