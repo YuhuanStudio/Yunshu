@@ -30,7 +30,7 @@ this table and fails when a row names a route the app does not serve, when a ser
 per-route detail and the Verified evidence; [Known divergences](#known-divergences) lists what is accepted and ignored, [Known gaps](#known-gaps) the behaviours, and the [SDK coverage walk](#sdk-coverage-walk) the SDK endpoints that are not applicable here.
 The specification for each family is the official reference: OpenAI API reference (chat, completions, responses, embeddings,
 audio, images, files, batches, conversations, evals, containers, realtime, decisions), Anthropic Messages / Message Batches /
-Files, Gemini `generateContent` (`v1beta`), the Ollama API, MCP (JSON-RPC 2.0, streamable HTTP); vLLM, llama.cpp and Tavily
+Files, Gemini `generateContent` (`v1beta`), the Ollama API, the LM Studio REST API, MCP (JSON-RPC 2.0, streamable HTTP); vLLM, llama.cpp and Tavily
 are the de-facto references for the routes marked `compat`.
 
 | Fidelity | Meaning |
@@ -51,6 +51,10 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 
 | Method | Route | Family | Fidelity | Notes |
 |---|---|---|---|---|
+| GET | `/api/v0/models` | LM Studio | gaps | `publisher` is `yunshu`; `/api/v0/{chat/completions,completions,embeddings}` are the `/v1` routes under that path (extras in `x_yunshu`, not `stats` / `model_info`) |
+| GET | `/api/v0/models/{model_id}` | LM Studio | spec |  |
+| GET | `/api/v1/models` | LM Studio | gaps | `loaded_instances` config holds the context length only |
+| POST | `/api/v1/chat` | LM Studio | gaps | `integrations` take ephemeral MCP servers only (no plugins); `context_length` is not applied; no model-load or prompt-progress events |
 | POST | `/api/web_search` | Ollama | spec | Ollama web search API on the server's own search (`max_results` up to 10) |
 | POST | `/api/web_fetch` | Ollama | spec | Ollama web fetch API on the server's own fetcher |
 | POST | `/api/chat` | Ollama | gaps | `raw`, `suffix`, `template`, `context` unsupported (generate) |

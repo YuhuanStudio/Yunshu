@@ -2624,6 +2624,34 @@ def _ollama_native(c: Ctx):
         ok_or_absent(c, "POST", path, family="ollama", json=body, timeout=120)
 
 
+@check(
+    "lmstudio_native",
+    "GET /api/v0/models",
+    "GET /api/v0/models/{model_id:path}",
+    "GET /api/v1/models",
+    "POST /api/v1/chat",
+    served=True,
+)
+def _lmstudio_native(c: Ctx):
+    data = c.req("GET", "/api/v0/models").json()["data"]
+    expect(data and data[0].get("type"), f"v0 models {str(data)[:200]}")
+    one = c.req("GET", f"/api/v0/models/{data[0]['id']}").json()
+    expect(one["id"] == data[0]["id"], f"v0 model {one}")
+    v1 = c.req("GET", "/api/v1/models").json()["models"]
+    expect(v1 and v1[0].get("key"), f"v1 models {str(v1)[:200]}")
+    body = {"model": c.model, "input": "Say hello.", "max_output_tokens": 64}
+    r = c.req("POST", "/api/v1/chat", json=body, timeout=120)
+    expect(
+        r.status_code == 200 and r.json()["stats"]["total_output_tokens"] > 0,
+        f"v1 chat {r.text[:200]}",
+    )
+    r = c.req("POST", "/api/v1/chat", json={**body, "stream": True}, timeout=120)
+    expect(
+        "event: chat.start" in r.text and "event: chat.end" in r.text,
+        f"v1 chat stream {r.text[:200]}",
+    )
+
+
 # ── websockets ───────────────────────────────────────────────────────────────────────────
 
 
