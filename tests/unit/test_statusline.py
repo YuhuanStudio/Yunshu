@@ -82,11 +82,13 @@ def test_fetch_status_uses_the_v1_route(monkeypatch):
 
     def fake_get(url, **kw):
         seen["url"] = url
+        seen["headers"] = kw["headers"]
         return R()
 
     monkeypatch.setattr(httpx, "get", fake_get)
     assert fetch_status("http://127.0.0.1:8000/") == {"ok": 1}
     assert seen["url"] == "http://127.0.0.1:8000/v1/yunshu/status"
+    assert seen["headers"]["X-Yunshu-Internal"] == "1"
 
 
 def test_statusline_settings_never_replace_the_users_own():

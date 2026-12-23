@@ -9,7 +9,7 @@ Guarantee: on the generic layer a window is one upstream T>1 forward whose posit
 arithmetic (``kernels.window_rows`` / ``hc_rows`` / ``window_ssm``), so every kept token and logprob equals plain
 decode, solo and beside other rows (result files: the gspec-spec-* ab runs; T1:
 scripts/research/generic_spec_window_probe.py). Speculation stays an opt-in (per-request ``spec_decode`` or
-``YUNSHU_NGRAM_DEFAULT``), greedy rows only, and its replies are cached under their own APC namespace. Packed Qwen3.5 / Flash-Next rows never take this drafter: their windows are
+``YUNSHU_NGRAM_DEFAULT``), greedy and keyed-sampler rows, and its replies are cached under their own APC namespace. Packed Qwen3.5 / Flash-Next rows never take this drafter: their windows are
 batch-invariant tree verifies (DFlash copy drafts, MTP) and stay on that path.
 """
 

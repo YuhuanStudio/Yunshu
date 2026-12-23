@@ -169,6 +169,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
         generated=3,
         salt=5,
         finished=True,
+        faulted=False,
         slot=None,
         hslot=None,
         drafting=False,

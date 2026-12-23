@@ -36,6 +36,8 @@ from yunshu_engine.decision_engine import (
     Question,
     question_ids,
 )
+from yunshu_engine.exceptions import ServingPausedError
+from yunshu_engine.memory_admission import MemoryBusyError
 
 from ..auth_guard import check_permission as _check_permission
 from .models import check_model_access
@@ -404,6 +406,8 @@ async def _resolve_decision_engine(registry: EngineRegistry, model_id: str):
             return await manager.get_engine(model_id)
         except KeyError:
             pass
+        except (ServingPausedError, MemoryBusyError):
+            raise  # their own answer says when to come back
         except Exception:
             logger.warning(
                 "Failed to load engine for decision model %r", model_id, exc_info=True

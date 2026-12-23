@@ -73,7 +73,7 @@ def wait_until(
 
 def _ready_check(url: str):
     def check() -> bool:
-        status, body = http_get(url, timeout=3)
+        status, body = http_get(url, timeout=3, headers={"X-Yunshu-Internal": "1"})
         if status != 200:
             return False
         try:

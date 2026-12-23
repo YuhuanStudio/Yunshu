@@ -51,3 +51,27 @@ def test_bump_and_value_are_the_cheap_counters_since_the_last_reset():
     assert engagement.snapshot()["test.counter"]["count"] == 5
     engagement.reset()
     assert engagement.value("test.counter") == 0
+
+
+def test_a_counter_first_bumped_inside_untraced_reads_zero_after_it():
+    from yunshu_engine import engagement
+
+    engagement.reset()
+    with engagement.untraced():
+        engagement.bump("test.first_seen_inside_untraced")
+    assert engagement.value("test.first_seen_inside_untraced") == 0
+    assert "test.first_seen_inside_untraced" not in engagement.snapshot()
+
+
+def test_constant_counters_keep_their_cell_at_the_site():
+    # source-scan: a per-layer decode site pays one list add, not a name lookup per call (B-510)
+    import re
+
+    engine = ROOT / "python" / "yunshu_engine"
+    found = [
+        f"{p.relative_to(engine)}"
+        for p in engine.rglob("*.py")
+        if p.name != "engagement.py"
+        and re.search(r'engagement\.(bump|value)\(\s*"', p.read_text())
+    ]
+    assert not found, found

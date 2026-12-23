@@ -284,7 +284,7 @@ print(n.input_tokens)
 3. `message_delta`，含 `delta.stop_reason`、`delta.stop_sequence` 与累计的 `usage`
 4. `message_stop`
 
-长提示预填充期间会发送 `: keep-alive` 注释行，让读取超时较短的客户端保持连接。流式开始后的失败是单一的 `event: error`，内容为 `{"type": "error", "error": {"type", "message"}}`，之后不会再有 `message_delta` 或 `message_stop`。中断连接会取消生成。
+长时间预填或服务器工具运行期间没有内容的流会发送 `event: ping` 事件（以及注释行），让在空闲计时中忽略注释的客户端保持连接。流式开始后的失败是单一的 `event: error`，内容为 `{"type": "error", "error": {"type", "message"}}`，之后不会再有 `message_delta` 或 `message_stop`。中断连接会取消生成。
 
 ## 错误
 

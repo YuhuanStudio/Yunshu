@@ -66,6 +66,11 @@ output or token IDs. Prompt caches contain conversation-derived state on disk:
 protect the cache directory and diagnostics as local user data. See
 [configuration](docs/CONFIGURATION.md) and [API extensions](docs/guides/API_EXTENSIONS.md).
 
+## Instructions inside tool results
+
+Claude Code writes its `<system-reminder>` notes inside tool results, so the server cannot strip or distrust that tag.
+A file or web page an agent reads can contain the same tag, and the model may follow it: review what agents may run.
+
 ## LAN credentials and stored data
 
 The current server accepts one shared `YUNSHU_AUTH_TOKEN`; it does not provide

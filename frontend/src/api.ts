@@ -159,7 +159,7 @@ export interface RequestOptions {
   /** A multipart body (file upload); sent as is, without a JSON content type. */
   form?: FormData;
   /** Query parameters, kept apart from the path so the path stays validated. */
-  search?: Readonly<Record<string, string>>;
+  search?: Readonly<Record<string, string | readonly string[]>>;
   /** Receives the response headers of a successful call (e.g. to learn the answer came from the console process). */
   onHeaders?: (headers: Headers) => void;
 }
@@ -296,7 +296,7 @@ async function requestOnce<T>(
   }
   const url = buildUrl(connection, path);
   for (const [k, v] of Object.entries(options.search ?? {}))
-    url.searchParams.set(k, v);
+    for (const each of [v].flat()) url.searchParams.append(k, each);
   const controller = new AbortController();
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   let didTimeout = false;

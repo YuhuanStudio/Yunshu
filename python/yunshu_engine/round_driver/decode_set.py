@@ -2,17 +2,21 @@
 
 A decode set owns the ``rows`` of one step (their order is the batch order) and the per-row state the
 set keeps between steps. The shared bookkeeping lives here: admitting a row (``_admit``), dropping rows
-(``_drop``), the default ``join`` / ``leave`` / ``cut_out`` and the ``arrays`` loop. A family's own
+(``_drop``), the default ``join`` / ``leave`` / ``cut_out``, the open windows (``{id(row): handle}``: a family
+gives ``_open_window`` / ``_commit_window`` / ``_abort_window``) and the ``arrays`` loop. A family's own
 per-row cache function (``_row_arrays``) and its step (``forward``, ``step``) stay in its class.
 Nothing here names a model family; the block library (``blocks/``) builds on the same base.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
+import logging
+from typing import Any, cast
 
+from .. import fallbacks
 from ..blocks.speculative import commit_rows
+
+logger = logging.getLogger(__name__)
 
 
 class DecodeSet:
@@ -20,9 +24,6 @@ class DecodeSet:
 
     rows: list
     slots: Any  # the slot buffers of a set that decodes in shared slots (``packed_slot_rows``); see ``_store_layer``
-    abort_window: Callable[
-        [Any], None
-    ]  # per-row window undo, defined by each concrete set
     # True only for the packed Qwen3.5 slot set: its rows decode in shared slot buffers, joining copies the prefill caches into
     # them (the row's own buffers are then free to keep) and a finished row needs ``cut_out`` before its reply is stored
     packed_slot_rows: bool = False
@@ -74,7 +75,56 @@ class DecodeSet:
 
     def leave(self, gone: list) -> None:
         """Drop rows that finished or were cancelled."""
+        self.close_windows(gone)
         self._drop(gone)
+
+    # -- open windows (blocks/speculative.WindowTransaction) ----------------------------------------------------
+
+    @property
+    def windows(self) -> dict[int, Any]:
+        """``{id(row): handle}`` of the rows with an open window; the handle is what the family needs to close it."""
+        return cast("dict[int, Any]", self.__dict__.setdefault("_windows", {}))
+
+    def hold(self, row: Any, handle: Any) -> None:
+        """Record an open window a family's forward created itself (``_open_window`` returned None for it)."""
+        self.windows[id(row)] = handle
+
+    def begin_window(self, row: Any, n: int) -> None:
+        if id(row) not in self.windows:
+            handle = self._open_window(row, n)
+            if handle is not None:
+                self.hold(row, handle)
+
+    def commit_window(self, row: Any, path: Any) -> None:
+        """Keep the first ``len(path)`` positions of the row's window and forget it."""
+        self._commit_window(row, self.windows.pop(id(row), None), path)
+
+    def abort_window(self, row: Any) -> None:
+        """Undo the row's open window, if it has one; the handle is forgotten even when the undo fails."""
+        handle = self.windows.pop(id(row), None)
+        if handle is not None:
+            self._abort_window(row, handle)
+
+    def close_windows(self, gone: list) -> None:
+        """A row that leaves with a window still open (only when an earlier abort failed): abort, then forget."""
+        for row in gone:
+            if id(row) not in self.windows:
+                continue
+            try:
+                self.abort_window(row)
+            except Exception as exc:  # the row is leaving: its release goes on
+                logger.warning("window abort of a leaving row failed", exc_info=True)
+                fallbacks.record("window_abort_failed", repr(exc))
+
+    def _open_window(self, row: Any, n: int) -> Any:
+        """The handle of a window of ``n`` positions about to be forwarded (None: the forward holds it itself)."""
+        return None
+
+    def _commit_window(self, row: Any, handle: Any, path: Any) -> None:
+        raise NotImplementedError
+
+    def _abort_window(self, row: Any, handle: Any) -> None:
+        raise NotImplementedError
 
     def cut_out(self, row: Any) -> None:
         """Give ``row`` its own cache back before it leaves. Rows that keep their own caches have nothing
@@ -91,12 +141,14 @@ class DecodeSet:
         commit_rows(self, used)
 
     def end_window(self) -> None:
-        """The round's windows are all committed: drop what the layer held for them (default: nothing)."""
+        """The round's windows are all committed: drop what the layer held for them."""
+        self.windows.clear()
 
     def drop_open(self) -> None:
         """Drop the queued forward the driver never committed (a plain row's pipelined next step whose
         input was the last emitted token and whose rows all leave). Sets that keep their rows' caches
         in place leave the one extra position (a window cache cannot trim); the default keeps it."""
+        self.windows.clear()
 
     def arrays(self) -> list:
         """Everything the set keeps between steps (evaluated each step so no lazy graph carries over)."""

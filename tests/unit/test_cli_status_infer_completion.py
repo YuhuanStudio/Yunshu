@@ -20,6 +20,14 @@ URL = "http://engine.test:8000"
 
 
 @pytest.fixture(autouse=True)
+def _a_named_model(monkeypatch):
+    """What the server lists is test_cli_default_model's subject, not this file's."""
+    monkeypatch.setattr(
+        "yunshu_cli.infer._model", lambda url, model, *kinds: model or "local"
+    )
+
+
+@pytest.fixture(autouse=True)
 def clean(monkeypatch):
     monkeypatch.delenv("YUNSHU_AUTH_TOKEN", raising=False)
     monkeypatch.delenv("YUNSHU_GATEWAY_URL", raising=False)
@@ -136,6 +144,7 @@ def test_refused_details_are_said(monkeypatch):  # B-090
     )
     r = runner.invoke(app, ["status", "--url", URL])
     assert r.exit_code == 0 and "refused the key (401)" in r.output, r.output
+    assert "Healthy" not in r.output and "could not be read" in r.output
 
 
 def test_status_unreachable_server_exits_1_with_a_hint(monkeypatch):
@@ -303,3 +312,29 @@ def test_completion_rejects_other_shells_with_exit_2():
     r = runner.invoke(app, ["--json", "completion", "powershell"])
     assert r.exit_code == 2
     assert "zsh, bash or fish" in json.loads(r.stdout)["error"]
+
+
+def test_health_probes_identify_themselves(monkeypatch):
+    from yunshu_cli._client import Gateway
+    from yunshu_cli.service import _healthy
+
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(kwargs.get("headers", {}))
+        return httpx.Response(
+            200, json={"status": "ok"}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx, "get", get)
+    assert Gateway(URL).health() == {"status": "ok"}
+    assert _healthy(URL)
+    assert all(headers.get("X-Yunshu-Internal") == "1" for headers in calls)
+
+
+def test_status_names_a_drafter_that_stopped_working(monkeypatch):  # B-170
+    alarm = {"model": "qwen-27b", "mode": "dflash", "acceptance": 0.2, "baseline": 0.6}
+    body = {"drafter_alarms": [alarm]}
+    _install(monkeypatch, dict(STATUS_ROUTES) | {"/v1/yunshu/status": _resp(body=body)})
+    out = " ".join(runner.invoke(app, ["status", "--url", URL]).output.split())
+    assert "Drafter: qwen-27b (dflash) accepted 20% of drafts, usually 60%" in out

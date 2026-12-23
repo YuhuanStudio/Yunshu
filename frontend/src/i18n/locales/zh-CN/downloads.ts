@@ -36,6 +36,10 @@ const downloads: Shape<typeof zh> = {
   "col.speed": "速度",
   "col.files": "文件",
   "col.actions": "操作",
+  "pause": "暂停",
+  "first": "下一个下载",
+  "state.paused": "已暂停",
+  "state.queuedAt": "排队中，第 {n} 个",
   "state.queued": "排队中",
   "state.running": "下载中",
   "state.done": "已完成",
@@ -55,6 +59,17 @@ const downloads: Shape<typeof zh> = {
   loadingTitle: "读取中",
   dir: "模型目录",
   pollError: "暂时读不到下载状态，保留最后一次的数据。",
+  "fit.size": "下载量 {size} · 磁盘可用 {free}",
+  "fit.noDisk": "下载 {size} 需要 {needed} 磁盘空间，目前只有 {free}",
+  "fit.fits": "这台 Mac 跑得动",
+  "fit.tight": "这台 Mac 很勉强：长提示词可用的内存很少",
+  "fit.wont_fit": "超出这台 Mac 的容量",
+  "fit.weights": "权重 {weights}，内存 {memory}",
+  "fit.close": "关闭",
+  "fit.confirmTitle": "这台 Mac 放不下这个模型",
+  "fit.confirmBody": "可以下载 {repo}，但预期在这台 Mac 上无法加载。",
+  "fit.keep": "不下载",
+  "fit.anyway": "仍要下载",
 };
 
 export default downloads;

@@ -554,3 +554,26 @@ async def test_event_stream_closes_on_engine_switch():
     with pytest.raises(StopAsyncIteration):
         await asyncio.wait_for(pending, 1)
     assert stream.closed
+
+
+def test_discovery_does_not_retry_empty_model_list_every_scan():
+    calls = []
+    now = [100.0]
+
+    def handler(request):
+        calls.append(request.url.path)
+        return httpx.Response(200, json={"data": []})
+
+    async def exercise():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            discovery = Discovery([], client=client, clock=lambda: now[0])
+            info = {"url": "http://127.0.0.1:12345"}
+            await discovery._fill_models(info)
+            now[0] += 2
+            await discovery._fill_models(info)
+            assert calls == ["/v1/models"]
+            now[0] += 8
+            await discovery._fill_models(info)
+            assert calls == ["/v1/models", "/v1/models"]
+
+    asyncio.run(exercise())

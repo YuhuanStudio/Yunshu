@@ -12,6 +12,7 @@ const requests: Shape<typeof zh> = {
   "outcome.completed": "Finished",
   "outcome.cancelled": "Cancelled",
   "outcome.error": "Error",
+  "footer.missed": "{count} request rows were missed between updates.",
   "recent.loadFailed": "Could not load finished requests",
   "trace.speculativeAccept": "accepted {rate}",
   "trace.stagesLabel": "Request stages",
@@ -424,6 +425,7 @@ const requests: Shape<typeof zh> = {
   "tile.calmPaused": "Paused",
   "tile.calmRestarting": "Engine restarting",
   "footer.calm": "{state}: the list updates by itself when it ends.",
-  "history.limited": "History is partial: this console may read only its own requests from the engine. Give it an admin key (YUNSHU_CONSOLE_ENGINE_TOKEN) to record all of them.",
+  "history.limited":
+    "History is partial: this console may read only its own requests from the engine. Give it an admin key (YUNSHU_CONSOLE_ENGINE_TOKEN) to record all of them.",
 };
 export default requests;

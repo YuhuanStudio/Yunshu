@@ -179,6 +179,15 @@ def openai_error(exc: BaseException) -> tuple[int, dict]:
         return 507, {
             "error": {"message": info.message, "type": "memory_error", "code": code}
         }
+    if info.kind == "memory_busy":
+        # what the non-stream 503 says (error_handlers.py): a client sees that a retry helps
+        body = server_error_body(info.message)
+        body["error"]["code"] = "memory_busy"
+        body["error"]["x_yunshu"] = {
+            "reason": "memory_busy",
+            "retry_after_s": getattr(exc, "retry_after_s", None),
+        }
+        return 503, body
     if info.kind == "engine":
         return 500, server_error_body(info.message)
     if info.kind == "internal":
@@ -230,6 +239,11 @@ def anthropic_error(exc: BaseException) -> tuple[int, dict]:
         return 503, {
             "type": "error",
             "error": {"type": "overloaded_error", "message": info.message},
+        }
+    if 400 <= info.status < 500:  # the request's fault: say which, never "server error"
+        return info.status, {
+            "type": "error",
+            "error": {"type": "invalid_request_error", "message": info.message},
         }
     return 500, {
         "type": "error",

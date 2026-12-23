@@ -239,7 +239,7 @@ def test_memory_holders_inventory_reads_known_retainers(tmp_path, monkeypatch):
     runner = types.SimpleNamespace(
         apc_manager=types.SimpleNamespace(resident_bytes=lambda: 3 * gib),
         driver=None,
-        _aux_driver=None,
+        _background_driver=None,
     )
     got = m.holders(runner)
     assert got["apc_resident"] == 3.0

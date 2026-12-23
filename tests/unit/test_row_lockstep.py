@@ -351,7 +351,6 @@ def test_rope_state_of_each_row_is_in_place_after_a_park(_installed):
         rows.append(SimpleNamespace(cache=[], state=st, n=5, ngram=None, req=None))
     b = object.__new__(GenericBatch)
     b.lm, b.rows, b.hiddens, b.time_rows = lm, rows, [], False
-    b._open, b._txns = {}, {}
     out = mx.concatenate(b._forward_lockstep([0, 1, 2], [0, 1, 2], mx.array([1, 2, 3])))
     assert out[:, 0].tolist() == [3.0, 11.0, 29.0]
     assert (
@@ -418,7 +417,6 @@ def _rope_batch(lm, states):
     b = object.__new__(GenericBatch)
     b.lm, b.rows, b.hiddens, b.time_rows = lm, rows, [], False
     b.taps, b.row_s = [None] * len(rows), [None] * len(rows)
-    b._open, b._txns = {}, {}
     return b
 
 

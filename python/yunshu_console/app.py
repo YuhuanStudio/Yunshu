@@ -575,7 +575,11 @@ def create_app(
             headers.append(("authorization", f"Bearer {_value(engine_token)}"))
         stream_switch = switched
         base = discovery.current_url if discovery is not None else engine_url
-        url = proxy_url(base, path, request.url.query.encode())
+        raw_path = request.scope.get("raw_path", request.url.path.encode())
+        query = request.scope.get("query_string", b"")
+        url = httpx.URL(base).copy_with(
+            raw_path=raw_path + (b"?" + query if query else b"")
+        )
         has_body = (
             request.method not in ("GET", "HEAD", "OPTIONS")
             or "content-length" in request.headers
@@ -660,11 +664,18 @@ def _lend_token(conn, engine_token: Any) -> bool:
     if not engine_token or _presented(conn.headers) is not None:
         return False
     from yunshu_engine import settings
-    from yunshu_gateway.local_operator import is_console_path, local_operator
+    from yunshu_gateway.local_operator import (
+        is_console_path,
+        is_guarded_write,
+        local_operator,
+    )
 
     path = conn.url.path
     if path.startswith(("/api/copy", "/api/delete", "/api/pull", "/metrics")):
         return False  # managing model files takes the caller's own admin key
+    if is_guarded_write(path, getattr(conn, "method", "GET")):
+        # or any program on this Mac would make these writes through the console's token or key
+        return False
 
     # On a keyed engine the console's own pages need no credential from this Mac, and an infer
     # key would shut them: lend nothing there.
@@ -686,9 +697,11 @@ async def _proxy_websocket(
     import websockets
     from websockets.typing import Subprotocol
 
-    ws_url = engine_url.replace("http", "ws", 1) + "/" + path
-    if websocket.url.query:
-        ws_url += "?" + websocket.url.query
+    raw_path = websocket.scope.get("raw_path", ("/" + path).encode()).decode("ascii")
+    ws_url = engine_url.replace("http", "ws", 1).rstrip("/") + raw_path
+    query = websocket.scope.get("query_string", b"")
+    if query:
+        ws_url += "?" + query.decode("ascii")
     wanted = websocket.headers.get("sec-websocket-protocol")
     subprotocols = [p.strip() for p in wanted.split(",")] if wanted else None
     extra = {

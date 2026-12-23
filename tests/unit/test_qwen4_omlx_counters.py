@@ -59,3 +59,21 @@ def test_request_end_flags_long_request_without_any_engagement(caplog):
     with caplog.at_level(logging.INFO):
         c.request_end(on=True, mtp=False, tokens=500)
     assert not any("ENGAGEMENT FAIL" in r.getMessage() for r in caplog.records)
+
+
+def test_only_the_family_s_own_steps_are_judged(caplog, monkeypatch):
+    """A long reply of another model (its decode set has no such path) never logs ENGAGEMENT FAIL."""
+    from types import SimpleNamespace
+
+    from yunshu_engine import engagement
+    from yunshu_engine.arch.qwen4.kernels import omlx_counters
+
+    monkeypatch.setattr(omlx_counters, "COUNTERS", OmlxCounters())
+    other, own = SimpleNamespace(), SimpleNamespace(omlx_decode=True)
+    with caplog.at_level(logging.INFO):
+        engagement.step(1, other)
+        engagement.request_end(mtp=False, tokens=500, batch=other)
+        assert not caplog.records
+        engagement.step(1, own)
+        engagement.request_end(mtp=False, tokens=500, batch=own)
+    assert any("ENGAGEMENT FAIL" in r.getMessage() for r in caplog.records)

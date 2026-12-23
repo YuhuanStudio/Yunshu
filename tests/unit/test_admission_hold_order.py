@@ -21,12 +21,14 @@ def _job(name, priority=0, held_for=0.0):
     return SimpleNamespace(
         name=name,
         priority=priority,
+        subagent=False,
         stats=stats,
         cancel_event=None,
         abandoned=False,
         terminal=False,
         last_service=time.perf_counter() - 100.0,
         mem_held_at=time.perf_counter() - held_for if held_for else 0.0,
+        mem_est=100,
     )
 
 
@@ -37,6 +39,9 @@ def _slice(jobs, held):
     r._pending = list(jobs)
     r._driver_jobs = {}
     r._prefix_producers = []
+    r._vocab_owner = None
+    granted = []
+    r.ledger = SimpleNamespace(note_interactive_grant=granted.append)
     r.inflight = lambda: len(jobs)
     admitted = []
     r._memory_wait = lambda job, active: job.name in held
@@ -48,6 +53,8 @@ def _slice(jobs, held):
     r._shed_under_pressure = r._step_restore = lambda: None
     r._after_slice = lambda resubmit: None
     r._drive_slice_body(False)
+    # what an interactive request was granted is kept free for its next turn; background work asks for nothing
+    assert len(granted) == sum(j.priority >= 0 and j.name in admitted for j in jobs)
     return admitted, [j.name for j in r._pending]
 
 

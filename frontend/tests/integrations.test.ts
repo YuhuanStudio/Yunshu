@@ -58,6 +58,10 @@ test("snippets point at the engine and tell Claude Code the real window", () => 
   assert.equal(engineRoot("http://h:8000/v1", null), "http://h:8000");
   const [claude] = buildIntegrations("http://h:8000", "m", 262144);
   assert.ok(claude.code.includes("CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144"));
+  for (const row of buildIntegrations("http://h:8000", "m")) {
+    assert.ok(!row.code.includes("YUNSHU_AUTH_TOKEN"), row.id);
+    assert.ok(row.code.includes("YUNSHU_API_KEY"), row.id);
+  }
 });
 
 test("opencode receives the model limits", () => {

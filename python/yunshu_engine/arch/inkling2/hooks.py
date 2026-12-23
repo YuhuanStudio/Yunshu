@@ -33,6 +33,15 @@ class Inkling2Hooks(GenericHooks):
             )
         return super().prepare_weights(model, weights, prepare)
 
+    def fingerprint_extra(self) -> dict:
+        """Decode from quantized attention copies changes the K/V a reply appends, so a checkpoint written with it on
+        is not one of the lossless model's (only when on: the namespaces of other sessions stay valid)."""
+        from yunshu_engine import settings
+
+        bits = settings.get("YUNSHU_DECODE_ATTN_QUANT")
+        extra = super().fingerprint_extra()
+        return extra if bits == "off" else {**extra, "decode_attn_quant": int(bits)}
+
     def after_load(self, model) -> None:
         from . import attention, residual
 

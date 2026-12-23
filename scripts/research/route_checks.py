@@ -540,7 +540,12 @@ def _console_events(c: Ctx):
     "GET /v1/yunshu/downloads",
     "GET /v1/yunshu/downloads/{job_id}",
     "GET /v1/yunshu/downloads/search",
+    "GET /v1/yunshu/downloads/fit",
+    "GET /v1/yunshu/starters",
     "DELETE /v1/yunshu/downloads/{job_id}",
+    "POST /v1/yunshu/downloads/{job_id}/pause",
+    "POST /v1/yunshu/downloads/{job_id}/resume",
+    "POST /v1/yunshu/downloads/{job_id}/first",
     served=True,
 )
 def _console_downloads(c: Ctx):
@@ -581,6 +586,24 @@ def _console_downloads(c: Ctx):
         "list lacks the finished job",
     )
     expect(ls["free_bytes"], "list: no free-space figure")
+    fit = c.req(
+        "GET",
+        "/v1/yunshu/downloads/fit",
+        params={"repo": "mlx-community/Qwen2.5-0.5B-Instruct-4bit"},
+    )
+    expect(
+        fit.status_code == 200 and fit.json()["disk_ok"],
+        f"fit check {fit.status_code} {fit.text[:100]}",
+    )
+    picks = c.req("GET", "/v1/yunshu/starters")
+    expect(picks.status_code == 200 and picks.json()["data"], "starters: none")
+    # a finished job ignores pause, resume and first: each answers it unchanged
+    for action in ("pause", "resume", "first"):
+        a = c.req("POST", f"/v1/yunshu/downloads/{job['id']}/{action}")
+        expect(
+            a.status_code == 200 and a.json()["state"] == "done",
+            f"{action}: {a.status_code} {a.text[:120]}",
+        )
     found = c.req("GET", "/v1/yunshu/downloads/search", params={"q": "qwen3 4b"})
     expect(
         found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}"
@@ -1335,6 +1358,98 @@ def _maintenance_pause(c: Ctx):
         model=a, messages=[{"role": "user", "content": "Hi"}], max_tokens=8
     )
     expect(ch.choices, "chat after resume")
+
+
+@check(
+    "job_leases",
+    "GET /v1/yunshu/leases",
+    "POST /v1/yunshu/leases",
+    "GET /v1/yunshu/leases/check",
+    "GET /v1/yunshu/leases/{lease_id}",
+    "PUT /v1/yunshu/leases/{lease_id}/hold",
+    "DELETE /v1/yunshu/leases/{lease_id}",
+    served=True,
+)
+def _job_leases(ctx):
+    """A job outside the server through its life: would it fit, ask, granted, stopped and let go on, given back; and
+    one that dies takes its lease with it."""
+    import subprocess
+    import sys
+
+    import psutil
+
+    def sleeper():
+        return subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(120)"],
+            start_new_session=True,
+        )
+
+    def until(state, lease, within=20.0):
+        end = time.monotonic() + within
+        while lease["state"] != state:
+            expect(time.monotonic() < end, f"still {lease['state']}: {lease['reason']}")
+            r = ctx.req(
+                "GET",
+                f"{base}/{lease['id']}",
+                params={"wait": 2, "seen": lease["mark"]},
+            )
+            expect(r.status_code == 200, f"lease {r.status_code}: {r.text[:200]}")
+            lease = r.json()
+        return lease
+
+    def process_is(state):
+        end = time.monotonic() + 5
+        while (now := psutil.Process(one.pid).status()) != state:
+            if state == "running" and now != psutil.STATUS_STOPPED:
+                return
+            expect(time.monotonic() < end, f"the process is {now}, not {state}")
+            time.sleep(0.05)
+
+    base = "/v1/yunshu/leases"
+    size = (
+        64 << 20
+    )  # more than an idle Python uses: the grant is raised to what a job is seen using
+    one, two = sleeper(), sleeper()
+    try:
+        fits = ctx.req("GET", f"{base}/check", params={"bytes": size}).json()
+        expect(fits["granted"] is True, f"64 MiB does not fit: {fits}")
+        never = ctx.req("GET", f"{base}/check", params={"bytes": 10**13}).json()
+        expect(never["never"] and "never fits" in never["reason"], f"10 TB: {never}")
+
+        body = {"label": "route check", "bytes": size, "pid": one.pid}
+        r = ctx.req("POST", base, json=body)
+        expect(r.status_code == 201, f"ask {r.status_code}: {r.text[:200]}")
+        lease = until("granted", r.json())
+        expect(lease["grant_bytes"] == size, f"grant {lease}")
+        listed = [x["id"] for x in ctx.req("GET", base).json()["data"]]
+        expect(lease["id"] in listed, f"{lease['id']} not in the list")
+        expect(
+            ctx.req("POST", base, json=body).status_code == 400,
+            "one process got two leases",
+        )
+        for on, state in (("true", psutil.STATUS_STOPPED), ("false", "running")):
+            r = ctx.req("PUT", f"{base}/{lease['id']}/hold", params={"on": on})
+            expect(
+                r.status_code == 200 and r.json()["stopped"] is (on == "true"),
+                f"hold {on}: {r.status_code} {r.text[:200]}",
+            )
+            process_is(state)
+        r = ctx.req("DELETE", f"{base}/{lease['id']}")
+        expect(r.json()["state"] == "ended", f"given back: {r.text[:200]}")
+        expect(one.poll() is None, "giving a lease back ended the job")
+
+        r = ctx.req("POST", base, json={**body, "pid": two.pid})
+        other = until("granted", r.json())
+        two.kill()
+        two.wait(10)
+        gone = until("ended", other)
+        expect(gone["reason"] == "exited", f"the job died: {gone}")
+        expect(ctx.req("GET", f"{base}/lease_nope").status_code == 404, "unknown lease")
+    finally:
+        for p in (one, two):
+            if p.poll() is None:
+                p.kill()
+            p.wait(10)
 
 
 @check("models_admin_denied", "POST /v1/models/load", served=False)
@@ -2624,6 +2739,34 @@ def _ollama_native(c: Ctx):
         ok_or_absent(c, "POST", path, family="ollama", json=body, timeout=120)
 
 
+@check(
+    "lmstudio_native",
+    "GET /api/v0/models",
+    "GET /api/v0/models/{model_id:path}",
+    "GET /api/v1/models",
+    "POST /api/v1/chat",
+    served=True,
+)
+def _lmstudio_native(c: Ctx):
+    data = c.req("GET", "/api/v0/models").json()["data"]
+    expect(data and data[0].get("type"), f"v0 models {str(data)[:200]}")
+    one = c.req("GET", f"/api/v0/models/{data[0]['id']}").json()
+    expect(one["id"] == data[0]["id"], f"v0 model {one}")
+    v1 = c.req("GET", "/api/v1/models").json()["models"]
+    expect(v1 and v1[0].get("key"), f"v1 models {str(v1)[:200]}")
+    body = {"model": c.model, "input": "Say hello.", "max_output_tokens": 64}
+    r = c.req("POST", "/api/v1/chat", json=body, timeout=120)
+    expect(
+        r.status_code == 200 and r.json()["stats"]["total_output_tokens"] > 0,
+        f"v1 chat {r.text[:200]}",
+    )
+    r = c.req("POST", "/api/v1/chat", json={**body, "stream": True}, timeout=120)
+    expect(
+        "event: chat.start" in r.text and "event: chat.end" in r.text,
+        f"v1 chat stream {r.text[:200]}",
+    )
+
+
 # ── websockets ───────────────────────────────────────────────────────────────────────────
 
 
@@ -3493,15 +3636,22 @@ def console_host_latency(c):
     expect(isinstance(recent.json()["data"], list), "recent data must be a list")
 
 
-@check("console_icons", "GET /v1/yunshu/icons/{kind}/{name}", served=True, needs="multi")
+@check(
+    "console_icons", "GET /v1/yunshu/icons/{kind}/{name}", served=True, needs="multi"
+)
 def console_icons(c):
     """The Hub avatar of a developer comes back as a cached image (this reaches the public Hub: offline it fails, by design)."""
     got = c.req("GET", "/v1/yunshu/icons/hf/Qwen")
     expect(got.status_code == 200, got.text[:200])
-    expect(got.headers["content-type"].startswith("image/"), got.headers["content-type"])
+    expect(
+        got.headers["content-type"].startswith("image/"), got.headers["content-type"]
+    )
     expect(len(got.content) > 100, "icon body is empty")
     bad = c.req("GET", "/v1/yunshu/icons/site/localhost")
-    expect(bad.status_code == 400, f"a non-public host name must be refused, got {bad.status_code}")
+    expect(
+        bad.status_code == 400,
+        f"a non-public host name must be refused, got {bad.status_code}",
+    )
 
 
 @check(

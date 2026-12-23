@@ -1,0 +1,60 @@
+---
+title: 家用網路的 HTTPS
+description: 用 Tailscale serve 或 Caddy 讓其他裝置以 HTTPS 存取 Yunshu：要設定什麼、信任什麼，以及代理後面的主控台需要什麼。
+---
+
+Yunshu 只使用明文 HTTP，沒有 TLS 選項。要從其他裝置使用，請讓引擎與主控台繼續監聽 `127.0.0.1`，在同一台 Mac 上放一個 HTTPS 前端。下面兩種做法都代理到主控台（連接埠 8100）：它提供網頁主控台，並把 API 轉給引擎，所以一個位址兩者都有。只要 API 時，改為代理到連接埠 8000。
+
+## 兩種做法都要先做
+
+- 建立 API 金鑰（`yunshu keys create NAME`，要遠端管理伺服器時加 `--scope admin`）。沒有金鑰時，遠端裝置可以使用模型，但用不到你儲存的檔案、對話與付費工具（[其他機器能做什麼](/docs/guides/auth-and-keys)）。
+- 把其他裝置使用的名稱加入 `YUNSHU_ALLOWED_HOSTS`：監聽回送位址的伺服器會拒絕其他 `Host` 名稱。之後重新啟動引擎與主控台。
+
+## Tailscale serve
+
+只有你的 tailnet 內的裝置能連線，憑證是公開受信任的，裝置上不必安裝任何東西。
+
+```bash
+# on the Mac: the engine and the console stay on 127.0.0.1
+yunshu keys create phone                               # the secret is shown once
+yunshu config set allowed_hosts mymac.example.ts.net   # the name other devices will use
+yunshu service install --force                         # or restart `yunshu serve`
+tailscale serve --bg 8100                              # https://mymac.example.ts.net
+```
+
+## Caddy 與本機憑證
+
+用於沒有 Tailscale 的區域網路。把下面內容存成 `Caddyfile`：
+
+```text
+mymac.local {
+    tls internal
+    reverse_proxy 127.0.0.1:8100
+}
+```
+
+```bash
+yunshu config set allowed_hosts mymac.local
+caddy trust                                            # this Mac trusts Caddy's local CA
+caddy run --config Caddyfile
+```
+
+其他裝置必須信任同一個 CA：把 `~/Library/Application Support/Caddy/pki/authorities/local/root.crt` 複製過去並安裝（iOS 還要在「憑證信任設定」中開啟完全信任）。命令列客戶端從 `SSL_CERT_FILE` 讀取它：
+
+```bash
+export SSL_CERT_FILE=~/caddy-root.crt                  # copy of the CA certificate, on the other computer
+export YUNSHU_API_KEY=<the key>
+yunshu status --url https://mymac.local
+```
+
+<Callout type="warn">這兩種做法 Yunshu 專案都還沒有實際執行過，內容依據代理軟體文件中的行為。設定好後，請在另一台裝置上確認主控台會要求輸入金鑰。</Callout>
+
+## 信任哪些轉送標頭
+
+引擎與主控台都接受來自 `127.0.0.1` 上代理的 `X-Forwarded-For` 與 `X-Forwarded-Proto`，並把其中的位址當作呼叫者。因此代理後面的瀏覽器是遠端呼叫者：它需要你的金鑰，主控台不會把本機自己的憑證借給它。請求的 `Host` 與 `Origin` 必須指向同一個伺服器，這兩種代理都會保留。
+
+<Callout type="warn">不加上 `X-Forwarded-For` 的轉送器（`ssh -L`、`socat`、純 TCP 代理）會讓每個呼叫者看起來像這台 Mac。不要用它把 Yunshu 開放給別人。</Callout>
+
+## 主控台需要什麼
+
+同一條 `allowed_hosts`、在瀏覽器輸入的金鑰，以及供 Realtime 語音使用的 WebSocket 透傳（兩種代理都支援）。串流回覆不需要設定：ping 事件會讓安靜的串流保持連線。

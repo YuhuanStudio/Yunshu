@@ -62,7 +62,6 @@ def parse(
         # only the non-stream body carries prompt logprobs; a stream never reads them
         prompt_logprobs=None if req.stream else req.prompt_logprobs,
         spec_decode=req.spec_decode,
-        priority=req.priority,
         timeout=req.timeout,
         json_schema=json_schema,
         tool_kwargs=native_tool_kwargs(
@@ -140,7 +139,6 @@ class ChatCompletionRequest(RequestCommon):
     thinking_budget: int | None = Field(default=None, ge=1, le=MAX_THINKING_BUDGET)
     reasoning_effort: str | None = None
     stop_token_ids: list[int] | None = None
-    priority: int = Field(default=0, ge=0, le=100)
     xtc_probability: float = Field(default=0.0, ge=0.0, le=1.0)
     xtc_threshold: float = Field(
         default=0.0, ge=0.0, le=0.5
@@ -228,7 +226,10 @@ class ChatCompletionRequest(RequestCommon):
             }
         if not self.messages:
             raise ValueError("messages: field is required and cannot be empty")
-        # Reject system-only messages (no user message to respond to)
+        # A prompt of only system / developer text is what the user asks (OpenAI answers it);
+        # chat templates need a user turn, so the last one is that turn
+        if all(m.role in ("system", "developer") for m in self.messages):
+            self.messages[-1].role = "user"
         _user_roles = {"user"}
         _user_msgs = [m for m in self.messages if m.role in _user_roles]
         if not _user_msgs:

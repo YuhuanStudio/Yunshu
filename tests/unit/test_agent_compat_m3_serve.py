@@ -5,6 +5,8 @@ import sys
 import threading
 import time
 
+import pytest
+
 from tests.support.harness_path import harness_path
 
 sys.path.insert(0, str(harness_path("agent_compat")))
@@ -90,6 +92,19 @@ def test_control_identity_prevents_foreign_stop():
     assert replies == [b"ready mine\n"]
 
 
+def _free_range_port() -> int:
+    """A port m3_serve accepts that nothing listens on: it binds the control port for real."""
+    for port in range(18990, 19000):
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    pytest.skip("every port of 18990-18999 is in use")
+
+
 def test_served_model_searches_only_the_local_stub(tmp_path, monkeypatch):
     seen = {}
 
@@ -114,7 +129,7 @@ def test_served_model_searches_only_the_local_stub(tmp_path, monkeypatch):
             "--port",
             "18994",
             "--control-port",
-            "18995",
+            str(_free_range_port()),
             "--out",
             str(tmp_path / "o"),
         ]

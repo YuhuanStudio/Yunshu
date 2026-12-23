@@ -25,7 +25,7 @@ token 是管理員憑證。`YUNSHU_AUTH_DISABLED=1` 會開放一切，只適用�
 
 ## 附配額的 API 金鑰
 
-除了靜態 token，操作者可以建立多把金鑰。每把金鑰有範圍（`infer`、`admin`）、選用的到期時間，以及配額（`requests_per_day`、`tokens_per_day`、`max_concurrent`）。可在主控台的 Keys 頁面管理，或使用具 admin 範圍的 API。
+除了靜態 token，操作者可以建立多把金鑰。每把金鑰有範圍（`infer`、`admin`）、選用的到期時間，以及配額（`requests_per_day`、`tokens_per_day`、`max_concurrent`）。可在主控台的 Keys 頁面管理、在這台 Mac 的終端機用 `yunshu keys list|create|revoke`（金鑰遺失時的補救方法），或使用具 admin 範圍的 API。
 
 <Steps>
 <Step>
@@ -56,9 +56,13 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 </Step>
 </Steps>
 
+設為 `"class": "background"` 的金鑰（預設 `interactive`）適合批次工作與背景代理：它的請求只在沒有互動請求時執行。見[請求等級](/docs/developers/request-classes)。
+
 對金鑰使用 `PATCH` 與 `DELETE` 可編輯與移除，`POST /v1/yunshu/keys/{id}/rotate` 會重新簽發。超過配額時，會以該路由自己的錯誤格式回傳 `429` 並附 `Retry-After`。這些路由列於 [Yunshu 擴充](/docs/api/extensions)與[維運](/docs/api/operations)。
 
 金鑰不是租戶。infer 金鑰只看得到自己建立的物件（檔案、對話、已儲存的 completions 與回應、影片、evals；其他金鑰的物件回 404）；靜態 token、關閉驗證模式與 admin 金鑰看得到全部。沒有 RBAC。載入、卸載與釘住模型（載入與卸載路由、warmup、`keep_alive`）僅限管理員：其他呼叫者的 `keep_alive` 會被忽略、請求照常處理，而 Ollama 的卸載請求（空提示加 `keep_alive: 0`）會被拒絕。在 Realtime WebSocket 上，每個回應都算一次金鑰配額的請求，轉錄工作階段的每一輪也是。
+
+**一旦存在 admin 金鑰**，決定誰能呼叫引擎、引擎執行什麼的寫入在本機上也要求該金鑰：金鑰、設定、CORS 來源、模型註冊與下載。主控台每個分頁詢問一次。`yunshu keys` 與 `yunshu config` 直接寫檔案，不需要金鑰，所以遺失金鑰不會把自己鎖在外面。沒有 admin 金鑰時，本機使用者可以直接做這些寫入。
 
 ### 金鑰可見與可用的範圍
 

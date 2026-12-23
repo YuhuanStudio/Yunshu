@@ -43,7 +43,6 @@ def test_flash_next_overrides_only_what_differs():
         over - base
         == {
             "positions",
-            "_copyable",
             # one answer per row per round for the forced window and the copy proposal
             "_forced",
             "_copied",
@@ -65,8 +64,8 @@ def test_flash_next_overrides_only_what_differs():
         }
     )  # new in Flash-Next
     assert over & base == {
-        "abort_window",
-        "commit_window",
+        "_abort_window",
+        "_commit_window",
         "__init__",
         "join",
         "leave",

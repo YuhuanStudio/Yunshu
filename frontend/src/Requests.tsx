@@ -57,7 +57,9 @@ import {
   StatCard,
   StatGrid,
   TableState,
-  WorkspaceLayout, Banner } from "@yuhuanowo/yunui/patterns";
+  WorkspaceLayout,
+  Banner,
+} from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
   Copy,
@@ -1539,6 +1541,13 @@ export function Requests({
                           capacity: number(recent.capacity, 0),
                         })
                       : t("requests.footer.loading")}
+                  </p>
+                )}
+                {recent.missed > 0 && (
+                  <p data-testid="missed-requests">
+                    {t("requests.footer.missed", {
+                      count: number(recent.missed, 0),
+                    })}
                   </p>
                 )}
                 {recent.supported && (

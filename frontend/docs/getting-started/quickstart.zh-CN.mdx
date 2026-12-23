@@ -31,7 +31,7 @@ yunshu serve -m mlx-community/Qwen3.5-0.8B-MLX-bf16
 
 模型也可以作为第一个参数传入（`yunshu serve mlx-community/Qwen3.5-0.8B-MLX-bf16`），或指定本地目录。服务器默认监听 `127.0.0.1:8000`。请保持这个终端打开；按 Ctrl-C 即可停止服务器。
 
-如果在交互式终端中运行 `yunshu serve` 但没有配置任何模型，它会请你从磁盘上的模型中选择一个，或输入 Hugging Face 仓库。它不会自行下载模型。在没有终端的环境中，它会以错误退出并提示下一步。
+不带模型运行 `yunshu serve` 时，会提供模型目录（`~/.yunshu/models`）里的所有模型：`/v1/models` 全部列出，每个模型在第一次请求时加载。它会打印找到了哪些模型和访问地址；目录为空时说明如何下载。它不会自行下载模型。`yunshu serve <model>` 只提供该模型并立即加载；`yunshu setup` 可帮你选择或下载模型。
 
 </Step>
 <Step>

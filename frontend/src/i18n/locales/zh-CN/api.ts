@@ -35,7 +35,7 @@ const api: Shape<typeof zh> = {
   "integration.claudeCode.description":
     "使用 Anthropic Messages 接口；所有模型别名都指向当前的模型。",
   "integration.codex.description":
-    "加入 ~/.codex/config.toml，使用 Responses 接口，并从环境变量 YUNSHU_AUTH_TOKEN 读取令牌。",
+    "加入 ~/.codex/config.toml，使用 Responses 接口，并从环境变量 YUNSHU_API_KEY 读取令牌。",
   "integration.curl.description": "直接调用 chat completions。",
   "integration.openai.description": "标准 OpenAI 接口，只需替换 base_url。",
   "integration.opencode.description":

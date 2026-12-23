@@ -27,10 +27,8 @@ const settingdesc = {
   YUNSHU_CONFIG: "含 `YUNSHU_*` 設定的 TOML 設定檔（優先順序低於環境變數）。",
   YUNSHU_DECODE_TAIL_SHARE:
     "新請求預填時，每個預填原子之後要還給正在回覆的請求多少 GPU 時間（對方已輸出超過 48 個 token 後才適用）。調高讓正在回覆的請求較快，調低讓新請求較早拿到第一個 token。27B 實測：0.25 為 5.0 tok/s，0.5（預設）為 7.6 tok/s，4K 新請求的第一個 token 約晚 0.8 秒。",
-  YUNSHU_AUXILIARY_SCHEDULING:
-    "降低已識別的 opencode 標題請求的優先順序：互動式 VLM 工作先執行，輔助列在 GPU 時間片之間暫停，且不讀寫 APC。僅在合格的批次不變核心下預設開啟，其他後端需明確選用；進行中的 GPU 運算無法中斷。",
   YUNSHU_QUEUE_LIMIT:
-    "同時進行的生成請求數（執行中與等待中合計）；超出時立即以 429 拒絕，並在 `error.x_yunshu` 附上 `Retry-After` 與佇列深度。0 表示不限制。",
+    "同時進行的生成請求數（執行中與等待中合計，互動與背景各自計算）；超出時立即以 429 拒絕，並在 `error.x_yunshu` 附上 `Retry-After` 與佇列深度。0 表示不限制。",
   YUNSHU_ORPHAN_GRACE_SECONDS:
     "客戶端在生成途中斷線（例如代理程式對長串流回覆逾時）時，把該生成再保留這麼多秒。視窗內相同的請求（串流或非串流）會直接接手：已生成的 token 立即重放，其餘即時接續，不重複計算。無人接手則在視窗結束時取消；明確的取消仍立即停止。0 表示斷線即取消。",
   YUNSHU_ORPHAN_MAX:
@@ -274,6 +272,8 @@ const settingdesc = {
     "Realtime 串接模式下，針對宣告支援音訊輸入的聊天模型：`direct` 直接把送出的音訊交給它，`transcript` 交給它 ASR 模型的文字。在量測支持直接聽之前，`auto` 等同 `transcript`。工作階段可用 `input_audio_mode` 覆寫。",
   YUNSHU_REALTIME_TURN_SESSIONS:
     "可同時使用回合模型的 Realtime 工作階段數，0 表示不限制；超出限制的工作階段使用能量 VAD、會收到通知，並在有空位時使用回合模型。每個工作階段最多占用約 0.65 GB，並在共用的 GPU 執行緒上每 320 ms 執行一次。",
+  YUNSHU_TTS_STREAM_INTERVAL:
+    "串流語音（Qwen3-TTS、Orpheus、CSM、Drama-3）每塊音訊的秒數，最小 0.08。越短開始和停止越快；0 表示每段只送出一塊。",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime：可緩衝的輸入音訊大小上限（位元組）。",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

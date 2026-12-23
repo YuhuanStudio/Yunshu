@@ -57,6 +57,16 @@ class ActiveRequestMixin:
         with self._active_lock:
             return self._active_count > 0
 
+    @contextlib.contextmanager
+    def holding(self):
+        """Count as in use across several requests of one job (a reply spoken piece by piece), so an idle or
+        memory eviction cannot take the model between them."""
+        self._active_inc()
+        try:
+            yield
+        finally:
+            self._active_dec()
+
     def workspace_bytes(self, entry: str, params: dict[str, Any]) -> int:
         """Transient peak (bytes) the public entry point ``entry`` needs beyond the resident weights, from its named
         arguments; 0 = no estimate, not admitted. Subclasses with a measured working-set formula override it."""

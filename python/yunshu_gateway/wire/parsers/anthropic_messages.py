@@ -221,7 +221,29 @@ def _convert_impl(
                             if isinstance(x, dict) and x.get("type") == "image"
                         ]
                         _text_blocks = [x for x in inner if x not in _img_blocks]
-                        inner_text = extract_text(_text_blocks)
+                        # tool search: the client names the tools it loaded. Every declared
+                        # tool is in the prompt already (deferred ones too), so naming
+                        # them is the whole result; an empty one reads as "nothing found".
+                        _refs = [
+                            x["tool_name"]
+                            for x in _text_blocks
+                            if isinstance(x, dict)
+                            and x.get("type") == "tool_reference"
+                            and x.get("tool_name")
+                        ]
+                        inner_text = extract_text(
+                            [
+                                x
+                                for x in _text_blocks
+                                if not (
+                                    isinstance(x, dict)
+                                    and x.get("type") == "tool_reference"
+                                )
+                            ]
+                        )
+                        if _refs:
+                            note = f"Tools loaded: {', '.join(_refs)}"
+                            inner_text = "\n".join(t for t in (inner_text, note) if t)
                     else:
                         inner_text = str(inner) if inner is not None else ""
                     _content = inner_text or ("[image result]" if _img_blocks else "")

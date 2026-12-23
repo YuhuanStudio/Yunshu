@@ -33,6 +33,8 @@ _OPENAI_STD_VOICES = {
     "coral",
     "sage",
     "verse",
+    "marin",
+    "cedar",
 }
 
 

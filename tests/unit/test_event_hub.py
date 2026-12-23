@@ -33,12 +33,34 @@ def make_hub(values, interval=0.05, **kw):
     return hub, state
 
 
+def test_event_samplers_slow_when_idle_and_stay_fast_when_busy(monkeypatch):
+    monkeypatch.setattr(events_router.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(events_router, "_busy_until", 0.0)
+    hub = events_router.build_hub()
+    assert hub.topics["status"].interval({"requests": {"active": 0}}) >= 5
+    assert hub.topics["requests"].interval(None) >= 5
+    assert hub.topics["status"].interval({"requests": {"active": 1}}) < 1
+    monkeypatch.setattr(events_router.registry, "active", lambda: [object()])
+    assert hub.topics["requests"].interval(None) < 1  # the live token counts
+
+
 async def take(gen, n, timeout=3.0):
     out = []
     async with asyncio.timeout(timeout):
         while len(out) < n:
             out.append(await gen.__anext__())
     return out
+
+
+@pytest.mark.asyncio
+async def test_poke_wakes_idle_sampler_without_waiting_for_interval():
+    hub, state = make_hub(lambda s: {"n": s["calls"]}, interval=5)
+    gen = hub.subscribe(["t"], None, boot_id="B")
+    await take(gen, 2)
+    hub.poke("t")
+    (frame,) = await take(gen, 1, timeout=0.8)
+    assert parse(frame)[1]["d"]["n"] == 2
+    await gen.aclose()
 
 
 @pytest.mark.asyncio

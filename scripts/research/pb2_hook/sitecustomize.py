@@ -587,7 +587,7 @@ def holders(runner) -> dict:
         put("replay_driver", driver_replay.resident_bytes)
     except Exception:
         pass
-    for name in ("driver", "_aux_driver"):
+    for name in ("driver", "_background_driver"):
         drv = getattr(runner, name, None)
         if drv is not None:
             put(

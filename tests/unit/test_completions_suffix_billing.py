@@ -1,61 +1,173 @@
-"""(MED): completions stop-correction stripped req.suffix from the
-ACTUAL completion → completion_tokens (ct) undercount (billing bug).
+"""Completion suffix is model context, never generated output."""
 
-Since the OpenAI `suffix` (FIM context) is NEVER appended to `text` (this
-engine has no FIM template). The stop-sequence overcount-correction block, however,
-still chopped `len(req.suffix)` chars off `_raw` BEFORE searching for the stop
-string — truncating real generated content, so the recomputed `ct` was wrong.
-Output text was unaffected (the return uses `text`, not `_raw`). Fix: remove the
-suffix-truncation lines so the correction operates on the true completion.
+import json
 
-Source-level guard test (the bug lived in a deep per-request closure that's hard
-to exercise without a live engine).
-"""
-
-from __future__ import annotations
+import pytest
 
 from tests.support.wire_harness import Script, install
 
 
-def _complete(monkeypatch, **extra):
-    """An engine that streams past the stop string (a token can straddle it)."""
-    client, _ = install(
+@pytest.mark.parametrize(
+    ("tokens", "expected"),
+    [
+        (
+            ("<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>"),
+            "<|fim_prefix|>hi<|fim_suffix|>tail<|fim_middle|>",
+        ),
+        (("<PRE>", "<SUF>", "<MID>"), "<PRE>hi<SUF>tail<MID>"),
+        (
+            ("<｜fim▁begin｜>", "<｜fim▁hole｜>", "<｜fim▁end｜>"),
+            "<｜fim▁begin｜>hi<｜fim▁hole｜>tail<｜fim▁end｜>",
+        ),
+    ],
+)
+@pytest.mark.parametrize("stream", [False, True])
+def test_suffix_is_fim_context(monkeypatch, tokens, expected, stream):
+    client, engine = install(
+        monkeypatch, Script(pieces=["one", " two", " STOP", " three"])
+    )
+    engine._tokenizer.get_vocab = lambda: dict.fromkeys(tokens, 1)
+    r = client.post(
+        "/v1/completions",
+        json={
+            "model": "m",
+            "prompt": "hi",
+            "suffix": "tail",
+            "stop": ["STOP"],
+            "stream": stream,
+            "echo": True,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert engine.calls[0]["prompt"] == expected
+    if stream:
+        frames = [
+            json.loads(line[6:])
+            for line in r.text.splitlines()
+            if line.startswith("data: ") and line != "data: [DONE]"
+        ]
+        text = "".join(c["text"] for f in frames for c in f.get("choices", []))
+    else:
+        text = r.json()["choices"][0]["text"]
+    assert text == "hione two "
+    assert "tail" not in text
+
+
+@pytest.mark.parametrize("max_tokens", [0, 5])
+def test_suffix_rejected_without_fim_tokens(monkeypatch, max_tokens):
+    client, _ = install(monkeypatch)
+    r = client.post(
+        "/v1/completions",
+        json={"model": "m", "prompt": "hi", "suffix": "tail", "max_tokens": max_tokens},
+    )
+    assert r.status_code == 400
+    assert "fill-in-the-middle" in r.text
+
+
+def test_suffix_stop_billing_and_ollama_routing(monkeypatch):
+    client, engine = install(
         monkeypatch, Script(pieces=["one", " two", " STOP", " three", " four"])
     )
+    engine._tokenizer.get_vocab = lambda: {
+        t: i
+        for i, t in enumerate(("<|fim_prefix|>", "<|fim_suffix|>", "<|fim_middle|>"))
+    }
+    plain = client.post(
+        "/v1/completions", json={"model": "m", "prompt": "hi", "stop": ["STOP"]}
+    )
+    with_suffix = client.post(
+        "/v1/completions",
+        json={"model": "m", "prompt": "hi", "suffix": "0123456789", "stop": ["STOP"]},
+    )
+    assert plain.status_code == with_suffix.status_code == 200
+    assert (
+        plain.json()["usage"]["completion_tokens"]
+        == with_suffix.json()["usage"]["completion_tokens"]
+    )
+    response = client.post(
+        "/api/generate",
+        json={"model": "m", "prompt": "hi", "suffix": "tail", "stream": False},
+    )
+    assert response.status_code == 200, response.text
+    assert (
+        engine.calls[-1]["prompt"] == "<|fim_prefix|>hi<|fim_suffix|>tail<|fim_middle|>"
+    )
+
+
+def test_suffix_max_tokens_zero_counts_fim_context(monkeypatch):
+    client, engine = install(monkeypatch)
+    engine._tokenizer.get_vocab = lambda: {
+        t: i for i, t in enumerate(("<PRE>", "<SUF>", "<MID>"))
+    }
+    engine._tokenizer.encode = lambda text: list(text)
     r = client.post(
         "/v1/completions",
-        json={"model": "m", "prompt": "hi", "stop": ["STOP"], **extra},
+        json={
+            "model": "m",
+            "prompt": "hi",
+            "suffix": "tail",
+            "max_tokens": 0,
+            "echo": True,
+        },
     )
     assert r.status_code == 200, r.text
-    return r.json()
+    assert r.json()["usage"]["prompt_tokens"] == len("<PRE>hi<SUF>tail<MID>")
+    assert r.json()["choices"][0]["text"] == "hi"
 
 
-def test_suffix_changes_neither_the_text_nor_the_billed_tokens(monkeypatch):
-    """`suffix` is fill-in-the-middle context this engine does not use: the stop-sequence handling bills
-    the same with and without it (it once chopped len(suffix) characters off the completion before searching
-    for the stop, so the stop was missed and the overcount stayed)."""
-    plain = _complete(monkeypatch)
-    with_suffix = _complete(monkeypatch, suffix="0123456789 and then some")
-    assert plain["choices"][0]["text"].strip() == "one two"
-    assert with_suffix["usage"] == plain["usage"]
-    assert with_suffix["choices"][0]["text"] == plain["choices"][0]["text"]
-    assert "0123456789" not in with_suffix["choices"][0]["text"]
+def test_ollama_empty_suffix_still_uses_fim(monkeypatch):
+    client, engine = install(monkeypatch)
+    engine._tokenizer.get_vocab = lambda: {
+        t: i for i, t in enumerate(("<PRE>", "<SUF>", "<MID>"))
+    }
+    r = client.post(
+        "/api/generate",
+        json={"model": "m", "prompt": "hi", "suffix": "", "stream": False},
+    )
+    assert r.status_code == 200, r.text
+    assert engine.calls[-1]["prompt"] == "<PRE>hi<SUF><MID>"
 
 
-def test_a_streamed_completion_never_carries_the_suffix(monkeypatch):
-    import json
+@pytest.mark.parametrize("max_tokens", [0, 5])
+def test_suffix_uses_requested_model(monkeypatch, max_tokens):
+    from tests.support.gateway_registry import registry
+    from tests.support.wire_harness import ScriptedEngine
 
-    client, _ = install(monkeypatch, Script(pieces=["one", " two", " three"]))
+    client, default = install(monkeypatch)
+    target = ScriptedEngine()
+    target._tokenizer.get_vocab = lambda: dict.fromkeys(("<PRE>", "<SUF>", "<MID>"), 1)
+    target._tokenizer.encode = lambda text: list(text)
+    calls = []
+
+    async def resolve(model):
+        calls.append(model)
+        return target
+
+    monkeypatch.setattr(registry(), "model_manager", object())
+    monkeypatch.setattr(registry(), "get_engine_for_model", resolve)
     r = client.post(
         "/v1/completions",
-        json={"model": "m", "prompt": "hi", "stream": True, "suffix": "SUFFIX-CONTEXT"},
+        json={
+            "model": "target",
+            "prompt": "hi",
+            "suffix": "tail",
+            "max_tokens": max_tokens,
+        },
     )
     assert r.status_code == 200, r.text
-    frames = [
-        json.loads(line[6:])
-        for line in r.text.splitlines()
-        if line.startswith("data: ") and line != "data: [DONE]"
-    ]
-    text = "".join(c["text"] for f in frames for c in f.get("choices", []))
-    assert text == "one two three"
-    assert "SUFFIX" not in r.text
+    assert calls == ["target"]
+    assert not default.calls
+    if max_tokens:
+        assert target.calls[0]["prompt"] == "<PRE>hi<SUF>tail<MID>"
+    else:
+        assert r.json()["usage"]["prompt_tokens"] == len("<PRE>hi<SUF>tail<MID>")
+
+
+def test_suffix_with_token_ids_is_rejected(monkeypatch):
+    client, engine = install(monkeypatch)
+    engine._tokenizer.get_vocab = lambda: dict.fromkeys(("<PRE>", "<SUF>", "<MID>"), 1)
+    r = client.post(
+        "/v1/completions", json={"model": "m", "prompt": [1, 2], "suffix": "tail"}
+    )
+    assert r.status_code == 400
+    assert "token-id" in r.text

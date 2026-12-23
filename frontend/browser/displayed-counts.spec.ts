@@ -114,3 +114,37 @@ test("the live token count is always a count the engine reported, within one rea
   }
   expect(checked).toBeGreaterThanOrEqual(4);
 });
+
+for (const width of [1440, 390]) {
+  test(`running request ID layout at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.route("**/v1/**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          new URL(route.request().url()).pathname === "/v1/yunshu/status"
+            ? status(0)
+            : {},
+        ),
+      }),
+    );
+    await page.goto("/console/#/overview", { waitUntil: "domcontentloaded" });
+    const id = page.locator('[title="req_honest_decode_0001"]');
+    if (width === 1440) {
+      await expect(id).toBeVisible();
+      const metrics = await id.evaluate((el) => ({
+        width: el.getBoundingClientRect().width,
+        ch: parseFloat(getComputedStyle(el).fontSize) * 0.6,
+      }));
+      expect(metrics.width).toBeGreaterThanOrEqual(metrics.ch * 9 - 1);
+    } else {
+      await expect(id).toBeHidden();
+    }
+    if (process.env.DASHBOARD_SHOTS) {
+      await page.screenshot({
+        path: `${process.env.DASHBOARD_SHOTS}/dashboard-${width}.png`,
+      });
+    }
+  });
+}

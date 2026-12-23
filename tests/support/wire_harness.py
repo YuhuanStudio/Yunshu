@@ -31,6 +31,8 @@ class Script:
     error: str = "scripted engine failure"
     # Pause (seconds) before each piece, so a cancel can land mid-generation.
     delay: float = 0.0
+    # Streamed outputs carry one logprob entry per piece, as the engine's do when asked.
+    logprobs: bool = False
 
 
 class _Tok:
@@ -153,6 +155,9 @@ class ScriptedEngine(Engine):
                     stopped_by_stop_sequence=stopped and last,
                     matched_stop=matched if last else None,
                     current_state=state,
+                    logprobs=[{"token": t, "logprob": -0.25, "top_logprobs": []}]
+                    if sc.logprobs and kw.get("logprobs")
+                    else None,
                 )
             if sc.error_after is not None:
                 yield RequestOutput(

@@ -111,3 +111,29 @@ def test_seal_extra_only_when_included():
     r = _req(input="x", include=["reasoning.encrypted_content"])
     assert unseal_reasoning(seal_extra(r, "text")["encrypted_content"]) == "text"
     assert seal_extra(r, "") == {}
+
+
+def test_a_stored_thought_before_a_call_is_replayed_with_the_call(monkeypatch):
+    """previous_response_id: it thought, then called (B-198)."""
+    from yunshu_gateway import stored_responses
+    from yunshu_gateway.wire.responses_dialect import apply_previous_response_chain
+
+    stored = {
+        "id": "resp_1",
+        "status": "completed",
+        "output": [
+            {
+                "type": "reasoning",
+                "summary": [{"type": "summary_text", "text": "run ls"}],
+            },
+            {"type": "function_call", "call_id": "c1", "name": "f", "arguments": "{}"},
+        ],
+    }
+    monkeypatch.setattr(stored_responses, "get_stored_response", lambda i: stored)
+    monkeypatch.setattr(stored_responses, "may_access_response", lambda *a: True, False)
+    req = _req(input="next", previous_response_id="resp_1")
+    msgs = apply_previous_response_chain(
+        req, [{"role": "user", "content": "next"}], None
+    )
+    [call] = [m for m in msgs if m.get("tool_calls")]
+    assert call["reasoning_content"] == "run ls"

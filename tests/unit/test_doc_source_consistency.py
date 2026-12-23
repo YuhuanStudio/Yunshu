@@ -123,7 +123,6 @@ def test_documented_endpoints_exist(path, routes):
     if path.name == "API_SURFACE.md":
         text = re.sub(r"(?ms)^## Removed\n.*?(?=^## |\Z)", "", text)
     exceptions = {
-        "API_EXTENSIONS.md": {"/api/v0": "LM Studio", "/api/v0/*": "LM Studio"},
         "API_SURFACE.md": {
             "/v1/fine_tuning": "not applicable",
             "/v1/moderations": "not applicable",

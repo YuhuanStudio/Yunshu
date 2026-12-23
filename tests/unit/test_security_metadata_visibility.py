@@ -99,6 +99,31 @@ async def test_recent_requests_are_the_callers_own_and_admin_sees_all():
 
 
 @pytest.mark.asyncio
+async def test_restricted_recent_does_not_claim_global_drops_are_own():
+    _, ca, cb, admin = _world()
+    try:
+        for i in range(513):
+            _finished(f"key:other-{i}")
+        mine = (
+            await ca.get("/v1/yunshu/requests/recent", params={"after_seq": 0})
+        ).json()
+        full = (
+            await admin.get("/v1/yunshu/requests/recent", params={"after_seq": 0})
+        ).json()
+        filtered = (
+            await admin.get(
+                "/v1/yunshu/requests/recent", params={"after_seq": 0, "model": "m"}
+            )
+        ).json()
+        assert mine["missed"] is None
+        assert full["missed"] >= 1
+        assert filtered["missed"] is None
+    finally:
+        for c in (ca, cb, admin):
+            await c.aclose()
+
+
+@pytest.mark.asyncio
 async def test_status_keeps_counts_but_not_another_keys_rows():
     a, ca, cb, admin = _world()
     info = x_yunshu.RequestInfo("req_live", "POST", "/v1/chat/completions")
