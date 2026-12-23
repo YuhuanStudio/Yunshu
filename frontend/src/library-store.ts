@@ -133,7 +133,8 @@ async function takeIn(store: IDBObjectStore, baseUrl: string) {
     took[h.id] = h.at;
   };
   for (const h of old.history) {
-    if (h.at <= mark.at) continue;
+    // already dealt with: at or before the mark and seen then (an old tab may import a chat with an old date)
+    if (h.at <= mark.at && h.id in mark.took) continue;
     const there = await read(h.id);
     if (!there || there.at === mark.took[h.id]) take(h);
     else if (there.at !== h.at) {
@@ -144,6 +145,7 @@ async function takeIn(store: IDBObjectStore, baseUrl: string) {
       take({ ...h, id });
     }
   }
+  for (const h of old.history) took[h.id] ??= h.at;
   const presets: Library["presets"] = [];
   for (const p of old.presets)
     if (
