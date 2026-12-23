@@ -176,3 +176,19 @@ test("an upgrade on a full disk shows the old chats and says they are not saved 
   const b = await reload();
   assert.deepEqual(texts(b.view.library), ["new", "old"]);
 });
+
+test("a chat an old tab imports after the upgrade, with an old date, is taken in", async () => {
+  begin();
+  legacy(chat("kept", 5), chat("deleted", 6));
+  const a = await tab();
+  const before = a.view.library;
+  a.view.library = {
+    ...before,
+    history: before.history.filter((h) => h.id !== "deleted"),
+  };
+  a.sync.save(before, a.view.library);
+  await sleep();
+  legacy(chat("kept", 5), chat("deleted", 6), chat("imported", 1));
+  const b = await reload();
+  assert.deepEqual(texts(b.view.library), ["imported", "kept"]);
+});

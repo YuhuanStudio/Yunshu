@@ -171,11 +171,14 @@ def test_needs_held_release_includes_the_equal_case_and_excludes_a_fit_without_i
     assert a.needs_held_release(est) is False
 
 
-def test_pressure_shortfall_halves_the_reserve_at_warn_only():
+def test_pressure_shortfall_is_the_real_deficit_at_every_level():
     base = dict(reserve=8 * GIB)
-    assert (
-        _adm(_host(60 * GIB, level=ma.LEVEL_WARN), **base).pressure_shortfall()
-        == 4 * GIB
+    assert _adm(_host(60 * GIB, level=ma.LEVEL_WARN), **base).pressure_shortfall() == 0
+    assert (  # short under kernel pressure: what the caches could still give does not count
+        _adm(
+            _host(5 * GIB, level=ma.LEVEL_WARN), reclaim=2 * GIB, **base
+        ).pressure_shortfall()
+        == 3 * GIB
     )
     assert (
         _adm(_host(60 * GIB, level=ma.LEVEL_NORMAL), **base).pressure_shortfall() == 0
