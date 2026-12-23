@@ -256,7 +256,7 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
         </FileDropzone>
       </div>
       {candidate && (
-        <div className="mt-4 space-y-3">
+        <div className="mt-4 space-y-3 break-words text-sm">
           <p>
             {t("settings.backup.preview", {
               added: previewItems.added.length,

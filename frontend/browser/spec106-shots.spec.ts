@@ -115,14 +115,21 @@ for (const locale of ["zh-TW", "zh-CN", "en"])
         );
         for (const name of ["models", "diagnostics", "overview"]) {
           await page.goto(`/console/#/${name}`);
+          // the page before stays up while the next one loads: wait for the new one
+          if (name !== "overview")
+            await expect(page.getByTestId(name)).toBeVisible();
           if (name === "overview") await page.waitForTimeout(1200);
           else
             await expect(
-              page.getByTestId("memory-taken").first(),
+              page
+                .getByTestId("memory-taken")
+                .filter({ visible: true })
+                .first(),
             ).toBeVisible();
           if (name === "diagnostics")
             await page
               .getByTestId("memory-taken")
+              .filter({ visible: true })
               .first()
               .scrollIntoViewIfNeeded();
           await page.screenshot({
