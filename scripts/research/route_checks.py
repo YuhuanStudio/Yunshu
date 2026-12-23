@@ -541,6 +541,9 @@ def _console_events(c: Ctx):
     "GET /v1/yunshu/downloads/{job_id}",
     "GET /v1/yunshu/downloads/search",
     "DELETE /v1/yunshu/downloads/{job_id}",
+    "POST /v1/yunshu/downloads/{job_id}/pause",
+    "POST /v1/yunshu/downloads/{job_id}/resume",
+    "POST /v1/yunshu/downloads/{job_id}/first",
     served=True,
 )
 def _console_downloads(c: Ctx):
@@ -581,6 +584,13 @@ def _console_downloads(c: Ctx):
         "list lacks the finished job",
     )
     expect(ls["free_bytes"], "list: no free-space figure")
+    # a finished job ignores pause, resume and first: each answers it unchanged
+    for action in ("pause", "resume", "first"):
+        a = c.req("POST", f"/v1/yunshu/downloads/{job['id']}/{action}")
+        expect(
+            a.status_code == 200 and a.json()["state"] == "done",
+            f"{action}: {a.status_code} {a.text[:120]}",
+        )
     found = c.req("GET", "/v1/yunshu/downloads/search", params={"q": "qwen3 4b"})
     expect(
         found.status_code == 200, f"hub search {found.status_code} {found.text[:100]}"

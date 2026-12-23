@@ -32,7 +32,7 @@ export async function orUnsupported<T>(
 // ── downloads ──────────────────────────────────────────────────────────
 
 export type DownloadState =
-  "queued" | "running" | "done" | "failed" | "cancelled";
+  "queued" | "running" | "paused" | "done" | "failed" | "cancelled";
 
 export type DownloadJob = {
   id: string;
@@ -54,11 +54,14 @@ export type DownloadJob = {
   finished: number | null;
   registered: boolean;
   alreadyPresent: boolean;
+  /** Place among the waiting downloads (0 = next); null when not waiting or not said. */
+  queuePosition: number | null;
 };
 
 const STATES: readonly string[] = [
   "queued",
   "running",
+  "paused",
   "done",
   "failed",
   "cancelled",
@@ -89,6 +92,7 @@ export function parseJob(raw: unknown): DownloadJob {
     finished: num(r.finished),
     registered: r.registered === true,
     alreadyPresent: r.already_present === true,
+    queuePosition: num(r.queue_position),
   };
 }
 
@@ -171,6 +175,18 @@ export const cancelDownload = (c: Connection, id: string) =>
   requestJson<unknown>(c, `/yunshu/downloads/${encodeURIComponent(id)}`, {
     method: "DELETE",
   }).then(parseJob);
+
+const downloadAction = (action: "pause" | "resume" | "first") =>
+  (c: Connection, id: string) =>
+    requestJson<unknown>(
+      c,
+      `/yunshu/downloads/${encodeURIComponent(id)}/${action}`,
+      { method: "POST" },
+    ).then(parseJob);
+/** Stop a transfer and keep the job; `resume` continues from what is on disk; `first` makes it the next one. */
+export const pauseDownload = downloadAction("pause");
+export const resumeDownload = downloadAction("resume");
+export const downloadFirst = downloadAction("first");
 
 /** The 507 body: how much was needed, how much is free, and where. */
 export type DiskShortfall = {

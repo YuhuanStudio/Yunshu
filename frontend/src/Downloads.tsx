@@ -1,5 +1,5 @@
 import { isEmptyValue, pairText } from "./pair-text.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { PageHead } from "./PageHead";
 import { useRouteAction } from "./useRouteAction";
 import { t } from "./i18n/index.ts";
@@ -23,10 +23,22 @@ import {
 } from "@yuhuanowo/yunui";
 import { IDBadge } from "@yuhuanowo/yunui/model";
 import { Banner, DashboardPage } from "@yuhuanowo/yunui/patterns";
-import { ArrowUpRight, Download, Info, RotateCcw, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  ArrowUpToLine,
+  Download,
+  Info,
+  Pause,
+  Play,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { ApiError, type Connection } from "./api";
 import {
   cancelDownload,
+  downloadFirst,
+  pauseDownload,
+  resumeDownload,
   diskShortfall,
   isActive,
   parsePatterns,
@@ -55,22 +67,28 @@ import {
 const jobTone = (j: DownloadJob): StatusTone =>
   j.state === "failed"
     ? "failed"
-    : j.state === "running" || j.state === "queued"
-      ? "running"
-      : j.state === "done"
-        ? "done"
-        : "cancelled";
+    : j.state === "paused"
+      ? "queued"
+      : j.state === "running" || j.state === "queued"
+        ? "running"
+        : j.state === "done"
+          ? "done"
+          : "cancelled";
 
 const jobLabel = (j: DownloadJob) =>
   j.state === "queued"
-    ? t("downloads.state.queued")
+    ? j.queuePosition != null
+      ? t("downloads.state.queuedAt", { n: j.queuePosition + 1 })
+      : t("downloads.state.queued")
     : j.state === "running"
       ? t("downloads.state.running")
-      : j.state === "done"
-        ? t("downloads.state.done")
-        : j.state === "cancelled"
-          ? t("downloads.state.cancelled")
-          : t("downloads.state.failed");
+      : j.state === "paused"
+        ? t("downloads.state.paused")
+        : j.state === "done"
+          ? t("downloads.state.done")
+          : j.state === "cancelled"
+            ? t("downloads.state.cancelled")
+            : t("downloads.state.failed");
 
 export function percentDone(j: DownloadJob): number | null {
   return j.bytesTotal && j.bytesTotal > 0 && j.bytesDone != null
@@ -78,19 +96,53 @@ export function percentDone(j: DownloadJob): number | null {
     : null;
 }
 
+/** One icon action of a row, named for the repository it acts on. */
+function RowAction({
+  label,
+  repo,
+  busy,
+  onClick,
+  children,
+}: {
+  label: string;
+  repo: string;
+  busy: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      size="icon"
+      variant="ghost"
+      className="h-8 w-8"
+      disabled={busy}
+      aria-label={`${label} ${repo}`}
+      title={label}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+
 function JobRow({
   job,
   busy,
   onCancel,
   onResume,
+  onPause,
+  onFirst,
 }: {
   job: DownloadJob;
   busy: boolean;
   onCancel: (j: DownloadJob) => void;
   onResume: (j: DownloadJob) => void;
+  onPause: (j: DownloadJob) => void;
+  onFirst: (j: DownloadJob) => void;
 }) {
   const pct = percentDone(job),
     active = isActive(job),
+    paused = job.state === "paused",
     resumable = job.state === "cancelled" || job.state === "failed";
   // Everything that is not the row's own figures sits behind one info popover, so no row grows a second line.
   const notes = [
@@ -116,7 +168,15 @@ function JobRow({
       <Td label={t("downloads.col.repo")} className={ENTITY_CELL}>
         <Entity
           icon={<LocalModelIcon id={job.repo} size={28} />}
-          name={job.repo}
+          name={
+            // a phone has no room for the owner: without it the rows stay tellable apart
+            <>
+              <span className="hidden sm:inline">
+                {job.repo.slice(0, job.repo.indexOf("/") + 1)}
+              </span>
+              {job.repo.slice(job.repo.indexOf("/") + 1)}
+            </>
+          }
           title={job.repo}
           badges={
             job.revision ? (
@@ -171,7 +231,7 @@ function JobRow({
         className={NUM_CELL}
         data-testid="download-stats"
       >
-        {active || job.state === "done" ? (
+        {active || paused || job.state === "done" ? (
           <div className="relative ml-auto w-fit min-w-14 sm:min-w-28">
             <div>
               {isEmptyValue(job.bytesDone) && isEmptyValue(job.bytesTotal) ? (
@@ -212,7 +272,7 @@ function JobRow({
         className={`hidden md:table-cell ${NUM_CELL}`}
         title={t("downloads.rateTitle")}
       >
-        {active ? (
+        {active && job.state !== "queued" ? (
           <span>
             {rateText(job.rateBps)}
             <span className="ml-1.5 text-xs text-muted-foreground">
@@ -234,18 +294,35 @@ function JobRow({
           : "—"}
       </Td>
       <Td className="w-px whitespace-nowrap pl-1 text-right">
-        {active ? (
-          <Button
-            size="icon"
-            variant="ghost"
-            className="h-8 w-8"
-            disabled={busy}
-            aria-label={`${t("downloads.cancel")} ${job.repo}`}
-            title={t("downloads.cancel")}
-            onClick={() => onCancel(job)}
-          >
-            <X size={14} />
-          </Button>
+        {active || paused ? (
+          <div className="flex justify-end gap-0.5">
+            {job.state === "queued" && (job.queuePosition ?? 0) > 0 && (
+              <RowAction
+                label={t("downloads.first")}
+                repo={job.repo}
+                busy={busy}
+                onClick={() => onFirst(job)}
+              >
+                <ArrowUpToLine size={14} />
+              </RowAction>
+            )}
+            <RowAction
+              label={paused ? t("downloads.resume") : t("downloads.pause")}
+              repo={job.repo}
+              busy={busy}
+              onClick={() => (paused ? onResume(job) : onPause(job))}
+            >
+              {paused ? <Play size={14} /> : <Pause size={14} />}
+            </RowAction>
+            <RowAction
+              label={t("downloads.cancel")}
+              repo={job.repo}
+              busy={busy}
+              onClick={() => onCancel(job)}
+            >
+              <X size={14} />
+            </RowAction>
+          </div>
         ) : resumable ? (
           <Reasoned reason={busy ? t("downloads.busyReason") : null}>
             <Button
@@ -344,12 +421,25 @@ export default function Downloads({
       if (ok) setRepo("");
     });
   };
+  const act = async (
+    send: (c: Connection, id: string) => Promise<unknown>,
+    j: DownloadJob,
+  ) => {
+    try {
+      await send(connection, j.id);
+      polled.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e : new Error(String(e)));
+    }
+  };
   const resume = (j: DownloadJob) =>
-    void submit({
-      repo: j.repo,
-      ...(j.revision ? { revision: j.revision } : {}),
-      ...(j.patterns.length ? { allow_patterns: j.patterns } : {}),
-    });
+    j.state === "paused"
+      ? void act(resumeDownload, j)
+      : void submit({
+          repo: j.repo,
+          ...(j.revision ? { revision: j.revision } : {}),
+          ...(j.patterns.length ? { allow_patterns: j.patterns } : {}),
+        });
   const cancel = async (j: DownloadJob) => {
     try {
       await cancelDownload(connection, j.id);
@@ -530,6 +620,8 @@ export default function Downloads({
                   busy={pending}
                   onCancel={(x) => void cancel(x)}
                   onResume={resume}
+                  onPause={(j) => void act(pauseDownload, j)}
+                  onFirst={(j) => void act(downloadFirst, j)}
                 />
               ))}
             </Tbody>

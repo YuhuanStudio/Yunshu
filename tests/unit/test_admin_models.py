@@ -764,3 +764,47 @@ def test_hub_search_failure_is_a_clear_502(env):
     client, *_ = env
     r = client.get("/v1/yunshu/downloads/search", params={"q": "boom"})
     assert r.status_code == 502 and "cannot search the hub" in r.json()["detail"]
+
+
+def test_pause_keeps_the_job_and_resume_finishes_it(env):
+    client, hub, reg, tmp = env
+    hub.hold_after_first = True
+    job = client.post("/v1/yunshu/downloads", json={"repo": "org/tiny"}).json()
+    assert hub.first_chunk.wait(5)
+    client.post(f"/v1/yunshu/downloads/{job['id']}/pause")
+    hub.gate.set()
+    paused = wait_state(client, job["id"], ("paused",))
+    assert (
+        paused["finished"] is not None and paused["bytes_done"] < paused["bytes_total"]
+    )
+    written = hub.written
+    client.post(f"/v1/yunshu/downloads/{job['id']}/resume")
+    done = wait_state(client, job["id"], ("done",))
+    assert done["bytes_done"] == done["bytes_total"]
+    # the large file continued from its partial (the fake writes the finished config.json again, the hub does not)
+    assert hub.written == sum(len(b) for b in hub.files.values()) + len(CONFIG)
+    assert written < hub.written
+
+
+def test_a_waiting_download_can_be_made_next_and_cancelled_while_paused(env):
+    client, hub, reg, tmp = env
+    hub.hold_after_first = True
+    ids = [
+        client.post("/v1/yunshu/downloads", json={"repo": f"org/{n}"}).json()["id"]
+        for n in ("a", "b", "c")
+    ]
+    assert hub.first_chunk.wait(5)
+    get = lambda i: client.get(f"/v1/yunshu/downloads/{i}").json()
+    assert [get(i)["queue_position"] for i in ids] == [None, 0, 1]
+    client.post(f"/v1/yunshu/downloads/{ids[2]}/first")
+    assert [get(i)["queue_position"] for i in ids] == [None, 1, 0]
+    assert (
+        client.post(f"/v1/yunshu/downloads/{ids[1]}/pause").json()["state"] == "paused"
+    )
+    assert (
+        client.delete(f"/v1/yunshu/downloads/{ids[1]}").json()["state"] == "cancelled"
+    )
+    hub.gate.set()
+    for i in (ids[0], ids[2]):
+        wait_state(client, i, ("done",))
+    assert client.post("/v1/yunshu/downloads/nope/pause").status_code == 404

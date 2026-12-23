@@ -240,7 +240,7 @@ function RequestLane({
     >
       <div className="live-row-inner">
         <div
-          className={`${appear ? "live-appear " : ""}grid h-16 grid-cols-[minmax(0,1fr)_auto] grid-rows-[1.25rem_1rem] content-center items-center gap-x-4 gap-y-1`}
+          className={`${appear ? "live-appear " : ""}grid h-16 grid-cols-[minmax(0,1fr)_auto] grid-rows-[1.25rem_1rem] content-center items-center gap-x-4 gap-y-1 max-sm:gap-y-2`}
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <StatusIndicator className="shrink-0" status={phaseDot(phase)} />
@@ -299,6 +299,8 @@ function RequestLane({
               <Button
                 size="sm"
                 variant="secondary"
+                // on a phone the line under the row is close: the button stays within it
+                className="max-sm:h-6"
                 aria-label={t("overview.lane.cancel")}
                 onClick={() => {
                   void cancelRequest(connection, row.request_id).then(
