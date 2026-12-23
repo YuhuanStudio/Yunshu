@@ -228,8 +228,9 @@ def _detect_model_type(model_path: str) -> ModelType:
     except (json.JSONDecodeError, OSError):
         return ModelType.LLM
 
-    model_type = config.get("model_type", "").lower().replace("-", "_")
-    architectures = config.get("architectures", [])
+    # a converted checkpoint may carry null for either (CSM)
+    model_type = str(config.get("model_type") or "").lower().replace("-", "_")
+    architectures = config.get("architectures") or []
     name_lower = p.name.lower()
     if any(str(a).endswith("DraftModel") for a in architectures):
         # DFlash2DraftModel and friends: offered as a chat model they failed to load (12-15 console model menu)

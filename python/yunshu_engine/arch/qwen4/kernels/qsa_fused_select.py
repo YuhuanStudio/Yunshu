@@ -614,13 +614,15 @@ def plan_rows_selection(
     sparse_start = (topk + 1) * ratio
     dense_predicted = 0
     for cache, mask, pos in zip(caches, masks, positions, strict=True):
-        if (
-            type(cache) is not ql.QSAKVCache
-            or mask is not None
-            or pos is None
-            or pos.ndim != 2
-        ):
-            _plan_decline("row contract")
+        # named one by one: the counter is how a served engine says which of them it meets
+        if type(cache) is not ql.QSAKVCache:
+            _plan_decline("row contract: cache type")
+            return None
+        if mask is not None:
+            _plan_decline("row contract: mask")
+            return None
+        if pos is None or pos.ndim != 2:
+            _plan_decline("row contract: positions")
             return None
         padding_info = ql._qwen3_5_left_padding_info(cache)
         if padding_info is not None and padding_info[1] != 0:
@@ -628,7 +630,7 @@ def plan_rows_selection(
             return None
         past_index_len = getattr(cache, "index_offset", cache.offset)
         if isinstance(past_index_len, mx.array):
-            _plan_decline("row contract")
+            _plan_decline("row contract: traced offset")
             return None
         past = int(past_index_len)
         for probe in (past, past + width):
