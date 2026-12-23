@@ -84,13 +84,36 @@ export function ApiView({
         "",
     );
   }, [status]);
+  const [card, setCard] = useState<{
+    id: string;
+    max_input_tokens?: number;
+    context_length?: number;
+    max_tokens?: number;
+    yunshu?: { max_output_tokens?: number; context?: { length?: number } };
+  } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    setCard(null);
+    requestJson<{ data: NonNullable<typeof card>[] }>(connection, "/models", {
+      signal: controller.signal,
+    }).then(
+      (body) => setCard(body.data.find((item) => item.id === model) ?? null),
+      () => setCard(null),
+    );
+    return () => controller.abort();
+  }, [connection, model]);
   const locale = useLocale();
   // The descriptions are translated inside buildIntegrations, so the language is a dependency.
-  const context = status?.models.find((m) => m.id === model)?.context_length;
+  const context =
+    card?.max_input_tokens ??
+    card?.context_length ??
+    card?.yunshu?.context?.length ??
+    status?.models.find((m) => m.id === model)?.context_length;
+  const output = card?.max_tokens ?? card?.yunshu?.max_output_tokens;
   const integrations = useMemo(
-    () => buildIntegrations(root, model, context),
+    () => buildIntegrations(root, model, context, output),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [root, model, context, locale],
+    [root, model, context, output, locale],
   );
   return (
     <DashboardPage data-testid="api">
