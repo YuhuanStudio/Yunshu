@@ -392,7 +392,7 @@ export function Models({
                     >
                       {/* The cell is the state dot only (the word rides on its aria-label and tooltip); while loading, the
                         elapsed time sits on the same line and the bar hangs under it without adding height. */}
-                      <div className="relative flex w-full items-center justify-center gap-1.5">
+                      <div className="relative flex w-full flex-wrap items-center justify-center gap-1.5">
                         <StatusDot
                           tone={
                             model.error
@@ -431,7 +431,7 @@ export function Models({
                                 ? fit.verdict
                                 : undefined
                             }
-                            className={`absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap text-[10px] ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
+                            className={`basis-full whitespace-normal text-[10px] ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
                           >
                             {fit.verdict !== "unknown" ? fit.text : ""}
                           </span>
