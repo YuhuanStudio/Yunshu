@@ -1,0 +1,302 @@
+"""The Fish voice stack as a user meets it, on one throwaway server: Drama-3 speech, a clone of its own output and
+a saved voice (each transcribed back by the ASR model), a spoken question to a chat model that hears, and ten
+Realtime turns under semantic_vad (ATD) and ten under server_vad, sent at speaking pace.
+
+For each turn the time from the last spoken sample to the first audio of the reply, split into: the turn detector's
+decision (speech_stopped), the commit with its transcription (response.created), the model's first words, the rest
+of its reply, and the voice's first audio. A turn whose reply ATD had drafted ahead shows the later parts as
+nothing: they were made before the turn ended.
+
+The server is always killed. A failed step makes the exit nonzero after the others have run.
+"""
+
+import argparse
+import base64
+import json
+import statistics
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+TURNS = (
+    "What is seven plus five?",
+    "Which day comes right after Monday?",
+    "法国的首都是哪个城市？",
+    "How many legs does a spider have?",
+    "熟透的香蕉是什么颜色？",
+    "Please tell me one thing I should pack for a rainy trip.",
+    "星期一的下一天是星期几？",
+    "What color is the sky on a clear day?",
+    "蜘蛛有几条腿？",
+    "Thank you. Can you say goodbye in one sentence?",
+)  # fmt: skip
+PARTS = ("turn_detected", "committed", "first_words", "rest_of_reply", "voice")
+AUDIO = "response.output_audio.delta"
+WORDS = "response.output_audio_transcript.delta"
+
+
+def trim_silence(pcm: np.ndarray, floor: float = 0.01) -> np.ndarray:
+    """``pcm`` (float) without the quiet ends, so its last sample is the end of speech."""
+    loud = np.flatnonzero(np.abs(pcm) > floor)
+    return pcm[loud[0] : loud[-1] + 1] if loud.size else pcm[:0]
+
+
+def breakdown(spoken_end: float, events: list[tuple[float, str]]) -> dict:
+    """Milliseconds of each part between the end of speech and the first reply audio, from client event times."""
+
+    def first(kind: str) -> float | None:
+        return next((t for t, k in events if k == kind and t >= spoken_end), None)
+
+    stopped = first("input_audio_buffer.speech_stopped")
+    created = first("response.created")
+    words = first(WORDS)
+    audio = first(AUDIO)
+    if stopped is None or audio is None:
+        raise RuntimeError("no end of turn or no reply audio")
+    marks = [spoken_end, stopped]
+    for t in (created, words):
+        marks.append(min(max(t if t is not None else marks[-1], marks[-1]), audio))
+    # the reply's last words before the first audio: synthesis waits for them
+    before = [t for t, k in events if k == WORDS and marks[-1] <= t <= audio]
+    marks += [max(before, default=marks[-1]), audio]
+    out = {
+        name: round((b - a) * 1000)
+        for name, a, b in zip(PARTS, marks[:-1], marks[1:], strict=True)
+    }
+    out["total"] = round((audio - spoken_end) * 1000)
+    return out
+
+
+def medians(rows: list[dict]) -> dict:
+    keys = (*PARTS, "total")
+    return {k: statistics.median(r[k] for r in rows) for k in keys} if rows else {}
+
+
+def realtime_turns(url, token, model, session, clips) -> list[dict]:
+    """One socket, one turn per clip: sent at speaking pace, then silence until the reply is over."""
+    from websockets.sync.client import connect
+
+    rows = []
+    chunk = 4800  # 100 ms of 24 kHz PCM16
+    with connect(
+        f"{url.replace('http', 'ws')}/v1/realtime?model={model}",
+        additional_headers={"Authorization": f"Bearer {token}"},
+        max_size=None,
+    ) as ws:
+        ws.recv(timeout=60)
+        ws.send(json.dumps({"type": "session.update", "session": session}))
+        for i, pcm in enumerate(clips):
+            events: list[tuple[float, str]] = []
+            said, spoken_end, done, clock = "", None, False, time.perf_counter()
+            at = 0
+            while not done:
+                piece = pcm[at : at + chunk] if at < len(pcm) else bytes(chunk)
+                audio = base64.b64encode(piece).decode()
+                ws.send(
+                    json.dumps({"type": "input_audio_buffer.append", "audio": audio})
+                )
+                at += chunk
+                if spoken_end is None and at >= len(pcm):
+                    spoken_end = time.perf_counter() + 0.1 * len(piece) / chunk
+                clock += 0.1
+                while (left := clock - time.perf_counter()) > 0:
+                    try:
+                        ev = json.loads(ws.recv(timeout=left))
+                    except TimeoutError:
+                        break
+                    events.append((time.perf_counter(), ev["type"]))
+                    if ev["type"] == "error":
+                        raise RuntimeError(f"turn {i + 1}: {ev['error']}")
+                    if ev["type"] == WORDS:
+                        said += ev["delta"]
+                    done = done or (
+                        ev["type"] == "response.done"
+                        and ev["response"]["status"] == "completed"
+                    )
+                if at > len(pcm) + 90 * 48000:
+                    raise RuntimeError(f"turn {i + 1}: no reply in 90 s of silence")
+            row = breakdown(spoken_end, events)
+            row.update(turn=i + 1, question=TURNS[i], reply=said[:120])
+            rows.append(row)
+            print(json.dumps(row, ensure_ascii=False), flush=True)
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--drama", type=Path, required=True)
+    parser.add_argument("--asr", type=Path, required=True)
+    parser.add_argument("--chat", type=Path, required=True)
+    parser.add_argument("--atd", type=Path, required=True)
+    parser.add_argument(
+        "--hears", action="store_true", help="the chat model takes audio"
+    )
+    parser.add_argument("--out", type=Path, required=True, help="directory")
+    parser.add_argument("--scratch", type=Path, required=True)
+    parser.add_argument("--src", default=str(HERE.parents[1] / "python"))
+    args = parser.parse_args()
+
+    import httpx
+    from covaudit_session import Srv
+    from drama3_run import cer, speak, transcribe, wav_bytes
+    from realtime_audio_modes import as_bytes, pcm24
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    home = Path(tempfile.mkdtemp(prefix="live-", dir=args.scratch))
+    mdir = home / "models"
+    mdir.mkdir()
+    for m in (args.drama, args.asr, args.chat):
+        (mdir / m.name).symlink_to(m.resolve())
+    token = "live-check-token"
+    srv = Srv(
+        str(args.chat),
+        args.src,
+        home,
+        home / "server.log",
+        [f"YUNSHU_AUTH_TOKEN={token}", f"YUNSHU_REALTIME_TURN_MODEL={args.atd}"]
+        + (["YUNSHU_REALTIME_AUDIO_INPUT=direct"] if args.hears else []),
+        models_dir=str(mdir),
+        token=token,
+    )
+    result: dict = {"checks": {}, "turns": {}, "failed": []}
+
+    def check(name, ok, detail):
+        result["checks"][name] = detail
+        print(f"{'ok' if ok else 'FAILED'} {name}: {detail}", flush=True)
+        if not ok:
+            result["failed"].append(name)
+
+    try:
+        srv.wait_ready()
+        headers = {"Authorization": f"Bearer {token}"}
+        with httpx.Client(headers=headers, timeout=900) as client:
+            for m in (args.drama, args.asr, args.chat):
+                r = client.post(f"{srv.url}/v1/models/load", json={"model": m.name})
+                if r.status_code != 200:
+                    raise RuntimeError(f"load {m.name}: {r.status_code} {r.text[:300]}")
+
+            def said(name, row, text, lang):
+                wav = wav_bytes(row.pop("pcm"), row.pop("rate", 24000))
+                (args.out / f"{name}.wav").write_bytes(wav)
+                heard = transcribe(client, srv.url, args.asr.name, wav, lang)
+                check(name, cer(text, heard) <= 0.2, {**row, "heard": heard})
+                return wav
+
+            line = "The meeting moved to Thursday afternoon, so please bring the printed report."
+            body = {"model": args.drama.name, "input": line, "seed": 7}
+            own = said("speech", speak(client, srv.url, body), line, "en")
+            other = (
+                "I will water the plants tonight and lock the back door before I leave."
+            )
+            clone = {
+                "model": args.drama.name,
+                "input": other,
+                "ref_audio": base64.b64encode(own).decode(),
+                "ref_text": line,
+            }
+            said("clone", speak(client, srv.url, clone), other, "en")
+
+            voice = None
+            consent = client.post(
+                f"{srv.url}/v1/audio/voice_consents",
+                data={"name": "check", "language": "en"},
+                files={"recording": ("c.wav", own, "audio/wav")},
+            )
+            if consent.status_code == 200:
+                made = client.post(
+                    f"{srv.url}/v1/audio/voices",
+                    data={
+                        "name": "check",
+                        "consent": consent.json()["id"],
+                        "ref_text": line,
+                    },
+                    files={"audio_sample": ("v.wav", own, "audio/wav")},
+                )
+                voice = made.json().get("id") if made.status_code == 200 else None
+            check("enroll_voice", voice is not None, {"id_given": voice is not None})
+            if voice:
+                saved = {"model": args.drama.name, "input": other, "voice": voice}
+                said("saved_voice", speak(client, srv.url, saved), other, "en")
+
+            clips = []
+            for i, text in enumerate(TURNS):
+                r = client.post(
+                    f"{srv.url}/v1/audio/speech",
+                    json={
+                        "model": args.drama.name,
+                        "input": text,
+                        "voice": voice or "alloy",
+                        "seed": 11 + i,
+                    },
+                )
+                r.raise_for_status()
+                clips.append(as_bytes(trim_silence(pcm24(r.content))))
+
+            if args.hears:
+                wav = wav_bytes(clips[1], 24000)
+                audio = {"data": base64.b64encode(wav).decode(), "format": "wav"}
+                r = client.post(
+                    f"{srv.url}/v1/chat/completions",
+                    json={
+                        "model": args.chat.name,
+                        "temperature": 0,
+                        "max_tokens": 512,
+                        "messages": [
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "input_audio", "input_audio": audio}
+                                ],
+                            }
+                        ],
+                    },
+                )
+                answer = (
+                    r.json()["choices"][0]["message"]["content"]
+                    if r.status_code == 200
+                    else r.text[:300]
+                )
+                check(
+                    "spoken_question",
+                    r.status_code == 200 and "tuesday" in answer.lower(),
+                    {"answer": answer},
+                )
+
+        for kind in ("semantic_vad", "server_vad"):
+            session = {
+                "type": "realtime",
+                "output_modalities": ["audio"],
+                "instructions": "Answer in one short sentence, in the language of the question.",
+                "max_output_tokens": 1024,
+                "audio": {"input": {"turn_detection": {"type": kind}}},
+            }
+            if voice:
+                session["audio"]["output"] = {"voice": voice}
+            try:
+                rows = realtime_turns(srv.url, token, args.chat.name, session, clips)
+                result["turns"][kind] = {"median_ms": medians(rows), "rows": rows}
+                check(f"realtime_{kind}", len(rows) == len(TURNS), medians(rows))
+            except Exception as e:  # noqa: BLE001 - the other detector is still measured
+                check(f"realtime_{kind}", False, {"error": str(e)[:300]})
+        log = (home / "server.log").read_text(errors="replace")
+        check("atd_loaded", "Realtime turn model loaded" in log, {})
+    finally:
+        srv.kill()
+        (args.out / "server.log").write_bytes(
+            (home / "server.log").read_bytes()[-300_000:]
+        )
+        (args.out / "result.json").write_text(
+            json.dumps(result, ensure_ascii=False, indent=1)
+        )
+    if result["failed"]:
+        raise SystemExit(f"failed: {result['failed']}")
+
+
+if __name__ == "__main__":
+    main()
