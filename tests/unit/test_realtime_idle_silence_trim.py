@@ -84,28 +84,30 @@ class _Running:
 
 
 def test_short_utterance_during_active_response_survives_idle_trim(monkeypatch):
-    """Shorter than barge_in_min_ms: no barge-in, no commit at speech_stopped. The idle trim must
-    not cut the utterance away (it merges into the next turn) and its item id stays the one
-    announced; after the response ends the stale id is dropped with the trimmed audio."""
+    """A short detected utterance is queued even if the reply is still playing."""
     monkeypatch.setenv("YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES", "2000000")
     events = []
     s = _session(events)
     s._active_response = _Running()
-    s._pending_user_item_id = None
+    captured = []
+
+    async def capture(snapshot, **kwargs):
+        captured.append(snapshot)
+
+    def run(coro):
+        asyncio.get_running_loop().create_task(coro)
+
+    s._auto_commit_and_respond = capture
+    s._lane_run = run
     for _ in range(5):
         _append(s, SILENCE)
-    _append(s, SPEECH)  # 100 ms < 120 ms barge_in_min_ms
+    _append(s, SPEECH)
     announced = s._pending_user_item_id
-    assert announced
-    for _ in range(
-        40
-    ):  # > silence_duration_ms and far over the 2x pre-roll trim threshold
+    for _ in range(10):
         _append(s, SILENCE)
-    assert any(e.get("type") == "input_audio_buffer.speech_stopped" for e in events)
-    assert SPEECH in bytes(s._audio_buffer)
-    assert s._pending_user_item_id == announced
-    s._active_response = None  # response over: trimming resumes, stale id dropped
+    assert captured and SPEECH in captured[0][0]
+    assert captured[0][1] == announced
+    s._active_response = None
     for _ in range(10):
         _append(s, SILENCE)
     assert SPEECH not in bytes(s._audio_buffer)
-    assert s._pending_user_item_id is None
