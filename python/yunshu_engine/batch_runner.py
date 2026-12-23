@@ -53,6 +53,7 @@ from .memory_admission import (
     LEVEL_CRITICAL,
     MemoryBusyError,
 )
+from .round_driver.contracts import CHUNK_WAIT
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
     ConstraintProcessor,
@@ -469,6 +470,9 @@ class BatchRunner(SliceHost):
         # tier is sized once at load, so a disk that frees afterwards leaves a stale no-SSD tier.
         self._apc_budget_recheck: Any = None
         self._last_shed = 0.0
+        # (bytes, active memory before, when) of a shed not yet judged; no shedding before this time
+        self._shed_check: tuple[int, int, float] | None = None
+        self._shed_stalled_until = 0.0
         self.apc_manager = apc_manager
         self.feature_store = (
             None  # encoded images by content (runner_build, feature_cache)
@@ -2726,10 +2730,11 @@ class BatchRunner(SliceHost):
             job.idle_held_at = time.perf_counter()
         return decision
 
-    def _chunk_refusal(self, row: Any, tokens: int) -> Exception | None:
+    def _chunk_refusal(self, row: Any, tokens: int) -> Any:
         """Why ``row``'s next prefill chunk must not run (None: run it). Admission is a prediction and the host can
         shrink: the chunk's workspace (the K/V was reserved at the first span) has to fit what is free now, own caches
-        given back first; critical pressure counts on the second reading in a row."""
+        given back first; critical pressure counts on the second reading in a row. ``CHUNK_WAIT``: evicted checkpoints are
+        still with the SSD writer; ask again next step, for ``CHUNK_WAIT_S`` at most."""
         gate = self.memory_gate
         if gate is None:
             return None
@@ -2751,14 +2756,43 @@ class BatchRunner(SliceHost):
 
         # critical pressure gives caches back; only a chunk that does not fit ends a row
         if not short() and not twice:
+            row.memory_wait_until = 0.0
             return None
         freed = self.release_held_decode() if gate.held_bytes() else 0
-        shed = getattr(getattr(self, "apc_manager", None), "shed_ram", None)
-        if shed is not None:
-            freed += int(shed(need))
+        manager = getattr(self, "apc_manager", None)
+        shed = getattr(manager, "shed_ram", None)
+        coming = getattr(manager, "coming_bytes", lambda: 0)
+        until = getattr(row, "memory_wait_until", 0.0)
+        # what is already with the writer is not asked for again; a row that is waiting has asked
+        if shed is not None and not until and need > coming():
+            freed += int(shed(need - coming()))
         if freed:
             gate.forget()
+        if coming():
+            mx.clear_cache()
+            gate.forget()
+            now = time.monotonic()
+            if short() and (not until or now < until):
+                row.memory_wait_until = until or now + CHUNK_WAIT_S
+                return CHUNK_WAIT
+        # what was on its way did not come (too slow, or a running row holds it): what is still idle goes before a refusal
+        handed = short() and shed is not None and bool(shed(need))
+        if handed:
+            mx.clear_cache()
+            gate.forget()
+        if short() and coming():
+            # bytes are on their way: inside the deadline it goes on waiting; a shed made at the deadline gets one more
+            now = time.monotonic()
+            if not until or now < until:
+                row.memory_wait_until = until or now + CHUNK_WAIT_S
+                return CHUNK_WAIT
+            if handed and not getattr(row, "memory_wait_extended", False):
+                row.memory_wait_extended = True
+                row.memory_wait_until = now + CHUNK_WAIT_S
+                return CHUNK_WAIT
+        row.memory_wait_until = 0.0
         if not short():
+            row.memory_wait_extended = False
             return None
         if getattr(self, "yield_background", bool)():
             return None  # what is missing is being given back
@@ -2771,6 +2805,26 @@ class BatchRunner(SliceHost):
         # admission accepted this prompt, so what is missing was taken since (another model, another program): busy,
         # never "too long", which makes an agent compact for good
         return MemoryBusyError(detail, self.ledger.RETRY_AFTER_S)
+
+    def _judge_last_shed(self, now: float) -> None:
+        """Once, at the first tick after the last shed when nothing of it is still with the SSD writer: did memory come
+        back? If none did (a running request owns those buffers), the pressure path leaves the cache alone for a while.
+        A shed older than the writer's age limit is not judged: other things have moved the reading by then."""
+        from .apc_manager import COMING_MAX_S
+
+        check = getattr(self, "_shed_check", None)
+        if check is None:
+            return
+        shed_bytes, active, at = check
+        if now - at > COMING_MAX_S:
+            self._shed_check = None
+            return
+        if getattr(self.apc_manager, "coming_bytes", lambda: 0)():
+            return
+        self._shed_check = None
+        if active - mx.get_active_memory() < shed_bytes // 10:
+            self._shed_stalled_until = now + SHED_STALL_S
+            engagement.count("apc_shed_freed_nothing")
 
     def _shed_under_pressure(self) -> None:
         """Host memory is short: give encoded image features back (cheap to make again), then APC RAM entries (to SSD
@@ -2794,15 +2848,26 @@ class BatchRunner(SliceHost):
             except Exception as exc:
                 engagement.count("apc_budget_recheck_failed")
                 logger.warning("APC budget recheck failed (%s)", type(exc).__name__)
+        self._judge_last_shed(now)
         want = gate.pressure_shortfall()
         if want <= 0:
             return
+        if now < getattr(self, "_shed_stalled_until", 0.0):
+            host = getattr(gate, "host", lambda: None)()
+            if host is None or host.level < LEVEL_CRITICAL:
+                return
         if store is not None:
             want -= store.reclaim(want)
+        # what the writer still holds from the last shed is coming: ask only for the rest
+        want -= getattr(self.apc_manager, "coming_bytes", lambda: 0)()
         if want <= 0 or shed is None:
             return
+        active = (
+            mx.get_active_memory()
+        )  # before: files already on disk free inside the call
         freed = int(shed(want))
         if freed:
+            self._shed_check = (freed, active, now)
             gate.sheds += 1
             gate.shed_bytes += freed
             logger.warning(
@@ -3419,6 +3484,10 @@ _STOPPED = "the engine is unloading; the request was stopped"
 # pause between two looks at the host while a request waits with nothing else to run
 IDLE_HOLD_POLL_S = 0.05
 # Undelivered tokens a job may hold before it is cancelled (slow / stuck client).
+# the longest a row waits for the SSD writer before it ends for memory
+CHUNK_WAIT_S = 5.0
+# after a shed that gave no memory back, the pressure path leaves the cache alone this long
+SHED_STALL_S = 3.0
 OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
 # long (or at once when its follow-up arrives): a request sent right away does not wait on it

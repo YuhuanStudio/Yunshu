@@ -18,14 +18,14 @@ import {
   Terminal,
   type LucideIcon,
 } from "lucide-react";
-import type { Connection } from "./api";
+import { requestJson, type Connection } from "./api";
 import { ApiCatalog } from "./ApiCatalog";
 import { t, useLocale } from "./i18n/index.ts";
 import {
   LAUNCH_COMMAND,
   TOKEN_ENV,
   buildIntegrations,
-  serviceRoot,
+  engineRoot,
 } from "./integrations";
 import {
   CopyField,
@@ -51,7 +51,22 @@ export function ApiView({
   connection: Connection;
   engine: Engine;
 }) {
-  const root = serviceRoot(connection.baseUrl),
+  // the console process says which engine it fronts; without one the address in use is the engine's
+  const [engineUrl, setEngineUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    requestJson<{ engine_url?: unknown }>(connection, "/yunshu/console", {
+      signal: controller.signal,
+    }).then(
+      (body) =>
+        setEngineUrl(
+          typeof body.engine_url === "string" ? body.engine_url : null,
+        ),
+      () => setEngineUrl(null),
+    );
+    return () => controller.abort();
+  }, [connection]);
+  const root = engineRoot(connection.baseUrl, engineUrl),
     [models, setModels] = useState<string[]>([]),
     [model, setModel] = useState("");
   const status = engine.status;
@@ -71,10 +86,11 @@ export function ApiView({
   }, [status]);
   const locale = useLocale();
   // The descriptions are translated inside buildIntegrations, so the language is a dependency.
+  const context = status?.models.find((m) => m.id === model)?.context_length;
   const integrations = useMemo(
-    () => buildIntegrations(root, model),
+    () => buildIntegrations(root, model, context),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [root, model, locale],
+    [root, model, context, locale],
   );
   return (
     <DashboardPage data-testid="api">

@@ -53,6 +53,7 @@ def test_the_recorder_sends_no_key_on_the_console_routes_and_writes_none(keys, s
     assert sorted(p.name for p in path.parent.iterdir()) == [
         "keys.configured",
         "keys.json",
+        "keys.json.lock",
     ]
 
 

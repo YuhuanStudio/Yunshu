@@ -1,6 +1,7 @@
 import { pushedPayload } from "./push.ts";
 import { readGb } from "./byte-format.ts";
 import { failureMessage, statusMessage } from "./errors.ts";
+import { isAdminWrite, withAdminKey } from "./admin-key.ts";
 import { t } from "./i18n/index.ts";
 /** Small, typed client for Yunshu's same-origin `/v1` control/status routes. */
 export interface Connection {
@@ -267,10 +268,23 @@ function publicHttpMessage(
 }
 
 /** Fetch and parse one JSON API response with bearer auth, timeout and public errors. */
-export async function requestJson<T>(
+export function requestJson<T>(
   connection: Connection,
   path: string,
   options: RequestOptions = {},
+): Promise<T> {
+  return withAdminKey(
+    connection,
+    isAdminWrite(options.method ?? "GET", path),
+    (c) => requestOnce<T>(c, path, options),
+  );
+}
+
+/** `requestJson` for one attempt; a refused change is asked about and sent again by the caller. */
+async function requestOnce<T>(
+  connection: Connection,
+  path: string,
+  options: RequestOptions,
 ): Promise<T> {
   if (!options.method || options.method === "GET") {
     // The change feed already holds the answer: no request (see push.ts).

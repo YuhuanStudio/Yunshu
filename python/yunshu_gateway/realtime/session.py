@@ -230,6 +230,7 @@ class RealtimeSession:
     # (response id, task): a finished reply whose audio the transport is still playing
     _draining: tuple[str | None, asyncio.Task] | None = None
     _resp_fmt: str | None = None  # its output_audio_format, when the response set one
+    _resp_engine: Any = None  # writes the reply: session.model may change meanwhile
     _obuf_started: bool = False  # output_audio_buffer.started sent
     _obuf_cleared: bool = False  # the audio was cut (cancel / barge-in / clear)
     # Text generated so far for the active response (and whether it is out-of-band):
@@ -1235,18 +1236,14 @@ class RealtimeSession:
         self._active_modalities = modalities
 
     def _parse_tool_calls(
-        self, text: str, tools, *, cut: bool = False, lost: list | None = None
+        self, text: str, tools, *, engine, cut: bool = False, lost: list | None = None
     ) -> tuple[list, str]:
-        """Tool calls in the session model's formats (objects with ``name`` /
+        """Tool calls in the generating model's formats (objects with ``name`` /
         ``arguments``) and the text without their markup."""
         from types import SimpleNamespace
 
         from yunshu_engine.tool_format import parse_tool_output, tool_formats
 
-        try:
-            engine = self._resolve_engine()
-        except Exception:
-            engine = None
         calls, visible = parse_tool_output(
             text, tool_formats(engine), tools, cut=cut, lost=lost
         )
@@ -1261,6 +1258,8 @@ class RealtimeSession:
         oob: bool,
         cut: bool = False,
         lost: list | None = None,
+        *,
+        engine: Any,
     ) -> tuple[list[ConversationItem], str]:
         """Strip reasoning/tool markup from a completed generation and build the
         function_call items for any tool calls it contains. Returns
@@ -1284,7 +1283,7 @@ class RealtimeSession:
 
             try:
                 _, visible_text = extract_thinking(
-                    full_text, self._reasoning_model(snap_model)
+                    full_text, self._reasoning_model(snap_model, engine)
                 )
             except Exception:
                 visible_text = full_text
@@ -1297,7 +1296,7 @@ class RealtimeSession:
             # leak into the next turn's prompt, duplicate the call, and be
             # spoken). tool_choice="none" drops the calls themselves.
             calls, visible_text = self._parse_tool_calls(
-                visible_text, snap_tools, cut=cut, lost=lost
+                visible_text, snap_tools, engine=engine, cut=cut, lost=lost
             )
             if snap_tool_choice != "none" and calls:
                 tool_calls = calls
@@ -1453,7 +1452,7 @@ class RealtimeSession:
                 self._response_done_emitted = True
                 return
 
-            engine = self._resolve_engine()
+            engine = self._resp_engine = self._resolve_engine()
             if engine is None:
                 await self.send_event(
                     events._event(
@@ -1728,6 +1727,7 @@ class RealtimeSession:
                 cut=output_was_cut(
                     pipeline.state.finish_reason, pipeline.state.matched_stop
                 ),
+                engine=engine,
             )
             self._partial_text = _visible_text  # what TTS speaks (a cancel keeps it)
 
@@ -2063,7 +2063,7 @@ class RealtimeSession:
 
             from ..routers.omni import _get_omni_engine
 
-            eng = _get_omni_engine(self.registry)
+            eng = self._resp_engine = _get_omni_engine(self.registry)
 
             # Lifecycle open (flag set BEFORE the awaits so a cancel landing mid-send
             # still balances via _close_response_item — mirrors the cascade's R1 fix).
@@ -2193,6 +2193,7 @@ class RealtimeSession:
                     _snap_model,
                     _oob,
                     lost=_omni_lost,
+                    engine=eng,
                 )
             self._partial_text = _visible_text
 
@@ -2459,11 +2460,11 @@ class RealtimeSession:
         item.status = "in_progress"
         return item
 
-    def _reasoning_model(self, model_id: str | None) -> str | None:
+    def _reasoning_model(self, model_id: str | None, engine: Any) -> str | None:
         """What the reasoning parser is asked by: the served engine's model path (what its checkpoint declared is kept
         under it, so an alias or ``org/name`` id finds it, and two directories of one name stay apart), else the id."""
         with contextlib.suppress(Exception):
-            path = getattr(self._resolve_engine(), "_model_path", None)
+            path = getattr(engine, "_model_path", None)
             if path:
                 return str(path)
         return model_id
@@ -2479,7 +2480,7 @@ class RealtimeSession:
 
             with contextlib.suppress(Exception):
                 _, text = extract_thinking(
-                    text, self._reasoning_model(self.session.model)
+                    text, self._reasoning_model(self.session.model, self._resp_engine)
                 )
         early = self.conversation.get_item(item_id)
         if not text or (early is not None and early.status != "in_progress"):

@@ -2,6 +2,7 @@ import { IconConnection } from "./icon-connection";
 import {
   Fragment,
   Suspense,
+  useSyncExternalStore,
   useEffect,
   useRef,
   useState,
@@ -119,6 +120,16 @@ const ModelRail = lazyPart(() =>
 const Dashboard = lazyPage(() =>
   import("./Dashboard").then((m) => ({ default: m.Dashboard })),
 );
+const AdminKeyDialog = lazyPart(() => import("./AdminKeyDialog"));
+/** The dialog's code is fetched when a change is first refused. */
+function AdminKeyPrompt() {
+  const request = useSyncExternalStore(subscribeKeyRequest, pendingKeyRequest);
+  return request ? (
+    <Suspense fallback={null}>
+      <AdminKeyDialog />
+    </Suspense>
+  ) : null;
+}
 const Models = lazyPage(() =>
   import("./Models").then((m) => ({ default: m.Models })),
 );
@@ -135,6 +146,7 @@ const Settings = lazyPage(async () => {
 const ApiView = lazyPage(() =>
   import("./ApiAccess").then((m) => ({ default: m.ApiView })),
 );
+import { pendingKeyRequest, subscribeKeyRequest } from "./admin-key.ts";
 import { operationResult } from "./operation-result";
 const Diagnostics = lazyPage(() =>
   import("./Diagnostics").then((m) => ({ default: m.Diagnostics })),
@@ -837,6 +849,7 @@ export default function App() {
     <YunUIProvider adapters={adapters}>
       <SignalsProvider value={signals}>
         <Toaster position="bottom-center" offset={56} />
+        <AdminKeyPrompt />
         <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
           <a href="#main-content" className="skip-link" onClick={skipToMain}>
             {t("shell.nav.skip")}

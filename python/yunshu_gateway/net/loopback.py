@@ -10,6 +10,9 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import subprocess
+import sys
+import time
 
 
 def _split_host(value: str) -> str:
@@ -90,6 +93,29 @@ def is_this_machine_peer(host: str | None) -> bool:
     return is_loopback_peer(host) or is_own_address(host)
 
 
+# (read at, name): the Bonjour name can be changed in System Settings while the server runs
+_bonjour: list = [float("-inf"), ""]
+
+
+def _bonjour_name() -> str:
+    """macOS's LocalHostName (what ``<name>.local`` resolves), which may differ from ``gethostname()``."""
+    if sys.platform != "darwin":
+        return ""
+    if time.monotonic() - _bonjour[0] >= 300:
+        try:
+            out = subprocess.run(
+                ["/usr/sbin/scutil", "--get", "LocalHostName"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            name = out.stdout.strip().lower() if out.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            name = ""
+        _bonjour[:] = [time.monotonic(), name]
+    return str(_bonjour[1])
+
+
 def is_this_machine_name(value: str) -> bool:
     """A Host or Origin name that means this machine and that no other site can claim: loopback, one of its own
     addresses, or its own host name."""
@@ -98,4 +124,7 @@ def is_this_machine_name(value: str) -> bool:
     name = _split_host(value).strip("[]").rstrip(".").lower()
     own = socket.gethostname().lower().rstrip(".")
     short = own.split(".")[0]
-    return name in (own, short, f"{short}.local") or is_own_address(name)
+    if name in (own, short, f"{short}.local") or is_own_address(name):
+        return True
+    bonjour = _bonjour_name()
+    return bool(bonjour) and name == f"{bonjour}.local"

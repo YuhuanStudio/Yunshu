@@ -20,6 +20,9 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- A web page served from another address or port (a local web app on `http://localhost:3000`, say) can no longer change anything on the strength of running on this Mac: such a write is a 403 unless it carries an admin key. Programs without an `Origin` header and the console's own pages are unaffected. A local web app on another port that chats without a key uses the engine's port, not the console's. The Mac's Bonjour name (`<name>.local`) counts as this Mac.
+- Turning authentication off or changing the auth token through the settings API needs an admin key or the token, also on the Mac. In a terminal there, `yunshu config set` still works.
+- New: `yunshu keys list|create|revoke`.
 - **Yunshu now tells this Mac and your network apart.** Without an API key, phones and other computers can still chat with your models, but they no longer use your paid web search, run code (`python_tests` eval graders included) or call MCP servers, they no longer see this Mac's memory, disk and history, and they do not see what you stored. To allow the tools again, create an API key for that device, or set `YUNSHU_OPEN_LAN_TOOLS=1`. An `infer` key no longer reads the machine's state; use an `admin` key to manage Yunshu from another computer. If your old `console` key was admin-scope, the console makes an `infer` key (`console-browser`) for this Mac's browser and the agent; the old one stays valid until you revoke it on the Keys page.
 - Copying, deleting and pulling models from the console now ask for an admin key, also on the Mac.
 - `YUNSHU_HOME` (environment only) moves the state directory (keys, console tokens, stored objects, logs, config). Unset: `~/.yunshu`, as before.
@@ -76,6 +79,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
+
+- Two hosted MCP servers whose label and tool names spell the same function name (`a` + `b__c`, `a__b` + `c`) now get two different names, so a call runs the tool the model asked for.
 
 - Prompt cache with Claude Code: a tool call it sends back with its keys reordered, `replace_all: false` added to `Edit`, or trailing blanks stripped from the text of a file tool is rendered as the model wrote it, so the reply is no longer prefilled again from that call on. The model then reads trailing blanks that are not in the file, so a later edit that quotes them may not match.
 - `yunshu eval` no longer reports the 5 to 20 bundled questions per set as MMLU / GSM8K / HumanEval accuracy: it is a smoke check that prints correct / total. `--quick` (which changed nothing) is gone and `eval all` honors `--sample 0`.

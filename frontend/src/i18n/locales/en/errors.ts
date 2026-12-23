@@ -2,6 +2,12 @@ import type zh from "../zh-TW/errors.ts";
 import type { Shape } from "../../types.ts";
 
 const errors: Shape<typeof zh> = {
+  "adminKey.title": "This change needs an admin key",
+  "adminKey.body": "The server refused it with this connection's access. Create a key on the server's Mac, then paste it here.",
+  "adminKey.field": "Admin key",
+  "adminKey.submit": "Send again",
+  "adminKey.cancel": "Cancel",
+  "adminKey.refused": "That key was refused. It may be a different key or lack the admin scope.",
   "status.401": "Authentication failed. Check the access token.",
   "status.403": "You do not have permission for this action.",
   "status.404": "Not found. This engine version may not offer this endpoint.",
