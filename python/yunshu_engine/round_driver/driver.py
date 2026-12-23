@@ -3770,6 +3770,7 @@ class RoundDriver:
             except (
                 Exception
             ) as exc:  # this step's tokens are drawn: they go out first (B-533)
+                fallbacks.record("queued_step_failed", repr(exc))
                 self.batch.abort()
                 self._open = False
                 for r in rows:
