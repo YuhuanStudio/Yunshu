@@ -154,7 +154,9 @@ def test_an_idle_model_goes_and_the_user_is_answered(mac, way):
 
 
 @ways
-def test_the_smallest_that_is_enough_goes(mac, way):
+def test_the_smallest_that_is_enough_goes(mac, way, monkeypatch):
+    # under the ceiling all of a model counts already: nothing is added for what macOS may have compressed of it
+    monkeypatch.setattr(ma.HostAdmission, "perhaps_ours", lambda self: 5 * GB)
     mac.add("mine", 4 * GB)
     mac.add("small", 3 * GB)
     mac.add("big", 7 * GB)
@@ -216,9 +218,11 @@ def test_background_work_takes_no_model(mac, way):
         finally:
             current_priority.reset(token)
 
-    with pytest.raises(MemoryAdmissionError):
+    t = time.monotonic()
+    with pytest.raises(MemoryAdmissionError) as e:
         asyncio.run(main())
-    assert mac.gone == []
+    assert not isinstance(e.value, MemoryBusyError)  # as before: at once
+    assert time.monotonic() - t < 0.5 and mac.gone == []
 
 
 @ways
@@ -300,3 +304,30 @@ def test_a_load_that_leaves_no_room_for_a_request_tries_again_with_less(
         with pytest.raises(MemoryAdmissionError, match="no memory for a request"):
             asyncio.run(mac.manager.get_engine("new"))
         assert len(tries) == 1
+
+
+def test_nobody_uses_a_reading_from_before_an_unload():
+    """The real unload: the weights lease goes last, and whoever sees it gone reads the memory anew."""
+    ledger = memory_ledger.get_ledger()
+    manager = ModelManager(max_memory_bytes=None, kv_reserve_ratio=0.0)
+    manager.register_model(
+        "m", "/x/m", estimated_bytes=GB, model_type=ModelType.EMBEDDING
+    )
+    entry = manager._entries["m"]
+
+    class Stops(Engine):
+        async def stop(self):
+            now, _, names = manager._other_models(None)
+            assert (now, names) == (
+                GB,
+                "'m'",
+            )  # not in the pool any more, its memory still is
+
+    entry.is_loaded, entry.engine = True, Stops()
+    lease = entry.lease = ledger.reserve("model:m", Kind.WEIGHTS, GB)
+    before, seen = ma.HostAdmission._generation, []
+    release = lease.release
+    lease.release = lambda: seen.append(ma.HostAdmission._generation) or release()
+    assert asyncio.run(manager.unload_model("m"))
+    assert seen and seen[0] > before
+    assert manager._other_models(None) == (0, 0, "")
