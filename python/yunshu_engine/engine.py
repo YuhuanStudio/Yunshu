@@ -53,6 +53,7 @@ from .engine_stats import StatsMixin
 from .exceptions import EngineStoppedError
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
+    MemoryBusyError,
 )
 from .reasoning_parser import get_reasoning_parser
 from .types import EngineConfig
@@ -271,13 +272,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return
         # Always load on the MLX executor thread — required for mlx-vlm models
         # whose weights must share the same GPU stream as compute
-        loop = asyncio.get_running_loop()
-        load = loop.run_in_executor(
-            self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-            self.load,
-        )
+        from .memory_ledger import run_load
+
         try:
-            await load
+            await run_load(self._executor, self.load)
         except BaseException as exc:
             # load() failed or the start was cancelled: do NOT set _running=True, and release what the load built
             # (patches, tables, the model) so nothing outlives the engine nobody holds. A cancelled start leaves
@@ -459,6 +457,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             logger.error("load probe failed for %s", self._model_path, exc_info=True)
             with contextlib.suppress(Exception):
                 await self.stop()
+            if isinstance(exc, MemoryBusyError):
+                # no fault of the model: the client is told why, and to try again
+                raise MemoryBusyError(
+                    f"Loading '{self.model_name}': its test request {exc}",
+                    exc.retry_after_s,
+                ) from exc
             raise RuntimeError(
                 f"{self.model_name}: load probe: {type(exc).__name__}: {exc}"
             ) from exc
@@ -956,6 +960,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 str(mode),
                 state,
                 prompt_tokens,
+                # the rehearsal stores the conversation: under the request's own salt and adapter
+                {k: kwargs[k] for k in ("cache_salt", "lora_adapter") if kwargs.get(k)},
             )
         )
         self._rehearsal_task = task
@@ -969,6 +975,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         mode: str = "stride",
         state: next_turn.RehearsalState | None = None,
         prompt_tokens: int = 0,
+        request_kwargs: dict | None = None,
     ) -> None:
         loop = asyncio.get_running_loop()
         if state is None:
@@ -1030,7 +1037,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 enable_thinking=enable_thinking,
                 thinking_budget=None,
                 cancel_event=ev,
-                kwargs={},
+                kwargs=request_kwargs or {},
             )
             state.set_ids(ids)
             if manager is not None:
@@ -1420,6 +1427,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from mlx_vlm.apc_adapters import ADAPTER_SCHEMA_VERSION
 
         from yunshu_engine.apc.fingerprint import checkpoint_fingerprint
+        from yunshu_engine.apc.key_settings import numeric_settings_key
 
         prune = float(settings.get("YUNSHU_ESTREAM_PRUNE_COVERAGE"))
         # lossy expert pruning changes every hidden state: its cached states are not the unpruned model's (only when on,
@@ -1428,6 +1436,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             {
                 "estream_prune": round(prune, 4),
                 "estream_prune_mode": str(settings.get("YUNSHU_ESTREAM_PRUNE_MODE")),
+                "estream_prune_criterion": str(
+                    settings.get("YUNSHU_ESTREAM_PRUNE_CRITERION")
+                ),
             }
             if prune > 0.0
             else {}
@@ -1436,6 +1447,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._model_path,
             extra={
                 **pruned,
+                **numeric_settings_key(),
                 "kv_precision": self._kv_format,
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
                 "apc_layout": "exact_cache_v1",
@@ -1768,7 +1780,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if head_mode != "off" and settings.get("YUNSHU_MEMORY_ADMISSION"):
             import mlx.core as mx
 
-            from .memory_admission import GIB, default_reserve_bytes
+            from .memory_admission import GIB, default_reserve_bytes, host_room
 
             total = self._memory_total_bytes()
             reserve = settings.get("YUNSHU_MEMORY_RESERVE_GB")
@@ -1778,9 +1790,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 else default_reserve_bytes(total)
             )
             room = total - keep - int(mx.get_active_memory())
-            from .memory_admission import available_bytes
-
-            free = available_bytes()
+            free = host_room(squeeze=True)
             if (
                 free is not None
             ):  # what the host can still hand out, not just the ceiling arithmetic
@@ -1995,6 +2005,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         spec_decode: bool = False,
         logits_processors: list | None = None,
         lora_adapter: str | None = None,
+        cache_salt: str | None = None,
     ):
         """Yield ``(text, token_id, state, finish_reason, thinking_tokens, logprob)``.
 
@@ -2010,7 +2021,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             build_penalty_processors,
         )
         from .structural_tag import constrains_initial_output
-        from .text_utils import StopHoldbackBuffer, detok_segment
+        from .text_utils import StopHoldbackBuffer, detok_segment, final_segment
         from .text_utils import clean_special_tokens as _clean_special_tokens
 
         max_tokens = clamp_to_context(
@@ -2107,8 +2118,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         def drain_tail(reasoning: bool) -> tuple[str, bool]:
             """The text still held back at the end, and whether a stop string completed in
             it (only in the final detokenizer flush; stop strings never apply to reasoning)."""
-            detok.finalize()
-            last = _clean_special_tokens(detok_segment(detok))
+            last = _clean_special_tokens(final_segment(detok))
             if fed:
                 fed[-1] += len(last)  # the flushed bytes belong to the last token
             tail = holdback.feed(last) + holdback.flush()
@@ -2193,6 +2203,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             self._batch_runner.aiter_tokens(
                 input_ids,
                 adapter=lora_adapter,
+                cache_salt=cache_salt,
                 max_tokens=max_tokens,
                 temperature=temperature,
                 top_p=top_p,
@@ -2755,6 +2766,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             logit_bias=kwargs.get("logit_bias"),
             logits_processors=kwargs.get("logits_processors") or None,
             lora_adapter=kwargs.get("lora_adapter") or None,
+            cache_salt=kwargs.get("cache_salt") or None,
             json_schema=js,
             thinking_budget=tb,
             min_tokens=int(kwargs.get("min_tokens") or 0),
@@ -2799,6 +2811,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     def tokenizer(self) -> Any:
         """The loaded tokenizer (None before load)."""
         return getattr(self, "_tokenizer", None)
+
+    @property
+    def processor(self) -> Any:
+        """The loaded multimodal processor (None before load, and for a text model)."""
+        return getattr(self, "_processor", None)
 
     @property
     def hf_model(self) -> Any:

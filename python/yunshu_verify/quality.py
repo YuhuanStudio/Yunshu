@@ -24,14 +24,21 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import REPO_ROOT, abkld, diffrun, paths, quality_short, refcache
+from . import (
+    REPO_ROOT,
+    abkld,
+    diffrun,
+    paths,
+    quality_short,
+    quality_teacher,
+    refcache,
+)
 from .abrun import Arm, resolve_arm
 from .gpuq import Gpuq, InfraError
 
@@ -162,6 +169,7 @@ class Ctx:
         ""  # the reference scores every position of the windows: it serves every level
     )
     label: str = "quality"  # prefix of the capture jobs' gpuq labels
+    older_ref: str = ""  # why the exact teacher cannot serve this checkpoint: the older reference arm does
     mem_fixed: bool = False  # --mem-gb: declared as given, whatever was measured
     jobs: dict = field(default_factory=dict)  # job id -> description
 
@@ -274,8 +282,14 @@ BESIDE_PRODUCTION_GB = 32.0
 
 
 def submit_once(
-    ctx: Ctx, label: str, what: str, argv: list[str], timeout: float
+    ctx: Ctx,
+    label: str,
+    what: str,
+    argv: list[str],
+    timeout: float,
+    estimate: float | None = None,
 ) -> None:
+    estimate = estimate or ctx.mem
     jid = queued(ctx.gq, label)
     if jid:
         print(f"{what}: already queued {jid}", flush=True)
@@ -284,7 +298,7 @@ def submit_once(
             label,
             argv,
             timeout_min=timeout,
-            mem_gb=ctx.mem if ctx.mem_fixed else declared_gb(ctx.gq, argv, ctx.mem),
+            mem_gb=ctx.mem if ctx.mem_fixed else declared_gb(ctx.gq, argv, estimate),
             stall_min=10,
             priority=ctx.priority,
             cwd=REPO_ROOT,
@@ -292,7 +306,7 @@ def submit_once(
             # only speed measurements wait for an idle server) when they are small enough to fit beside it. 12-20 19:26 and
             # 19:35: 54 GB Qwen4 captures beside an 812K-token production turn ran the host out of Metal memory and failed the
             # user's turn twice, so a capture above BESIDE_PRODUCTION_GB waits for an idle server or a lead window.
-            serving_ok=ctx.mem <= BESIDE_PRODUCTION_GB,
+            serving_ok=max(ctx.mem, estimate) <= BESIDE_PRODUCTION_GB,
         )
         print(f"{what}: submitted {jid}", flush=True)
     ctx.jobs[jid] = what
@@ -455,7 +469,8 @@ def noise_file(ctx: Ctx) -> Path:
     """Whether the verdict rule holds on this checkpoint (``qrule.noise_check``). The older ``calibration-*.json`` files hold a critical value
     derived from one outlier; they are neither read nor changed."""
     _, _, qrule = _modules()
-    return ROOT / f"noise-{ctx.ident}-{ctx.corpus_sha}-r{qrule.VERSION}.json"
+    of = "" if ctx.older_ref else "-teacher"  # the reference it was checked with
+    return ROOT / f"noise-{ctx.ident}-{ctx.corpus_sha}-r{qrule.VERSION}{of}.json"
 
 
 def engagement(arm_dir: Path) -> dict:
@@ -499,20 +514,9 @@ def engagement(arm_dir: Path) -> dict:
     return out
 
 
-def tree_has_shared_prefix(tree: Path | None) -> bool:
-    """Whether a checkout registers YUNSHU_SHARED_PREFIX default ON (its arm must then show the shared restore counter on the long APC paths;
-    a tree that registers it off by default runs the ordinary per-row restore and is judged like the base)."""
-    f = Path(tree) / "python" / "yunshu_engine" / "settings.py" if tree else None
-    return bool(
-        f
-        and f.is_file()
-        and re.search(r'"YUNSHU_SHARED_PREFIX",\s*"bool",\s*True\b', f.read_text())
-    )
-
-
-def long_apc_engaged(path: str, eng: dict, need_shared: bool) -> str | None:
+def long_apc_engaged(path: str, eng: dict) -> str | None:
     """Why a long APC path did not run what it names: every request of its group restored >= 4096 tokens (the SSD cell from the SSD tier),
-    the concurrent cell had rows decoding together, and an arm that has the shared-prefix feature counted shared restores."""
+    and the concurrent cell had rows decoding together."""
     from kldcap import qplan
 
     kind, server = LONG_APC[path]
@@ -527,16 +531,14 @@ def long_apc_engaged(path: str, eng: dict, need_shared: bool) -> str | None:
     srv = (eng.get("by_server") or {}).get(server) or {}
     if kind == "apcshare" and srv.get("rows_shared_steps", 0) < qplan.MIN_SHARED_STEPS:
         return f"apcshare: rows decoded together in only {srv.get('rows_shared_steps', 0)} steps"
-    if need_shared and not (srv.get("yunshu_counters") or {}).get("apc_shared_restore"):
-        return f"{kind}: the shared restore never ran (counter apc_shared_restore is 0)"
     return None
 
 
-def engaged(path: str, eng: dict, need_shared: bool = False) -> str | None:
+def engaged(path: str, eng: dict) -> str | None:
     """None when ``path`` really ran what it names, else why not."""
     eng = {k: v for k, v in eng.items() if k not in ANNOTATIONS}
     if path in LONG_APC:
-        return long_apc_engaged(path, eng, need_shared)
+        return long_apc_engaged(path, eng)
     if path == "rows" and eng.get("rows_shared_steps", 0) < 100:
         return f"rows shared a decode batch in only {eng.get('rows_shared_steps', 0)} steps"
     if path == "spec" and eng.get("spec_windows", 0) < 100:
@@ -648,6 +650,7 @@ def run(a) -> int:
         ref_plan=ref_plan,
         label=getattr(a, "label", None) or "quality",
         mem_fixed=bool(a.mem_gb),
+        older_ref=quality_teacher.too_large(model) or "",
     )
     if "quality" not in ctx.label:
         raise InfraError(f"--label {ctx.label!r} must contain 'quality'")
@@ -716,17 +719,25 @@ def run(a) -> int:
     only = tuple(a.paths.split(",")) if a.paths else ()
     if cand and untraced(ctx, cand, only):
         cand.suffix = ".ran"
+    if only == ("short",) and ctx.older_ref:
+        print(f"INCONCLUSIVE: {ctx.older_ref}, and nothing else judges the short suite")
+        return EXIT["INCONCLUSIVE"]
     if only == ("short",) and a.calibrate:
         return quality_short.calibrate(a, ctx, base)
     if cand and only == ("short",):
         return quality_short.alone(a, ctx, [base, cand])
-    ref_root = ensure_ref(ctx, base_arm, everywhere)
+    ref_root = (
+        ensure_ref(ctx, base_arm, everywhere)
+        if ctx.older_ref
+        else quality_teacher.ensure(ctx, "main")
+    )
     for spec in need:
         ensure(ctx, spec, only)
     short = (
         cand is not None
         and (not only or "short" in only)
         and not getattr(a, "skip_short", False)
+        and not ctx.older_ref  # its judge is the teacher
     )
     main_jobs = dict(ctx.jobs)
     if short:
@@ -830,6 +841,9 @@ def check_noise(
         print(
             f"  {name:18} moves {100 * arm['moved']:5.1f} % of the tokens   largest t {t:5.2f}   {'FAIL on ' + ','.join(bad) if bad else 'ok'}"
         )
+    for name, arm in doc["arms"].items():
+        for line in near_limits(arm["paths"], "change", qrule):
+            print(f"{line} [{name}]")
     if not doc["perturbing"]:
         print(
             "INCONCLUSIVE: no neutral arm really perturbs this model (half of the tokens on most paths): its noise is unknown"
@@ -888,17 +902,11 @@ def judge_candidate(
     checked = json.loads(noise.read_text())
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
-    shared = tree_has_shared_prefix(cand.arm.path)
     per: dict = {}
     pairs: dict = {}
-    shared_on = any(
-        kv.split("=", 1) == ["YUNSHU_SHARED_PREFIX", "1"]
-        for kv in (getattr(a, "cand_env", None) or [])
-    )
     for p in qjudge.PATHS:
-        if p == "apc_shared_decode" and not shared_on:
-            # YUNSHU_SHARED_PREFIX is opt-in (off by default): without it the cell is three concurrent rows with private
-            # restores, the `rows` path's arithmetic, so it is not judged on its own (lead 12-16: it read nan / INCONCLUSIVE)
+        if p == "apc_shared_decode":
+            # three concurrent rows with private restores: the `rows` path's arithmetic, not judged on its own
             continue
         sb = qjudge.arm_scores(ref, dirs["base"], "id", p)
         sc = qjudge.arm_scores(ref, dirs["cand"], "id", p)
@@ -911,7 +919,7 @@ def judge_candidate(
         cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
         pairs[p] = (sb, sc)
         j = qrule.judge(cmp, p, ctx.level)
-        why = engaged(p, eng_c, need_shared=shared) or engaged(p, eng_b)
+        why = engaged(p, eng_c) or engaged(p, eng_b)
         if why and j.verdict != "FAIL":
             j.verdict, j.reason = "INCONCLUSIVE", why
         per[p] = dict(verdict=j.verdict, cmp=cmp, reason=j.reason, judged=j.doc())
@@ -929,9 +937,12 @@ def judge_candidate(
     if short_ref is None:
         brief_per["short"] = dict(
             verdict="INCONCLUSIVE",
-            reason="left out (--skip-short)"
-            if getattr(a, "skip_short", False)
-            else "not captured",
+            reason=ctx.older_ref
+            or (
+                "left out (--skip-short)"
+                if getattr(a, "skip_short", False)
+                else "not captured"
+            ),
         )
     elif short_bad:
         brief_per["short"] = dict(
@@ -1065,6 +1076,7 @@ def judge_candidate(
                 noise=noise.name,
                 rule=qrule.VERSION,
                 level=ctx.level,
+                reference="older arm" if ctx.older_ref else "teacher",
                 short_prompts={k: brief[k] for k in ("self", "restored")}
                 if brief
                 else None,
@@ -1104,12 +1116,40 @@ def _loss(x) -> str:
     return "" if x is None else f"{100 * x[0]:.1f}%/{100 * x[1]:.2f}"
 
 
+def near_limits(judged: dict[str, dict], level: str, qrule) -> list[str]:
+    """What passed with less than 5 % of a limit to spare: another draw of the same noise could decide otherwise. It says so and changes nothing."""
+    out = []
+    for p, j in judged.items():
+        if j["verdict"] != "PASS":
+            continue
+        if j["t"] >= 0.95 * qrule.C:
+            out.append(f"NEAR THE LIMIT: {p} ({j['cell']}) t {j['t']:.2f} of {qrule.C}")
+        margins = qrule.RELEASE_MARGIN if level == "release" else qrule.MARGIN
+        if p.startswith("short") or not j["upper"]:
+            continue  # the short suite has margins of its own
+        for name, got, most in zip(
+            ("KLD", "top-1"), j["upper"], margins[qrule.kind(p)], strict=True
+        ):
+            if got >= 0.95 * most:
+                out.append(
+                    f"NEAR THE LIMIT: {p} excludes a {name} loss above {100 * got:.2f} {'%' if name == 'KLD' else 'points'} (margin {100 * most:.2f})"
+                )
+    return out
+
+
 def report(
     a, ctx: Ctx, per: dict, overall: str, eng: dict, controls: dict, qrule
 ) -> None:
     print(
         f"quality {overall}  model={ctx.model.name}  level={ctx.level}  base={a.base} cand={a.cand}{'+' + a.cand_mode if a.cand_mode != 'base' else ''}"
     )
+    if ctx.older_ref:
+        print(
+            f"OLDER REFERENCE: exact in the attention and the GDN recurrence only, because {ctx.older_ref}. It can refuse arithmetic that is better"
+            + (": READ THIS FAIL BY HAND" if overall == "FAIL" else "")
+        )
+    else:
+        print("reference: the checkpoint in exact float32 (kldcap/teacher.py)")
     print(
         f"rule {qrule.VERSION}: FAIL above t {qrule.C} and {100 * qrule.FLOOR:.1f} % of the path's KLD; PASS only when the 95 % limit of the loss is under the margin"
     )
@@ -1131,6 +1171,8 @@ def report(
             f"{p:17}{m['tokens']:8d}{m['base']['kld']:10.5f}{m['cand']['kld']:10.5f}{m['base']['top1']:10.4f}{m['cand']['top1']:10.4f}{j['t']:6.2f}"
             f"  {_loss(j['upper']):>12}  {_loss(j['detects']):>12}  {x['verdict']:12} {note}"
         )
+    for line in near_limits({p: x["judged"] for p, x in per.items() if x.get("judged")}, ctx.level, qrule):  # fmt: skip
+        print(line)
     seen = [
         (x["judged"]["detects"], p)
         for p, x in per.items()
@@ -1162,6 +1204,6 @@ def report(
             got = sorted(c["cached"] for c in cells.values())
             tiers = sorted({str(c.get("tier")) for c in cells.values()})
             print(
-                f"engagement {kind}: {len(cells)} requests restored {got[0]}..{got[-1]} tokens (tiers {tiers}), shared restores counted "
-                f"{(srv.get('yunshu_counters') or {}).get('apc_shared_restore', 0)}, rows sharing a batch in {srv.get('rows_shared_steps', 0)} steps"
+                f"engagement {kind}: {len(cells)} requests restored {got[0]}..{got[-1]} tokens (tiers {tiers}), "
+                f"rows sharing a batch in {srv.get('rows_shared_steps', 0)} steps"
             )

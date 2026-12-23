@@ -280,6 +280,15 @@ export function requestJson<T>(
   );
 }
 
+/** Send using only the connection credential, even when this tab has a saved admin key. */
+export function requestJsonAsCaller<T>(
+  connection: Connection,
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  return requestOnce<T>(connection, path, options);
+}
+
 /** `requestJson` for one attempt; a refused change is asked about and sent again by the caller. */
 async function requestOnce<T>(
   connection: Connection,

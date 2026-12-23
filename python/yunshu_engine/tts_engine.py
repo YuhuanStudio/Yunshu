@@ -295,18 +295,60 @@ class TTSEngine(ModalityEngine):
             lock = self._codec_lock = asyncio.Lock()
         return lock
 
-    def _resolve_voice(self, voice: str | None) -> str | None:
-        """A model with local voice packs (Kokoro) takes a pack name: an OpenAI name maps to its pack and an unknown
-        name is the caller's error (400), not a missing-file 500 from the pipeline."""
+    _SAMPLING = ("temperature", "top_k", "top_p", "repetition_penalty", "max_tokens")
+
+    def check_options(self, **options: Any) -> None:
+        """ValueError for a sampling option the client set that this model's ``generate`` does not have: upstream
+        swallows it in ``**kwargs``, so the client changed a control and heard no difference."""
+        import inspect
+
+        if self._model is None:
+            return
+        have = inspect.signature(self._model.generate).parameters
+        ignored = [
+            name
+            for name in self._SAMPLING
+            if options.get(name) is not None and name not in have
+        ]
+        if ignored:
+            raise ValueError(
+                f"{self.model_name} has no {', '.join(ignored)}: leave it out"
+            )
+
+    def _speakers(self) -> list[str]:
+        model = self._model
+        got = getattr(model, "supported_speakers", None)
+        return [str(v) for v in got] if isinstance(got, (list, tuple)) else []
+
+    def _voice_packs(self) -> list[str]:
         root = getattr(self, "_model_path", "") or ""
         packs = _os.path.join(root, "voices")
-        if not voice or not root or "," in voice or not _os.path.isdir(packs):
-            return voice
-        have = {
+        if not root or not _os.path.isdir(packs):
+            return []
+        return sorted(
             f[: -len(".safetensors")]
             for f in _os.listdir(packs)
             if f.endswith(".safetensors")
-        }
+        )
+
+    def _resolve_voice(self, voice: str | None) -> str | None:
+        """A model with local voice packs (Kokoro) takes a pack name: an OpenAI name maps to its pack and an unknown
+        name is the caller's error (400), not a missing-file 500 from the pipeline."""
+        if not voice or "," in voice:
+            return voice
+        speakers = self._speakers()
+        if speakers and not self._voice_packs():
+            # a model with named speakers (Qwen3-TTS CustomVoice): OpenAI's voice names mean "any", so its first one
+            if voice.lower() in {v.lower() for v in speakers}:
+                return voice
+            if voice.lower() in self.OPENAI_VOICE_ALIASES:
+                return speakers[0]
+            raise ValueError(
+                f"unknown voice {voice!r}; available: {', '.join(speakers)}"
+            )
+        have = set(self._voice_packs())
+        if not have:
+            return voice
         if voice in have:
             return voice
         alias = self.OPENAI_VOICE_ALIASES.get(voice.lower())
@@ -392,7 +434,8 @@ class TTSEngine(ModalityEngine):
         )
         if _max_tokens is not None and not traits.own_token_limit:
             gen_kwargs["max_tokens"] = _max_tokens
-        gen_kwargs.update(kwargs)
+        self.check_options(temperature=temperature, **kwargs)
+        gen_kwargs.update({k: v for k, v in kwargs.items() if v is not None})
         set_language(gen_kwargs, gen_params, voice, text)
         await self.prepare_language(
             text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
@@ -560,7 +603,8 @@ class TTSEngine(ModalityEngine):
         )
         if _max_tokens is not None and not traits.own_token_limit:
             gen_kwargs["max_tokens"] = _max_tokens
-        gen_kwargs.update(kwargs)
+        self.check_options(temperature=temperature, **kwargs)
+        gen_kwargs.update({k: v for k, v in kwargs.items() if v is not None})
         set_language(gen_kwargs, gen_params, voice, text)
         await self.prepare_language(
             text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
@@ -712,6 +756,10 @@ class TTSEngine(ModalityEngine):
             from .kokoro_spacy import ensure_english_model
 
             await asyncio.to_thread(ensure_english_model)
+        elif code == "j":
+            from .kokoro_ja import ensure_japanese_reader
+
+            ensure_japanese_reader()
 
     def text_language(
         self,
@@ -743,7 +791,7 @@ class TTSEngine(ModalityEngine):
             model_voices = getattr(self._model, "voices", None)
             if isinstance(model_voices, (list, tuple)) and model_voices:
                 return list(model_voices)
-        return list(DEFAULT_VOICES)
+        return self._speakers() or self._voice_packs() or list(DEFAULT_VOICES)
 
     def get_stats(self) -> dict:
         with self._stats_lock:

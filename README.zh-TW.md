@@ -30,6 +30,8 @@ Yunshu 針對 Qwen3.8-27B、Qwen3.8-Flash-Next 與 Qwen4-35B-A3B 做過調校，
 - 支援工具呼叫、JSON schema、stop 字串、logprobs、推理輸出與取消請求。
 - 用 `yunshu launch` 就能直接使用 Claude Code、Codex 與 opencode。
 - 支援影像、音訊與影片輸入；語音轉文字、文字轉語音、OCR、圖像生成與 embeddings 可另外安裝擴充套件。
+- 透過 WebSocket 或 WebRTC 的即時語音，以及用 MiniMax-H3 生成影片。
+- 伺服器端的網路搜尋與抓取、程式碼執行與 MCP 工具。批次與評估排在互動請求之後執行。
 - 本機網頁 Console，可查看即時請求、模型、快取、記錄與 API 金鑰，並有聊天 Playground，以及在你的專案裡執行程式代理的 Agent 頁面。
 - 會管理記憶體：記憶體不足時請求會等待，或是附上原因直接拒絕，不會把 Mac 推進 swap。
 - 預設保護隱私：不蒐集使用分析，診斷資訊也不會包含提示詞。
@@ -44,7 +46,7 @@ uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstu
 yunshu doctor                                       # checks this Mac and says how to fix problems
 ```
 
-這會安裝最新的穩定版。想試用 `main` 上的預先發行版，加上 `--prerelease allow`。
+這會安裝最新的穩定版。想試用 `main` 上的預先發行版，加上 `--prerelease allow`。更新用 `uv tool upgrade yunshu`（`brew upgrade yunshu`）；移除時，若安裝過服務先執行 `yunshu service uninstall`，再 `uv tool uninstall yunshu`（`brew uninstall yunshu`）。
 
 ## 快速開始
 
@@ -132,6 +134,11 @@ Splash 在解碼與記憶體上領先兩者。完整的 18 項表格與測試方
 
 ```bash runnable
 yunshu serve -m <model>
+```
+
+那個終端機留給伺服器。請在另一個終端機開啟主控台，或把網址貼到瀏覽器：
+
+```bash
 open http://127.0.0.1:8100/console/
 ```
 

@@ -199,6 +199,31 @@ async def create_voice(request: Request):
     return public(record)
 
 
+def delete_record(identifier, prefix) -> None:
+    """Remove an enrollment and its recording; 404 when the caller cannot see it."""
+    record = get_record(identifier, prefix)
+    store = get_store()
+    store.delete("file_" + identifier[len(prefix) :])
+    store.delete(record["_recording"])
+
+
+@router.delete("/audio/voices/{voice_id}")
+async def delete_voice(voice_id: str, request: Request):
+    _check_permission(request, "can_infer")
+    with file_access_for(request):
+        await asyncio.to_thread(delete_record, voice_id, "voice_")
+    return {"id": voice_id, "object": "audio.voice", "deleted": True}
+
+
+@router.delete("/audio/voice_consents/{consent_id}")
+async def delete_consent(consent_id: str, request: Request):
+    """Withdrawing consent: voices enrolled with it can no longer be used (``reference_of`` checks it)."""
+    _check_permission(request, "can_infer")
+    with file_access_for(request):
+        await asyncio.to_thread(delete_record, consent_id, "cons_")
+    return {"id": consent_id, "object": "audio.voice_consent", "deleted": True}
+
+
 def reference_of(identifier, engine, ref_text=None) -> tuple[str, str | None]:
     """``(recording path, transcript)`` of a saved voice the caller may use, for a model that can clone it."""
     record = get_record(identifier, "voice_")

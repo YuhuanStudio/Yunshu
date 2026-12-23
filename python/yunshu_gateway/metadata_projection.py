@@ -33,6 +33,8 @@ def extras(raw):
         "gateway_admit",
         "engine_submit",
         "engine_admit",
+        "media_start",
+        "media_end",
         "template_start",
         "template_end",
         "apc_start",
@@ -40,10 +42,13 @@ def extras(raw):
         "prefill_start",
         "prefill_end",
         "first_decode",
+        "decode_end",
         "sse_first_flush",
     )
     durations = (
         "model_lease",
+        "media_prepare",
+        "decode",
         "gateway_admit",
         "engine_queue",
         "template_tokenize",

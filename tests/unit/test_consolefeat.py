@@ -218,6 +218,8 @@ def test_latency_fake_clock(client, monkeypatch):
         "prefill": 40.0,
         "first_decode": 10.0,
         "sse_first_flush": 10.0,
+        "media_prepare": None,
+        "decode": None,
     }
     missing = x.latency_breakdown(x.RequestInfo("missing", "POST", "/", arrived=10))
     assert all(v is None for v in missing["durations_ms"].values())

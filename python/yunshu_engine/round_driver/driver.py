@@ -50,6 +50,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
+from types import SimpleNamespace
 from typing import Any, cast
 
 import mlx.core as mx
@@ -76,11 +77,18 @@ from ..blocks.head import draw_logits, row_logprobs, top_logprobs_device
 from ..blocks.linear import ONE_ROW_HITS
 from ..blocks.speculative import Proposal, accept, commit_rows
 from ..cache_prefill import reserve_prompt_kv
-from ..constrained_spec import PENALTY_CONTEXT, forced_tokens, take_fault
+from ..constrained_spec import (
+    PENALTY_CONTEXT,
+    forced_tokens,
+    masks_every_row,
+    plan_tree,
+    take_fault,
+)
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
 from ..memory_admission import metal_oom_refusal
 from ..prompt_ids import ids_array
+from ..repeat_watch import RepeatWatch
 from ..serving.work_scheduler import (
     DECODE_EARLY_TOKENS,
     DECODE_FIRST_BURST_S,
@@ -508,6 +516,9 @@ class _Row:
     faulted: bool = False
     # its own processors or constraint raised: the row fails at its next event, the step goes on for the others
     code_fault: BaseException | None = None
+    repeat: RepeatWatch | None = (
+        None  # ends a looping reply (YUNSHU_REPEAT_STOP_TOKENS)
+    )
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
     # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
     inline_at: int = 0
@@ -580,12 +591,66 @@ def _row_broke(row: _Row, exc: BaseException) -> None:
     row.code_fault = exc
 
 
+def tree_targets(row: _Row, drawn: mx.array, shape, window: mx.array) -> tuple:
+    """A draft tree's target tokens and their logprobs from its logits ``[1, nodes, V]``, after the row's grammar and
+    processors: the grammar mask of every position on its path, then the processors one window row at a time in list
+    order for a generic row (as the serial step draws it), else the static bans here and the penalty in the keyed draw.
+    A raising matcher or processor is that row's own failure."""
+    guide = row.req.guide
+    try:
+        if guide is not None and masks_every_row(guide):
+            from ..tool_call_grammar import apply_bitmask
+
+            masks = plan_tree(
+                guide,
+                window.reshape(-1).tolist(),
+                shape.parents_array().tolist(),
+            )
+            drawn = apply_bitmask(drawn[0], masks)[None]
+        if row.generic:
+            drawn = window_processed(
+                row.req.processors,
+                drawn[0],
+                row.context,
+                row.generated,
+                window.reshape(-1).tolist(),
+                shape.parents_array().tolist(),
+            )[None]
+        else:
+            drawn = static_rows(row.req.processors, row.penalty, row.generated, drawn)
+    except Exception as exc:  # noqa: BLE001 - the request's own grammar or processor
+        _row_broke(row, exc)
+
+    def draw(penalty) -> tuple:
+        return cast(
+            tuple,
+            keyed_sampling.tree_target_rows(
+                drawn,
+                shape,
+                row.generated,
+                row.keyed,
+                SimpleNamespace(logprobs=row.req.logprobs),
+                penalty,
+                window,
+            ),
+        )
+
+    try:
+        return draw(None if row.generic else row.penalty)
+    except Exception as exc:  # noqa: BLE001 - the request's own penalty; the row is leaving either way
+        _row_broke(row, exc)
+        return draw(None)
+
+
 class RoundDriver:
     """Rows of one Qwen3.5-family target (projections converted to lane)."""
 
     copy_rows: Any = (
         None  # blocks.copy_draft.CopyRows when the layer certifies a copy chain
     )
+    tree_targets = staticmethod(
+        tree_targets
+    )  # the family drafters reach it through the driver they are handed
     copied_rows: frozenset[int] = frozenset()
     _one_row_seen = (
         0  # ONE_ROW_HITS at the last idle line (the line reports the burst's hits)
@@ -844,6 +909,9 @@ class RoundDriver:
             rates=[ACCEPT_PRIOR] * (MAX_DECODE_TOKENS - 1),
             context=list(req.ids),
             speech_tap=req.speech_tap,
+            repeat=RepeatWatch(limit)
+            if (limit := int(settings.get("YUNSHU_REPEAT_STOP_TOKENS")))
+            else None,
             drafting=draft,
             keyed=keyed,
             # a keyed row draws in the window branch (no ``_processed``) whether or not it drafts
@@ -1386,8 +1454,7 @@ class RoundDriver:
             getattr(c, "split_view", None) is not None and c.split_view() is not None
             for c in caches
         ):
-            # a row over a shared prefix: its checkpoint is a view of that prefix plus the row's own tail rows (a split
-            # capture, apc_manager._alias_or_clone); taking the row's buffers as a reference would merge them first
+            # a row with rows still in its decode tail: taking its buffers as a reference would merge them first
             return False
         size = 0
         for c in caches:
@@ -2760,6 +2827,7 @@ class RoundDriver:
         self._lazy_ids[id(row)] = lazy
         if lazy:
             self.lazy_heads += 1
+            engagement.count("mtp_head_prefill_deferred")
             logger.info(
                 "mtp head prefill deferred past the first token (lazy_heads=%d)",
                 self.lazy_heads,
@@ -3959,11 +4027,14 @@ class RoundDriver:
                 if rejected is not None:
                     self._fault_row(row, t, rejected, out)
                     break
-            finish = None
+            finish = stopped_by = None
             if t in self.stop_tokens:
                 finish = "stop"
             elif row.generated >= row.req.max_tokens:
                 finish = "length"
+            elif (watch := getattr(row, "repeat", None)) and watch.add(row.context):
+                engagement.count("repeat_stop")
+                finish, stopped_by = "length", "repeat"
             out.append(
                 Event(
                     row.req.handle,
@@ -3973,6 +4044,7 @@ class RoundDriver:
                     prompt_logprobs=row.prompt_scores
                     if row.generated == 1 and row.req.prompt_logprobs is not None
                     else None,
+                    stopped_by=stopped_by,
                 )
             )
             lp = (

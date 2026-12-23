@@ -20,6 +20,7 @@ import asyncio
 import contextlib
 import importlib.util
 import logging
+import re
 import sqlite3
 import time as _time
 from pathlib import Path
@@ -43,6 +44,7 @@ from .agent import orphans
 from .discovery import Discovery
 from .pause import Pause
 from .poller import FIELDS, Poller
+from .source_hash import source_dir, source_hash
 from .store import HistoryStore
 
 logger = logging.getLogger(__name__)
@@ -375,6 +377,17 @@ def create_app(
     app.include_router(agent)
     app.state.agent = agent.state  # type: ignore[attr-defined]
 
+    # Pin the identity of the build served when this process started.
+    try:
+        shell = (static_dir or default_static_dir()).joinpath("index.html").read_text()
+        match = re.search(r'<meta name="yunshu-build" content="([^"<>]+)"', shell)
+        console_build = match.group(1) if match else None
+        built = re.search(r'<meta name="yunshu-source" content="([0-9a-f]+)"', shell)
+        built_from = built.group(1) if built else None
+    except OSError:
+        console_build = built_from = None
+    checkout = source_dir(static_dir or default_static_dir()) if built_from else None
+
     # ── local answers (work with the engine down) ───────────────────────
     @app.get("/v1/yunshu/console")
     async def console_state(request: Request) -> dict:
@@ -382,6 +395,10 @@ def create_app(
         state = poller.state() if poller is not None else {"up": None}
         return {
             "object": "yunshu.console",
+            "build_id": console_build,
+            # a source checkout edited after the last `pnpm build`
+            "build_stale": checkout is not None
+            and await asyncio.to_thread(source_hash, checkout) != built_from,
             "recording": store is not None,
             "store": (
                 {
@@ -456,6 +473,8 @@ def create_app(
             "object": "list",
             "enabled": True,
             "limited": bool(poller is not None and poller.limited),
+            # finished requests the recorder could not read before the engine's ring dropped them
+            "missed": poller.requests_missed if poller is not None else 0,
             **page,
         }
 
@@ -832,15 +851,21 @@ def build_from_settings(
     from yunshu_common.local_address import is_this_machine
 
     # The credential `yunshu service install` left for a keyed engine is the last resort.
-    token = (
-        settings.get("YUNSHU_CONSOLE_ENGINE_TOKEN")
-        or (settings.get("YUNSHU_AUTH_TOKEN") if is_this_machine(url) else None)
-        or (read_console_token() if is_this_machine(url) else None)
-    )
-    lent: Any = token
-    collector: Any = token
-    if is_this_machine(url):
-        creds = credentials.Credentials(token, settings.get("YUNSHU_AUTH_TOKEN"))
+    local = is_this_machine(url)
+
+    def token() -> str | None:
+        return (
+            settings.get("YUNSHU_CONSOLE_ENGINE_TOKEN")
+            or (settings.get("YUNSHU_AUTH_TOKEN") if local else None)
+            or (read_console_token() if local else None)
+        )
+
+    lent: Any = None if local else token()
+    collector: Any = lent
+    if local:
+        creds = credentials.Credentials(
+            token, lambda: settings.get("YUNSHU_AUTH_TOKEN")
+        )
         collector = creds.recorder
         lent = creds.lent
 

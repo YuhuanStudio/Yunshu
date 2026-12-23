@@ -23,7 +23,9 @@ export default function PlaygroundSampling({
   onChange: (next: Sampling) => void;
 }) {
   const set = Object.keys(value).length;
-  const [open, setOpen] = useState(set > 0);
+  // open when something is set (a model's default may arrive after the first render), until the user says
+  const [chosen, setOpen] = useState<boolean | null>(null);
+  const open = chosen ?? set > 0;
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger asChild>

@@ -560,15 +560,15 @@ def test_readiness_probe_sends_the_session_bearer(monkeypatch):
     )
     srv.wait_ready(timeout=5)
     assert srv.model_id == "fake-model"
-    assert seen["http://127.0.0.1:1/v1/models"] == {
+    probe = {"X-Yunshu-Internal": "1"}  # stays out of the latency figures
+    assert seen["http://127.0.0.1:1/v1/models"] == probe | {
         "Authorization": "Bearer verify-token-fixture"
     }
-    assert (
-        seen["http://127.0.0.1:1/health/ready"] or {}
-    ) == {}  # /health/ready is public: no header needed
+    # /health/ready is public: no credential
+    assert seen["http://127.0.0.1:1/health/ready"] == probe
 
 
-def test_readiness_probe_sends_no_header_without_a_token(monkeypatch):
+def test_readiness_probe_sends_no_credential_without_a_token(monkeypatch):
     seen = {}
 
     def fake_get(url, **kw):
@@ -583,4 +583,4 @@ def test_readiness_probe_sends_no_header_without_a_token(monkeypatch):
     srv = _stub_server({})
     assert srv.token is None
     srv.wait_ready(timeout=5)
-    assert all((h or {}) == {} for h in seen.values())
+    assert all("Authorization" not in (h or {}) for h in seen.values())

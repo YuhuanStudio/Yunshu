@@ -143,7 +143,7 @@ def request(url, path, body, timeout=1800):
 
 
 def free_port():
-    for port in range(18990, 19000):
+    for port in range(18990, 18999):
         with socket.socket() as sock:
             try:
                 sock.bind(("127.0.0.1", port))

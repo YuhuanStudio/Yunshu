@@ -30,6 +30,10 @@ description: 請求沒帶 temperature、top_p、top_k 與懲罰項時採用的�
 
 數值抄自 Hugging Face 模型卡（一般任務的組合，不採用卡上的程式碼組合）。其他模型依序落到 `generation_config.json`、API 預設。
 
+## 結束一直重複的回覆
+
+預設關閉，因為它會改變輸出。設定 `YUNSHU_REPEAT_STOP_TOKENS=N` 後，同一段內容在 `N` 個 token 內重複至少三次的回覆會結束，`finish_reason` 為 `"length"`，`x_yunshu.stopped_by` 為 `"repeat"`。建議值 512；太小會切掉有很多相同行的程式碼與表格。
+
 ## 查看與修改
 
 - 每個回應都有 `x_yunshu.sampling`：數值、模式、判定模式的原因，以及每個欄位的來源（`request`、`model_card`、`generation_config`、`api_default`）。

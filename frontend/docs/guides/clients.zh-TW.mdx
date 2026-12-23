@@ -15,7 +15,7 @@ Yunshu 在 `/v1` 下提供 OpenAI API，並在 `/v1/messages` 提供 Anthropic M
 使用 `--auth-token` 時，金鑰可以用 `Authorization: Bearer <token>`（OpenAI 用戶端）或 `x-api-key: <token>`（Anthropic 用戶端）傳入。請見[驗證與 API 金鑰](/docs/guides/auth-and-keys)。
 
 <Callout type="warn">
-`yunshu serve` 預設綁定 `127.0.0.1`。若要從其他機器或 Docker 容器連線，請以 `--host 0.0.0.0 --auth-token <secret>` 啟動。在非 loopback 位址上未設定 token 就提供服務時，會印出警告。
+`yunshu serve` 預設綁定 `127.0.0.1`。若要從其他機器或 Docker 容器連線，請以 `--host 0.0.0.0 --auth-token <secret>` 啟動。沒有 token 也沒有 API 金鑰時，伺服器拒絕在非 loopback 位址啟動（`--allow-unauthenticated` 可覆寫）。
 </Callout>
 
 ## 呼叫伺服器

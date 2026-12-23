@@ -156,10 +156,8 @@ def test_window_routing_is_topk_renormalized_and_sorted():
     import numpy as np
 
     rng = np.random.default_rng(0)
-    logits = mx.array(rng.standard_normal((3, 32)).astype("float32")).astype(
-        mx.bfloat16
-    )
-    picks, scores = od._window_routing(logits, 8)
+    logits = mx.array(rng.standard_normal((3, 32)).astype("float32"))
+    picks, scores = od._window_routing(logits, 8, mx.bfloat16)
     lg = np.array(logits.astype(mx.float32))
     probs = np.exp(lg - lg.max(-1, keepdims=True))
     probs /= probs.sum(-1, keepdims=True)
@@ -221,7 +219,7 @@ def test_draft_hc_calls_are_counted_apart_from_the_main_path():
 def test_window_routing_ties_resolve_to_the_highest_expert_like_the_fused_router():
     import numpy as np
 
-    logits = mx.zeros((2, 128), dtype=mx.bfloat16)  # every probability equal
-    picks, scores = od._window_routing(logits, 8)
+    logits = mx.zeros((2, 128), dtype=mx.float32)  # every probability equal
+    picks, scores = od._window_routing(logits, 8, mx.bfloat16)
     assert np.array(picks[0]).tolist() == list(range(127, 119, -1))
     assert np.allclose(np.array(scores.astype(mx.float32)), 1 / 8, atol=1e-3)

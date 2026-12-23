@@ -91,7 +91,7 @@ def scoring_max_length(config: dict, tokenizer_max_length=None) -> int:
 
 
 def scoring_kind(config: dict, model_path: str) -> str | None:
-    architectures = config.get("architectures", [])
+    architectures = config.get("architectures") or []
     if any(a.endswith("ForSequenceClassification") for a in architectures):
         return "head"
     if (

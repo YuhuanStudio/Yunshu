@@ -346,6 +346,21 @@ def _console_loaded() -> bool:
     return _launchctl("print", _console_target()).returncode == 0
 
 
+def _bootout(target: str) -> None:
+    """Unload a job and wait until launchd has forgotten it. ``bootout`` returns while the engine is still draining, and a
+    ``bootstrap`` of the same label in that window fails, so an upgrade over a busy service would end with no service."""
+    _launchctl("bootout", target)
+    bound = stop_budget.exit_timeout_seconds()
+    deadline = time.monotonic() + bound
+    while _launchctl("print", target).returncode == 0:
+        if time.monotonic() >= deadline:
+            fail(
+                f"{target} is still loaded {bound} s after bootout; nothing else was changed. "
+                "Look at `yunshu service status` and try again."
+            )
+        time.sleep(0.5)
+
+
 def _wait_until_up(url: str, seconds: float) -> tuple[bool, str | None]:
     """Watch a just-started engine: ``(healthy, exit code if it died)``."""
     deadline = time.monotonic() + seconds
@@ -595,9 +610,9 @@ def install(
                     code=2,
                 )
     if running:
-        _launchctl("bootout", _target())
+        _bootout(_target())
     if console_running:
-        _launchctl("bootout", _console_target())
+        _bootout(_console_target())
     dest.parent.mkdir(parents=True, exist_ok=True)
     log_file().parent.mkdir(parents=True, exist_ok=True)
     if added:
@@ -683,12 +698,12 @@ def uninstall():
     dest = _plist()
     console_dest = _console_plist()
     if _console_loaded():
-        _launchctl("bootout", _console_target())
+        _bootout(_console_target())
     if console_dest.exists():
         console_dest.unlink()
     was_loaded = _loaded()
     if was_loaded:
-        _launchctl("bootout", _target())
+        _bootout(_target())
     removed = dest.exists()
     if removed:
         dest.unlink()
@@ -743,9 +758,9 @@ def start():
 def stop():
     """Stop the service until the next login (or `yunshu service start`)."""
     if _console_loaded():
-        _launchctl("bootout", _console_target())
+        _bootout(_console_target())
     if _loaded():
-        _launchctl("bootout", _target())
+        _bootout(_target())
     emit({"stopped": True}, human=lambda: console.print("[green]✓ Stopped[/]"))
 
 

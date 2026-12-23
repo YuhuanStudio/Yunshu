@@ -423,6 +423,32 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+/** The engine's "no memory yet" refusal says how long to wait (`x_yunshu.retry_after_s`). */
+export class MemoryBusy extends Error {
+  readonly retryAfterS: number;
+  constructor(message: string, retryAfterS: number) {
+    super(message);
+    this.retryAfterS = retryAfterS;
+    this.name = "MemoryBusy";
+  }
+}
+
+function busyAfter(error: unknown): number | undefined {
+  const e = obj(error);
+  const x = obj(e?.x_yunshu);
+  if (e?.code !== "memory_busy" && x?.reason !== "memory_busy") return;
+  const s = num(x?.retry_after_s);
+  return s !== undefined && s > 0 ? s : undefined;
+}
+
+function streamError(error: unknown, fallback: string): Error {
+  const message = `OpenAI stream error: ${errorMessage(error, fallback)}`;
+  const after = busyAfter(error);
+  return after === undefined
+    ? new Error(message)
+    : new MemoryBusy(message, after);
+}
+
 /** A `url_citation` / `web_search_result_location` entry as a source (nothing without a link). */
 export function citationSource(value: unknown): WebSource | undefined {
   const c = obj(value);
@@ -472,8 +498,9 @@ function handleResponsesEvent(
 ): boolean {
   if (type === "error" || type === "response.failed") {
     const response = obj(record.response);
-    throw new Error(
-      `OpenAI stream error: ${errorMessage(record.error ?? response?.error ?? record.message, JSON.stringify(record))}`,
+    throw streamError(
+      record.error ?? response?.error ?? record.message,
+      JSON.stringify(record),
     );
   }
   if (type === "response.output_text.delta" && typeof record.delta === "string")
@@ -566,10 +593,7 @@ function handleMessagesEvent(
   state: MessagesState,
   onDelta: (delta: CompletionDelta) => void,
 ): boolean {
-  if (type === "error")
-    throw new Error(
-      `OpenAI stream error: ${errorMessage(record.error, JSON.stringify(record))}`,
-    );
+  if (type === "error") throw streamError(record.error, JSON.stringify(record));
   if (type === "message_start") {
     const usage = obj(obj(record.message)?.usage);
     const cached = num(usage?.cache_read_input_tokens) ?? 0;
@@ -732,6 +756,7 @@ export function describeStreamError(error: unknown): {
 
 async function httpError(response: Response): Promise<Error> {
   let detail = "";
+  let busy: number | undefined;
   try {
     const text = await response.text();
     if (text) {
@@ -740,6 +765,7 @@ async function httpError(response: Response): Promise<Error> {
         if (payload && typeof payload === "object") {
           const record = payload as Record<string, unknown>;
           const error = record.error;
+          busy = busyAfter(error);
           if (typeof error === "string") detail = error;
           else if (
             error &&
@@ -758,6 +784,7 @@ async function httpError(response: Response): Promise<Error> {
     // The status and statusText still provide a useful error if the body is unreadable.
   }
 
+  if (busy !== undefined) return new MemoryBusy(detail, busy);
   const retryAfter = Number(response.headers.get("retry-after"));
   return new StreamHttpError(
     response.status,
@@ -830,22 +857,8 @@ export async function streamCompletion(
     }
 
     if (type === "error") {
-      const record =
-        payload && typeof payload === "object"
-          ? (payload as Record<string, unknown>)
-          : undefined;
-      const error = record?.error;
-      const message =
-        error &&
-        typeof error === "object" &&
-        typeof (error as Record<string, unknown>).message === "string"
-          ? ((error as Record<string, unknown>).message as string)
-          : typeof error === "string"
-            ? error
-            : typeof record?.message === "string"
-              ? record.message
-              : data;
-      throw new Error(`OpenAI stream error: ${message}`);
+      const record = obj(payload);
+      throw streamError(record?.error ?? record?.message, data);
     }
 
     if (!payload || typeof payload !== "object") return;
@@ -859,18 +872,8 @@ export async function streamCompletion(
       if (finished) receivedDone = true;
       return;
     }
-    if (record.error != null) {
-      const error = record.error;
-      const message =
-        error &&
-        typeof error === "object" &&
-        typeof (error as Record<string, unknown>).message === "string"
-          ? ((error as Record<string, unknown>).message as string)
-          : typeof error === "string"
-            ? error
-            : JSON.stringify(error);
-      throw new Error(`OpenAI stream error: ${message}`);
-    }
+    if (record.error != null)
+      throw streamError(record.error, JSON.stringify(record.error));
 
     const usage = parseUsage(record);
     if (usage) onDelta({ usage });

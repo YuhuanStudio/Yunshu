@@ -8,10 +8,14 @@ from __future__ import annotations
 
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 
 class RequestCommon(BaseModel):
+    # Set by the server on a request it makes itself (a compaction summary): the turn renders as the conversation's own
+    # turns do (tools included, so the prefix cache holds it) and answers in text, opened with this.
+    _answer_only: str = PrivateAttr(default="")
+
     # Extra samplers, named as llama.cpp's server names them; ``None`` = off / the engine default (the arithmetic
     # is yunshu_engine/sampler_math.py). Every protocol that inherits this takes them as top-level fields.
     typical_p: float | None = Field(
@@ -57,3 +61,15 @@ class RequestCommon(BaseModel):
         """max_completion_tokens if set, else max_tokens (OpenAI SDK compat)."""
         mct = getattr(self, "max_completion_tokens", None)
         return cast(int, mct if mct is not None else self.max_tokens)  # type: ignore[attr-defined]
+
+
+def answer_only_extra(req, thinking: bool | None) -> dict:
+    """The engine passthrough of ``_answer_only``. ``thinking``: the mode this request's conversation renders in
+    (None: the engine default), which the prefix keeps: a Messages request without ``thinking`` renders it off."""
+    opening = getattr(req, "_answer_only", "")
+    if not opening:
+        return {}
+    flag: dict = {"prefill": opening}
+    if thinking is not None:
+        flag["prefix_thinking"] = thinking
+    return {"chat_template_kwargs": {"yunshu_answer_now": flag}}

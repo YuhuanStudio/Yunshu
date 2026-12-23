@@ -153,7 +153,14 @@ def sample_row() -> dict[str, float | None]:
     row["decode_tps"] = round(decode, 1) if any_decode else None
     row["prefill_tps"] = round(prefill, 1) if any_prefill else None
     window = [e for e in registry.recent(60.0) if e.get("modality") in (None, "text")]
-    ttfts = [e["ttft_ms"] for e in window if e.get("ttft_ms") is not None]
+    # latency of what a person waits for: a background request queues on purpose, and our probes are not traffic
+    ttfts = [
+        e["ttft_ms"]
+        for e in window
+        if e.get("ttft_ms") is not None
+        and e.get("class") != "background"
+        and not e.get("internal")
+    ]
     row["ttft_p50_ms"] = percentile(ttfts, 0.5)
     row["ttft_p95_ms"] = percentile(ttfts, 0.95)
     row["prompt_tokens_per_s"] = (

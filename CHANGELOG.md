@@ -22,6 +22,15 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- New: `DELETE /v1/audio/voices/{id}` and `DELETE /v1/audio/voice_consents/{id}` remove a saved voice or consent and its recording.
+- Speech: `top_k`, `top_p`, `repetition_penalty` and `max_tokens` are no longer filled in by the server (the model's own values apply); one a model does not have, or a transcription `prompt` a model cannot take, is a `400` that says so.
+- `/v1/audio/speech` answers MP3 when no `response_format` is given (it was WAV), as the OpenAI API does. A format that cannot be produced is a `503` with the reason instead of WAV.
+- Japanese speech with Kokoro is its own extra, `yunshu[audio-ja]` (about 250 MB installed).
+- Loading a second model that would push most of an idle one out of memory now unloads the idle one; before, macOS compressed it, and its next first token took up to 16 s. For a smaller part both stay loaded. When a model has to go, it is the smallest that makes enough room, not the one used longest ago. A request that lacks memory has idle models unloaded before it is refused. When a part of an idle model is left for macOS to move out, the log and `memory_taken` in `/v1/yunshu/status` say so.
+- A WebRTC call keeps its model loaded until it ends, as a WebSocket session does.
+- While an agent runs its tools, its model is the last idle one to be unloaded, for up to 10 minutes after the reply, and a background load does not take its place.
+- The prefix caches of all loaded models share one RAM budget: `YUNSHU_APC_MEMORY_GB` is the total now, not an amount per model. Unset, each model keeps its 1 GiB in front of the SSD cache. A cache that no conversation of yours uses gives way first, and background work takes nothing from one that is in use.
+- Loading a model no longer waits for itself: with room for the weights once but not twice (a smaller Mac, or a tight `--max-memory`), its own test request was held for 10 minutes and the load failed.
 - Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
 - Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
 - `yunshu serve` without a model now serves the models directory (every model listed, each loaded on its first request) instead of asking you to pick one. `yunshu serve MODEL` is unchanged. `yunshu service install` no longer requires `--model`.
@@ -87,6 +96,11 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Console Agent page: opencode, Codex, pi and DeepSeek Harness run against this engine, limited to the folders in `YUNSHU_AGENT_ROOTS`.
 - Realtime voice: semantic turn detection with barge-in, backchannels that do not interrupt a reply, and a reply held ready while the turn ends. Fish weights are never bundled; the licence notice is shown when a Fish model is loaded.
 - Model and provider icons are fetched by the engine when the console has no artwork (`YUNSHU_ICON_LOOKUP`, on by default).
+- Console: evaluations (create and run from JSON files, see failed items) on the verification page, and chats stored with `store: true` in the Playground history, to resume or delete.
+- Console: a load or unload dialog lists the requests it would cut short and offers to wait for them or stop them; the Playground keeps generation settings per model; the request list marks background requests and says why one is queued.
+- Console: Diagnostics shows long waits, slower paths and memory lent to outside jobs, and a row with a problem links to where it is put right; a new admin key is used with one click; a console run from source says when its build is stale; download history survives a restart.
+- The request timeline shows media preparation and the decode up to the last token.
+- `YUNSHU_REPEAT_STOP_TOKENS` (off by default) ends a reply that keeps repeating one block, with `x_yunshu.stopped_by: repeat`.
 
 ### Changed
 
@@ -97,9 +111,12 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
+- A compaction asks for its summary as the conversation's own next turn when it can, so the conversation is read from the prefix cache instead of being prefilled again.
+- The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
 
+- `yunshu service install --force`, `stop` and `uninstall` wait until launchd has let the old job go. An upgrade over a busy service could end with no service, because the new job was loaded while the old one was still draining.
 - `speed` now works on Qwen3-TTS (the audio is resampled).
 - Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
 
@@ -137,6 +154,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The next turn of a long conversation hits its previous turn instead of an old checkpoint.
 - Stalls of 2 to 3 s when a request was admitted or released are gone.
 - A request could hang for good and keep a CPU core busy: when two prompts prefilled in the same step and the second had fewer than 64 tokens of the step's budget left, its prefill was cut past the end of its own prompt (Flash-Next, Qwen4 and the generic layer).
+- `YUNSHU_SHARED_PREFIX` is removed: sharing a restored prefix between concurrent rows lowered each row's decode speed by 35 to 50% without lowering the peak memory.
+- Requests with different `cache_salt` values share no prefix-cache entry (the field of vLLM; Chat Completions, Completions, Responses, Messages).
+- A setting that changes the cached numbers (in-memory quantization, int8 prefill, a lossy warm tier) gets its own cache namespace.
 - A cancelled prefill keeps what it already forwarded, so a retry of the prompt resumes from the last finished boundary.
 - Damaged files of the SSD prefix cache are found when they are read ahead of a restore: shared chunks by their name, and the checkpoint file of a long conversation by a hash written with it. Not checked: files written before this version, checkpoints under 32768 tokens, restores of less than 64 MiB, a read-ahead that runs out of time, and `YUNSHU_APC_DISK_PREFETCH` off. The first restore after a restart waits for the hashing (about 1.3 s for 10 GiB).
 - The first long cache lookup after a restart no longer stops the engine for about 2.4 s.
@@ -154,6 +174,12 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
 - Prompt cache: a system or developer message that arrives after a user or assistant turn (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the conversation is no longer prefilled again. After a user turn the model reads it as a `<system-reminder>` block at the end of that turn, after an assistant turn as a `[System note]` user turn. After tool results it is placed as before (its own turn when the model answers next, else the system prompt). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
+- A structured-output or `logprobs` request for a model that does not advertise it, and a generation route pointed at an OCR, speech or image engine, answer 400 with the reason.
+- Cached prompt tokens now reach the totals and `/metrics`, so the console's cached total no longer stays at 0.
+- A drafting request whose processor fails ends that request only.
+- A picture generation stops when its client leaves, a failed image stream says so, and a picture sent over Realtime reaches a vision model.
+- Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
+- An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
 
 ### Security
 

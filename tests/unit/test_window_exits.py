@@ -26,6 +26,8 @@ MODELS = {
     "qwen3_5": "qwen35",
     "flash_next": "flashnext",
 }
+# the layers whose checkpoint carries a head, and the setting that turns its drafts off
+DRAFTING = {"flash_next": ("YUNSHU_MTP", "0"), "qwen3_5": ("YUNSHU_DRAFT", "off")}
 EXITS = (
     "finish",
     "stop_in_pipeline",
@@ -315,6 +317,9 @@ def _on_engine(layer, monkeypatch, body) -> None:
     if not (model / "config.json").is_file():
         pytest.skip(f"tiny/{MODELS[layer]} is not installed")
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    # no head-against-plain measurement at the load: it takes seconds, remembers its verdict for the next case,
+    # and on a tiny model picks plain, so every case after the first ran without the drafts it is about
+    monkeypatch.setenv("YUNSHU_SPEC_CALIBRATE", "0")
 
     async def go() -> None:
         engine = Engine(str(model))
@@ -334,19 +339,23 @@ def _on_engine(layer, monkeypatch, body) -> None:
 def test_a_row_leaves(layer, way, monkeypatch):
     # every run starts cold: alone and beside others prefill the same way (the restored case is the cell below)
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "0")
-    # a drafting row queues no next step, so there is none to settle: that way runs Flash-Next with drafts off
-    drafting = layer == "flash_next" and way != "stop_in_settle"
+    # the load's memory probe (three 2048-token prefills, seconds a load on Qwen3.5) is measured only where a way
+    # refuses memory: the refusal itself is injected, and no other way reads what the probe measures
+    if way != "memory_refused":
+        monkeypatch.setenv("YUNSHU_MEMORY_ADMISSION", "0")
+    # a drafting row queues no next step, so there is none to settle: that way runs with drafts off
+    drafting = layer in DRAFTING and way != "stop_in_settle"
     if drafting:
         _pin_depth(monkeypatch)
-    elif layer == "flash_next":
-        monkeypatch.setenv("YUNSHU_MTP", "0")
+    elif layer in DRAFTING:
+        monkeypatch.setenv(*DRAFTING[layer])
 
     async def body(run) -> None:
         solo = await run.learn()
         assert run.driver.layer.name == layer
         await asyncio.wait_for(_leave(run, way, solo), 60)
         if drafting:
-            assert run.drafted, "the Flash-Next rows did not draft"
+            assert run.drafted, f"the {layer} rows did not draft"
 
     _on_engine(layer, monkeypatch, body)
 
@@ -354,7 +363,7 @@ def test_a_row_leaves(layer, way, monkeypatch):
 @pytest.mark.parametrize("layer", sorted(MODELS))
 def test_alone_cold_against_alone_restored(layer, monkeypatch):
     """The same prompt asked twice with the prefix cache on answers the same."""
-    if layer == "flash_next":
+    if layer in DRAFTING:
         _pin_depth(monkeypatch)  # only the restore may differ
 
     async def body(run) -> None:

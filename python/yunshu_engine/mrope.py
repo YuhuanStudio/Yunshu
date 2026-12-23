@@ -28,6 +28,22 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def rows_positions(position_ids: Any, rows: int) -> Any:
+    """``position_ids`` ``([3,] B, L)`` with ``B == rows``, for a rope kernel. The fused kernels (mlx-vlm's
+    ``_mrope_apply_kernel`` and the ports of it) index the ids by the batch row of q, so one row of ids against a
+    wider batch reads outside the buffer. One row is repeated; any other count is an error."""
+    have = position_ids.shape[-2]
+    if have == rows:
+        return position_ids
+    if have != 1:
+        raise ValueError(f"position_ids carry {have} rows for a batch of {rows}")
+    import mlx.core as mx
+
+    return mx.broadcast_to(
+        position_ids, (*position_ids.shape[:-2], rows, position_ids.shape[-1])
+    )
+
+
 @dataclass
 class MRoPEInfo:
     """Detected mRoPE configuration from model config."""

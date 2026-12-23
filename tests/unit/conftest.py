@@ -37,7 +37,39 @@ _sys.path.insert(
 from bench_guard import CENSUS, bench_missing  # noqa: E402
 from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
+from tests.support import slow_dump  # noqa: E402
 from tests.support.gateway_registry import gateway_registry  # noqa: E402,F401
+from tests.support.leftovers import Watch  # noqa: E402
+
+_UPSTREAM_WATCH = Watch()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_setup(item):
+    """Baseline before the test's first fixture (modules imported since the last test are added, unjudged)."""
+    _UPSTREAM_WATCH.check(None)
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """A test past 45 s writes where it waits (before the 60 s faulthandler of the long runs, which cuts the main thread)."""
+    timer = slow_dump.arm(item.nodeid, 45)
+    try:
+        return (yield)
+    finally:
+        timer.cancel()
+
+
+def pytest_terminal_summary(terminalreporter):
+    """With failures, say which tests left upstream classes patched: an order-dependent failure starts there."""
+    left = _UPSTREAM_WATCH.installs()
+    if left and terminalreporter.stats.get("failed"):
+        terminalreporter.section("upstream patches left by earlier tests")
+        for line in left[:60]:
+            terminalreporter.write_line(line)
+        if len(left) > 60:
+            terminalreporter.write_line(f"... and {len(left) - 60} more")
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -178,6 +210,10 @@ def pytest_runtest_teardown(item, nextitem):
         problems.append(
             f"{item.nodeid} left gateway module attributes replaced (use monkeypatch): {', '.join(leaked)}"
         )
+    _UPSTREAM_WATCH.check(item.nodeid)
+    # judged at the end of a file: a module fixture may hold a stand-in for its whole module
+    if nextitem is None or nextitem.path != item.path:
+        problems += _UPSTREAM_WATCH.take_fakes()
     assert not problems, "; ".join(problems)
     return result
 

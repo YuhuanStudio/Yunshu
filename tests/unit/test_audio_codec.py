@@ -87,10 +87,23 @@ def test_containers():
 def test_transcode_route_helper_labels_what_it_returns():
     wav, _ = _tone(24000, 1, 0.3)
     for fmt in ("mp3", "opus", "aac", "flac"):
-        body, mime, ok = audio._transcode_wav(wav, fmt)
-        assert ok and mime == audio._AUDIO_MIME[fmt] and body != wav
-    body, mime, ok = audio._transcode_wav(b"not a wav", "mp3")
-    assert not ok and mime == "audio/wav" and body == b"not a wav"
+        body, mime = audio._transcode_wav(wav, fmt)
+        assert mime == audio._AUDIO_MIME[fmt] and body != wav
+    with pytest.raises(audio._EncodeError, match="mp3"):
+        audio._transcode_wav(b"not a wav", "mp3")
+
+
+def test_a_missing_encoder_is_named(monkeypatch):
+    def missing(*a):
+        raise ImportError("No module named 'av'")
+
+    monkeypatch.setattr(audio_codec, "encode_wav", missing)
+    with pytest.raises(audio._EncodeError, match="yunshu\\[audio\\]"):
+        audio._transcode_wav(_tone(8000, 1, 0.1)[0], "mp3")
+
+
+def test_speech_answers_mp3_when_no_format_is_asked_for():
+    assert audio.TTSRequest(model="m", input="x").response_format == "mp3"
 
 
 def _mp4_with_audio(path: str, rate: int = 44100, seconds: float = 1.0) -> np.ndarray:

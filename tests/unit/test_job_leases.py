@@ -98,6 +98,18 @@ def test_room_leaves_the_reserve_promises_and_the_next_turn(ledger):
     assert ledger.background_room() == 94 * GB
 
 
+def test_memory_a_program_holds_idle_is_not_room(monkeypatch, ledger):
+    """The served model's weights are inactive pages between requests: 50 of these 75 GB are its own. Granted to a job,
+    they were compressed and the next chat waited 16 s for its first token."""
+    monkeypatch.setattr(
+        ledger.admission(),
+        "_read",
+        lambda: HostMemory(128 * GB, 75 * GB, 0, 1, unclaimed=25 * GB),
+    )
+    ledger.admission().forget()
+    assert ledger.background_room() == 19 * GB
+
+
 def test_an_unreadable_host_gives_no_room(monkeypatch, ledger):
     monkeypatch.setattr(ledger.admission(), "_read", lambda: None)
     assert ledger.background_room() == 0
@@ -347,3 +359,23 @@ def test_a_paused_server_gives_the_machine_to_the_jobs(
     with presence.enter():
         running.step()
     assert job.stopped
+
+
+def test_the_idle_model_is_kept_wired_only_while_a_job_holds_memory(
+    running, ledger, sleeper, monkeypatch
+):
+    said = []
+    monkeypatch.setattr(ledger, "idle", lambda: SimpleNamespace(protect=said.append))
+    running.step()
+    assert said == [False]
+    job = running.jobs.ask("job", 1 * GB, sleeper().pid, gpu=False)
+    running.step()
+    assert job.state == "granted" and said[-1] is True
+    running._loaded = lambda: False  # unloaded, or a window: every model is out
+    running.step()
+    assert said[-1] is False
+    running._loaded = lambda: True
+    running.step()
+    running.jobs.release(job.id)
+    running._protect()
+    assert said[-2:] == [True, False]

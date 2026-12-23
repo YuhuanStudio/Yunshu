@@ -5,6 +5,7 @@ const agent = {
   autoEdits: "本次自動允許編輯",
   start: "開始",
   close: "結束",
+  searchedPath: "搜尋路徑：{path}。",
   installHint:
     "{name} 未安裝。要用請自行安裝：{command}（主控台不會自動安裝）。",
   noRoots:

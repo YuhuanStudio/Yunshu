@@ -63,7 +63,7 @@ def test_shared_speakable_model_returns_served_talker_model(monkeypatch):
     monkeypatch.setattr(
         registry(),
         "engine",
-        SimpleNamespace(_model=model, _processor=processor),
+        SimpleNamespace(hf_model=model, processor=processor),
     )
     assert omni._shared_speakable_model(registry()) == (model, processor)
 
@@ -74,7 +74,7 @@ def test_shared_speakable_model_none_without_talker(monkeypatch):
     monkeypatch.setattr(
         registry(),
         "engine",
-        SimpleNamespace(_model=SimpleNamespace(has_talker=False), _processor=1),
+        SimpleNamespace(hf_model=SimpleNamespace(has_talker=False), processor=1),
         raising=False,
     )
     assert omni._shared_speakable_model(registry()) is None
@@ -86,7 +86,8 @@ def test_get_omni_engine_reuses_shared_model(monkeypatch):
     omni._omni_engine = None  # reset singleton
     model = SimpleNamespace(has_talker=True)
     processor = object()
-    monkeypatch.setattr(omni, "_shared_speakable_model", lambda _r: (model, processor))
+    served = SimpleNamespace(hf_model=model, processor=processor)
+    monkeypatch.setattr(omni, "_speakable_engine", lambda _r: (served, None))
 
     eng = omni._get_omni_engine(registry())
     assert eng.model is model  # adopted, not loaded from a path

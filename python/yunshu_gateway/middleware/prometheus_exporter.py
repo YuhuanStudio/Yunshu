@@ -509,6 +509,14 @@ class PrometheusMetrics:
             "yunshu_kv_prefix_cache_hits_total",
             "Total KV prefix cache hits",
         )
+        self._counters["kv_cached_prompt_tokens"] = _Counter(
+            "yunshu_kv_cached_prompt_tokens_total",
+            "Prompt tokens served from the prefix cache",
+        )
+        self._counters["requests_finished"] = _Counter(
+            "yunshu_requests_finished_total",
+            "Generations ended, by finish reason (error: failed; none: abandoned)",
+        )
         self._counters["kv_prefix_cache_misses"] = _Counter(
             "yunshu_kv_prefix_cache_misses_total",
             "Total KV prefix cache misses",

@@ -5,7 +5,6 @@ propagation, VLM finish_reason error paths, and prompt tokens with KV prefix cac
 
 from __future__ import annotations
 
-import asyncio
 import threading
 from unittest.mock import MagicMock
 
@@ -169,19 +168,6 @@ class TestRequestOutputUsageEdgeCases:
 class TestStreamingCancelEventPropagation:
     """Test that cancel_event is properly propagated through gateway to engine."""
 
-    def test_cancel_event_created_and_set(self):
-        """asyncio.Event can be created, unset by default, then set."""
-        evt = asyncio.Event()
-        assert not evt.is_set()
-        evt.set()
-        assert evt.is_set()
-
-    def test_cancel_event_can_be_awaited_after_set(self):
-        """Event.wait() returns immediately after set()."""
-        evt = asyncio.Event()
-        evt.set()
-        assert evt.is_set()
-
     @pytest.mark.asyncio
     async def test_cancel_event_propagation_through_request_tracker(self):
         """Request tracker registers and provides cancel_event."""
@@ -198,23 +184,6 @@ class TestStreamingCancelEventPropagation:
         assert gen.cancel_event.is_set()
 
         tracker.unregister("test-req-1")
-
-    @pytest.mark.asyncio
-    async def test_cancel_event_set_during_generation(self):
-        """When cancel_event is set mid-generation, engine should respect it."""
-        evt = asyncio.Event()
-
-        token_count = 0
-        max_tokens = 100
-
-        for i in range(max_tokens):
-            if evt.is_set():
-                break
-            token_count += 1
-            if i == 5:
-                evt.set()
-
-        assert token_count == 6  # Stopped after 6 tokens
 
     @pytest.mark.asyncio
     async def test_chat_router_non_streaming_cancel_event_registration(self):

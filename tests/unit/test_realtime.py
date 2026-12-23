@@ -243,7 +243,10 @@ class TestRealtimeSession:
             SimpleNamespace(is_loaded=True, engine=asr, model_id="asr"),
             SimpleNamespace(is_loaded=True, engine=chat, model_id="gemma"),
         ]
-        mgr = SimpleNamespace(list_entries=lambda: entries)
+        held = []
+        mgr = SimpleNamespace(
+            list_entries=lambda: entries, hold_loaded=lambda e: held.append(e.model_id)
+        )
         for name in ("default", "gemma"):
             session = RealtimeSession.__new__(RealtimeSession)
             session.registry = registry()
@@ -256,6 +259,7 @@ class TestRealtimeSession:
         session.session.model = "no-such-model"
         with patch.object(registry(), "model_manager", mgr):
             assert session._resolve_engine() is None
+        assert held == ["gemma", "gemma"]  # it stays loaded between two turns
 
     def test_item_truncate_trims_assistant_audio_transcript(self):
         """conversation.item.truncate must actually trim what the model

@@ -30,6 +30,8 @@ It is tuned for Qwen3.8-27B, Qwen3.8-Flash-Next and Qwen4-35B-A3B, and runs othe
 - Tools, JSON schema, stop strings, logprobs, reasoning output and request cancellation. Tools and a JSON schema work in the same request: the reply is a tool call or schema-valid JSON.
 - Claude Code, Codex and opencode work out of the box with `yunshu launch`.
 - Image, audio and video input; speech to text, text to speech, OCR, image generation and embeddings with optional extras.
+- Realtime voice over WebSocket or WebRTC, and video generation with MiniMax-H3.
+- Server-side web search and fetch, code execution and MCP tools. Batches and evals run behind your interactive requests.
 - A local web console with live requests, models, cache, logs and API keys, a chat Playground and an Agent page that runs a coding agent in your project.
 - Memory-aware: a request waits, or is refused with a reason, instead of pushing the Mac into swap.
 - Private by default: no analytics, and diagnostics never contain prompts.
@@ -44,7 +46,7 @@ uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstu
 yunshu doctor                                       # checks this Mac and says how to fix problems
 ```
 
-This installs the latest stable release. To try a pre-release from `main`, add `--prerelease allow`.
+This installs the latest stable release. To try a pre-release from `main`, add `--prerelease allow`. Update with `uv tool upgrade yunshu` (`brew upgrade yunshu`); remove with `yunshu service uninstall`, if you installed the service, then `uv tool uninstall yunshu` (`brew uninstall yunshu`).
 
 ## Quick start
 
@@ -132,6 +134,11 @@ It shows live requests, tok/s, cache hits, models, downloads, logs and API keys,
 
 ```bash runnable
 yunshu serve -m <model>
+```
+
+That terminal stays with the server. Open the console from another one, or paste the address into a browser:
+
+```bash
 open http://127.0.0.1:8100/console/
 ```
 

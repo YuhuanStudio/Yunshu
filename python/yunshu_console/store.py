@@ -85,8 +85,19 @@ REQUEST_COLUMNS = (
     "images",
     "docs",
     "pages",
+    # what the latency figures leave out: background requests and the engine's internal probes
+    "class",
+    "internal",
 )
-_TEXT = {"request_id", "model", "path", "finish_reason", "key_name", "modality"}
+_TEXT = {
+    "request_id",
+    "model",
+    "path",
+    "finish_reason",
+    "key_name",
+    "modality",
+    "class",
+}
 _INT = {
     "stream",
     "status",
@@ -94,6 +105,7 @@ _INT = {
     "completion_tokens",
     "cached_tokens",
     "cancelled",
+    "internal",
 }
 _LABEL = re.compile(r"^[A-Za-z0-9._:/+\- ]{1,96}$")
 
@@ -194,6 +206,7 @@ class HistoryStore:
                 " decode_tps REAL, ttft_ms REAL, queue_wait_ms REAL, total_ms REAL, key_name TEXT,"
                 " cancelled INTEGER, engine_url TEXT, engine_started REAL, modality TEXT, duration_s REAL,"
                 " items REAL, chars REAL, audio_s REAL, steps REAL, images REAL, docs REAL, pages REAL,"
+                " class TEXT, internal INTEGER,"
                 " PRIMARY KEY (t, request_id))"
             )
             have = {r[1] for r in db.execute("PRAGMA table_info(requests)")}
@@ -210,6 +223,8 @@ class HistoryStore:
                 ("images", "REAL"),
                 ("docs", "REAL"),
                 ("pages", "REAL"),
+                ("class", "TEXT"),
+                ("internal", "INTEGER"),
             ):
                 if col not in have:  # a history file from before engine auto-follow
                     db.execute(f"ALTER TABLE requests ADD COLUMN {col} {typ}")

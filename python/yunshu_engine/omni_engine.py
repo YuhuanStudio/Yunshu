@@ -21,14 +21,14 @@ import asyncio
 import contextlib
 import logging
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from typing import Any, Literal
 
 import numpy as np
 
 from . import settings
-from .text_utils import detok_segment
+from .text_utils import detok_segment, final_segment
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +140,7 @@ class OmniEngine:
         processor: Any = None,
         runner: Any = None,
         suppress_ids: list[int] | None = None,
+        lease: Any = None,
     ) -> None:
         # Either load from ``model_path`` OR adopt an already-loaded
         # ``(model, processor)`` — the latter lets the voice path reuse the model
@@ -175,6 +176,8 @@ class OmniEngine:
         self._served: Any = None  # the Engine an OmniEngine(path) started
         # token ids the checkpoint's generation_config bans from the Thinker (None: ask the served engine / path)
         self._suppress_ids = suppress_ids
+        # () -> async context manager that keeps the shared model loaded for one turn (the model manager's lease)
+        self._lease = lease or contextlib.nullcontext
 
     def _thinker_processors(self) -> list | None:
         """The checkpoint's default ``suppress_tokens`` ban as the Thinker row's logits processor, as the served
@@ -386,7 +389,16 @@ class OmniEngine:
             logger.debug("warmup audio synthesis failed", exc_info=True)
             return None
 
-    async def stream(
+    async def stream(self, text: str, *args: Any, **kwargs: Any):
+        """One turn (``_stream_turn``), with the shared model held loaded for it."""
+        async with getattr(self, "_lease", contextlib.nullcontext)():
+            async with contextlib.aclosing(
+                self._stream_turn(text, *args, **kwargs)
+            ) as turn:
+                async for chunk in turn:
+                    yield chunk
+
+    async def _stream_turn(
         self,
         text: str,
         image_path: str | None = None,
@@ -398,7 +410,7 @@ class OmniEngine:
         cache_store: bool = True,
         history: list[dict] | None = None,
         sampling: dict | None = None,
-    ) -> AsyncIterator[OmniChunk]:
+    ) -> AsyncGenerator[OmniChunk]:
         """Stream Thinker text + Talker audio for one turn (concurrent turns are concurrent driver rows).
         Setting ``cancel`` stops the generation before its next step. ``cache_store=False`` (the
         ``X-Yunshu-Cache-Store: off`` header): the Thinker row looks its prefix up and stores nothing.
@@ -538,7 +550,12 @@ class OmniEngine:
             )
         return input_ids, ids, pkw, tap, salt
 
-    async def transcribe(
+    async def transcribe(self, *args: Any, **kwargs: Any) -> str:
+        """``_transcribe_turn``, with the shared model held loaded for it."""
+        async with getattr(self, "_lease", contextlib.nullcontext)():
+            return await self._transcribe_turn(*args, **kwargs)
+
+    async def _transcribe_turn(
         self,
         audio_path: str,
         max_new_tokens: int = 256,
@@ -782,8 +799,7 @@ class _ThinkerText:
         if self._held is not None and self._held not in self._stops:
             out = self._push(self._held)
         self._held = None
-        self._detok.finalize()
-        return out + str(detok_segment(self._detok))
+        return out + final_segment(self._detok)
 
 
 _TRANSCRIBE_PROMPT = "Transcribe the audio verbatim. Output only the spoken words."
