@@ -3,12 +3,15 @@ title: Service
 description: Run Yunshu in the background at login with a per-user launchd agent managed by yunshu service.
 ---
 
-`yunshu service` manages a per-user launchd agent on macOS. The agent starts Yunshu when you log in, restarts it after a crash (but not after a clean stop), and writes its output to a log file that is rotated automatically. It runs as you; it needs no root access and touches nothing outside the two paths below.
+`yunshu service` manages a per-user launchd agent on macOS. The agent starts Yunshu when you log in, restarts it after a crash (but not after a clean stop), and writes its output to a log file that is rotated automatically. It runs as you; it needs no root access and touches nothing outside the files listed below.
 
 | What | Where |
 |---|---|
 | launchd agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` |
+| Console agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.console.plist` |
 | Log | `~/Library/Logs/Yunshu/yunshu.log` |
+| Console log | `~/Library/Logs/Yunshu/console.log` |
+| Console credential | `~/.yunshu/console-engine-token` (only when the engine has API keys) |
 
 The command exists on macOS only. It is the same for every install method (uv, pip or Homebrew); the Homebrew formula defines no separate service.
 

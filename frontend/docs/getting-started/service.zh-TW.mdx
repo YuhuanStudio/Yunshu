@@ -3,12 +3,15 @@ title: 服務
 description: 以 yunshu service 管理的使用者層級 launchd 代理程式，讓 Yunshu 在登入時於背景執行。
 ---
 
-`yunshu service` 在 macOS 上管理使用者層級的 launchd 代理程式（agent）。該 agent 會在你登入時啟動 Yunshu，當程序當機時重新啟動（正常停止則不會），並把輸出寫入會自動輪替的記錄檔。它以你的身分執行，不需要 root 權限，也不會動到下列兩個路徑以外的任何位置。
+`yunshu service` 在 macOS 上管理使用者層級的 launchd 代理程式（agent）。該 agent 會在你登入時啟動 Yunshu，當程序當機時重新啟動（正常停止則不會），並把輸出寫入會自動輪替的記錄檔。它以你的身分執行，不需要 root 權限，也不會動到下列檔案以外的任何位置。
 
 | 項目 | 位置 |
 |---|---|
 | launchd agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.plist` |
+| 主控台 agent | `~/Library/LaunchAgents/com.yuhuanstudio.yunshu.console.plist` |
 | 記錄檔 | `~/Library/Logs/Yunshu/yunshu.log` |
+| 主控台記錄檔 | `~/Library/Logs/Yunshu/console.log` |
+| 主控台憑證 | `~/.yunshu/console-engine-token`（僅在引擎有 API 金鑰時） |
 
 此指令僅限 macOS。不論以 uv、pip 或 Homebrew 安裝，用法都相同；Homebrew formula 沒有另外定義 service。
 
