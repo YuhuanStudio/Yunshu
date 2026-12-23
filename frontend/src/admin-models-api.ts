@@ -143,8 +143,6 @@ export type RepoFit = {
   /** null when the repository holds no weights the engine can size. */
   memory: {
     verdict: "fits" | "tight" | "wont_fit";
-    reason: string;
-    notes: string[];
     weightsBytes: number;
     memoryBytes: number;
   } | null;
@@ -162,8 +160,6 @@ export function parseRepoFit(raw: unknown): RepoFit {
       verdict === "fits" || verdict === "tight" || verdict === "wont_fit"
         ? {
             verdict,
-            reason: str(m.reason) ?? "",
-            notes: (Array.isArray(m.notes) ? m.notes : []).map(String),
             weightsBytes: num(m.weights_bytes) ?? 0,
             memoryBytes: num(m.memory_bytes) ?? 0,
           }

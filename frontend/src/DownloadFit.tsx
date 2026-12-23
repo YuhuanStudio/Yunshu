@@ -57,30 +57,23 @@ export function FitLines({ fit }: { fit: RepoFit }) {
         })}
       </p>
       {memory && (
-        <>
-          <p className="flex items-center gap-2" data-verdict={memory.verdict}>
-            {/* decorative: the words beside it say the verdict */}
-            <span
-              aria-hidden
-              className={`size-2 shrink-0 rounded-full ${DOT[memory.verdict]}`}
-            />
-            <span>
-              {t(`downloads.fit.${memory.verdict}`)}
-              <span className="text-muted-foreground">
-                {" · "}
-                {t("downloads.fit.weights", {
-                  weights: bytesText(memory.weightsBytes),
-                  memory: bytesText(memory.memoryBytes),
-                })}
-              </span>
+        <p className="flex items-center gap-2" data-verdict={memory.verdict}>
+          {/* decorative: the words beside it say the verdict */}
+          <span
+            aria-hidden
+            className={`size-2 shrink-0 rounded-full ${DOT[memory.verdict]}`}
+          />
+          <span>
+            {t(`downloads.fit.${memory.verdict}`)}
+            <span className="text-muted-foreground">
+              {" · "}
+              {t("downloads.fit.weights", {
+                weights: bytesText(memory.weightsBytes),
+                memory: bytesText(memory.memoryBytes),
+              })}
             </span>
-          </p>
-          {memory.verdict === "wont_fit" && (
-            <p className="break-words text-xs text-muted-foreground">
-              {[memory.reason, ...memory.notes].join(" ")}
-            </p>
-          )}
-        </>
+          </span>
+        </p>
       )}
     </div>
   );
