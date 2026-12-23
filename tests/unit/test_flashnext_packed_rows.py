@@ -100,7 +100,8 @@ def test_qsa_rows_equal_each_row_alone(lm, widths, monkeypatch):
         # the q/k/v projection ran once, with the rows as the batch axis
         assert seen == [(len(widths), widths[0])]
     else:
-        assert all(rows == 1 for rows, _ in seen)  # mixed widths keep the per-row path
+        # widths [2, 1, 2]: the two rows of two positions as one batch, the other row on its own
+        assert seen[0] == (2, 2) and all(rows == 1 for rows, _ in seen[1:])
 
 
 def test_absorb_window_reads_every_row_in_one_head_pass(monkeypatch):
