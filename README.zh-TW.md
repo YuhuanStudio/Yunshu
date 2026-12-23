@@ -53,7 +53,7 @@ yunshu pull mlx-community/Qwen3.5-9B-MLX-4bit
 yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit
 ```
 
-伺服器會監聽 `http://127.0.0.1:8000`。任何 OpenAI 用戶端都能直接使用：
+伺服器會監聽 `http://127.0.0.1:8000`。不帶模型的 `yunshu serve` 會提供你下載過的所有模型，每個在第一次請求時載入。任何 OpenAI 用戶端都能直接使用：
 
 ```python
 from openai import OpenAI
@@ -67,6 +67,13 @@ print(r.choices[0].message.content)
 ```
 
 Anthropic SDK 的用法相同，只要把 `base_url` 設為 `"http://127.0.0.1:8000"`。curl、各 SDK 與 Open WebUI 的設定請看[用戶端](docs/guides/CLIENTS.md)。
+
+要讓區網裡的其他裝置使用，請先建立 API 金鑰，再監聽本機以外的位址。`yunshu keys list` 與 `yunshu keys revoke` 用來管理金鑰；[其他機器能做的事](docs/guides/AUTH_AND_KEYS.md#what-other-machines-on-your-network-can-do)比你在這台 Mac 上能做的少。
+
+```bash runnable
+yunshu keys create laptop                 # the secret is shown once
+yunshu serve -m mlx-community/Qwen3.5-9B-MLX-4bit --host 0.0.0.0
+```
 
 要讓 coding agent 使用本機模型：
 

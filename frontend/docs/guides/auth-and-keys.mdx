@@ -29,7 +29,7 @@ full load error (model path, exception text) is only given to a loopback caller 
 
 ## API keys with quotas
 
-Besides the static token, the operator can create several keys. Each key has scopes (`infer`, `admin`), an optional expiry and quotas (`requests_per_day`, `tokens_per_day`, `max_concurrent`). Manage them on the console Keys page or through the API with admin scope.
+Besides the static token, the operator can create several keys. Each key has scopes (`infer`, `admin`), an optional expiry and quotas (`requests_per_day`, `tokens_per_day`, `max_concurrent`). Manage them on the console Keys page, with `yunshu keys list|create|revoke` in a terminal on this Mac (the way back when a key is lost), or through the API with admin scope.
 
 <Steps>
 <Step>
@@ -63,6 +63,8 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 `PATCH` and `DELETE` on a key edit and remove it, and `POST /v1/yunshu/keys/{id}/rotate` re-issues it. Over a quota the answer is `429` in the route's own error dialect with `Retry-After`. The routes are listed in [Yunshu extensions](/docs/api/extensions) and [Operations](/docs/api/operations).
 
 Keys are not tenants. An infer key sees only what it created (files, conversations, stored completions and responses, videos, evals; another key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. There is no RBAC. Loading, unloading and pinning a model (the load and unload routes, warmup, `keep_alive`) is for admins: from anyone else `keep_alive` is ignored and the request is served, and an Ollama unload request (`keep_alive: 0` with an empty prompt) is refused. On the Realtime WebSocket each response is a request against the key's quotas, and so is each turn of a transcription session.
+
+**Once an admin key exists**, writes that decide who may call the engine and what it runs ask for it on this Mac too: keys, settings, CORS origins, model registration and downloads. The console asks once per tab. `yunshu keys` and `yunshu config` write the files directly and need nothing, so a lost key is not a lockout. Without an admin key, the person at this Mac does these writes freely.
 
 ### What a key can see and spend
 

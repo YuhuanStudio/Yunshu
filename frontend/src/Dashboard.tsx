@@ -1233,7 +1233,7 @@ export function Dashboard({
                             className="w-[1%] whitespace-nowrap"
                             align="right"
                           >
-                            Metal GB
+                            {t("overview.models.metalGb")}
                           </Th>
                         </Tr>
                       </Thead>

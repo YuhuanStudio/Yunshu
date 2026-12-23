@@ -321,5 +321,6 @@ const playground: Shape<typeof zh> = {
   "export.assistant": "助手",
   "error.tooManyFiles": "一则提示最多附带 {n} 个文件。",
   "composer.pendingFiles": "待发送的文件",
+  "params.temperature": "温度",
 };
 export default playground;

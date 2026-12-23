@@ -496,3 +496,38 @@ def test_responses_stream_ends_the_message_before_the_call(monkeypatch):
             i["content"][0]["text"] for i in ended if i["type"] == "message"
         ).split()
     )
+
+
+def test_responses_include_asks_for_output_logprobs():
+    """``include`` is the official spelling (B-074)."""
+    from yunshu_gateway.wire.parsers.responses import ResponsesRequest
+
+    asked = ResponsesRequest(
+        model="m", input="x", include=["message.output_text.logprobs"]
+    )
+    assert asked.logprobs is True
+    assert not ResponsesRequest(model="m", input="x").logprobs
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_responses_include_returns_the_logprobs_in_the_reply(monkeypatch, stream):
+    """The whole way: the engine is asked, and the client gets the entries (B-074)."""
+    c, _ = install(monkeypatch, Script(pieces=["Hel", "lo"], logprobs=True))
+    body = {
+        "model": "scripted",
+        "input": "hi",
+        "include": ["message.output_text.logprobs"],
+    }
+    if stream:
+        ev = [(e, d) for e, d in _resp(c, **body) if d != "[DONE]"]
+        got = [
+            lp
+            for e, d in ev
+            if e == "response.output_text.delta"
+            for lp in d["logprobs"]
+        ]
+    else:
+        reply = c.post("/v1/responses", json=body).json()
+        got = reply["output"][0]["content"][0]["logprobs"]
+    assert [x["token"] for x in got] == ["Hel", "lo"], got
+    assert got[0]["logprob"] == -0.25
