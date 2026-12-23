@@ -3,32 +3,102 @@ import { Button, FileDropzone } from "@yuhuanowo/yunui";
 import { Archive } from "lucide-react";
 import { t } from "./i18n/index.ts";
 import { SectionCard } from "./ui";
-import { readStoredLibrary, writeLibraryChanges } from "./library-store.ts";
+import {
+  readStoredLibrary,
+  storedLibraryScopes,
+  writeLibraryChanges,
+} from "./library-store.ts";
 import {
   allDefaults,
   writeDefault,
   type ModelDefault,
 } from "./playground-defaults.ts";
-import { parseSettings, type Library } from "./playground-library.ts";
-import { downloadLibrary, parseExport } from "./playground-transfer.ts";
+import {
+  parseSettings,
+  parseLibrary,
+  libraryKey,
+  type Library,
+} from "./playground-library.ts";
+import {
+  exportLibrary,
+  mergeLibraries,
+  parseExport,
+} from "./playground-transfer.ts";
+import { saveBlob } from "./save-blob.ts";
 
 type Backup = { library: Library; defaults: Record<string, ModelDefault> };
+type Backups = Record<string, Backup>;
 
 export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
-  const [candidate, setCandidate] = useState<Backup | null>(null);
+  const [candidate, setCandidate] = useState<Backups | null>(null);
   const [previewItems, setPreviewItems] = useState<{
     added: string[];
     replaced: string[];
   }>({ added: [], replaced: [] });
   const [message, setMessage] = useState("");
-  async function stored() {
-    const found = await readStoredLibrary(baseUrl);
+  async function stored(scope: string) {
+    const found = await readStoredLibrary(scope);
     if (!found?.complete) throw Error();
-    return found.library;
+    const legacy = parseLibrary(localStorage.getItem(libraryKey(scope)));
+    const history = new Map(legacy.history.map((item) => [item.id, item]));
+    for (const item of found.library.history) {
+      const previous = history.get(item.id);
+      if (!previous || item.at >= previous.at) history.set(item.id, item);
+    }
+    const presets = new Map(legacy.presets.map((item) => [item.id, item]));
+    for (const item of found.library.presets) presets.set(item.id, item);
+    return { history: [...history.values()], presets: [...presets.values()] };
+  }
+  function validScope(scope: string) {
+    try {
+      const url = new URL(scope);
+      return (
+        ["http:", "https:"].includes(url.protocol) &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash
+      );
+    } catch {
+      return false;
+    }
   }
   async function download() {
     try {
-      downloadLibrary(await stored(), baseUrl);
+      const scopes = new Set(await storedLibraryScopes());
+      const prefixes = [
+        "yunshu.console.playground:",
+        "yunshu.console.playground.defaults:",
+      ];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i) ?? "";
+        for (const prefix of prefixes)
+          if (key.startsWith(prefix)) {
+            const scope = key.slice(prefix.length);
+            if (validScope(scope)) scopes.add(scope);
+          }
+      }
+      scopes.add(baseUrl);
+      const services = await Promise.all(
+        [...scopes].map(async (scope) => ({
+          scope,
+          ...exportLibrary(await stored(scope)),
+          modelDefaults: allDefaults(scope),
+        })),
+      );
+      saveBlob(
+        "yunshu-backup.json",
+        new Blob(
+          [
+            JSON.stringify(
+              { kind: "yunshu.backup", schema: 1, services },
+              null,
+              2,
+            ),
+          ],
+          { type: "application/json" },
+        ),
+      );
       setMessage("");
     } catch {
       setMessage(t("settings.backup.failed"));
@@ -38,51 +108,69 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
     setCandidate(null);
     try {
       const raw = JSON.parse(await file.text());
-      const library = parseExport(raw);
-      if (
-        !library ||
-        raw.kind !== "yunshu.playground" ||
-        !Array.isArray(raw.history) ||
-        !Array.isArray(raw.presets) ||
-        library.history.length !== raw.history.length ||
-        library.presets.length !== raw.presets.length ||
-        !raw.modelDefaults ||
-        typeof raw.modelDefaults !== "object" ||
-        Array.isArray(raw.modelDefaults)
-      )
-        throw Error();
-      const defaults: Record<string, ModelDefault> = {};
-      for (const [model, value] of Object.entries(raw.modelDefaults)) {
-        const parsed = parseSettings(value);
-        if (!parsed) throw Error();
-        defaults[model] = {
-          temperature: parsed.temperature,
-          maxTokens: parsed.maxTokens,
-          ...(parsed.sampling ? { sampling: parsed.sampling } : {}),
-          thinking: parsed.thinking,
-        };
+      const services =
+        raw.kind === "yunshu.backup" &&
+        raw.schema === 1 &&
+        Array.isArray(raw.services)
+          ? raw.services
+          : raw.kind === "yunshu.playground"
+            ? [{ ...raw, scope: baseUrl }]
+            : null;
+      if (!services) throw Error();
+      const backups: Backups = Object.create(null);
+      const added: string[] = [],
+        replaced: string[] = [];
+      for (const service of services) {
+        const scope = service.scope;
+        if (
+          typeof scope !== "string" ||
+          !validScope(scope) ||
+          Object.hasOwn(backups, scope)
+        )
+          throw Error();
+        const library = parseExport(service);
+        if (
+          !library ||
+          !Array.isArray(service.history) ||
+          !Array.isArray(service.presets) ||
+          library.history.length !== service.history.length ||
+          library.presets.length !== service.presets.length ||
+          !service.modelDefaults ||
+          typeof service.modelDefaults !== "object" ||
+          Array.isArray(service.modelDefaults)
+        )
+          throw Error();
+        const defaults: Record<string, ModelDefault> = Object.create(null);
+        for (const [model, value] of Object.entries(service.modelDefaults)) {
+          const parsed = parseSettings(value);
+          if (!parsed) throw Error();
+          defaults[model] = {
+            temperature: parsed.temperature,
+            maxTokens: parsed.maxTokens,
+            ...(parsed.sampling ? { sampling: parsed.sampling } : {}),
+            thinking: parsed.thinking,
+          };
+        }
+        const current = await stored(scope),
+          currentDefaults = allDefaults(scope);
+        const existing = new Set([
+          ...current.history.map((x) => `h:${x.id}`),
+          ...current.presets.map((x) => `p:${x.id}`),
+          ...Object.keys(currentDefaults).map((x) => `d:${x}`),
+        ]);
+        const incoming = [
+          ...library.history.map((x) => ({ key: `h:${x.id}`, name: x.title })),
+          ...library.presets.map((x) => ({ key: `p:${x.id}`, name: x.name })),
+          ...Object.keys(defaults).map((x) => ({ key: `d:${x}`, name: x })),
+        ];
+        if (new Set(incoming.map((x) => x.key)).size !== incoming.length)
+          throw Error();
+        for (const x of incoming)
+          (existing.has(x.key) ? replaced : added).push(`${scope}: ${x.name}`);
+        backups[scope] = { library, defaults };
       }
-      const current = await stored(),
-        currentDefaults = allDefaults(baseUrl);
-      const existing = new Set([
-        ...current.history.map((x) => `h:${x.id}`),
-        ...current.presets.map((x) => `p:${x.id}`),
-        ...Object.keys(currentDefaults).map((x) => `d:${x}`),
-      ]);
-      const incoming = [
-        ...library.history.map((x) => ({ key: `h:${x.id}`, name: x.title })),
-        ...library.presets.map((x) => ({ key: `p:${x.id}`, name: x.name })),
-        ...Object.keys(defaults).map((x) => ({ key: `d:${x}`, name: x })),
-      ];
-      if (new Set(incoming.map((x) => x.key)).size !== incoming.length)
-        throw Error();
-      setPreviewItems({
-        added: incoming.filter((x) => !existing.has(x.key)).map((x) => x.name),
-        replaced: incoming
-          .filter((x) => existing.has(x.key))
-          .map((x) => x.name),
-      });
-      setCandidate({ library, defaults });
+      setPreviewItems({ added, replaced });
+      setCandidate(backups);
       setMessage("");
     } catch {
       setMessage(t("settings.backup.invalid"));
@@ -91,23 +179,25 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
   async function restore() {
     if (!candidate) return;
     try {
-      const result = await writeLibraryChanges(
-        baseUrl,
-        {
-          putHistory: candidate.library.history,
-          putPresets: candidate.library.presets,
-          deleteHistory: [],
-          deletePresets: [],
-        },
-        new Map(),
-      );
-      if (!result) throw Error();
-      for (const [model, value] of Object.entries(candidate.defaults))
-        if (!writeDefault(baseUrl, model, value)) throw Error();
-      if (typeof BroadcastChannel !== "undefined") {
-        const channel = new BroadcastChannel(`yunshu-playground:${baseUrl}`);
-        channel.postMessage("changed");
-        channel.close();
+      for (const [scope, backup] of Object.entries(candidate)) {
+        const result = await writeLibraryChanges(
+          scope,
+          {
+            putHistory: backup.library.history,
+            putPresets: backup.library.presets,
+            deleteHistory: [],
+            deletePresets: [],
+          },
+          new Map(),
+        );
+        if (!result) throw Error();
+        for (const [model, value] of Object.entries(backup.defaults))
+          if (!writeDefault(scope, model, value)) throw Error();
+        if (typeof BroadcastChannel !== "undefined") {
+          const channel = new BroadcastChannel(`yunshu-playground:${scope}`);
+          channel.postMessage("changed");
+          channel.close();
+        }
       }
       setCandidate(null);
       setMessage(t("settings.backup.done"));

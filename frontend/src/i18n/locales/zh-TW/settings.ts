@@ -126,7 +126,7 @@ const settings = {
   "config.reloadFailed": "重新載入失敗，請到「模型庫」手動卸載再載入。",
   "config.manualRestart": "手動重新啟動的指令",
   "backup.title": "備份 Playground",
-  "backup.help": "儲存此服務的對話、預設集和模型預設值，不包含金鑰或權杖。",
+  "backup.help": "儲存此瀏覽器所有服務的對話、預設集和模型預設值，不包含金鑰或權杖。",
   "backup.export": "下載備份",
   "backup.choose": "選擇備份",
   "backup.added": "新增",
