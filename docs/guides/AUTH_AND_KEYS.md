@@ -70,6 +70,10 @@ With the engine and console bound beyond this Mac:
 
 The console records history through its own routes with no key on this Mac, so there is no console admin key to lose. What it lends to a browser on the Mac and to the agent is an `infer` key.
 
+## HTTPS
+
+There is no TLS option. Keep the engine and console on `127.0.0.1` and put `tailscale serve` or Caddy in front, as the console guide `/docs/guides/https` (source `frontend/docs/guides/https.mdx`) describes: it covers the keys, `YUNSHU_ALLOWED_HOSTS` and the forwarded headers.
+
 ## Writing settings
 
 `GET /v1/yunshu/config` lists every setting with value, default, source and when a change applies
