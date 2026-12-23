@@ -1,7 +1,12 @@
 import { requestTime } from "./i18n/format.ts";
 import { pairOf } from "./pair-text.ts";
 import { lazyPart } from "./lazy-page";
-import { prefixHit, prefixHitWindow } from "./request-kpi";
+import {
+  prefixHit,
+  prefixHitWindow,
+  ttftSummary,
+  ttftWindow,
+} from "./request-kpi";
 import { PageHead } from "./PageHead";
 import { ModelInline } from "./ModelName";
 import { ModelFilter, UnitRateText, UnitsText } from "./RequestParts";
@@ -90,7 +95,6 @@ import {
   StageRail,
   finishedFromHistory,
   isLive,
-  median,
   phaseLabel,
   prefillPercent,
   speculativeText,
@@ -468,10 +472,7 @@ export function Requests({
   });
   // The KPIs below are the text engine's: an embedding or speech request has no TTFT and no prompt to cache.
   const textFinished = finished.filter((r) => !r.modality);
-  const ttfts = textFinished.flatMap((r) =>
-    r.ttft_ms == null ? [] : [r.ttft_ms],
-  );
-  const ttftMedian = ttfts.length ? median(ttfts) : null;
+  const ttft = ttftSummary(finished);
   const hits = textFinished.flatMap((r) =>
     (r.prompt_tokens ?? 0) > 0
       ? [((r.cached_tokens ?? 0) / (r.prompt_tokens ?? 1)) * 100]
@@ -518,20 +519,10 @@ export function Requests({
     },
     {
       label: t("requests.tile.ttftLabel"),
-      value: ttftMedian != null ? durationValue(ttftMedian) : "—",
-      unit: ttftMedian != null ? durationUnit(ttftMedian) : undefined,
-      hint: ttfts.length
-        ? t(
-            recent.supported
-              ? "requests.tile.ttftServer"
-              : "requests.tile.ttftPage",
-            {
-              count: number(ttfts.length, 0),
-              last: formatMs(ttfts.at(-1) ?? 0),
-            },
-          )
-        : t("requests.tile.noFinished"),
-      data: rollingMedian(ttfts),
+      value: ttft.median != null ? durationValue(ttft.median) : "—",
+      unit: ttft.median != null ? durationUnit(ttft.median) : undefined,
+      hint: ttftWindow(ttft, recent.supported === true, formatMs),
+      data: rollingMedian(ttft.values),
       tone: "accent" as const,
       name: t("requests.tile.ttftName"),
       icon: Timer,
@@ -1228,7 +1219,9 @@ export function Requests({
                                 ) : (
                                   <Tooltip>
                                     <TooltipTrigger asChild>
-                                      <span tabIndex={0}>{requestTime(when, now)}</span>
+                                      <span tabIndex={0}>
+                                        {requestTime(when, now)}
+                                      </span>
                                     </TooltipTrigger>
                                     <TooltipContent>
                                       {t("requests.list.clockTitle", {

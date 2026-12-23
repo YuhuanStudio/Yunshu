@@ -112,7 +112,14 @@ def row_from_status(status: dict, window: list[dict]) -> dict[str, float | None]
         live if live is not None else (round(sum(decode), 1) if decode else 0.0)
     )
     row["prefill_tps"] = round(sum(prefill), 1) if prefill else 0.0
-    ttfts = [t for e in window if (t := finite_number(e.get("ttft_ms"))) is not None]
+    # as the engine's own history: background requests queue on purpose and internal probes are not traffic
+    ttfts = [
+        t
+        for e in window
+        if e.get("class") != "background"
+        and not e.get("internal")
+        and (t := finite_number(e.get("ttft_ms"))) is not None
+    ]
     row["ttft_p50_ms"] = percentile(ttfts, 0.5)
     row["ttft_p95_ms"] = percentile(ttfts, 0.95)
     if window:

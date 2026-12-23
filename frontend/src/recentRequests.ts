@@ -36,6 +36,8 @@ export type RecentEntry = {
   speculative?: Row["speculative"];
   cancelled?: boolean;
   class?: string | null;
+  /** True (1 from the console log) for the engine's internal probes. */
+  internal?: boolean | number | null;
   latency?: unknown;
   energy?: unknown;
   /** Non-text requests: the family and what it measured (see model-activity.ts UNIT_KEYS). */
@@ -84,6 +86,7 @@ export function recentToRow(e: RecentEntry): Row {
     phase: "complete",
     model: e.model ?? undefined,
     class: e.class ?? undefined,
+    ...(e.internal ? { internal: true } : {}),
     ...requestUnits(e),
     prompt_tokens: e.prompt_tokens ?? undefined,
     cached_tokens: e.cached_tokens ?? undefined,
