@@ -147,12 +147,17 @@ def test_a_reply_finished_beside_a_row_is_resumed(layer, drafts, monkeypatch):
     # the tiny gemma4's replies are special tokens that do not tokenize back, so no follow-up reaches past the prompt
     if layer != "generic":
         assert second["cached_tokens"] >= first["prompt_tokens"], resumed
-    assert _tokens(second) == _tokens(alone[1])
-    # a reply's state comes from decode steps, a cold prompt from the prefill: not bit for bit (random weights)
+    _same_first_token(second, alone[1])
     cold = _cold(model, _turn2(A, first), second["cached_tokens"], monkeypatch)
-    got, want = _tokens(second)[0], _tokens(cold)[0]
-    assert got.get("token_id") == want.get("token_id"), (got, want)
-    assert abs(got["logprob"] - want["logprob"]) < 0.05, (got, want)
+    _same_first_token(second, cold)
+
+
+def _same_first_token(a, b) -> None:
+    """A reply's state comes from decode steps (and may end one token apart), a cold prompt from the prefill: the
+    first token after it agrees, not bit for bit (random weights; later tokens part)."""
+    x, y = _tokens(a)[0], _tokens(b)[0]
+    assert x.get("token_id") == y.get("token_id"), (x, y)
+    assert abs(x["logprob"] - y["logprob"]) < 0.05, (x, y)
 
 
 def _beside_stores() -> int:
