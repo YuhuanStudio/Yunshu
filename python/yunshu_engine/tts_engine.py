@@ -656,16 +656,24 @@ class TTSEngine(ModalityEngine):
             await asyncio.to_thread(ensure_english_model)
 
     def text_language(
-        self, text: str, voice: str | None, language: str | None
+        self,
+        text: str,
+        voice: str | None,
+        language: str | None,
+        context: str = "",
     ) -> str | None:
-        """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them."""
+        """The ``lang_code`` for a whole text that is then spoken in several calls, so it does not change between them.
+        ``context``: what the same reply said before ``text`` (a reply spoken sentence by sentence as it is written);
+        pass the result on as ``lang_code``."""
         import inspect
 
         model: Any = self._model  # mlx-audio supplies model-specific implementations.
         param = inspect.signature(model.generate).parameters.get("lang_code")
         if param is None:
             return None
-        return lang_code(param.default, self._resolve_voice(voice), text, language)
+        return lang_code(
+            param.default, self._resolve_voice(voice), text, language, context
+        )
 
     def list_voices(self) -> list[str]:
         """Return voices available on this TTS model.
