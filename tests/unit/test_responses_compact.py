@@ -85,6 +85,8 @@ def env(tmp_path, monkeypatch):
         }
 
     monkeypatch.setattr(ctx, "summarize", fake_summarize)
+    # these tests are about what goes into the summary: the turn form has its own (test_compaction_as_turn.py)
+    monkeypatch.setattr(ctx, "as_next_turn", lambda *a: None)
     app = FastAPI()
     app.state.registry = registry()
     app.include_router(responses_compact.router, prefix="/v1")

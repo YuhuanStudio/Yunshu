@@ -543,7 +543,7 @@ def test_fit_agrees_with_the_real_load_path(fit_client, monkeypatch):
             from yunshu_engine.model_manager import _RoomWait
 
             # the budget only, not this Mac's memory
-            monkeypatch.setattr(m._ledger, "load_shortfall", lambda n: 0)
+            monkeypatch.setattr(m._ledger, "load_shortfall", lambda n, **k: 0)
             assert await m._make_room(m._entries["org/m"], _RoomWait()) is None
 
         if expect_ok:

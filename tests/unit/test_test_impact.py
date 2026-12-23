@@ -174,3 +174,39 @@ def test_an_extensionless_script_path_and_a_long_module_word_name_their_source(
     )
     assert "test_by_path.py" in names(sel(r, "scripts/dev/runner_tool.py"))
     assert "test_by_word.py" in names(sel(r, "python/pk/long_module_name.py"))
+
+
+def test_touched_names_include_what_the_new_code_starts_and_stops_calling():
+    old = "def route(engine):\n    return engine.generate(1)\n\n\ndef other():\n    pass\n"
+    new = "def route(engine):\n    return engine.generate_image(1)\n\n\ndef other():\n    pass\n"
+    assert ti.changed_names(old, new) == {"route", "generate", "generate_image"}
+    cls = "class Row:\n    def __init__(self):\n        self.a = {}\n"
+    assert ti.changed_names("", cls) == {"Row"}
+
+
+def test_names_list_holds_the_stand_in_nobody_would_run(tmp_path):
+    r = toy(tmp_path)
+    put(r, "python/pk/route.py", "def handle(e):\n    return e.paint_picture()\n")
+    put(
+        r,
+        "tests/unit/test_fake.py",
+        "from pk import route\n\n\nclass Painter:\n    def paint(self):\n        pass\n",
+    )
+    put(
+        r,
+        "tests/unit/test_patch.py",
+        "from pk import route\n\n\ndef test_x(monkeypatch):\n    monkeypatch.setattr(route, 'handle', None)\n",
+    )
+    put(r, "tests/unit/test_elsewhere.py", "def paint():\n    pass\n")
+    g = ti.Graph(r)
+    changed = ["python/pk/route.py"]
+    found = ti.by_names(
+        g,
+        ti.impacted(g, changed)[0],
+        changed,
+        lambda f: "def handle(e):\n    return e.paint()\n",
+    )
+    assert found == {
+        "tests/unit/test_fake.py": ["paint"],
+        "tests/unit/test_patch.py": ["handle"],
+    }

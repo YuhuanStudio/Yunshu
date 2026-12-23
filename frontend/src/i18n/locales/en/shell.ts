@@ -85,6 +85,8 @@ const shell: Shape<typeof zh> = {
   "nav.section.models": "Models",
   "nav.section.develop": "Develop",
   "page.overview": "Overview",
+  staleBuild:
+    "This console was built from older source than the checkout holds: run pnpm build, then reload.",
   newVersion: "New version available, reload.",
   "page.diagnostics": "Diagnostics",
   "page.models": "Models",

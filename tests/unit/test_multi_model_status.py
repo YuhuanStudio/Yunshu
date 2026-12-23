@@ -62,6 +62,7 @@ def _clean(monkeypatch):
     manager = SimpleNamespace(
         list_entries=lambda: ENTRIES,
         effective_keep_alive=lambda e: None,
+        taken_from=lambda e: None,
         expires_in=lambda e: None,
     )
     monkeypatch.setattr(registry(), "model_manager", manager)

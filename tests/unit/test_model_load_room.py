@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -474,3 +475,139 @@ def test_a_busy_load_keeps_its_retry_answer():
 
     with pytest.raises(MemoryBusyError):
         EngineRegistry().resolution_error("m", MemoryBusyError("held", 5))
+
+
+def _idle_ours(pool, ours):
+    """macOS would hand out the idle models' memory (``ours``) on top of what is free."""
+
+    def read():
+        mine = 0 if pool.gone else ours
+        return HostMemory(
+            TOTAL, pool.free["host"] + mine, 0, 1, pool.free["host"], mine
+        )
+
+    pool.ledger._read = pool.ledger.admission()._read = read
+
+
+@pytest.mark.parametrize("new,gone", [(30, []), (47, []), (48, ["old"]), (59, ["old"])])
+def test_a_load_that_would_push_most_of_an_idle_model_out_unloads_it(pool, new, gone):
+    """Two idle models: the second load pushed the first one's weights into the compressor (B-542). Compressing a part is
+    cheaper than loading all of it again; from 0.7 of its size on it is not."""
+    pool.manager.max_memory_bytes = None
+    pool.add("old", 40 * GB, loaded=True)
+    pool.add("new", new * GB)
+    pool.free["host"] = 20 * GB
+    _idle_ours(pool, 40 * GB)
+    asyncio.run(pool.manager.get_engine("new"))
+    assert pool.gone == gone
+
+
+def test_a_load_that_does_not_fit_takes_the_smallest_model_that_is_enough(pool):
+    pool.add("big", 30 * GB, loaded=True, last=1.0)
+    pool.add("small", 10 * GB, loaded=True, last=2.0)
+    pool.add("new", 25 * GB)
+    pool.free["host"] = 20 * GB
+    asyncio.run(pool.manager.get_engine("new"))
+    assert pool.gone == ["small"]
+
+
+def test_a_model_goes_for_a_request_only_while_it_still_waits(pool):
+    pool.add("old", 10 * GB, loaded=True, last=1.0)
+    pool.add("chat", 10 * GB, loaded=True, active=True, last=0.0)
+
+    def unload(missing, least=0):
+        return asyncio.run(pool.manager.unload_idle_models(lambda: missing, least))
+
+    assert unload(0) == []  # it was served, or has left, before the lock was free
+    assert unload(11 * GB, 11 * GB) == []  # not enough: a model would go for nothing
+    assert unload(6 * GB, None) == []
+    assert unload(6 * GB) == ["old"]
+    assert unload(1 * GB) == []  # the model in use stays
+
+
+def test_a_model_that_goes_for_a_held_request_is_large_enough_for_sure(pool):
+    """A part of the small model was in the reading already: it went, and the request was refused all the same."""
+    pool.add("small", 6 * GB, loaded=True, last=1.0)
+    pool.add("large", 20 * GB, loaded=True, last=2.0)
+    unload = pool.manager.unload_idle_models
+    # 5 are missing, and up to 8 of what was counted as room are our own
+    assert asyncio.run(unload(lambda: 13 * GB, 5 * GB)) == ["large"]
+    # all idle models are not enough to be sure: what may help goes rather than refusing the request
+    assert asyncio.run(unload(lambda: 13 * GB, 5 * GB)) == ["small"]
+
+
+def test_an_idle_model_that_may_be_moved_to_the_ssd_says_so(pool, caplog):
+    """60 % of an idle model were compressed without a word, and its next chat took 9 s (review H92 F1)."""
+    pool.manager.max_memory_bytes = None
+    old = pool.add("old", 40 * GB, loaded=True, last=1.0)
+    pool.add("kept", 5 * GB, loaded=True, pinned=True)
+    busy = pool.add("busy", 5 * GB, loaded=True, active=True)
+    pool.add("new", 44 * GB)
+    pool.free["host"] = 20 * GB
+    _idle_ours(pool, 40 * GB)
+    asyncio.run(pool.manager.get_engine("new"))
+    assert pool.gone == []
+    note = pool.manager.taken_from(old)
+    assert note["by"] == "loading new" and note["bytes_at_most"] == 24 * GB
+    assert pool.manager.taken_from(pool.manager._entries["kept"])["bytes_at_most"] == (
+        5 * GB
+    )
+    assert pool.manager.taken_from(busy) is None
+    said = [r.message for r in caplog.records if "moved to the SSD" in r.message]
+    assert len(said) == 1 and "24.0 GiB" in said[0] and "old, kept" in said[0]
+
+
+def test_the_note_stays_until_a_minute_after_the_next_use(pool, monkeypatch):
+    entry = pool.add("old", 40 * GB, loaded=True, last=1.0)
+    # a request that runs already, and a third of the model missing
+    asyncio.run(pool.manager.unload_idle_models(lambda: 13 * GB, None))
+    assert pool.gone == []
+    now = time.monotonic()
+    assert pool.manager.taken_from(entry)["by"] == "a request"
+    entry.last_access = now + 1  # the slow chat runs: that is when somebody asks why
+    assert pool.manager.taken_from(entry) is not None
+    monkeypatch.setattr(model_manager.time, "monotonic", lambda: now + 62)
+    assert pool.manager.taken_from(entry) is None
+
+
+def test_a_held_request_asks_for_idle_models(pool, monkeypatch):
+    monkeypatch.setattr(MemoryLedger, "HOLD_MAX_S", 10.0)
+    pool.free["host"] = 20 * GB
+    asked = []
+
+    def spare(missing, least):
+        asked.append((missing(), least))
+        pool.free["host"] = 60 * GB
+        pool.ledger.admission().forget()
+
+    pool.ledger.unload_idle_models = spare
+
+    async def image(estimate):
+        async with pool.ledger.request("image", estimate):
+            pass
+
+    asyncio.run(asyncio.wait_for(image(30 * GB), 4))
+    assert len(asked) == 1 and asked[0][0] >= asked[0][1] >= 10 * GB
+    asked.clear()
+    pool.free["host"] = 20 * GB
+    pool.ledger.admission().forget()
+    token = current_priority.set(-1)
+    try:
+        with pytest.raises(asyncio.TimeoutError):
+            asyncio.run(asyncio.wait_for(image(30 * GB), 0.3))
+    finally:
+        current_priority.reset(token)
+    assert asked == []  # background work unloads nobody's model
+
+
+def test_a_request_found_loaded_models_are_held_like_asked_ones(pool):
+    """A Realtime session finds its chat model by looking: it could go between two turns (review H92)."""
+    entry = pool.add("chat", 10 * GB, loaded=True)
+    with lease_scope():
+        assert pool.manager.hold_loaded(entry) and pool.manager.hold_loaded(entry)
+        assert entry.leases == 1 and pool.manager._eviction_order() == []
+        late = contextvars.copy_context()  # a task that outlives its request
+    assert entry.leases == 0
+    assert not pool.manager.hold_loaded(entry)  # outside a request
+    assert not late.run(pool.manager.hold_loaded, entry)
+    assert entry.leases == 0

@@ -305,7 +305,7 @@ def run_arm(name, tree, model, port, rep, emit, extra_env=None):
         log.close()
 
 
-def free_port(first=18990, last=18999):
+def free_port(first=18990, last=18998):
     """The first free port of the shared test range, else any free one: a fixed port collided
     with orphan servers and the arm died at start (Address already in use)."""
     for p in range(first, last + 1):

@@ -1,7 +1,7 @@
 """Start / stop the model server for one benchmark job (Yunshu default settings, or TensorFold).
 
 The server gets an isolated HOME (no user config, no user caches), runs in its own session so it
-can be killed with SIGKILL, and is always killed on exit. Ports come from 18990-18999 only.
+can be killed with SIGKILL, and is always killed on exit. Ports come from 18990-18998 only (18999 is the resident console).
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import signal
 import socket
 import subprocess
 
-# 18990-18999 unless AGENTIC_PORT_LO / AGENTIC_PORT_HI narrow it (a worker limited to a few ports)
+# 18990-18998 unless AGENTIC_PORT_LO / AGENTIC_PORT_HI narrow it (a worker limited to a few ports)
 import sys
 import time
 import urllib.request
@@ -24,7 +24,7 @@ from yunshu_verify import paths as host  # noqa: E402
 
 PORT_RANGE = range(
     int(os.environ.get("AGENTIC_PORT_LO", "18990")),
-    int(os.environ.get("AGENTIC_PORT_HI", "18999")) + 1,
+    int(os.environ.get("AGENTIC_PORT_HI", "18998")) + 1,
 )
 YUNSHU_MAIN = Path(os.environ.get("YUNSHU_MAIN", host.MAIN_CHECKOUT))
 YUNSHU_BIN = YUNSHU_MAIN / ".venv" / "bin" / "yunshu"

@@ -52,7 +52,10 @@ def parse(req: Any, *, json_schema: Any = None) -> CanonicalRequest:
         spec_decode=req.spec_decode,
         timeout=req.timeout,
         json_schema=json_schema,
-        extra={"logits_processors": req.logits_processors},
+        extra={
+            "logits_processors": req.logits_processors,
+            "cache_salt": req.cache_salt or None,
+        },
     )
 
 
@@ -108,6 +111,9 @@ class CompletionRequest(RequestCommon):
     # per-prompt-token logprobs (eval/perplexity). int = number of top alternatives.
     prompt_logprobs: int | None = None
     lora_adapter: str | None = None
+    cache_salt: str | None = Field(
+        default=None, max_length=256
+    )  # vLLM: separates the prefix cache
     grammar: dict | None = None  # {"type": "regex", "pattern": "..."} etc.
     # guided-decoding aliases (mirror chat completions).
     # SECURITY: length-capped to bound regex/grammar construction (DoS).

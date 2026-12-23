@@ -223,7 +223,14 @@ def anthropic_error(exc: BaseException) -> tuple[int, dict]:
     if info.kind == "memory_busy":
         return 503, {
             "type": "error",
-            "error": {"type": "overloaded_error", "message": info.message},
+            "error": {
+                "type": "overloaded_error",
+                "message": info.message,
+                "x_yunshu": {
+                    "reason": "memory_busy",
+                    "retry_after_s": getattr(exc, "retry_after_s", None),
+                },
+            },
         }
     if info.kind in ("memory_limit", "oom"):
         return 507, {

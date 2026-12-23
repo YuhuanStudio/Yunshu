@@ -67,9 +67,17 @@ def _clean_upstream_state():
         language.Qwen4ExpQSAIndexer.select_from_projected,
         dispatch_owner.dispatch_qsa_attention,
     )
+    # the PatchSets' records go back with the values: a value written back by hand has no record, and the next
+    # uninstall() cannot take it off (the next test then starts from a patched module)
+    patchsets = (qsa_decode_strided._PATCHES, qsa_fused_select._PATCHES)
+    records = [list(p._saved) for p in patchsets]
     qsa_decode_strided.uninstall()
     qsa_fused_select.uninstall()
     yield
+    qsa_decode_strided.uninstall()
+    qsa_fused_select.uninstall()
+    for patchset, saved_records in zip(patchsets, records, strict=True):
+        patchset._saved[:] = saved_records
     qsa_kernel.qsa_sparse_attention = saved[0]
     language.Qwen4ExpQSAIndexer.select_from_projected = saved[1]
     dispatch_owner.dispatch_qsa_attention = saved[2]

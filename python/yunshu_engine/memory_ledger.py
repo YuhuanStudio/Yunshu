@@ -37,8 +37,9 @@ from enum import StrEnum
 from typing import Any, Protocol, cast
 
 from . import settings
-from .idle_memory import IdleMemory
+from .idle_memory import IdleMemory, gpu_work
 from .memory_admission import (
+    COMPRESS_FREELY_BYTES,
     ESTIMATE_MARGIN,
     GIB,
     Decision,
@@ -202,6 +203,12 @@ class MemoryLedger:
         self._submit = submit
         self._admission: HostAdmission | None = None
         self._idle: IdleMemory | None = None
+        # Set by the model manager: unload idle models that give back what ``missing()`` says, asked again just before.
+        # ``least``: None for a request that runs already. Else it cannot be served without: what has to come at least,
+        # when all idle models are not enough for ``missing()``. It returns at once.
+        self.unload_idle_models: Callable[[Callable[[], int], int | None], None] = (
+            lambda missing, least: None
+        )
         # The residency budget the model manager loads against (None = unlimited); set by whoever hosts models.
         self.budget_bytes: int | None = None
         self.holds = 0
@@ -483,6 +490,7 @@ class MemoryLedger:
         held_logged = False
         held_at = 0.0
         idle_at = None  # first hold with nothing else running
+        over = False
         try:
             while True:
                 decision = self.admit(
@@ -514,6 +522,7 @@ class MemoryLedger:
                     logger.warning(
                         "Memory admission: %s held (%s)", owner, decision.detail
                     )
+                self.want_idle_models(decision, lambda: held_logged)
                 if self._clock() - held_at >= self.HOLD_MAX_S:
                     self.busy_refusals += 1
                     busy = MemoryBusyError(
@@ -524,8 +533,10 @@ class MemoryLedger:
                     self.last_busy_reason, self.last_busy_t = str(busy), time.time()
                     raise busy
                 await asyncio.sleep(self.HOLD_POLL_S)
+            held_logged = False
             if wanting is not None:
                 wanting.leave()
+            self.go_for(self.admission(), int(estimate), lambda: not over)
             with self._lock:
                 self._admitting += 1
             try:
@@ -541,10 +552,50 @@ class MemoryLedger:
                     # before the scope closes: the idle schedule arms only when no workspace lease is left
                     lease.release()
         finally:
+            over = True
             if wanting is not None:
                 wanting.leave()
             if lease is not None:
                 lease.release()
+
+    def want_idle_models(
+        self,
+        decision: Decision,
+        waits: Callable[[], bool],
+        *,
+        gate: HostAdmission | None = None,
+        background: bool = False,
+    ) -> None:
+        """A request is held although nothing of ours runs: the memory is not there even with idle memory compressed.
+        Models nobody uses are unloaded for it, or it would be refused. ``waits``: whether the request still does."""
+        if background or POLICY.is_background(current_priority.get()):
+            return
+        if decision.idle and (short := decision.short_bytes) > 0:
+            # a part of the model that goes may have been counted as room already
+            sure = short + (gate or self.admission()).perhaps_ours()
+            self.unload_idle_models(lambda: sure if waits() else 0, short)
+
+    def go_for(
+        self,
+        gate: HostAdmission,
+        estimate: int,
+        lives: Callable[[], bool],
+        *,
+        committed: int | None = None,
+        background: bool = False,
+    ) -> None:
+        """A request has just been admitted. What it needs may be there only by compressing our own idle model, and then
+        the next chat with that model waits for it to come back. So idle models of which most is missing are unloaded
+        instead, while the request already runs, and of the others it is noted that they may be slow at first. Nothing
+        happens for a small amount. (While a leased job runs our models stay wired, and nothing is missing here.)"""
+        if background or POLICY.is_background(current_priority.get()):
+            return
+        missing = gate.missing_without_ours(
+            int(estimate * (1 + ESTIMATE_MARGIN))
+            + (self.committed_bytes() if committed is None else committed)
+        )
+        if missing >= COMPRESS_FREELY_BYTES:
+            self.unload_idle_models(lambda: missing if lives() else 0, None)
 
     async def _make_room(self, estimate: int) -> None:
         """Admission counts evictable caches as room; before the work runs they are given back if the room beyond
@@ -590,21 +641,22 @@ class MemoryLedger:
             + (self.standing_reserve() if standing else 0)
             + gate.external_promise()
         )
-        return max(0, host.available + self.reclaimable_bytes() - taken)
+        return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
 
-    def load_shortfall(self, nbytes: int) -> int:
+    def load_shortfall(self, nbytes: int, *, keep_ours: bool = False) -> int:
         """Bytes missing now for ``nbytes`` of weights: what is free (this Mac's memory, our freed buffers, the working
         set), minus what is promised to other requests, minus the reserve while anything of ours works. 0: it fits, or
-        the host cannot be read."""
+        the host cannot be read. ``keep_ours``: without compressing our own idle models."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION"):
             return 0
         host = self.admission()
         host.forget()
-        free = host.available()
-        if free is None:
-            return 0
         keep = host.reserve if self.working() else 0
-        return max(0, int(nbytes) + keep + self.committed_bytes() - free)
+        need = int(nbytes) + keep + self.committed_bytes()
+        if keep_ours:
+            return host.missing_without_ours(need)
+        free = host.available()
+        return 0 if free is None else max(0, need - free)
 
     def coming_bytes(self) -> int:
         """Bytes the caches have given back that are still on their way."""
@@ -819,7 +871,8 @@ class MemoryLedger:
             self._scopes += 1
         self.idle().activity()
         try:
-            yield
+            with gpu_work():
+                yield
         finally:
             with self._lock:
                 self._scopes = max(0, self._scopes - 1)

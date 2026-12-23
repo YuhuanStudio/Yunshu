@@ -52,7 +52,7 @@ curl --fail http://127.0.0.1:8000/v1/models
 
 ### Send a request
 
-In single-model mode the `model` field is advisory: any name maps to the model you started. By default no API key is required; authentication is enforced only when `YUNSHU_AUTH_TOKEN` is set.
+In single-model mode the `model` field is advisory: any name maps to the model you started. By default no API key is required; authentication is enforced once `YUNSHU_AUTH_TOKEN` is set or an API key has been created.
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">
@@ -115,7 +115,7 @@ yunshu chat
 yunshu chat --system "Answer briefly." --temperature 0.2 --thinking
 ```
 
-Inside the chat, `/clear` resets the conversation, `/thinking` toggles thinking mode, `/model <name>` switches model, `/help` lists commands, and `/quit` (or Ctrl-C) leaves. Options are listed in the [CLI reference](/docs/guides/cli).
+Inside the chat, `/clear` resets the conversation, `/thinking` toggles thinking mode, `/model <name>` switches model, `/help` lists commands, and `/quit`, Ctrl-D or Ctrl-C twice leaves. Options are listed in the [CLI reference](/docs/guides/cli).
 
 For a single non-interactive request, use `yunshu complete`:
 
@@ -133,7 +133,7 @@ yunshu serve -m mlx-community/Qwen3.5-0.8B-MLX-bf16 --port 8001
 yunshu chat --url http://127.0.0.1:8001
 ```
 
-Another process can still take the port between the check and the real bind; the final bind error is authoritative. The server listens on `127.0.0.1` only. To accept connections from other machines use `--host 0.0.0.0`, and set `--auth-token` as well; `yunshu serve` warns when you bind a non-local address without a token.
+Another process can still take the port between the check and the real bind; the final bind error is authoritative. The server listens on `127.0.0.1` only. To accept connections from other machines use `--host 0.0.0.0`, and set `--auth-token` or create an API key: without either, `yunshu serve` refuses to start on a non-local address (`--allow-unauthenticated` overrides this).
 
 ## Use a coding agent
 

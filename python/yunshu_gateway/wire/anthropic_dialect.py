@@ -5,6 +5,7 @@ rules and the error envelope."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import uuid
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from yunshu_engine import settings
 from yunshu_engine.sse_frames import SSEFramer
 
 from ..anthropic_context_edit import (
@@ -406,6 +408,108 @@ def _guidance(instructions: str | None, messages: list) -> str | None:
     return f"{instructions}\n{note}" if instructions else note
 
 
+def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
+    """The summary as the conversation's next turn: the same route, system, tools and messages, the summarize
+    instruction last (the Responses form is ``responses_context.as_next_turn``)."""
+
+    async def ask(guidance: str | None):
+        from ..responses_context import (
+            SUMMARY_PREFILL,
+            hidden_run,
+            implausibly_short,
+            shaping_fields,
+            summary_ask,
+        )
+        from ..routers.anthropic import create_message
+        from ..server_tools.anthropic_loop import has_server_tools
+        from ..x_yunshu import reserve_quota
+
+        # the summary runs before the reply and a request holds its tokens once: the reply's own, not the summary's
+        reserve_quota(req.max_tokens or 1 << 40)
+        if has_server_tools(req):
+            return None
+        kept = shaping_fields(
+            req,
+            (
+                "model",
+                "system",
+                "tools",
+                "thinking",
+                "reasoning_effort",
+                "lora_adapter",
+                "cache_control",
+                "cache_salt",  # as in responses_context.as_next_turn
+            ),
+        )
+        effort = (req.output_config or {}).get("effort")
+        if effort is not None:  # its other key, ``format``, is a schema
+            kept["output_config"] = {"effort": effort}
+        choice = req.tool_choice
+        if isinstance(choice, dict) and choice.get("type") in ("auto", "none"):
+            kept["tool_choice"] = choice
+        budget = (req.thinking or {}).get("budget_tokens") or 0
+        try:
+            sub = type(req)(
+                **kept,
+                messages=[
+                    *req.messages,
+                    AnthropicMessage(role="user", content=summary_ask(guidance)),
+                ],
+                stream=False,
+                temperature=0.2,
+                max_tokens=int(settings.get("YUNSHU_COMPACT_MAX_TOKENS")) + int(budget),
+            )
+            sub._answer_only = SUMMARY_PREFILL
+            with hidden_run(request) as inner:
+                resp = await create_message(sub, inner)
+            body = json.loads(resp.body) if resp.status_code == 200 else {}
+        except HTTPException as exc:
+            if exc.status_code in (429, 499, 503):
+                raise  # not a ContextError: the request ends here, no second summary
+            logger.warning("compaction: the summary as a turn failed", exc_info=True)
+            return None
+        except Exception:
+            logger.warning("compaction: the summary as a turn failed", exc_info=True)
+            return None
+        if resp.status_code in (429, 499, 503):
+            message = "compaction summary request failed"
+            with contextlib.suppress(Exception):
+                message = json.loads(resp.body)["error"]["message"]
+            raise HTTPException(resp.status_code, message)
+        text = "".join(
+            b.get("text", "")
+            for b in body.get("content") or []
+            if b.get("type") == "text"
+        ).strip()
+        if not text:
+            logger.warning(
+                "compaction: the summary as a turn gave no text (%s)", resp.status_code
+            )
+            return None
+        u = body.get("usage") or {}
+        cached = int(u.get("cache_read_input_tokens") or 0)
+        prompt = (
+            int(u.get("input_tokens") or 0)
+            + cached
+            + int(u.get("cache_creation_input_tokens") or 0)
+        )
+        out = int(u.get("output_tokens") or 0)
+        if implausibly_short(out, prompt):
+            logger.warning(
+                "compaction: a %d-token summary of %d tokens is not taken", out, prompt
+            )
+            return None
+        return text, {
+            "input_tokens": prompt,
+            "output_tokens": out,
+            "total_tokens": prompt + out,
+            "input_tokens_details": {"cached_tokens": cached, "cache_write_tokens": 0},
+            "output_tokens_details": {"reasoning_tokens": 0},
+        }
+
+    return ask
+
+
 async def compact_context(
     req: AnthropicMessagesRequest, request: Request, edit: dict, count, media=None
 ) -> dict | None:
@@ -452,6 +556,8 @@ async def compact_context(
             entries_from_messages(converted),
             None,
             _guidance(edit.get("instructions"), covered),
+            as_turn=_as_next_turn(req, request),
+            cache_salt=req.cache_salt,
         )
     except (
         ContextError

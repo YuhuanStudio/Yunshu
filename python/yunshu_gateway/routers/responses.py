@@ -817,7 +817,7 @@ def _open_response_stream(
             ),
         ),
         tool_streamer=_resp_tool_streamer,
-        drop_tool_calls=req.tool_choice == "none",
+        drop_tool_calls=req.tool_choice == "none" or bool(req._answer_only),
         charge_prompt=charge_prompt,
     )
     _done = {"recorded": False}

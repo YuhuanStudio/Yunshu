@@ -485,6 +485,7 @@ def chat_request_from_responses(req, messages, logit_bias) -> ChatCompletionRequ
         timeout=req.timeout,
         grammar=req.grammar,
         prompt_cache_key=req.prompt_cache_key,
+        cache_salt=req.cache_salt,
         prompt_cache_retention=req.prompt_cache_retention,
         prompt_cache_options=req.prompt_cache_options,
     )

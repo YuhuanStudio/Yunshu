@@ -73,6 +73,7 @@ def parse(
             "prompt_cache_options": req.prompt_cache_options,
             "chat_template_kwargs": req.chat_template_kwargs,
             "lora_adapter": req.lora_adapter or None,
+            "cache_salt": req.cache_salt or None,
         },
     )
 
@@ -91,6 +92,8 @@ class ChatCompletionRequest(RequestCommon):
     prediction: dict | None = None
     verbosity: str | None = None
     prompt_cache_key: str | None = None
+    # vLLM's field: requests with different salts share no prefix-cache entry
+    cache_salt: str | None = Field(default=None, max_length=256)
     prompt_cache_retention: str | None = None
     prompt_cache_options: dict | None = None
     temperature: float = Field(default=None, ge=0.0, le=2.0)  # type: ignore[assignment]  # None until resolve_sampling

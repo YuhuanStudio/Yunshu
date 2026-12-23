@@ -52,7 +52,7 @@ curl --fail http://127.0.0.1:8000/v1/models
 
 ### 发送请求
 
-在单模型模式下，`model` 字段只是参考用途：任何名称都会对应到你启动的那个模型。默认不需要 API 密钥；只有设置了 `YUNSHU_AUTH_TOKEN` 才会强制认证。
+在单模型模式下，`model` 字段只是参考用途：任何名称都会对应到你启动的那个模型。默认不需要 API 密钥；设置了 `YUNSHU_AUTH_TOKEN` 或创建过 API 密钥之后才会强制认证。
 
 <Tabs items={["curl", "Python", "JavaScript"]}>
 <Tab value="curl">
@@ -115,7 +115,7 @@ yunshu chat
 yunshu chat --system "Answer briefly." --temperature 0.2 --thinking
 ```
 
-对话中，`/clear` 重置对话，`/thinking` 切换思考模式，`/model <name>` 切换模型，`/help` 列出命令，`/quit`（或 Ctrl-C）退出。选项参见 [CLI 参考](/docs/guides/cli)。
+对话中，`/clear` 重置对话，`/thinking` 切换思考模式，`/model <name>` 切换模型，`/help` 列出命令，`/quit`、Ctrl-D 或连按两次 Ctrl-C 退出。选项参见 [CLI 参考](/docs/guides/cli)。
 
 若只需要一次非交互式请求，请使用 `yunshu complete`：
 
@@ -133,7 +133,7 @@ yunshu serve -m mlx-community/Qwen3.5-0.8B-MLX-bf16 --port 8001
 yunshu chat --url http://127.0.0.1:8001
 ```
 
-在检查与实际绑定之间，仍可能有其他进程占用该端口；以最终的绑定错误为准。服务器只监听 `127.0.0.1`。若要接受其他机器的连接，请使用 `--host 0.0.0.0`，并同时设置 `--auth-token`；绑定非本机地址却没有 token 时，`yunshu serve` 会发出警告。
+在检查与实际绑定之间，仍可能有其他进程占用该端口；以最终的绑定错误为准。服务器只监听 `127.0.0.1`。若要接受其他机器的连接，请使用 `--host 0.0.0.0`，并设置 `--auth-token` 或创建 API 密钥：两者都没有时，`yunshu serve` 拒绝在非本机地址启动（`--allow-unauthenticated` 可覆盖）。
 
 ## 配合编程智能体使用
 
