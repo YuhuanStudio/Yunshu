@@ -594,16 +594,12 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
 
 def _back_in_queue(job: dict, path: Path, why: str) -> None:
     """A job the server did not grant after all: as if it had not been chosen. Nothing of it has run."""
-    if why == "refused":  # it can never be granted
-        job.update(state="failed", rc=None, ended=clock.now(), starting=False)
-        _write(path, job)
+    if why == "refused":  # it can never be granted, and its record says so
         return
     for name in ("lease_id", "granting", "pid", "pid_start", "started", "starting"):
         job.pop(name, None)
     job.update(state="pending", waiting=why)
-    with gpuq_jobs.job_lock(path):
-        job["cancel"] = bool(_read(path).get("cancel"))
-        _write(path, job)
+    _save_job(path, job)
 
 
 def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
@@ -772,11 +768,19 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     _stamp_local_outputs(job)
 
 
+SERVER_ENDS_SAID = 3  # a job ended for requests this often is not getting anywhere: say so
+
+
 def _requeue_ended(pauser: Pauser) -> None:
     """The server takes the job's memory for a request: a fresh copy waits for its turn, this one ends."""
     why = getattr(pauser, "ended", None)
     if why and not pauser.job.get("requeued_as"):
-        _requeue(pauser.job, pauser.path, why)
+        times = int(pauser.job.get("server_ends") or 0) + 1
+        if times >= SERVER_ENDS_SAID:
+            why += f", {times} times now: it needs a time without requests, or less memory"
+            print(f"gpuq: {pauser.job['id']} was ended because {why}", file=sys.stderr)
+        jid = _requeue(pauser.job, pauser.path, why)
+        _patch_job(paths.jobs / f"{jid}.json", server_ends=times)
 
 
 def _server_ended(pauser: Pauser) -> bool:

@@ -64,7 +64,7 @@ class Server:
             tmp_path / "leases.json", resume_s=0.3, regrant_s=0.5, grace_s=1.0
         )
         self.loop = job_leases.LeaseLoop(self.jobs, ledger)
-        app = FastAPI()
+        app = self.app = FastAPI()
         app.include_router(routes.router, prefix="/v1")
         app.state.job_leases = self.loop
 
@@ -231,7 +231,8 @@ def test_a_job_ended_for_memory_is_queued_again(q, server):
     assert ended["state"] == "cancelled" and "memory" in ended["cancel_reason"]
     again = read(q, ended["requeued_as"])
     assert again["state"] == "pending" and again["cmd"] == SLEEP
-    assert "lease_id" not in again
+    assert not {"lease_id", "granting", "lease_contended"} & set(again)
+    assert again["server_ends"] == 1
     assert not psutil.pid_exists(ended["pid"])
 
 
@@ -297,3 +298,89 @@ def test_without_the_switch_no_lease_is_asked_for(q, server):
     run(q, job(q, "old", SHORT)).join(20)
     assert read(q, "old")["state"] == "done" and server.jobs.leases() == []
     assert json.loads((q.paths.jobs / "old.json").read_text()).get("lease_id") is None
+
+
+def test_a_job_larger_than_the_mac_fails_at_once(q, server):
+    """It waited at wait-mem for ever: only the lease itself was refused, and it was never asked for (review H77 D3)."""
+    big, small = job(q, "huge", SHORT, mem_gb=10_000), job(q, "small", SHORT)
+    winner = q._admit([big, small], q.gate)
+    assert winner["id"] == "small"
+    failed = read(q, "huge")
+    assert failed["state"] == "failed" and "never fits" in failed["error"]
+    assert "never fits" in (q.paths.logs / "huge.log").read_text()
+
+
+def test_a_held_job_stays_stopped_when_the_server_stops(q, server):
+    """It ran beside the measurement it was held for, and the measurement did not know (review H77 D2)."""
+    t = run(q, job(q, "low", SLEEP, priority=-1))
+    until(lambda: up(q, "low"))
+    row = read(q, "low")
+    server.jobs.hold(row["lease_id"], True)
+    until(lambda: stopped(row["pid"]))
+    held = server.jobs.get(row["lease_id"])
+    server.jobs.close()
+    time.sleep(0.2)
+    assert stopped(row["pid"]) and held.stopped
+    from yunshu_engine.external_jobs import ExternalJobs
+
+    after = ExternalJobs(server.jobs.path)  # the next server knows that it is held
+    assert after.get(held.id).held and stopped(row["pid"])
+    q._patch_job(q.paths.jobs / "low.json", cancel=True)
+    t.join(20)
+    assert read(q, "low")["state"] == "cancelled"
+
+
+def test_a_server_that_does_not_answer_costs_one_wait_for_all_sizes(
+    q, server, monkeypatch
+):
+    asked = []
+
+    def slow(self, method, path, *a, **k):
+        asked.append(path)
+        raise sys.modules["gpuq_lease"].ServerGoneError("timed out")
+
+    monkeypatch.setattr(q.gpuq_lease.Ledger, "_call", slow)
+    jobs = [job(q, f"j{n}", SHORT, mem_gb=n) for n in range(1, 9)]
+    assert q._admit(jobs, q.gate) is None
+    assert len(asked) == 1 and {j["waiting"] for j in jobs} == {"server"}
+
+
+def test_a_server_without_the_routes_is_no_lost_lease(q, server):
+    """After a rollback every running job was ended as if its lease were gone (review H77)."""
+    t = run(q, job(q, "old", SLEEP))
+    until(lambda: up(q, "old"))
+    routes = server.app.router.routes
+    kept = [r for r in routes if "/leases" in getattr(r, "path", "")]
+    server.app.router.routes[:] = [r for r in routes if r not in kept]
+    time.sleep(1.0)
+    row = read(q, "old")
+    assert row["state"] == "running" and not row.get("requeued_as")
+    server.app.router.routes.extend(kept)
+    q._patch_job(q.paths.jobs / "old.json", cancel=True)
+    t.join(20)
+
+
+def test_a_job_ended_three_times_says_so(q, server, capsys):
+    t = run(q, job(q, "again", SLEEP, mem_gb=50, server_ends=2))
+    until(lambda: up(q, "again"))
+    with server.presence.enter(), server.presence.hold():
+        t.join(20)
+    assert "3 times" in read(q, "again")["cancel_reason"]
+    assert "3 times" in capsys.readouterr().err
+
+
+def test_the_check_waits_for_no_signal_on_the_event_loop(q, server):
+    """``ps`` at 1 s held every stream of the server up (review H77 D1)."""
+    import urllib.request
+
+    with server.jobs._lock:  # as a signal holds it while ps runs
+        slow = threading.Thread(
+            target=q.gpuq_lease.ledger_of(q.gate).blocker, args=({"id": "x"}, 1)
+        )
+        slow.start()
+        time.sleep(0.3)
+        began = time.monotonic()
+        urllib.request.urlopen(server.url + "/v1/yunshu/status", timeout=5).read()
+        urllib.request.urlopen(server.url + "/v1/yunshu/leases", timeout=5).read()
+        assert time.monotonic() - began < 0.5 and slow.is_alive()
+    slow.join(10)

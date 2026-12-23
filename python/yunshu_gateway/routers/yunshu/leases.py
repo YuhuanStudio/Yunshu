@@ -55,6 +55,17 @@ def _jobs(request: Request) -> ExternalJobs:
     return jobs
 
 
+def _never(request: Request, nbytes: int) -> str | None:
+    """Why a job of this size can never run here; None: it can, at some time."""
+    most = request.app.state.job_leases.most_bytes()
+    if most is None or nbytes <= most:
+        return None
+    return (
+        f"A job of {nbytes / 2**30:.1f} GiB never fits: "
+        f"this Mac can give at most {most / 2**30:.1f} GiB"
+    )
+
+
 def _get(jobs: ExternalJobs, lease_id: str) -> Lease:
     lease = jobs.get(lease_id)
     if lease is None:
@@ -70,12 +81,8 @@ async def list_leases(request: Request) -> dict:
 @router.post("/yunshu/leases", status_code=201)
 async def ask_lease(body: LeaseRequest, request: Request) -> dict:
     jobs = _jobs(request)
-    most = request.app.state.job_leases.most_bytes()
-    if most is not None and body.bytes > most:
-        raise HTTPException(
-            400,
-            f"A job of {body.bytes / 2**30:.1f} GiB never fits: this Mac can give at most {most / 2**30:.1f} GiB",
-        )
+    if (never := _never(request, body.bytes)) is not None:
+        raise HTTPException(400, never)
     try:
         lease = await asyncio.to_thread(
             lambda: jobs.ask(
@@ -98,9 +105,18 @@ async def check_lease(
     request: Request, bytes: int, gpu: bool = False, quiet: bool = False
 ) -> dict:
     jobs = _jobs(request)
-    host = request.app.state.job_leases.look()
-    why = jobs.check(bytes, gpu=gpu, quiet=quiet, host=host)
-    return {"granted": why is None, "reason": why, "memory": bytes > host.room}
+    loop = request.app.state.job_leases
+    if (never := _never(request, bytes)) is not None:
+        return {"granted": False, "reason": never, "memory": True, "never": True}
+
+    def ask() -> dict:
+        host = loop.look()
+        why = jobs.check(bytes, gpu=gpu, quiet=quiet, host=host)
+        short = bytes > host.room()
+        return {"granted": why is None, "reason": why, "memory": short, "never": False}
+
+    # a signal holds the lock while ``ps`` runs: not on the event loop, every stream would stand still with it
+    return await asyncio.to_thread(ask)
 
 
 @router.put("/yunshu/leases/{lease_id}/hold")

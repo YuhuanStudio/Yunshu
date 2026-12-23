@@ -690,7 +690,9 @@ class ExternalJobs:
                     self.processes.signal(int(pid), signal.SIGCONT)
 
     def close(self) -> None:
-        """The server stops: no job may stay stopped with nobody left to continue it."""
+        """The server stops: no job may stay stopped with nobody left to continue it. One its client holds stays so: another
+        job of the client runs in its place, and the client is there to let it go on."""
         with self._lock:
             for lease in self._active():
-                self._continue(lease)
+                if not lease.held:
+                    self._continue(lease)

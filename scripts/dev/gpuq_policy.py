@@ -534,6 +534,7 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     first = window_first(gate.cfg)
     _mark_window(pending, gate, now, first)
     blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
+    pending = [j for j in pending if j["state"] == "pending"]  # one may be refused
     drained: set = set()
     in_window = not preempt and window_waiting(jobs)
     if in_window:

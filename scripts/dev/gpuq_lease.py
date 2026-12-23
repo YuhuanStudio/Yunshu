@@ -21,16 +21,18 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from gpuq_jobs import _patch_job, serving_ok
+from gpuq_jobs import _patch_job, _save_job, serving_ok
 from gpuq_process import Pauser, _signal_tree, job_owned, proc_start, ps_stdout
 from gpuq_serving import ServingGate, timing_job
-from gpuq_state import _dlog, clock
+from gpuq_state import _dlog, clock, paths
 
 STOP_FIRST = "kill -STOP $$; "
 # how long a started job may wait for the grant the server has just promised; then another job gets its turn
 GRANT_S = 10.0
 # a stopped job is continued by gpuq when the server that stopped it has been gone this long
 ORPHAN_S = float(os.environ.get("GPUQ_LEASE_ORPHAN_S", 60))
+# after no answer the server is asked again this much later
+SILENT_S = 5.0
 # a lease the server does not know (any more) while its process lives: this many looks in a row, since both change on their own
 LOST_LOOKS = 3
 
@@ -45,6 +47,7 @@ class Ledger:
     def __init__(self, url: str | None, key: str | None = None) -> None:
         self.url, self.key = url, key
         self._checked: dict[tuple, tuple[float, str | None]] = {}
+        self._silent_at = float("-inf")
 
     def _call(self, method: str, path: str, body: dict | None = None, wait=0.0):
         """The answer, or None for a lease the server does not have. ``ValueError``: it refuses this job for good."""
@@ -62,9 +65,9 @@ class Ledger:
             with urllib.request.urlopen(req, timeout=5 + wait) as r:
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
-            if e.code == 404:
-                return None
             text = e.read()[:300].decode(errors="replace")
+            if e.code == 404 and "Lease '" in text:
+                return None  # else a server without these routes: it says nothing about the lease
             if e.code == 400:
                 raise ValueError(text) from None
             raise ServerGoneError(f"{method} {path}: {e.code} {text}") from None
@@ -84,20 +87,16 @@ class Ledger:
         at, why = self._checked.get(key, (float("-inf"), None))
         if now - at < 1.0:
             return why
+        if now - self._silent_at < SILENT_S:
+            return "server"  # a server that does not answer costs one wait, not one for each size
         try:
             said = self._call("GET", "/check?" + urllib.parse.urlencode(want))
-            # None: a server without the route
-            why = (
-                "server"
-                if said is None
-                else None
-                if said["granted"]
-                else "mem"
-                if said["memory"]
-                else "idle"
-            )
-        except (ServerGoneError, ValueError, KeyError):
+            if said["never"]:
+                return refuse(job, said["reason"])
+            why = None if said["granted"] else "mem" if said["memory"] else "idle"
+        except (ServerGoneError, ValueError, KeyError, TypeError):
             why = "server"
+            self._silent_at = time.monotonic()
         self._checked[key] = (now, why)
         return why
 
@@ -127,6 +126,15 @@ class Ledger:
 
     def release(self, lease_id: str) -> None:
         self._call("DELETE", f"/{lease_id}")
+
+
+def refuse(job: dict, why: str) -> str:
+    """The server will never grant this job: it fails now, with the reason in its record and its log."""
+    job.update(state="failed", rc=None, ended=clock.now(), error=why, starting=False)
+    with open(paths.logs / f"{job['id']}.log", "a") as log:
+        log.write(f"gpuq: refused by the server: {why}\n")
+    _save_job(paths.jobs / f"{job['id']}.json", job)
+    return "refused"
 
 
 def ledger_of(gate: ServingGate) -> Ledger | None:
@@ -177,8 +185,7 @@ def start(ledger: Ledger, job: dict, path: Path, pid: int, need_gb: float) -> st
         why = "idle"
     except (ServerGoneError, ValueError) as e:
         if isinstance(e, ValueError):
-            why = "refused"
-            job["error"] = f"the server refuses this job: {e}"
+            why = refuse(job, str(e))
         _dlog("no lease", job=job["id"], why=str(e))
     _signal_tree(pid, signal.SIGKILL)
     give_back(ledger, job)
