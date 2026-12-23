@@ -236,5 +236,6 @@ const shell: Shape<typeof zh> = {
   "engine.live.seconds": "{n} 秒",
   "footer.engine.pausedHelp": "服务已暂停（{reason}）：推理请求一律拒绝。",
   "engines.denied": "此密钥无法列出引擎，需要 admin 权限。",
+  "engines.unread": "读取不到引擎列表。",
 };
 export default shell;

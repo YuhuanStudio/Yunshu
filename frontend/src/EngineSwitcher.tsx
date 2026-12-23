@@ -23,11 +23,14 @@ export function useEngineList(connection: Connection): {
   pause: EngineList["pause"];
   /** The list was refused (401 / 403): an admin credential is needed, it is not empty. */
   denied: boolean;
+  unread: boolean;
   pin: (url: string | null) => Promise<void>;
 } {
   const [list, setList] = useState<EngineList | null>(null);
   const [pause, setPause] = useState<EngineList["pause"]>(null);
   const [denied, setDenied] = useState(false);
+  // the list could not be read (not refused): said, so that a vanished switcher is not "one engine"
+  const [unread, setUnread] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,14 +44,16 @@ export function useEngineList(connection: Connection): {
           setList(next.mode === "auto" ? next : null);
           setPause(next.pause ?? null);
           setDenied(false);
+          setUnread(false);
         }
       } catch (e) {
         if (!controller.signal.aborted) {
           setList(null);
           setPause(null);
-          setDenied(
-            e instanceof ApiError && (e.status === 401 || e.status === 403),
-          );
+          const status = e instanceof ApiError ? e.status : undefined;
+          setDenied(status === 401 || status === 403);
+          // 404: no console process in front, so there is no list to miss
+          setUnread(status !== 401 && status !== 403 && status !== 404);
         }
       }
       if (!controller.signal.aborted)
@@ -73,7 +78,7 @@ export function useEngineList(connection: Connection): {
     },
     [connection],
   );
-  return { list, pause, denied, pin };
+  return { list, pause, denied, unread, pin };
 }
 
 /** Compact engine switcher: the engine being followed, the others discovered, pin / follow newest. */
@@ -155,14 +160,14 @@ export function EngineSwitcher({
 }
 
 /** Shown when the console may not list engines with this credential: not the same as having none. */
-export function EnginesDenied() {
+export function EnginesDenied({ unread = false }: { unread?: boolean }) {
   return (
     <StatusIslandCard
       title={t("shell.engines.title")}
       data-testid="island-engines-denied"
     >
       <div className="text-[13px] text-muted-foreground" role="status">
-        {t("shell.engines.denied")}
+        {unread ? t("shell.engines.unread") : t("shell.engines.denied")}
       </div>
     </StatusIslandCard>
   );
