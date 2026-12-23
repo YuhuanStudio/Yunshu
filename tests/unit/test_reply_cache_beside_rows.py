@@ -221,11 +221,15 @@ def test_the_prompt_asked_again_after_two_talks_is_still_cached(layer, monkeypat
     monkeypatch.setenv("YUNSHU_MTP", "0")
 
     async def body(engine):
-        long = await _busy(engine)
-        first = await _ask(engine, A)
-        await _ask(engine, C)
+        # the second talk joins after the first one's prompt is in: the first reply is stored when the second ends,
+        # by then a later request
+        talk = asyncio.ensure_future(_ask(engine, A, 100))
+        while not any(r.generated for r in engine._batch_runner.driver.rows):
+            await asyncio.sleep(0.002)
+        other = asyncio.ensure_future(_ask(engine, B, 400))
+        first = await talk
+        await other
         again = await _ask(engine, A)
-        await long
         return first, again
 
     first, again = _on_engine(model, body, monkeypatch=monkeypatch)
