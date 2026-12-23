@@ -101,12 +101,12 @@ def main(argv: list[str]) -> int:
                 break
             asyncio.run(asyncio.sleep(0.1))
         with sync_playwright() as p:
+            # the full build: chromium-headless-shell 159 never returns from setLocalDescription here
             browser = p.chromium.launch(
+                channel="chromium",
                 args=[
                     "--autoplay-policy=no-user-gesture-required",
-                    # no sound device is opened: in a job session AudioContext blocks the page on it
-                    "--disable-audio-output",
-                ]
+                ],
             )
             print("browser up", flush=True)
             tab = browser.new_page()
