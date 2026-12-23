@@ -457,12 +457,14 @@ def test_requeued_row_is_estimated_as_if_it_had_just_arrived(runner):
     bg.mem_est, bg.shared_tokens = 5, 6
     bg.adopted_tokens, bg.adopt_saved = 7, 8
     bg.adopt_probe, bg.adopt_state = (7, 8), object()
+    bg.__dict__.update(_wait=(fresh, 1, (0, False), 0.0), _wait_over=True)
     bg.mem_held_at, bg.reference_only = 9.0, True
     runner._forget_admission(bg)
     fields = [f for f in vars(fresh) if f.startswith(("mem_", "adopt", "shared"))]
     assert len(fields) >= 6
     for name in [*fields, "reference_only", "driver"]:
         assert getattr(bg, name) == getattr(fresh, name), name
+    assert "_wait" not in bg.__dict__ and "_wait_over" not in bg.__dict__
 
 
 def test_new_request_ends_the_rest_of_a_paused_runner(runner, other_runner):
@@ -546,6 +548,12 @@ class PlanningDriver(FakeDriver):
     def planned_checkpoints(self, handle):
         return 7, [150]
 
+    def will_draft(self, **_):
+        return False
+
+    def apc_salt(self, *_):
+        return 7
+
     def step(self):
         if not self.publish:
             return []
@@ -604,6 +612,30 @@ def test_a_requeued_row_does_not_wait_for_its_own_checkpoint(runner, presence):
     runner._background_driver.publish = True
     _slices(runner, lambda: bg.terminal)
     assert bg.stats.generated == 2
+
+
+def test_a_waiting_background_request_counts_its_pause_as_no_stall(
+    runner, presence, monkeypatch
+):
+    """Leader and follower are paused together: the follower used to give up on return and prefill the prefix itself."""
+    request = _single_flight(runner)
+    lead, follow = request(-1, 900), request(-1, 901)
+    now = [1000.0]
+    monkeypatch.setattr(vbr.time, "monotonic", lambda: now[0])
+    runner._submit(lead)
+    runner._submit(follow)
+    runner._drive_slice(resubmit=False)
+    assert follow in runner._pending and "_wait" in follow.__dict__
+    with presence.enter():
+        for _ in range(4):
+            now[0] += 60
+            runner._drive_slice(resubmit=False)
+    now[0] += 1
+    runner._drive_slice(resubmit=False)
+    assert follow in runner._pending and "_wait_over" not in follow.__dict__
+    now[0] += 11  # a leader that stands still by itself is given up as before
+    runner._drive_slice(resubmit=False)
+    assert follow not in runner._pending
 
 
 def test_a_restore_shared_with_a_chat_goes_on(runner):

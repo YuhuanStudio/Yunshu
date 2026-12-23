@@ -59,3 +59,13 @@ test("snippets point at the engine and tell Claude Code the real window", () => 
   const [claude] = buildIntegrations("http://h:8000", "m", 262144);
   assert.ok(claude.code.includes("CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144"));
 });
+
+test("opencode receives the model limits", () => {
+  const row = buildIntegrations("http://h:8000", "m", 262144, 16384).find(
+    (r) => r.id === "opencode",
+  )!;
+  assert.deepEqual(JSON.parse(row.code).provider.yunshu.models.m.limit, {
+    context: 262144,
+    output: 16384,
+  });
+});

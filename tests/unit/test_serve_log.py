@@ -192,3 +192,51 @@ def test_record_done_writes_and_marker_never_appears(serve_on):
 def test_settings_registered_stable():
     assert settings.REGISTRY["YUNSHU_SERVE_LOG"].stability == "stable"
     assert settings.get("YUNSHU_SERVE_LOG") is False
+
+
+def test_prefix_hashes_are_logged_and_only_hashes_are():
+    from yunshu_engine import token_prefix
+
+    a = token_prefix.prefix_hashes(list(range(20000)))
+    b = token_prefix.prefix_hashes(list(range(9000)) + [7] * 11000)
+    assert sorted(a, key=int) == ["4096", "8192", "16384"]
+    assert (
+        a["4096"] == b["4096"] and a["8192"] == b["8192"] and a["16384"] != b["16384"]
+    )
+    assert token_prefix.prefix_hashes(list(range(4095))) == {}
+    ev = serve_log.event_from_stats(_stats(), _ctx(prefix_hash=a))
+    assert ev["prefix_hash"] == a
+    bad = {"4096": MARKER, "text": "0" * 16}
+    assert (
+        serve_log.event_from_stats(_stats(), _ctx(prefix_hash=bad))["prefix_hash"]
+        is None
+    )
+    assert serve_log.history_row(ev)["request_id"]
+
+
+def test_prefix_hashes_are_keyed_per_installation_and_tell_media_apart(
+    monkeypatch, tmp_path
+):
+    from yunshu_engine import paths, token_prefix
+
+    ids = list(range(5000))
+    monkeypatch.setattr(paths, "home", lambda: tmp_path / "one")
+    a = token_prefix.prefix_hashes(ids)
+    assert a == token_prefix.prefix_hashes(ids)
+    assert (tmp_path / "one" / "serve_log.key").stat().st_mode & 0o777 == 0o600
+    assert token_prefix.prefix_hashes(ids, 1) != token_prefix.prefix_hashes(ids, 2)
+    assert token_prefix.prefix_hashes([1 << 40] * 5000)
+    monkeypatch.setattr(paths, "home", lambda: tmp_path / "two")
+    assert token_prefix.prefix_hashes(ids) != a
+
+
+def test_a_damaged_log_key_is_replaced_with_one_warning(monkeypatch, tmp_path, caplog):
+    from yunshu_engine import paths, token_prefix
+
+    monkeypatch.setattr(paths, "home", lambda: tmp_path)
+    (tmp_path / "serve_log.key").write_bytes(b"short")
+    with caplog.at_level("WARNING", logger="yunshu_engine.token_prefix"):
+        a = token_prefix.prefix_hashes(list(range(5000)))
+        assert a and token_prefix.prefix_hashes(list(range(5000))) == a
+    assert len((tmp_path / "serve_log.key").read_bytes()) == 32
+    assert sum("damaged" in r.message for r in caplog.records) == 1
