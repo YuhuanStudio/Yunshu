@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import sys
 import types
+from typing import Any
 
 _NEEDED = ("fugashi", "jaconv")
 
@@ -33,7 +34,7 @@ def ensure_japanese_reader() -> None:
     if _absent("mojimoji"):
         import jaconv
 
-        shim = types.ModuleType("mojimoji")
+        shim: Any = types.ModuleType("mojimoji")
         shim.zen_to_han = lambda text, kana=True, digit=True, ascii=True: jaconv.z2h(
             text, kana=kana, digit=digit, ascii=ascii
         )
