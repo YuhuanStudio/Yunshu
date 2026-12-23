@@ -45,15 +45,22 @@ class SessionVoice:
             and blocker("transcript") is None
         )
 
-    def keep(self, pcm: bytes, rate: int, text: str) -> None:
-        """The audio of a reply spoken to its end; too short or too long (the enrollment's 60 s) is no
+    def keep(self, pcm: bytes, rate: int, text: str, *, least_s: float = 1.0) -> None:
+        """Speech of one speaker, said to its end; too short or too long (the enrollment's 60 s) is no
         reference."""
-        if self.path or not text or not rate <= len(pcm) // 2 <= 60 * rate:
+        samples = len(pcm) // 2
+        if self.path or not text or not least_s * rate <= samples <= 60 * rate:
             return
         fd, path = tempfile.mkstemp(suffix=".wav")
         with os.fdopen(fd, "wb") as f:
             f.write(wav_of(pcm, rate))
         self.path, self.text = path, text
+
+    def replace(self, pcm: bytes, rate: int, text: str) -> None:
+        """A longer recording of the same speaker takes the reference's place."""
+        if rate <= len(pcm) // 2 <= 60 * rate and text:
+            self.close()
+            self.keep(pcm, rate, text)
 
     def arguments(self) -> dict:
         return {"ref_audio": self.path, "ref_text": self.text} if self.path else {}

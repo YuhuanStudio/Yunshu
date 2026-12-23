@@ -73,9 +73,31 @@ def breakdown(spoken_end: float, events: list[tuple[float, str]]) -> dict:
     return out
 
 
+def flow(audio: list[tuple[float, float]], words: list[float]) -> dict:
+    """The longest silence a player would have inside the reply (``audio``: arrival time and seconds of each delta),
+    and text deltas per second before the voice started and while it ran."""
+    gap, end = 0.0, None
+    for at, seconds in audio:
+        if end is not None:
+            gap = max(gap, at - end)
+        end = max(at, end or at) + seconds
+    start = audio[0][0] if audio else float("inf")
+
+    def rate(times):
+        span = times[-1] - times[0] if len(times) > 1 else 0
+        return round((len(times) - 1) / span, 1) if span > 0 else None
+
+    return {
+        "longest_gap": round(gap * 1000),
+        "text_per_s_alone": rate([t for t in words if t < start]),
+        "text_per_s_voice": rate([t for t in words if t >= start]),
+    }
+
+
 def medians(rows: list[dict]) -> dict:
-    keys = (*PARTS, "total")
-    return {k: statistics.median(r[k] for r in rows) for k in keys} if rows else {}
+    keys = (*PARTS, "total", "longest_gap", "text_per_s_alone", "text_per_s_voice")
+    have = {k: [r[k] for r in rows if r.get(k) is not None] for k in keys}
+    return {k: statistics.median(v) for k, v in have.items() if v}
 
 
 def realtime_turns(url, token, model, session, clips) -> list[dict]:
@@ -93,6 +115,7 @@ def realtime_turns(url, token, model, session, clips) -> list[dict]:
         ws.send(json.dumps({"type": "session.update", "session": session}))
         for i, pcm in enumerate(clips):
             events: list[tuple[float, str]] = []
+            sound: list[tuple[float, float]] = []
             said, spoken_end, done, clock = "", None, False, time.perf_counter()
             at = 0
             while not done:
@@ -113,6 +136,8 @@ def realtime_turns(url, token, model, session, clips) -> list[dict]:
                     events.append((time.perf_counter(), ev["type"]))
                     if ev["type"] == "error":
                         raise RuntimeError(f"turn {i + 1}: {ev['error']}")
+                    if ev["type"] == AUDIO:  # PCM16 at 24 kHz, base64
+                        sound.append((events[-1][0], len(ev["delta"]) * 3 / 4 / 48000))
                     if ev["type"] == WORDS:
                         said += ev["delta"]
                     done = done or (
@@ -122,6 +147,7 @@ def realtime_turns(url, token, model, session, clips) -> list[dict]:
                 if at > len(pcm) + 90 * 48000:
                     raise RuntimeError(f"turn {i + 1}: no reply in 90 s of silence")
             row = breakdown(spoken_end, events)
+            row.update(flow(sound, [t for t, k in events if k == WORDS]))
             row.update(turn=i + 1, question=TURNS[i], reply=said[:120])
             rows.append(row)
             print(json.dumps(row, ensure_ascii=False), flush=True)
@@ -284,6 +310,16 @@ def main():
                 check(f"realtime_{kind}", len(rows) == len(TURNS), medians(rows))
             except Exception as e:  # noqa: BLE001 - the other detector is still measured
                 check(f"realtime_{kind}", False, {"error": str(e)[:300]})
+        # replies of several sentences: the silences between them and what the voice costs the text
+        session["instructions"] = "Answer in six full sentences."
+        session["audio"]["input"]["turn_detection"] = {"type": "server_vad"}
+        try:
+            long = [clips[5], clips[2], clips[7]]
+            rows = realtime_turns(srv.url, token, args.chat.name, session, long)
+            result["turns"]["long"] = {"median_ms": medians(rows), "rows": rows}
+            check("realtime_long", len(rows) == 3, medians(rows))
+        except Exception as e:  # noqa: BLE001
+            check("realtime_long", False, {"error": str(e)[:300]})
         log = (home / "server.log").read_text(errors="replace")
         check("atd_loaded", "Realtime turn model loaded" in log, {})
     finally:

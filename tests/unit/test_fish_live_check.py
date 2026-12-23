@@ -34,3 +34,13 @@ def test_the_parts_add_up_to_the_wait_the_user_has():
 def test_the_clip_ends_where_the_speech_does():
     pcm = np.array([0, 0.001, 0.5, -0.4, 0.002, 0], np.float32)
     assert run.trim_silence(pcm).tolist() == [np.float32(0.5), np.float32(-0.4)]
+
+
+def test_the_silence_a_player_hears_and_the_text_speed_beside_the_voice():
+    # 1 s of sound at t=10, the next arrives 0.5 s after it ran out
+    got = run.flow([(10.0, 1.0), (10.2, 1.0), (12.5, 1.0)], [9.0, 9.5, 10.5, 12.5])
+    assert got == {
+        "longest_gap": 500,
+        "text_per_s_alone": 2.0,
+        "text_per_s_voice": 0.5,
+    }

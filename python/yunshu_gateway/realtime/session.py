@@ -42,7 +42,7 @@ from . import voice as voices
 from .conversation import Conversation, ConversationItem
 from .events import RealtimeEvent, _ResponseCancel
 from .session_config import SessionConfig
-from .speech_stream import SentenceFeed, speakable
+from .speech_stream import SentenceFeed, heard, speakable
 
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
@@ -227,6 +227,7 @@ class RealtimeSession:
         False  # active response speaks: content parts carry the audio shape
     )
     _resp_audio_bytes: int = 0  # encoded audio sent for the active response
+    _transcript_done_for: str | None = None
     _vad_last_speech: bool = False  # Silero's verdict on the last full window
     # (response id, task): a finished reply whose audio the transport is still playing
     _draining: tuple[str | None, asyncio.Task] | None = None
@@ -1111,7 +1112,15 @@ class RealtimeSession:
                         continue
                     _dur = c.get("duration_ms")
                     _tr = c.get("transcript")
+                    _spoken = self.__dict__.get("_spoken_pieces", {}).get(item_id)
                     if (
+                        _spoken
+                        and _tr
+                        and isinstance(_dur, (int, float))
+                        and audio_end_ms < _dur
+                    ):
+                        c["transcript"] = heard(_spoken, audio_end_ms)
+                    elif (
                         _tr
                         and isinstance(_dur, (int, float))
                         and _dur > 0
@@ -1625,7 +1634,11 @@ class RealtimeSession:
                 )
             _lost_calls: list = []
             _streamed_text = ""
-            feed = SentenceFeed() if "audio" in modalities else None
+            feed = (
+                SentenceFeed(thinking=bool(creq.enable_thinking))
+                if "audio" in modalities
+                else None
+            )
 
             async def _send_text_delta(delta: str) -> None:
                 nonlocal _streamed_text, speech
@@ -1672,6 +1685,8 @@ class RealtimeSession:
 
             try:
                 async for ev in pipeline:
+                    if ev.kind == "reasoning" and feed is not None:
+                        feed.reasoning_apart()
                     if ev.kind != "text" or not ev.text:
                         continue
                     if _tool_streamer is None:
@@ -1770,16 +1785,7 @@ class RealtimeSession:
 
             # finalize the audio transcript stream for audio responses.
             if "audio" in modalities:
-                await self.send_event(
-                    events._event(
-                        RealtimeEvent.RESPONSE_AUDIO_TRANSCRIPT_DONE,
-                        response_id=response_id,
-                        item_id=item_id,
-                        output_index=0,
-                        content_index=0,
-                        transcript=full_text,
-                    )
-                )
+                await self._end_transcript(response_id, item_id, full_text)
             # close the content part (required by the protocol; was missing).
             await self.send_event(
                 events._event(
@@ -1896,6 +1902,7 @@ class RealtimeSession:
             pass
         except MemoryError:
             logger.error("Realtime generation OOM", exc_info=True)
+            await self._end_failed_speech(speech, modalities, response_id, item_id)
             await self.send_event(
                 events._event(
                     RealtimeEvent.ERROR,
@@ -1917,6 +1924,7 @@ class RealtimeSession:
             self._response_done_emitted = True  # (self-audit R2)
         except Exception as e:
             logger.error(f"Realtime generation error: {e}", exc_info=True)
+            await self._end_failed_speech(speech, modalities, response_id, item_id)
             _err_message = (
                 str(e) if isinstance(e, EngineStreamError) else "Internal server error"
             )
@@ -2456,6 +2464,8 @@ class RealtimeSession:
             # conversation.item.truncate (sent after a barge-in) finds no item and the
             # model forgets the reply it was interrupted in.
             _kept = await self._keep_interrupted_item(item_id, _had_audio)
+            if _had_audio and self._response_item_open:
+                await self._end_transcript(response_id, item_id, _kept, locked=True)
             # (self-audit): close the OPEN output item (added but not yet done) so a
             # cancel/barge-in doesn't leave a dangling in-progress item for SDK clients.
             await self._close_response_item(
@@ -2583,6 +2593,52 @@ class RealtimeSession:
             )
         )
 
+    async def _end_failed_speech(
+        self,
+        speech: asyncio.Task | None,
+        modalities: list[str],
+        response_id: str,
+        item_id: str,
+    ) -> None:
+        """A reply whose writing failed: stop its voice, then end its audio and transcript."""
+        if speech is not None and not speech.done():
+            speech.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await speech
+        if "audio" not in modalities or not self._response_item_open:
+            return
+        if self._audio_done_for != response_id:
+            self._audio_done_for = response_id
+            await self.send_event(
+                events._event(
+                    RealtimeEvent.RESPONSE_AUDIO_DONE,
+                    response_id=response_id,
+                    item_id=item_id,
+                    output_index=0,
+                    content_index=0,
+                )
+            )
+        await self._end_transcript(response_id, item_id, self._partial_text or "")
+
+    async def _end_transcript(
+        self, response_id: str, item_id: str, text: str, locked: bool = False
+    ) -> None:
+        """transcript.done once per reply, also for one that was interrupted or failed."""
+        if self._transcript_done_for == response_id:
+            return
+        self._transcript_done_for = response_id
+        send = self._locked_send_event if locked else self.send_event
+        await send(
+            events._event(
+                RealtimeEvent.RESPONSE_AUDIO_TRANSCRIPT_DONE,
+                response_id=response_id,
+                item_id=item_id,
+                output_index=0,
+                content_index=0,
+                transcript=text,
+            )
+        )
+
     def _engine_cancel(self) -> asyncio.Event | None:
         """The cancel event one engine call of the active response gets (see ``_ResponseCancel``)."""
         ev = self._cancel_event
@@ -2659,17 +2715,39 @@ class RealtimeSession:
                     code="speech_failed",
                 )
 
-        async def _to_say() -> AsyncIterator[str]:
+        # what was said, piece by piece: conversation.item.truncate cuts by it
+        record: list[list] = []
+        by_item = self.__dict__.setdefault("_spoken_pieces", {})
+        by_item[item_id] = record
+        while len(by_item) > 32:
+            del by_item[next(iter(by_item))]
+        ms_bytes = 8 if "g711" in str(out_fmt) else 48
+        holds = contextlib.ExitStack()  # the voice model counts as in use to the end
+
+        async def _to_say(whole: bool = False) -> AsyncIterator[str]:
             stop = self._cancel_event
-            if isinstance(text, str):
-                if said := speakable(text):
-                    yield said
-                return
-            async for piece in text.pieces():
+
+            async def _raw() -> AsyncIterator[str]:
+                if isinstance(text, str):
+                    yield text
+                    return
+                held = ""
+                async for piece in text.pieces():
+                    if whole:
+                        held += piece
+                    else:
+                        yield piece
+                if held:
+                    yield held
+
+            async for piece in _raw():
                 if stop is not None and stop.is_set():
                     return
+                entry = [piece, 0.0, False]
+                record.append(entry)
                 if said := speakable(piece):
                     yield said
+                entry[2] = True
 
         try:
             manager = self.registry.model_manager
@@ -2681,6 +2759,8 @@ class RealtimeSession:
             for entry in manager.list_entries():
                 if entry.is_loaded and hasattr(entry.engine, "synthesize"):
                     engine = entry.engine
+                    if holding := getattr(engine, "holding", None):
+                        holds.enter_context(holding())
 
                     # Prefer streaming synthesis for token-level audio
                     if hasattr(engine, "synthesize_stream"):
@@ -2724,7 +2804,15 @@ class RealtimeSession:
                             _tts_kw["cancel_event"] = self._cancel_event
                         _said = ""
                         failed = False
-                        async for piece in _to_say():
+                        # a model that picks a new speaker each time and cannot be given one says
+                        # the reply in one go
+                        whole = (
+                            getattr(engine, "has_named_voices", True) is False
+                            and not reference
+                            and _spoken is None
+                        )
+                        first: tuple[bytes, str] | None = None  # the reference so far
+                        async for piece in _to_say(whole):
                             _hdr_stripped = False  # each synthesis has its own header
                             async for chunk in engine.synthesize_stream(
                                 piece, **_tts_kw
@@ -2751,6 +2839,7 @@ class RealtimeSession:
                                     audio, _in_rate, fmt=out_fmt
                                 )
                                 # Stream in 20ms sub-chunks if the audio chunk is large
+                                record[-1][1] += len(audio) / ms_bytes
                                 offset = 0
                                 while offset < len(audio):
                                     sub = audio[offset : offset + _csz]
@@ -2767,20 +2856,35 @@ class RealtimeSession:
                                     )
                                     offset += _csz
                             _said += piece
-                            if _spoken is not None and not (
-                                self._cancel_event is not None
-                                and self._cancel_event.is_set()
+                            if (
+                                _spoken is None
+                                or failed
+                                or (
+                                    self._cancel_event is not None
+                                    and self._cancel_event.is_set()
+                                )
                             ):
-                                # the following pieces are said in the first one's voice
+                                pass
+                            elif first is None:
+                                # from the first synthesis alone: one speaker, however short
+                                pcm = b"".join(_spoken)
                                 self._session_voice().keep(
-                                    b"".join(_spoken), _in_rate, _said
+                                    pcm, _in_rate, _said, least_s=0.2
                                 )
                                 if self._session_voice().path:
-                                    _spoken = None
+                                    first = (pcm, _said)
                                     name, reference = self._reference_for(engine, voice)
                                     _tts_kw.update(voice=name, **reference)
+                                else:
+                                    _spoken = None
+                            else:
+                                pcm = b"".join(_spoken)
+                                if len(pcm) <= 15 * 2 * _in_rate:
+                                    first = (pcm, _said)  # more of the same speaker
                             if failed:
                                 break
+                        if first is not None:
+                            self._session_voice().replace(first[0], _in_rate, first[1])
                     else:
                         _raw_rate = getattr(engine, "sample_rate", 24000)
                         _in_rate = (
@@ -2810,6 +2914,7 @@ class RealtimeSession:
                                     audio_data = result.get("audio")
                             if audio_data is None:
                                 await _say_failed()
+                                break
                             if audio_data is not None:
                                 raw_audio = (
                                     audio_data
@@ -2822,6 +2927,7 @@ class RealtimeSession:
                                 raw_audio, _csz = self._encode_output_audio(
                                     raw_audio, _in_rate, fmt=out_fmt
                                 )  # → output fmt
+                                record[-1][1] += len(raw_audio) / ms_bytes
                                 offset = 0
                                 while offset < len(raw_audio):
                                     chunk = raw_audio[offset : offset + _csz]
@@ -2851,6 +2957,7 @@ class RealtimeSession:
             # for a terminal audio event that will never arrive.
             await _send_audio_done()
         finally:
+            holds.close()
             # covers the no-engine / manager-None fall-through paths that
             # previously emitted no terminal event.
             await _send_audio_done()

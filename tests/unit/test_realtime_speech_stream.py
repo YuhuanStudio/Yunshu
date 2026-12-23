@@ -1,14 +1,16 @@
 """Where a reply is cut for the voice, and what of it the voice says."""
 
 import asyncio
+import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from tests.support.engine_outputs import engine_out
 from tests.support.gateway_registry import registry
+from yunshu_engine.active_tracking import ActiveRequestMixin
 from yunshu_gateway.realtime import session as realtime
-from yunshu_gateway.realtime.speech_stream import SentenceFeed, boundary, speakable
+from yunshu_gateway.realtime.speech_stream import SentenceFeed, heard, speakable
 
 
 def pieces(text, step=1):
@@ -32,6 +34,17 @@ def pieces(text, step=1):
     return asyncio.run(run())
 
 
+def released(text, **kw):
+    """What the feed lets go of while the reply is still open."""
+    feed = SentenceFeed(**kw)
+    for c in text:
+        feed.push(c)
+    out = []
+    while not feed._ready.empty():
+        out.append(feed._ready.get_nowait())
+    return out
+
+
 @pytest.mark.parametrize(
     "text, first",
     [
@@ -53,9 +66,8 @@ def test_the_first_piece(text, first):
 
 
 def test_short_openers_wait_and_nothing_is_cut_inside_a_block():
-    assert boundary("Yes. ", True) == 0
-    assert boundary("Here: ```\nx = 1. \ny = 2!\n", True) == 0
-    assert boundary("<think>Let me see. Hmm, ", True) == 0
+    for text in ("Yes. ", "Here:\n```\nx = 1. \ny = 2!\n", "<think>Let me see. Hmm, "):
+        assert released(text) == []
     text = "Run this code:\n```\nprint(1)\n```\nDone now."
     assert "".join(pieces(text)) == text
 
@@ -84,6 +96,64 @@ def test_pieces_waiting_for_a_slow_voice_are_handed_over_together():
         "The first sentence.",
         " The second one. The third one. ",
     ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "```python\n" + "x = 1.  # go. \n" * 7000,
+        "<think>" + "Hmm. Or not! " * 8000,
+        "word " * 20000,
+        "字" * 100_000,
+        "[" + "a. " * 30000,
+    ],
+)
+def test_a_long_reply_is_scanned_once(text):
+    assert len(text) >= 80_000
+    start = time.perf_counter()
+    released(text)
+    assert time.perf_counter() - start < 1.0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "See Fig. 3 for the whole plan here. ",
+        "We meet at 5 p.m. in the main hall. ",
+        "Wir sehen uns am 3. Oktober in Bonn. ",
+        "Is that really what you wanted?! ",
+        "Read [the guide. All of it](u) first please. ",
+    ],
+)
+def test_a_sentence_stays_whole(text):
+    assert released(text + "Next") == [text.rstrip()]
+
+
+def test_marks_that_are_not_markdown_and_chinese_without_punctuation():
+    text = "Use the ~~~ sign here. And then more. "
+    assert speakable(released(text + "X")[1]) == "And then more."
+    assert speakable("2 * 3 * 4 is *not* small \U0001f600") == "2 * 3 * 4 is not small"
+    assert len(released("今天天气很好" * 30)) >= 3
+
+
+def test_thinking_the_template_opened_is_not_released():
+    thought = "Let me see what they want. Fine. </think>Here you are. "
+    assert released(thought + "X", thinking=True) == [thought.rstrip()]
+    assert speakable(thought) == "Here you are."
+
+
+def test_heard_until_counts_only_what_was_said():
+    code = "```\n" + "print(1)\n" * 60 + "```\n"
+    spoken = [
+        ["Run this now. ", 1000, True],
+        [code, 0, True],
+        ["Then tell me. ", 1000, True],
+    ]
+    assert heard(spoken, 900).startswith("Run this")
+    assert "print" not in heard(spoken, 1000)
+    got = heard(spoken, 1500)
+    assert got.startswith("Run this now. ```") and got.endswith(("Then te", "Then tel"))
+    assert heard(spoken, 5000).endswith("Then tell me.")
 
 
 class _Voice:
@@ -182,4 +252,85 @@ def test_a_cancel_stops_the_text_and_the_voice():
     assert voice.said == ["The first sentence is here."] and not left
     for kind in ("response.audio.done", "response.content_part.done", "response.done"):
         assert kinds.count(kind) == 1
+    assert kinds.count("response.audio_transcript.done") == 1
     assert kinds[-1] == "response.done"
+
+
+class _Cloning(_Voice):
+    """A model without voices of its own: what each synthesis was given as reference."""
+
+    has_named_voices = False
+
+    def __init__(self):
+        super().__init__()
+        self.refs: list[str | None] = []
+
+    def clone_blocker(self, kind):
+        return None
+
+    async def synthesize_stream(self, text, ref_audio=None, ref_text=None, **kw):
+        self.refs.append(ref_text)
+        self.said.append(text)
+        yield {"audio": b"\x00\x00" * 12000, "is_final": False}  # half a second
+
+
+def test_one_speaker_even_when_the_first_sentence_is_short():
+    async def run():
+        session, voice, _ = _session(None)
+        voice = _Cloning()
+        session.registry.model_manager.list_entries()[0].engine = voice
+        feed = SentenceFeed()
+
+        async def speak():
+            await session._synthesize_audio_response(feed, "r", "i")
+
+        task = asyncio.create_task(speak())
+        for text in ("Sure thing. ", "The museum opens at nine. ", "Bring a coat. "):
+            feed.push(text)
+            await asyncio.sleep(0.05)
+        feed.close()
+        await task
+        session._session_voice().close()
+        return voice
+
+    voice = asyncio.run(run())
+    assert voice.refs[0] is None and len(voice.refs) > 2
+    assert all(ref and ref.startswith("Sure thing.") for ref in voice.refs[1:])
+
+
+@pytest.mark.parametrize("why", [RuntimeError("broken"), MemoryError()])
+def test_a_writer_that_fails_ends_the_voice_first(why):
+    async def run():
+        async def fail():
+            raise why
+
+        session, _, sent = _session(fail)
+        await session._generate_response("r", "i", ["audio"], {})
+        return sent()
+
+    kinds = asyncio.run(run())
+    assert kinds[-1] == "response.done"
+    for kind in ("response.audio.done", "response.audio_transcript.done"):
+        assert kinds.count(kind) == 1
+
+
+def test_a_voice_model_counts_as_in_use_between_two_sentences():
+    class Held(ActiveRequestMixin, _Voice):
+        def __init__(self):
+            _Voice.__init__(self)
+
+    async def run():
+        session, _, _ = _session(None)
+        voice = Held()
+        session.registry.model_manager.list_entries()[0].engine = voice
+        feed = SentenceFeed()
+        task = asyncio.create_task(session._synthesize_audio_response(feed, "r", "i"))
+        feed.push("The first sentence. Then ")
+        await asyncio.wait_for(voice.first.wait(), 5)
+        await asyncio.sleep(0.05)
+        between = voice.has_active_requests()
+        feed.close()
+        await task
+        return between, voice.has_active_requests()
+
+    assert asyncio.run(run()) == (True, False)
