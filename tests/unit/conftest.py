@@ -88,19 +88,30 @@ def _tiny_fixture_models_are_silu(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _flashnext_fused_hc_stays_with_its_test():
-    """The fused hyper-connection loop is installed process-wide by a Flash-Next load. A test that installed it
-    leaves it on for every later test of the worker (their stand-in models then take the kernel path), so it is put back.
-    One installed by a wider-scoped fixture is already on before this runs and stays."""
+def _flashnext_kernels_stay_with_their_test():
+    """A Flash-Next load installs its kernels process-wide. Two of them change what a later test of the worker
+    computes on upstream or stand-in classes, so a test that installed one puts it back: the fused
+    hyper-connection loop (stand-in models then take the kernel path) and the fused RMS norm (the upstream side
+    of the attention prologue comparison rounds differently, B-524). One installed by a wider-scoped fixture is
+    already on before this runs and stays."""
     import sys
 
-    name = "yunshu_engine.arch.qwen4.kernels.tf_hc_forward"
-    before = sys.modules.get(name)
-    was = before is not None and before._STATE["installed"]
+    prefix = "yunshu_engine.arch.qwen4.kernels."
+
+    def installed(module) -> bool:
+        if module is None:
+            return False
+        if hasattr(module, "_STATE"):
+            return bool(module._STATE["installed"])
+        return bool(module._PATCHES._saved)
+
+    names = [prefix + "tf_hc_forward", prefix + "fused_rms_norm"]
+    was = {name: installed(sys.modules.get(name)) for name in names}
     yield
-    module = sys.modules.get(name)
-    if module is not None and module._STATE["installed"] and not was:
-        module.uninstall()
+    for name in names:
+        module = sys.modules.get(name)
+        if installed(module) and not was[name]:
+            module.uninstall()
 
 
 def _fake_originals() -> dict[str, list[str]]:

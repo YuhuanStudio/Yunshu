@@ -25,6 +25,8 @@ const overview: Shape<typeof zh> = {
   "phase.running": "运行",
   "phase.idle": "空闲",
   "activity.rowActive": "活动请求",
+  "lane.cancel": "取消",
+  "lane.cancelFailed": "无法取消请求。",
   "lane.waiting": "等待轮到预填 · 前面还有 {ahead} 个",
   "lane.phases": "排队 {queue} · 预填 {prefill} · 缓存 {cached}",
   "speed.live": "实时合计",
@@ -344,5 +346,6 @@ const overview: Shape<typeof zh> = {
   "resume.description": "这是有人刻意暂停的，通常是为了测量或升级。恢复后会中断该工作，并重新加载暂停前的模型。",
   "resume.keep": "保持暂停",
   "resume.failed": "无法恢复服务",
+  "models.metalGb": "Metal 内存（GB）",
 };
 export default overview;

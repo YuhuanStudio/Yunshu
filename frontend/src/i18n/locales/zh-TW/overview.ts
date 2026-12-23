@@ -22,6 +22,8 @@ const overview = {
   "phase.running": "執行",
   "phase.idle": "閒置",
   "activity.rowActive": "活動請求",
+  "lane.cancel": "取消",
+  "lane.cancelFailed": "無法取消請求。",
   "lane.waiting": "等待輪到預填 · 前面還有 {ahead} 個",
   "lane.phases": "排隊 {queue} · 預填 {prefill} · 快取 {cached}",
   "speed.live": "即時合計",
@@ -343,5 +345,6 @@ const overview = {
   "resume.description": "這是有人刻意暫停的，通常是為了量測或升級。恢復後會中斷該工作，並重新載入暫停前的模型。",
   "resume.keep": "保持暫停",
   "resume.failed": "無法恢復服務",
+  "models.metalGb": "Metal 記憶體（GB）",
 };
 export default overview;

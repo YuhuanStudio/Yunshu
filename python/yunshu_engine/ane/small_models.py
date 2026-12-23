@@ -706,7 +706,9 @@ def supports_scoring(config: dict, kind: str | None) -> bool:
 
 
 def default_cache() -> Path:
-    return Path("~/.yunshu/ane_cache/small").expanduser()
+    from .. import settings
+
+    return settings.state_dir() / "ane_cache" / "small"
 
 
 class _EncoderScoring:

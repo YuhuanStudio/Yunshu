@@ -22,6 +22,7 @@ import {
   Sparkline,
   StatusIndicator,
   Table,
+  toast,
   Tbody,
   Td,
   Th,
@@ -77,7 +78,7 @@ import {
 } from "./OverviewParts";
 import { ResumeServing } from "./ResumeServing";
 import { useSignals } from "./signals";
-import type { Connection, RequestRow } from "./api";
+import { cancelRequest, type Connection, type RequestRow } from "./api";
 import {
   buildIntegrations,
   neverConfigured,
@@ -211,8 +212,10 @@ function RequestLane({
   row,
   leaving,
   appear,
+  connection,
 }: {
   row: RequestRow;
+  connection: Connection;
   leaving?: boolean;
   appear?: boolean;
 }) {
@@ -259,7 +262,7 @@ function RequestLane({
               </span>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-4 text-xs tabular-nums text-muted-foreground">
+          <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-muted-foreground sm:gap-4">
             <Slot ch={11} align="right">
               {phase === "decode" ? (
                 <LiveNumber
@@ -271,23 +274,42 @@ function RequestLane({
               )}{" "}
               tok
             </Slot>
-            <Slot ch={13} align="right" className="text-foreground">
-              {(row.tokens_per_second != null || phase === "decode") && (
-                <LiveNumber
-                  value={row.tokens_per_second ?? null}
-                  format={(v) => fixed(v)}
-                  jumpKey={row.request_id + phase}
-                />
-              )}
-              {row.tokens_per_second == null
-                ? phase === "prefill" || phase === "starting"
-                  ? t("overview.lane.prefilling")
-                  : ""
-                : " tok/s"}
-            </Slot>
-            <Slot ch={7} align="right">
-              {elapsed(row.elapsed_s)}
-            </Slot>
+            <span className="hidden sm:block">
+              <Slot ch={13} align="right" className="text-foreground">
+                {(row.tokens_per_second != null || phase === "decode") && (
+                  <LiveNumber
+                    value={row.tokens_per_second ?? null}
+                    format={(v) => fixed(v)}
+                    jumpKey={row.request_id + phase}
+                  />
+                )}
+                {row.tokens_per_second == null
+                  ? phase === "prefill" || phase === "starting"
+                    ? t("overview.lane.prefilling")
+                    : ""
+                  : " tok/s"}
+              </Slot>
+            </span>
+            <span className="hidden sm:block">
+              <Slot ch={7} align="right">
+                {elapsed(row.elapsed_s)}
+              </Slot>
+            </span>
+            {!leaving && (
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-label={t("overview.lane.cancel")}
+                onClick={() => {
+                  void cancelRequest(connection, row.request_id).then(
+                    () => toast.success(t("errors.operation.cancelSent")),
+                    () => toast.error(t("overview.lane.cancelFailed")),
+                  );
+                }}
+              >
+                {t("overview.lane.cancel")}
+              </Button>
+            )}
           </div>
           {progress != null ? (
             <div className="col-span-2 flex h-4 items-center gap-3">
@@ -1005,6 +1027,7 @@ export function Dashboard({
                   <RequestLane
                     key={`slot-${i}`}
                     row={lane.row}
+                    connection={connection}
                     leaving={lane.leaving}
                     appear={lane.appear}
                   />
@@ -1210,7 +1233,7 @@ export function Dashboard({
                             className="w-[1%] whitespace-nowrap"
                             align="right"
                           >
-                            Metal GB
+                            {t("overview.models.metalGb")}
                           </Th>
                         </Tr>
                       </Thead>

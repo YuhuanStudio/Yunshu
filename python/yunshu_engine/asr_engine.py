@@ -9,6 +9,8 @@ import threading
 import time
 from typing import Any
 
+from yunshu_common.extras import install_hint
+
 logger = logging.getLogger(__name__)
 
 from .active_tracking import tracks_active
@@ -110,7 +112,7 @@ class ASREngine(ModalityEngine):
             from mlx_audio.stt.utils import load_model
         except ImportError as e:
             raise ImportError(
-                "mlx-audio is required for ASR. Install with: pip install mlx-audio"
+                f"mlx-audio is required for ASR. Install it with: {install_hint('audio')}"
             ) from e
 
         from .audio_patches import install_stt

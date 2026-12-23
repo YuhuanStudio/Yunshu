@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   buildIntegrations,
+  engineRoot,
   neverConfigured,
   serviceRoot,
 } from "../src/integrations.ts";
@@ -43,4 +44,32 @@ test("first run is only an unsaved address that is still the console's own origi
   assert.equal(neverConfigured(o, o, o), false);
   // typed but not saved (blocked storage): configured
   assert.equal(neverConfigured(null, "http://10.0.0.2:8000", o), false);
+});
+
+test("snippets point at the engine and tell Claude Code the real window", () => {
+  assert.equal(
+    engineRoot("http://127.0.0.1:8100", "http://127.0.0.1:8000"),
+    "http://127.0.0.1:8000",
+  );
+  assert.equal(
+    engineRoot("http://192.168.1.5:8100", "http://127.0.0.1:8000"),
+    "http://192.168.1.5:8000",
+  );
+  assert.equal(engineRoot("http://h:8000/v1", null), "http://h:8000");
+  const [claude] = buildIntegrations("http://h:8000", "m", 262144);
+  assert.ok(claude.code.includes("CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144"));
+  for (const row of buildIntegrations("http://h:8000", "m")) {
+    assert.ok(!row.code.includes("YUNSHU_AUTH_TOKEN"), row.id);
+    assert.ok(row.code.includes("YUNSHU_API_KEY"), row.id);
+  }
+});
+
+test("opencode receives the model limits", () => {
+  const row = buildIntegrations("http://h:8000", "m", 262144, 16384).find(
+    (r) => r.id === "opencode",
+  )!;
+  assert.deepEqual(JSON.parse(row.code).provider.yunshu.models.m.limit, {
+    context: 262144,
+    output: 16384,
+  });
 });

@@ -20,6 +20,10 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- `yunshu serve` without a model now serves the models directory (every model listed, each loaded on its first request) instead of asking you to pick one. `yunshu serve MODEL` is unchanged. `yunshu service install` no longer requires `--model`.
+- With only a server token (`YUNSHU_AUTH_TOKEN`), the console no longer adds it to changes of keys, settings, CORS, model registration or downloads: it asks you for it once per browser tab, so another program on the Mac cannot make those changes through the console. An admin key made on the Keys page is used right away.
+- With `YUNSHU_HOME` set, the code-execution containers, the sandbox CLI install and the search-health, speech, OCR, icon and Neural Engine caches move with it, and the sandbox cannot read the state directory wherever it is.
+- Once an admin API key exists, creating or changing keys, settings, CORS and model registration ask for it on this Mac too (the console asks you to type it). Before, any program on the Mac could write them without a key. A lost key: `yunshu keys create me --scope admin` in a terminal.
 - A web page served from another address or port (a local web app on `http://localhost:3000`, say) can no longer change anything on the strength of running on this Mac: such a write is a 403 unless it carries an admin key. Programs without an `Origin` header and the console's own pages are unaffected. A local web app on another port that chats without a key uses the engine's port, not the console's. The Mac's Bonjour name (`<name>.local`) counts as this Mac.
 - Turning authentication off or changing the auth token through the settings API needs an admin key or the token, also on the Mac. In a terminal there, `yunshu config set` still works.
 - New: `yunshu keys list|create|revoke`.
@@ -62,6 +66,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- A guide for HTTPS on the home network (`/docs/guides/https`): Tailscale serve or Caddy in front of the console, the forwarded headers that are trusted, and what a remote browser needs.
+
 - The SSD prefix cache writes less: a conversation is rewritten only after it grew by 8192 tokens, or when it leaves RAM or the server stops (estimated from a replay of logged writes: about half the bytes; a kill re-prefills at most 8191 tokens, under 3 s at 3000 tokens/s). A conversation too large for the RAM tier follows the same rule, so its turns in between prefill those tokens again instead of rewriting gigabytes. `yunshu cache status` and `/metrics` report the bytes written per day.
 
 - Playground: edit a sent prompt and resend it, switch between regenerated replies and edited prompts with a "2 / 3" control, paste or drop an image or document onto the composer, and press Up Arrow in an empty composer to edit the last prompt. Built in YunUI (`AgentChat` `edit` / `versions`, `ChatComposer` `onFiles` / `onEditLast`). The history library searches, renames and exports a conversation to Markdown or JSON, and a saved conversation keeps its versions. One prompt carries up to eight images and documents (paste, drop or pick several), and the shortcuts sheet (`?`) lists the Playground's editing keys.
@@ -73,12 +79,24 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.
+- Requests that arrive together with the same long prefix (parallel agents) now wait for the first one's prefix-cache checkpoint on every model with a prefix cache, instead of each prefilling it again. Before, this needed split-invariant prefill and never happened on Qwen4.
 
 - Docs: the README, Console guide, Agent guide and Web search guide cover the Playground (sources, versions, edit and resend, several files, history search and export, shortcuts), the Agent page, and free-first web search with the daily limit on paid providers, with new screenshots.
 - `rope_scaling` now applies to stablelm, phi, starcoder2, gemma and cohere checkpoints.
 
 ### Fixed
 
+- Long conversations with pictures are compacted again (the compaction was skipped): the summary request carries the picture, the newest one stays in the prompt after a compaction, and pictures and PDFs count towards the trigger at what they cost the model.
+
+- `yunshu tune spec` no longer waits half an hour when an auth token is configured, and refuses to load a second copy of the model into memory that cannot hold it (`--force` to try anyway).
+
+- `yunshu bench latency` / `throughput` send a new prompt each time (they repeated one, so they measured the prefix cache) after an unmeasured warm-up, and pick a model the server has. `bench memory` shows the server's memory, not the command's own; `diagnose gpu` no longer prints it.
+
+- `yunshu service restart` restarts the console as well as the engine (`--engine-only` for the old behaviour), so an upgrade reaches both; a Homebrew install's agents name the interpreter by its `opt` link, which survives `brew upgrade`.
+- `yunshu status` no longer says "Healthy" when the server would not tell it its state.
+
+- `complete`, `embed`, `rerank`, `transcribe`, `speak`, `ocr`, `image*`, `classify`, `score` and the tokenizer commands use a model the server has for the task when `--model` is not given (they sent `local` or one image checkpoint), and `speak` no longer sends a voice of its own.
+- `yunshu serve --workers N` (N other than 1) is refused: each worker loaded its own model. Error hints name commands that exist and install commands that work for the installed package.
 - Two hosted MCP servers whose label and tool names spell the same function name (`a` + `b__c`, `a__b` + `c`) now get two different names, so a call runs the tool the model asked for.
 
 - Prompt cache with Claude Code: a tool call it sends back with its keys reordered, `replace_all: false` added to `Edit`, or trailing blanks stripped from the text of a file tool is rendered as the model wrote it, so the reply is no longer prefilled again from that call on. The model then reads trailing blanks that are not in the file, so a later edit that quotes them may not match.
@@ -108,7 +126,6 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `yunshu service install` no longer reports success for a service that cannot run: it saves the shell's `YUNSHU_*` settings (never secrets or ones that lower protection) to the config file, refuses an open network bind or a busy port, and waits for the engine to answer.
 - `yunshu transcribe` and `ocr` print the text (they printed an empty line); `complete`, `detokenize` and `rerank` print model text as it is, square brackets included.
 - `yunshu launch --dry-run` no longer prints the API key.
-- `yunshu service install` no longer reports success for a service that cannot run: it carries the shell's `YUNSHU_*` settings into the agent, refuses an open network bind or a busy port, and waits for the engine to answer.
 
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
@@ -140,7 +157,6 @@ differ between speculation on and off (logprob deltas 0.064 and 0.006); the same
 2026-12-05 the quality gate, not bit identity, is the release criterion. All three are fixed after this release.
 
 ### Highlights
-
 - **MiniMax H3 text-to-video with audio on `POST /v1/videos`.** The output is an MP4. On an M5 Max, a 512x288, 56-frame,
   20-step clip takes 51 s end to end, against 95 s for the reference implementation. SSD block streaming keeps the
   transformer's peak near 27 GiB and gives the same output as keeping it resident. The 6-step Turbo option does not match

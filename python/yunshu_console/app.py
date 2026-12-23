@@ -63,6 +63,32 @@ DROP_REQUEST = HOP | {"host", "origin", "referer", "content-length"}
 DROP_RESPONSE = HOP | {"content-length"}
 
 
+async def _event_stream_until_switch(upstream: httpx.Response, switched: asyncio.Event):
+    """End a proxied event stream promptly when discovery selects another engine."""
+    iterator = upstream.aiter_raw().__aiter__()
+    try:
+        while not switched.is_set():
+            chunk = asyncio.ensure_future(anext(iterator))
+            change = asyncio.create_task(switched.wait())
+            try:
+                done, _ = await asyncio.wait(
+                    {chunk, change}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if change in done:
+                    break
+                try:
+                    yield chunk.result()
+                except StopAsyncIteration:
+                    break
+            finally:
+                for task in (chunk, change):
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(chunk, change, return_exceptions=True)
+    finally:
+        await upstream.aclose()
+
+
 def default_static_dir() -> Path:
     """The built console, next to the engine package (found without importing it)."""
     spec = importlib.util.find_spec("yunshu_gateway")
@@ -268,6 +294,7 @@ def create_app(
         follow_redirects=False,
     )
     owns_client = client is None
+    switched = asyncio.Event()
     if poller is None and poll:
         poller = Poller(engine_url, store)
     if discovery is not None:
@@ -276,6 +303,9 @@ def create_app(
             poller.retarget(engine_url)
 
         def _on_switch(old: str | None, new: str) -> None:
+            nonlocal switched
+            switched.set()
+            switched = asyncio.Event()
             app.state.engine_url = new
             if poller is not None:
                 poller.retarget(new)
@@ -543,6 +573,7 @@ def create_app(
         headers = proxy_headers(request)
         if _lend_token(request, engine_token):
             headers.append(("authorization", f"Bearer {_value(engine_token)}"))
+        stream_switch = switched
         base = discovery.current_url if discovery is not None else engine_url
         url = proxy_url(base, path, request.url.query.encode())
         has_body = (
@@ -562,7 +593,14 @@ def create_app(
         except httpx.HTTPError as exc:
             return unreachable(type(exc).__name__)
         response = StreamingResponse(
-            upstream.aiter_raw(),
+            (
+                _event_stream_until_switch(upstream, stream_switch)
+                if discovery is not None
+                and upstream.headers.get("content-type", "")
+                .lower()
+                .startswith("text/event-stream")
+                else upstream.aiter_raw()
+            ),
             status_code=upstream.status_code,
             background=BackgroundTask(upstream.aclose),
         )
@@ -622,11 +660,18 @@ def _lend_token(conn, engine_token: Any) -> bool:
     if not engine_token or _presented(conn.headers) is not None:
         return False
     from yunshu_engine import settings
-    from yunshu_gateway.local_operator import is_console_path, local_operator
+    from yunshu_gateway.local_operator import (
+        is_console_path,
+        is_guarded_write,
+        local_operator,
+    )
 
     path = conn.url.path
     if path.startswith(("/api/copy", "/api/delete", "/api/pull", "/metrics")):
         return False  # managing model files takes the caller's own admin key
+    if is_guarded_write(path, getattr(conn, "method", "GET")):
+        # or any program on this Mac would make these writes through the console's token or key
+        return False
 
     # On a keyed engine the console's own pages need no credential from this Mac, and an infer
     # key would shut them: lend nothing there.

@@ -72,6 +72,7 @@ import {
   type Scope,
   type UsageDay,
 } from "./admin-keys-api";
+import { keepMadeKey } from "./admin-key.ts";
 import { ErrorNote } from "./error-note";
 import { t, useLocale } from "./i18n/index.ts";
 import {
@@ -326,6 +327,7 @@ export default function Keys({ connection }: { connection: Connection }) {
         onSubmit={async (draft) => {
           if (editing === "new") {
             const made = await createKey(connection, draft);
+            keepMadeKey(connection.baseUrl, made);
             setCreated({ what: "create", made });
           } else if (editing) {
             await patchKey(connection, editing.id, draft);
@@ -347,10 +349,9 @@ export default function Keys({ connection }: { connection: Connection }) {
           setRotating(null);
           if (k)
             void act(async () => {
-              setCreated({
-                what: "rotate",
-                made: await rotateKey(connection, k.id),
-              });
+              const made = await rotateKey(connection, k.id);
+              keepMadeKey(connection.baseUrl, made);
+              setCreated({ what: "rotate", made });
             });
         }}
       />

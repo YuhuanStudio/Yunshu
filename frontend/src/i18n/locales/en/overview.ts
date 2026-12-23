@@ -25,6 +25,8 @@ const overview: Shape<typeof zh> = {
   "phase.running": "Running",
   "phase.idle": "Idle",
   "activity.rowActive": "Active requests",
+  "lane.cancel": "Cancel",
+  "lane.cancelFailed": "Could not cancel the request.",
   "lane.waiting": "Waiting for its prefill turn · {ahead} ahead",
   "lane.phases": "Queued {queue} · prefill {prefill} · {cached} cached",
   "speed.live": "Live total",
@@ -357,5 +359,6 @@ const overview: Shape<typeof zh> = {
   "resume.description": "Someone paused it, usually for a measurement or an upgrade. Resuming ends that and reloads the models that were loaded.",
   "resume.keep": "Stay paused",
   "resume.failed": "Could not resume",
+  "models.metalGb": "Metal GB",
 };
 export default overview;

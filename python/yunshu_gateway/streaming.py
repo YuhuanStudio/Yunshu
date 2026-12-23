@@ -78,6 +78,11 @@ async def _safe_anext(ait):
         return _KEEPALIVE_SENTINEL
 
 
+def anthropic_ping() -> str:
+    """The Messages keep-alive: a real event, which idle timers that skip comments count."""
+    return 'event: ping\ndata: {"type": "ping"}\n\n'
+
+
 async def with_sse_keepalive(
     generator: AsyncIterator[str],
     http_request=None,

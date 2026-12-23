@@ -939,3 +939,69 @@ def test_usage_input_is_the_context_size_not_the_sum(make, monkeypatch):
     assert u["input_tokens_details"]["cached_tokens"] == 1000
     sums = m["x_yunshu"]["server_tools"]
     assert (sums["input_tokens"], sums["cached_tokens"]) == (2200, 1900)
+
+
+def test_mcp_approval_after_a_client_tool_took_the_name(make):
+    """A client function called ``tiny__add`` pushes the MCP tool to ``tiny__add_2``: the approval still finds it."""
+    srv = FakeMcpHttp()
+    try:
+        mine = {"type": "function", "name": "tiny__add", "parameters": {}}
+        c, inner = make([[call("tiny__add_2", {"a": 1, "b": 2})], [text("Three.")]])
+        tools = [mine, mcp_tool(srv)]
+        m1 = c.post("/v1/responses", json=body(tools, store=True)).json()
+        ar = m1["output"][-1]
+        assert ar["type"] == "mcp_approval_request" and ar["name"] == "add"
+        approve = {
+            "type": "mcp_approval_response",
+            "approval_request_id": ar["id"],
+            "approve": True,
+        }
+        m2 = c.post(
+            "/v1/responses",
+            json={
+                "model": "m",
+                "previous_response_id": m1["id"],
+                "tools": tools,
+                "input": [approve],
+            },
+        ).json()
+        assert m2["output"][0]["output"] == "3", m2["output"][0]["error"]
+        assert inner.requests[1].input[-2].name == "tiny__add_2"
+    finally:
+        srv.stop()
+
+
+def test_a_client_function_may_not_take_a_hosted_tools_name(make):
+    c, inner = make([[text("no")]])
+    mine = {"type": "function", "name": "web_search", "parameters": {}}
+    r = c.post("/v1/responses", json=body([mine, {"type": "web_search"}]))
+    assert r.status_code == 400
+    assert "web_search" in r.json()["error"]["message"]
+    assert not inner.requests
+
+
+def test_a_replayed_mcp_call_carries_the_name_the_tool_has_now(make):
+    srv = FakeMcpHttp()
+    try:
+        mine = {"type": "function", "name": "tiny__add", "parameters": {}}
+        old = {
+            "type": "mcp_call",
+            "id": "mcp_1",
+            "server_label": "tiny",
+            "name": "add",
+            "arguments": '{"a": 1, "b": 2}',
+            "output": "3",
+        }
+        other = {**old, "id": "mcp_2", "server_label": "gone"}
+        replay = [{"type": "message", "role": "user", "content": "add"}, old, other]
+        c, inner = make([[text("ok")]])
+        c.post("/v1/responses", json=body([mine, mcp_tool(srv)], input=replay))
+        sent = inner.requests[0].input
+        calls = [i for i in sent if i.type in ("function_call", "mcp_call")]
+        assert [(i.type, i.name) for i in calls] == [
+            ("function_call", "tiny__add_2"),
+            ("mcp_call", "add"),  # not in this request's table: read back as before
+        ]
+        assert next(i for i in sent if i.type == "function_call_output").output == "3"
+    finally:
+        srv.stop()
