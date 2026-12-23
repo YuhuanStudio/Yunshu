@@ -11,6 +11,7 @@ description: 背景請求（批次、評測、背景代理、標題生成）如�
 |---|---|
 | API 金鑰 | 在控制台「金鑰」頁把請求等級設為「背景」，或用 `yunshu keys create NAME --background` 建立，或在[金鑰 API](/docs/guides/auth-and-keys) 設定 `"class": "background"`。 |
 | 單一請求 | 送出 `X-Yunshu-Class: background`。 |
+| Claude Code 的子代理 | 不用設定：帶 `x-claude-code-request-class: subagent` 的請求就是背景，主對話先跑。要讓兩者相同，送 `X-Yunshu-Class: interactive`。 |
 | 批次與評測 | 一律是背景。 |
 | opencode 的標題請求 | 依擷取到的完整文字辨識。 |
 
