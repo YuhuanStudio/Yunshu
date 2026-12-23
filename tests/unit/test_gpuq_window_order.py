@@ -222,3 +222,46 @@ def test_a_listed_job_that_never_fits_waits_once_not_before_every_pick(q):
     assert q._admit(jobs(q), g) is None
     q.t[0] += q.gpuq_policy.MEM_HOLD_MAX_S + 1
     assert run_window(q, g) == ["n0", "n1", "n2"]
+
+
+def run_beside_a_pending_long_job(q, monkeypatch, jid):
+    """Run ``jid`` the way the daemon does while a raised one-hour job waits; its final record."""
+    monkeypatch.setattr(q, "POLL_S", 0.05)
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 1000.0)
+    g = gate(q)
+    q._run_one(q._read(q.paths.jobs / f"{jid}.json"), q.paths.jobs / f"{jid}.json", g)
+    return q._read(q.paths.jobs / f"{jid}.json")
+
+
+@pytest.mark.parametrize("in_window", [True, False])
+def test_a_job_the_window_chose_is_not_stopped_for_the_next_one(
+    q, monkeypatch, in_window
+):
+    """Review H70 F1: the backlog turn started a p-3 job and the preemption rule ended it 3 s later for the p9 job behind it."""
+    q.paths.logs.mkdir(parents=True, exist_ok=True)
+    add(q, "old", -3, 17 * H, cwd="/", cmd=["/bin/sleep", "1"])
+    raised(q, add(q, "long", 0, 60))
+    if in_window:
+        (q.paths.root / "WINDOW_FIRST").write_text("old\n")
+        job = q._admit(jobs(q), gate(q))
+        assert job["id"] == "old" and q.gpuq_policy._claim(job, "m5")
+    else:
+        q.off[0] = False
+        job = q._read(q.paths.jobs / "old.json")
+        assert q.gpuq_policy._claim(job, "m5")
+    done = run_beside_a_pending_long_job(q, monkeypatch, "old")
+    if in_window:
+        assert done["state"] == "done" and not done.get("requeued_as")
+    else:  # beside production the rule stays as it was
+        assert done["state"] == "cancelled" and done["requeued_as"]
+
+
+def test_a_waiting_parent_the_window_chose_still_yields_to_its_child(q, monkeypatch):
+    add(q, "par", -3, 60, state="running", window_group=2, cmd=["yv", "quality"])
+    add(q, "kid", -3, 30, env={q.gpuq_policy.PARENT_ENV: "par"})
+    ran = []
+    monkeypatch.setattr(q, "_execute", lambda job, *a, **k: ran.append(job["id"]))
+    monkeypatch.setattr(q.gpuq_policy, "free_memory_gb", lambda: 1000.0)
+    pauser = q.Pauser(q._read(q.paths.jobs / "par.json"), q.paths.jobs / "par.json")
+    monkeypatch.setattr(pauser, "_signal", lambda sig: None)
+    assert q._priority_step(pauser, gate(q), q.t[0]) and ran == ["kid"]

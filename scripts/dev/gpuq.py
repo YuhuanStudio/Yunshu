@@ -527,6 +527,13 @@ def _priority_step(pauser: Pauser, gate: ServingGate, now: float) -> bool:
         return False  # a restart is waiting or the operator holds the queue: start nothing new
     jobs = all_jobs or [j for j in _jobs() if j.get("device", "m5") in {"m5", "any"}]
     yielding = yielding or waiting_parent(pauser.job, jobs)
+    if pauser.job.get("window_group") is not None and not yielding:
+        # The window chose this job over the pending ones (its list, or the backlog's turn): it is not stopped for them while production
+        # is off. One unanswered question to the server is not the end of the window.
+        if gate.production_off(now):
+            pauser.window_seen = now
+        if now - getattr(pauser, "window_seen", float("-inf")) < 60:
+            return False
     pending = _preempting(jobs, jobs)
     high = _admit(jobs, gate, preempt=True)
     # A p>=0 job does not fit in memory. A stopped backlog job is resident but makes
