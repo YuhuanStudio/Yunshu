@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import subprocess
 import sys
 import time
 
@@ -86,7 +87,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("model")
     ap.add_argument("--engines", type=int, default=2)
     ap.add_argument("--asks", type=int, default=3)
+    ap.add_argument(
+        "--processes", type=int, default=1, help="run that many new processes in a row"
+    )
     args = ap.parse_args(argv)
+    if not os.path.isdir(args.model):  # a name under the synced small models
+        args.model = os.path.join(os.environ.get("M3_MODELS", ""), args.model)
+    if args.processes > 1:
+        for p in range(args.processes):
+            print(f"== process {p + 1}", flush=True)
+            cmd = [sys.executable, __file__, args.model]
+            cmd += ["--engines", str(args.engines), "--asks", str(args.asks)]
+            subprocess.run(cmd, check=True)
+        return 0
     import mlx.core as mx
 
     install(mx)
