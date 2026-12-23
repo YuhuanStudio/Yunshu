@@ -107,3 +107,13 @@ def test_the_checkpoint_just_stored_is_not_the_one_evicted(tmp_path):
     _store(m, 1, 100)  # shorter than the only other, protected, entry
     assert _in_ram(m, 1, 100)
     m.close()
+
+
+def test_two_large_sub_agents_leave_the_waiting_main_conversation(tmp_path):
+    """500K and two of 100K in a tier of 650K: room is made by bytes, before the new entry is in the table."""
+    m = _manager(tmp_path)
+    _store(m, 0, MAIN)
+    for agent in (1, 2, 3):
+        _store(m, agent, 100_000 // SCALE)
+        assert _in_ram(m, 0, MAIN), agent
+    m.close()

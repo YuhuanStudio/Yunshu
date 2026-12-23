@@ -91,12 +91,14 @@ class ObservedCache(collections.OrderedDict):
         # SPEC-66: an advisory guard (callable key -> bool). Eviction (popitem(last=False))
         # takes the first UNPROTECTED key instead of the front, so the newest checkpoint of an
         # active conversation is the last thing budget eviction takes, not the first. When
-        # every entry is protected the SHORTEST goes (the oldest of equals, never the newest): the eviction loop
+        # every entry is protected the SHORTEST goes (the oldest of equals): the eviction loop
         # always makes progress, and a long conversation waiting on its sub-agents is not the
         # one thrown out for being the oldest (B-143).
         self.protect = protect
         # set while the whole tier is being emptied: the caller's order stands (the newest goes to the writer first)
         self.draining = False
+        # () -> bool: more entries than the count limit, so the one just stored is already in the table
+        self.over_count = None
         self.last_access_key = None
 
     def move_to_end(self, key, last=True):
@@ -123,8 +125,11 @@ class ObservedCache(collections.OrderedDict):
         try:
             victim = next((k for k in self if not self.protect(k)), None)
             if victim is None:
-                # never the newest: under a count cap it is already in the table when eviction runs
-                victim = min(list(self)[:-1], key=lambda k: len(self[k].token_ids))
+                # not the one just stored when it is in the table (the count pass). The byte pass runs before it is,
+                # and there the last entry is another conversation's
+                over = self.over_count is not None and self.over_count()
+                pool = list(self)[:-1] if over else self
+                victim = min(pool, key=lambda k: len(self[k].token_ids))
             if victim != next(iter(self)):
                 super().move_to_end(victim, last=False)
         except Exception:

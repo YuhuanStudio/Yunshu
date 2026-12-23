@@ -4373,6 +4373,9 @@ class YunshuAPCManager(APCManager):
             else None,
             protect=self._is_fresh_tip,  # SPEC-66: newest checkpoint evicted last
         )
+        self._exact_cache.over_count = lambda: (
+            len(self._exact_cache) > self._exact_cache_max
+        )
         if isinstance(self.disk, SpillDiskStore):
             self.disk.on_exact_written = self._disk_superseded_by
             self.disk.on_writer_idle = lambda: self._drain_unpersisted(blocking=False)
