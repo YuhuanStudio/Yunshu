@@ -454,3 +454,46 @@ def test_a_busy_refusal_is_a_503_with_retry_after():
     assert r.json()["error"]["code"] == "memory_busy"
     info = classify(MemoryBusyError("held", 5))
     assert (info.status, info.retryable, info.kind) == (503, True, "memory_busy")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("loaded", [["a"], ["a", "b"]])
+async def test_caches_are_given_back_before_a_model_is_unloaded(loaded, monkeypatch):
+    """B-046: a heavy app opens beside an idle server: the caches go first, and even a lone model gives them back."""
+    active = [70 * GIB]
+    ledger = MemoryLedger()
+    ledger.budget_bytes = 60 * GIB
+    monkeypatch.setattr(ledger, "active_bytes", lambda: active[0])
+    asked = []
+
+    async def areclaim(want):
+        asked.append(want)
+        active[0] -= want
+        return want
+
+    monkeypatch.setattr(ledger, "areclaim", areclaim)
+    evictor = _Evictor({"active": active[0]}, list(loaded))
+    assert await ledger.enforce(evictor) == []
+    assert asked == [10 * GIB]
+
+
+@pytest.mark.asyncio
+async def test_a_model_is_unloaded_when_the_caches_are_not_enough(monkeypatch):
+    active = [90 * GIB]
+    ledger = MemoryLedger()
+    ledger.budget_bytes = 60 * GIB
+    monkeypatch.setattr(ledger, "active_bytes", lambda: active[0])
+
+    async def areclaim(want):
+        return 0
+
+    class Evict:
+        def loaded_evictable(self):
+            return 2
+
+        async def evict_lru(self, exclude):
+            active[0] -= 40 * GIB
+            return "old"
+
+    monkeypatch.setattr(ledger, "areclaim", areclaim)
+    assert await ledger.enforce(Evict()) == ["old"]
