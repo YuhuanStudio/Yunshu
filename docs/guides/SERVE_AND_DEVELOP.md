@@ -53,6 +53,23 @@ like several arguments (one part starts with `-` or `/`, a part is purely numeri
 e.g. `--engine "yunshu-tf4 1024"` from an unsplit `$VAR` under zsh. Prompts such as `"hello world"` pass.
 `--allow-spaced-args` submits such an element as one argument on purpose.
 
+## One owner: the server's leases
+
+With `"ledger": true` in `serving.json` the queue no longer judges memory and traffic itself. The first server in `urls`
+does: it counts what each job may still take together with its own requests, stops a job while a user's request is served
+and ends it when such a request needs its memory. The queue then puts a fresh copy of the job in line.
+
+* A job's process stops before its first command and goes on when the server has granted it `mem_gb`.
+* `wait-mem`: it does not fit beside the server's work now. `wait-idle`: a request was served in the last 30 s (60 s without
+  any request for a `--quiet` job). `wait-server`: the server does not answer. Nothing starts without it.
+* `--serving-ok` jobs are counted, but not stopped while requests are served.
+* A `--quiet` job that met a request is marked contended.
+* `idle_start_s`, `idle_resume_s`, `reserve_gb` and `background_actors` do not count for what the server decides.
+* With API keys on the server, `api_key` has to be an admin key.
+
+Change the switch when no job runs. A job keeps the way it was started with until it ends. If the server dies, a running
+job goes on under its last grant, and one it had stopped is continued after 60 s.
+
 ## Submit labels and bounded waits
 
 An active label (pending, running, or paused) is exclusive. Concurrent submissions with the same active label
@@ -180,7 +197,7 @@ Agents must run CPU-only test suites and builds directly under `nice -n 15`:
 
 ```bash
 PYTHONPATH=python nice -n 15 \
-  /Users/yuhuan/Documents/YuhuanStudio/Yunshu/.venv/bin/python \
+  ~/Yunshu/.venv/bin/python \
   -m pytest tests/unit -q -p no:cacheprovider
 nice -n 15 uv run --no-sync ruff check python tests
 nice -n 15 npm run build
@@ -266,7 +283,7 @@ replacement daemon's adoption would stop it and mark it lost. The restart theref
 the drain file is written; `gpuq restart --abandon-remote` restarts anyway and loses those jobs.
 
 ```bash
-cd /Users/yuhuan/Documents/YuhuanStudio/Yunshu
+cd ~/Yunshu
 export GPUQ_DIR=/Volumes/P5Plus/yunshu-gpuq
 scripts/dev/gpuq status                    # inspect running/paused jobs (adopted after restart)
 GPUQ_DAEMON_PID="$(lsof -t "$GPUQ_DIR/daemon.lock")"

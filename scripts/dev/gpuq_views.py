@@ -323,6 +323,7 @@ def status() -> None:
             explanation = {
                 "mem": "memory admission (free memory minus job need is below reserve, or unknown during preemption)",
                 "idle": "serving (busy or idle-start window)",
+                "server": "the server that grants memory and GPU time does not answer (serving.json: ledger)",
                 "pause": "pause",
                 "cpu": "CPU contention (waiting for continuous quiet window)",
             }.get(why)

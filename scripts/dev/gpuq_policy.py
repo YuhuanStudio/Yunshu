@@ -32,6 +32,7 @@ from gpuq_jobs import (
     _run_s,
     serving_ok,
 )
+from gpuq_lease import ledger_of
 from gpuq_process import _draining
 from gpuq_serving import ServingGate, free_memory_gb, timing_job
 from gpuq_state import _dlog, _read, _write, clock, paths
@@ -97,6 +98,9 @@ def mem_blocked(job: dict, gate: ServingGate, free=free_memory_gb) -> bool:
 
 def _blocker(job: dict, gate: ServingGate, free=free_memory_gb, cpu=True) -> str | None:
     """Why a pending job may not start now: 'idle' (production busy / not idle long enough), 'mem', or None."""
+    if (ledger := ledger_of(gate)) is not None:
+        why = ledger.blocker(job, _admit_gb(job, gate.reserve_gb))
+        return why or (_cpu_blocker(job, gate) if cpu else None)
     if (
         gate.enabled
         and not serving_ok(job)
@@ -994,6 +998,8 @@ def _preempt_blocker(job: dict, gate: ServingGate, cpu=True) -> str | None:
     Available memory already excludes resident allocations. Unlike ordinary
     serial admission, preemption always checks memory and fails closed if unknown.
     """
+    if ledger_of(gate) is not None:
+        return _blocker(job, gate, cpu=cpu)
     need = _need_gb(job)
     if need > 0:
         available = free_memory_gb()

@@ -281,6 +281,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/yunshu/usage` | Console | extension | Console backend; access: admin |
 | GET | `/v1/yunshu/leases` | Yunshu | extension | Internal: memory and GPU time of jobs outside the server; this Mac only; access: admin |
 | POST | `/v1/yunshu/leases` | Yunshu | extension | Internal: ask for a job lease; this Mac only; access: admin |
+| GET | `/v1/yunshu/leases/check` | Yunshu | extension | Internal: whether a job of this size would be granted now; this Mac only; access: admin |
+| PUT | `/v1/yunshu/leases/{lease_id}/hold` | Yunshu | extension | Internal: stop a job for its client, or let it go on; this Mac only; access: admin |
 | GET | `/v1/yunshu/leases/{lease_id}` | Yunshu | extension | Internal: one job lease (`?wait=` seconds: answers when it changes); this Mac only; access: admin |
 | DELETE | `/v1/yunshu/leases/{lease_id}` | Yunshu | extension | Internal: give a job lease back; this Mac only; access: admin |
 | GET | `/v1/yunshu/maintenance` | Yunshu | extension | Serving pause state; access: infer |

@@ -28,16 +28,20 @@ TICK_S = 2.0
 REVOKE_TICK_S = 0.25
 
 
+def any_request() -> bool:
+    return bool(
+        registry.active()
+        or modality_metrics.ledger.active_calls()
+        or get_request_tracker().all_active()
+    )
+
+
 def look(ledger: MemoryLedger) -> Host:
     """The host as background work may use it now."""
     return Host(
         room=ledger.background_room(),
         interactive=PRESENCE.interactive_present(),
-        any_request=bool(
-            registry.active()
-            or modality_metrics.ledger.active_calls()
-            or get_request_tracker().all_active()
-        ),
+        any_request=any_request(),
     )
 
 
@@ -56,11 +60,14 @@ class LeaseLoop:
         return asyncio.create_task(self._run(), name="yunshu-job-leases")
 
     def wake(self) -> None:
-        if self._loop is not None and self._wake is not None and self.jobs.active():
+        if self._loop is not None and self._wake is not None:
             with contextlib.suppress(
                 RuntimeError
             ):  # the loop has closed: the server stops
                 self._loop.call_soon_threadsafe(self._wake.set)
+
+    def look(self) -> Host:
+        return look(self.ledger)
 
     def most_bytes(self) -> int | None:
         """The largest job this Mac could ever hold beside nothing else; None when the host cannot be read."""
@@ -89,6 +96,7 @@ class LeaseLoop:
                 )
             self._wake.clear()
             if not self.jobs.active():
+                self.jobs.note(PRESENCE.interactive_present(), any_request())
                 continue
             try:
                 await asyncio.to_thread(self.step)

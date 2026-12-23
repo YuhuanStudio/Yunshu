@@ -3,6 +3,7 @@
 ``POST /v1/yunshu/leases {"label", "bytes", "pid", "gpu", "quiet"}`` asks for memory for the process tree of ``pid``; the
 job allocates once the answer is ``granted``. ``GET /v1/yunshu/leases/{id}?wait=25&seen=<mark>`` answers when the lease is
 no longer what the ``mark`` of an earlier answer names.
+``GET /v1/yunshu/leases/check`` says whether such a job would be granted now, and ``PUT …/hold`` stops the job for its client.
 ``DELETE`` gives it back. The server signals these processes, so only this Mac may ask, with an admin key when the server
 has keys.
 """
@@ -33,6 +34,7 @@ class LeaseRequest(BaseModel):
     pid: int = Field(gt=1)
     gpu: bool = False
     quiet: bool = False
+    waits: bool = False  # the process stopped itself; the grant continues it
 
 
 def _jobs(request: Request) -> ExternalJobs:
@@ -77,12 +79,36 @@ async def ask_lease(body: LeaseRequest, request: Request) -> dict:
     try:
         lease = await asyncio.to_thread(
             lambda: jobs.ask(
-                body.label, body.bytes, body.pid, gpu=body.gpu, quiet=body.quiet
+                body.label,
+                body.bytes,
+                body.pid,
+                gpu=body.gpu,
+                quiet=body.quiet,
+                waits=body.waits,
             )
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     request.app.state.job_leases.wake()
+    return lease.public()
+
+
+@router.get("/yunshu/leases/check")
+async def check_lease(
+    request: Request, bytes: int, gpu: bool = False, quiet: bool = False
+) -> dict:
+    jobs = _jobs(request)
+    host = request.app.state.job_leases.look()
+    why = jobs.check(bytes, gpu=gpu, quiet=quiet, host=host)
+    return {"granted": why is None, "reason": why, "memory": bytes > host.room}
+
+
+@router.put("/yunshu/leases/{lease_id}/hold")
+async def hold_lease(lease_id: str, request: Request, on: bool = True) -> dict:
+    jobs = _jobs(request)
+    lease = _get(jobs, lease_id)
+    if not await asyncio.to_thread(jobs.hold, lease_id, on):
+        raise HTTPException(409, f"Lease '{lease_id}' is {lease.state}, not granted")
     return lease.public()
 
 

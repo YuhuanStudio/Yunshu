@@ -638,7 +638,9 @@ def test_draining_daemon_starts_no_priority_work(q, monkeypatch):
     monkeypatch.setattr(q, "_execute", lambda job, *a, **k: ran.append(job["id"]))
     pauser = q.Pauser(low, q.paths.jobs / "low.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
-    (q.paths.root / "drain").write_text(f"{os.getpid()} 1")
+    (q.paths.root / "drain").write_text(
+        f"{os.getpid()} {time.time()}"  # written after the process started: a stranger's pid does not count
+    )
     assert q._priority_step(pauser, q.ServingGate(), now) is False
     assert ran == [] and not pauser.paused
 
