@@ -44,6 +44,7 @@ from .memory_admission import (
     COMPRESS_FREELY_BYTES,
     ESTIMATE_MARGIN,
     GIB,
+    IDLE_WAIT_S,
     Decision,
     HostAdmission,
     MemoryAdmissionError,
@@ -302,6 +303,11 @@ class MemoryLedger:
         self.unload_idle_models: Callable[[Callable[[], int], int | None], None] = (
             lambda missing, least: None
         )
+        # Set by the model manager: (bytes of the models that could be unloaded now, bytes of those that could once their
+        # requests end, their names), without pinned ones and those the asking request uses. Any thread.
+        self.other_models: Callable[[str | None], tuple[int, int, str]] = (
+            lambda asking: (0, 0, "")
+        )
         # The residency budget the model manager loads against (None = unlimited); set by whoever hosts models.
         self.budget_bytes: int | None = None
         self.holds = 0
@@ -534,14 +540,20 @@ class MemoryLedger:
         host: HostAdmission | None = None,
         repeat: bool = False,
         waited_s: float = 0.0,
+        *,
+        person: bool = False,
+        asking: str | None = None,
     ) -> Decision:
         """The one admission decision of the process. ``host`` is the arithmetic of a host that owns an
         estimator (the LLM runner's ``MemoryGate``); the default is the ledger's own view. Every host, LLM or
         not, is judged here, so a refusal is counted and worded in one place. ``repeat``: a re-check of a request
-        already held, which is not counted again (verdicts count requests, not polls)."""
+        already held, which is not counted again (verdicts count requests, not polls). ``person``: other models may go for
+        it (no background work, no load's own test request); ``asking``: the weights lease of the model it runs on."""
         decision = (host or self.admission()).decide(
             int(estimate), committed, any_active, waited_s
         )
+        if person and decision.refuse:
+            decision = self._until_models_go(decision, waited_s, asking)
         kind = "refuse" if decision.refuse else "admit" if decision.admit else "hold"
         with self._lock:
             if not (repeat and kind == "hold"):
@@ -549,6 +561,37 @@ class MemoryLedger:
             if decision.refuse:
                 self.refusals += 1
         return decision
+
+    def _until_models_go(
+        self, decision: Decision, waited_s: float, asking: str | None
+    ) -> Decision:
+        """A refusal is final only when the request would not fit without the other models either. Else it is held until they
+        are gone: the idle ones are unloaded for it (``want_idle_models``), one in use when its requests end, and after
+        ``HOLD_MAX_S`` the client is told to come back."""
+        short = decision.short_bytes
+        now, later, names = self.other_models(asking)
+        if short <= 0 or short > now + later:
+            return decision
+        why = f"{short / GIB:.2f} GiB more must be free, which other models hold ({names})"
+        if waited_s < self.HOLD_MAX_S:
+            return Decision(
+                False,
+                "memory",
+                why,
+                idle=True,
+                short_bytes=short,
+                limit_bytes=decision.limit_bytes,
+                models=True,
+            )
+        return Decision(
+            False,
+            "memory_busy",
+            f"{why} after waiting {waited_s:.0f} s; retry when they are done",
+            refuse=True,
+            idle=True,
+            busy=True,
+            short_bytes=short,
+        )
 
     def would_refuse(
         self,
@@ -576,7 +619,8 @@ class MemoryLedger:
         pressure = self.pressure()
         limit = self.working_set_bytes()
         if pressure is not None and limit:
-            pressure -= self.yieldable_bytes() / float(limit)
+            # what goes for a person's request: admission sees to it
+            pressure -= (self.yieldable_bytes() + self.other_models(None)[0]) / limit
         return pressure if pressure is not None and pressure >= threshold else None
 
     def admit(
@@ -594,6 +638,7 @@ class MemoryLedger:
             self.working(load=load),
             repeat=repeat,
             waited_s=waited_s,
+            person=load is None and not POLICY.is_background(current_priority.get()),
         )
 
     @contextlib.asynccontextmanager
@@ -627,7 +672,7 @@ class MemoryLedger:
                     idle_at = None
                 elif idle_at is None:
                     idle_at = self._clock()
-                if await self.areclaim(int(estimate)) > 0:
+                if not decision.models and await self.areclaim(int(estimate)) > 0:
                     self.admission().forget()
                     continue
                 if not held_logged:
@@ -639,7 +684,9 @@ class MemoryLedger:
                     logger.warning(
                         "Memory admission: %s held (%s)", owner, decision.detail
                     )
-                self.want_idle_models(decision, lambda: held_logged)
+                self.want_idle_models(
+                    decision, lambda: held_logged, held_s=self._clock() - held_at
+                )
                 if self._clock() - held_at >= self.HOLD_MAX_S:
                     self.busy_refusals += 1
                     busy = MemoryBusyError(
@@ -682,15 +729,24 @@ class MemoryLedger:
         *,
         gate: HostAdmission | None = None,
         background: bool = False,
+        held_s: float = 0.0,
+        asking: str | None = None,
     ) -> None:
-        """A request is held although nothing of ours runs: the memory is not there even with idle memory compressed.
-        Models nobody uses are unloaded for it, or it would be refused. ``waits``: whether the request still does."""
+        """A request is held. Models nobody uses are unloaded for it: at once if nothing of ours runs, else it would be
+        refused; beside running work after ``IDLE_WAIT_S``, if they are enough, for that work may take minutes. ``waits``:
+        whether the request still does."""
         if background or POLICY.is_background(current_priority.get()):
             return
-        if decision.idle and (short := decision.short_bytes) > 0:
-            # a part of the model that goes may have been counted as room already
-            sure = short + (gate or self.admission()).perhaps_ours()
-            self.unload_idle_models(lambda: sure if waits() else 0, short)
+        short = decision.short_bytes
+        if short <= 0 or not (
+            decision.idle
+            or (held_s >= IDLE_WAIT_S and self.other_models(asking)[0] >= short)
+        ):
+            return
+        # a part of the model that goes may have been counted as room already; not under the ceiling, which counts all of it
+        ours = (gate or self.admission()).perhaps_ours()
+        sure = short + (0 if decision.limit_bytes is not None else ours)
+        self.unload_idle_models(lambda: sure if waits() else 0, short)
 
     def go_for(
         self,

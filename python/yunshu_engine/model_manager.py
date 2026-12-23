@@ -41,6 +41,8 @@ from .memory_admission import (
     COMPRESS_FREELY_BYTES,
     GIB,
     IDLE_WAIT_S,
+    HostAdmission,
+    MemoryAdmissionError,
     MemoryBusyError,
 )
 from .memory_ledger import Kind, Lease, get_ledger, plan_fit
@@ -913,7 +915,13 @@ class ModelManager:
         wait = _RoomWait()
         try:
             while True:
-                got = await self._get_engine_once(model_id, engine_config, wait)
+                try:
+                    got = await self._get_engine_once(model_id, engine_config, wait)
+                except MemoryAdmissionError as exc:
+                    # the weights came in and left no memory for a request
+                    if not await self._one_more_goes(model_id, exc):
+                        raise
+                    continue
                 if not isinstance(got, _NoRoom):
                     return got
                 if not wait.since:
@@ -930,6 +938,46 @@ class ModelManager:
                     del self._room_waiters[model_id]
                     if model_id not in self._loading_events:
                         self._cancelled_loads.discard(model_id)
+
+    async def _one_more_goes(self, model_id: str, exc: Exception) -> bool:
+        """Unload the smallest idle model for a load of ``model_id`` that failed for lack of memory. False: there is none."""
+        if POLICY.is_background(current_priority.get()):
+            return False
+        self._end_if_given_up(self._entries[model_id])
+        async with self._lock:
+            order = self._eviction_order(exclude_model_id=model_id)
+            for e in self._spare(order, 1, must=True):
+                if await self._unload_model_locked(e.model_id):
+                    self._eviction_stats["pressure_evictions"] += 1
+                    logger.warning(
+                        "Unloaded '%s' to load '%s' once more: %s",
+                        e.model_id,
+                        model_id,
+                        exc,
+                    )
+                    return True
+        return False
+
+    def _other_models(self, asking: str | None) -> tuple[int, int, str]:
+        """``MemoryLedger.other_models``."""
+        now = later = 0
+        names = []
+        for e in list(self._entries.values()):
+            leaving = not e.is_loaded and e.lease is not None  # its memory comes back
+            if not leaving and (
+                not e.is_loaded
+                or f"model:{e.model_id}" == asking
+                or not self._may_leave(e)
+            ):
+                continue
+            names.append(f"'{e.model_id}'")
+            if leaving:
+                now += e.estimated_bytes
+            elif self._held(e) or idle_state(e.engine) != "idle":
+                later += e.estimated_bytes
+            else:
+                now += e.estimated_bytes
+        return now, later, ", ".join(names)
 
     async def _get_engine_once(
         self,
@@ -1358,6 +1406,8 @@ class ModelManager:
                 lambda: (mx.synchronize(), mx.clear_cache()),
             )
 
+        # before the lease goes: whoever waits for this memory reads it now
+        HostAdmission.forget_all()
         if entry.lease is not None:
             entry.lease.release()
             entry.lease = None
@@ -1690,6 +1740,7 @@ class ModelManager:
                 )
 
         self._ledger.unload_idle_models = spare
+        self._ledger.other_models = self._other_models
         while True:
             try:
                 if self.max_memory_bytes:
@@ -1801,7 +1852,6 @@ class ModelManager:
                     gone.append(e.model_id)
                     self._eviction_stats["pressure_evictions"] += 1
         if gone:
-            self._ledger.admission().forget()
             logger.warning(
                 "Unloaded %s: a request needs %.1f GiB more",
                 ", ".join(gone),

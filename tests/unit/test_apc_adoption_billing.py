@@ -259,7 +259,7 @@ def _fake_runner(probe_result):
         def would_refuse(self, est, committed, running, host=None):
             return False
 
-        def judge(self, est, committed, running, host=None, repeat=False):
+        def judge(self, est, committed, running, host=None, repeat=False, **k):
             return SimpleNamespace(refuse=False, admit=True, reason=None, detail=None)
 
     class ApC:

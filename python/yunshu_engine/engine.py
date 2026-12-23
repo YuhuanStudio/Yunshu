@@ -53,6 +53,7 @@ from .engine_stats import StatsMixin
 from .exceptions import EngineStoppedError
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
+    MemoryAdmissionError,
     MemoryBusyError,
 )
 from .reasoning_parser import get_reasoning_parser
@@ -462,6 +463,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 raise MemoryBusyError(
                     f"Loading '{self.model_name}': its test request {exc}",
                     exc.retry_after_s,
+                ) from exc
+            if isinstance(exc, MemoryAdmissionError):
+                # the manager unloads an idle model and tries again, or this is what the client reads
+                raise MemoryAdmissionError(
+                    f"'{self.model_name}' leaves no memory for a request: {exc}"
                 ) from exc
             raise RuntimeError(
                 f"{self.model_name}: load probe: {type(exc).__name__}: {exc}"

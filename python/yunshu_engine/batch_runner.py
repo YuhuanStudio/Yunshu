@@ -2501,6 +2501,11 @@ class BatchRunner(SliceHost):
     # this model's own weights lease in the ledger (runner_build wires the engine's)
     weights_lease: Callable[[], Any] | None = None
 
+    def _weights_owner(self) -> str | None:
+        ask = getattr(self, "weights_lease", None)
+        lease = ask() if ask else None
+        return None if lease is None else lease.owner
+
     def _other_bytes(self) -> int:
         """Ledger bytes this model does not own: other models' weights and caches, other work."""
         lease = self.weights_lease() if self.weights_lease else None
@@ -2721,7 +2726,9 @@ class BatchRunner(SliceHost):
             decision,
             lambda: not job.terminal and job.stats.queue_reason is not None,
             gate=gate,
-            background=POLICY.is_background(job.priority),
+            background=POLICY.is_background(job.priority) or load is not None,
+            held_s=held_s,
+            asking=BatchRunner._weights_owner(self),
         )
         if held_s >= longest and not (
             not POLICY.is_background(job.priority)
@@ -2799,12 +2806,18 @@ class BatchRunner(SliceHost):
                 busy,
                 host=gate,
                 repeat=bool(job.mem_held_at),
-                **({"waited_s": waited} if waited else {}),
+                waited_s=waited,
+                person=not POLICY.is_background(job.priority)
+                and getattr(job, "load", None) is None,
+                asking=BatchRunner._weights_owner(self),
             )
 
         decision = judge()
         short = getattr(decision, "short_bytes", 0)
-        if short and not job.__dict__.get("_idle_released"):
+        ours = getattr(decision, "idle", False) and not getattr(
+            decision, "models", False
+        )
+        if short and ours and not job.__dict__.get("_idle_released"):
             # once per wait: looking again every few ms must not empty the prefix cache entry by entry
             job.__dict__["_idle_released"] = True
             freed = 0
@@ -2904,6 +2917,9 @@ class BatchRunner(SliceHost):
             # out once no background row is left: it is set anew at every question until then
             row.memory_wait_until = time.monotonic() + CHUNK_WAIT_S
             return CHUNK_WAIT
+        if self._models_go_for(row, need - (gate.available() or 0)):
+            row.memory_wait_until = time.monotonic() + CHUNK_WAIT_S
+            return CHUNK_WAIT
         detail = (
             f"memory ran short after {row.done} of {len(row.req.ids)} prompt tokens "
             f"(the next part needs {need / (1 << 30):.2f} GiB)"
@@ -2913,6 +2929,21 @@ class BatchRunner(SliceHost):
         # admission accepted this prompt, so what is missing was taken since (another model, another program): busy,
         # never "too long", which makes an agent compact for good
         return MemoryBusyError(detail, self.ledger.RETRY_AFTER_S)
+
+    def _models_go_for(self, row: Any, short: int) -> bool:
+        """A person's row lacks ``short`` bytes for its next chunk, and unloading models nobody uses gives them: ask for it.
+        True while that is worth waiting for, ``HOLD_MAX_S`` at most."""
+        now = time.monotonic()
+        asked = getattr(row, "models_asked_at", 0.0) or now
+        if (
+            self.ledger.other_models(self._weights_owner())[0] < short
+            or now - asked >= self.ledger.HOLD_MAX_S
+            or POLICY.is_background((job := row.req.handle).priority)
+        ):
+            return False
+        row.models_asked_at = asked
+        self.ledger.unload_idle_models(lambda: 0 if job.terminal else short, short)
+        return True
 
     def _judge_last_shed(self, now: float) -> None:
         """Once, at the first tick after the last shed when nothing of it is still with the SSD writer: did memory come
