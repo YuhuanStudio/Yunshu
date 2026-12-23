@@ -1406,18 +1406,21 @@ def _job_leases(ctx):
             time.sleep(0.05)
 
     base = "/v1/yunshu/leases"
+    size = (
+        64 << 20
+    )  # more than an idle Python uses: the grant is raised to what a job is seen using
     one, two = sleeper(), sleeper()
     try:
-        fits = ctx.req("GET", f"{base}/check", params={"bytes": 1 << 20}).json()
-        expect(fits["granted"] is True, f"1 MiB does not fit: {fits}")
+        fits = ctx.req("GET", f"{base}/check", params={"bytes": size}).json()
+        expect(fits["granted"] is True, f"64 MiB does not fit: {fits}")
         never = ctx.req("GET", f"{base}/check", params={"bytes": 10**13}).json()
         expect(never["never"] and "never fits" in never["reason"], f"10 TB: {never}")
 
-        body = {"label": "route check", "bytes": 1 << 20, "pid": one.pid}
+        body = {"label": "route check", "bytes": size, "pid": one.pid}
         r = ctx.req("POST", base, json=body)
         expect(r.status_code == 201, f"ask {r.status_code}: {r.text[:200]}")
         lease = until("granted", r.json())
-        expect(lease["grant_bytes"] == 1 << 20, f"grant {lease}")
+        expect(lease["grant_bytes"] == size, f"grant {lease}")
         listed = [x["id"] for x in ctx.req("GET", base).json()["data"]]
         expect(lease["id"] in listed, f"{lease['id']} not in the list")
         expect(

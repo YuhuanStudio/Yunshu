@@ -113,10 +113,10 @@ target = ["server"]  # the loop that grants runs in the server's own startup
 process = true
 est_s = 8
 step = [
-  {method = "GET", path = "/v1/yunshu/leases/check", params = {bytes = 1048576}, expect = [{status = 200}, {json = "granted", eq = true}, {json = "never", eq = false}]},
+  {method = "GET", path = "/v1/yunshu/leases/check", params = {bytes = 67108864}, expect = [{status = 200}, {json = "granted", eq = true}, {json = "never", eq = false}]},
   {method = "GET", path = "/v1/yunshu/leases/check", params = {bytes = 10000000000000}, expect = [{status = 200}, {json = "granted", eq = false}, {json = "never", eq = true}, {json = "reason", contains = "never fits"}]},
-  {method = "POST", path = "/v1/yunshu/leases", json = {label = "verify", bytes = 1048576, pid = "${process.pid}"}, expect = [{status = 201}, {json = "state", in = ["queued", "granted"]}, {json = "mark", type = "str"}], save = {lid = "id"}},
-  {method = "GET", path = "/v1/yunshu/leases/${lid}", poll = {until = ["granted"], field = "state", every = 0.25, within = 20}, expect = [{json = "state", eq = "granted"}, {json = "grant_bytes", eq = 1048576}, {json = "stopped", eq = false}]},
+  {method = "POST", path = "/v1/yunshu/leases", json = {label = "verify", bytes = 67108864, pid = "${process.pid}"}, expect = [{status = 201}, {json = "state", in = ["queued", "granted"]}, {json = "mark", type = "str"}], save = {lid = "id"}},
+  {method = "GET", path = "/v1/yunshu/leases/${lid}", poll = {until = ["granted"], field = "state", every = 0.25, within = 20}, expect = [{json = "state", eq = "granted"}, {json = "grant_bytes", eq = 67108864}, {json = "stopped", eq = false}]},
   {method = "POST", path = "/v1/yunshu/leases", json = {label = "again", bytes = 1, pid = "${process.pid}"}, expect = [{status = 400}, {json = "error.message", contains = "already belongs"}]},
   {method = "GET", path = "/v1/yunshu/leases", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "data.*.id", contains = "${lid}"}]},
   {method = "PUT", path = "/v1/yunshu/leases/${lid}/hold", params = {on = "true"}, expect = [{status = 200}, {json = "stopped", eq = true}]},
