@@ -44,8 +44,6 @@ def watched(name: str, call, slow: float = SLOW_S, out=print):
             took = time.perf_counter() - start
             if took >= slow:
                 out(f"  SLOW {name} {took:.2f}s at {where(sys._getframe(1))}")
-                out(f"    new kernels: {NEW_KERNELS[:40]} ({len(NEW_KERNELS)})")
-                NEW_KERNELS.clear()
 
     return run
 
@@ -99,16 +97,35 @@ async def run(model: str, engines: int, asks: int) -> None:
         await engine.start()
         print(f"engine {e}: start {time.perf_counter() - start:.2f}s", flush=True)
         sampler.report()
-        for i in range(asks):
-            start = time.perf_counter()
+        print(f"    kernels built at load: {len(NEW_KERNELS)}", flush=True)
+        NEW_KERNELS.clear()
+
+        async def ask(text: str, **kw):
             await engine.generate(
-                messages=[{"role": "user", "content": "alpha beta gamma. " * 6}],
+                messages=[{"role": "user", "content": text}],
                 max_tokens=24,
-                temperature=0.0,
                 enable_thinking=False,
                 ignore_eos=True,
+                **{"temperature": 0.0, **kw},
             )
-            print(f"engine {e}: ask {i} {time.perf_counter() - start:.2f}s", flush=True)
+
+        short = "alpha beta gamma. " * 6
+        kinds = {
+            "short": [ask(short) for _ in range(1)],
+            "long prompt": [ask("delta epsilon zeta. " * 700)],
+            "four at once": [ask(f"{i} " + short) for i in range(4)],
+            "sampled": [ask(short, temperature=0.8, top_p=0.9)],
+        }
+        for i in range(asks):
+            for name, calls in kinds.items() if i == 0 else [("short", [ask(short)])]:
+                start = time.perf_counter()
+                await asyncio.gather(*calls)
+                print(
+                    f"engine {e}: ask {i} {name} {time.perf_counter() - start:.2f}s"
+                    f" first-built kernels {len(NEW_KERNELS)}: {sorted(set(NEW_KERNELS))}",
+                    flush=True,
+                )
+                NEW_KERNELS.clear()
         await engine.stop()
 
 
