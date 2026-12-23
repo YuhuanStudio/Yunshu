@@ -6,6 +6,10 @@ import { t } from "./i18n/index.ts";
 import {
   Badge,
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
   Card,
   EmptyState,
   Input,
@@ -52,6 +56,7 @@ import { bytesText, rateText } from "./byte-format";
 import { detailText } from "./errors";
 import { ByteValue } from "./ByteValue";
 import { HubSearch } from "./HubSearch";
+import { FitLines, useRepoFit } from "./DownloadFit";
 import { Reasoned } from "./Reasoned";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { StatusDot, type StatusTone } from "./StatusDot";
@@ -390,6 +395,18 @@ export default function Downloads({
     return () => cancelAnimationFrame(id);
   }, [focusRepo, online]);
   const valid = REPO_RE.test(repo.trim());
+  const { fit, check } = useRepoFit(
+    connection,
+    online && valid ? repo.trim() : null,
+    revision.trim(),
+    parsePatterns(patterns),
+  );
+  // a model that does not fit is downloaded only when asked for twice
+  const [confirm, setConfirm] = useState<DownloadRequest | null>(null);
+  const start = (body: DownloadRequest) =>
+    void submit(body).then((ok) => {
+      if (ok) setRepo("");
+    });
 
   async function submit(body: DownloadRequest): Promise<boolean> {
     setPending(true);
@@ -413,12 +430,16 @@ export default function Downloads({
     ev.preventDefault();
     if (!valid || pending) return;
     const p = parsePatterns(patterns);
-    void submit({
+    const body = {
       repo: repo.trim(),
       ...(revision.trim() ? { revision: revision.trim() } : {}),
       ...(p.length ? { allow_patterns: p } : {}),
-    }).then((ok) => {
-      if (ok) setRepo("");
+    };
+    setPending(true);
+    void check().then((found) => {
+      setPending(false);
+      if (found?.memory?.verdict === "wont_fit") setConfirm(body);
+      else start(body);
     });
   };
   const act = async (
@@ -529,6 +550,7 @@ export default function Downloads({
               {t("downloads.add.patternsHint")}
             </p>
           </div>
+          {fit && <FitLines fit={fit} />}
           <div className="flex flex-wrap items-center gap-3">
             <Reasoned
               reason={
@@ -582,6 +604,28 @@ export default function Downloads({
             </div>
           )}
         </form>
+        <Dialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
+          <DialogContent closeLabel={t("downloads.fit.close")}>
+            <DialogTitle>{t("downloads.fit.confirmTitle")}</DialogTitle>
+            <DialogDescription>
+              {t("downloads.fit.confirmBody", { repo: confirm?.repo ?? "" })}
+            </DialogDescription>
+            {fit && <FitLines fit={fit} />}
+            <div className="mt-2 flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setConfirm(null)}>
+                {t("downloads.fit.keep")}
+              </Button>
+              <Button
+                onClick={() => {
+                  if (confirm) start(confirm);
+                  setConfirm(null);
+                }}
+              >
+                {t("downloads.fit.anyway")}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </SectionCard>
       <Card className="overflow-hidden p-0">
         {data && data.jobs.length > 0 ? (

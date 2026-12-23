@@ -95,9 +95,11 @@ import {
   sizeGb,
   StaleStamp,
   supportsChat,
+  runsAlone,
   type Engine,
   StatValue,
 } from "./ui";
+import { lazyPart } from "./lazy-page";
 import { formatMs } from "./duration";
 import { phaseDurations } from "./request-phases";
 import { HostPanel } from "./HostPanel";
@@ -169,6 +171,8 @@ const LANE_AREA_PX = LANES_SHOWN * 65;
  */
 type LaneSlot = { row: RequestRow; until: number; appear: boolean | null };
 /** A lane fades in and out only while the screen is calm (BurstGovernor); in a burst it is drawn and dropped in place. */
+const StarterModels = lazyPart(() => import("./StarterModels"));
+
 function useLaneSlots(
   rows: readonly RequestRow[],
   n: number,
@@ -654,7 +658,7 @@ export function Dashboard({
           </Button>
         }
       />
-      {status?.models.length ? (
+      {status?.models.some(runsAlone) ? (
         <ModelsActivity
           status={status}
           onOpen={(id) => navigate("models", id)}
@@ -714,6 +718,10 @@ export function Dashboard({
         ]}
       />
       <StaleStamp engine={engine} />
+      {/* A machine with no model starts here. */}
+      {online && status && !status.models.some(runsAlone) && (
+        <StarterModels connection={connection} />
+      )}
       {/* One status block: verdict and version on top, the phase pipeline under it. */}
       <div className={dim} data-stale={stale ? "true" : undefined}>
         <StateStrip
