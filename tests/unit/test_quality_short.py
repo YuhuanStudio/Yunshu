@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import json
+import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -111,6 +114,46 @@ def test_every_window_of_the_reject_group_loses_a_part_of_its_draft():
     # the spec path keeps its oracle draft: whole windows
     whole = _decode(reqs[0], "spec")
     assert all(kept == len(draft) + 1 for draft, kept in whole)
+
+
+def test_the_hooks_draft_when_the_server_runs_them_as_a_script():
+    """1223-140208: ``from . import qask`` inside a hook answered every request 500, because the server starts ``qhooks.py`` by its path."""
+    from kldcap import qrun
+
+    here = Path(qhooks.__file__).parent
+    code = f"""
+import sys
+sys.path[0] = {str(here)!r}  # as `python .../kldcap/qhooks.py`
+import qhooks
+assert qhooks.__package__ == ""
+req = dict(forced=list(range(5, 22)), prompt_len=100, spec_widths=[4, 6])
+for path in ("spec", "short_reject_decode"):
+    print(len(qhooks.RowTap(req, path, spec=True).draft()))
+"""
+    # the server's PYTHONPATH (qrun.main) has the directory above the package
+    assert "{HERE.parent}" in Path(qrun.__file__).read_text()
+    got = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**os.environ, "PYTHONPATH": str(here.parent)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert got.returncode == 0, got.stderr[-600:]
+    assert len(got.stdout.split()) == 2 and "0" not in got.stdout.split()
+
+
+def test_the_hooks_have_no_relative_import_without_a_fallback():
+    tree = ast.parse(Path(qhooks.__file__).read_text())
+    guarded = {
+        id(n) for t in ast.walk(tree) if isinstance(t, ast.Try) for n in ast.walk(t)
+    }
+    bare = [
+        n.lineno
+        for n in ast.walk(tree)
+        if isinstance(n, ast.ImportFrom) and n.level and id(n) not in guarded
+    ]
+    assert bare == []
 
 
 def test_a_server_that_rejects_nothing_fails_the_capture():

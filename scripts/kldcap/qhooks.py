@@ -300,7 +300,7 @@ class RowTap:
             return []
         out = self.forced[self.i + 1 : self.i + 1 + k]
         if self.wrong:
-            from . import qask
+            from kldcap import qask  # the server runs this file as a script
 
             out, self.keep = qask.wrong_draft(
                 self.forced, self.i, k, turn // len(widths) + self.step
