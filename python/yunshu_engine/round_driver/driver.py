@@ -505,7 +505,7 @@ class _Row:
     # the row ended on a fault event (grammar dead end): it leaves like a finished row, and nothing of its reply is stored
     faulted: bool = False
     # its own processors or constraint raised: the row fails at its next event, the step goes on for the others
-    broken: BaseException | None = None
+    code_fault: BaseException | None = None
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
     # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
     inline_at: int = 0
@@ -569,7 +569,7 @@ def _row_broke(row: _Row, exc: BaseException) -> None:
     logger.warning("a request's processor or constraint failed: %r", exc)
     fallbacks.record("row_code_failed", repr(exc))
     exc.__traceback__ = None  # its frames hold the step's arrays
-    row.broken = exc
+    row.code_fault = exc
 
 
 class RoundDriver:
@@ -3900,9 +3900,9 @@ class RoundDriver:
                 ]
             return lp
 
-        if getattr(row, "broken", None) is not None:
+        if getattr(row, "code_fault", None) is not None:
             row.generated += 1
-            self._fault_row(row, committed[0], row.broken, out)
+            self._fault_row(row, committed[0], row.code_fault, out)
             return 1
         per_row = isinstance(extra, PerRow)
         lp = report(committed[0], extra[0] if per_row else extra)
@@ -3932,7 +3932,7 @@ class RoundDriver:
                     rejected = take_fault(row.req.guide)
                 except Exception as exc:  # noqa: BLE001 - one row's constraint, not the step's
                     _row_broke(row, exc)
-                    rejected = row.broken
+                    rejected = row.code_fault
                 if rejected is not None:
                     self._fault_row(row, t, rejected, out)
                     break

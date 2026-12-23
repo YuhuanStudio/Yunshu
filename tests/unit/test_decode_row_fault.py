@@ -15,6 +15,8 @@ from tests.support.round_driver_generic_support import (  # noqa: F401,F811
 
 pytest.importorskip("mlx_vlm")
 
+from yunshu_engine.round_driver import driver as drv
+
 
 class _Boom:
     """A logits processor that raises on its ``at``-th draw."""
@@ -101,3 +103,9 @@ def test_a_metal_out_of_memory_is_not_taken_for_a_row_fault():
             d.step()
             if d.failed:
                 raise d.failed[0][1]
+
+
+def test_the_mark_of_an_unrestorable_window_is_not_a_fault():
+    """``row.broken`` is the decode sets' own flag (a window that could not be undone); a row's own failure is kept apart."""
+    row = drv._Row(req=None, cache=None, mtp_cache=None)
+    assert row.broken is False and row.code_fault is None
