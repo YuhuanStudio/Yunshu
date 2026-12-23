@@ -20,6 +20,13 @@ const models: Shape<typeof zh> = {
   "starters.role.Qwen3_5-0_8B-MLX-bf16": "Smoke test; reads images",
   "starters.role.Qwen2_5-3B-Instruct-4bit": "Small text model, fast",
   "starters.role.Qwen3_5-9B-MLX-4bit": "Everyday chat, tools and images",
+  "drain.waiting": "Waiting for {n} running request(s)…",
+  "drain.failed": "Could not check the running requests. Try again.",
+  "drain.unloadAfter": "Unload when they finish",
+  "drain.loadAfter": "Load when they finish",
+  "drain.loadNow": "Stop them and load",
+  "drain.running": "{n} request(s) are running on the models that would be unloaded.",
+  "fit.dialogEvict": "Loading this unloads other models.",
   "actions.partOnly": "Used with another model; it does not run on its own.",
   "actions.testTitleChat": "Text or vision inference test",
   "actions.testTitleApi": "Use the API to reach this model's endpoint",
@@ -148,7 +155,7 @@ const models: Shape<typeof zh> = {
   "unload.impact.some":
     "{n} in-flight requests use this model and may be interrupted:",
   "unload.impact.hint":
-    "The engine does not report whether an unload waits for requests to finish; these are the requests it could affect.",
+    "These are the requests on this model. You can let them finish first, or stop them.",
   "unload.impact.unattributed":
     "{n} more requests did not report their model and may be affected too.",
   "unload.impact.row": "{phase} · {elapsed} in",
@@ -174,7 +181,7 @@ const models: Shape<typeof zh> = {
   "fit.kv": "KV reserve",
   "fit.free": "Free now",
   "fit.spare": "Left after load",
-  "fit.wouldEvict": "These idle models would be unloaded first:",
+  "fit.wouldEvict": "These models would be unloaded first:",
   "fit.estimated":
     "≈ Estimate: derived from weight size and the KV reserve ratio, not measured.",
   "fit.dialogTitle": "Load {id}?",

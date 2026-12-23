@@ -212,6 +212,8 @@ export async function fetchMetricsHistory(
 /** What the console process says about its own view of the engine (`GET /v1/yunshu/console`). */
 export interface ConsoleState {
   buildId: string | null;
+  /** The served build is older than the source checkout it sits in. */
+  buildStale: boolean;
   recording: boolean;
   up: boolean | null;
   /** Epoch ms when the engine's current state (up or down) began. */
@@ -252,6 +254,7 @@ export async function fetchConsoleState(
             }
           : null,
       buildId: typeof body.build_id === "string" ? body.build_id : null,
+      buildStale: body.build_stale === true,
       recording: body.recording === true,
       up: typeof body.up === "boolean" ? body.up : null,
       since: since == null ? null : since * 1000,

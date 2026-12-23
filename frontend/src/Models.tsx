@@ -11,6 +11,7 @@ import { gbTotalText } from "./byte-format";
 import { fitVerdict, modelsFreeMemory } from "./memory-api";
 import { has, t, tr } from "./i18n/index.ts";
 import { unloadImpact } from "./model-impact";
+import { DrainChoice } from "./DrainChoice";
 import { Suspense, useEffect, useRef, useState } from "react";
 import {
   Button,
@@ -855,25 +856,36 @@ export function Models({
               </>
             )}
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="secondary" onClick={() => setUnloading(null)}>
               {t("models.unload.keep")}
             </Button>
-            <Button
-              variant={interrupts ? "destructive" : undefined}
-              onClick={() => {
+            {(() => {
+              const unload = () => {
                 const m = unloading;
                 setUnloading(null);
                 if (m)
                   void perform(`unload:${m.id}`, () =>
                     unloadModel(connection, m.id),
                   );
-              }}
-            >
-              {interrupts
-                ? t("models.unload.confirmInterrupt")
-                : t("models.unload.confirm")}
-            </Button>
+              };
+              return unloading ? (
+                <DrainChoice
+                  key={unloading.id}
+                  connection={connection}
+                  ids={[unloading.id]}
+                  running={impact.rows.length}
+                  idleLabel={
+                    impact.unattributed
+                      ? t("models.unload.confirmInterrupt")
+                      : t("models.unload.confirm")
+                  }
+                  waitLabel={t("models.drain.unloadAfter")}
+                  interruptLabel={t("models.unload.confirmInterrupt")}
+                  onReady={unload}
+                />
+              ) : null;
+            })()}
           </div>
         </DialogContent>
       </Dialog>

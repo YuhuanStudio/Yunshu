@@ -55,3 +55,28 @@ export function writeDefault(
     return false;
   }
 }
+
+/** Every saved default, checked, for the exported file. */
+export function allDefaults(baseUrl: string): Record<string, ModelDefault> {
+  return Object.fromEntries(
+    Object.keys(all(baseUrl)).flatMap((model) => {
+      const d = readDefault(baseUrl, model);
+      return d ? [[model, d]] : [];
+    }),
+  );
+}
+
+/** Defaults from an imported file; one already set here stays. */
+export function mergeDefaults(baseUrl: string, data: unknown): void {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return;
+  for (const [model, raw] of Object.entries(data)) {
+    const p = parseSettings(raw);
+    if (p && !readDefault(baseUrl, model))
+      writeDefault(baseUrl, model, {
+        temperature: p.temperature,
+        maxTokens: p.maxTokens,
+        ...(p.sampling ? { sampling: p.sampling } : {}),
+        thinking: p.thinking,
+      });
+  }
+}
