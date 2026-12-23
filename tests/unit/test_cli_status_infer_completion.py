@@ -303,3 +303,21 @@ def test_completion_rejects_other_shells_with_exit_2():
     r = runner.invoke(app, ["--json", "completion", "powershell"])
     assert r.exit_code == 2
     assert "zsh, bash or fish" in json.loads(r.stdout)["error"]
+
+
+def test_health_probes_identify_themselves(monkeypatch):
+    from yunshu_cli._client import Gateway
+    from yunshu_cli.service import _healthy
+
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(kwargs.get("headers", {}))
+        return httpx.Response(
+            200, json={"status": "ok"}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx, "get", get)
+    assert Gateway(URL).health() == {"status": "ok"}
+    assert _healthy(URL)
+    assert all(headers.get("X-Yunshu-Internal") == "1" for headers in calls)

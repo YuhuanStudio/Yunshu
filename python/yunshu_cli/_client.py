@@ -198,7 +198,7 @@ class Gateway:
         """The ``/health`` body of a healthy gateway, None for one that answers but is not healthy;
         GatewayError (``connect`` set) when it cannot be reached."""
         try:
-            return dict(self.get("/health", timeout=5))
+            return dict(self.get("/health", timeout=5, internal=True))
         except GatewayError as exc:
             if exc.status:
                 return None
