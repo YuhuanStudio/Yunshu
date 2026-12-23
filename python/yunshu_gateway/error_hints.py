@@ -14,7 +14,7 @@ _RULES: list[tuple[int | None, re.Pattern[str], str]] = [
         None,
         re.compile(r"exceeds max context window|context length|context_length", re.I),
         "shorten the messages or lower max_tokens; the model's window is in "
-        "`yunshu show <model>` (YUNSHU_MAX_PREFILL_TOKENS can cap prompts earlier)",
+        "`yunshu model show <model>` (YUNSHU_MAX_PREFILL_TOKENS can cap prompts earlier)",
     ),
     (
         None,

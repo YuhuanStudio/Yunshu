@@ -23,7 +23,12 @@ _URL = typer.Option(
     envvar="YUNSHU_GATEWAY_URL",
     help="Server URL.",
 )
-_MODEL = typer.Option("local", "--model", "-m", help="Model name (single-model: any).")
+_MODEL = typer.Option(
+    None,
+    "--model",
+    "-m",
+    help="Model name. Default: a model the server has for this task, loaded ones first.",
+)
 
 
 def _check_out_dir(path: Path) -> Path:
@@ -34,6 +39,25 @@ def _check_out_dir(path: Path) -> Path:
     if not path.parent.is_dir():
         raise typer.BadParameter(f"the directory {path.parent} does not exist.")
     return path
+
+
+def _model(url: str, model: str | None, *kinds: str) -> str:
+    """``model``, else the server's model for this task (see ``pick_model``)."""
+    if model:
+        return model
+    try:
+        found = Gateway(url).resolve_model(*kinds)
+    except GatewayError as e:
+        if e.connect:
+            unreachable(url)
+        fail(
+            f"Cannot list the server's models: {e.detail}. Name one with --model.",
+            code=1,
+        )
+    if not found:
+        wanted = kinds[0] if kinds else "chat"
+        fail(f"The server has no {wanted} model. Name one with --model.", code=1)
+    return found
 
 
 def _call(verb: str, url: str, path: str, **kw):
@@ -130,7 +154,7 @@ def _audio_result(url: str, path: str, body: dict, out: Path) -> None:
 def complete(
     prompt: str = typer.Argument(..., help="The prompt / user message."),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
     max_tokens: int = typer.Option(256, "--max-tokens", help="Max output tokens."),
     temperature: float = typer.Option(0.7, "--temperature", "-t"),
     system: str | None = typer.Option(None, "--system", "-s", help="System prompt."),
@@ -143,7 +167,7 @@ def complete(
         url,
         "/v1/chat/completions",
         json={
-            "model": model,
+            "model": _model(url, model),
             "messages": messages,
             "max_tokens": max_tokens,
             "temperature": temperature,
@@ -171,13 +195,15 @@ def complete(
 def tokenize(
     text: str = typer.Argument(..., help="Text to tokenize."),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
     ids: bool = typer.Option(
         False, "--ids", help="Return token IDs (/v1/tokenize) instead of just a count."
     ),
 ):
     """Count tokens, or with --ids return token IDs (POST /v1/tokenize)."""
-    resp = _post(url, "/v1/tokenize", json={"model": model, "prompt": text})
+    resp = _post(
+        url, "/v1/tokenize", json={"model": _model(url, model), "prompt": text}
+    )
     d = _body(resp)
     if ids:
         emit(d, human=lambda: typer.echo(str(d.get("tokens"))))
@@ -189,10 +215,14 @@ def tokenize(
 def detokenize(
     tokens: list[int] = typer.Argument(..., help="Token IDs to decode back to text."),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
 ):
     """Decode token IDs back to text (POST /v1/detokenize)."""
-    resp = _post(url, "/v1/detokenize", json={"model": model, "tokens": list(tokens)})
+    resp = _post(
+        url,
+        "/v1/detokenize",
+        json={"model": _model(url, model), "tokens": list(tokens)},
+    )
     d = _body(resp)
     emit(d, human=lambda: typer.echo(d.get("prompt", "")))
 
@@ -200,10 +230,14 @@ def detokenize(
 def embed(
     text: str = typer.Argument(..., help="Text to embed."),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
 ):
     """Embed text (POST /v1/embeddings)."""
-    resp = _post(url, "/v1/embeddings", json={"model": model, "input": text})
+    resp = _post(
+        url,
+        "/v1/embeddings",
+        json={"model": _model(url, model, "embedding"), "input": text},
+    )
     d = _body(resp)
     vec = _pick(lambda: d["data"][0]["embedding"])
     emit(
@@ -223,11 +257,15 @@ def rerank(
     query: str = typer.Argument(..., help="The query."),
     documents: list[str] = typer.Argument(..., help="Documents to rank."),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
     top_n: int = typer.Option(0, "--top-n", help="Return top N (0 = all)."),
 ):
     """Rerank documents against a query (POST /v1/rerank)."""
-    body = {"model": model, "query": query, "documents": list(documents)}
+    body = {
+        "model": _model(url, model, "reranker", "embedding"),
+        "query": query,
+        "documents": list(documents),
+    }
     if top_n:
         body["top_n"] = top_n
     resp = _post(url, "/v1/rerank", json=body)
@@ -251,13 +289,13 @@ def transcribe(
         ..., exists=True, dir_okay=False, help="Audio file to transcribe."
     ),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
     language: str | None = typer.Option(None, "--language", "-l"),
     translate: bool = typer.Option(False, "--translate", help="Translate to English."),
 ):
     """Transcribe (or --translate) audio (POST /v1/audio/transcriptions|translations)."""
     path = "/v1/audio/translations" if translate else "/v1/audio/transcriptions"
-    data = {"model": model}
+    data = {"model": _model(url, model, "asr", "omni")}
     if language and not translate:
         data["language"] = language
     with open(file, "rb") as f:
@@ -281,15 +319,24 @@ def speak(
         help="Output audio file (.wav/.mp3).",
     ),
     url: str = _URL,
-    model: str = _MODEL,
-    voice: str = typer.Option("ethan", "--voice", help="Voice / speaker."),
+    model: str | None = _MODEL,
+    voice: str | None = typer.Option(
+        None,
+        "--voice",
+        help="Voice / speaker (`yunshu voices`). Default: the server's.",
+    ),
 ):
     """Synthesize speech to a file (POST /v1/audio/speech)."""
     fmt = out.suffix.lstrip(".").lower() or "wav"
     resp = _post(
         url,
         "/v1/audio/speech",
-        json={"model": model, "input": text, "voice": voice, "response_format": fmt},
+        json={
+            "model": _model(url, model, "tts", "sts", "omni"),
+            "input": text,
+            "response_format": fmt,
+            **({"voice": voice} if voice else {}),
+        },
     )
     _write(out, _binary(resp, "audio"))
     emit(
@@ -305,7 +352,7 @@ def ocr(
         ..., exists=True, dir_okay=False, help="Image file to OCR."
     ),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
 ):
     """Extract text from an image (POST /v1/ocr)."""
     with open(file, "rb") as f:
@@ -313,7 +360,7 @@ def ocr(
             url,
             "/v1/ocr",
             files={"file": (file.name, f, "image/png")},
-            data={"model": model},
+            data={"model": _model(url, model, "ocr", "vlm")},
         )
     d = _body(resp)
     emit(d, human=lambda: typer.echo(d.get("text", "")))
@@ -325,7 +372,7 @@ def image(
         ..., "--out", "-o", callback=_check_out_dir, help="Output image file (.png)."
     ),
     url: str = _URL,
-    model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
+    model: str | None = _MODEL,
     size: str = typer.Option("1024x1024", "--size"),
     steps: int = typer.Option(4, "--steps", help="Inference steps."),
 ):
@@ -334,7 +381,7 @@ def image(
         url,
         "/v1/images/generations",
         json={
-            "model": model,
+            "model": _model(url, model, "image"),
             "prompt": prompt,
             "size": size,
             "num_inference_steps": steps,
@@ -356,13 +403,17 @@ def classify(
     text: str = typer.Argument(..., help="Text to classify."),
     labels: list[str] = typer.Argument(..., help="Candidate labels."),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
 ):
     """Zero-shot classify text into one of the labels (POST /v1/classify)."""
     resp = _post(
         url,
         "/v1/classify",
-        json={"model": model, "input": text, "labels": list(labels)},
+        json={
+            "model": _model(url, model, "embedding", "reranker"),
+            "input": text,
+            "labels": list(labels),
+        },
     )
     d = _body(resp)
     results = d.get("results") or d.get("data") or []
@@ -378,7 +429,7 @@ def score(
     text1: str = typer.Argument(..., help="First text."),
     text2: str = typer.Argument(..., help="Second text."),
     url: str = _URL,
-    model: str = _MODEL,
+    model: str | None = _MODEL,
     scoring_type: str = typer.Option(
         "cosine", "--type", help="Similarity: cosine, dot, or euclidean."
     ),
@@ -388,7 +439,7 @@ def score(
         url,
         "/v1/score",
         json={
-            "model": model,
+            "model": _model(url, model, "embedding", "reranker"),
             "text_1": text1,
             "text_2": text2,
             "scoring_type": scoring_type,
@@ -428,7 +479,7 @@ def image_edit(
         ..., "--out", "-o", callback=_check_out_dir, help="Output image file (.png)."
     ),
     url: str = _URL,
-    model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
+    model: str | None = _MODEL,
     steps: int = typer.Option(4, "--steps", help="Inference steps."),
     strength: float = typer.Option(
         0.8, "--strength", help="Re-denoise strength (1.0=full, 0.0=keep source)."
@@ -442,7 +493,7 @@ def image_edit(
         json={
             "image": b64src,
             "prompt": prompt,
-            "model": model,
+            "model": _model(url, model, "image"),
             "num_inference_steps": steps,
             "denoise_strength": strength,
             "response_format": "b64_json",
@@ -468,7 +519,7 @@ def image_variations(
         ..., "--out", "-o", callback=_check_out_dir, help="Output image file."
     ),
     url: str = _URL,
-    model: str = typer.Option("Z-Image-Turbo-MLX-4bit", "--model", "-m"),
+    model: str | None = _MODEL,
     steps: int = typer.Option(4, "--steps"),
 ):
     """Generate variations of an image, no prompt (POST /v1/images/variations)."""
@@ -477,7 +528,7 @@ def image_variations(
         "/v1/images/variations",
         {
             "image": _b64file(image_file),
-            "model": model,
+            "model": _model(url, model, "image"),
             "num_inference_steps": steps,
             "response_format": "b64_json",
         },
