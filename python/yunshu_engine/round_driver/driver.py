@@ -2558,7 +2558,7 @@ class RoundDriver:
         # Shortest remainder first: a restored prompt (a few rows to run) would
         # otherwise ride behind a whole 2048-row span of a cold one (~1.9 s on the
         # 27B); it finishes in tens of milliseconds, so it goes ahead.
-        out = self._prefill_isolated(self._short_first(waiting), decoding)
+        out = self._prefill_isolated(self._prefill_order(waiting), decoding)
         # A checkpoint ends a row's span for the step (the snapshot is taken from
         # the cache after it), so a prompt's last atoms arrive one step apart and
         # its first token waited a whole multi-row step per atom (8 x 1K: 8.3 s for
@@ -2574,6 +2574,8 @@ class RoundDriver:
         # step owes a streaming row. Alone, the trailing atoms still run now.
         if not decoding:
             for _ in range(FINISH_STEPS):
+                if any(r.memory_wait_until for r in self.rows):
+                    break  # a row waits for room: no extra atoms past it
                 near = [
                     r
                     for r in self.rows
@@ -2586,6 +2588,21 @@ class RoundDriver:
                 out += self._prefill_isolated(near, decoding)
         self._credit_prefill(time.perf_counter() - prefill_started, decoding)
         return out
+
+    def _prefill_order(self, waiting: list) -> list:
+        """The rows of the next prefill step: ``_short_first``, except around a row waiting for the SSD writer to free
+        its chunk's room. No prompt younger than it starts (it would take that room, and the older one be refused at
+        its deadline), and it is not ranked among the others: asked again every step, it must not be the whole step."""
+        at = next((i for i, r in enumerate(waiting) if r.memory_wait_until), None)
+        if at is None:
+            return self._short_first(waiting)
+        held = [r for r in waiting if r.memory_wait_until]
+        rest = [
+            r
+            for i, r in enumerate(waiting)
+            if not r.memory_wait_until and (i < at or r.done > 0)
+        ]
+        return held + (self._short_first(rest) if rest else [])
 
     def _short_first(self, waiting: list) -> list:
         """Prompts much shorter than the longest waiting one run first, shortest first; the
