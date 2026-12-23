@@ -68,7 +68,7 @@ async def _event_stream_until_switch(upstream: httpx.Response, switched: asyncio
     iterator = upstream.aiter_raw().__aiter__()
     try:
         while not switched.is_set():
-            chunk = asyncio.create_task(anext(iterator))
+            chunk = asyncio.ensure_future(anext(iterator))
             change = asyncio.create_task(switched.wait())
             try:
                 done, _ = await asyncio.wait(
