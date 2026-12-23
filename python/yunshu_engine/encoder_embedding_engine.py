@@ -81,6 +81,13 @@ class EncoderEmbeddingEngine(ModalityEngine):
         )
         self._model = model
 
+    def workspace_bytes(self, entry: str, params: dict) -> int:
+        """The working set of the longest text: each text is its own forward, so a batch needs no more."""
+        from .workspace_estimates import encoder_bytes
+
+        hidden = int(self._config.get("hidden_size") or 0)
+        return encoder_bytes(hidden, params.get("texts") or ())
+
     def _release(self) -> None:
         self._model = self._tokenizer = None
 
