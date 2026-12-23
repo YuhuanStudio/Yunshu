@@ -11,7 +11,7 @@ Yunshu 載入 MLX 檢查點。它會根據資料夾中的檔案與 `config.json`
 |---|---|---|
 | 完整調校 | Qwen3.8-27B（第一個完整調校的檢查點）、Qwen3.8-Flash-Next 與官方 Qwen4-35B-A3B | 自己的 packed 層、MTP 與 DFlash2 草稿、split-invariant prefill 與精確的前綴快取；這些項目的任何改動只能通過[品質閘門](/docs/developers/verification)才能上線。 |
 | 第一級 | Qwen3.5 系列（`qwen3_5`、`qwen3_6`、`qwen3_5_moe` 模型類型） | 推測式解碼（MTP 或相符的 drafter）與前綴快取。 |
-| 通用文字 | 其他 `mlx-lm` 模型 | 由 batch runner 服務（通用層或 dense 層）。上限取決於上游支援。 |
+| 通用文字 | `mlx-vlm` 能載入的其他文字模型 | 由 batch runner 服務（通用層或 dense 層）。上限取決於上游支援。 |
 | 通用視覺語言 | 其他 `mlx-vlm` 模型 | 由 batch runner 服務。適用各模型特有的媒體、模板與能力限制。 |
 | 其他模態 | 語音、嵌入、排序、OCR、影像生成 | 透過各自的引擎與選用額外套件提供；見下文。 |
 
@@ -27,7 +27,7 @@ Yunshu 載入 MLX 檢查點。它會根據資料夾中的檔案與 `config.json`
 |---|---|---|
 | batch runner | 所有經由 `mlx-vlm` 服務的模型，包括以 `vision` 額外套件載入的 Qwen3.5 / 3.6 / 3.8 系列 | 連續批次處理，每個請求獨立取樣。一次只預填一個請求。對可還原檢查點的模型系列（含特定模型的精確視窗支援）提供自動前綴快取，鍵值也包含圖片與音訊特徵，並可選用 SSD 層。接受圖片、音訊與影片輸入。 |
 | 推測式草稿（Qwen3.5 系列與 Flash-Next） | `qwen3_5`、`qwen3_6`、`qwen3_5_moe` | 在 round driver 的封裝 row 上進行 MTP 或 DFlash 草稿生成，使用批次不變的解碼與驗證核心，使開啟草稿的輸出與關閉草稿時相同。由 `YUNSHU_MTP`（預設開啟）與 `YUNSHU_DRAFT` 控制。並行 row 會一起進行草稿生成。 |
-| batch runner 文字模式 | 純文字 `mlx-lm` 模型 | round driver 在 dense 層或通用層上的 row，與並行 row 一起批次處理，並帶有前綴快取。 |
+| batch runner 文字模式 | 純文字模型 | round driver 在 dense 層或通用層上的 row，與並行 row 一起批次處理，並帶有前綴快取。 |
 
 VLM 路徑的限制：視覺語言模型會拒絕 LoRA adapter 與自訂 logits processor。Qwen3.5 系列模型將使用哪一條推測路徑，可由 `yunshu doctor -m <model>` 的 `speculative` 列與啟動記錄得知。
 
@@ -37,7 +37,7 @@ VLM 路徑的限制：視覺語言模型會拒絕 LoRA adapter 與自訂 logits 
 
 | 模型種類 | 偵測到的類型範例 | 路由 | 額外套件 | 狀態 |
 |---|---|---|---|---|
-| 文字 LLM | 任何 `mlx-lm` 模型類型 | `POST /v1/chat/completions`、`POST /v1/completions`、`POST /v1/responses`、`POST /v1/messages` | 無 | <Support status="supported">支援</Support> |
+| 文字 LLM | `mlx-vlm` 能載入的任何文字架構（只有 `mlx-lm` 實作的架構在載入時會被拒絕） | `POST /v1/chat/completions`、`POST /v1/completions`、`POST /v1/responses`、`POST /v1/messages` | 無 | <Support status="supported">支援</Support> |
 | 視覺語言 | 具有 `vision_config` 的模型，例如 Qwen-VL、Pixtral、Mistral 3 與 Qwen3.5 系列 | 相同的對話路由，並可帶入圖片 | `vision` | <Support status="supported">支援</Support> |
 | 語音轉文字 | `whisper`、`qwen3_asr`、`parakeet`、`qwen2_audio` | `POST /v1/audio/transcriptions`、`POST /v1/audio/translations` | `audio` | <Support status="supported">支援</Support> |
 | 文字轉語音 | `qwen3_tts`、`kokoro`、`chatterbox` | `POST /v1/audio/speech` | `audio` | <Support status="supported">支援</Support> |

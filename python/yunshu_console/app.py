@@ -466,6 +466,8 @@ def create_app(
             "object": "list",
             "enabled": True,
             "limited": bool(poller is not None and poller.limited),
+            # finished requests the recorder could not read before the engine's ring dropped them
+            "missed": poller.requests_missed if poller is not None else 0,
             **page,
         }
 
