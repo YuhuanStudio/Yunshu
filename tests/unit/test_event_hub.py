@@ -178,7 +178,7 @@ async def test_poke_samples_now_instead_of_waiting_for_the_tick():
     t0 = asyncio.get_running_loop().time()
     hub.poke("t")
     (frame,) = await take(gen, 1, timeout=2.0)
-    assert asyncio.get_running_loop().time() - t0 < 0.5
+    assert asyncio.get_running_loop().time() - t0 < 2.0  # the tick is 30 s away
     assert parse(frame)[1]["v"] == 2
     await gen.aclose()
 

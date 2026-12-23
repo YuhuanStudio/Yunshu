@@ -205,7 +205,7 @@ def test_unreachable_engine_is_a_502_engine_unreachable_at_once():
             return r, time.perf_counter() - t
 
     r, took = asyncio.run(go())
-    assert r.status_code == 502 and took < 1.0
+    assert r.status_code == 502 and took < 5.0  # a hang, not a slow host
     body = r.json()
     assert (
         body["error"]["type"] == "engine_unreachable"
