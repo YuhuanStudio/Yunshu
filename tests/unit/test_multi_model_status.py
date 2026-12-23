@@ -43,6 +43,7 @@ def _entry(model_id: str, model_type: ModelType, nbytes: int):
         estimated_bytes=nbytes * 2,
         last_access=time.monotonic(),
         load_error=None,
+        waits_for=None,
     )
 
 

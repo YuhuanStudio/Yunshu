@@ -60,6 +60,8 @@ _lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.Contex
 ROOM_POLL_S = 0.25
 # a request held for memory asks for idle models this often at most
 SPARE_EVERY_S = 1.0
+# a load that goes on waiting says so in the log this often
+WAIT_LOG_S = 30.0
 # Unload an idle model instead of letting macOS compress a part of it only when at least this share of it is missing.
 # Weights do not compress, so the part goes to the SSD and back (43 GB came back in 16.6 s, 2.6 GB/s, and it was written
 # before); loading runs at about 2 GB/s (Qwen4, 36 GiB in 15 to 22 s). Both cost the same at about 0.7 of the size.
@@ -431,6 +433,18 @@ class ModelEntry:
     holders: list[LeaseScope] = field(default_factory=list)
     # The ledger's weights claim of a loaded model (its ``estimated_bytes``); released on unload / failed load.
     lease: Lease | None = None
+    # What a load of it waits for now (status ``models[].waits_for``); None: nothing.
+    waits_for: str | None = None
+    _wait_logged: float = float("-inf")
+
+    def waits(self, why: str | None) -> None:
+        self.waits_for = why
+        now = time.monotonic()
+        if why is None:
+            self._wait_logged = float("-inf")
+        elif now - self._wait_logged >= WAIT_LOG_S:
+            self._wait_logged = now
+            logger.warning("Loading '%s' waits: %s", self.model_id, why)
 
 
 @dataclass(frozen=True)
@@ -889,6 +903,8 @@ class ModelManager:
                     self._room_waiters[model_id] += 1
                 await self._wait_for_room(self._entries[model_id], wait, got.why)
         finally:
+            if (entry := self._entries.get(model_id)) is not None:
+                entry.waits(None)
             if wait.hold is not None:
                 wait.hold.leave()
             if wait.since:
@@ -947,6 +963,9 @@ class ModelManager:
                 raise RuntimeError(f"Model {model_id} load failed: {entry.load_error}")
             raise KeyError(f"Model {model_id} not available after load attempt")
 
+        if self._lock.locked() and self._loading_events:
+            others = ", ".join(f"'{m}'" for m in self._loading_events)
+            entry.waits(f"{others} is being loaded")
         async with self._lock:
             # Double-check after acquiring lock
             if entry.is_loaded and entry.engine is not None:
@@ -992,16 +1011,19 @@ class ModelManager:
 
             # Load using the appropriate engine type
             entry.is_loading = True
+            entry.waits(None)
             notify_state_change()
             engine: Any = None
-            # until they are resident the weights are a promise every other host's admission counts
-            loading = self._ledger.reserve(
-                f"load:{model_id}", Kind.WORKSPACE, entry.estimated_bytes
-            )
             counted = False  # entry.lease holds the weights in the ledger
             owned_model = None  # the model object registered in ModelRegistry
             try:
-                with gpu_work():
+                # until they are resident the weights are a promise every other host's admission counts
+                with (
+                    self._ledger.loading(
+                        f"load:{model_id}", entry.estimated_bytes, entry.waits
+                    ),
+                    gpu_work(),
+                ):
                     engine = await self._create_and_load_engine(entry, engine_config)
 
                 if model_id in self._cancelled_loads:
@@ -1020,7 +1042,6 @@ class ModelManager:
                 entry.load_error = None
                 notify_state_change()
 
-                loading.release()
                 entry.lease = self._ledger.reserve(
                     f"model:{model_id}", Kind.WEIGHTS, entry.estimated_bytes
                 )
@@ -1082,7 +1103,6 @@ class ModelManager:
 
             finally:
                 # Signal any waiters that loading is done (success or failure)
-                loading.release()
                 self._cancelled_loads.discard(model_id)
                 load_event.set()
                 self._loading_events.pop(model_id, None)
@@ -1486,7 +1506,7 @@ class ModelManager:
         now = time.monotonic()
         if not wait.since:
             wait.since = now
-            logger.warning("Loading '%s' waits: %s", entry.model_id, why)
+        entry.waits(why)
         if not wait.memory or POLICY.is_background(current_priority.get()):
             if wait.hold is not None:
                 wait.hold.leave()

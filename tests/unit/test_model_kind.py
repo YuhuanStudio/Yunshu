@@ -94,6 +94,7 @@ def test_status_row_names_a_retrieval_checkpoint_by_what_it_is(monkeypatch, tmp_
         estimated_bytes=0,
         last_access=0.0,
         load_error=None,
+        waits_for=None,
     )
     manager = SimpleNamespace(
         list_entries=lambda: [entry],

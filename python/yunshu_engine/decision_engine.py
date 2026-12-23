@@ -612,7 +612,9 @@ class DecisionEngine(ModalityEngine):
             self._tokenizer = getattr(processor, "tokenizer", processor)
             self._lm_head = self._output_embedding(model)
 
-        await self.run_on_mlx(load)
+        from .memory_ledger import part_of_load
+
+        await self.run_on_mlx(part_of_load(load))
 
     @staticmethod
     def _output_embedding(model):

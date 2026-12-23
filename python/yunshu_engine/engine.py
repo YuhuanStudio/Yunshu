@@ -271,10 +271,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return
         # Always load on the MLX executor thread — required for mlx-vlm models
         # whose weights must share the same GPU stream as compute
+        from .memory_ledger import part_of_load
+
         loop = asyncio.get_running_loop()
         load = loop.run_in_executor(
             self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-            self.load,
+            part_of_load(self.load),
         )
         try:
             await load
