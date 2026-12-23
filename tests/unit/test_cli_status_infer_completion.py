@@ -144,6 +144,7 @@ def test_refused_details_are_said(monkeypatch):  # B-090
     )
     r = runner.invoke(app, ["status", "--url", URL])
     assert r.exit_code == 0 and "refused the key (401)" in r.output, r.output
+    assert "Healthy" not in r.output and "could not be read" in r.output
 
 
 def test_status_unreachable_server_exits_1_with_a_hint(monkeypatch):
