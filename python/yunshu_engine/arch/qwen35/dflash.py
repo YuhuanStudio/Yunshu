@@ -9,12 +9,11 @@ from __future__ import annotations
 
 import logging
 import time
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import mlx.core as mx
 
-from yunshu_engine import engagement, keyed_sampling, settings
+from yunshu_engine import engagement, settings
 from yunshu_engine.arch.qwen35 import (
     dflash_ring,
     dflash_tree,
@@ -462,52 +461,9 @@ class DFlashBatch(DecodeSet):
                             w.shape.parents_array().tolist(),
                         )
                         drawn = apply_bitmask(drawn[0], masks)[None]
-                    if r.generic:
-                        # processors one window row at a time, in list order and before the
-                        # guide, as the serial step draws it (Driver.window_processed)
-                        from yunshu_engine.round_driver.contracts import (
-                            window_processed,
-                        )
+                    from yunshu_engine.round_driver.driver import tree_targets
 
-                        toks = w.tokens.reshape(-1).tolist()
-                        parents = w.shape.parents_array().tolist()
-                        try:
-                            drawn = window_processed(
-                                r.req.processors,
-                                drawn[0],
-                                r.context,
-                                r.generated,
-                                toks,
-                                parents,
-                            )[None]
-                        except Exception as exc:  # noqa: BLE001 - the request's own processor
-                            from yunshu_engine.round_driver.driver import _row_broke
-
-                            _row_broke(r, exc)
-                        penalty = None
-                    else:
-                        from yunshu_engine.round_driver.contracts import (
-                            static_rows,
-                        )
-
-                        try:
-                            drawn = static_rows(
-                                r.req.processors, r.penalty, r.generated, drawn
-                            )
-                        except Exception as exc:  # noqa: BLE001 - the request's own processor
-                            from yunshu_engine.round_driver.driver import _row_broke
-
-                            _row_broke(r, exc)
-                        penalty = r.penalty
-                    targets, lp = keyed_sampling.tree_target_rows(
-                        drawn,
-                        w.shape,
-                        r.generated,
-                        r.keyed,
-                        SimpleNamespace(logprobs=r.req.logprobs),
-                        penalty,
-                        w.tokens,
-                    )
+                    targets, lp = tree_targets(r, drawn, w.shape, w.tokens)
                     draws.append((targets, lp, None))
             mx.async_eval(*[d[0] for d in draws])
             prof.mark("verify", *[d[0] for d in draws])
