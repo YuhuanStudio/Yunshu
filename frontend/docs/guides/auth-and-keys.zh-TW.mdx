@@ -60,6 +60,8 @@ curl -s localhost:8000/v1/yunshu/usage -H "Authorization: Bearer $YUNSHU_AUTH_TO
 
 金鑰不是租戶。infer 金鑰只看得到自己建立的物件（檔案、對話、已儲存的 completions 與回應、影片、evals；其他金鑰的物件回 404）；靜態 token、關閉驗證模式與 admin 金鑰看得到全部。沒有 RBAC。載入、卸載與釘住模型（載入與卸載路由、warmup、`keep_alive`）僅限管理員：其他呼叫者的 `keep_alive` 會被忽略、請求照常處理，而 Ollama 的卸載請求（空提示加 `keep_alive: 0`）會被拒絕。在 Realtime WebSocket 上，每個回應都算一次金鑰配額的請求，轉錄工作階段的每一輪也是。
 
+**一旦存在 admin 金鑰**，決定誰能呼叫引擎、引擎執行什麼的寫入在本機上也要求該金鑰：金鑰、設定、CORS 來源、模型註冊與下載。主控台每個分頁詢問一次。`yunshu keys` 與 `yunshu config` 直接寫檔案，不需要金鑰，所以遺失金鑰不會把自己鎖在外面。沒有 admin 金鑰時，本機使用者可以直接做這些寫入。
+
 ### 金鑰可見與可用的範圍
 
 - `tokens_per_day` 在請求執行期間會被保留：聊天、completions、Responses 與 Messages 會先保留其 `max_tokens`（縮減為剩餘額度；沒有剩餘額度時回 `429` 並附 `Retry-After`），請求結束時再以實際數量結算，因此並行請求不會超額。Embeddings、語音與轉錄的文字，以及 Tavily 結果也會計算（沒有 tokenizer 時約每四個字元計為一個 token）。背景回應於結束時才計算。

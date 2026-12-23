@@ -42,6 +42,8 @@ Over a quota the answer is `429` in the route's own error dialect with `Retry-Af
 Limits: keys are not tenants. An infer key sees only what it created (files, conversations, stored completions and responses, videos, evals; another key's object answers 404); the static token, auth-disabled mode and admin-scope keys see all. There is no RBAC. Loading, unloading and pinning a model (the load and unload routes, warmup, `keep_alive`) is for admins: from anyone else `keep_alive` is ignored and the request is served, and an Ollama unload request (`keep_alive: 0` with an empty prompt) is refused. On the Realtime WebSocket each response is a
 request against the key's quotas, and so is each turn of a transcription session.
 
+**Once an admin key exists**, writes that decide who may call the engine and what it runs ask for it on this Mac too: keys, settings, CORS origins, model registration and downloads. The console asks once per tab. `yunshu keys` and `yunshu config` write the files directly and need nothing, so a lost key is not a lockout. Without an admin key, the person at this Mac does these writes freely.
+
 ### What a key can see and spend
 
 - `tokens_per_day` is held while a request runs: chat, completions, Responses and Messages reserve their `max_tokens`
