@@ -8,6 +8,7 @@ const agent: Shape<typeof zh> = {
   autoEdits: "Auto-allow edits this session",
   start: "Start",
   close: "End",
+  searchedPath: "Searched PATH: {path}.",
   installHint:
     "{name} is not installed. Install it yourself to use it: {command} (the console never installs anything).",
   noRoots:

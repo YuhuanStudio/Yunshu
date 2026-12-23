@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 
 from yunshu_common.keys import KeyFileReader, default_path
 
@@ -18,12 +19,27 @@ BROWSER_FILE = "console-browser-token"
 
 
 class Credentials:
-    """``recorder(url, path)`` and ``lent()``, looked up on every use."""
+    """``recorder(url, path)`` and ``lent()``, looked up on every use. The two tokens may be callables: a token
+    set in the settings file after the console started is then used without restarting it (B-039)."""
 
-    def __init__(self, configured: str | None, static_token: str | None) -> None:
-        self.configured = configured
-        self.static_token = static_token
+    def __init__(
+        self,
+        configured: str | Callable[[], str | None] | None,
+        static_token: str | Callable[[], str | None] | None,
+    ) -> None:
+        self._configured = configured
+        self._static_token = static_token
         self._reader: KeyFileReader | None = None
+
+    @property
+    def configured(self) -> str | None:
+        value = self._configured
+        return value() if callable(value) else value
+
+    @property
+    def static_token(self) -> str | None:
+        value = self._static_token
+        return value() if callable(value) else value
 
     def _keys(self) -> KeyFileReader | None:
         """The key file, when stored keys switch auth on and there is no static token."""

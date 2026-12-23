@@ -8,7 +8,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from yunshu_engine import engagement, settings
+from yunshu_engine import engagement, fallbacks, settings
 from yunshu_engine.version import yunshu_version
 
 from ...auth_guard import actor as _caller
@@ -76,6 +76,9 @@ async def status(request: Request) -> dict:
     view = {
         "object": "yunshu.status",
         "version": yunshu_version(),
+        # The finished-request ring's cursor: a reader asks ``requests/recent`` only when it moved.
+        "boot_id": BOOT_ID,
+        "requests_seq": registry.latest_seq,
         "state": str(getattr(state, "value", state)),
         # A maintenance pause: the process is up but every inference request is refused with 503.
         "serving_paused": {k: paused[k] for k in ("reason", "since", "retry_after_s")}
@@ -117,6 +120,9 @@ async def status(request: Request) -> dict:
         "gpu": _gpu_busy(engine_registry),
         # {name: {count, last_ms}}: proof an optimization ran (yunshu_engine/engagement.py)
         "optimizations": engagement.snapshot(),
+        # {kind: count} of every step down to a slower path, admin only. The first cause stays out: an exception text can
+        # hold a schema, a file name or a path of the user (it is in the log and /monitoring/kernel-fallbacks)
+        "fallbacks": {k: v["count"] for k, v in fallbacks.counts().items()},
         "throughput": {
             "window_s": 60,
             "requests": len(window),
@@ -141,6 +147,7 @@ def _for_client(view: dict) -> dict:
         "orphans": {},
         "gpu": {},
         "optimizations": {},
+        "fallbacks": {},
         "long_waits": [],
         "load_error": failed if view["load_error"] else None,
         "models": [
@@ -176,7 +183,9 @@ async def recent_requests(
         # Finished rows pushed out of the full ring since start (oldest dropped first).
         "dropped": registry.dropped,
         # Rows between the reader's ``after_seq`` and the oldest row still in the ring: lost to this reader.
-        "missed": registry.missed_since(after_seq),
+        "missed": registry.missed_since(after_seq)
+        if admin and model is None and since is None
+        else None,
         # The cursor: a reader keeps ``latest_seq`` and asks for ``after_seq`` next time;
         # a changed ``boot_id`` means the engine restarted and the sequence started over.
         "boot_id": BOOT_ID,

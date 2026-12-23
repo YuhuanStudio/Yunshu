@@ -12,6 +12,7 @@ Between requests the engine keeps nothing but the tokenizer and the bundle's fil
 
 from __future__ import annotations
 
+import asyncio
 import gc
 import logging
 import time
@@ -245,7 +246,7 @@ class H3VideoEngine(ModalityEngine):
         std = mx.array(PIXEL_STD).reshape(1, 3, 1, 1, 1)
         pix = mx.clip(pix * std + mean, 0.0, 1.0)
         mx.eval(pix)
-        frames = to_uint8_frames(np.array(pix))
+        video = np.array(pix)
         del vae, pix, z
         gc.collect()
         mx.clear_cache()
@@ -268,13 +269,14 @@ class H3VideoEngine(ModalityEngine):
         mx.clear_cache()
         note("audio_vae", 0.98)
 
-        mux_mp4(out_path, frames, audio, fps=layout.FPS, sample_rate=rate)
-        note("mux", 1.0)
+        # pixel conversion and MP4 encoding are CPU work: the caller does them off this thread
+        result["video"], result["audio"], result["rate"] = video, audio, rate
         result["timings"] = timings
         result["peak_gib"] = mx.get_peak_memory() / 2**30
-        result["frames"] = int(frames.shape[0])
-        if result.get("keep"):
-            result["frames_np"], result["audio_np"] = frames, audio
+        if result.get(
+            "keep"
+        ):  # a probe that compares arrays (scripts/research/s41_ours_run.py)
+            result["frames_np"], result["audio_np"] = to_uint8_frames(video), audio
 
     @tracks_active
     async def generate_video(
@@ -324,6 +326,9 @@ class H3VideoEngine(ModalityEngine):
             workspace=peak_bytes_estimate(width, height, aligned),
             cancel_event=cancel_event,
         )
+        frames = await _write_mp4(out_path, out)
+        if progress is not None:
+            progress(1.0, "mux")
         dt = time.monotonic() - t0
         logger.info(
             "MiniMax-H3 %dx%d %d frames %d steps: %.1fs peak %.1f GiB",
@@ -339,12 +344,30 @@ class H3VideoEngine(ModalityEngine):
             seconds=aligned / layout.FPS,
             width=width,
             height=height,
-            frames=out.get("frames", aligned),
+            frames=frames,
             steps=n_steps,
             seed=seed,
             timings=out.get("timings", {}),
             peak_gib=out.get("peak_gib", 0.0),
         )
+
+
+async def _write_mp4(out_path: str, out: dict[str, Any]) -> int:
+    """Encode the decoded video on a worker thread (the MLX thread stays free for the chat); returns the frame
+    count. A cancelled caller's file is removed once the encoder lets go of it."""
+
+    def encode() -> int:
+        frames = to_uint8_frames(out.pop("video"))
+        audio = out.pop("audio")
+        mux_mp4(out_path, frames, audio, fps=layout.FPS, sample_rate=out["rate"])
+        return int(frames.shape[0])
+
+    task = asyncio.ensure_future(asyncio.to_thread(encode))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        task.add_done_callback(lambda _: Path(out_path).unlink(missing_ok=True))
+        raise
 
 
 def _drive(gen: Generator[int, None, Any]) -> Generator[None, None, Any]:

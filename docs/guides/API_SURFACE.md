@@ -51,7 +51,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 
 | Method | Route | Family | Fidelity | Notes |
 |---|---|---|---|---|
-| GET | `/api/v0/models` | LM Studio | gaps | `publisher` is `yunshu`; `/api/v0/{chat/completions,completions,embeddings}` are the `/v1` routes under that path (extras in `x_yunshu`, not `stats` / `model_info`) |
+| GET | `/api/v0/models` | LM Studio | gaps | `publisher` is `yunshu`; the chat, completions and embeddings routes of `/v1` also answer under this path (extras in `x_yunshu`, not `stats` / `model_info`) |
 | GET | `/api/v0/models/{model_id}` | LM Studio | spec |  |
 | GET | `/api/v1/models` | LM Studio | gaps | `loaded_instances` config holds the context length only |
 | POST | `/api/v1/chat` | LM Studio | gaps | `integrations` take ephemeral MCP servers only (no plugins); `context_length` is not applied; no model-load or prompt-progress events |
@@ -561,7 +561,7 @@ this section.
 | `POST /v1/chat/completions`, `POST /v1/messages` | `metadata` | chat keeps it on stored completions only; Messages `metadata.user_id` is accepted and dropped |
 | `POST /v1/messages` | `service_tier`; beta `thread`, `speed` | accepted, `usage.service_tier` not returned; `thread` and `speed` ignored |
 | `POST /v1/messages` | `top_n_sigma` | not a Messages field (dropped); the other extra samplers work |
-| `POST /v1/completions` | `suffix` | accepted, no effect (no fill-in-the-middle) |
+| `POST /v1/completions` | `suffix` | fill-in-the-middle when the tokenizer declares FIM tokens, otherwise 400; one text prompt, not with `echo` |
 | `POST /v1/completions` | `best_of` | implemented; 400 with `stream: true` or several prompts |
 | `POST /v1/responses` | `include: ["message.output_text.logprobs"]` | does not turn logprobs on; the extension `logprobs: true` does |
 | `GET /v1/responses/{id}` | stored background responses | carry no `x_yunshu` object (`api_matrix.json`, checked on the polled response) |

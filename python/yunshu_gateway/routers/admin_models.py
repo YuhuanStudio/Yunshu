@@ -219,7 +219,14 @@ async def get_download(job_id: str, request: Request) -> dict[str, Any]:
 
 def _act(request: Request, job_id: str, action: str) -> dict[str, Any]:
     _check_permission(request, "admin")
-    job = getattr(dl.get_registry(), action)(job_id)
+    registry = dl.get_registry()
+    if action == "resume":
+        existing = registry.get(job_id)
+        if existing is not None and existing.on_complete is None:
+            existing.on_complete = functools.partial(
+                _on_complete, request.app.state.registry
+            )
+    job = getattr(registry, action)(job_id)
     if job is None:
         raise HTTPException(404, f"download '{job_id}' not found")
     return _job_view(job)
@@ -343,7 +350,7 @@ def _describe(row: dict, loaded: dict[str, tuple[str, bool]]) -> dict[str, Any]:
 async def starter_models(request: Request) -> dict[str, Any]:
     """Models known to work, with whether each fits this Mac; ``recommended`` marks one to start with."""
     _check_permission(request, "can_manage_models")
-    from yunshu_cli.starters import starters_for
+    from ..starters import starters_for
 
     return {"object": "list", "data": await asyncio.to_thread(starters_for)}
 

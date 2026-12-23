@@ -98,6 +98,18 @@ def test_room_leaves_the_reserve_promises_and_the_next_turn(ledger):
     assert ledger.background_room() == 94 * GB
 
 
+def test_memory_a_program_holds_idle_is_not_room(monkeypatch, ledger):
+    """The served model's weights are inactive pages between requests: 50 of these 75 GB are its own. Granted to a job,
+    they were compressed and the next chat waited 16 s for its first token."""
+    monkeypatch.setattr(
+        ledger.admission(),
+        "_read",
+        lambda: HostMemory(128 * GB, 75 * GB, 0, 1, unclaimed=25 * GB),
+    )
+    ledger.admission().forget()
+    assert ledger.background_room() == 19 * GB
+
+
 def test_an_unreadable_host_gives_no_room(monkeypatch, ledger):
     monkeypatch.setattr(ledger.admission(), "_read", lambda: None)
     assert ledger.background_room() == 0
@@ -321,3 +333,29 @@ def test_a_background_request_without_progress_for_an_hour_is_reported(
     monkeypatch.setattr(job_leases, "registry", SimpleNamespace(active=lambda: rows))
     found = {w["id"]: w["waited_s"] for w in job_leases.long_waits(running.jobs)}
     assert found == {"queued": 3700, "paused in its reply": 4000}
+
+
+def test_a_paused_server_gives_the_machine_to_the_jobs(
+    running, ledger, presence, sleeper
+):
+    """A speed window: requests are refused, and each refusal counted as one that is served. It stopped the measurement for
+    30 s and marked it, and the room kept for the last conversation left no place for a big job."""
+    paused = SimpleNamespace(paused=None, loaded_count=1)
+    running._off = job_leases.build(paused)._off
+    ledger.note_interactive_grant(40 * GB)
+    job = running.jobs.ask("big", 85 * GB, sleeper().pid, gpu=True, quiet=True)
+    running.step()
+    assert job.state == "queued" and "GiB" in job.reason
+    paused.paused = {"reason": "speed window"}
+    running.step()
+    assert job.state == "queued"  # a model is still being drained
+    paused.loaded_count = 0
+    running.step()
+    assert job.state == "granted"
+    with presence.enter():  # refused with 503
+        running.step()
+    assert not job.stopped and job.contended_at is None
+    paused.paused = None
+    with presence.enter():
+        running.step()
+    assert job.stopped

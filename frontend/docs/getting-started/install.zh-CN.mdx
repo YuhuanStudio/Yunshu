@@ -21,7 +21,7 @@ uv tool install "yunshu[vision]" --python 3.13
 yunshu --version
 ```
 
-`vision` 额外依赖会安装 `mlx-vlm`。Qwen3.5 / 3.6 / 3.8 系列和所有视觉语言模型都需要它；这些模型的纯文本请求也由它处理。不带额外依赖的基础安装只能服务纯文本的 `mlx-lm` 模型。
+`vision` 额外依赖加入图片输入用的 Pillow。`mlx-vlm` 属于基础安装：所有语言模型和视觉语言模型（含纯文本模型）都由它加载。
 
 之后要升级：
 
@@ -45,7 +45,7 @@ Yunshu 发布在共享的 tap `YuhuanStudio/homebrew-tap` 中：
 brew install yuhuanstudio/tap/yunshu
 ```
 
-该 formula 会创建 Python 3.13 虚拟环境，并安装带有 `vision` 额外依赖的 Yunshu。它需要 Apple Silicon 与 macOS Sonoma 或更新版本。formula 没有定义 Homebrew service；若要在后台运行，请使用 [`yunshu service`](/docs/getting-started/service)，所有安装方式都是同一套做法。
+该 formula 会创建 Python 3.14 虚拟环境，并安装带有 `vision` 额外依赖的 Yunshu。它需要 Apple Silicon 与 macOS Sonoma 或更新版本。formula 没有定义 Homebrew service；若要在后台运行，请使用 [`yunshu service`](/docs/getting-started/service)，所有安装方式都是同一套做法。
 
 ## 可选的额外依赖
 
@@ -53,15 +53,16 @@ brew install yuhuanstudio/tap/yunshu
 
 | 额外依赖 | 新增内容 | 用途 |
 |---|---|---|
-| `vision` | `mlx-vlm`、Pillow | Qwen3.5 / 3.6 / 3.8 与其他视觉语言模型、图片与视频输入 |
+| `vision` | Pillow | 视觉语言模型的图片与视频输入 |
 | `audio` | `mlx-audio` | 语音转文字、文字转语音，以及 Realtime 语音 WebSocket |
 | `omni` | `mlx-vlm`、torch、torchvision、Pillow | 使用 Qwen3-Omni 的原生语音到语音 |
 | `embeddings` | `mlx-embeddings` | `POST /v1/embeddings` |
-| `generation` | diffusers、torch、torchvision、Pillow | 图像生成。未安装时 `POST /v1/images/generations` 会返回 503。 |
+| `generation` | torch、torchvision、Pillow | 图像生成 |
+| `imagegen` | `mflux` | Qwen-Image-2.1 文生图与参考图编辑（权重采用 Qwen Research License） |
 | `compression` | zstandard、lz4 | 前缀缓存 SSD 层的可选压缩编码 |
 | `webrtc` | aiortc | 通过 WebRTC 使用 Realtime（`POST /v1/realtime/calls`） |
 | `web-render` | playwright | 网页抓取的浏览器渲染（需另外安装浏览器） |
-| `all` | `vision`、`audio`、`omni`、`embeddings`、`generation`、`compression` | 以上所有模态 |
+| `all` | `vision`、`audio`、`omni`、`embeddings`、`generation`、`compression` | 以上六项；`imagegen`、`webrtc`、`web-render` 需另外指名安装 |
 
 ## 检查安装
 

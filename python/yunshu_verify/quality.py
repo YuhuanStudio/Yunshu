@@ -2,34 +2,35 @@
 
 A change ships when it does not lower quality on ANY serving path. Quality is measured per scored token against a high-precision reference
 (teacher-forced KLD(ref || arm), regret of the true next token, top-1 agreement), the candidate is compared with the base on the same tokens
-(block bootstrap, paired), and the verdict compares the result with the envelope that arithmetic-only variants of the base produce. The method
-and its derivation are in docs/guides/VERIFICATION.md ("Quality gate") and the statistics in ``scripts/kldcap/qstats.py``.
+(block bootstrap, paired), and the rule in ``scripts/kldcap/qrule.py`` turns that into PASS, FAIL or INCONCLUSIVE. The method and its derivation are in
+docs/guides/VERIFICATION.md ("Quality gate"), the statistics in ``scripts/kldcap/qstats.py``.
 
 Paths (each is a category; every one must pass): prefill, decode, rows (concurrent rows), chunk (prefill chunking), long_prefill / long_decode
 (17K and 65K windows), spec (verify windows of T > 1 against an oracle draft), apc_prefill / apc_decode (the continuation after a prefix-cache
 restore). Reference: the BASE tree's engine with dense fp32 attention and an exact fp32 GatedDeltaNet recurrence, every window cold.
 
     yunshu-verify quality MODEL --base REF --cand REF            the verdict (PASS 0 / FAIL 1 / INCONCLUSIVE 2 / jobs still pending 3)
-    yunshu-verify quality MODEL --base REF --calibrate           capture the neutral arms and derive the critical value for (model, corpus)
+    yunshu-verify quality MODEL --base REF --calibrate           capture the neutral arms: does the verdict rule hold on this model
     yunshu-verify quality MODEL --base REF --controls            positive and negative controls: the detection power
 
 Captures are cached per (source key, checkpoint, runtime, corpus, plan, arm mode), so a warm candidate costs only its own jobs. The plan
 fingerprint is the qplan source: editing the plan (a STEPS count, a window) invalidates every stale capture instead of judging arms that
 scored different tokens. Fail closed: a
-missing record, a failed job, a path that did not engage, or a missing calibration is INCONCLUSIVE, never PASS.
+missing record, a failed job, a path that did not engage, too little data to exclude a loss, or a missing noise check is INCONCLUSIVE, never PASS.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import re
+import math
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import REPO_ROOT, abkld, paths, refcache
+from . import REPO_ROOT, abkld, diffrun, paths, quality_short, refcache
 from .abrun import Arm, resolve_arm
 from .gpuq import Gpuq, InfraError
 
@@ -68,6 +69,10 @@ NEUTRAL: tuple[tuple[Any, ...], ...] = (
     ("n-lanesk2", "n-lanesk=2", {}, ()),
     ("n-lanesk8", "n-lanesk=8", {}, ()),
     ("n-qsa-dense", "base", {"YUNSHU_QSA_SPARSE_PREFILL": "0"}, ()),
+    ("n-ulp1", "n-ulp=1", {}, ()),
+    ("n-ulp2", "n-ulp=2", {}, ()),
+    ("n-ulp3", "n-ulp=3", {}, ()),
+    ("n-ulp4", "n-ulp=4", {}, ()),
 )
 ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-eps", "c-eps=1e-3", {}),
@@ -103,6 +108,41 @@ def mem_gb(model: Path) -> float:
     return float(int(gib * 1.2 + 14) + 1)
 
 
+def _capture_kind(cmd: list[str]) -> tuple[str, ...] | None:
+    """(model, server or teacher suite, level, shard, settings) of a capture job's command. The shard matters: the last one of the reference is the 65K
+    window. So do the settings: Flash-Next with its n-gram table on the SSD needs far less than without."""
+
+    def value(flag: str, other: str = "") -> str:
+        return cmd[cmd.index(flag) + 1] if flag in cmd[:-1] else other
+
+    kind = value("--server") or (f"teacher-{s}" if (s := value("--suite")) else "")
+    model = value("--model")
+    env = sorted(v for f, v in zip(cmd, cmd[1:], strict=False) if f == "--env")
+    return (
+        (model, kind, value("--level", "change"), value("--shard"), *env)
+        if model and kind
+        else None
+    )
+
+
+def declared_gb(gq: Gpuq, argv: list[str], estimate: float) -> float:
+    """What a capture job declares: the largest peak that finished captures of this kind on this checkpoint had, and a tenth more. The estimate from the file sizes
+    declared 107 GB for Flash-Next, which used 60, so its jobs waited for ever (B-535), and 33 GB for a Qwen3.8-27B capture that used 39."""
+    kind = _capture_kind(argv)
+    peaks = []
+    for f in gq.jobs_dir.glob("*quality*.json"):
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        # a job that failed may have been stopped by the memory it used: its peak counts too
+        if d.get("ended") and d.get("peak_gb") and _capture_kind(d.get("cmd") or []) == kind:  # fmt: skip
+            peaks.append((float(d["peak_gb"]), d.get("state") == "done"))
+    if kind is None or not any(done for _, done in peaks):
+        return estimate
+    return float(math.ceil(max(p for p, _ in peaks) * 1.1))
+
+
 @dataclass
 class Ctx:
     model: Path
@@ -116,6 +156,12 @@ class Ctx:
     plan_sha: str = (
         ""  # fingerprint of the qplan source; part of every run id (see run())
     )
+    level: str = "change"  # how much is captured (scripts/kldcap/qlevel.py)
+    ref_plan: str = (
+        ""  # the reference scores every position of the windows: it serves every level
+    )
+    label: str = "quality"  # prefix of the capture jobs' gpuq labels
+    mem_fixed: bool = False  # --mem-gb: declared as given, whatever was measured
     jobs: dict = field(default_factory=dict)  # job id -> description
 
 
@@ -127,6 +173,7 @@ class ArmSpec:
     env: dict = field(default_factory=dict)
     variants: tuple = ("id",)
     skip: tuple = ()  # paths not captured (declared equal to the base)
+    suffix: str = ""  # a directory of its own beside the arm's (``untraced``)
 
     def key(self, ctx: Ctx) -> str:
         blob = json.dumps(
@@ -144,7 +191,7 @@ class ArmSpec:
         return hashlib.sha256(blob.encode()).hexdigest()[:20]
 
     def dir(self, ctx: Ctx) -> Path:
-        return ROOT / self.key(ctx)
+        return ROOT / (self.key(ctx) + self.suffix)
 
 
 # ---- jobs ---------------------------------------------------------------------------------------------------------------------------
@@ -174,6 +221,8 @@ def _argv(
         "--variants",
         ",".join(spec.variants),
     ]
+    if ctx.level != "change" and server != "ref":
+        argv += ["--level", ctx.level]
     if spec.arm.python:
         argv += ["--python", spec.arm.python]
     for k, v in sorted(spec.env.items()):
@@ -234,7 +283,7 @@ def submit_once(
             label,
             argv,
             timeout_min=timeout,
-            mem_gb=ctx.mem,
+            mem_gb=ctx.mem if ctx.mem_fixed else declared_gb(ctx.gq, argv, ctx.mem),
             stall_min=10,
             priority=ctx.priority,
             cwd=REPO_ROOT,
@@ -263,7 +312,9 @@ def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> None:
         out = base / server
         if _done(out, server, "0of1", spec.variants, tuple(kinds), full=not only):
             continue
-        label = f"quality-{spec.name}-{server}-{base.name[:6]}-{ctx.model.name}"[:60]
+        label = f"{ctx.label}-{spec.name}-{server}-{base.name[:6]}-{ctx.model.name}"[
+            :60
+        ]
         extra = ["--paths", ",".join(kinds)]
         submit_once(
             ctx,
@@ -274,9 +325,31 @@ def ensure(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> None:
         )
 
 
-def ensure_ref(ctx: Ctx, base: Arm) -> Path:
-    spec = ArmSpec("ref", base)
-    root = (
+def untraced(ctx: Ctx, spec: ArmSpec, only: tuple = ()) -> list[str]:
+    """The servers whose finished capture in the arm's directory has no record of what it ran (``_ran.json``: captures of an older tool). A
+    candidate with one is captured beside it, in ``<key>.ran``: the directory may be another verdict's base, so it is never touched. Asked of
+    the trace itself, not of the ``_done`` marker: an older tool's job on the same directory finds the records and rewrites the marker."""
+    from kldcap import qplan, ran
+
+    out = []
+    for server in SERVERS:
+        kinds = {
+            p
+            for p in qplan.GROUPS[server]
+            if p not in spec.skip and (not only or p in only)
+        }
+        d = spec.dir(ctx) / server
+        if (
+            kinds
+            and any(d.glob("_done.*.json"))
+            and not kinds <= set(ran.load(d / ran.FILE))
+        ):
+            out.append(server)
+    return out
+
+
+def ref_dir(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
+    return (
         ROOT
         / hashlib.sha256(
             json.dumps(
@@ -288,17 +361,24 @@ def ensure_ref(ctx: Ctx, base: Arm) -> Path:
                     refcache.runtime_id(base.python),
                     ctx.corpus_sha,
                     ctx.ref_shards,
-                    ctx.plan_sha,
+                    ctx.ref_plan or ctx.plan_sha,
+                    *([sorted(env.items())] if env else []),
                 ]
             ).encode()
         ).hexdigest()[:20]
     )
+
+
+def ensure_ref(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
+    """``env``: settings every arm runs with (``--env``), the reference too."""
+    spec = ArmSpec("ref", base, env=env or {})
+    root = ref_dir(ctx, base, env)
     for k in range(ctx.ref_shards):
         out = root / f"ref{k}"
         shard = f"{k}of{ctx.ref_shards}"
         if _done(out, "ref", shard, ("id",)):
             continue
-        label = f"quality-ref{k}-{root.name[:6]}-{ctx.model.name}"[:60]
+        label = f"{ctx.label}-ref{k}-{root.name[:6]}-{ctx.model.name}"[:60]
         extra = ["--shard", f"{k}/{ctx.ref_shards}"]
         # the last shard is the 65K window alone: its attention cost grows with the square of the window and it cannot be split
         timeout = ctx.timeout * (1.75 if k == ctx.ref_shards - 1 else 1)
@@ -365,13 +445,16 @@ def _modules():
     scripts = str(REPO_ROOT / "scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
-    from kldcap import qjudge, qplan, qstats
+    from kldcap import qjudge, qplan, qrule
 
-    return qjudge, qplan, qstats
+    return qjudge, qplan, qrule
 
 
-def calibration_file(ctx: Ctx) -> Path:
-    return ROOT / f"calibration-{ctx.ident}-{ctx.corpus_sha}-v{TOOL_VERSION}.json"
+def noise_file(ctx: Ctx) -> Path:
+    """Whether the verdict rule holds on this checkpoint (``qrule.noise_check``). The older ``calibration-*.json`` files hold a critical value
+    derived from one outlier; they are neither read nor changed."""
+    _, _, qrule = _modules()
+    return ROOT / f"noise-{ctx.ident}-{ctx.corpus_sha}-r{qrule.VERSION}.json"
 
 
 def engagement(arm_dir: Path) -> dict:
@@ -415,20 +498,9 @@ def engagement(arm_dir: Path) -> dict:
     return out
 
 
-def tree_has_shared_prefix(tree: Path | None) -> bool:
-    """Whether a checkout registers YUNSHU_SHARED_PREFIX default ON (its arm must then show the shared restore counter on the long APC paths;
-    a tree that registers it off by default runs the ordinary per-row restore and is judged like the base)."""
-    f = Path(tree) / "python" / "yunshu_engine" / "settings.py" if tree else None
-    return bool(
-        f
-        and f.is_file()
-        and re.search(r'"YUNSHU_SHARED_PREFIX",\s*"bool",\s*True\b', f.read_text())
-    )
-
-
-def long_apc_engaged(path: str, eng: dict, need_shared: bool) -> str | None:
+def long_apc_engaged(path: str, eng: dict) -> str | None:
     """Why a long APC path did not run what it names: every request of its group restored >= 4096 tokens (the SSD cell from the SSD tier),
-    the concurrent cell had rows decoding together, and an arm that has the shared-prefix feature counted shared restores."""
+    and the concurrent cell had rows decoding together."""
     from kldcap import qplan
 
     kind, server = LONG_APC[path]
@@ -443,16 +515,14 @@ def long_apc_engaged(path: str, eng: dict, need_shared: bool) -> str | None:
     srv = (eng.get("by_server") or {}).get(server) or {}
     if kind == "apcshare" and srv.get("rows_shared_steps", 0) < qplan.MIN_SHARED_STEPS:
         return f"apcshare: rows decoded together in only {srv.get('rows_shared_steps', 0)} steps"
-    if need_shared and not (srv.get("yunshu_counters") or {}).get("apc_shared_restore"):
-        return f"{kind}: the shared restore never ran (counter apc_shared_restore is 0)"
     return None
 
 
-def engaged(path: str, eng: dict, need_shared: bool = False) -> str | None:
+def engaged(path: str, eng: dict) -> str | None:
     """None when ``path`` really ran what it names, else why not."""
     eng = {k: v for k, v in eng.items() if k not in ANNOTATIONS}
     if path in LONG_APC:
-        return long_apc_engaged(path, eng, need_shared)
+        return long_apc_engaged(path, eng)
     if path == "rows" and eng.get("rows_shared_steps", 0) < 100:
         return f"rows shared a decode batch in only {eng.get('rows_shared_steps', 0)} steps"
     if path == "spec" and eng.get("spec_windows", 0) < 100:
@@ -490,16 +560,32 @@ def compare_arms(ref, dirs, base, a, va, b, vb, cache, qjudge, boot) -> dict:
     return out
 
 
-def family_max(per_path: dict) -> float:
-    """The largest t of any cell of any path of one comparison (0 when every path is bit-identical)."""
-    return max(
-        (
-            c["tmax"]
-            for c in per_path.values()
-            if not c["identical"] and c["tmax"] == c["tmax"]
-        ),
-        default=0.0,
-    )
+def chosen_neutral(names: str) -> tuple[tuple[Any, ...], ...]:
+    """The neutral arms to capture: all, or the named ones (on a large model the arms that move nothing there are wasted GPU time)."""
+    if not names:
+        return NEUTRAL
+    want = names.split(",")
+    known = {n[0]: n for n in NEUTRAL}
+    unknown = [n for n in want if n not in known]
+    if unknown:
+        raise InfraError(f"--neutral {unknown}: known arms are {sorted(known)}")
+    return tuple(known[n] for n in want)
+
+
+ANCHORS = REPO_ROOT / "scripts" / "data" / "quality_anchor.json"
+
+
+def anchor_of(ctx: Ctx, qrule) -> tuple[dict, Path] | str:
+    """The fixed long-term reference arm of this model and its records, or why there is none."""
+    entry = json.loads(ANCHORS.read_text()).get(ctx.model.name)
+    if entry is None or entry["corpus"] != ctx.corpus_sha:
+        return f"no long-term anchor for {ctx.model.name} on this corpus"
+    records = ROOT / entry["records"]
+    if not records.is_dir():
+        return f"the anchor's records are gone: {records}"
+    if qrule.digest(records) != entry["digest"]:
+        return f"the anchor's records changed: {records}"
+    return entry, records
 
 
 def refuse_dependency_mismatch(*specs) -> None:
@@ -519,7 +605,7 @@ def refuse_dependency_mismatch(*specs) -> None:
 
 
 def run(a) -> int:
-    qjudge, qplan, qstats = _modules()
+    qjudge, qplan, qrule = _modules()
     model = model_dir(a.model)
     why = abkld.applicable(str(model), True)
     if why:
@@ -529,7 +615,12 @@ def run(a) -> int:
     # the plan fingerprint goes into every run id: a STEPS/window edit must not reuse captures that
     # scored a different set of tokens (both arms run this one plan -- the harness comes from the
     # submitting tree -- so the id changes for ref, base and cand alike)
-    plan_sha = hashlib.sha256(Path(qplan.__file__).read_bytes()).hexdigest()[:16]
+    plan = Path(qplan.__file__).read_bytes()
+    ref_plan = plan_sha = hashlib.sha256(plan).hexdigest()[:16]
+    level = getattr(a, "level", None) or "change"
+    if level != "change":
+        levels = Path(qplan.__file__).with_name("qlevel.py").read_bytes()
+        plan_sha = hashlib.sha256(plan + levels).hexdigest()[:16]
     ctx = Ctx(
         model,
         abkld.checkpoint_identity(model),
@@ -539,10 +630,20 @@ def run(a) -> int:
         a.priority,
         a.timeout,
         plan_sha=plan_sha,
+        level=level,
+        ref_plan=ref_plan,
+        label=getattr(a, "label", None) or "quality",
+        mem_fixed=bool(a.mem_gb),
     )
+    if "quality" not in ctx.label:
+        raise InfraError(f"--label {ctx.label!r} must contain 'quality'")
     base_arm = resolve_arm("base", a.base)
+    everywhere = dict(kv.split("=", 1) for kv in getattr(a, "env", None) or [])
     base = ArmSpec(
-        "base", base_arm, variants=("id", *OUTPUT_CONTROLS) if a.controls else ("id",)
+        "base",
+        base_arm,
+        env=everywhere,
+        variants=("id", *OUTPUT_CONTROLS) if a.controls else ("id",),
     )
     cand = None
     if not (a.calibrate or a.controls):
@@ -550,9 +651,16 @@ def run(a) -> int:
             "cand",
             resolve_arm("cand", a.cand, pin=False),
             mode=a.cand_mode,
-            env=dict(kv.split("=", 1) for kv in a.cand_env),
+            env=everywhere | dict(kv.split("=", 1) for kv in a.cand_env),
         )
     refuse_dependency_mismatch(base, cand)
+    if cand:
+        try:  # before any capture is queued
+            diffrun.parse_elsewhere(
+                getattr(a, "covered_elsewhere", None) or [], cand.arm.path
+            )
+        except diffrun.WaiverError as exc:
+            raise InfraError(str(exc)) from exc
     # the long APC servers are expensive (16K-65K-token prefills, a server restart): only the arms that move the prefill attention's split
     # (n-ragged*) capture them, the other neutral arms are declared equal to the base there
     neutral = [
@@ -560,10 +668,10 @@ def run(a) -> int:
             n,
             base_arm,
             mode,
-            env,
+            everywhere | env,
             skip=skip if n.startswith("n-ragged") else (*skip, *LONG_KINDS),
         )
-        for n, mode, env, skip in NEUTRAL
+        for n, mode, env, skip in chosen_neutral(getattr(a, "neutral", ""))
     ]
     if a.controls:
         neutral = [
@@ -578,7 +686,10 @@ def run(a) -> int:
             for s in neutral
         ]
     controls = (
-        [ArmSpec(n, base_arm, mode, env) for n, mode, env in ENGINE_CONTROLS]
+        [
+            ArmSpec(n, base_arm, mode, everywhere | env)
+            for n, mode, env in ENGINE_CONTROLS
+        ]
         if a.controls
         else []
     )
@@ -588,20 +699,56 @@ def run(a) -> int:
         *(neutral if (a.calibrate or a.controls) else []),
         *controls,
     ]
-    ref_root = ensure_ref(ctx, base_arm)
+    only = tuple(a.paths.split(",")) if a.paths else ()
+    if cand and untraced(ctx, cand, only):
+        cand.suffix = ".ran"
+    if only == ("short",) and a.calibrate:
+        return quality_short.calibrate(a, ctx, base)
+    if cand and only == ("short",):
+        return quality_short.alone(a, ctx, [base, cand])
+    ref_root = ensure_ref(ctx, base_arm, everywhere)
     for spec in need:
-        ensure(ctx, spec, tuple(a.paths.split(",")) if a.paths else ())
+        ensure(ctx, spec, only)
+    short = (
+        cand is not None
+        and (not only or "short" in only)
+        and not getattr(a, "skip_short", False)
+    )
+    main_jobs = dict(ctx.jobs)
+    if short:
+        assert cand is not None
+        quality_short.ensure(ctx, [base, cand])
     if ctx.jobs and a.no_wait:
         print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
         return EXIT["PENDING"]
+    short_jobs = {j: what for j, what in ctx.jobs.items() if j not in main_jobs}
+    if ctx.level != "release":  # what fails in the short suite is read by hand (H85)
+        ctx.jobs = main_jobs
     bad = collect(ctx)
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return EXIT["INCONCLUSIVE"]
+    short_bad: list[str] = []
+    if short and ctx.level != "release":
+        ctx.jobs = short_jobs
+        short_bad = collect(ctx)
     try:
         ref = qjudge.load_ref(ref_root)
         dirs = {s.name: s.dir(ctx) for s in need}
-        bad, health = capture_health(ctx.gq, [ref_root, *dirs.values()])
+        beside = (
+            [
+                quality_short.teacher_root(ctx),
+                *(quality_short.beside(d) for d in dirs.values()),
+            ]
+            if short
+            else []
+        )
+        if ctx.level != "release" and not short_bad:
+            short_bad, _ = capture_health(ctx.gq, beside)
+        bad, health = capture_health(
+            ctx.gq,
+            [ref_root, *dirs.values(), *(beside if ctx.level == "release" else [])],
+        )
         if bad:
             print(
                 "INCONCLUSIVE: "
@@ -613,158 +760,128 @@ def run(a) -> int:
             f"capture jobs: {health['jobs']}, contended {health['contended']}, largest job swap {health['max_job_swap_mb']:.0f} MB"
         )
         if a.calibrate or a.controls:
-            return calibrate_and_controls(
-                a, ctx, ref, dirs, base, neutral, controls, qjudge, qstats
+            return check_noise(
+                a, ctx, ref, dirs, base, neutral, controls, qjudge, qrule
             )
+        assert cand is not None  # only --calibrate / --controls run without one
         return judge_candidate(
-            a, ctx, ref, dirs, qjudge, qstats, cand_tree=cand.arm.path if cand else None
+            a,
+            ctx,
+            ref,
+            dirs,
+            qjudge,
+            qrule,
+            base=base,
+            cand=cand,
+            short_ref=beside[0] if short else None,
+            short_bad=short_bad,
         )
     except (qjudge.RecordError, RuntimeError) as exc:
         print(f"INCONCLUSIVE: {exc}")
         return EXIT["INCONCLUSIVE"]
 
 
-def calibrate_and_controls(
-    a, ctx: Ctx, ref, dirs, base: ArmSpec, neutral, controls, qjudge, qstats
+def _failing(per: dict[str, dict], qrule) -> list[str]:
+    return [p for p, c in per.items() if qrule.judge(c, p).verdict == "FAIL"]
+
+
+def check_noise(
+    a, ctx: Ctx, ref, dirs, base: ArmSpec, neutral, controls, qjudge, qrule
 ) -> int:
+    """The arithmetic-only variants of the base against the base, under the verdict rule: none may FAIL (``qrule.noise_check``)."""
     cache: dict = {}
-    names = ["base", *(n.name for n in neutral)]
-    pairs = {}
-    per_pair = {}
-    for x in names:
-        for y in names:
-            if x != y:
-                per_pair[(x, y)] = compare_arms(
-                    ref, dirs, "base", x, "id", y, "id", cache, qjudge, a.boot
-                )
-                pairs[(x, y)] = family_max(per_pair[(x, y)])
-    cal = qstats.calibrate(pairs, names, "base")
-    engaged_arms = [n for n in names[1:] if pairs.get(("base", n), 0) > 0]
-    differing = len(engaged_arms)
+    per = {
+        n.name: compare_arms(
+            ref, dirs, "base", "base", "id", n.name, "id", cache, qjudge, a.boot
+        )
+        for n in neutral
+    }
     doc = dict(
         model=ctx.model.name,
         corpus=ctx.corpus_sha,
-        tool=TOOL_VERSION,
         base=base.arm.key,
         plan=ctx.plan_sha,
-        arms=names,
-        pair_tmax={f"{x}|{y}": v for (x, y), v in pairs.items()},
-        **cal,
+        at=time.strftime("%Y-%m-%d %H:%M:%S"),
+        **qrule.noise_check(per),
     )
-    if differing < 4 or cal["c"] != cal["c"]:
+    print(
+        f"noise check  model={ctx.model.name}  rule {qrule.VERSION}: FAIL above t {qrule.C} and {100 * qrule.FLOOR:.1f} % of the KLD"
+    )
+    print(
+        "NEGATIVE controls: arithmetic-only variants against the base (must not FAIL)"
+    )
+    for name, arm in doc["arms"].items():
+        t = max((j["t"] for j in arm["paths"].values()), default=0.0)
+        bad = [p for p, j in arm["paths"].items() if j["verdict"] == "FAIL"]
         print(
-            f"INCONCLUSIVE: only {differing} of {len(names) - 1} neutral arms differ from the base on this model ({engaged_arms}): too few to calibrate"
+            f"  {name:18} moves {100 * arm['moved']:5.1f} % of the tokens   largest t {t:5.2f}   {'FAIL on ' + ','.join(bad) if bad else 'ok'}"
+        )
+    if not doc["perturbing"]:
+        print(
+            "INCONCLUSIVE: no neutral arm really perturbs this model (half of the tokens on most paths): its noise is unknown"
         )
         return EXIT["INCONCLUSIVE"]
-    paths_seen = {p for r in per_pair.values() for p in r}
-    doc["per_path_max"] = {
-        p: max(
-            (
-                r[p]["tmax"]
-                for r in per_pair.values()
-                if p in r and not r[p]["identical"] and r[p]["tmax"] == r[p]["tmax"]
-            ),
-            default=0.0,
-        )
-        for p in paths_seen
-    }
-    calibration_file(ctx).parent.mkdir(parents=True, exist_ok=True)
-    calibration_file(ctx).write_text(json.dumps(doc, indent=1))
-    print(f"calibration  model={ctx.model.name}  arms={names}")
-    print(
-        f"critical value c = {cal['c']:.2f}  (largest family-wide max t among {cal['draws']} null pairs {cal['c0']:.2f} x leave-one-arm-out inflation {cal['loo_inflation']:.2f})"
-    )
-    print(
-        "null pairs, family max t:  "
-        + "  ".join(f"{x}->{y}={v:.1f}" for (x, y), v in sorted(pairs.items()) if v > 0)
-    )
-    print(
-        "largest t per path over the null pairs: "
-        + "  ".join(f"{p}={v:.1f}" for p, v in sorted(doc["per_path_max"].items()))
-    )
-    if not a.controls:
-        return 0
-    return controls_report(
-        ref, dirs, neutral, controls, cal, pairs, cache, qjudge, qstats, a.boot
-    )
-
-
-def controls_report(
-    ref, dirs, neutral, controls, cal, pairs, cache, qjudge, qstats, boot
-) -> int:
-    """Negative controls (the neutral arms against the base, each judged by the critical value of the OTHER arms) and positive controls
-    (known regressions that must FAIL), with the detection power: on how many paths each one fails."""
-    c = cal["c"]
-    names = [n.name for n in neutral]
-    print(
-        "\nNEGATIVE controls: neutral arithmetic variants against the base, critical value from the other arms (must PASS)"
-    )
-    neg = {}
-    for n in names:
-        rest = {k: v for k, v in pairs.items() if n not in k}
-        loo = qstats.calibrate(rest, [x for x in ["base", *names] if x != n], "base")
-        t = pairs.get(("base", n), 0.0)
-        neg[n] = "PASS" if t <= loo["c"] else "FAIL"
-        print(f"  {n:18} max t={t:6.2f}   c(without it)={loo['c']:6.2f}   {neg[n]}")
-    print(
-        f"\nPOSITIVE controls (must FAIL), critical value c = {c:.2f}; max t over the family and the paths that FAIL"
-    )
-    rows = []
-    for v in OUTPUT_CONTROLS:
-        for host in ("base", CONTROL_HOST):
-            res = compare_arms(
-                ref, dirs, "base", "base", "id", host, v, cache, qjudge, boot
-            )
-            rows.append((f"{v} on {host}", res, None))
-    for spec in controls:
-        res = compare_arms(
-            ref, dirs, "base", "base", "id", spec.name, "id", cache, qjudge, boot
-        )
-        rows.append((f"{spec.name} ({spec.mode})", res, spec))
-    for name, res, spec in rows:
-        t = family_max(res)
-        fails = [p for p, r in res.items() if qstats.verdict_path(r, c) == "FAIL"]
-        moved = [p for p, r in res.items() if not r["identical"]]
+    noise_file(ctx).parent.mkdir(parents=True, exist_ok=True)
+    noise_file(ctx).write_text(json.dumps(doc, indent=1))
+    if a.controls:
+        controls_report(ref, dirs, controls, cache, qjudge, qrule, a.boot)
+    if not doc["ok"]:
         print(
-            f"  {name:34} max t={t:9.1f} ({t / c:6.1f} x c)  FAIL on {len(fails)}/{len(moved)} paths it moves: {','.join(fails)}"
-            + ("" if spec is None else f"  (moved {len(moved)}/{len(res)} paths)")
+            "INCONCLUSIVE: the rule does not hold on this model: "
+            + "; ".join(doc["failed"])
         )
+        return EXIT["INCONCLUSIVE"]
     return 0
 
 
-def judge_candidate(
-    a, ctx: Ctx, ref, dirs, qjudge, qstats, cand_tree: Path | None = None
-) -> int:
-    cal_file = calibration_file(ctx)
-    if not cal_file.is_file():
+def controls_report(ref, dirs, controls, cache, qjudge, qrule, boot) -> None:
+    """Known regressions (must FAIL): on how many of the paths each one moves it fails."""
+    print("POSITIVE controls (must FAIL)")
+    rows = [
+        (f"{v} on {host}", host, v)
+        for v in OUTPUT_CONTROLS
+        for host in ("base", CONTROL_HOST)
+    ] + [(f"{c.name} ({c.mode})", c.name, "id") for c in controls]
+    for name, host, variant in rows:
+        res = compare_arms(
+            ref, dirs, "base", "base", "id", host, variant, cache, qjudge, boot
+        )
+        moved = [p for p, c in res.items() if not c["identical"]]
+        fails = _failing(res, qrule)
         print(
-            f"INCONCLUSIVE: no calibration for {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate` first"
+            f"  {name:34} FAIL on {len(fails)}/{len(moved)} paths it moves: {','.join(fails)}"
+        )
+
+
+def judge_candidate(
+    a,
+    ctx: Ctx,
+    ref,
+    dirs,
+    qjudge,
+    qrule,
+    base: ArmSpec,
+    cand: ArmSpec,
+    short_ref: Path | None = None,
+    short_bad: list[str] | None = None,
+) -> int:
+    noise = noise_file(ctx)
+    if not noise.is_file():
+        print(
+            f"INCONCLUSIVE: the verdict rule was never checked on {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate` first"
         )
         return EXIT["INCONCLUSIVE"]
-    cal = json.loads(cal_file.read_text())
-    c = float(cal["c"])
-    plan = cal.get("plan")
-    if plan != ctx.plan_sha:
-        # the envelope is a scale constant over arithmetic-only noise; reusing it across a plan edit is
-        # disclosed, not blocked (recalibrating re-captures every neutral arm). A doc without the field
-        # predates plan tracking: its plan is unknown, which is disclosed too.
-        print(
-            f"note: calibration envelope c={c:.2f} was derived under plan "
-            + (plan or "(untracked, predates plan fingerprints)")
-            + f"; the current plan is {ctx.plan_sha} (envelope reused, disclosed)"
-        )
+    checked = json.loads(noise.read_text())
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
-    shared = tree_has_shared_prefix(cand_tree)
     per: dict = {}
-    shared_on = any(
-        kv.split("=", 1) == ["YUNSHU_SHARED_PREFIX", "1"]
-        for kv in (getattr(a, "cand_env", None) or [])
-    )
+    pairs: dict = {}
     for p in qjudge.PATHS:
-        if p == "apc_shared_decode" and not shared_on:
-            # YUNSHU_SHARED_PREFIX is opt-in (off by default): without it the cell is three concurrent rows with private
-            # restores, the `rows` path's arithmetic, so it is not judged on its own (lead 12-16: it read nan / INCONCLUSIVE)
+        if p == "apc_shared_decode":
+            # three concurrent rows with private restores: the `rows` path's arithmetic, not judged on its own
+            print(
+                "apc_shared_decode: skipped, the shared restore it measured was removed"
+            )
             continue
         sb = qjudge.arm_scores(ref, dirs["base"], "id", p)
         sc = qjudge.arm_scores(ref, dirs["cand"], "id", p)
@@ -775,29 +892,186 @@ def judge_candidate(
             )
             continue
         cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
-        v = qstats.verdict_path(cmp, c)
-        why = engaged(p, eng_c, need_shared=shared) or engaged(p, eng_b)
-        if why and v != "FAIL":
-            v = "INCONCLUSIVE"
-        worst = (
-            max(cmp["cells"].items(), key=lambda kv: kv[1]["t"])
-            if cmp["cells"]
-            else None
+        pairs[p] = (sb, sc)
+        j = qrule.judge(cmp, p, ctx.level)
+        why = engaged(p, eng_c) or engaged(p, eng_b)
+        if why and j.verdict != "FAIL":
+            j.verdict, j.reason = "INCONCLUSIVE", why
+        per[p] = dict(verdict=j.verdict, cmp=cmp, reason=j.reason, judged=j.doc())
+    together = qrule.pooled(pairs, boot=a.boot)
+    if together is not None:
+        j = qrule.judge(together, qrule.POOLED, ctx.level)
+        per[qrule.POOLED] = dict(
+            verdict=j.verdict, cmp=together, reason=j.reason, judged=j.doc()
         )
-        per[p] = dict(verdict=v, cmp=cmp, reason=why or "", worst=worst)
+    reasons = []
+    brief: dict = {}
+    # until the short suite is calibrated its refusal is read by hand: it stops a release, not a change (lead 12-23, review H75)
+    brief_per: dict = {}
+    by_hand: list[str] = []
+    if short_ref is None:
+        brief_per["short"] = dict(
+            verdict="INCONCLUSIVE",
+            reason="left out (--skip-short)"
+            if getattr(a, "skip_short", False)
+            else "not captured",
+        )
+    elif short_bad:
+        brief_per["short"] = dict(
+            verdict="INCONCLUSIVE",
+            reason="its captures failed: " + "; ".join(short_bad),
+        )
+    else:
+        try:
+            brief = quality_short.judge(
+                short_ref,
+                {n: quality_short.beside(dirs[n]) for n in ("base", "cand")},
+                a.boot,
+            )
+            brief_per = brief["paths"]
+            by_hand += quality_short.reasons(brief, ctx.level)
+        except (qjudge.RecordError, RuntimeError, OSError, ValueError) as exc:
+            if ctx.level == "release":
+                raise
+            brief = {}
+            brief_per["short"] = dict(
+                verdict="INCONCLUSIVE", reason=f"it could not be judged: {exc}"
+            )
+    by_hand += [
+        f"{p}: {r['verdict']} {r['reason']}"
+        for p, r in brief_per.items()
+        if r["verdict"] != "PASS"
+    ]
+    if ctx.level == "release":
+        reasons += by_hand
+        per |= brief_per
+    if not checked["ok"]:
+        reasons.append(
+            "the verdict rule does not hold on this model: "
+            + "; ".join(checked["failed"] or ["no neutral arm perturbs it"])
+        )
+    controls = qrule.positive_controls(ref, dirs["base"], boot=a.boot)
+    reasons += [
+        f"the positive control {name} did not FAIL (on {len(x['failed'])} of the {x['need']} paths it must): this comparison could not see a loss"
+        for name, x in controls.items()
+        if not x["ok"]
+    ]
+    anchor = anchor_of(ctx, qrule)
+    old: dict = {}
+    if isinstance(anchor, str):
+        if ctx.level == "release":
+            reasons.append(f"a release needs the long-term comparison: {anchor}")
+    else:
+        old = qrule.since(ref, anchor[1], dirs["cand"], boot=a.boot)
+        since = f"{anchor[0]['name']} ({anchor[0]['commit']})"
+        worse = [p for p, (_, j) in old.items() if j.verdict == "FAIL"]
+        if worse:
+            reasons.append(
+                f"worse than the long-term anchor {since} on {', '.join(worse)}: losses that passed one by one add up"
+            )
+        unsure = [p for p, (_, j) in old.items() if j.verdict == "INCONCLUSIVE"]
+        if unsure and ctx.level == "release":
+            reasons.append(
+                f"a loss since the long-term anchor {since} is not excluded on {', '.join(unsure)}"
+            )
     overall = max((r["verdict"] for r in per.values()), key=lambda v: RANK[v])
-    report(a, ctx, cal, per, overall, eng_c)
+
+    # PASS also needs the captures to have run the change (diffrun.py); FAIL stands whatever ran
+    def evidence(*captures: Path) -> diffrun.Evidence:
+        return diffrun.judge(
+            base.arm.path,
+            cand.arm.path,
+            list(captures),
+            records_differ=any(
+                "cmp" in r and not r["cmp"]["identical"] for r in per.values()
+            ),
+            elsewhere=diffrun.parse_elsewhere(
+                getattr(a, "covered_elsewhere", None) or [], cand.arm.path
+            ),
+            settings=tuple(
+                sorted(k for k, v in cand.env.items() if base.env.get(k) != v)
+            ),
+        )
+
+    # a suite that does not decide is no evidence either: 13 paths that never entered the change are identical (H85 M1)
+    short_dir = quality_short.beside(dirs["cand"]) if short_ref else None
+    ran = evidence(
+        dirs["cand"], *([short_dir] if short_dir and ctx.level == "release" else [])
+    )
+    if short_dir and ctx.level != "release" and ran.missing:
+        still = {u.label() for u in evidence(dirs["cand"], short_dir).missing}
+        only_short = [u.label() for u in ran.missing if u.label() not in still]
+        if only_short:
+            ran.reasons.append(
+                f"{len(only_short)} of them ran in the short suite alone, which does not decide: name the test of each (--covered-elsewhere): "
+                + ", ".join(only_short[:8])
+                + (" ..." if len(only_short) > 8 else "")
+            )
+    blind = untraced(ctx, cand)
+    if blind and ran.reasons:
+        ran.reasons.append(
+            f"servers {','.join(blind)} have no record of what they ran (captured by an older tool)"
+        )
+    reasons += ran.reasons
+    if overall == "PASS" and reasons:
+        overall = "INCONCLUSIVE"
+    report(a, ctx, per | brief_per, overall, eng_c, controls, qrule)
+    print(
+        anchor
+        if isinstance(anchor, str)
+        else f"since the long-term anchor {since}: "
+        + "  ".join(
+            f"{p} {'identical' if m['identical'] else j.verdict + ' (loss below ' + _loss(j.upper) + ')'}"
+            for p, (m, j) in old.items()
+        )
+    )
+    if brief:
+        print("\n".join(quality_short.lines(brief)))
+    if by_hand and ctx.level != "release":
+        print(
+            "SHORT SUITE, READ BY HAND (not part of this verdict; a change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review):"
+        )
+        print("\n".join(f"  {x}" for x in by_hand))
+    print("\n".join(diffrun.lines_of(ran)))
+    for why in reasons:
+        print(f"{overall}: {why}")
     out = ROOT / "results"
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{dirs['cand'].name}.json").write_text(
         json.dumps(
             dict(
                 overall=overall,
-                c=c,
+                model=ctx.model.name,
+                base=base.arm.commit,
+                cand=cand.arm.commit + (f"+{cand.arm.dirty}" if cand.arm.dirty else ""),
+                cand_env=cand.env,
+                cand_mode=cand.mode,
+                plan=ctx.plan_sha,
+                noise=noise.name,
+                rule=qrule.VERSION,
+                level=ctx.level,
+                short_prompts={k: brief[k] for k in ("self", "restored")}
+                if brief
+                else None,
+                anchor=anchor
+                if isinstance(anchor, str)
+                else dict(
+                    anchor[0],
+                    paths={
+                        p: dict(j.doc(), base=m["base"], cand=m["cand"])
+                        for p, (m, j) in old.items()
+                    },
+                ),
+                reasons=reasons,
+                read_by_hand=by_hand,
+                positive_controls=controls,
+                at=time.strftime("%Y-%m-%d %H:%M:%S"),
+                change=ran.doc(),
+                c=qrule.C,
                 paths={
                     p: {k: v for k, v in r.items() if k != "cmp"}
                     | ({"cmp": _slim(r["cmp"])} if "cmp" in r else {})
-                    for p, r in per.items()
+                    for p, r in (per | brief_per).items()
                 },
             ),
             default=str,
@@ -811,35 +1085,56 @@ def _slim(cmp: dict) -> dict:
     return {k: v for k, v in cmp.items() if k != "autocorr_kld"}
 
 
-def report(a, ctx: Ctx, cal: dict, per: dict, overall: str, eng: dict) -> None:
+def _loss(x) -> str:
+    return "" if x is None else f"{100 * x[0]:.1f}%/{100 * x[1]:.2f}"
+
+
+def report(
+    a, ctx: Ctx, per: dict, overall: str, eng: dict, controls: dict, qrule
+) -> None:
     print(
-        f"quality {overall}  model={ctx.model.name}  base={a.base} cand={a.cand}{'+' + a.cand_mode if a.cand_mode != 'base' else ''}"
+        f"quality {overall}  model={ctx.model.name}  level={ctx.level}  base={a.base} cand={a.cand}{'+' + a.cand_mode if a.cand_mode != 'base' else ''}"
     )
     print(
-        f"critical value c = {cal['c']:.2f} (calibrated on {len(cal['arms'])} arms, {cal['draws']} null pairs; {cal['model']}, base {cal['base']})"
+        f"rule {qrule.VERSION}: FAIL above t {qrule.C} and {100 * qrule.FLOOR:.1f} % of the path's KLD; PASS only when the 95 % limit of the loss is under the margin"
     )
     print(
-        f"{'path':13}{'tokens':>8}{'KLD base':>11}{'KLD cand':>11}{'top1 base':>11}{'top1 cand':>11}{'max t':>8}  verdict   worst cell"
+        f"{'path':17}{'tokens':>8}{'KLD base':>10}{'KLD cand':>10}{'top1 base':>10}{'top1 cand':>10}{'t':>6}  {'loss below':>12}  {'would FAIL':>12}  verdict"
     )
-    for p, r in per.items():
-        if "cmp" not in r:
-            print(f"{p:13}{'':>60}  {r['verdict']:12} {r['reason']}")
+    print(f"{'':71}  {'(KLD/top-1 pt: 95 % limit, 4 in 5 times)':>26}")
+    for p, x in per.items():
+        if "cmp" not in x:
+            print(f"{p:17}{'':>82}  {x['verdict']:12} {x['reason']}")
             continue
-        m = r["cmp"]
-        if m["identical"]:
-            print(
-                f"{p:13}{m['tokens']:8d}{m['base']['kld']:11.5f}{m['cand']['kld']:11.5f}{m['base']['top1']:11.4f}{m['cand']['top1']:11.4f}{'':>8}  PASS      bit-identical to the base on every scored token"
-            )
-            continue
-        w = r["worst"]
-        cell = (
-            f"{w[0]} diff {w[1]['diff']:+.5f} se {w[1]['se']:.5f} t {w[1]['t']:+.2f}"
-            if w
-            else "-"
+        m, j = x["cmp"], x["judged"]
+        note = (
+            "bit-identical to the base on every scored token"
+            if m["identical"]
+            else f"{x['reason']}"
         )
         print(
-            f"{p:13}{m['tokens']:8d}{m['base']['kld']:11.5f}{m['cand']['kld']:11.5f}{m['base']['top1']:11.4f}{m['cand']['top1']:11.4f}{m['tmax']:8.2f}  {r['verdict']:12} {cell} {r['reason']}"
+            f"{p:17}{m['tokens']:8d}{m['base']['kld']:10.5f}{m['cand']['kld']:10.5f}{m['base']['top1']:10.4f}{m['cand']['top1']:10.4f}{j['t']:6.2f}"
+            f"  {_loss(j['upper']):>12}  {_loss(j['detects']):>12}  {x['verdict']:12} {note}"
         )
+    seen = [
+        (x["judged"]["detects"], p)
+        for p, x in per.items()
+        if x.get("judged") and x["judged"]["detects"] and not x["cmp"]["identical"]
+    ]
+    if seen:
+        (kld, _), k_path = max(seen)
+        (_, top1), t_path = max(seen, key=lambda s: s[0][1])
+        print(
+            f"A PASS is not 'no loss': the smallest loss this run would have failed (4 times in 5) is up to {100 * kld:.1f} % KLD ({k_path}) and"
+            f" {100 * top1:.2f} top-1 points ({t_path}); per path in the column 'would FAIL'"
+        )
+    print(
+        "positive controls on the base's own records (must FAIL): "
+        + "; ".join(
+            f"{n} {'FAIL on ' + ','.join(c['failed']) if c['failed'] else 'missed'}"
+            for n, c in controls.items()
+        )
+    )
     print(
         f"engagement: rows sharing a batch in {eng.get('rows_shared_steps', 0)} steps, {eng.get('spec_windows', 0)} verify windows T>1, restored prefixes {sorted(v for v in (eng.get('restored') or {}).values() if isinstance(v, int))[:4]}..."
     )
@@ -852,8 +1147,6 @@ def report(a, ctx: Ctx, cal: dict, per: dict, overall: str, eng: dict) -> None:
             got = sorted(c["cached"] for c in cells.values())
             tiers = sorted({str(c.get("tier")) for c in cells.values()})
             print(
-                f"engagement {kind}: {len(cells)} requests restored {got[0]}..{got[-1]} tokens (tiers {tiers}), shared restores counted "
-                f"{(srv.get('yunshu_counters') or {}).get('apc_shared_restore', 0)}, rows sharing a batch in {srv.get('rows_shared_steps', 0)} steps"
+                f"engagement {kind}: {len(cells)} requests restored {got[0]}..{got[-1]} tokens (tiers {tiers}), "
+                f"rows sharing a batch in {srv.get('rows_shared_steps', 0)} steps"
             )
-    if eng.get("yunshu_counters"):
-        print(f"candidate counters: {eng['yunshu_counters']}")

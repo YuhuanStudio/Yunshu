@@ -65,6 +65,7 @@ class Processes:
             ["ps", "-axo", "pid=,ppid=,pgid=,uid="],
             capture_output=True,
             text=True,
+            errors="replace",
             check=True,
             timeout=10,
         ).stdout

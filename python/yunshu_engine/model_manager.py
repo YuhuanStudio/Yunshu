@@ -228,8 +228,9 @@ def _detect_model_type(model_path: str) -> ModelType:
     except (json.JSONDecodeError, OSError):
         return ModelType.LLM
 
-    model_type = config.get("model_type", "").lower().replace("-", "_")
-    architectures = config.get("architectures", [])
+    # a converted checkpoint may carry null for either (CSM)
+    model_type = str(config.get("model_type") or "").lower().replace("-", "_")
+    architectures = config.get("architectures") or []
     name_lower = p.name.lower()
     if any(str(a).endswith("DraftModel") for a in architectures):
         # DFlash2DraftModel and friends: offered as a chat model they failed to load (12-15 console model menu)
@@ -247,6 +248,11 @@ def _detect_model_type(model_path: str) -> ModelType:
             k in cls for k in ("video", "h3", "3d", "t2v", "wan")
         )
         return ModelType.VIDEO if video else ModelType.IMAGE_GEN
+    if not model_type and {"encoder_rates", "decoder_rates", "codebook_size"} <= set(
+        config
+    ):
+        # a neural audio codec (SNAC): sound in and out of another model, it writes no text
+        return ModelType.ENCODER
     if not model_type and "istftnet" in config and "plbert" in config:
         return (
             ModelType.TTS

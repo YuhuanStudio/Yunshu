@@ -114,6 +114,9 @@ class RunStats:
     finish_reason: str | None = None
     stop_string_hit: bool = False  # a user stop string (not EOS) ended the request
     stop_string: str | None = None  # which one
+    stopped_by: str | None = (
+        None  # "repeat": the loop watch ended the reply (finish_reason "length")
+    )
     stop_dropped_tokens: int = 0  # consumed tokens that lie wholly inside / after the matched stop (not in the reply)
     used_apc: bool = False
     used_draft: bool = False
@@ -1012,6 +1015,7 @@ class BatchRunner(SliceHost):
         prompt_cache_plan: dict | None = None,
         first_delivery: threading.Event | None = None,
         adapter: str | None = None,
+        cache_salt: str | None = None,
         speech_tap: Any = None,
     ) -> _Job:
         """A request's row job (sampling, processors, guide, thinking budget, cache seams) before it is queued; ``stats`` is filled in as generation runs."""
@@ -1111,6 +1115,7 @@ class BatchRunner(SliceHost):
             budget=budget,
             first_delivery=first_delivery,
             adapter=adapter or None,
+            cache_salt=cache_salt or None,
             speech_tap=speech_tap,
         )
         job.allow_draft = driver_allow_draft(
@@ -1466,6 +1471,15 @@ class BatchRunner(SliceHost):
                 ).digest(),
                 "little",
             )
+        if getattr(job, "cache_salt", None):
+            import hashlib
+
+            salt = int.from_bytes(
+                hashlib.blake2b(
+                    f"{salt}:cache-salt:{job.cache_salt}".encode(), digest_size=8
+                ).digest(),
+                "little",
+            )
         if job.cache_plan is not None:
             import hashlib
 
@@ -1740,6 +1754,7 @@ class BatchRunner(SliceHost):
                 )
             if event.finish is not None:
                 stats.finish_reason = event.finish
+                stats.stopped_by = event.stopped_by
                 self._driver_jobs.pop(id(job), None)
                 # the storage tiers learn how fast prefill really is (a lone, long prefill counts)
                 self._cleanup_step(
@@ -2276,7 +2291,11 @@ class BatchRunner(SliceHost):
         if memo is None or memo[0]() is not prev:
             head = list(_keys(prev)) + list(prev.generated[:1])
             follows = (
-                len(_keys(job)) > len(head) and list(_keys(job)[: len(head)]) == head
+                # another salt or adapter cannot read this reply: it must not leave it standing for itself
+                getattr(job, "cache_salt", None) == getattr(prev, "cache_salt", None)
+                and getattr(job, "adapter", None) == getattr(prev, "adapter", None)
+                and len(_keys(job)) > len(head)
+                and list(_keys(job)[: len(head)]) == head
             )
             memo = job.__dict__["_follows"] = (weakref.ref(prev), follows)
         return memo[1]
@@ -2382,32 +2401,17 @@ class BatchRunner(SliceHost):
             "round_driver": self.driver_busy_meter.snapshot(),
         }
 
-    def _bill_shared_prefix(self, job: _Job, gate: Any) -> None:
-        """Take the prefix a restore will share out of the request's estimate: the rows it reads from the stored checkpoint
-        are not copied (its K/V and the checkpoint it stores), so it holds only its tail, its indexer copy and its decode rows."""
-        apc = getattr(self, "apc_manager", None)
-        probe = getattr(apc, "probe_shared_prefix", None)
-        if probe is None or not getattr(job, "use_apc", True):
-            return
-        try:
-            tokens, kv = probe(_keys(job))
-        except Exception as exc:
-            logger.debug("shared-prefix probe failed", exc_info=True)
-            fallbacks.record("shared_prefix_probe_failed", repr(exc))
-            return
-        if not tokens:
-            return
-        frac = kv / max(1, tokens * gate.kv_per_token)
-        saved = kv + int(frac * tokens * gate.flush_per_token)
-        job.mem_est = max(0, job.mem_est - saved)
-        job.shared_tokens = tokens
-        engagement.count("memory_admission_shared_prefix")
-        logger.info(
-            "Memory admission: %d of %d prompt tokens restore as a shared prefix (%.2f GiB not billed)",
-            tokens,
-            len(job.ids),
-            saved / (1 << 30),
-        )
+    def _job_salts(self, job: _Job) -> list[int]:
+        """The APC namespaces this job's row can read."""
+        driver = getattr(self, "driver", None)
+        if driver is None:
+            return []
+        extra = int(self._driver_extra_hash(job))
+        return [
+            driver.apc_salt(extra, d, n)
+            for n in ((False, True) if job.ngram else (False,))
+            for d in (True, False)
+        ]
 
     def _bill_adoption(self, job: _Job) -> None:
         """SPEC-67 B2: the protected resident tip the lookup will adopt in place is not allocated again, so it comes off the
@@ -2419,12 +2423,18 @@ class BatchRunner(SliceHost):
         probe = getattr(
             getattr(self, "apc_manager", None), "adoptable_protected_prefix", None
         )
-        if probe is None or job.shared_tokens or not getattr(job, "use_apc", True):
+        if probe is None or not getattr(job, "use_apc", True):
             return
         state = getattr(self.apc_manager, "adoption_state", None)
         now = state() if state is not None else None
         if now is None or getattr(job, "adopt_state", None) != now:
-            job.adopt_probe = probe(_keys(job))
+            # a salted request adopts only from its own namespaces; unsalted ones keep the salt-blind probe
+            # this row's own namespaces, salted or not: another tenant's checkpoint is not this request's to adopt
+            job_salts = getattr(self, "_job_salts", None)
+            salts = job_salts(job) if job_salts is not None else None
+            job.adopt_probe = (
+                probe(_keys(job), salts=salts) if salts else probe(_keys(job))
+            )
             job.adopt_state = now
         tn, tbytes = job.adopt_probe
         if not (tn and tbytes):
@@ -2470,9 +2480,7 @@ class BatchRunner(SliceHost):
                 done = (
                     max(
                         0,
-                        j.stats.cached_tokens
-                        - j.shared_tokens
-                        - getattr(j, "adopted_tokens", 0),
+                        j.stats.cached_tokens - getattr(j, "adopted_tokens", 0),
                     )
                     + j.stats.prefill_done
                     + j.stats.generated
@@ -2514,8 +2522,7 @@ class BatchRunner(SliceHost):
         if (
             ticket is None
             or ticket.state not in ("running", "done")
-            # a restored ticket's rows are not new memory once the lookup adopts or shares them: never both discounts
-            or job.shared_tokens
+            # a restored ticket's rows are not new memory once the lookup adopts them: never both discounts
             or job.adopted_tokens
         ):
             return 0
@@ -2534,7 +2541,6 @@ class BatchRunner(SliceHost):
             running = [j for j in active if not j.terminal]
             if job.mem_est == 0:
                 job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
-                self._bill_shared_prefix(job, gate)
                 if len(job.ids) >= 8192:
                     logger.info(
                         "Memory admission: %d-token prompt (+%d max) estimated %.2f GiB, free under the working set %s",
@@ -2690,7 +2696,6 @@ class BatchRunner(SliceHost):
                     apc_diag(
                         _keys(job),
                         mem_est=job.mem_est,
-                        shared_tokens=getattr(job, "shared_tokens", 0),
                         detail=decision.detail,
                     )
             except Exception:
@@ -3043,7 +3048,9 @@ class BatchRunner(SliceHost):
                 for n in ((False, True) if job.ngram else (False,))
                 for d in (True, False)
             ]
-            ready = manager.prefetch_ready(_keys(job), salts)
+            ready = manager.prefetch_ready(
+                _keys(job), salts, memo=job.__dict__.setdefault("_prefetch_memo", {})
+            )
             if "_prefetch_logged" not in job.__dict__:
                 job.__dict__["_prefetch_logged"] = True
                 logger.info(
@@ -3341,7 +3348,7 @@ class BatchRunner(SliceHost):
     def _reads_checkpoints_of(self, job: _Job, producer: _Job) -> bool:
         """Whether ``job``'s lookup will use the cache namespace ``producer`` publishes into. The namespace follows
         the adapter and whether the row drafts (and by n-gram), so a follower that differs would wait and then miss."""
-        if job.adapter != producer.adapter:
+        if job.adapter != producer.adapter or job.cache_salt != producer.cache_salt:
             return False
         driver = job.driver or getattr(self, "driver", None)
         if driver is None or producer.apc_salt is None:
@@ -3500,6 +3507,7 @@ class BatchRunner(SliceHost):
             "_restore_ticket",
             "_restore_tried",
             "_prefetch_since",
+            "_prefetch_memo",
             "_idle_released",
             "_wait",
             "_wait_over",
@@ -3511,7 +3519,7 @@ class BatchRunner(SliceHost):
             p for p in job.processors if type(p) is not ToolCallProcessor
         ]
         job.driver = None
-        job.mem_est = job.shared_tokens = job.adopted_tokens = job.adopt_saved = 0
+        job.mem_est = job.adopted_tokens = job.adopt_saved = 0
         job.adopt_probe, job.adopt_state = (0, 0), None
         job.mem_held_at = job.idle_held_at = 0.0
         job.reference_only = False
@@ -3972,6 +3980,7 @@ class _Job:
     client_echoes_reasoning: bool | None = None
     apc_salt: int | None = None
     adapter: str | None = None  # LoRA adapter id of the request
+    cache_salt: str | None = None  # the client's own prefix-cache partition
     speech_tap: Any = None  # round_driver.speech_tap.SpeechTap of a speech (Talker) row
     out: queue.Queue = field(default_factory=queue.Queue)
     wake: Any = (
@@ -3988,7 +3997,6 @@ class _Job:
     first_delivery: threading.Event | None = None
     first_delivery_waited: bool = False
     mem_est: int = 0  # bytes the memory gate reserved for this request (KV + workspace)
-    shared_tokens: int = 0  # prompt tokens whose K/V the restore shares with a stored checkpoint (not in mem_est)
     adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
     adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
     adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...

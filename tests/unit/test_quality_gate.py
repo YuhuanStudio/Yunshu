@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from kldcap import qmontecarlo as mc  # noqa: E402
-from kldcap import qstats  # noqa: E402
+from kldcap import qrule, qstats  # noqa: E402
 
 from yunshu_verify import quality  # noqa: E402
 
@@ -65,15 +65,6 @@ def test_a_path_that_did_not_engage_is_named():
     assert "restored" in quality.engaged("apc_prefill", {})
 
 
-def test_the_family_maximum_ignores_identical_paths_and_nan():
-    per = {
-        "a": dict(identical=True, tmax=0.0),
-        "b": dict(identical=False, tmax=2.5),
-        "c": dict(identical=False, tmax=float("nan")),
-    }
-    assert quality.family_max(per) == 2.5 and quality.family_max({"a": per["a"]}) == 0.0
-
-
 def test_the_arm_key_names_the_source_the_mode_and_the_settings():
     class Arm:
         key = "abc123"
@@ -99,31 +90,20 @@ def test_a_neutral_set_of_the_documented_kinds_and_controls_exist():
     ) and quality.CONTROL_HOST in names
 
 
-def test_calibrated_pipeline_on_synthetic_arms_gives_pass_for_neutral_and_fail_for_a_regression():
+def test_the_rule_on_synthetic_arms_passes_a_neutral_one_and_fails_a_regression():
     rng = np.random.default_rng(11)
-    raw = mc.make_base(rng, 16)
+    raw = mc.make_base(rng, 28)
     base = qstats.ArmScores(
         raw["kld"], raw["reg"], raw["top1"], raw["block"], raw["stratum"]
     )
-    arms = {"base": base} | {f"n{i}": mc.make_arm(rng, raw, 0.15) for i in range(5)}
-    per = {
-        (a, b): {"p": qstats.compare(arms[a], arms[b], mc.DOMAINS, boot=120)}
-        for a in arms
-        for b in arms
-        if a != b
-    }
-    pairs = {k: quality.family_max(v) for k, v in per.items()}
-    cal = qstats.calibrate(pairs, list(arms), "base")
-    ok = {"p": qstats.compare(base, mc.make_arm(rng, raw, 0.15), mc.DOMAINS, boot=120)}
-    bad = {
-        "p": qstats.compare(
-            base, mc.make_arm(rng, raw, 0.15, shift=0.1), mc.DOMAINS, boot=120
-        )
-    }
-    assert (
-        qstats.verdict_path(ok["p"], cal["c"]) == "PASS"
-        and qstats.verdict_path(bad["p"], cal["c"]) == "FAIL"
-    )
+
+    def verdict(shift):
+        arm = mc.make_arm(rng, raw, 0.15, shift=shift)
+        cmp = qstats.compare(base, arm, mc.DOMAINS, boot=120)
+        cmp["base"] = dict(kld=float(base.kld.mean()))
+        return qrule.judge(cmp, "prefill").verdict
+
+    assert verdict(0.0) == "PASS" and verdict(0.1) == "FAIL"
 
 
 def test_a_capture_with_no_job_record_is_not_trusted_and_contention_is_only_counted(
@@ -166,7 +146,7 @@ def test_a_capture_with_no_job_record_is_not_trusted_and_contention_is_only_coun
     assert quality.capture_health(gq, [good.parent])[0] == []
 
 
-def _long_cells(tmp_path, cached=20000, tier="ram", shared=3, share_steps=400):
+def _long_cells(tmp_path, cached=20000, tier="ram", share_steps=400):
     for name in ("D", "E", "F"):
         (tmp_path / name).mkdir(exist_ok=True)
     cells = {
@@ -189,7 +169,7 @@ def _long_cells(tmp_path, cached=20000, tier="ram", shared=3, share_steps=400):
             json.dumps(
                 {
                     "rows_shared_steps": share_steps,
-                    "yunshu_counters": {"apc_shared_restore": shared},
+                    "yunshu_counters": {},
                 }
             )
         )
@@ -199,7 +179,7 @@ def _long_cells(tmp_path, cached=20000, tier="ram", shared=3, share_steps=400):
 def test_long_apc_paths_need_a_restore_past_the_threshold_from_the_right_tier(tmp_path):
     eng = _long_cells(tmp_path)
     for p in quality.LONG_APC:
-        assert quality.engaged(p, eng, need_shared=True) is None
+        assert quality.engaged(p, eng) is None
     low = _long_cells(tmp_path, cached=1024)
     assert "below 4096" in quality.engaged("apc_long_decode", low)
     ssd = _long_cells(tmp_path)
@@ -209,29 +189,9 @@ def test_long_apc_paths_need_a_restore_past_the_threshold_from_the_right_tier(tm
     assert "SSD-tier" in quality.engaged("apc_ssd_prefill", ssd)
 
 
-def test_the_shared_cell_needs_rows_decoding_together_and_a_candidate_counts_shared_restores(
+def test_the_shared_cell_needs_rows_decoding_together(
     tmp_path,
 ):
     solo = _long_cells(tmp_path, share_steps=3)
     assert "decoded together" in quality.engaged("apc_shared_decode", solo)
-    none = _long_cells(tmp_path, shared=0)
-    assert "shared restore never ran" in quality.engaged(
-        "apc_long_prefill", none, need_shared=True
-    )
-    assert (
-        quality.engaged("apc_long_prefill", none) is None
-    )  # the base arm has no such counter
     assert "no apclong request" in quality.engaged("apc_long_decode", {})
-
-
-def test_the_shared_counter_is_required_only_of_a_tree_that_has_the_setting(tmp_path):
-    (tmp_path / "python" / "yunshu_engine").mkdir(parents=True)
-    f = tmp_path / "python" / "yunshu_engine" / "settings.py"
-    f.write_text('_add("YUNSHU_X", "bool", True, "")\n')
-    assert not quality.tree_has_shared_prefix(tmp_path)
-    f.write_text('_add("YUNSHU_SHARED_PREFIX", "bool", False, "")\n')
-    assert not quality.tree_has_shared_prefix(tmp_path)
-    f.write_text('_add("YUNSHU_SHARED_PREFIX", "bool", True, "")\n')
-    assert quality.tree_has_shared_prefix(
-        tmp_path
-    ) and not quality.tree_has_shared_prefix(None)

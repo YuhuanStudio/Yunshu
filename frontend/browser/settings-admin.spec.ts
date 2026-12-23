@@ -609,12 +609,49 @@ test("keys: list with quotas, secret shown once on create, rotate, delete confir
     "ysk-zz99-secret-value",
   );
   expect(created).toBe(true);
+  // an infer key is not offered to the console itself: it would close the console's own pages
+  await expect(
+    secret.getByRole("button", { name: "在這個主控台使用此金鑰" }),
+  ).toHaveCount(0);
   await page
     .getByRole("button", { name: /的更多動作/ })
     .first()
     .click();
   await page.getByRole("menuitem", { name: "刪除" }).click();
   await expect(page.getByText("無法復原")).toBeVisible();
+});
+
+test("keys: a new admin key can be used by this console at once", async ({
+  page,
+}) => {
+  await install(page);
+  await page.addInitScript(() => sessionStorage.clear());
+  const sent: (string | undefined)[] = [];
+  await page.route("**/v1/yunshu/keys", async (route) => {
+    sent.push(route.request().headers()["authorization"]);
+    if (route.request().method() !== "POST") return route.fallback();
+    return json(
+      route,
+      {
+        id: "key_admin",
+        name: "admin",
+        prefix: "ysk-aa11",
+        created: 1,
+        enabled: true,
+        scopes: ["admin"],
+        quotas: {},
+        window: {},
+        secret: "ysk-aa11-secret",
+      },
+      201,
+    );
+  });
+  await page.goto(KEYS_URL, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "建立金鑰" }).click();
+  await page.getByTestId("key-form").getByRole("textbox").first().fill("admin");
+  await page.getByRole("button", { name: "建立", exact: true }).click();
+  await page.getByRole("button", { name: "在這個主控台使用此金鑰" }).click();
+  await expect.poll(() => sent.at(-1)).toBe("Bearer ysk-aa11-secret");
 });
 
 test("settings uses the standard page header; effective config shows localized descriptions, the raw name stays mono", async ({

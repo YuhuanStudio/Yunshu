@@ -44,7 +44,7 @@ uv tool install --python 3.13 "yunshu[vision]"      # or: brew install yuhuanstu
 yunshu doctor                                       # checks this Mac and says how to fix problems
 ```
 
-這會安裝最新的穩定版。想試用 `main` 上的預先發行版，加上 `--prerelease allow`。
+這會安裝最新的穩定版。想試用 `main` 上的預先發行版，加上 `--prerelease allow`。更新用 `uv tool upgrade yunshu`（`brew upgrade yunshu`）；移除時，若安裝過服務先執行 `yunshu service uninstall`，再 `uv tool uninstall yunshu`（`brew uninstall yunshu`）。
 
 ## 快速開始
 
@@ -132,6 +132,11 @@ Splash 在解碼與記憶體上領先兩者。完整的 18 項表格與測試方
 
 ```bash runnable
 yunshu serve -m <model>
+```
+
+那個終端機留給伺服器。請在另一個終端機開啟主控台，或把網址貼到瀏覽器：
+
+```bash
 open http://127.0.0.1:8100/console/
 ```
 

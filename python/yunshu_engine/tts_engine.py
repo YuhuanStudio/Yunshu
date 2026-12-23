@@ -26,7 +26,11 @@ from .audio_wav import (
 )
 from .modality_engine import ModalityEngine
 from .speech_traits import SpeechTraits, speech_traits
-from .tts_language import lang_code, set_language
+from .tts_language import (
+    first_sentence_apart,
+    lang_code,
+    set_language,
+)
 from .types import EngineConfig
 
 # Qwen3-TTS decodes at most this many codec frames per segment. mlx-audio <= 0.5 defaults
@@ -122,8 +126,35 @@ async def _read_ahead(source):
             await task
 
 
+def _reset_codec(model: Any) -> None:
+    """On the MLX thread, before a synthesis: a streaming codec decoder (CSM's) keeps its state on the model, and
+    upstream resets it only when streaming, so one request's audio would be decoded into the next one's."""
+    decoder = getattr(model, "_streaming_decoder", None)
+    if decoder is not None:
+        decoder.reset()
+
+
+def _generator_of(model: Any):
+    """``model.generate``; a separate ``stream_generate`` only where ``generate`` cannot be asked to stream
+    (Orpheus and Chatterbox Turbo's forces streaming whatever was asked)."""
+    import inspect
+
+    stream = getattr(model, "stream_generate", None)
+    if (
+        callable(stream)
+        and "stream" not in inspect.signature(model.generate).parameters
+    ):
+        return stream
+    return model.generate
+
+
 def _traits(model: Any) -> SpeechTraits:
-    return speech_traits(getattr(getattr(model, "config", None), "model_type", None))
+    kind = getattr(getattr(model, "config", None), "model_type", None)
+    module = type(model).__module__
+    if module.startswith("mlx_audio.tts.models."):
+        # the family is the implementation: a config may name no model_type, or an alias (csm)
+        kind = module.split(".")[3]
+    return speech_traits(kind)
 
 
 class TTSEngine(ModalityEngine):
@@ -200,6 +231,8 @@ class TTSEngine(ModalityEngine):
         "coral": "af_bella",
         "sage": "af_sarah",
         "verse": "am_michael",
+        "marin": "af_sky",
+        "cedar": "am_adam",
     }
 
     def clone_blocker(self, ref_text: str | None) -> str | None:
@@ -248,11 +281,14 @@ class TTSEngine(ModalityEngine):
         outside would give every piece a new speaker."""
         return _traits(self._model).chunks_long_text
 
-    def _one_at_a_time(self) -> contextlib.AbstractAsyncContextManager:
+    def _one_at_a_time(
+        self, streaming: bool = False
+    ) -> contextlib.AbstractAsyncContextManager:
         """Drama-3 decodes audio with streaming state held in the model's codec, and generate() resets it: two
         requests taking turns on the MLX thread would decode into each other's state. Such a model runs one
         request at a time."""
-        if not _traits(self._model).codec_keeps_state:
+        traits = _traits(self._model)
+        if not (traits.codec_keeps_state or (streaming and traits.stream_keeps_state)):
             return contextlib.nullcontext()
         lock = getattr(self, "_codec_lock", None)
         if lock is None:
@@ -370,6 +406,8 @@ class TTSEngine(ModalityEngine):
         if _seed is not None and "seed" in gen_params:
             gen_kwargs["seed"] = _seed
 
+        if _traits(model).plain_needs_stream:
+            gen_kwargs["stream"] = True
         # Materialize base64 ref_audio (voice cloning) into a temp WAV path
         # since mlx_audio.utils.load_audio only accepts filesystem paths.
         _ref_tmp: str | None = None
@@ -392,6 +430,7 @@ class TTSEngine(ModalityEngine):
                 _mx.random.seed(int(_seed))
             from . import tts_steps
 
+            _reset_codec(model)
             if _sliced and tts_steps.supported(model, gen_kwargs):
                 # Qwen3-TTS: the talker loop yields every slice of codec frames, the vocoder decode is a step of its own
                 results = tts_steps.qwen3_tts_steps(
@@ -526,8 +565,17 @@ class TTSEngine(ModalityEngine):
         await self.prepare_language(
             text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
         )
-        if traits.wants_stream_flag:
-            gen_kwargs["stream"] = True
+        # a speed the model does not apply is resampled here, which only a whole segment survives: chunk by
+        # chunk it bends every border
+        if traits.streams_by_interval and (speed == 1.0 or "speed" in gen_kwargs):
+            from . import settings
+
+            interval = float(settings.get("YUNSHU_TTS_STREAM_INTERVAL"))
+            if interval > 0:
+                gen_kwargs.setdefault("stream", True)
+                gen_kwargs.setdefault("streaming_interval", max(interval, 0.08))
+        if traits.first_sentence_apart:
+            gen_kwargs["text"] = first_sentence_apart(gen_kwargs["text"])
 
         # Seed: the API advertises `seed` for reproducibility, but most TTS models'
         # generate() has no seed param and silently swallow it via **kwargs → output was
@@ -567,18 +615,14 @@ class TTSEngine(ModalityEngine):
                     import mlx.core as _mx
 
                     _mx.random.seed(int(_seed))
-                gen_fn = (
-                    model.stream_generate
-                    if hasattr(model, "stream_generate")
-                    and callable(model.stream_generate)
-                    else model.generate
-                )
-                _state["iter"] = iter(gen_fn(**gen_kwargs))
+                _reset_codec(model)
+                _state["iter"] = iter(_generator_of(model)(**gen_kwargs))
             result = next(_state["iter"], None)
             if result is None:
                 return None
             audio = np.array(result.audio).flatten()
-            if speed != 1.0 and "speed" not in gen_kwargs:
+            # a stream may end on an empty chunk (Orpheus, CSM): nothing to resample
+            if speed != 1.0 and "speed" not in gen_kwargs and audio.size:
                 audio = _resample_for_speed(audio, speed)
             # NaN/Inf guard (np.clip passes NaN through and (NaN*32767).astype(int16) is a
             # garbage sample + a RuntimeWarning mid-stream). Mirrors audio_to_wav_bytes.
@@ -595,7 +639,7 @@ class TTSEngine(ModalityEngine):
 
             async def _made():
                 first_chunk = True
-                async with self._one_at_a_time():
+                async with self._one_at_a_time(bool(gen_kwargs.get("stream"))):
                     while True:
                         if cancel_event is not None and cancel_event.is_set():
                             _cancel.set()
@@ -620,7 +664,9 @@ class TTSEngine(ModalityEngine):
                         yield {"audio": raw_bytes, "text": seg_text, "is_final": False}
 
             made = _made()
-            if traits.codec_keeps_state:
+            if traits.codec_keeps_state or (
+                traits.stream_keeps_state and gen_kwargs.get("stream")
+            ):
                 made = _read_ahead(made)
             async with contextlib.aclosing(made) as chunks:
                 async for chunk in chunks:
@@ -666,6 +712,10 @@ class TTSEngine(ModalityEngine):
             from .kokoro_spacy import ensure_english_model
 
             await asyncio.to_thread(ensure_english_model)
+        elif code == "j":
+            from .kokoro_ja import ensure_japanese_reader
+
+            ensure_japanese_reader()
 
     def text_language(
         self,

@@ -136,6 +136,8 @@ const settingdesc = {
     "在 APC 检查点旁保留 DFlash 草稿模型上下文窗口的内存预算（GiB，每份约 0.1 GiB）。前缀命中时草稿模型直接使用保存的窗口，恢复接受率。无损：每个草稿都由主模型验证。0 表示关闭。",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "对话在此时长内保持活跃，窗口内最新的检查点（tip）受 APC 预算逐出保护：最近一次存储或精确命中会刷新界限。默认 1800 秒覆盖生产对话间隔 3-17 分钟；内存压力下受保护的 tip 仍会在准入拒绝任何人之前写回 SSD 释放。0 禁用保护。",
+  YUNSHU_REPEAT_STOP_TOKENS:
+    "回复把同一段内容（一个词到一个段落）重复至少三次、累计达到这么多 token 时就结束；finish_reason 仍是 length，x_yunshu.stopped_by 会写 repeat。0（默认）表示从不。建议值 512：64 与 128 会误切有许多相同行的代码与表格，256 仍会切掉很长的零或相同行。",
   YUNSHU_PREVENT_SLEEP:
     "生成回复时不让 Mac 因闲置而睡眠，远程客户端的回复才不会中断；屏幕仍可关闭。设为 0 则停用。",
   YUNSHU_VISION_CACHE_GB:
@@ -272,6 +274,8 @@ const settingdesc = {
     "Realtime 级联模式下，针对声明支持音频输入的聊天模型：`direct` 直接把提交的音频交给它，`transcript` 交给它 ASR 模型的文字。在测量支持直接收听之前，`auto` 等同 `transcript`。会话可用 `input_audio_mode` 覆盖。",
   YUNSHU_REALTIME_TURN_SESSIONS:
     "可同时使用回合模型的 Realtime 会话数，0 表示不限制；超出限制的会话使用能量 VAD、会收到通知，并在有空位时使用回合模型。每个会话最多占用约 0.65 GB，并在共享的 GPU 线程上每 320 ms 运行一次。",
+  YUNSHU_TTS_STREAM_INTERVAL:
+    "流式语音（Qwen3-TTS、Orpheus、CSM、Drama-3）每块音频的秒数，最小 0.08。越短开始和停止越快；0 表示每段只发送一块。",
   YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES:
     "Realtime：可缓冲的输入音频大小上限（字节）。",
   YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS:

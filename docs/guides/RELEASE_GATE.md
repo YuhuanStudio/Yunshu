@@ -45,6 +45,18 @@ ignored `docs/research/runs/` (see `scripts/release/gate.sh`; local only).
 | `long` | The quality gate, `yunshu-verify quality <M> --base <newest v* tag> --cand <commit under test>` (see [VERIFICATION.md](VERIFICATION.md)), run by `yunshu-verify gate` only (not a `gate.sh` stage): per-token KLD / regret / top-1 on every serving path (prefill, decode, concurrent rows, chunked prefill, 17K and 65K windows, spec verify, prefix-cache restore). Token identity is not judged (user decision 2026-12-05). `GATE_LONG_BASE` overrides the base. Fail closed: only PASS passes; FAIL, INCONCLUSIVE (no calibration for this model and corpus, a failed job, a path that did not engage) and infra errors fail the stage. The report is `quality-long-<commit>.txt` in the gate's run directory. Speed and memory are not judged here, and contexts above 65K are NOT covered (the report and verdict say so) | GPU time of the capture jobs that are not cached |
 | `service` | Off by default, because it loads a real launchd agent. With `GATE_SERVICE=1`, `service install` must serve the model and `service uninstall` must free the port. | ~2 min |
 
+## Agents that must pass per release
+
+`scripts/dev/release_check` runs `scripts/dev/agentcompat` with the newest published CLIs on the commit being released, and its verdict blocks the tag. A dev release (`vX.Y.Z.devN`) runs `ci-local` only.
+
+| Client | Recorded requests replayed | Real tasks that must succeed |
+|---|---|---|
+| Claude Code | yes | web search, MCP, file edit, image, `/context` |
+| Codex | yes | web search, MCP, WebSocket transport, file edit |
+| opencode | yes | file edit, shell command |
+
+The stage also fails when the newest CLIs send a path, header or field that [AGENT_COMPAT.md](AGENT_COMPAT.md) does not name. A scenario the harness reports as model-limited is listed in the verdict's `model_limited`; it is not counted if the server logged tool markup it could not parse. `agentbench` is collected too and never blocks. Other clients (pi, DeepSeek Harness, Open WebUI) are not part of a release check.
+
 The checks live in `scripts/release/gate_checks.py`. It reuses the research harnesses
 `bench_engine_matrix.py`, `probe_concurrency.py`, `soak_mmlu_pro.py` and `soak_realistic.py`.
 When a baseline legitimately moves (for example a new default kernel changes MMLU-Pro), update

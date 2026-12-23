@@ -16,13 +16,12 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 
+from yunshu_engine.tts_language import ABBREVIATIONS
+
 _ALWAYS = "。！？…\n!?"  # ends a sentence by itself
 _CLAUSE = "，、；："  # ends a clause; the ASCII ones need a space after them
 _CLOSERS = "」』”’\"')）】*_"
 _RUN = _CLOSERS + "!?！？。….;"  # what still belongs to the sentence that ended
-_ABBREVIATIONS = frozenset(
-    "mr mrs ms dr prof sr jr st vs etc e.g i.e fig approx u.s u.k a.m p.m inc ltd co gen col mt".split()  # noqa: SIM905
-)
 # Without any punctuation: spoken length (an ideograph or kana counts 3) after which a piece is cut anyway.
 _CJK_RUN, _LATIN_RUN = 120, 400
 _LEAST_SENTENCE, _LEAST_CLAUSE = 8, 30
@@ -194,7 +193,7 @@ class SentenceFeed:
         if c == ".":
             word = re.search(r"[A-Za-z0-9.]*$", text[max(0, i - 16) : i])
             before = word[0].lower() if word else ""
-            if before in _ABBREVIATIONS or (len(before) == 1 and before.isalpha()):
+            if before in ABBREVIATIONS or (len(before) == 1 and before.isalpha()):
                 return 0
             after = text[end:].lstrip()
             if not after:

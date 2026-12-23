@@ -392,7 +392,7 @@ repetitive cases and reporting decode tok/s and whether the text was exactly equ
 ## Draft LM and Gemma-4 assistant on the generic layer
 
 Two model drafters plug in where the n-gram drafter does (`round_driver/draftlm.py`; same window, same
-verify, same lone-row / rollback-capable cache / greedy scope, same APC namespace and back-off):
+verify, same lone-row / rollback-capable cache / row scope, same APC namespace and back-off):
 
 - `YUNSHU_DRAFT_MODEL=<mlx-lm checkpoint>`: a separate draft LM (same vocabulary as the target) drafts up to
   5 tokens greedily from its own per-row KV cache.
@@ -403,7 +403,8 @@ verify, same lone-row / rollback-capable cache / greedy scope, same APC namespac
 Both are used for requests with `spec_decode: true`; the assistant wins over a draft LM when both are set,
 and either wins over n-gram. Gemma-4's sliding-window cache rotates; a rotating cache rolls back by a cache transaction (`generic.rolls_back`,
 see the n-gram section), so a row keeps drafting once its context passes the window (512).
-Sampled (temperature > 0) rows decode plain on this layer.
+Sampled (temperature > 0) rows draft too: the keyed sampler keeps a drafted token only when the row's own draw picks it, so the
+stream equals plain sampled decode for the same seed (XTC and mirostat rows decode plain).
 
 ## Checkpoint draft head on the generic layer (DeepSeek-V4-Flash DSpark)
 
@@ -414,7 +415,7 @@ generic layer loads it (`arch/deepseek/dspark.py`, in the checkpoint's own quant
 it: the layer captures those layers' hidden states for every committed position (`GenericBatch.taps`; the
 prompt's last 128 positions at the end of prefill), the row's drafter keeps them in its own sliding ring
 (rejected draft positions never enter it, so it has nothing to roll back), and each round proposes up to 4
-tokens after the pending token. Same window, verify, greedy scope and APC namespace as the n-gram drafter;
+tokens after the pending token. Same window, verify, row scope and APC namespace as the n-gram drafter;
 rows draft side by side. The setting is `stable` and off by default (restart-required). The head is memory-blocked on 128 GB machines: the load refuses when the head does not fit under the memory reserve (`arch/deepseek/dspark.py`), and a head that fails to load raises `RuntimeError` naming `YUNSHU_GENERIC_HEAD` (`draftlm.py`) instead of running without it.
 
 ## Row-invariant decode windows on the generic layer

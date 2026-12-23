@@ -57,6 +57,7 @@ from yunshu_engine.serving.work_scheduler import POLICY
 
 from . import modality_metrics
 from .draft_watch import watch as draft_watch
+from .net.loopback import is_internal_probe
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -204,6 +205,7 @@ class RequestInfo:
     engine_request_id: str | None = None
     stream: bool = False
     status: int = 0
+    internal: bool = False  # our own probe (``loopback.is_internal_probe``)
     # the family of the sending program (serve_log.client_family)
     client: str | None = None
     t_first_chunk: float | None = None  # first content event seen on the wire
@@ -361,7 +363,7 @@ class _Registry:
         modalities report their latest through each model's ``activity``."""
         with self._lock:
             for e in reversed(self._recent):
-                if e.get("modality") in (None, "text"):
+                if e.get("modality") in (None, "text") and not e.get("internal"):
                     return dict(e)
         return None
 
@@ -648,6 +650,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
             ("prefill_start", "t_prefill_start"),
             ("prefill_end", "t_prefill_end"),
             ("first_decode", "t_first"),
+            ("decode_end", "t_last"),
         ):
             value = getattr(st, attr, 0)
             if value:
@@ -664,6 +667,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
         },
         "durations_ms": {
             "model_lease": duration("model_lease_start", "model_lease"),
+            "media_prepare": duration("media_start", "media_end"),
             "gateway_admit": duration("gateway_receive", "gateway_admit"),
             "engine_queue": duration("engine_submit", "engine_admit"),
             "template_tokenize": duration("template_start", "template_end"),
@@ -672,6 +676,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
             else (getattr(st, "cache_reload_ms", None) if st is not None else None),
             "prefill": duration("prefill_start", "prefill_end"),
             "first_decode": duration("prefill_end", "first_decode"),
+            "decode": duration("first_decode", "decode_end"),
             "sse_first_flush": duration("first_decode", "sse_first_flush"),
         },
         "clock": "perf_counter",
@@ -869,6 +874,8 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         out["ignored_fields"] = list(info.ignored_fields)
     if info.tool_calls_not_delivered:
         out["tool_calls_not_delivered"] = info.tool_calls_not_delivered
+    if getattr(st, "stopped_by", None):
+        out["stopped_by"] = st.stopped_by
     return out
 
 
@@ -1075,6 +1082,8 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "cancelled": bool(stats.get("cancelled")),
             "latency": stats.get("latency"),
             "energy": stats.get("energy"),
+            # our own probe: listed like any request, left out of latency and hit rate figures
+            **({"internal": True} if info.internal else {}),
         }
     )
     with contextlib.suppress(Exception):
@@ -1223,6 +1232,7 @@ class YunshuExtensionsMiddleware:
             else None
         )
         info = RequestInfo(request_id, scope.get("method", ""), path)
+        info.internal = is_internal_probe(scope)
         info.scope_state = scope.setdefault("state", {})
         info.registry = (
             getattr(scope["app"].state, "registry", None) if "app" in scope else None

@@ -1,4 +1,4 @@
-"""Rows of mixed window widths turn the batched QSA plans off: that is counted."""
+"""What the packed Qwen4 rows count as a step down to a slower path (B-480)."""
 
 from __future__ import annotations
 
@@ -13,20 +13,20 @@ from yunshu_engine import fallbacks  # noqa: E402
 from yunshu_engine.arch.qwen4 import flashnext  # noqa: E402
 
 
-def test_mixed_widths_are_counted():
-    fwd = SimpleNamespace(_qsa_attention=lambda *a: "row")
-    before = fallbacks.counts().get("qwen4_qsa_mixed_widths", {}).get("count", 0)
+def test_one_row_of_each_width_is_served_per_row_and_is_no_fallback():
+    fwd = SimpleNamespace(_qsa_attention=lambda attention, w, c, p, m: c)
+    before = dict(fallbacks.counts())
     got = flashnext.qsa_rows(
         fwd,
         None,
         mx.zeros((1, 3, 4)),
         [(0, 1), (1, 3)],
-        [None, None],
+        ["a", "b"],
         [None, None],
         [None, None],
     )
-    assert got == ["row", "row"]
-    assert fallbacks.counts()["qwen4_qsa_mixed_widths"]["count"] == before + 1
+    assert got == ["a", "b"]
+    assert fallbacks.counts() == before
 
 
 def test_dense_plan_is_not_a_fallback(monkeypatch):

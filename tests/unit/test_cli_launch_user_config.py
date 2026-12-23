@@ -326,3 +326,48 @@ def test_a_refused_key_is_not_reported_as_no_model(home, monkeypatch):
     )
     assert r.exit_code == 1 and "No model" not in r.output
     assert "--api-key" in " ".join(r.output.split()), r.output
+
+
+def test_launch_marks_health_and_model_card_reads_internal(home, monkeypatch):
+    import httpx
+    from typer.testing import CliRunner
+
+    seen = {}
+
+    def get(url, **kwargs):
+        seen[url.rsplit("/", 1)[-1]] = kwargs.get("headers", {})
+        return httpx.Response(
+            200, json={"data": [{"id": "m"}]}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx, "get", get)
+    result = CliRunner().invoke(
+        integrations.launch_app,
+        ["claude", "--dry-run", "-m", "m", "-u", "http://127.0.0.1:18999"],
+    )
+    assert result.exit_code == 0, result.output
+    assert seen["health"]["X-Yunshu-Internal"] == "1"
+    assert seen["models"]["X-Yunshu-Internal"] == "1"
+
+
+def test_launch_marks_automatic_model_discovery_internal(home, monkeypatch):
+    import httpx
+    from typer.testing import CliRunner
+
+    seen = []
+
+    def get(url, **kwargs):
+        seen.append((url.rsplit("/", 1)[-1], kwargs.get("headers", {})))
+        return httpx.Response(
+            200, json={"data": [{"id": "m"}]}, request=httpx.Request("GET", url)
+        )
+
+    monkeypatch.setattr(httpx, "get", get)
+    result = CliRunner().invoke(
+        integrations.launch_app,
+        ["claude", "--dry-run", "-u", "http://127.0.0.1:18999"],
+    )
+    assert result.exit_code == 0, result.output
+    assert [name for name, _ in seen].count("models") == 2
+    assert any(name == "status" for name, _ in seen)
+    assert all(headers.get("X-Yunshu-Internal") == "1" for _, headers in seen)

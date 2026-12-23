@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.gateway_registry import registry
-from yunshu_engine.model_manager import ModelType, model_kind
+from yunshu_engine.model_manager import ModelType, _detect_model_type, model_kind
 
 
 class Engine:  # a class name that used to decide the kind
@@ -104,3 +104,13 @@ def test_status_row_names_a_retrieval_checkpoint_by_what_it_is(monkeypatch, tmp_
     (row,) = yunshu._models(registry())
     assert row["kind"] == "embedding"
     assert row["display_name"] == "Qwen3 Embedding 0.6B" and "card_kind" not in row
+
+
+def test_an_audio_codec_is_not_a_chat_model(tmp_path):
+    """B-543: SNAC's config names no model_type; its codec shape says it writes no text."""
+    d = tmp_path / "snac_24khz"
+    d.mkdir()
+    (d / "config.json").write_text(
+        '{"sampling_rate": 24000, "encoder_rates": [2], "decoder_rates": [2], "codebook_size": 4096}'
+    )
+    assert _detect_model_type(str(d)) is ModelType.ENCODER

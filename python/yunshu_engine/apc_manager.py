@@ -31,6 +31,7 @@ from __future__ import annotations
 import collections
 import contextlib
 import contextvars
+import functools
 import hashlib
 import json
 import logging
@@ -195,8 +196,8 @@ HANDOFF_WAIT_MAX_S = 15.0
 # the post-deploy turn gaps (3-17 min, serve_log 12-20) aged tips out of the old 120 s
 # freshness window and left them on the SSD tier with 30-46 s admission holds. Under memory
 # pressure protected tips are still released before admission refuses anyone: budget eviction
-# takes unprotected entries first, falls back to the oldest when everything is protected, and
-# shed drops oldest-first — a tip's arrays go write-behind to SSD (recoverable, not lost).
+# takes unprotected entries first, falls back to the shortest when everything is protected (so
+# does shed: both pop through ``ObservedCache``) — a tip's arrays go write-behind to SSD (recoverable, not lost).
 _FRESH_TIPS_MAX = 64
 # SPEC-67 Stage A: a request the memory gate holds logs one admission diagnostic when its
 # prompt is at least this long — the symptom (held long turns) lives at this scale, and the
@@ -269,12 +270,6 @@ def _reserve_one_entry_at_a_time() -> None:
             )
         import mlx.core as mx
 
-        if (
-            _shared_prefix_on()
-            and type(cache) in _extra_defer_types()
-            and _shareable(cache)
-        ):
-            return None  # the lookup replaces this entry by a shared restore of it: a padded copy would only be thrown away
         own: list = []
         with _phase("pad"):
             original(cache, min_capacity_tokens=min_capacity_tokens, eval_targets=own)
@@ -329,26 +324,6 @@ def _restore_kv(c, min_capacity_tokens, targets):
     return out
 
 
-def _shared_prefix_on() -> bool:
-    from . import settings
-
-    return bool(settings.get("YUNSHU_SHARED_PREFIX"))
-
-
-def _shareable(c) -> bool:
-    """A family cache (``restore_shared`` / ``split_view``) holding one row of K/V that is long enough to be read in two
-    segments: a restore of it shares its rows, a copy of its split form stays split."""
-    k = getattr(c, "_k", None)
-    return bool(
-        k is not None
-        and getattr(c, "restore_shared", None) is not None
-        and getattr(k, "ndim", 0) == 4
-        and int(k.shape[0]) == 1
-        and int(getattr(c, "offset", 0) or 0) >= _qsa_alias_seg_min()
-        and getattr(c, "left_padding", None) is None
-    )
-
-
 def _indexer_targets(c) -> list:
     import mlx.core as mx
 
@@ -361,32 +336,6 @@ def _indexer_targets(c) -> list:
         )
         if isinstance(a, mx.array)
     ]
-
-
-def _restore_shared(c, min_capacity_tokens, targets):
-    """A row cache over ``c``'s K/V rows without copying them (qsa_index_capacity.restore_shared); the arrays that must
-    exist before the row runs (the row's own indexer buffers) are appended to ``targets``."""
-    offset = int(c.offset)
-    out = c.restore_shared(tail_hint=max(1024, int(min_capacity_tokens) - offset))
-    targets += out.kv_buffers() + _indexer_targets(out)
-    _engagement.count("apc_shared_restore")
-    return out
-
-
-def _split_entry_copy(c, targets):
-    """A frozen copy of a split checkpoint: the prefix as a view, the tail rows and the indexer arrays copied."""
-    from mlx_vlm.apc_adapters import _copy_array
-
-    out = c.capture_split(targets)
-    for name in ("index_keys", "index_position_ids", "index_block_keys"):
-        a = getattr(c, name, None)
-        if a is not None:
-            copied = _copy_array(a)
-            setattr(out, name, copied)
-            targets.append(copied)
-    out.index_block_ratio = c.index_block_ratio
-    out.meta_state = c.meta_state
-    return out
 
 
 def _install_owned_snapshot_clone() -> None:
@@ -410,33 +359,8 @@ def _install_owned_snapshot_clone() -> None:
         from mlx_vlm.models.cache import KVCache
 
         out, targets = [], []
-        shared_types = _extra_defer_types() if _shared_prefix_on() else ()
-        promote = (
-            _DISK_RESTORE.get() is not None
-            and min_capacity_tokens is None
-            and isinstance(prompt_cache, list)
-        )
-        for i, c in enumerate(prompt_cache):
-            if shared_types and type(c) in shared_types and _shareable(c):
-                if min_capacity_tokens is not None:
-                    # a restore for a row: its K/V are views of this checkpoint's rows (no copy, no capacity pad)
-                    copied = _restore_shared(c, min_capacity_tokens, targets)
-                elif promote and c.split_view() is None:
-                    # an SSD hit promoted to the RAM tier: the entry loaded from the file is stored as it is (frozen) and the
-                    # row that asked gets a shared restore of it in its place, so neither a padded copy for the row nor a
-                    # storage copy of 2.5 GiB of K/V is made (the loaded list is what the lookup hands to the row)
-                    row = _restore_shared(c, 1024, targets)
-                    c._seg_frozen = True
-                    prompt_cache[i] = row
-                    copied = c
-                elif c.split_view() is not None:
-                    # a copy of a split checkpoint stays split: reading its rows would flatten them
-                    copied = _split_entry_copy(c, targets)
-                else:
-                    copied = clone_entry(
-                        c, min_capacity_tokens=None, eval_targets=targets
-                    )
-            elif (
+        for c in prompt_cache:
+            if (
                 min_capacity_tokens is not None
                 and type(c) is KVCache
                 and c.keys is not None
@@ -691,6 +615,10 @@ class SpillDiskStore(DiskBlockStore):
     # Set by the engine: ``validator(token_ids, prompt_cache) -> bool`` on a loaded
     # checkpoint (see ``check_loaded_cache``). None accepts what the format checks pass.
     validator = None
+    # measured on this machine by this process (0: not yet): what a read costs and what prefill computes
+    prefill_tps = 0.0
+    prefill_observed = False
+    eff_bps = 0.0
     # The root's shared DiskBudget (yunshu_engine.apc.disk_budget): global cap across namespaces,
     # free-space reserve, pause after a failed write. None keeps upstream's per-namespace cap.
     budget = None
@@ -980,6 +908,11 @@ class SpillDiskStore(DiskBlockStore):
             for h in block_hashes:
                 regs.pop(int(h), None)
 
+    def in_flight(self) -> bool:
+        """A checkpoint is queued or being written."""
+        state = self.__dict__.get("_serve")
+        return bool(state and state[1])
+
     def serveable_prefix_write(
         self, prompt_tokens, extra_hash, min_tokens, max_tokens=None
     ):
@@ -998,6 +931,8 @@ class SpillDiskStore(DiskBlockStore):
         lock, regs = state
         with lock:
             entries = list(regs.items())
+        if not entries:
+            return None
         try:
             plen = len(prompt_tokens)
             ceiling = plen if max_tokens is None else min(plen, int(max_tokens))
@@ -1903,6 +1838,25 @@ class SpillDiskStore(DiskBlockStore):
         self._notify_write_callback(self._write_success_callback, len(block_hashes))
         return True
 
+    def discard_damaged(self, path, seen) -> None:
+        """The read-ahead thread found ``path`` (the file of stat ``seen``) damaged: delete it unless a store has
+        rewritten it meanwhile. The restore that wanted it is then a miss, and the next store writes it again."""
+        refs = self._chunks
+        with refs.lock if refs is not None else contextlib.nullcontext():
+            if not apc_chunks.remove_if_same(path, seen):
+                return
+        if not apc_chunks.is_chunk(path):
+            self.quarantine(path, "does not match its hash")
+            return
+        logger.warning("APC disk: %s does not match its hash, removed", path.name)
+        lineage = self.__dict__.get("_lineage")
+        if lineage is not None:
+            lineage.forget_chunk(
+                path.name[len(apc_chunks.PREFIX) : -len(apc_chunks.SUFFIX)]
+            )
+        if self.budget is not None:
+            self.budget.forget(path)
+
     def quarantine(self, path, why: str) -> None:
         """Invalidate one persisted file: delete it and forget it, so it is never read
         again and the lookup that hit it prefills cold."""
@@ -2181,12 +2135,38 @@ class SpillDiskStore(DiskBlockStore):
         except Exception as exc:  # a diagnostic never replaces the failure it describes
             return f"(no read report: {type(exc).__name__}: {exc})"
 
+    def observe_prefill(self, tokens: int, seconds: float) -> None:
+        """A real prefill: ``tokens`` computed in ``seconds`` (EMA; drives the cost of reading against computing)."""
+        if tokens < 256 or seconds <= 0:
+            return
+        tps = tokens / seconds
+        if not self.prefill_observed:
+            self.prefill_tps, self.prefill_observed = tps, True
+        else:
+            self.prefill_tps = 0.8 * self.prefill_tps + 0.2 * tps
+
+    def _note_read(self, cache_hash, seconds: float) -> None:
+        nbytes = self.exact_cache_bytes(cache_hash)
+        if nbytes >= (64 << 20):  # smaller reads time the launch, not the device
+            bps = nbytes / max(seconds, 1e-6)
+            self.eff_bps = bps if not self.eff_bps else 0.7 * self.eff_bps + 0.3 * bps
+
+    def worth_reading(self, cache_hash, gained_tokens: int) -> bool:
+        """Whether reading this checkpoint is quicker than computing the ``gained_tokens`` it adds (unmeasured: yes)."""
+        if not self.eff_bps or not self.prefill_tps:
+            return True
+        reading = self.exact_cache_bytes(cache_hash) / self.eff_bps
+        return bool(reading < gained_tokens / self.prefill_tps)
+
     def load_exact_cache(self, cache_hash, **kwargs):
         with self._index_lock:
             path = self._exact_index.get(cache_hash)
+        t0 = time.perf_counter()
         try:
             with _phase("load"):
                 loaded = super().load_exact_cache(cache_hash, **kwargs)
+            if loaded is not None:
+                self._note_read(cache_hash, time.perf_counter() - t0)
         except Exception as e:
             if _is_transient_load_error(e) and (
                 path is None or self._header_matches_payload(path)
@@ -2763,19 +2743,6 @@ def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False
     try:
         if type(c) not in _extra_defer_types():
             return _fallback()
-        if (
-            min_capacity_tokens is None
-            and _shared_prefix_on()
-            and _shareable(c)
-            and c.split_view() is not None
-        ):
-            # a row over a shared prefix (or one that decoded past the tail threshold): the checkpoint is the prefix view
-            # plus the row's tail rows, not a merge of them (a merge is a full copy of the prefix per row)
-            local: list = []
-            out = _split_entry_copy(c, local)
-            eval_targets.extend(local)
-            _engagement.count("apc_checkpoint_component_split")
-            return out
         state = c.state
         if not isinstance(state, tuple) or len(state) < 2:
             return _fallback()
@@ -3192,13 +3159,156 @@ class _Coordinator(APCCoordinator):
         self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
-            return self._lookup_canonical(token_ids, **kwargs)
-        # the previous reply's decode cache first, on this path too (a 32K follow-up
-        # carries a checkpoint plan and missed it: 30720 cached of 33303)
+            find = self._lookup_canonical
+        else:
+            find = functools.partial(self._lookup_planned, policy)
+        return self._lookup_choosing(token_ids, find, **kwargs)
+
+    def _lookup_choosing(self, token_ids, find, **kwargs):
+        """One choice among every source. The previous reply's cache is a candidate: when some tier (RAM, warm,
+        SSD, the writer's memory) holds more of this prompt, ``find`` runs with that length as its floor, and the
+        reply cache is taken unless it restored something longer (a reply stored by an older turn must not hide the
+        checkpoints of the later ones, and one the plan refuses must not cost the reply cache)."""
+        with hit_stages.stage("dtail"):
+            reply = self._reply_length(token_ids, **kwargs)
+        if reply and self._held_beyond(token_ids, reply, **kwargs):
+            floor = max(int(kwargs.get("safe_lookup_min", 0) or 0), reply)
+            hit = self._longer_than(reply, find, token_ids, floor, kwargs)
+            if hit is not None:
+                self._retire_standing()
+                return hit
         with hit_stages.stage("dtail"):
             tail = self._lookup_decode_tail(token_ids, **kwargs)
-        if tail is not None:
-            return tail
+        return tail if tail is not None else find(token_ids, **kwargs)
+
+    def _longer_than(self, reply: int, find, token_ids, floor: int, kwargs):
+        """``find`` above the reply cache's length. Anything that is not strictly longer (nothing, or the reply's own
+        copy at the writer) leaves no trace: the reply cache then answers this lookup, and one lookup is one record."""
+        m = self.manager
+        misses, none_hits = m.stats.misses, m.tier_hits["none"]
+        last = m.lookups[-1] if m.lookups else None
+        hit = find(token_ids, **{**kwargs, "safe_lookup_min": floor})
+        if hit is not None and hit.get("prefix_len", 0) > reply:
+            return hit
+        if hit is not None:
+            m.retract_lookup(int(hit.get("prefix_len", 0)))
+        with m.lock:
+            m.stats.misses = misses
+        m.tier_hits["none"] = none_hits
+        while m.lookups and m.lookups[-1] is not last and m.lookups[-1].tier == "none":
+            m.lookups.pop()
+        return None
+
+    def _held_beyond(self, token_ids, n: int, **kwargs) -> bool:
+        """Whether something of more than ``n`` tokens of this prompt is worth asking for (metadata only): a checkpoint
+        in RAM or at the writer, or one on the SSD that saves more prefill than reading it costs."""
+        m = self.manager
+        extra = int(kwargs.get("extra_hash", 0) or 0)
+        maximum = len(token_ids) - 1
+        if m.probe_exact_length(token_ids, extra, maximum, n, include_disk=False):
+            return True
+        disk = m.disk
+        if disk is None:
+            return False
+        if (
+            isinstance(disk, SpillDiskStore)
+            and disk.serveable_prefix_write(token_ids, extra, n, maximum) is not None
+        ):
+            return True
+        found = disk.find_exact_prefix(
+            token_ids,
+            extra_hash=extra,
+            max_prefix_tokens=maximum,
+            min_prefix_tokens=n,
+            block_size=m.block_size,
+        )
+        if found is None:
+            return False
+        if not isinstance(disk, SpillDiskStore):
+            return True
+        # the price matters only while the reply cache itself costs nothing to resume (standing, or in RAM)
+        standing = m.__dict__.get("_standing") is not None
+        if not standing and not m.probe_exact_length(
+            token_ids, extra, n, n - 1, include_disk=False
+        ):
+            return True
+        return disk.worth_reading(found[0], found[1] - n)
+
+    def _retire_standing(self) -> None:
+        """A longer checkpoint won: the standing reply cache's buffers go to the restore pool."""
+        standing = self.manager.__dict__.get("_standing")
+        if standing is None:
+            return
+        self.manager._standing = None
+        from .kernels.buffer_cache import offer_restore_buffers
+
+        offer_restore_buffers(standing[1])
+
+    def _standing_reach(self, token_ids, **kwargs) -> tuple[int, int]:
+        """(tokens the standing reply cache shares with this prompt, tokens of it that can resume in place:
+        all, a cut of plain attention rows, or 0)."""
+        tokens, rows, salt = self.manager._standing
+        n = len(tokens)
+        if tuple(token_ids[:n]) == tokens:  # the usual follow-up: one comparison in C
+            same = n
+        else:
+            same = next(
+                (
+                    i
+                    for i, (a, b) in enumerate(zip(tokens, token_ids, strict=False))
+                    if a != b
+                ),
+                min(n, len(token_ids)),
+            )
+        if salt != int(kwargs.get("extra_hash", 0) or 0):
+            return same, 0
+        if same == n and n < len(token_ids) and kwargs["suffix_is_text_only"](n):
+            return same, n
+        # the reply was re-tokenized differently past ``same`` (code replies often are): its keys up to there are
+        # still the prompt's, so the rows resume in place cut to that length (a plain attention cache needs no
+        # trim, the follow-up's prefill overwrites the rest). Any cut is lossless; a shorter head than the
+        # exact-cache minimum is not reused (same rule as a stored checkpoint: a tiny shared head would split a
+        # cold prompt's prefill)
+        if (
+            self.manager.exact_cache_min_tokens <= same < min(n, len(token_ids))
+            and _plain_kv_rows(rows)
+            and kwargs["suffix_is_text_only"](same)
+        ):
+            return same, same
+        return same, 0
+
+    def _stored_replies(self, token_ids, **kwargs):
+        """Lengths of the stored reply caches this prompt starts with, longest first."""
+        extra_hash = int(kwargs.get("extra_hash", 0) or 0)
+        tails = self.manager.__dict__.get("_decode_tail_lengths", {})
+        whole = None
+        for n, last, digest in sorted(tails.get(extra_hash, ()), reverse=True):
+            if n >= len(token_ids) or not kwargs["suffix_is_text_only"](n):
+                continue
+            if int(token_ids[n - 1]) != last:
+                continue
+            if whole is None:
+                whole = ids_array(token_ids)
+            if (
+                _sequence_hash(
+                    whole[:n] if whole is not None else tuple(token_ids[:n]),
+                    extra_hash,
+                    self.manager.block_size,
+                )
+                == digest
+            ):  # else another prompt: its stored reply cache is not this prompt's prefix
+                yield n
+
+    def _reply_length(self, token_ids, **kwargs) -> int:
+        """Length of the reply cache ``_lookup_decode_tail`` would resume, restoring nothing (0: none)."""
+        if self.manager.__dict__.get("_standing") is not None:
+            reach = self._standing_reach(token_ids, **kwargs)[1]
+            if reach:
+                return reach
+        return next(self._stored_replies(token_ids, **kwargs), 0)
+
+    def _lookup_planned(self, policy, token_ids, **kwargs):
+        """The longest checkpoint this request's plan may restore."""
         with hit_stages.stage("points"):
             points = self.checkpoint_lengths(token_ids, set(), begin=False)
         whole = ids_array(token_ids)  # converted once; each probe hashes a view of it
@@ -3386,12 +3496,8 @@ class _Coordinator(APCCoordinator):
         if standing is not None:
             tokens, rows, salt = standing
             n = len(tokens)
-            if (
-                salt == extra_hash
-                and n < len(token_ids)
-                and tuple(token_ids[:n]) == tokens
-                and kwargs["suffix_is_text_only"](n)
-            ):
+            same, reach = self._standing_reach(token_ids, **kwargs)
+            if reach == n:
                 self.manager._standing = None
                 with self.manager.lock:
                     self.manager.stats.hits += 1
@@ -3421,14 +3527,6 @@ class _Coordinator(APCCoordinator):
                 }
             # why the follow-up did not extend the standing reply: a cache miss must name its
             # cause (another conversation, a different salt, or a re-rendered reply)
-            same = next(
-                (
-                    i
-                    for i, (a, b) in enumerate(zip(tokens, token_ids, strict=False))
-                    if a != b
-                ),
-                min(n, len(token_ids)),
-            )
             logger.info(
                 "APC: standing reply cache not resumed: salt %s, prompt diverges at %d of %d "
                 "(held %r, prompt %r)",
@@ -3438,17 +3536,7 @@ class _Coordinator(APCCoordinator):
                 list(tokens[same : same + 4]),
                 list(token_ids[same : same + 4]),
             )
-            if (
-                salt == extra_hash
-                and self.manager.exact_cache_min_tokens <= same < min(n, len(token_ids))
-                and _plain_kv_rows(rows)
-                and kwargs["suffix_is_text_only"](same)
-            ):
-                # the reply was re-tokenized differently past ``same`` (code replies often are): its keys
-                # up to there are still the prompt's, so the rows resume in place cut to that length (a
-                # plain attention cache needs no trim, the follow-up's prefill overwrites the rest). Any cut
-                # is lossless; a shorter head than the exact-cache minimum is not reused (same rule as a stored
-                # checkpoint: a tiny shared head would split a cold prompt's prefill)
+            if reach:
                 self.manager._standing = None
                 for c in rows:
                     c.offset = same
@@ -3476,24 +3564,7 @@ class _Coordinator(APCCoordinator):
             from .kernels.buffer_cache import offer_restore_buffers
 
             offer_restore_buffers(rows)
-        tails = self.manager.__dict__.get("_decode_tail_lengths", {})
-        whole = None
-        for n, last, digest in sorted(tails.get(extra_hash, ()), reverse=True):
-            if n >= len(token_ids) or not kwargs["suffix_is_text_only"](n):
-                continue
-            if int(token_ids[n - 1]) != last:
-                continue
-            if whole is None:
-                whole = ids_array(token_ids)
-            if (
-                _sequence_hash(
-                    whole[:n] if whole is not None else tuple(token_ids[:n]),
-                    extra_hash,
-                    self.manager.block_size,
-                )
-                != digest
-            ):
-                continue  # another prompt: its stored reply cache is not this prompt's prefix
+        for n in self._stored_replies(token_ids, **kwargs):
             cache, got = self.manager.lookup_exact_cache(
                 token_ids,
                 extra_hash=extra_hash,
@@ -3515,9 +3586,6 @@ class _Coordinator(APCCoordinator):
         return None
 
     def _lookup_canonical(self, token_ids, **kwargs):
-        tail = self._lookup_decode_tail(token_ids, **kwargs)
-        if tail is not None:
-            return tail
         stride = getattr(self.manager, "prefill_stride", 0)
         # Media processors may expand / reshape positions; retain their existing
         # boundary policy. Text prefixes use the same grid in cold and warm runs.
@@ -4198,7 +4266,6 @@ class YunshuAPCManager(APCManager):
         overrides = dict(kwargs.pop("overrides", None) or {})
         overrides.setdefault("checkpoint_entries", max_entries)
         super().__init__(*args, overrides=overrides, **kwargs)
-        self._bill_shared_restores()
         # (<|im_start|>, user) token ids: the end of the system turn is the head boundary.
         self.head_marker = head_marker
         self.keep_interval_checkpoint = keep_interval_checkpoint
@@ -4306,6 +4373,9 @@ class YunshuAPCManager(APCManager):
             else None,
             protect=self._is_fresh_tip,  # SPEC-66: newest checkpoint evicted last
         )
+        self._exact_cache.over_count = lambda: (
+            len(self._exact_cache) > self._exact_cache_max
+        )
         if isinstance(self.disk, SpillDiskStore):
             self.disk.on_exact_written = self._disk_superseded_by
             self.disk.on_writer_idle = lambda: self._drain_unpersisted(blocking=False)
@@ -4334,6 +4404,8 @@ class YunshuAPCManager(APCManager):
         the next turn) reaches the writer while it has room. The caller holds the lock and empties the tier."""
         for key in list(self._exact_cache):
             self._exact_cache.move_to_end(key, last=False)
+        # "shortest first" is for a part of the tier; all of it goes in the order made here
+        self._exact_cache.draining = True
         self._exact_cache.protected_to_back()
 
     def shed_ram(self, want_bytes: int) -> int:
@@ -4350,12 +4422,15 @@ class YunshuAPCManager(APCManager):
                 _cache_nbytes(e.prompt_cache) for e in self._exact_cache.values()
             ):
                 self._newest_first()
-            while freed < want_bytes and self._exact_cache:
-                # count what popitem evicted: it skips a protected front entry and takes the first unprotected one
-                _key, entry = self._exact_cache.popitem(last=False)
-                freed += _cache_nbytes(entry.prompt_cache)
-                self.stats.evictions += 1
-                self.stats.memory_evictions += 1
+            try:
+                while freed < want_bytes and self._exact_cache:
+                    # count what popitem evicted: it skips a protected front entry and takes the first unprotected one
+                    _key, entry = self._exact_cache.popitem(last=False)
+                    freed += _cache_nbytes(entry.prompt_cache)
+                    self.stats.evictions += 1
+                    self.stats.memory_evictions += 1
+            finally:
+                self._exact_cache.draining = False
             while freed < want_bytes:
                 block = self._free_head
                 while block is not None and block.block_hash is None:
@@ -6079,12 +6154,15 @@ class YunshuAPCManager(APCManager):
             )
             if target == 0 and resident > 0:
                 self._newest_first()
-            while resident > target and self._exact_cache:
-                self._exact_cache.popitem(last=False)
-                self.stats.evictions += 1
-                self.stats.memory_evictions += 1
-                dropped += 1
-                resident = self._resident_bytes_locked()
+            try:
+                while resident > target and self._exact_cache:
+                    self._exact_cache.popitem(last=False)
+                    self.stats.evictions += 1
+                    self.stats.memory_evictions += 1
+                    dropped += 1
+                    resident = self._resident_bytes_locked()
+            finally:
+                self._exact_cache.draining = False
         if dropped:
             release_freed_buffers(1 << 40)
         return headroom + before - resident
@@ -6523,7 +6601,7 @@ class YunshuAPCManager(APCManager):
             for length, toks, key, extra, tier in entries:
                 if extra == extra_hash or not hit_len < length <= m:
                     continue
-                # cheap probes first (probe_shared_prefix's pattern), then the full compare
+                # cheap probes first, then the full compare
                 if int(toks[length - 1]) != int(tokens[length - 1]) or int(
                     toks[length // 2]
                 ) != int(tokens[length // 2]):
@@ -6748,7 +6826,7 @@ class YunshuAPCManager(APCManager):
                 flying = tuple(sorted(int(h) for h in disk._in_flight))
         return entries, tuple(self._unpersisted), flying
 
-    def adoptable_protected_prefix(self, token_ids):
+    def adoptable_protected_prefix(self, token_ids, salts=None):
         """SPEC-67 B2 billing probe: ``(n_tokens, bytes)`` of the guard-protected resident tip
         the lookup will ADOPT in place for this prompt, else ``(0, 0)`` — admission subtracts
         those bytes from the estimate (the request adds only its tail).
@@ -6777,6 +6855,8 @@ class YunshuAPCManager(APCManager):
                     m = len(e.token_ids)
                     if m <= best[0] or not starts_with(tokens, e.token_ids):
                         continue
+                    if salts is not None and e.extra_hash not in salts:
+                        continue  # another tenant's: this row cannot adopt it
                     if not self._is_fresh_tip(key):
                         continue  # only the guarded (conversation-live) tip is predicted
                     if self.write_pending(key):
@@ -6929,10 +7009,7 @@ class YunshuAPCManager(APCManager):
                 # still exact, the drift rule keeps its meaning). The registry is empty on
                 # every normal lookup: one dict get.
                 served0 = None
-                if (
-                    isinstance(self.disk, SpillDiskStore)
-                    and len(token_ids) >= HANDOFF_WAIT_MIN_TOKENS
-                ):
+                if isinstance(self.disk, SpillDiskStore):
                     served0 = self.disk.serveable_prefix_write(
                         token_ids, int(vals[0]), max(0, serve_min), serve_max
                     )
@@ -6970,8 +7047,30 @@ class YunshuAPCManager(APCManager):
         stats_before = [getattr(self.stats, f, 0) for f in stat_fields]
         skips_before = self.stats.memory_skips
         disk = self.disk
+        # A checkpoint the writer is queuing or writing is in memory and nowhere else yet: serving it costs no wait, so
+        # neither the prompt's length nor the queue's (the one being written has left it) decides (B-529: an 8K
+        # checkpoint evicted 25 ms before its lookup was prefilled cold).
+        if serve_hit is None and isinstance(disk, SpillDiskStore) and disk.in_flight():
+            # the write wins only over what every tier holds (an SSD file or a cuttable RAM entry may be longer
+            # than the newest write once RAM pressure evicted an older checkpoint)
+            if policy is not None and policy[0] == id(self):
+                floor = n
+            elif adopt_at is not None:
+                floor = int(adopt_at)
+            else:
+                floor = self.probe_exact_length(
+                    token_ids, self._extra_of(args, kwargs), serve_max, serve_min
+                )
+            serve_hit = disk.serveable_prefix_write(
+                token_ids,
+                self._extra_of(args, kwargs),
+                max(floor, serve_min),
+                serve_max,
+            )
+            serve_now = serve_hit is not None
         if (
-            isinstance(disk, SpillDiskStore)
+            serve_hit is None
+            and isinstance(disk, SpillDiskStore)
             and len(token_ids) >= HANDOFF_WAIT_MIN_TOKENS
             and (
                 disk.handoff_outstanding_bytes() > 0
@@ -7445,13 +7544,23 @@ class YunshuAPCManager(APCManager):
         return ticket
 
     def prefetch_ready(
-        self, token_ids, extra_hashes, min_bytes: int = 64 << 20
+        self,
+        token_ids,
+        extra_hashes,
+        min_bytes: int = 64 << 20,
+        memo: dict | None = None,
     ) -> bool:
         """False while the SSD files this prompt's lookup would read are still being read into memory by the prefetch
         thread (``apc_prefetch``); True when there is nothing to wait for (RAM hit, no hit, small files, or read). The
-        MLX thread then restores from memory instead of blocking every decoding row on the disk."""
+        MLX thread then restores from memory instead of blocking every decoding row on the disk.
+
+        ``memo`` (one dict per waiting job) keeps the files found on the first call: a waiting job asks again before
+        every decode step, and finding them converts and searches the whole prompt each time."""
         from . import apc_prefetch
 
+        if memo is not None and "files" in memo:
+            prefetcher = self.__dict__.get("_prefetcher")
+            return prefetcher is None or prefetcher.ready(memo["files"])
         files: list = []
         for extra in extra_hashes:
             files = self.disk_hit_files(token_ids, extra)
@@ -7470,9 +7579,13 @@ class YunshuAPCManager(APCManager):
             return True
         if size < min_bytes:
             return True
+        if memo is not None:
+            memo["files"] = files
         prefetcher = self.__dict__.get("_prefetcher")
         if prefetcher is None:
-            prefetcher = self.__dict__["_prefetcher"] = apc_prefetch.DiskPrefetcher()
+            prefetcher = self.__dict__["_prefetcher"] = apc_prefetch.DiskPrefetcher(
+                self.disk.discard_damaged
+            )
         return prefetcher.ready(files)
 
     def probe_exact_length(
@@ -7480,7 +7593,10 @@ class YunshuAPCManager(APCManager):
     ) -> int:
         """Length the next lookup_exact_cache would restore (HOT / WARM / SSD index), read from
         metadata only: no restore, no promotion. 0 when nothing qualifies."""
-        tokens = tuple(map(int, token_ids))
+        if type(token_ids) in (list, tuple) and token_ids and type(token_ids[0]) is int:
+            tokens = tuple(token_ids)  # a long prompt: no per-id conversion
+        else:
+            tokens = tuple(map(int, token_ids))
         maximum = min(len(tokens) - 1, int(maximum))
         if maximum <= minimum:
             return 0
@@ -7516,81 +7632,14 @@ class YunshuAPCManager(APCManager):
                 best = found[1]
         return best
 
-    def _bill_shared_restores(self) -> None:
-        """Make the room check of a RAM restore (``memory_plan.restore_bytes``, upstream) count only what a shared restore
-        allocates: the rows it views are not copied, so they are not part of the room it needs. Only a checkpoint resident in
-        this table is discounted (an SSD load is padded and copied as before). An instance attribute: no upstream class
-        is patched."""
-        plan = getattr(self, "memory_plan", None)
-        original = getattr(plan, "restore_bytes", None)
-        if original is None:
-            return
-
-        def restore_bytes(prompt_cache, token_count, capacity):
-            total = original(prompt_cache, token_count, capacity)
-            if not _shared_prefix_on() or not isinstance(prompt_cache, list):
-                return total
-            types = _extra_defer_types()
-            shared = sum(
-                int(c.kv_nbytes())
-                for c in prompt_cache
-                if type(c) in types and _shareable(c)
-            )
-            if not shared:
-                return total
-            with self.lock:
-                resident = any(
-                    e.prompt_cache is prompt_cache for e in self._exact_cache.values()
-                )
-            return max(0, total - shared) if resident else total
-
-        plan.restore_bytes = restore_bytes  # type: ignore[union-attr]
-
-    def probe_shared_prefix(self, token_ids) -> tuple[int, int]:
-        """``(tokens, K/V bytes)`` of the longest RAM checkpoint that is a strict prefix of ``token_ids`` and whose restore
-        shares its attention rows (no copy: ``YUNSHU_SHARED_PREFIX``); ``(0, 0)`` when none does. Read from metadata only;
-        admission bills a request without these bytes (it holds only its tail, indexer copy and decode rows). Any
-        extra-hash salt matches: the salt differs only for another adapter / media / draft mode, whose rows this
-        undercounts until the lookup refuses them (the live host reading still gates the admission)."""
-        if not _shared_prefix_on():
-            return 0, 0
-        tokens = tuple(map(int, token_ids))
-        n = len(tokens)
-        floor = _qsa_alias_seg_min()
-        types = _extra_defer_types()
-        best = (0, 0)
-        with self.lock:
-            for e in self._exact_cache.values():
-                ids = e.token_ids
-                m = len(ids)
-                if (
-                    m >= n
-                    or m < floor
-                    or m <= best[0]
-                    # cheap probes first: a full compare slices m ids per entry
-                    or int(ids[m - 1]) != tokens[m - 1]
-                    or int(ids[m // 2]) != tokens[m // 2]
-                    or tuple(ids) != tokens[:m]
-                ):
-                    continue
-                kv = sum(
-                    int(c.kv_nbytes())
-                    for c in e.prompt_cache
-                    if type(c) in types and _shareable(c)
-                )
-                if kv:
-                    best = (m, kv)
-        return best
-
-    def admission_diagnostic(self, token_ids, *, mem_est=0, shared_tokens=0, detail=""):
+    def admission_diagnostic(self, token_ids, *, mem_est=0, detail=""):
         """SPEC-67 Stage A: one advisory line for a long request the memory gate is HOLDING —
         where the prompt's longest boundary actually lives, the bytes each tier holds, and why
         the RAM tier gave the billing no discount.
 
         The production shape (12-20 serve_log + yunshu.log): 317/960 requests queued >3 s and
         252 of them with a >99% hit — admission billed a 99.9% hit exactly like a cold prompt
-        (zero "restore as a shared prefix" lines in 12 h: the discount path is gated on
-        YUNSHU_SHARED_PREFIX, off by default) while the previous turn's tip sat in memory as
+        while the previous turn's tip sat in memory as
         write-behind payload ("pending 22693 MiB"), and the request then read the same KV back
         from SSD ("write -> free -> read back -> bill twice"). This logs the three boundaries any
         billing fix has to reason about: (a) the RAM tier — longest strict prefix and why the
@@ -7616,10 +7665,9 @@ class YunshuAPCManager(APCManager):
                 return result
             tokens = tuple(map(int, token_ids))
             prompt_arr = np.asarray(tokens, dtype=np.int64).reshape(-1)
-            flag_on = bool(_shared_prefix_on())
 
             def _prefix_of(m, ids):
-                """Strict-prefix test with probe_shared_prefix's cheap probes first."""
+                """Strict-prefix test with the cheap probes first."""
                 if not (0 < m < n_prompt):
                     return False
                 if (
@@ -7637,7 +7685,6 @@ class YunshuAPCManager(APCManager):
             ram_best = 0
             ram_key = None
             ram_bytes = 0
-            ram_shareable = 0
             ram_ns = set()
             with self.lock:
                 for key, e in self._exact_cache.items():
@@ -7662,13 +7709,6 @@ class YunshuAPCManager(APCManager):
                         ram_bytes = int(_cache_nbytes(e.prompt_cache))
                     except Exception:
                         ram_bytes = 0
-                    if flag_on:
-                        types = _extra_defer_types()
-                        ram_shareable = sum(
-                            int(c.kv_nbytes())
-                            for c in e.prompt_cache
-                            if type(c) in types and _shareable(c)
-                        )
 
             disk = self.disk
             has_disk = isinstance(disk, SpillDiskStore)
@@ -7778,8 +7818,6 @@ class YunshuAPCManager(APCManager):
             # Why the RAM tier missed: the discount path's own gate first, then the residency
             # story from the observation tail (the last 512 lifecycle events), then the budget.
             reasons = []
-            if not flag_on:
-                reasons.append("discount off (YUNSHU_SHARED_PREFIX off)")
             evict_age = None
             evict_reason = None
             store_age = None
@@ -7859,17 +7897,15 @@ class YunshuAPCManager(APCManager):
             )
             logger.info(
                 "APC admission diagnostic (held): %d-token prompt, estimate %.2f GiB after "
-                "discounts (shared-prefix %d tokens)%s | RAM longest %d (%.2f GiB%s, ns %s) "
+                "discounts%s | RAM longest %d (%.2f GiB, ns %s) "
                 "[%s] | in-flight: %d handoff mark(s) longest %d (%.0f MiB pending, %d "
                 "prefix-verified) + %d queued prefix write(s) up to %d (%.0f MiB, ns %s) | SSD "
                 "indexed longest %d (%d files, %.2f GiB, ns %s) | expected tip %d | %s",
                 n_prompt,
                 mem_est / (1 << 30),
-                shared_tokens,
                 f"; {detail}" if detail else "",
                 ram_best,
                 ram_bytes / (1 << 30),
-                f", shareable {ram_shareable / (1 << 30):.2f} GiB" if flag_on else "",
                 _ns(ram_ns),
                 "; ".join(reasons) if reasons else "resident",
                 handoff_marks,
@@ -7892,9 +7928,7 @@ class YunshuAPCManager(APCManager):
                 "prompt_tokens": n_prompt,
                 "ram_longest": ram_best,
                 "ram_bytes": ram_bytes,
-                "ram_shareable": ram_shareable,
                 "ram_ns": sorted(ram_ns),
-                "shared_prefix_flag": flag_on,
                 "handoff_marks": handoff_marks,
                 "handoff_longest": handoff_best,
                 "handoff_bytes": handoff_bytes,
@@ -8126,6 +8160,7 @@ class YunshuAPCManager(APCManager):
                 super().clear()  # block pool + exact cache; it resets stats, restored below
                 self.stats = stats
                 collections.OrderedDict.clear(self._exact_cache)
+            self._forget_adoptions()
             # never nest the two locks: other paths take them in the opposite order
             with self._plock:
                 self._head_keys.clear()
@@ -8191,6 +8226,12 @@ class YunshuAPCManager(APCManager):
         self._span_plans.clear()
         for name in ("_decode_tail_lengths", "_tail_keys", "_standing"):
             self.__dict__.pop(name, None)  # reply-cache memory of entries that are gone
+        self._forget_adoptions()
+
+    def _forget_adoptions(self) -> None:
+        """A cleared cache keeps no adopted entry: a later ``retract_lookup`` must not put one back."""
+        self._hit_undo.clear()
+        self.__dict__.pop("_adopt_retired", None)
 
     def register_console_request(self, ids, request_id) -> None:
         """Link the next checkpoint plan for ``ids`` to ``request_id`` (round driver admission)."""

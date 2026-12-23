@@ -74,6 +74,21 @@ export const clock = (t: number) =>
     minute: "2-digit",
     second: "2-digit",
   }).format(t);
+/** A request's time: the clock today, month, day and minute on another day. The table's column holds no full
+ * date; the tooltip beside it has one. */
+export function requestTime(time: number, now = Date.now()): string {
+  const d = new Date(time);
+  const today = new Date(now);
+  if (
+    d.getFullYear() === today.getFullYear() &&
+    d.getMonth() === today.getMonth() &&
+    d.getDate() === today.getDate()
+  )
+    return clock(time);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getMonth() + 1}/${d.getDate()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
 /** HH:MM, for events where the second adds nothing (a restart, a stale stamp). */
 export const clockShort = (t: number) =>
   dateFormat("clockShort", {

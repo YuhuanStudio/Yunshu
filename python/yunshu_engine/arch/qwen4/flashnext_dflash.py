@@ -17,18 +17,16 @@ from __future__ import annotations
 import json
 import logging
 import time
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
-from yunshu_engine import keyed_sampling, settings
+from yunshu_engine import settings
 from yunshu_engine.arch.qwen4 import flashnext
 from yunshu_engine.arch.qwen35 import dflash_ring, dflash_tree
 from yunshu_engine.arch.qwen35.dflash import DFlashBatch, _plain_guided
 from yunshu_engine.blocks.copy_draft import CopyRows, setting_depth
 from yunshu_engine.blocks.speculative import Proposal, accept
-from yunshu_engine.constrained_spec import masks_every_row
 from yunshu_engine.depth_table import DepthTable
 from yunshu_engine.round_driver.allocate import fair_nodes
 from yunshu_engine.round_driver.spec_round import (
@@ -704,44 +702,9 @@ class FlashNextDFlash(DFlashBatch):
                     draws.append((targets, None, extra))
                     continue
                 drawn = row_logits[None]
-                if r.req.guide is not None and masks_every_row(r.req.guide):
-                    from yunshu_engine.constrained_spec import plan_tree
-                    from yunshu_engine.tool_call_grammar import apply_bitmask
+                from yunshu_engine.round_driver.driver import tree_targets
 
-                    masks = plan_tree(
-                        r.req.guide,
-                        w.reshape(-1).tolist(),
-                        shape.parents_array().tolist(),
-                    )
-                    drawn = apply_bitmask(drawn[0], masks)[None]
-                if r.generic:
-                    from yunshu_engine.round_driver.contracts import window_processed
-
-                    drawn = window_processed(
-                        r.req.processors,
-                        drawn[0],
-                        r.context,
-                        r.generated,
-                        w.reshape(-1).tolist(),
-                        shape.parents_array().tolist(),
-                    )[None]
-                    penalty = None
-                else:
-                    from yunshu_engine.round_driver.contracts import (
-                        static_rows,
-                    )
-
-                    drawn = static_rows(r.req.processors, r.penalty, r.generated, drawn)
-                    penalty = r.penalty
-                targets, lp = keyed_sampling.tree_target_rows(
-                    drawn,
-                    shape,
-                    r.generated,
-                    r.keyed,
-                    SimpleNamespace(logprobs=r.req.logprobs),
-                    penalty,
-                    w,
-                )
+                targets, lp = tree_targets(r, drawn, shape, w)
                 draws.append((targets, lp, None))
             mx.async_eval(*[d[0] for d in draws])
             prof.mark(

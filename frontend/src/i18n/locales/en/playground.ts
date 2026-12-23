@@ -2,6 +2,13 @@ import type zh from "../zh-TW/playground.ts";
 import type { Shape } from "../../types.ts";
 
 const playground: Shape<typeof zh> = {
+  "server.local": "This browser",
+  "server.title": "Stored on the server",
+  "server.scope": "An admin key sees the chats of every key.",
+  "server.delete": "Delete",
+  "server.confirm": "Delete this chat?",
+  "server.confirmDelete": "It is deleted from the server for good.",
+
   "stat.ttft": "Time to first token",
   "stat.cached": "Prefix hit",
   "stat.prompt": "Input",
@@ -38,6 +45,7 @@ const playground: Shape<typeof zh> = {
   "reply.regenerate": "Regenerate",
   "error.imageType": "Choose a PNG, JPEG or WebP image under 8 MB.",
   "error.imageRead": "Could not read the image",
+  "error.memoryWait": "Waiting for memory, tries again in {s} s",
   "error.stopped": "Generation stopped. The partial reply is kept below.",
   "model.groupLoaded": "Loaded",
   "model.groupLoadable": "Available to load",
@@ -104,8 +112,10 @@ const playground: Shape<typeof zh> = {
   "doc.hint":
     "PDF, TXT, MD, CSV or JSON, up to 20 MB. A PDF gives its text; a vision model also gets the page images.",
   "error.docType": "Choose a PDF, TXT, MD, CSV or JSON file under 20 MB.",
-  "composer.unstored": "The last change is not saved yet: this browser refused to store it. It will be tried again.",
-  "composer.note": "Chats are saved in this browser. An answer keeps going when you leave the page.",
+  "composer.unstored":
+    "The last change is not saved yet: this browser refused to store it. It will be tried again.",
+  "composer.note":
+    "Chats are saved in this browser. An answer keeps going when you leave the page.",
   "params.close": "Close generation settings",
   "panel.toggle": "Settings panel",
   "panel.tools": "Tools",
@@ -157,6 +167,10 @@ const playground: Shape<typeof zh> = {
   "params.seed": "Seed",
   "params.more": "More sampling",
   "params.moreSet": "More sampling ({count} set)",
+  "params.keepDefault": "Default for this model",
+  "params.forgetDefault": "Forget default",
+  "params.defaultSaved": "Saved: this model now starts with these parameters.",
+  "params.defaultFailed": "This browser did not let the default be saved.",
   "params.system": "System prompt",
   "code.close": "Close code",
   "code.title": "View code",
@@ -340,8 +354,10 @@ const playground: Shape<typeof zh> = {
   "message.editSave": "Save and send",
   "message.editCancel": "Cancel",
   "composer.drop": "Drop an image or document to attach",
-  "library.history.trimmed": "Storage is full: {count, plural, one {# oldest conversation was removed} other {# oldest conversations were removed}}",
-  "library.history.forked": "This chat was also changed elsewhere; yours is kept as a copy.",
+  "library.history.trimmed":
+    "Storage is full: {count, plural, one {# oldest conversation was removed} other {# oldest conversations were removed}}",
+  "library.history.forked":
+    "This chat was also changed elsewhere; yours is kept as a copy.",
   "library.history.search": "Search conversations",
   "library.history.noMatch": "No conversation matches.",
   "library.history.rename": "Rename {title}",

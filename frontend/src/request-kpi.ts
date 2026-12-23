@@ -1,5 +1,5 @@
 import { t } from "./i18n/index.ts";
-import { number } from "./i18n/format.ts";
+import { number, requestTime } from "./i18n/format.ts";
 
 /** The slice of a finished request the prefix-reuse KPI reads (a `Row` and a recorded entry both fit). */
 export interface HitSource {
@@ -7,6 +7,8 @@ export interface HitSource {
   cached_tokens?: number | null;
   /** Set for embedding / speech / image requests: their tokens are not text prompt tokens. */
   modality?: string;
+  /** Our own probe, not traffic. */
+  internal?: boolean;
 }
 
 export interface PrefixHit {
@@ -28,7 +30,7 @@ export function prefixHit(rows: readonly HitSource[]): PrefixHit {
     count = 0,
     latest: number | null = null;
   for (const r of rows) {
-    if (r.modality) continue;
+    if (r.modality || r.internal) continue;
     const p = r.prompt_tokens ?? 0;
     if (p <= 0) continue;
     count += 1;
@@ -53,4 +55,64 @@ export function prefixHitWindow(hit: PrefixHit, recorded: boolean): string {
       ? t("requests.tile.hitLatest", { value: number(hit.latest, 0) })
       : "")
   );
+}
+
+export interface TtftSource {
+  ttft_ms?: number | null;
+  /** When the request finished, epoch seconds. */
+  t?: number;
+  class?: string;
+  modality?: string;
+  internal?: boolean;
+}
+
+export interface TtftSummary {
+  /** Median time to first token of the requests counted; null when there is none. */
+  median: number | null;
+  /** The counted times, oldest request first (the trend line). */
+  values: number[];
+  /** When the oldest counted request finished, epoch seconds. */
+  since: number | null;
+}
+
+/**
+ * The one definition of the TTFT figure on Overview and Requests: text requests a person waited for, over the
+ * finished requests the console holds. Background requests queue on purpose and our probes are not traffic.
+ */
+export function ttftSummary(rows: readonly TtftSource[]): TtftSummary {
+  const counted = rows
+    .filter(
+      (r) =>
+        !r.modality &&
+        !r.internal &&
+        r.class !== "background" &&
+        r.ttft_ms != null,
+    )
+    .sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
+  const values = counted.map((r) => r.ttft_ms as number);
+  const sorted = [...values].sort((a, b) => a - b),
+    mid = Math.floor(sorted.length / 2);
+  return {
+    median: !sorted.length
+      ? null
+      : sorted.length % 2
+        ? sorted[mid]
+        : (sorted[mid - 1] + sorted[mid]) / 2,
+    values,
+    since: counted.find((r) => r.t != null)?.t ?? null,
+  };
+}
+
+/** The window line under the figure: how many requests, since when, and the newest one's time. */
+export function ttftWindow(
+  ttft: TtftSummary,
+  recorded: boolean,
+  formatMs: (ms: number) => string,
+): string {
+  if (ttft.median == null) return t("requests.tile.noFinished");
+  return t(recorded ? "requests.tile.ttftServer" : "requests.tile.ttftPage", {
+    count: number(ttft.values.length, 0),
+    since: ttft.since == null ? "—" : requestTime(ttft.since * 1000),
+    last: formatMs(ttft.values.at(-1) ?? 0),
+  });
 }

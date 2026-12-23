@@ -1,0 +1,90 @@
+import { SectionCard, type Engine } from "./ui";
+import { Hourglass } from "lucide-react";
+import { elapsed, number } from "./ui";
+import { has, t, tr } from "./i18n/index.ts";
+
+type Wait = {
+  kind: string;
+  id: string;
+  label: string | null;
+  waited_s: number;
+  reason: string;
+};
+
+/** What the engine reports as slow: background work stuck for an hour, and steps down to a slower
+ *  path. Nothing is drawn while there is nothing to report. */
+const fallbackLabels: Record<
+  string,
+  | "apcFullRestore"
+  | "specOffGrammar"
+  | "apcReference"
+  | "specUnsupported"
+  | "mtpHeadMissing"
+  | "dflashUnusable"
+  | "apcLookupFailed"
+  | "apcStoreFailed"
+> = {
+  apc_full_restore: "apcFullRestore",
+  spec_off_for_grammar: "specOffGrammar",
+  apc_reference: "apcReference",
+  spec_unsupported: "specUnsupported",
+  mtp_head_missing: "mtpHeadMissing",
+  dflash_drafter_unusable: "dflashUnusable",
+  apc_lookup_failed: "apcLookupFailed",
+  apc_store_failed: "apcStoreFailed",
+};
+
+export function EngineWaits({ status }: { status: Engine["status"] }) {
+  const raw = status as unknown as {
+    long_waits?: Wait[];
+    fallbacks?: Record<string, number>;
+  } | null;
+  const waits = raw?.long_waits ?? [];
+  const fallbacks = Object.entries(raw?.fallbacks ?? {}).filter(
+    ([, count]) => count > 0,
+  );
+  if (!waits.length && !fallbacks.length) return null;
+  return (
+    <SectionCard icon={Hourglass} title={t("diagnostics.waits.title")}>
+      <div className="space-y-3 text-sm" data-testid="engine-waits">
+        {waits.length > 0 && (
+          <ul className="space-y-1">
+            {waits.map((w) => (
+              <li key={`${w.kind}-${w.id}`} className="break-words">
+                {t("diagnostics.waits.long", {
+                  what: w.label ?? w.id,
+                  time: elapsed(w.waited_s),
+                })}
+                <span className="text-xs text-muted-foreground">
+                  {" · "}
+                  {w.reason}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {fallbacks.length > 0 && (
+          <div>
+            <p className="text-muted-foreground">
+              {t("diagnostics.waits.fallbacks")}
+            </p>
+            <ul className="mt-1 space-y-1">
+              {fallbacks.map(([kind, count]) => (
+                <li key={kind} className="flex justify-between gap-3">
+                  <span className="min-w-0 break-words" title={kind}>
+                    {fallbackLabels[kind]
+                      ? t(`diagnostics.waits.${fallbackLabels[kind]}`)
+                      : has(`diagnostics.fallback.${kind}`)
+                        ? tr(`diagnostics.fallback.${kind}`)
+                        : kind}
+                  </span>
+                  <span className="tabular-nums">{number(count)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </SectionCard>
+  );
+}

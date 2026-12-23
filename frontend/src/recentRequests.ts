@@ -11,6 +11,7 @@ import { requestUnits } from "./model-activity.ts";
 /** One entry of `GET /v1/yunshu/requests/recent` (numbers and enums only, never prompt text). */
 export type RecentEntry = {
   request_id: string;
+  seq?: number;
   t?: number;
   model?: string | null;
   path?: string | null;
@@ -34,6 +35,9 @@ export type RecentEntry = {
   itl_ms?: Row["itl_ms"];
   speculative?: Row["speculative"];
   cancelled?: boolean;
+  class?: string | null;
+  /** True (1 from the console log) for the engine's internal probes. */
+  internal?: boolean | number | null;
   latency?: unknown;
   energy?: unknown;
   /** Non-text requests: the family and what it measured (see model-activity.ts UNIT_KEYS). */
@@ -81,6 +85,8 @@ export function recentToRow(e: RecentEntry): Row {
     id: e.request_id,
     phase: "complete",
     model: e.model ?? undefined,
+    class: e.class ?? undefined,
+    ...(e.internal ? { internal: true } : {}),
     ...requestUnits(e),
     prompt_tokens: e.prompt_tokens ?? undefined,
     cached_tokens: e.cached_tokens ?? undefined,
@@ -126,8 +132,48 @@ export type Recent = {
   supported: boolean | null;
   rows: Row[];
   capacity: number;
+  missed: number;
+  /** Rows were missed that this key cannot count (see `missedBetween`). */
+  missedUncounted?: boolean;
   error: string | null;
 };
+
+export type RecentPage = {
+  data?: RecentEntry[];
+  capacity?: number;
+  missed?: number | null;
+  boot_id?: string;
+  latest_seq?: number;
+};
+
+/**
+ * Rows the ring dropped between two reads; null when some were dropped but this key cannot be told how many (a
+ * restricted view holds only its own rows, so a gap in the sequence numbers says nothing).
+ */
+export function missedBetween(
+  previous: RecentPage | null,
+  current: RecentPage,
+): number | null {
+  if (
+    !previous ||
+    !previous.boot_id ||
+    previous.boot_id !== current.boot_id ||
+    typeof previous.latest_seq !== "number" ||
+    !current.capacity
+  )
+    return 0;
+  if (current.missed === null)
+    return (current.latest_seq ?? 0) - previous.latest_seq > current.capacity
+      ? null
+      : 0;
+  if ((current.data?.length ?? 0) < current.capacity) return 0;
+  const seqs = (current.data ?? [])
+    .map((row) => row.seq)
+    .filter((n): n is number => typeof n === "number");
+  return seqs.length
+    ? Math.max(0, Math.min(...seqs) - previous.latest_seq - 1)
+    : 0;
+}
 
 const POLL_MS = 5000;
 /** One answer may take this long; a wedged engine must not leave the poller waiting for ever. */
@@ -140,7 +186,7 @@ export async function getRecent(
   timeoutMs = FETCH_TIMEOUT_MS,
 ) {
   const pushed = pushedPayload(connection, "/yunshu/requests/recent");
-  if (pushed) return pushed.data as { data?: RecentEntry[]; capacity?: number };
+  if (pushed) return pushed.data as RecentPage;
   const url = new URL(connection.baseUrl.trim());
   const path = url.pathname.replace(/\/+$/, "");
   url.pathname = `${path.endsWith("/v1") ? path : `${path}/v1`}/yunshu/requests/recent`;
@@ -155,27 +201,32 @@ export async function getRecent(
   });
   if (!response.ok)
     throw new ApiError(`HTTP ${response.status}`, response.status);
-  return (await response.json()) as { data?: RecentEntry[]; capacity?: number };
+  return (await response.json()) as RecentPage;
 }
 
-let limited = false;
-const limitedListeners = new Set<() => void>();
+function shared<T>(initial: T) {
+  let value = initial;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => value,
+    set(next: T) {
+      if (next === value) return;
+      value = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
 
 /** The console process says its recorded history is only part of what the engine served. */
-export const historyLimited = {
-  get: () => limited,
-  set(next: boolean) {
-    if (next === limited) return;
-    limited = next;
-    for (const listener of limitedListeners) listener();
-  },
-  subscribe(listener: () => void) {
-    limitedListeners.add(listener);
-    return () => {
-      limitedListeners.delete(listener);
-    };
-  },
-};
+export const historyLimited = shared(false);
+/** Finished requests the console's recorder says it never read, since it started. */
+export const historyMissed = shared(0);
 
 /** Pages of `GET /v1/yunshu/requests/history` (the console process's recorded log), newest first. */
 async function getHistory(
@@ -204,8 +255,10 @@ async function getHistory(
       data?: RecentEntry[];
       next_cursor?: string | null;
       limited?: boolean;
+      missed?: number;
     };
     historyLimited.set(body.limited === true);
+    historyMissed.set(body.missed ?? 0);
     if (Array.isArray(body.data)) out.push(...body.data);
     before = body.next_cursor ?? null;
     if (!before) break;
@@ -275,6 +328,7 @@ export function useRecentRequests(
       supported: null,
       rows: [],
       capacity: 512,
+      missed: 0,
       error: null,
     },
   );
@@ -286,6 +340,9 @@ export function useRecentRequests(
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const staleness = createHistoryTracker();
+    let previous: RecentPage | null = null;
+    let missed = 0,
+      uncounted = false;
     const loadHistory = () => {
       staleness.started();
       return (
@@ -315,6 +372,10 @@ export function useRecentRequests(
       try {
         const body = await getRecent(connection, controller.signal);
         if (controller.signal.aborted) return;
+        const gap = missedBetween(previous, body);
+        if (gap === null) uncounted = true;
+        else missed += gap;
+        previous = body;
         const data = Array.isArray(body.data) ? body.data : [];
         const ring = data.filter((e) => e?.request_id).map(recentToRow);
         const ids = new Set(ring.map((r) => r.id));
@@ -326,6 +387,8 @@ export function useRecentRequests(
           // the recorded log fills in what finished before the ring (or before this page opened)
           rows: [...ring, ...historyRef.current.filter((r) => !ids.has(r.id))],
           capacity: body.capacity ?? 512,
+          missed,
+          missedUncounted: uncounted,
           error: null,
         });
       } catch (e) {

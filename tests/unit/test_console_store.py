@@ -189,6 +189,8 @@ def test_requests_hold_metadata_only(tmp_path):
             "images",
             "docs",
             "pages",
+            "class",
+            "internal",
         ]
     )
     s = mk(tmp_path)
