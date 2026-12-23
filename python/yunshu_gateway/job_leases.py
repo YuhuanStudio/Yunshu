@@ -59,7 +59,7 @@ def long_waits(jobs: ExternalJobs) -> list[dict[str, Any]]:
     """Background work that has made no progress for ``LONG_WAIT_S``: it gives way to the user without a bound, so a wait
     this long has to be visible. Jobs outside the server that wait for their grant or are stopped, and background
     requests that wait for their first token or their next one."""
-    found = []
+    found: list[tuple[str, str, str | None, float, str]] = []
     now = time.time()
     for lease in jobs.leases():
         since = lease.waits_since()
