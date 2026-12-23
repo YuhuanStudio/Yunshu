@@ -2280,8 +2280,8 @@ class BatchRunner(SliceHost):
             head = list(_keys(prev)) + list(prev.generated[:1])
             follows = (
                 # another salt or adapter cannot read this reply: it must not leave it standing for itself
-                job.cache_salt == prev.cache_salt
-                and job.adapter == prev.adapter
+                getattr(job, "cache_salt", None) == getattr(prev, "cache_salt", None)
+                and getattr(job, "adapter", None) == getattr(prev, "adapter", None)
                 and len(_keys(job)) > len(head)
                 and list(_keys(job)[: len(head)]) == head
             )
@@ -2417,7 +2417,7 @@ class BatchRunner(SliceHost):
         now = state() if state is not None else None
         if now is None or getattr(job, "adopt_state", None) != now:
             # a salted request adopts only from its own namespaces; unsalted ones keep the salt-blind probe
-            salts = self._job_salts(job) if job.cache_salt else None
+            salts = self._job_salts(job) if getattr(job, "cache_salt", None) else None
             job.adopt_probe = (
                 probe(_keys(job), salts=salts) if salts else probe(_keys(job))
             )

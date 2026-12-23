@@ -613,7 +613,8 @@ async def summarize_history(
             cut = bounds[lo - 1]
         if progress:
             progress(n, MAX_SUMMARY_PASSES)
-        text, u = await summarize(request, model, build(cut), ctools, cache_salt)
+        salted = {"cache_salt": cache_salt} if cache_salt else {}
+        text, u = await summarize(request, model, build(cut), ctools, **salted)
         _add_usage(usage, u)
         pending = pending[cut:]
         if not pending:
