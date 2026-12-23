@@ -852,8 +852,9 @@ therefore changes four things at the root.
 4. **A PASS needs power.** "No significant loss seen" in too few tokens is INCONCLUSIVE. A path passes only when the 95 % upper limit of its loss, in KLD and in top-1
    agreement, is under the path's margin, and the single-row decode paths that differ must also pass together under a tighter one. Every verdict prints both limits: what
    it excludes, and the smallest loss it would have failed four times in five.
-5. **Every verdict carries its own positive control.** The base's own records with their logits scaled by 0.985 and 0.97 (computed from the stored top-K, no GPU) must
-   FAIL. If they do not, the comparison could not have seen a loss, and it is INCONCLUSIVE.
+5. **Every verdict carries its own positive controls**, computed from the base's stored records (no GPU): logits x 0.985 and x 0.97 on the prefill paths, logits
+   x 0.95 on the decode paths together (+10 % KLD, the margin), and another first choice on 2 % of the tokens of both. They must FAIL. If one does not, the comparison
+   could not have seen such a loss, and it is INCONCLUSIVE. Concurrent rows and the cache paths have no control of their own; there only the margin protects.
 
 A path whose records are bit-identical to the base's passes as such (no NaN from a zero variance).
 
@@ -877,6 +878,20 @@ every window cold and in one piece, scored at every position; every path joins i
 reference's (a retokenized prompt is an error, not a silent mismatch). The capture hooks (`scripts/kldcap/qhooks.py`) force the true continuation as every
 draw, so rows and verify windows are teacher-forced; engagement checks (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
 show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier), on rows decoding together in the concurrent cell, and, on a tree that has `YUNSHU_SHARED_PREFIX`, on the shared-restore counter being above zero; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
+
+### Short prompts: a restore against the same prompt in one span
+
+The other cache paths restore 832 tokens or more of plain text and compute about 1,000 behind the cut. An everyday turn restores a system prompt or a tool list and computes 1 to
+300 tokens. There a prompt computed in two spans gave another first token than in one span (B-522), in every version, and every verdict was a PASS: a verdict compares two
+versions, and both had it. `scripts/kldcap/qshort.py` asks 48 conversations of three turns (`scripts/data/quality_short.jsonl`, 80 to 3,800 tokens, half with tool definitions),
+once cold and once through a prefix cache set up as in production: each turn, then the same turn again. The server chooses the cuts. They are judged twice:
+
+* **candidate against base**: `short_cold`, `short_restore` (the same prompt again), `short_turn` (the next turn), `short_decode`;
+* **each arm against itself**: what was computed behind a cut against the same positions in one span, both against fp32. `:span` is the mean over all tokens behind the cut
+  (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
+  conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
+
+Two more capture jobs per arm and two for the reference, in directories of their own: the captures of the other paths are not repeated.
 
 ### The change must have run
 
@@ -918,11 +933,15 @@ The rule is `scripts/kldcap/qrule.py`. Measured on stored captures of Qwen4-35B-
 | single-row decode paths that differ, together (`decode_pooled`) | t > 3.5 | 10 % / 1.0 |
 | `rows`, `apc_shared_decode` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
 
-* **3.5.** About 110 cells at a 5 % false-FAIL rate need 3.3 if they are normal. On 420 ordered pairs of 21 neutral arms per path, 18 of 3,780 path comparisons fail (at
+* **3.5.** About 110 cells at a 5 % false-FAIL rate need 3.3 if they are normal. In practice a change that moves every token fails about 1 time in 10 without being
+  worse (0.1 to 2.7 % per path), one that moves few tokens almost never. On 420 ordered pairs of 21 neutral arms per path, 18 of 3,780 path comparisons fail (at
   most 8 of 420 on one path, `apc_prefill`), and all 43 stored neutral captures pass every path against their base.
 * **SE x 1.6 for concurrent rows.** Which decode step the four rows join varies from run to run: 101 captures that agree bit for bit on the other paths hold 50 different
   `rows` records, and two source trees captured twice gave two records each. The spread of their differences is up to 1.6 times the bootstrap SE. Of 2,450 such pairs none
   fails and 84 are INCONCLUSIVE.
+* **What a PASS on one decode path means: no broad loss of 25 %.** A loss that sits in a few texts can hide: with a true loss at the margin a path still passes in 9 to 18 %
+  of cases when it is all in 1 % of the tokens, and in 19 to 41 % when it is all in one stretch of text in ten (prefill paths 0 to 9 %). What the texts do not
+  contain cannot be seen. The decode paths together (6 and 14 %) and the release level (more texts) are the protection.
 * **The margins are a decision**, not a measurement: what a PASS promises. For scale, one middle layer's scales rounded to 3 mantissa bits costs 22 to 43 % KLD and 0.3 to 1.4 points.
 
 Until 12-22 the threshold was a critical value taken from the neutral arms: the largest `t` of any pair, times a factor computed from that same pair. One `rows` record that
@@ -946,6 +965,13 @@ What a change that perturbs every token (another attention kernel, another numer
 
 A change that only reorders a reduction moves far fewer tokens and is seen at well under 1 %. More decode tokens (more windows, not more steps of the same two texts) are what
 lowers the decode rows of this table.
+
+**Two levels.** `--level release` scores 6,000 to 20,000 decode tokens per path (more steps, more windows, the 65K window cut at five depths) and holds every single decode
+path to 10 % / 1 point. It costs about 15 GPU minutes per arm on Qwen4-35B-A3B instead of 7; the reference serves both levels.
+
+**The long-term anchor.** Each change is compared with the one before it, so losses under the limit could add up. Every verdict therefore also compares the candidate
+with one arm that does not move (`scripts/data/quality_anchor.json`: 2026-12-10, `b783ed4f9c84`), on the positions both scored, at no GPU cost. Worse than the anchor means
+no PASS. A release needs the comparison, and it must exclude a loss too. The anchor's records are checked against a digest; moving the anchor is a commit.
 
 | positive control | paths FAILed |
 |---|---|

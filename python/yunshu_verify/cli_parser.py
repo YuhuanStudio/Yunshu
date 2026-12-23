@@ -417,6 +417,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     qu_.add_argument("--priority", type=int, default=1)
     qu_.add_argument(
+        "--level",
+        choices=("change", "release"),
+        default="change",
+        help="release: enough decode tokens to hold every single decode path to 10 %% KLD / 1 point instead of 25 %% / 2 (about 15 GPU minutes per arm on Qwen4-35B-A3B), and the comparison with the long-term anchor is required",
+    )
+    qu_.add_argument(
         "--env",
         action="append",
         default=[],

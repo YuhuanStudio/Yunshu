@@ -22,7 +22,8 @@ class RecordError(RuntimeError):
     pass
 
 
-STRATA = [*DOMAINS, "long"]
+STRATA = [*DOMAINS, "long", "tools", "chat"]
+TEXT_STRIDE = 1_000_000  # ``ArmScores.text``: window index x this + block of positions
 
 
 def load_ref(directory: Path) -> dict[str, metrics.Window]:
@@ -89,7 +90,7 @@ def scores(
         blocks.append(wi * 1_000_000 + p_ok // qstats.BLOCK)
         labels.append(np.full(len(p_ok), strata.index(stratum_of(wid)), dtype=np.int64))
         keys.append(wi * 10_000_000 + p_ok)
-        texts.append(text_of[ref_wid(wid)] * 1_000_000 + p_ok // qstats.BLOCK)
+        texts.append(text_of[ref_wid(wid)] * TEXT_STRIDE + p_ok // qstats.BLOCK)
     if not klds:
         raise RecordError("no records")
     return qstats.ArmScores(
@@ -110,14 +111,23 @@ def align(
     assert a.keys is not None and b.keys is not None
     if np.array_equal(a.keys, b.keys):
         return a, b
-    common = np.intersect1d(a.keys, b.keys)
-    if len(common) < TOKEN_FLOOR * max(len(a), len(b)):
+    x, y = common(a, b)
+    if len(x) < TOKEN_FLOOR * max(len(a), len(b)):
         raise RecordError(
-            f"the arms share only {len(common)} of {len(a)} / {len(b)} scored tokens"
+            f"the arms share only {len(x)} of {len(a)} / {len(b)} scored tokens"
         )
+    return x, y
+
+
+def common(
+    a: qstats.ArmScores, b: qstats.ArmScores
+) -> tuple[qstats.ArmScores, qstats.ArmScores]:
+    """The tokens both arms scored, however few (two capture levels of one path)."""
+    assert a.keys is not None and b.keys is not None
+    shared = np.intersect1d(a.keys, b.keys)
     out = []
     for s in (a, b):
-        m = np.isin(s.keys, common)
+        m = np.isin(s.keys, shared)
         out.append(
             qstats.ArmScores(
                 s.kld[m],

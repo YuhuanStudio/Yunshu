@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import REPO_ROOT, abkld, diffrun, paths, refcache
+from . import REPO_ROOT, abkld, diffrun, paths, quality_short, refcache
 from .abrun import Arm, resolve_arm
 from .gpuq import Gpuq, InfraError
 
@@ -121,6 +121,10 @@ class Ctx:
     plan_sha: str = (
         ""  # fingerprint of the qplan source; part of every run id (see run())
     )
+    level: str = "change"  # how much is captured (scripts/kldcap/qlevel.py)
+    ref_plan: str = (
+        ""  # the reference scores every position of the windows: it serves every level
+    )
     label: str = "quality"  # prefix of the capture jobs' gpuq labels
     jobs: dict = field(default_factory=dict)  # job id -> description
 
@@ -181,6 +185,8 @@ def _argv(
         "--variants",
         ",".join(spec.variants),
     ]
+    if ctx.level != "change" and server != "ref":
+        argv += ["--level", ctx.level]
     if spec.arm.python:
         argv += ["--python", spec.arm.python]
     for k, v in sorted(spec.env.items()):
@@ -321,7 +327,7 @@ def ensure_ref(ctx: Ctx, base: Arm, env: dict | None = None) -> Path:
                     refcache.runtime_id(base.python),
                     ctx.corpus_sha,
                     ctx.ref_shards,
-                    ctx.plan_sha,
+                    ctx.ref_plan or ctx.plan_sha,
                     *([sorted(env.items())] if env else []),
                 ]
             ).encode()
@@ -539,6 +545,22 @@ def chosen_neutral(names: str) -> tuple[tuple[Any, ...], ...]:
     return tuple(known[n] for n in want)
 
 
+ANCHORS = REPO_ROOT / "scripts" / "data" / "quality_anchor.json"
+
+
+def anchor_of(ctx: Ctx, qrule) -> tuple[dict, Path] | str:
+    """The fixed long-term reference arm of this model and its records, or why there is none."""
+    entry = json.loads(ANCHORS.read_text()).get(ctx.model.name)
+    if entry is None or entry["corpus"] != ctx.corpus_sha:
+        return f"no long-term anchor for {ctx.model.name} on this corpus"
+    records = ROOT / entry["records"]
+    if not records.is_dir():
+        return f"the anchor's records are gone: {records}"
+    if qrule.digest(records) != entry["digest"]:
+        return f"the anchor's records changed: {records}"
+    return entry, records
+
+
 def refuse_dependency_mismatch(*specs) -> None:
     """Fail closed on a dependency change (12-17: line/deps-sync pins MLX 9898e9925 + mlx-vlm 0.8.4; its captures ran in the
     shared venv's MLX 14dc9c673 / mlx-vlm 0.8.1 and judged bit-identical, a verdict about nothing). An arm whose tree pins
@@ -566,7 +588,12 @@ def run(a) -> int:
     # the plan fingerprint goes into every run id: a STEPS/window edit must not reuse captures that
     # scored a different set of tokens (both arms run this one plan -- the harness comes from the
     # submitting tree -- so the id changes for ref, base and cand alike)
-    plan_sha = hashlib.sha256(Path(qplan.__file__).read_bytes()).hexdigest()[:16]
+    plan = Path(qplan.__file__).read_bytes()
+    ref_plan = plan_sha = hashlib.sha256(plan).hexdigest()[:16]
+    level = getattr(a, "level", None) or "change"
+    if level != "change":
+        levels = Path(qplan.__file__).with_name("qlevel.py").read_bytes()
+        plan_sha = hashlib.sha256(plan + levels).hexdigest()[:16]
     ctx = Ctx(
         model,
         abkld.checkpoint_identity(model),
@@ -576,6 +603,8 @@ def run(a) -> int:
         a.priority,
         a.timeout,
         plan_sha=plan_sha,
+        level=level,
+        ref_plan=ref_plan,
         label=getattr(a, "label", None) or "quality",
     )
     if "quality" not in ctx.label:
@@ -648,6 +677,10 @@ def run(a) -> int:
     ref_root = ensure_ref(ctx, base_arm, everywhere)
     for spec in need:
         ensure(ctx, spec, only)
+    short = cand is not None and (not only or "short" in only)
+    if short:
+        assert cand is not None
+        quality_short.ensure(ctx, ref_root, [base, cand])
     if ctx.jobs and a.no_wait:
         print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
         return EXIT["PENDING"]
@@ -658,7 +691,12 @@ def run(a) -> int:
     try:
         ref = qjudge.load_ref(ref_root)
         dirs = {s.name: s.dir(ctx) for s in need}
-        bad, health = capture_health(ctx.gq, [ref_root, *dirs.values()])
+        beside = (
+            [quality_short.beside(d) for d in (ref_root, *dirs.values())]
+            if short
+            else []
+        )
+        bad, health = capture_health(ctx.gq, [ref_root, *dirs.values(), *beside])
         if bad:
             print(
                 "INCONCLUSIVE: "
@@ -674,7 +712,17 @@ def run(a) -> int:
                 a, ctx, ref, dirs, base, neutral, controls, qjudge, qrule
             )
         assert cand is not None  # only --calibrate / --controls run without one
-        return judge_candidate(a, ctx, ref, dirs, qjudge, qrule, base=base, cand=cand)
+        return judge_candidate(
+            a,
+            ctx,
+            ref,
+            dirs,
+            qjudge,
+            qrule,
+            base=base,
+            cand=cand,
+            short_ref=beside[0] if short else None,
+        )
     except (qjudge.RecordError, RuntimeError) as exc:
         print(f"INCONCLUSIVE: {exc}")
         return EXIT["INCONCLUSIVE"]
@@ -753,7 +801,15 @@ def controls_report(ref, dirs, controls, cache, qjudge, qrule, boot) -> None:
 
 
 def judge_candidate(
-    a, ctx: Ctx, ref, dirs, qjudge, qrule, base: ArmSpec, cand: ArmSpec
+    a,
+    ctx: Ctx,
+    ref,
+    dirs,
+    qjudge,
+    qrule,
+    base: ArmSpec,
+    cand: ArmSpec,
+    short_ref: Path | None = None,
 ) -> int:
     noise = noise_file(ctx)
     if not noise.is_file():
@@ -786,18 +842,29 @@ def judge_candidate(
             continue
         cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
         pairs[p] = (sb, sc)
-        j = qrule.judge(cmp, p)
+        j = qrule.judge(cmp, p, ctx.level)
         why = engaged(p, eng_c, need_shared=shared) or engaged(p, eng_b)
         if why and j.verdict != "FAIL":
             j.verdict, j.reason = "INCONCLUSIVE", why
         per[p] = dict(verdict=j.verdict, cmp=cmp, reason=j.reason, judged=j.doc())
     together = qrule.pooled(pairs, boot=a.boot)
     if together is not None:
-        j = qrule.judge(together, qrule.POOLED)
+        j = qrule.judge(together, qrule.POOLED, ctx.level)
         per[qrule.POOLED] = dict(
             verdict=j.verdict, cmp=together, reason=j.reason, judged=j.doc()
         )
     reasons = []
+    brief: dict = {}
+    if short_ref is None:
+        per["short"] = dict(verdict="INCONCLUSIVE", reason="not captured")
+    else:
+        brief = quality_short.judge(
+            short_ref,
+            {n: quality_short.beside(dirs[n]) for n in ("base", "cand")},
+            a.boot,
+        )
+        per |= brief["paths"]
+        reasons += quality_short.reasons(brief, ctx.level)
     if not checked["ok"]:
         reasons.append(
             "the verdict rule does not hold on this model: "
@@ -809,12 +876,33 @@ def judge_candidate(
         for name, x in controls.items()
         if not x["ok"]
     ]
+    anchor = anchor_of(ctx, qrule)
+    old: dict = {}
+    if isinstance(anchor, str):
+        if ctx.level == "release":
+            reasons.append(f"a release needs the long-term comparison: {anchor}")
+    else:
+        old = qrule.since(ref, anchor[1], dirs["cand"], boot=a.boot)
+        since = f"{anchor[0]['name']} ({anchor[0]['commit']})"
+        worse = [p for p, (_, j) in old.items() if j.verdict == "FAIL"]
+        if worse:
+            reasons.append(
+                f"worse than the long-term anchor {since} on {', '.join(worse)}: losses that passed one by one add up"
+            )
+        unsure = [p for p, (_, j) in old.items() if j.verdict == "INCONCLUSIVE"]
+        if unsure and ctx.level == "release":
+            reasons.append(
+                f"a loss since the long-term anchor {since} is not excluded on {', '.join(unsure)}"
+            )
     overall = max((r["verdict"] for r in per.values()), key=lambda v: RANK[v])
     # PASS also needs the captures to have run the change (diffrun.py); FAIL stands whatever ran
     ran = diffrun.judge(
         base.arm.path,
         cand.arm.path,
-        dirs["cand"],
+        [
+            dirs["cand"],
+            *([quality_short.beside(dirs["cand"])] if short_ref else []),
+        ],
         records_differ=any(
             "cmp" in r and not r["cmp"]["identical"] for r in per.values()
         ),
@@ -832,6 +920,17 @@ def judge_candidate(
     if overall == "PASS" and reasons:
         overall = "INCONCLUSIVE"
     report(a, ctx, per, overall, eng_c, controls, qrule)
+    print(
+        anchor
+        if isinstance(anchor, str)
+        else f"since the long-term anchor {since}: "
+        + "  ".join(
+            f"{p} {'identical' if m['identical'] else j.verdict + ' (loss below ' + _loss(j.upper) + ')'}"
+            for p, (m, j) in old.items()
+        )
+    )
+    if brief:
+        print("\n".join(quality_short.lines(brief)))
     print("\n".join(diffrun.lines_of(ran)))
     for why in reasons:
         print(f"{overall}: {why}")
@@ -849,6 +948,19 @@ def judge_candidate(
                 plan=ctx.plan_sha,
                 noise=noise.name,
                 rule=qrule.VERSION,
+                level=ctx.level,
+                short_prompts={k: brief[k] for k in ("self", "restored")}
+                if brief
+                else None,
+                anchor=anchor
+                if isinstance(anchor, str)
+                else dict(
+                    anchor[0],
+                    paths={
+                        p: dict(j.doc(), base=m["base"], cand=m["cand"])
+                        for p, (m, j) in old.items()
+                    },
+                ),
                 reasons=reasons,
                 positive_controls=controls,
                 at=time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -879,7 +991,7 @@ def report(
     a, ctx: Ctx, per: dict, overall: str, eng: dict, controls: dict, qrule
 ) -> None:
     print(
-        f"quality {overall}  model={ctx.model.name}  base={a.base} cand={a.cand}{'+' + a.cand_mode if a.cand_mode != 'base' else ''}"
+        f"quality {overall}  model={ctx.model.name}  level={ctx.level}  base={a.base} cand={a.cand}{'+' + a.cand_mode if a.cand_mode != 'base' else ''}"
     )
     print(
         f"rule {qrule.VERSION}: FAIL above t {qrule.C} and {100 * qrule.FLOOR:.1f} % of the path's KLD; PASS only when the 95 % limit of the loss is under the margin"

@@ -1,0 +1,295 @@
+"""The short conversations of the quality gate (scripts/kldcap/qshort.py), its release level (qlevel.py) and its long-term anchor (qrule.since)."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from kldcap import metrics, qjudge, qlevel, qplan, qrule, qshort  # noqa: E402
+
+from yunshu_verify import quality_short  # noqa: E402
+
+K = 32
+
+
+class Bytes:
+    """A tokenizer whose tokens are the characters: every prefix of a text is a prefix of its tokens."""
+
+    def encode(self, text, add_special_tokens=False):
+        return [ord(c) for c in text]
+
+    def decode(self, ids):
+        return "".join(map(chr, ids))
+
+
+# ---- what is asked ----
+
+
+def test_every_turn_is_asked_and_the_reply_is_forced_without_its_end():
+    rows, _ = qshort.corpus()
+    assert len(rows) == 48 and {r["group"] for r in rows} == {"tools", "chat"}
+    for conv in rows[:6]:
+        a, b, c = qshort.prompts(Bytes(), conv)
+        assert a.text.endswith("</think>\n\n") and b.text.startswith(a.text)
+        assert c.text.startswith(b.text) and a.wid == f"{conv['id']}@a"
+        for r in (a, b, c):
+            said = conv["text"][r.prompt_len :].split(qshort.END)[0]
+            assert Bytes().decode(r.forced) == said[: qshort.STEPS + 1]
+            assert r.record_prefill and r.max_tokens == len(r.forced) >= 2
+
+
+def test_the_cold_server_asks_once_and_the_warm_one_continues_and_repeats():
+    rows = qshort.corpus()[0][:2]
+    cold = qshort.build(Bytes(), rows, "G")
+    assert [g.name for g in cold] == ["shortcold"] * 6
+    warm = qshort.build(Bytes(), rows, "H")
+    assert [g.name for g in warm] == ["shortturn", "shortagain"] * 6
+    first = [g.reqs[0] for g in warm if g.name == "shortturn"]
+    # turn 1 fills the cache: it restores nothing, so nothing of it is scored
+    assert [r.seed for r in first] == [True, False, False] * 2
+    assert [r.record_prefill for r in first] == [False, True, True] * 2
+    assert all(g.reqs[0].text == h.reqs[0].text for g, h in zip(warm[::2], warm[1::2], strict=True))  # fmt: skip
+
+
+def test_a_warm_server_that_restores_nothing_fails_the_capture():
+    ok = {str(i): dict(cached=64) for i in range(19)}
+    qshort.warm_check({**ok, "x": dict(cached=0)})
+    with pytest.raises(RuntimeError, match="restored"):
+        qshort.warm_check({**ok, **{f"x{i}": dict(cached=0) for i in range(9)}})
+    with pytest.raises(RuntimeError):
+        qshort.warm_check({})
+
+
+# ---- one arm against itself ----
+
+
+def _world(seed=0, convs=48, n=600, vocab=300):
+    """Reference windows, and a function that writes one arm's records at the turns of every conversation."""
+    rng = np.random.default_rng(seed)
+    ref, truth = {}, {}
+    for i in range(convs):
+        lg = rng.normal(size=(n, vocab)) * 2.0
+        lg[np.arange(n), rng.integers(0, vocab, n)] += 7
+        wid = f"{('tools', 'chat')[i % 2]}-{i:02d}"
+        nxt = rng.integers(0, vocab, n)
+        truth[wid] = (lg, nxt)
+        ref[wid] = _window(lg, nxt)
+    return rng, ref, truth
+
+
+def _record(lg, nxt, at):
+    lp = lg - np.log(np.exp(lg).sum(1))[:, None]
+    ids = np.argsort(-lp, axis=1)[:, :K]
+    return dict(
+        pos=at.astype(np.int32),
+        ids=ids.astype(np.int32),
+        lp=np.take_along_axis(lp, ids, 1).astype(np.float32),
+        next_lp=lp[np.arange(len(at)), nxt].astype(np.float32),
+        tokens=nxt.astype(np.int32),
+        width=np.ones(len(at), np.int8),
+    )
+
+
+def _window(lg, nxt):
+    r = _record(lg, nxt, np.arange(len(nxt)))
+    return metrics.Window(r["ids"], r["lp"], r["next_lp"], r["tokens"])
+
+
+def _arm(root: Path, rng, truth, span_noise=0.0, last_noise=0.0):
+    """``span_noise``: what computing behind a cut does to every token there; ``last_noise``: to the prompt's last token."""
+    for wid, (lg, nxt) in truth.items():
+        for letter, cut in zip("abc", (150, 300, 450), strict=True):
+            served = lg[:cut] + rng.normal(0, 0.05, lg[:cut].shape)
+            for path, start in (("short_cold", 0), ("short_restore", cut - 40), ("short_turn", cut - 120)):  # fmt: skip
+                if path == "short_turn" and letter == "a":
+                    continue
+                at = np.arange(start, cut)
+                rec = served[at].copy()
+                if (
+                    path != "short_cold"
+                ):  # a computation of its own, as good as the cold one unless damaged
+                    rec = lg[at] + rng.normal(0, 0.05, rec.shape)
+                    rec += rng.normal(0, span_noise, rec.shape)
+                    rec[-1] += rng.normal(0, last_noise, rec[-1].shape)
+                for p, r in (
+                    (path, _record(rec, nxt[at], at)),
+                    (f"{path}_decode", _record(lg[cut : cut + 16] + rng.normal(0, 0.05, (16, lg.shape[1])), nxt[cut : cut + 16], np.arange(cut, cut + 16))),
+                ):  # fmt: skip
+                    d = root / "X" / "id" / p
+                    d.mkdir(parents=True, exist_ok=True)
+                    np.savez(d / f"{wid}@{letter}.npz", **r)
+    (root / "H").mkdir(parents=True, exist_ok=True)
+    (root / "H" / "_cells.json").write_text(
+        json.dumps({"a": dict(cached=64), "b": dict(cached=192), "device": "m5"})
+    )
+    return root
+
+
+def test_a_sound_restore_passes_against_the_same_prompt_in_one_span(tmp_path):
+    rng, ref, truth = _world()
+    got = qshort.consistency(ref, _arm(tmp_path / "a", rng, truth), boot=200)
+    assert set(got) == {f"{p}:{w}" for p in qshort.WARM for w in ("span", "answer")}
+    assert {j.verdict for _, j in got.values()} == {"PASS"}, {
+        p: (j.verdict, j.reason) for p, (_, j) in got.items()
+    }
+
+
+def test_a_restore_that_changes_only_the_first_token_of_the_answer_fails(tmp_path):
+    """B-522: the damage sits on the last token of the prompt; a mean over the tokens behind the cut dilutes it."""
+    rng, ref, truth = _world()
+    got = qshort.consistency(ref, _arm(tmp_path / "a", rng, truth, last_noise=1.5), 200)
+    assert got["short_restore:answer"][1].verdict == "FAIL"
+    assert got["short_turn:answer"][1].verdict == "FAIL"
+    assert got["short_restore:answer"][0]["between"]["median"] > 0.1
+
+
+def test_a_restore_that_damages_the_whole_tail_fails(tmp_path):
+    rng, ref, truth = _world()
+    got = qshort.consistency(ref, _arm(tmp_path / "a", rng, truth, span_noise=0.6), 200)
+    assert got["short_restore:span"][1].verdict == "FAIL"
+
+
+def test_a_defect_both_arms_have_is_printed_and_stops_only_a_release(tmp_path):
+    rng, ref, truth = _world()
+    bad = {"last_noise": 1.5}
+    dirs = {n: _arm(tmp_path / n, rng, truth, **bad) for n in ("base", "cand")}
+    good = _arm(tmp_path / "good", rng, truth)
+
+    def doc(base):
+        arms = {"base": base, "cand": dirs["cand"]}
+        return dict(
+            self={
+                n: {
+                    p: dict(verdict=j.verdict, cmp=c, reason=j.reason, judged=j.doc())
+                    for p, (c, j) in qshort.consistency(ref, d, 200).items()
+                }
+                for n, d in arms.items()
+            },
+            restored={n: quality_short.restored(d) for n, d in arms.items()},
+        )
+
+    standing = doc(dirs["base"])
+    assert quality_short.reasons(standing, "change") == []
+    assert quality_short.reasons(standing, "release")
+    assert any("STANDING DEFECT" in x for x in quality_short.lines(standing))
+    fresh = doc(good)
+    assert any("base does not" in r for r in quality_short.reasons(fresh, "change"))
+    assert fresh["restored"]["cand"] == dict(requests=2, none=0, least=64, median=192)
+
+
+def test_candidate_against_base_covers_every_short_path_and_resamples_conversations(
+    tmp_path,
+):
+    rng, ref, truth = _world()
+    a, b = (_arm(tmp_path / n, rng, truth) for n in ("a", "b"))
+    got = qshort.against(ref, a, b, 200)
+    assert set(got) == set(qshort.PATHS)
+    assert {j.verdict for _, j in got.values()} == {"PASS"}
+    x, _ = qshort.pair(ref, *(qshort.records(d, "short_decode") for d in (a, b)))
+    assert len(np.unique(x.block)) == len(truth)
+    assert len(qshort.records(a, "short_decode")) == 48 * 8
+
+
+def test_the_suite_has_directories_of_its_own():
+    d = quality_short.beside(Path("/store/abc"))
+    assert d.parent == Path("/store") and d.name == f"abc.short-{qshort.sha()}"
+
+
+# ---- the release level ----
+
+
+def _windows():
+    text = "".join(chr(33 + (i * 7) % 90) for i in range(2048))
+    rows = [dict(id=f"{g}-{i}", group=g, text=text) for g in qplan.DOMAINS for i in range(7)]  # fmt: skip
+    long = "".join(chr(33 + (i * 11) % 90) for i in range(65000))
+    return [*rows, dict(id="long-0", group="long", text=long[:17000]), dict(id="long-1", group="long", text=long)]  # fmt: skip
+
+
+def _tokens(groups):
+    return sum(len(r.forced) - 1 for g in groups for r in g.reqs if not r.seed)
+
+
+def test_the_release_level_scores_more_decode_tokens_and_leaves_the_plan_alone():
+    rows, tok = _windows(), Bytes()
+    steps, domains = dict(qplan.STEPS), dict(qplan.PER_DOMAIN)
+    for kind, least in (("plain", 19000), ("apc", 9000), ("spec", 7000), ("long", 6000), ("apclong", 6000)):  # fmt: skip
+        small = _tokens(qlevel.build(tok, rows, kind))
+        assert small == _tokens(qplan.build(tok, rows, kind))
+        assert _tokens(qlevel.build(tok, rows, kind, "release")) >= least > small
+    assert (steps, domains) == (qplan.STEPS, qplan.PER_DOMAIN)
+    with pytest.raises(ValueError, match="no capture level"):
+        qlevel.build(tok, rows, "plain", "huge")
+
+
+def test_the_extra_long_cuts_are_prefixes_whose_prefill_is_not_scored_twice():
+    groups = qlevel.build(Bytes(), _windows(), "long", "release")
+    reqs = {r.wid: r for g in groups for r in g.reqs}
+    assert set(reqs) == {"long-0", "long-1", *(f"long-1@{x}" for x in "bcde")}
+    assert [w for w, r in reqs.items() if r.record_prefill] == ["long-0", "long-1"]
+    for w, r in reqs.items():
+        assert qplan.ref_wid(w) in ("long-0", "long-1")
+        assert r.ids == reqs[qplan.ref_wid(w)].ids[: r.prompt_len]
+
+
+# ---- the long-term anchor ----
+
+
+def _short_loss(tmp_path, name, rng, truth, scale=1.0, tail=None):
+    d = tmp_path / name / "A" / "id" / "long_prefill"
+    d.mkdir(parents=True)
+    for wid, (lg, nxt) in truth.items():
+        at = np.arange(0 if tail is None else len(nxt) - tail, len(nxt))
+        lgs = lg[at] * scale + rng.normal(0, 0.05, lg[at].shape)
+        np.savez(d / f"{wid}.npz", **_record(lgs, nxt[at], at))
+    return tmp_path / name
+
+
+def test_losses_that_each_pass_are_seen_against_the_anchor(tmp_path):
+    rng, ref, truth = _world(3)
+    truth = {f"long-{i}": v for i, v in enumerate(truth.values())}
+    ref = {f"long-{i}": v for i, v in enumerate(ref.values())}
+    old = _short_loss(tmp_path, "old", rng, truth)
+    now = _short_loss(tmp_path, "now", rng, truth, scale=0.8)
+    same = _short_loss(tmp_path, "same", rng, truth)
+    assert qrule.since(ref, old, now, 200)["long_prefill"][1].verdict == "FAIL"
+    assert qrule.since(ref, old, same, 200)["long_prefill"][1].verdict == "PASS"
+    # another capture level scored other positions: what both have is compared
+    part = _short_loss(tmp_path, "part", rng, truth, tail=200)
+    assert qrule.since(ref, old, part, 200)["long_prefill"][0]["tokens"] == 200 * 48
+
+
+def test_an_anchor_whose_records_changed_is_refused(tmp_path, monkeypatch):
+    from yunshu_verify import quality
+
+    rng, _, truth = _world(4, convs=2)
+    d = _short_loss(tmp_path, "anchor", rng, truth)
+    entry = dict(name="x", commit="c", corpus="k", records="anchor", digest=qrule.digest(d))  # fmt: skip
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    monkeypatch.setattr(quality, "ANCHORS", tmp_path / "anchors.json")
+    (tmp_path / "anchors.json").write_text(json.dumps({"m": entry}))
+    ctx = SimpleNamespace(model=Path("/x/m"), corpus_sha="k")
+    assert quality.anchor_of(ctx, qrule) == (entry, d)
+    f = next(d.glob("*/id/*/*.npz"))
+    with np.load(f) as z:
+        rec = {k: z[k] for k in z.files}
+    np.savez(f, **{**rec, "lp": rec["lp"] * 1.01})
+    assert "changed" in quality.anchor_of(ctx, qrule)
+    f.unlink()
+    assert "no long-term anchor" in quality.anchor_of(
+        SimpleNamespace(model=Path("/x/other"), corpus_sha="k"), qrule
+    )
+
+
+def test_the_committed_anchor_names_the_corpus_the_gate_uses():
+    doc = json.loads((ROOT / "scripts/data/quality_anchor.json").read_text())
+    _, sha = qplan.corpus()
+    assert {e["corpus"] for e in doc.values()} == {sha}
+    assert qjudge.TEXT_STRIDE > 65536 // 256

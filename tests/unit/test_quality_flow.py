@@ -152,6 +152,16 @@ def _spec(name, tree):
     )
 
 
+def _short(monkeypatch):
+    """The short suite's part of the verdict, sound: it has its own tests (test_quality_short.py)."""
+    doc = dict(paths={}, self={"base": {}, "cand": {}}, restored={})
+    monkeypatch.setattr(quality.quality_short, "judge", lambda *a, **k: doc)
+    monkeypatch.setattr(quality.quality_short, "lines", lambda d: ["short prompts"])
+    monkeypatch.setattr(
+        quality.quality_short, "beside", lambda d: d.with_name(d.name + ".short")
+    )
+
+
 def _noise_ok(ctx, ok=True):
     f = quality.noise_file(ctx)
     f.parent.mkdir(parents=True)
@@ -283,6 +293,7 @@ def _verdict(tmp_path, monkeypatch, capsys, entered: bool, sees=True, noise=True
     _noise_ok(ctx, ok=noise)
     control = dict(failed=["prefill"] if sees else [], need=1, ok=sees)
     monkeypatch.setattr(qrule, "positive_controls", lambda *a, **k: {"x": control})
+    _short(monkeypatch)
     specs = {n: _spec(n, tmp_path / f"tree-{n}") for n in ("base", "cand")}
     src = specs["cand"].arm.path / "python" / "yunshu_engine" / "new.py"
     src.write_text("def added(x):\n    return x + 1\n")
@@ -301,7 +312,14 @@ def _verdict(tmp_path, monkeypatch, capsys, entered: bool, sees=True, noise=True
         boot=60, paths="", base="b", cand="c", cand_mode="base", model="m"
     )
     code = quality.judge_candidate(
-        a, ctx, ref, {"base": base, "cand": cand}, qjudge, qrule, **specs
+        a,
+        ctx,
+        ref,
+        {"base": base, "cand": cand},
+        qjudge,
+        qrule,
+        **specs,
+        short_ref=tmp_path,
     )
     return code, capsys.readouterr().out, tmp_path / "cache" / "results" / "cand.json"
 
@@ -384,3 +402,27 @@ def test_the_report_says_what_a_pass_could_not_have_seen(tmp_path, monkeypatch, 
     monkeypatch.setitem(globals(), "_arm", other)
     _, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True)
     assert "A PASS is not 'no loss'" in out
+
+
+def test_a_verdict_without_the_short_prompts_is_not_a_pass(
+    tmp_path, monkeypatch, capsys
+):
+    real = quality.judge_candidate
+    monkeypatch.setattr(
+        quality, "judge_candidate", lambda *a, **k: real(*a, **{**k, "short_ref": None})
+    )
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    assert code == quality.EXIT["INCONCLUSIVE"] and "not captured" in out
+
+
+def test_a_release_needs_the_long_term_anchor(tmp_path, monkeypatch, capsys):
+    real = quality.judge_candidate
+
+    def at_release(a, ctx, *rest, **k):
+        ctx.level = "release"
+        return real(a, ctx, *rest, **k)
+
+    monkeypatch.setattr(quality, "judge_candidate", at_release)
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    assert code == quality.EXIT["INCONCLUSIVE"]
+    assert "a release needs the long-term comparison" in out

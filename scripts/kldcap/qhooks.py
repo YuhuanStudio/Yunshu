@@ -251,6 +251,9 @@ SCORED_PREFILL = {
     "apclong": "apc_long_prefill",
     "apcssd": "apc_ssd_prefill",
     "ref": "ref",
+    "shortcold": "short_cold",
+    "shortturn": "short_turn",
+    "shortagain": "short_restore",
 }
 SCORED_DECODE = {
     "plain": "decode",
@@ -261,6 +264,9 @@ SCORED_DECODE = {
     "apclong": "apc_long_decode",
     "apcssd": "apc_ssd_decode",
     "apcshare": "apc_shared_decode",
+    "shortcold": "short_cold_decode",
+    "shortturn": "short_turn_decode",
+    "shortagain": "short_restore_decode",
 }
 
 
@@ -303,6 +309,7 @@ def install(
     install_prefill(rec, arch)
     install_decode(rec)
     install_chunk(rec)
+    install_no_replay(rec)
     apply_mode(mode, rec)
     return rec
 
@@ -357,6 +364,22 @@ def install_prefill(rec: Recorder, arch: str) -> None:
         return out
 
     gen._call = hooked
+
+
+def install_no_replay(rec: Recorder) -> None:
+    """A prompt sent again may skip the forward of its last tokens (``round_driver/replay.py`` writes back the block the same forward left). The short
+    suite records that forward, so it always runs there."""
+    from yunshu_engine.round_driver import replay
+
+    original = replay.lookup
+
+    def lookup(*args, **kwargs):
+        if rec.plan.group().startswith("short"):
+            rec.note("replays_refused")
+            return None
+        return original(*args, **kwargs)
+
+    replay.lookup = lookup
 
 
 def install_chunk(rec: Recorder) -> None:

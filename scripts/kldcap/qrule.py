@@ -18,11 +18,12 @@ Where the numbers come from (Qwen4-35B-A3B, stored captures, ``docs/guides/VERIF
 * ``MARGIN`` is a decision, not a measurement: what a PASS promises. The engine control ``c-layer`` (one layer's scales rounded to 3 mantissa bits), a
   loss nobody would ship, costs 22 to 43 % KLD and 0.3 to 1.4 top-1 points.
 
-Every verdict carries its own positive control (``positive_controls``): the base's records with their logits scaled by 0.985 and 0.97, computed from the
-stored top-K. If the rule does not FAIL them, the verdict is INCONCLUSIVE."""
+Every verdict carries its own positive controls (``CONTROLS``), computed from the base's stored records: logits scaled down, and another first choice on 2 %
+of the tokens, on the prefill paths and on the decode paths together. If the rule does not FAIL them, the verdict is INCONCLUSIVE."""
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,11 +43,31 @@ MARGIN = {  # kind of path -> (share of the path's KLD, top-1 agreement) a PASS 
     "rows": (0.15, 0.015),
     "pooled": (0.10, 0.010),
 }
+# the release level scores enough tokens to hold every single decode path to the pooled margin (``qlevel``)
+RELEASE_MARGIN = {**MARGIN, "decode": MARGIN["pooled"]}
 POOLED = "decode_pooled"
-CONTROLS = {
-    "logits x 0.985": (0.985, 1),
-    "logits x 0.97": (0.97, 3),
-}  # scale, paths that must FAIL
+PREFILL_CONTROL = ("long_prefill", "prefill", "chunk")
+DECODE_CONTROL = (
+    "decode",
+    "long_decode",
+    "spec",
+    "apc_decode",
+    "apc_long_decode",
+    "apc_ssd_decode",
+)
+TOP1_FLIPS = 0.02
+# control -> (kind of path it is judged on, what is done to the base's records, how many paths must FAIL)
+CONTROLS: dict[str, tuple] = {
+    "logits x 0.985": ("prefill", 0.985, 1),  # precision: it costs under 0.5 % KLD
+    "logits x 0.97": ("prefill", 0.97, 3),
+    "logits x 0.95 on decode": (
+        "decode",
+        0.95,
+        1,
+    ),  # about the pooled margin: +10 % KLD
+    "top-1 changed on 2 % of prefill": ("prefill", "flip", 3),
+    "top-1 changed on 2 % of decode": ("decode", "flip", 1),
+}
 
 
 def kind(path: str) -> str:
@@ -86,8 +107,13 @@ class Judged:
         return dict(self.__dict__)
 
 
-def judge(cmp: dict, path: str) -> Judged:
-    """One path's comparison under the rule."""
+def judge(
+    cmp: dict,
+    path: str,
+    level: str = "change",
+    margin: tuple[float, float] | None = None,
+) -> Judged:
+    """One path's comparison under the rule, at the margins of a capture level (or at ``margin``)."""
     if cmp["identical"]:
         return Judged("PASS", upper=(0.0, 0.0), detects=(0.0, 0.0))
     if not cmp["cells"] or cmp["tmax"] != cmp["tmax"]:
@@ -109,7 +135,7 @@ def judge(cmp: dict, path: str) -> Judged:
     se = (k["se"] * scale / kld, t1["se"] * scale)
     upper = (k["diff"] / kld + Z_UPPER * se[0], t1["diff"] + Z_UPPER * se[1])
     out = Judged("PASS", "", worst, cell, upper, tuple((C + Z_POWER) * s for s in se))
-    margin = MARGIN[kind(path)]
+    margin = margin or (RELEASE_MARGIN if level == "release" else MARGIN)[kind(path)]
     if worst > C:
         x = cmp["cells"][cell]
         out.verdict = "FAIL"
@@ -176,31 +202,85 @@ def scale_record(rec: dict, s: float) -> dict:
     }
 
 
+def flip_top1(rec: dict, wid: str, share: float = TOP1_FLIPS) -> dict:
+    """The record with the two most likely tokens exchanged at a random ``share`` of the positions: another first choice, almost the same distribution."""
+    rng = np.random.default_rng(int.from_bytes(wid.encode()[-8:], "big"))
+    hit = rng.random(len(rec["pos"])) < share
+    ids, lp = rec["ids"].copy(), rec["lp"].copy()
+    ids[hit, 0], ids[hit, 1] = rec["ids"][hit, 1], rec["ids"][hit, 0]
+    return {**rec, "ids": ids, "lp": lp}
+
+
 def positive_controls(ref, base_dir: Path, boot: int = qstats.BOOT) -> dict[str, dict]:
-    """{control: which prefill-type paths FAIL, and whether that is enough}, on the base's own records."""
-    paths = {}
-    for p in ("long_prefill", "prefill", "chunk"):
+    """{control: which paths FAIL, and whether that is enough}, on the base's own records. The decode controls are judged on the decode paths together,
+    where the rule's power for decode lies."""
+    held = {}
+    for p in (*PREFILL_CONTROL, *DECODE_CONTROL):
         recs = qjudge.load_path(base_dir, "id", p)
         if recs:
-            paths[p] = (recs, qjudge.scores(ref, recs))
+            held[p] = (recs, qjudge.scores(ref, recs))
     out = {}
-    for name, (s, need) in CONTROLS.items():
-        failed = [
-            p
-            for p, (recs, base) in paths.items()
-            if judge(
-                qjudge.compare_scores(
-                    base,
-                    qjudge.scores(
-                        ref, {w: scale_record(r, s) for w, r in recs.items()}
-                    ),
-                    boot=boot,
-                ),
-                p,
-            ).verdict
-            == "FAIL"
-        ]
+    for name, (where, how, need) in CONTROLS.items():
+        pairs = {}
+        for p in PREFILL_CONTROL if where == "prefill" else DECODE_CONTROL:
+            if p in held:
+                recs, base = held[p]
+                hurt = {
+                    w: flip_top1(r, w) if how == "flip" else scale_record(r, how)
+                    for w, r in recs.items()
+                }
+                pairs[p] = (base, qjudge.scores(ref, hurt))
+        if where == "decode":
+            cmp = pooled(pairs, boot=boot)
+            verdicts = {} if cmp is None else {POOLED: judge(cmp, POOLED)}
+        else:
+            verdicts = {
+                p: judge(qjudge.compare_scores(*x, boot=boot), p)
+                for p, x in pairs.items()
+            }
+        failed = [p for p, j in verdicts.items() if j.verdict == "FAIL"]
         out[name] = dict(failed=failed, need=need, ok=len(failed) >= need)
+    return out
+
+
+# ---- the fixed long-term reference ----------------------------------------------------------------------------------------------------
+
+
+def digest(directory: Path) -> str:
+    """The records of an arm directory, as one hash: an anchor that changed is no anchor."""
+    h = hashlib.sha256()
+    for f in sorted(directory.glob("*/id/*/*.npz")):
+        h.update(str(f.relative_to(directory)).encode())
+        with np.load(f) as z:
+            for k in sorted(z.files):
+                h.update(z[k].tobytes())
+    return h.hexdigest()[:16]
+
+
+def since(
+    ref, anchor: Path, cand: Path, boot: int = qstats.BOOT
+) -> dict[str, tuple[dict, Judged]]:
+    """The candidate against a fixed old arm: path -> comparison and verdict, over the positions both scored (another capture level scores more), the
+    decode paths together included. Each merge is compared with the one before it, so losses under the detection limit could add up; against an arm that
+    does not move they cannot."""
+    pairs = {}
+    for path in qjudge.PATHS:
+        a, c = (qjudge.load_path(d, "id", path) for d in (anchor, cand))
+        shared = set(a) & set(c)
+        if not shared:
+            continue
+        x, y = (
+            qjudge.scores(ref, {w: r for w, r in recs.items() if w in shared})
+            for recs in (a, c)
+        )
+        pairs[path] = qjudge.common(x, y)
+    out = {}
+    for path, (x, y) in pairs.items():
+        cmp = qjudge.compare_scores(x, y, boot=boot)
+        out[path] = (cmp, judge(cmp, path))
+    together = pooled(pairs, boot=boot)
+    if together is not None:
+        out[POOLED] = (together, judge(together, POOLED))
     return out
 
 

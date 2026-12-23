@@ -163,7 +163,7 @@ def test_the_positive_control_is_missed_by_a_loose_threshold_and_by_too_few_toke
                 rec["ids"], rec["lp"], rec["next_lp"], rec["tokens"]
             )
             served = rec["lp"] + rng.normal(0, 0.02, rec["lp"].shape)
-            for p in ("prefill", "chunk", "long_prefill"):
+            for p in ("prefill", "chunk", "long_prefill", "decode", "spec"):
                 d = tmp_path / name / "A" / "id" / p
                 d.mkdir(parents=True, exist_ok=True)
                 np.savez(

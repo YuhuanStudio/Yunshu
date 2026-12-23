@@ -557,11 +557,13 @@ class Ran:
     loading: dict[str, set[int]] = field(default_factory=dict)  # file -> lines
 
     @classmethod
-    def read(cls, arm_dir: Path) -> Ran | None:
+    def read(cls, *arm_dirs: Path) -> Ran | None:
         import json
 
         docs = [
-            json.loads(f.read_text()) for f in sorted(Path(arm_dir).glob("*/_ran.json"))
+            json.loads(f.read_text())
+            for d in arm_dirs
+            for f in sorted(Path(d).glob("*/_ran.json"))
         ]
         if not docs:
             return None
@@ -724,7 +726,7 @@ def parse_elsewhere(items: list[str], cand: Path) -> dict[str, str]:
 def judge(
     base: Path,
     cand: Path,
-    arm_dir: Path,
+    arm_dirs: Path | list[Path],
     *,
     records_differ: bool,
     elsewhere: dict[str, str] | None = None,
@@ -735,7 +737,7 @@ def judge(
     change = change_between(base, cand)
     for s in settings:
         change.units.append(Unit("settings", "<module>", "constant", [], (s,)))
-    ran = Ran.read(arm_dir)
+    ran = Ran.read(*(arm_dirs if isinstance(arm_dirs, list) else [arm_dirs]))
     if ran is None:
         return Evidence(
             False,

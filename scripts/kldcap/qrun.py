@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import qplan, ran
+from . import qlevel, qplan, qshort, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -41,6 +41,10 @@ SETTINGS_E = {
     "YUNSHU_APC_DISK": "1",
 }  # apcssd: the seeds persist, a restarted server hits them on the SSD tier
 SETTINGS_F = SETTINGS_C  # apcshare: concurrent rows over one restored prefix
+SETTINGS_G = SETTINGS_A  # the short conversations, every prompt cold
+SETTINGS_H = {  # ... with the prefix cache as production runs it: replies are stored for the next turn
+    k: v for k, v in SETTINGS_C.items() if k != "YUNSHU_NEXT_TURN_PREFILL"
+}
 OWN_HOME = (
     "D",
     "E",
@@ -98,6 +102,7 @@ EXPECT = {  # request group -> the paths its records land in
     "apcssd": ("apc_ssd_prefill", "apc_ssd_decode"),
     "apcshare": ("apc_shared_decode",),
     "ref": ("ref",),
+    **qshort.RECORDED,
 }
 
 
@@ -127,12 +132,14 @@ def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
 
 
 def outputs(out: Path, variants: list[str], group) -> list[Path]:
-    wids = [r.wid for r in group.reqs if not r.seed]
     return [
-        out / v / p / f"{w}.npz"
+        out / v / p / f"{r.wid}.npz"
         for v in variants
         for p in EXPECT[group.name]
-        for w in wids
+        for r in group.reqs
+        if not r.seed
+        and (r.record_prefill or not p.endswith("prefill"))
+        and (len(r.forced) > 1 or not p.endswith("_decode"))
     ]
 
 
@@ -149,10 +156,16 @@ def long_cell_check(out: Path, group, results: list[dict]) -> None:
         raise RuntimeError(
             f"{group.name}: restored below {qplan.MIN_RESTORED} tokens or not from the SSD tier: {bad}"
         )
+    note_cells(out, group.name, results)
+
+
+def note_cells(out: Path, kind: str, results: list[dict]) -> None:
     f = out / "_cells.json"
     cells = json.loads(f.read_text()) if f.is_file() else {}
     for r in results:
-        cells[r["wid"]] = dict(kind=group.name, cached=r["cached"], tier=r.get("tier"))
+        # the short suite asks for one window twice: once as the next turn, once again
+        key = f"{r['wid']}:{kind}" if kind.startswith("short") else r["wid"]
+        cells[key] = dict(kind=kind, cached=r["cached"], tier=r.get("tier"))
     f.write_text(json.dumps(cells))
 
 
@@ -189,6 +202,8 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     log.extend(results)
     if group.name in qplan.APC_LONG and not group.reqs[0].seed:
         long_cell_check(out, group, results)
+    if group.name in ("shortturn", "shortagain") and not group.reqs[0].seed:
+        note_cells(out, group.name, results)
     time.sleep(0.05)
     missing = [str(p.relative_to(out)) for p in want if not p.is_file()]
     if missing:
@@ -211,13 +226,16 @@ def main(argv=None) -> int:
     p.add_argument("--python")
     p.add_argument("--out", required=True)
     p.add_argument(
-        "--server", choices=["A", "B", "C", "D", "E", "F", "ref"], required=True
+        "--server",
+        choices=["A", "B", "C", "D", "E", "F", "ref", *qshort.GROUPS, "shortref"],
+        required=True,
     )
     p.add_argument("--paths", default="")
     p.add_argument("--mode", default="base")
     p.add_argument("--variants", default="id")
     p.add_argument("--env", action="append", default=[])
     p.add_argument("--shard", default="0/1")
+    p.add_argument("--level", choices=qlevel.LEVELS, default="change")
     p.add_argument(
         "--limit",
         type=int,
@@ -244,14 +262,26 @@ def main(argv=None) -> int:
     k, n = (int(x) for x in a.shard.split("/"))
     groups: list = []
     kinds: list[str] = []
-    if a.server == "ref":
+    if a.server in (*qshort.GROUPS, "shortref"):
+        # a chain of turns: a rerun that skipped the finished ones would restore nothing
+        for old in ("id", "_cells.json"):
+            shutil.rmtree(out / old, ignore_errors=True)
+            (out / old).unlink(missing_ok=True)
+        conversations, _ = qshort.corpus()
+        kinds = list(qshort.GROUPS.get(a.server, ("ref",)))
+        groups = (
+            qshort.reference(tok, conversations)[k::n]
+            if a.server == "shortref"
+            else qshort.build(tok, conversations, a.server)
+        )
+    elif a.server == "ref":
         groups = qplan.shard(qplan.reference_group(tok, rows), k, n)
     else:
         kinds = [x for x in a.paths.split(",") if x] or list(qplan.GROUPS[a.server])
         for kind in kinds:
             if kind not in qplan.GROUPS[a.server]:
                 raise SystemExit(f"path {kind} is not served by server {a.server}")
-            built = qplan.build(tok, rows, kind)
+            built = qlevel.build(tok, rows, kind, a.level)
             groups += (
                 built[: a.limit * (2 if kind == "apc" else 1)] if a.limit else built
             )
@@ -262,7 +292,10 @@ def main(argv=None) -> int:
         "D": SETTINGS_D,
         "E": SETTINGS_E,
         "F": SETTINGS_F,
+        "G": SETTINGS_G,
+        "H": SETTINGS_H,
         "ref": SETTINGS_REF,
+        "shortref": SETTINGS_REF,
     }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
     env = {
         kk: vv
@@ -274,7 +307,7 @@ def main(argv=None) -> int:
         py,
         str(HERE / "qhooks.py"),
         "serve",
-        "ref" if a.server == "ref" else a.arm,
+        "ref" if a.server in ("ref", "shortref") else a.arm,
         arch,
         a.mode,
         a.variants,
@@ -350,6 +383,8 @@ def main(argv=None) -> int:
         (out / "_plan.json").unlink(missing_ok=True)
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
+    if a.server == "H":
+        qshort.warm_check(json.loads((out / "_cells.json").read_text()))
     result = dict(
         job=os.environ.get("GPUQ_JOB_ID", ""),
         arm=a.arm,
