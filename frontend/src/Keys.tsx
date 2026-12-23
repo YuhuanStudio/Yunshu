@@ -97,7 +97,14 @@ const emptyQuotas = (): Quotas => ({
 });
 
 /** Multiple API keys: create (secret shown once), rotate, disable, delete, edit quotas, per-key usage. */
-export default function Keys({ connection }: { connection: Connection }) {
+export default function Keys({
+  connection,
+  useHere,
+}: {
+  connection: Connection;
+  /** Send this key from the console from now on (this session). */
+  useHere?: (token: string) => void;
+}) {
   const wide = useMinWidth(768);
   useLocale();
   const [keys, setKeys] = useState<ApiKey[]>([]),
@@ -208,6 +215,13 @@ export default function Keys({ connection }: { connection: Connection }) {
         <SecretCard
           what={created.what}
           made={created.made}
+          // making the first key switches auth on, and a browser with none is refused inference (B-039). Only an
+          // admin key is offered: a lesser one would be sent everywhere and close the console's own pages
+          useHere={
+            !connection.token && created.made.key.scopes.includes("admin")
+              ? useHere
+              : undefined
+          }
           onDone={() => setCreated(null)}
         />
       )}
@@ -379,10 +393,12 @@ function SecretCard({
   what,
   made,
   onDone,
+  useHere,
 }: {
   what: "create" | "rotate";
   made: CreatedKey;
   onDone: () => void;
+  useHere?: (token: string) => void;
 }) {
   return (
     <div className="space-y-3" data-testid="key-secret">
@@ -400,9 +416,16 @@ function SecretCard({
       <p className="text-xs text-muted-foreground">
         {t("keys.secret.use", { env: "YUNSHU_AUTH_TOKEN" })}
       </p>
-      <Button size="sm" variant="secondary" onClick={onDone}>
-        {t("keys.secret.done")}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {useHere && (
+          <Button size="sm" onClick={() => useHere(made.secret)}>
+            {t("keys.secret.useHere")}
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" onClick={onDone}>
+          {t("keys.secret.done")}
+        </Button>
+      </div>
     </div>
   );
 }

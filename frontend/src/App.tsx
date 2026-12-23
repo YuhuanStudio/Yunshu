@@ -1391,7 +1391,12 @@ export default function App() {
                             )}
                             {page === "qa" && <Qa connection={connection} />}
                             {page === "keys" && (
-                              <Keys connection={connection} />
+                              <Keys
+                                connection={connection}
+                                useHere={(token) =>
+                                  save({ ...connection, token })
+                                }
+                              />
                             )}
                             {page === "docs" && <Docs sub={sub} />}
                             {page === "cache" && (
