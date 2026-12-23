@@ -192,3 +192,44 @@ def test_the_teacher_is_float32_everywhere_and_scores_like_one_forward(monkeypat
             t.check()
     finally:
         mx.set_default_device(before)
+
+
+def test_evictions_are_counted_on_the_table_the_cache_manager_uses(
+    tmp_path, monkeypatch
+):
+    """1223-140225: the hook wrapped a class nothing uses, and a server that evicted read 0."""
+    from types import SimpleNamespace
+
+    from yunshu_engine import apc_manager, cache_observation
+
+    monkeypatch.setattr(cache_observation.ObservedCache, "popitem", cache_observation.ObservedCache.popitem)  # fmt: skip
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    qhooks.install_eviction_count(rec)
+    manager = apc_manager.YunshuAPCManager(num_blocks=8, block_size=16)
+    seen = SimpleNamespace(event=lambda *a: None, reason="lru")
+    table = manager._exact_cache  # the real one
+    table.observation, table.spill, table.protect = seen, None, None
+    table["a"] = table["b"] = SimpleNamespace(token_ids=(1, 2))
+    table.popitem(last=False)
+    assert rec.engage["ram_evictions"] == 1
+
+
+def test_rows_dropped_in_the_middle_are_counted_by_where_they_were(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from yunshu_engine.round_driver import driver as rd
+
+    monkeypatch.setattr(rd.RoundDriver, "remove", lambda self, handle, **kw: None)
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    qhooks.install_removal_count(rec)
+
+    def row(handle, generated, finished=False):
+        return SimpleNamespace(req=SimpleNamespace(handle=handle), generated=generated, finished=finished)  # fmt: skip
+
+    handles = [object() for _ in range(4)]
+    driver = SimpleNamespace(rows=[row(handles[0], 0), row(handles[1], 5), row(handles[2], 9, True)])  # fmt: skip
+    for h in handles:  # the last never got a row
+        rd.RoundDriver.remove(driver, h)
+    assert rec.engage == {"removed_in_prompt": 1, "removed_in_reply": 1}

@@ -20,8 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import metrics, qjudge, qplan, qrule, qstats
-from .qask import CONVERSATIONS, GROUPS, RECORDED
+from . import metrics, qbusy, qjudge, qplan, qrule, qstats
+from .qask import CONVERSATIONS, RECORDED
 
 PATHS = (
     "short_cold",
@@ -51,8 +51,10 @@ def records(arm: Path, path: str) -> dict[str, dict]:
     if path == "short_busy":
         return {
             f"{wid}{group}": rec
-            for group in GROUPS["I"]
-            for wid, rec in qjudge.load_path(arm, "id", RECORDED[group][0]).items()
+            for group in qbusy.GROUPS
+            for wid, rec in qjudge.load_path(
+                qbusy.beside(arm), "id", qbusy.RECORDED[group][0]
+            ).items()
         }
     if path != "short_decode":
         return qjudge.load_path(arm, "id", path)
@@ -211,7 +213,7 @@ def consistency(
     alone = qjudge.load_path(arm, "id", "short_cold_decode")
     for path, plain in (
         ("short_reject", alone),
-        ("short_busy", {f"{w}{g}": r for w, r in alone.items() for g in GROUPS["I"]}),
+        ("short_busy", {f"{w}{g}": r for w, r in alone.items() for g in qbusy.GROUPS}),
     ):
         both = pair(ref, plain, records(arm, path))
         if both is None:

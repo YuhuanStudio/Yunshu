@@ -53,6 +53,14 @@ def ctx_root() -> Path:
     return quality.ROOT
 
 
+def places(directory: Path) -> list[Path]:
+    """Every directory of the suite's captures of an arm."""
+    from kldcap import qbusy
+
+    short = beside(directory)
+    return [short, qbusy.beside(short)]
+
+
 def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
     """Submit what is missing: the teacher of the conversations (once per checkpoint) and three servers per arm."""
     from . import quality
@@ -85,12 +93,16 @@ def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
             ],
             ctx.timeout,
         )
-    asked = [(s, beside(s.dir(ctx)), tuple(qask.GROUPS)) for s in specs]
+    from kldcap import qbusy
+
+    asked = [(s, beside(s.dir(ctx)), qask.GROUPS) for s in specs]
+    asked += [
+        (s, qbusy.beside(beside(s.dir(ctx))), {qbusy.SERVER: qbusy.GROUPS})
+        for s in specs
+    ]
     for spec, root, servers in asked:
         for server in servers:
-            if quality._done(
-                root / server, server, "0of1", ("id",), qask.GROUPS[server]
-            ):
+            if quality._done(root / server, server, "0of1", ("id",), servers[server]):
                 continue
             quality.submit_once(
                 ctx,
@@ -141,7 +153,9 @@ def busy(directory: Path) -> dict:
     """What the busy server went through. ``shared``: restores that
     read a cache entry's own buffers instead of a copy; ``pending_write``: prompts served
     from a checkpoint whose disk write had not finished. A tree without such a counter reads 0."""
-    f = directory / "I" / "_engage.json"
+    from kldcap import qbusy
+
+    f = qbusy.beside(directory) / qbusy.SERVER / "_engage.json"
     if not f.is_file():
         raise InfraError(f"no record of what the busy server did: {f}")
     d = json.loads(f.read_text())
@@ -149,7 +163,7 @@ def busy(directory: Path) -> dict:
         k: n for k, n in (d.get("yunshu_counters") or {}).items() if isinstance(n, int)
     }
     return dict(
-        cancelled=counts.get("cancel", 0),
+        cancelled=d.get("removed_in_reply", 0) + d.get("removed_in_prompt", 0),
         evicted=d.get("ram_evictions", 0),
         shared=counts.get("apc_shared_restore", 0),
         pending_write=counts.get("apc_lookup_served_inflight", 0),
@@ -220,7 +234,7 @@ def lines(doc: dict) -> list[str]:
             )
         b = doc["busy"][arm]
         out.append(
-            f"  busy server: {b['cancelled']} requests cancelled, {b['evicted']} checkpoints evicted, {b['shared']} restores on a cache entry's own buffers, {b['pending_write']} served from a write still queued"
+            f"  busy server: {b['cancelled']} rows dropped in the middle, {b['evicted']} checkpoints evicted, {b['shared']} restores on a cache entry's own buffers, {b['pending_write']} served from a write still queued"
         )
     t = doc["teacher"]
     out.append(
@@ -267,7 +281,9 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
     bad = quality.collect(ctx)
     dirs = {s.name: beside(s.dir(ctx)) for s in arms}
     if not bad:
-        bad, _ = quality.capture_health(ctx.gq, [teacher_root(ctx), *dirs.values()])
+        bad, _ = quality.capture_health(
+            ctx.gq, [teacher_root(ctx), *(p for s in arms for p in places(s.dir(ctx)))]
+        )
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]
@@ -308,7 +324,9 @@ def alone(a, ctx: Ctx, specs: list[ArmSpec]) -> int:
     dirs = {s.name: beside(s.dir(ctx)) for s in specs}
     bad = quality.collect(ctx)
     if not bad:
-        bad, _ = quality.capture_health(ctx.gq, [teacher_root(ctx), *dirs.values()])
+        bad, _ = quality.capture_health(
+            ctx.gq, [teacher_root(ctx), *(p for s in specs for p in places(s.dir(ctx)))]
+        )
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]

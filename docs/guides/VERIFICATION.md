@@ -904,10 +904,10 @@ server verifies the window, keeps the rows before that token and takes back the 
 decode without drafts (`short_reject:decode`). Every second conversation decodes its three turns in one batch, so rows of one step keep different lengths. A capture with
 fewer than 200 such windows fails. The drafts come from the text, not from the MTP or DFlash head: how often a real head is right is a matter of speed, not of accuracy.
 
-**A busy cache.** A third server has room for a few checkpoints only. The three turns of a conversation arrive at once, beside a request that continues the conversation and
-whose client leaves, once after the first tokens and once while its prompt is computed; then the three turns are asked again. Their replies are scored against the reference and
+**A busy cache.** A third server has room for a few checkpoints only; before anything is scored, texts of their own fill it until checkpoints are evicted. The three turns of a conversation arrive at once, beside a request that continues the conversation and
+whose client leaves, once after the first tokens and once while its long prompt is computed (orphan adoption is off here, so leaving is a cancel); then the three turns are asked again. Their replies are scored against the reference and
 against the same reply decoded alone (`short_busy:decode`). A cache object that two owners write to (SPEC-67 passed 13 of 13 paths with one) has to show here. A capture
-without 24 clients that left, 24 evictions and restores in half of the second requests fails.
+without 24 rows dropped in a reply, 24 in a prompt, 24 evictions and restores in half of the second requests fails.
 
 The errors of this suite are wider than the bootstrap says: Student's tails for 96 conversations, and 1.6 for `short_reject` and `short_busy`, whose concurrent rows
 join at another step in every run (the factor of `rows`). The short paths keep 25 % / 2 points at `--level release` too. The replay of a repeated prompt's last tokens, which

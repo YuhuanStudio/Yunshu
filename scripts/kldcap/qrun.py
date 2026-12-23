@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qask, qlevel, qplan, ran
+from . import qask, qbusy, qlevel, qplan, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -102,6 +102,7 @@ EXPECT = {  # request group -> the paths its records land in
     "apcshare": ("apc_shared_decode",),
     "ref": ("ref",),
     **qask.RECORDED,
+    **qbusy.RECORDED,
 }
 
 
@@ -131,7 +132,7 @@ def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
 
 
 def give_up(url: str, model: str, text: str, when: str) -> bool:
-    """A client that closes its stream: after the second event (``tokens``), or 0.1 s after sending (``prompt``). True when the reply was still open."""
+    """A client that closes its stream: after the second event (``tokens``), or 0.25 s after sending, while its long prompt is computed (``prompt``). True when the reply was still open."""
     host = urllib.parse.urlsplit(url)
     con = http.client.HTTPConnection(host.hostname or "", host.port, timeout=600)
     body = dict(model=model, prompt=text, max_tokens=256, temperature=0, stream=True)
@@ -143,7 +144,7 @@ def give_up(url: str, model: str, text: str, when: str) -> bool:
             {"Content-Type": "application/json", "Authorization": "Bearer k"},
         )
         if when == "prompt":
-            time.sleep(0.1)
+            time.sleep(0.25)
             return True
         reply = con.getresponse()
         if reply.status != 200:
@@ -192,9 +193,18 @@ def note_cells(out: Path, kind: str, results: list[dict]) -> None:
     f.write_text(json.dumps(cells))
 
 
-def note_given_up(out: Path) -> None:
-    f = out / "_given_up.json"
-    f.write_text(json.dumps(1 + (json.loads(f.read_text()) if f.is_file() else 0)))
+def fill_cache(srv, out: Path) -> None:
+    """Before the busy server scores anything: requests with texts of their own until checkpoints leave the memory. Stops the capture when they do not."""
+    engaged = out / "_engage.json"
+    for n, text in enumerate(qbusy.fills(), 1):
+        ask(srv.url, srv.model_id, text, 1)
+        got = json.loads(engaged.read_text()) if engaged.is_file() else {}
+        if got.get("ram_evictions", 0) >= 3:
+            print(json.dumps(dict(filled=n, evicted=got["ram_evictions"])), flush=True)
+            return
+    raise RuntimeError(
+        f"short: {qbusy.FILLS} long texts evicted no checkpoint: the busy server's cache is not small enough"
+    )
 
 
 def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
@@ -216,12 +226,11 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{r.wid}: {exc}")
 
-    leaving = qask.given_up(group)
+    leaving = qbusy.given_up(group)
 
     def leave():
         try:
-            if give_up(srv.url, srv.model_id, *leaving):
-                note_given_up(out)
+            give_up(srv.url, srv.model_id, *leaving)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"the request to give up: {exc}")
 
@@ -241,7 +250,7 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
     log.extend(results)
     if group.name in qplan.APC_LONG and not group.reqs[0].seed:
         long_cell_check(out, group, results)
-    if group.name in (*qask.GROUPS["H"], *qask.GROUPS["I"]) and not group.reqs[0].seed:
+    if group.name in (*qask.GROUPS["H"], *qbusy.GROUPS) and not group.reqs[0].seed:
         note_cells(out, group.name, results)
     time.sleep(0.05)
     missing = [str(p.relative_to(out)) for p in want if not p.is_file()]
@@ -266,7 +275,7 @@ def main(argv=None) -> int:
     p.add_argument("--out", required=True)
     p.add_argument(
         "--server",
-        choices=["A", "B", "C", "D", "E", "F", "ref", *qask.SETTINGS],
+        choices=["A", "B", "C", "D", "E", "F", "ref", *qask.SETTINGS, qbusy.SERVER],
         required=True,
     )
     p.add_argument("--paths", default="")
@@ -301,14 +310,18 @@ def main(argv=None) -> int:
     k, n = (int(x) for x in a.shard.split("/"))
     groups: list = []
     kinds: list[str] = []
-    if a.server in qask.SETTINGS:
+    if a.server in (*qask.SETTINGS, qbusy.SERVER):
         # a chain of turns: a rerun that skipped the finished ones would restore nothing
         for old in ("id", "_cells.json"):
             shutil.rmtree(out / old, ignore_errors=True)
             (out / old).unlink(missing_ok=True)
         conversations, _ = qask.corpus()
-        kinds = list(qask.GROUPS[a.server])
-        groups = qask.build(tok, conversations, a.server)
+        kinds = list(qask.GROUPS.get(a.server, qbusy.GROUPS))
+        groups = (
+            qbusy.build(tok, conversations)
+            if a.server == qbusy.SERVER
+            else qask.build(tok, conversations, a.server)
+        )
     elif a.server == "ref":
         groups = qplan.shard(qplan.reference_group(tok, rows), k, n)
     else:
@@ -328,6 +341,7 @@ def main(argv=None) -> int:
         "E": SETTINGS_E,
         "F": SETTINGS_F,
         **qask.SETTINGS,
+        qbusy.SERVER: qbusy.SETTINGS,
         "ref": SETTINGS_REF,
     }[a.server] | dict(kv.split("=", 1) for kv in a.env if kv.startswith("YUNSHU_"))
     env = {
@@ -361,7 +375,11 @@ def main(argv=None) -> int:
         **env,
     }
     log: list = []
-    (out / "_given_up.json").unlink(missing_ok=True)  # of a failed capture before
+    if a.server in (
+        *qask.SETTINGS,
+        qbusy.SERVER,
+    ):  # the counts of a failed capture before are not this one's
+        (out / "_engage.json").unlink(missing_ok=True)
     t0 = time.perf_counter()
     # QG_HOME_ROOT: a volume with room above the APC disk reserve (a full volume skips every checkpoint write and the SSD cell then misses)
     home_root = _home_root(out) if a.server in OWN_HOME else out
@@ -405,6 +423,8 @@ def main(argv=None) -> int:
             srv = start(phase)
             loaded = max(loaded, time.perf_counter() - t1)
             try:
+                if a.server == qbusy.SERVER:
+                    fill_cache(srv, out)
                 for g in part:
                     # from here to the next kind, the lines and counters the server runs are this kind's (the load probes' and the
                     # warm-up request's are not)
@@ -419,11 +439,9 @@ def main(argv=None) -> int:
             shutil.rmtree(home, ignore_errors=True)
     if a.server == "G":
         qask.reject_check(json.loads((out / "_engage.json").read_text()))
-    if a.server == "I":
+    if a.server == qbusy.SERVER:
         engaged = json.loads((out / "_engage.json").read_text())
-        gone = out / "_given_up.json"
-        engaged["given_up"] = json.loads(gone.read_text()) if gone.is_file() else 0
-        qask.busy_check(engaged, json.loads((out / "_cells.json").read_text()))
+        qbusy.busy_check(engaged, json.loads((out / "_cells.json").read_text()))
     if a.server == "H":
         qask.warm_check(json.loads((out / "_cells.json").read_text()))
     result = dict(

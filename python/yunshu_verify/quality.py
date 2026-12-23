@@ -752,7 +752,7 @@ def run(a) -> int:
         beside = (
             [
                 quality_short.teacher_root(ctx),
-                *(quality_short.beside(d) for d in dirs.values()),
+                *(p for d in dirs.values() for p in quality_short.places(d)),
             ]
             if short
             else []
@@ -1011,12 +1011,10 @@ def judge_candidate(
         )
 
     # a suite that does not decide is no evidence either: 13 paths that never entered the change are identical (H85 M1)
-    short_dir = quality_short.beside(dirs["cand"]) if short_ref else None
-    ran = evidence(
-        dirs["cand"], *([short_dir] if short_dir and ctx.level == "release" else [])
-    )
-    if short_dir and ctx.level != "release" and ran.missing:
-        still = {u.label() for u in evidence(dirs["cand"], short_dir).missing}
+    short_dirs = quality_short.places(dirs["cand"]) if short_ref else []
+    ran = evidence(dirs["cand"], *(short_dirs if ctx.level == "release" else []))
+    if short_dirs and ctx.level != "release" and ran.missing:
+        still = {u.label() for u in evidence(dirs["cand"], *short_dirs).missing}
         only_short = [u.label() for u in ran.missing if u.label() not in still]
         if only_short:
             ran.reasons.append(

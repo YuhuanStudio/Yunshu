@@ -334,6 +334,7 @@ def install(
     install_chunk(rec)
     install_no_replay(rec)
     install_eviction_count(rec)
+    install_removal_count(rec)
     apply_mode(mode, rec)
     return rec
 
@@ -407,20 +408,34 @@ def install_no_replay(rec: Recorder) -> None:
 
 
 def install_eviction_count(rec: Recorder) -> None:
-    """How many checkpoints the cache dropped from memory (``ram_evictions``): the busy server's proof that its budget was too small."""
-    from yunshu_engine import apc_manager
+    """How many checkpoints the cache dropped from memory (``ram_evictions``): the busy server's proof that its budget was too small. The table is the
+    one the manager builds (``_exact_cache``): the first version wrapped a class of ``apc_manager`` nothing uses any more and read 0 (1223-140225)."""
+    from yunshu_engine.cache_observation import ObservedCache
 
-    table = getattr(apc_manager, "_SpillingDict", None)
-    if table is None:
-        return  # an older tree: the busy server's check then fails its capture
-    original = table.popitem
+    original = ObservedCache.popitem
 
     def popitem(self, *args, **kwargs):
         out = original(self, *args, **kwargs)
         rec.note("ram_evictions")
         return out
 
-    table.popitem = popitem
+    ObservedCache.popitem = popitem
+
+
+def install_removal_count(rec: Recorder) -> None:
+    """Rows taken out of the batch before their reply ended, and how far they were (``removed_in_prompt``, ``removed_in_reply``). The engine's own ``cancel``
+    counter also counts requests that never got a row."""
+    from yunshu_engine.round_driver import driver as rd
+
+    original = rd.RoundDriver.remove
+
+    def remove(self, handle, *args, **kwargs):
+        for row in self.rows:
+            if row.req.handle is handle and not row.finished:
+                rec.note("removed_in_reply" if row.generated else "removed_in_prompt")
+        return original(self, handle, *args, **kwargs)
+
+    rd.RoundDriver.remove = remove
 
 
 def install_chunk(rec: Recorder) -> None:
