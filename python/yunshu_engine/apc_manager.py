@@ -4422,13 +4422,15 @@ class YunshuAPCManager(APCManager):
                 _cache_nbytes(e.prompt_cache) for e in self._exact_cache.values()
             ):
                 self._newest_first()
-            while freed < want_bytes and self._exact_cache:
-                # count what popitem evicted: it skips a protected front entry and takes the first unprotected one
-                _key, entry = self._exact_cache.popitem(last=False)
-                freed += _cache_nbytes(entry.prompt_cache)
-                self.stats.evictions += 1
-                self.stats.memory_evictions += 1
-            self._exact_cache.draining = False
+            try:
+                while freed < want_bytes and self._exact_cache:
+                    # count what popitem evicted: it skips a protected front entry and takes the first unprotected one
+                    _key, entry = self._exact_cache.popitem(last=False)
+                    freed += _cache_nbytes(entry.prompt_cache)
+                    self.stats.evictions += 1
+                    self.stats.memory_evictions += 1
+            finally:
+                self._exact_cache.draining = False
             while freed < want_bytes:
                 block = self._free_head
                 while block is not None and block.block_hash is None:
@@ -6152,13 +6154,15 @@ class YunshuAPCManager(APCManager):
             )
             if target == 0 and resident > 0:
                 self._newest_first()
-            while resident > target and self._exact_cache:
-                self._exact_cache.popitem(last=False)
-                self.stats.evictions += 1
-                self.stats.memory_evictions += 1
-                dropped += 1
-                resident = self._resident_bytes_locked()
-            self._exact_cache.draining = False
+            try:
+                while resident > target and self._exact_cache:
+                    self._exact_cache.popitem(last=False)
+                    self.stats.evictions += 1
+                    self.stats.memory_evictions += 1
+                    dropped += 1
+                    resident = self._resident_bytes_locked()
+            finally:
+                self._exact_cache.draining = False
         if dropped:
             release_freed_buffers(1 << 40)
         return headroom + before - resident

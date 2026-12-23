@@ -617,7 +617,7 @@ HANDOVERS = {
 
 INT8 = {"int8", "int8-dequant"}
 PLAIN = {"kv", "kv-spare"}
-SPLIT = {"qsa-tail", "qsa-shared"}
+SPLIT = {"qsa-tail"}
 NESTED = {"list-ring-kv", "list-ring-pool", "list-arrays-kv", "tuple-arrays-kv"}
 HYBRID = {"hybrid", "hybrid-spare", "hybrid-qsa"}
 REFERENCE = {*PLAIN, "arrays", "qsa", "qsa-spare", "hyv4-spare", *HYBRID}
