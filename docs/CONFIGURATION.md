@@ -399,9 +399,7 @@ still wins at runtime (reported as `overridden`).
 
 ## Experimental settings
 
-| Setting | Type | Default | Default source | Applies | Description | Decided by | Added |
-|---|---|---|---|---|---|---|---|
-| `YUNSHU_SHARED_PREFIX` | bool | off | measured: SPEC-32 round 3 128K C=4/8 cells, the shared read lowered decode tok/s, so the private copy stays the default | live | Concurrent rows over one restored prefix-cache checkpoint share its attention K/V rows instead of each holding a private copy (Qwen4 / Flash-Next QSA caches at 4096+ cached tokens). A row reads the checkpoint's rows through one pointer and its own appended rows (the uncached suffix and the decoded tokens) through a second, and the checkpoint a row stores is a view of the same rows plus its own tail, so N rows over a 128K prefix hold it once (about 2.5 GiB each before). Lossless: the same bits are read through two pointers. Off (default): a private padded copy per row. On is opt-in: at 128K C=4/8 it cut the warm prompt time but lowered the summed per-row decode tok/s by 35-50% and did not lower the memory peak. | 2026-12-15 SPEC-32 round 3: default off after the 128K C=4/8 cells (summed per-row decode tok/s -35..-50%, peak not lower); delete the flag and the shared restore unless a fix of the two-pointer decode read makes decode tok/s at least equal and the peak lower (rsi/READY-S32.md) | 2026-12-13 |
+None.
 
 ## Internal settings
 

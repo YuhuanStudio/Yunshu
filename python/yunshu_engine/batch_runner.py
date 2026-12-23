@@ -2385,33 +2385,6 @@ class BatchRunner(SliceHost):
             "round_driver": self.driver_busy_meter.snapshot(),
         }
 
-    def _bill_shared_prefix(self, job: _Job, gate: Any) -> None:
-        """Take the prefix a restore will share out of the request's estimate: the rows it reads from the stored checkpoint
-        are not copied (its K/V and the checkpoint it stores), so it holds only its tail, its indexer copy and its decode rows."""
-        apc = getattr(self, "apc_manager", None)
-        probe = getattr(apc, "probe_shared_prefix", None)
-        if probe is None or not getattr(job, "use_apc", True):
-            return
-        try:
-            tokens, kv = probe(_keys(job))
-        except Exception as exc:
-            logger.debug("shared-prefix probe failed", exc_info=True)
-            fallbacks.record("shared_prefix_probe_failed", repr(exc))
-            return
-        if not tokens:
-            return
-        frac = kv / max(1, tokens * gate.kv_per_token)
-        saved = kv + int(frac * tokens * gate.flush_per_token)
-        job.mem_est = max(0, job.mem_est - saved)
-        job.shared_tokens = tokens
-        engagement.count("memory_admission_shared_prefix")
-        logger.info(
-            "Memory admission: %d of %d prompt tokens restore as a shared prefix (%.2f GiB not billed)",
-            tokens,
-            len(job.ids),
-            saved / (1 << 30),
-        )
-
     def _bill_adoption(self, job: _Job) -> None:
         """SPEC-67 B2: the protected resident tip the lookup will adopt in place is not allocated again, so it comes off the
         estimate. Re-probed on every admission check: a held job's tip can be evicted, taken by another request or have its
@@ -2422,7 +2395,7 @@ class BatchRunner(SliceHost):
         probe = getattr(
             getattr(self, "apc_manager", None), "adoptable_protected_prefix", None
         )
-        if probe is None or job.shared_tokens or not getattr(job, "use_apc", True):
+        if probe is None or not getattr(job, "use_apc", True):
             return
         state = getattr(self.apc_manager, "adoption_state", None)
         now = state() if state is not None else None
@@ -2473,9 +2446,7 @@ class BatchRunner(SliceHost):
                 done = (
                     max(
                         0,
-                        j.stats.cached_tokens
-                        - j.shared_tokens
-                        - getattr(j, "adopted_tokens", 0),
+                        j.stats.cached_tokens - getattr(j, "adopted_tokens", 0),
                     )
                     + j.stats.prefill_done
                     + j.stats.generated
@@ -2517,8 +2488,7 @@ class BatchRunner(SliceHost):
         if (
             ticket is None
             or ticket.state not in ("running", "done")
-            # a restored ticket's rows are not new memory once the lookup adopts or shares them: never both discounts
-            or job.shared_tokens
+            # a restored ticket's rows are not new memory once the lookup adopts them: never both discounts
             or job.adopted_tokens
         ):
             return 0
@@ -2537,7 +2507,6 @@ class BatchRunner(SliceHost):
             running = [j for j in active if not j.terminal]
             if job.mem_est == 0:
                 job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
-                self._bill_shared_prefix(job, gate)
                 if len(job.ids) >= 8192:
                     logger.info(
                         "Memory admission: %d-token prompt (+%d max) estimated %.2f GiB, free under the working set %s",
@@ -2693,7 +2662,6 @@ class BatchRunner(SliceHost):
                     apc_diag(
                         _keys(job),
                         mem_est=job.mem_est,
-                        shared_tokens=getattr(job, "shared_tokens", 0),
                         detail=decision.detail,
                     )
             except Exception:
@@ -3517,7 +3485,7 @@ class BatchRunner(SliceHost):
             p for p in job.processors if type(p) is not ToolCallProcessor
         ]
         job.driver = None
-        job.mem_est = job.shared_tokens = job.adopted_tokens = job.adopt_saved = 0
+        job.mem_est = job.adopted_tokens = job.adopt_saved = 0
         job.adopt_probe, job.adopt_state = (0, 0), None
         job.mem_held_at = job.idle_held_at = 0.0
         job.reference_only = False
@@ -3995,7 +3963,6 @@ class _Job:
     first_delivery: threading.Event | None = None
     first_delivery_waited: bool = False
     mem_est: int = 0  # bytes the memory gate reserved for this request (KV + workspace)
-    shared_tokens: int = 0  # prompt tokens whose K/V the restore shares with a stored checkpoint (not in mem_est)
     adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
     adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
     adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...

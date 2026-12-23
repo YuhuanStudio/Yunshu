@@ -160,15 +160,8 @@ def restore_clone(env, entry):
     return {"entry": lambda: contents(entry)}, {"row a": a, "row b": b}
 
 
-def restore_shared(env, entry):
-    """The same with YUNSHU_SHARED_PREFIX: the rows read the entry's K/V without a copy."""
-    settings.set_override("YUNSHU_SHARED_PREFIX", True)
-    return restore_clone(env, entry)
-
-
-def ssd_promotion(env, loaded, shared=False):
-    """An SSD hit: the loaded cache goes to the row, a copy (shared prefix: the loaded entry itself) stays in RAM."""
-    settings.set_override("YUNSHU_SHARED_PREFIX", shared)
+def ssd_promotion(env, loaded):
+    """An SSD hit: the loaded cache goes to the row, a copy stays in RAM."""
     token = apm._DISK_RESTORE.set([None])
     try:
         for c in loaded:
@@ -179,10 +172,6 @@ def ssd_promotion(env, loaded, shared=False):
     finally:
         apm._DISK_RESTORE.reset(token)
     return {"entry": lambda: contents(stored)}, {"row": loaded}
-
-
-def ssd_promotion_shared(env, loaded):
-    return ssd_promotion(env, loaded, shared=True)
 
 
 def ram_lookup(env, live):
@@ -619,7 +608,7 @@ def decode_slot(env, live):
 HANDOVERS = {
     f.__name__: f
     for f in (
-        store_clone, restore_clone, restore_shared, ssd_promotion, ssd_promotion_shared, ram_lookup, ssd_lookup,
+        store_clone, restore_clone, ssd_promotion, ram_lookup, ssd_lookup,
         deferred_capture, deferred_capture_head, deferred_store, deferred_store_over_budget, queued_write, inflight_serve, adoption, adoption_retracted,
         reference_snapshot, reference_end, reference_join, reference_quantized, standing_copy, standing_own, restore_point, merge_rows,
         warm_demotion, anchor_views, replay_block, quantized_join, quantized_join_q4, int8_resume, decode_slot,
@@ -742,7 +731,6 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:SpillDiskStore._write_payload_impl": "queued_write",
     "apc_manager:SpillDiskStore.write_now": "queued_write",
     "apc_manager:YunshuAPCManager._apply_inflight_serve": "inflight_serve",
-    "apc_manager:YunshuAPCManager._bill_shared_restores.restore_bytes": READS,
     "apc_manager:YunshuAPCManager._covered_elsewhere": READS,
     "apc_manager:YunshuAPCManager._drain_unpersisted_locked": "ram_lookup",
     "apc_manager:YunshuAPCManager._drop_anchor": DROPS,
@@ -768,7 +756,6 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager.cache_overview": READS,
     "apc_manager:YunshuAPCManager.console_snapshot": READS,
     "apc_manager:YunshuAPCManager.probe_exact_length": READS,
-    "apc_manager:YunshuAPCManager.probe_shared_prefix": READS,
     "apc_manager:YunshuAPCManager.shed_ram": DROPS,
     "apc_manager:YunshuAPCManager.stored_donor": "anchor_views",
     "apc_manager:_Coordinator.merge_rows": "merge_rows",

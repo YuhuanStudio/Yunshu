@@ -138,6 +138,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The next turn of a long conversation hits its previous turn instead of an old checkpoint.
 - Stalls of 2 to 3 s when a request was admitted or released are gone.
 - A request could hang for good and keep a CPU core busy: when two prompts prefilled in the same step and the second had fewer than 64 tokens of the step's budget left, its prefill was cut past the end of its own prompt (Flash-Next, Qwen4 and the generic layer).
+- `YUNSHU_SHARED_PREFIX` is removed: sharing a restored prefix between concurrent rows lowered each row's decode speed by 35 to 50% without lowering the peak memory.
 - Requests with different `cache_salt` values share no prefix-cache entry (the field of vLLM; Chat Completions, Completions, Responses, Messages).
 - A setting that changes the cached numbers (in-memory quantization, int8 prefill, a lossy warm tier) gets its own cache namespace.
 - A cancelled prefill keeps what it already forwarded, so a retry of the prompt resumes from the last finished boundary.

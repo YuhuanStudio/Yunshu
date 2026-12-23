@@ -270,12 +270,6 @@ def _reserve_one_entry_at_a_time() -> None:
             )
         import mlx.core as mx
 
-        if (
-            _shared_prefix_on()
-            and type(cache) in _extra_defer_types()
-            and _shareable(cache)
-        ):
-            return None  # the lookup replaces this entry by a shared restore of it: a padded copy would only be thrown away
         own: list = []
         with _phase("pad"):
             original(cache, min_capacity_tokens=min_capacity_tokens, eval_targets=own)
@@ -330,26 +324,6 @@ def _restore_kv(c, min_capacity_tokens, targets):
     return out
 
 
-def _shared_prefix_on() -> bool:
-    from . import settings
-
-    return bool(settings.get("YUNSHU_SHARED_PREFIX"))
-
-
-def _shareable(c) -> bool:
-    """A family cache (``restore_shared`` / ``split_view``) holding one row of K/V that is long enough to be read in two
-    segments: a restore of it shares its rows, a copy of its split form stays split."""
-    k = getattr(c, "_k", None)
-    return bool(
-        k is not None
-        and getattr(c, "restore_shared", None) is not None
-        and getattr(k, "ndim", 0) == 4
-        and int(k.shape[0]) == 1
-        and int(getattr(c, "offset", 0) or 0) >= _qsa_alias_seg_min()
-        and getattr(c, "left_padding", None) is None
-    )
-
-
 def _indexer_targets(c) -> list:
     import mlx.core as mx
 
@@ -362,32 +336,6 @@ def _indexer_targets(c) -> list:
         )
         if isinstance(a, mx.array)
     ]
-
-
-def _restore_shared(c, min_capacity_tokens, targets):
-    """A row cache over ``c``'s K/V rows without copying them (qsa_index_capacity.restore_shared); the arrays that must
-    exist before the row runs (the row's own indexer buffers) are appended to ``targets``."""
-    offset = int(c.offset)
-    out = c.restore_shared(tail_hint=max(1024, int(min_capacity_tokens) - offset))
-    targets += out.kv_buffers() + _indexer_targets(out)
-    _engagement.count("apc_shared_restore")
-    return out
-
-
-def _split_entry_copy(c, targets):
-    """A frozen copy of a split checkpoint: the prefix as a view, the tail rows and the indexer arrays copied."""
-    from mlx_vlm.apc_adapters import _copy_array
-
-    out = c.capture_split(targets)
-    for name in ("index_keys", "index_position_ids", "index_block_keys"):
-        a = getattr(c, name, None)
-        if a is not None:
-            copied = _copy_array(a)
-            setattr(out, name, copied)
-            targets.append(copied)
-    out.index_block_ratio = c.index_block_ratio
-    out.meta_state = c.meta_state
-    return out
 
 
 def _install_owned_snapshot_clone() -> None:
@@ -411,33 +359,8 @@ def _install_owned_snapshot_clone() -> None:
         from mlx_vlm.models.cache import KVCache
 
         out, targets = [], []
-        shared_types = _extra_defer_types() if _shared_prefix_on() else ()
-        promote = (
-            _DISK_RESTORE.get() is not None
-            and min_capacity_tokens is None
-            and isinstance(prompt_cache, list)
-        )
-        for i, c in enumerate(prompt_cache):
-            if shared_types and type(c) in shared_types and _shareable(c):
-                if min_capacity_tokens is not None:
-                    # a restore for a row: its K/V are views of this checkpoint's rows (no copy, no capacity pad)
-                    copied = _restore_shared(c, min_capacity_tokens, targets)
-                elif promote and c.split_view() is None:
-                    # an SSD hit promoted to the RAM tier: the entry loaded from the file is stored as it is (frozen) and the
-                    # row that asked gets a shared restore of it in its place, so neither a padded copy for the row nor a
-                    # storage copy of 2.5 GiB of K/V is made (the loaded list is what the lookup hands to the row)
-                    row = _restore_shared(c, 1024, targets)
-                    c._seg_frozen = True
-                    prompt_cache[i] = row
-                    copied = c
-                elif c.split_view() is not None:
-                    # a copy of a split checkpoint stays split: reading its rows would flatten them
-                    copied = _split_entry_copy(c, targets)
-                else:
-                    copied = clone_entry(
-                        c, min_capacity_tokens=None, eval_targets=targets
-                    )
-            elif (
+        for c in prompt_cache:
+            if (
                 min_capacity_tokens is not None
                 and type(c) is KVCache
                 and c.keys is not None
@@ -2820,19 +2743,6 @@ def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False
     try:
         if type(c) not in _extra_defer_types():
             return _fallback()
-        if (
-            min_capacity_tokens is None
-            and _shared_prefix_on()
-            and _shareable(c)
-            and c.split_view() is not None
-        ):
-            # a row over a shared prefix (or one that decoded past the tail threshold): the checkpoint is the prefix view
-            # plus the row's tail rows, not a merge of them (a merge is a full copy of the prefix per row)
-            local: list = []
-            out = _split_entry_copy(c, local)
-            eval_targets.extend(local)
-            _engagement.count("apc_checkpoint_component_split")
-            return out
         state = c.state
         if not isinstance(state, tuple) or len(state) < 2:
             return _fallback()
@@ -4356,7 +4266,6 @@ class YunshuAPCManager(APCManager):
         overrides = dict(kwargs.pop("overrides", None) or {})
         overrides.setdefault("checkpoint_entries", max_entries)
         super().__init__(*args, overrides=overrides, **kwargs)
-        self._bill_shared_restores()
         # (<|im_start|>, user) token ids: the end of the system turn is the head boundary.
         self.head_marker = head_marker
         self.keep_interval_checkpoint = keep_interval_checkpoint
@@ -7710,73 +7619,7 @@ class YunshuAPCManager(APCManager):
                 best = found[1]
         return best
 
-    def _bill_shared_restores(self) -> None:
-        """Make the room check of a RAM restore (``memory_plan.restore_bytes``, upstream) count only what a shared restore
-        allocates: the rows it views are not copied, so they are not part of the room it needs. Only a checkpoint resident in
-        this table is discounted (an SSD load is padded and copied as before). An instance attribute: no upstream class
-        is patched."""
-        plan = getattr(self, "memory_plan", None)
-        original = getattr(plan, "restore_bytes", None)
-        if original is None:
-            return
-
-        def restore_bytes(prompt_cache, token_count, capacity):
-            total = original(prompt_cache, token_count, capacity)
-            if not _shared_prefix_on() or not isinstance(prompt_cache, list):
-                return total
-            types = _extra_defer_types()
-            shared = sum(
-                int(c.kv_nbytes())
-                for c in prompt_cache
-                if type(c) in types and _shareable(c)
-            )
-            if not shared:
-                return total
-            with self.lock:
-                resident = any(
-                    e.prompt_cache is prompt_cache for e in self._exact_cache.values()
-                )
-            return max(0, total - shared) if resident else total
-
-        plan.restore_bytes = restore_bytes  # type: ignore[union-attr]
-
-    def probe_shared_prefix(self, token_ids) -> tuple[int, int]:
-        """``(tokens, K/V bytes)`` of the longest RAM checkpoint that is a strict prefix of ``token_ids`` and whose restore
-        shares its attention rows (no copy: ``YUNSHU_SHARED_PREFIX``); ``(0, 0)`` when none does. Read from metadata only;
-        admission bills a request without these bytes (it holds only its tail, indexer copy and decode rows). Any
-        extra-hash salt matches: the salt differs only for another adapter / media / draft mode, whose rows this
-        undercounts until the lookup refuses them (the live host reading still gates the admission)."""
-        if not _shared_prefix_on():
-            return 0, 0
-        tokens = tuple(map(int, token_ids))
-        n = len(tokens)
-        floor = _qsa_alias_seg_min()
-        types = _extra_defer_types()
-        best = (0, 0)
-        with self.lock:
-            for e in self._exact_cache.values():
-                ids = e.token_ids
-                m = len(ids)
-                if (
-                    m >= n
-                    or m < floor
-                    or m <= best[0]
-                    # cheap probes first: a full compare slices m ids per entry
-                    or int(ids[m - 1]) != tokens[m - 1]
-                    or int(ids[m // 2]) != tokens[m // 2]
-                    or tuple(ids) != tokens[:m]
-                ):
-                    continue
-                kv = sum(
-                    int(c.kv_nbytes())
-                    for c in e.prompt_cache
-                    if type(c) in types and _shareable(c)
-                )
-                if kv:
-                    best = (m, kv)
-        return best
-
-    def admission_diagnostic(self, token_ids, *, mem_est=0, shared_tokens=0, detail=""):
+    def admission_diagnostic(self, token_ids, *, mem_est=0, detail=""):
         """SPEC-67 Stage A: one advisory line for a long request the memory gate is HOLDING —
         where the prompt's longest boundary actually lives, the bytes each tier holds, and why
         the RAM tier gave the billing no discount.
@@ -7810,10 +7653,9 @@ class YunshuAPCManager(APCManager):
                 return result
             tokens = tuple(map(int, token_ids))
             prompt_arr = np.asarray(tokens, dtype=np.int64).reshape(-1)
-            flag_on = bool(_shared_prefix_on())
 
             def _prefix_of(m, ids):
-                """Strict-prefix test with probe_shared_prefix's cheap probes first."""
+                """Strict-prefix test with the cheap probes first."""
                 if not (0 < m < n_prompt):
                     return False
                 if (
@@ -7831,7 +7673,6 @@ class YunshuAPCManager(APCManager):
             ram_best = 0
             ram_key = None
             ram_bytes = 0
-            ram_shareable = 0
             ram_ns = set()
             with self.lock:
                 for key, e in self._exact_cache.items():
@@ -7856,13 +7697,6 @@ class YunshuAPCManager(APCManager):
                         ram_bytes = int(_cache_nbytes(e.prompt_cache))
                     except Exception:
                         ram_bytes = 0
-                    if flag_on:
-                        types = _extra_defer_types()
-                        ram_shareable = sum(
-                            int(c.kv_nbytes())
-                            for c in e.prompt_cache
-                            if type(c) in types and _shareable(c)
-                        )
 
             disk = self.disk
             has_disk = isinstance(disk, SpillDiskStore)
@@ -7972,8 +7806,6 @@ class YunshuAPCManager(APCManager):
             # Why the RAM tier missed: the discount path's own gate first, then the residency
             # story from the observation tail (the last 512 lifecycle events), then the budget.
             reasons = []
-            if not flag_on:
-                reasons.append("discount off (YUNSHU_SHARED_PREFIX off)")
             evict_age = None
             evict_reason = None
             store_age = None
@@ -8053,17 +7885,15 @@ class YunshuAPCManager(APCManager):
             )
             logger.info(
                 "APC admission diagnostic (held): %d-token prompt, estimate %.2f GiB after "
-                "discounts (shared-prefix %d tokens)%s | RAM longest %d (%.2f GiB%s, ns %s) "
+                "discounts%s | RAM longest %d (%.2f GiB, ns %s) "
                 "[%s] | in-flight: %d handoff mark(s) longest %d (%.0f MiB pending, %d "
                 "prefix-verified) + %d queued prefix write(s) up to %d (%.0f MiB, ns %s) | SSD "
                 "indexed longest %d (%d files, %.2f GiB, ns %s) | expected tip %d | %s",
                 n_prompt,
                 mem_est / (1 << 30),
-                shared_tokens,
                 f"; {detail}" if detail else "",
                 ram_best,
                 ram_bytes / (1 << 30),
-                f", shareable {ram_shareable / (1 << 30):.2f} GiB" if flag_on else "",
                 _ns(ram_ns),
                 "; ".join(reasons) if reasons else "resident",
                 handoff_marks,
@@ -8086,9 +7916,7 @@ class YunshuAPCManager(APCManager):
                 "prompt_tokens": n_prompt,
                 "ram_longest": ram_best,
                 "ram_bytes": ram_bytes,
-                "ram_shareable": ram_shareable,
                 "ram_ns": sorted(ram_ns),
-                "shared_prefix_flag": flag_on,
                 "handoff_marks": handoff_marks,
                 "handoff_longest": handoff_best,
                 "handoff_bytes": handoff_bytes,
