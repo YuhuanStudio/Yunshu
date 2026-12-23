@@ -249,7 +249,10 @@ class Poller:
         token = (
             self.token(self.engine_url, path) if callable(self.token) else self.token
         )
-        return {"Authorization": f"Bearer {token}"} if token else {}
+        headers = {"X-Yunshu-Internal": "1"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        return headers
 
     async def _get(self, path: str, **params: Any) -> Any:
         response = await self._client.get(

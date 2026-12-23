@@ -120,7 +120,13 @@ class Gateway:
         self.timeout = timeout
 
     def send(
-        self, method: str, path: str, *, timeout: float | None = None, **kw: Any
+        self,
+        method: str,
+        path: str,
+        *,
+        timeout: float | None = None,
+        internal: bool = False,
+        **kw: Any,
     ) -> httpx.Response:
         """The raw response of a 2xx answer; GatewayError for an unreachable gateway or any status >= 300.
 
@@ -136,7 +142,10 @@ class Gateway:
         try:
             resp: httpx.Response = verb(
                 f"{self.url}{path}",
-                headers=auth_headers(self.url, self.api_key),
+                headers={
+                    **auth_headers(self.url, self.api_key),
+                    **({"X-Yunshu-Internal": "1"} if internal else {}),
+                },
                 timeout=timeout or self.timeout,
                 **http_kwargs(self.url),
                 **kw,
@@ -155,10 +164,16 @@ class Gateway:
         return resp
 
     def request(
-        self, method: str, path: str, *, json: Any = None, timeout: float | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        json: Any = None,
+        timeout: float | None = None,
+        internal: bool = False,
     ) -> Any:
         kw = {"json": json} if method == "POST" else {}
-        resp = self.send(method, path, timeout=timeout, **kw)
+        resp = self.send(method, path, timeout=timeout, internal=internal, **kw)
         if not resp.content:
             return {}
         try:
@@ -183,22 +198,29 @@ class Gateway:
         """The ``/health`` body of a healthy gateway, None for one that answers but is not healthy;
         GatewayError (``connect`` set) when it cannot be reached."""
         try:
-            return dict(self.get("/health", timeout=5))
+            return dict(self.get("/health", timeout=5, internal=True))
         except GatewayError as exc:
             if exc.status:
                 return None
             raise
 
-    def models(self) -> list[dict]:
+    def models(self, *, internal: bool = False) -> list[dict]:
         """The ``/v1/models`` entries (raises GatewayError when the gateway cannot be reached)."""
-        return list(self.get("/v1/models", timeout=5).get("data", []))
+        return list(
+            self.get("/v1/models", timeout=5, internal=internal).get("data", [])
+        )
 
-    def resolve_model(self, *kinds: str) -> str | None:
+    def resolve_model(self, *kinds: str, internal: bool = False) -> str | None:
         """The model to use when none is named: a loaded model of ``kinds`` (chat models when none are
         given), else a listed one (GatewayError when the list cannot be read)."""
-        models = self.models()
+        models = self.models(internal=internal)
         try:  # /v1/models says what is loaded only to the owner; the status route to any key
-            rows = self.get("/v1/yunshu/status", timeout=5).get("models") or []
+            rows = (
+                self.get("/v1/yunshu/status", timeout=5, internal=internal).get(
+                    "models"
+                )
+                or []
+            )
         except GatewayError:
             logger.debug("no status from the server", exc_info=True)
             rows = []

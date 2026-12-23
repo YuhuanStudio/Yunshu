@@ -346,3 +346,16 @@ def test_ollama_think_on_non_reasoning_model_is_accepted(served, monkeypatch):
         },
     )
     assert "does not support" not in r.text
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("route", ["responses", "messages"])
+def test_non_text_model_rejects_generation_before_stream(served, stream, route):
+    if route == "responses":
+        response = served.post(
+            "/v1/responses", json={"model": "emb", "input": "hi", "stream": stream}
+        )
+        assert_openai_400(response, "does not generate text")
+    else:
+        response = anth(served, "emb", "hi", stream=stream)
+        assert_anthropic_400(response, "does not generate text")

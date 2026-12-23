@@ -231,6 +231,8 @@ class TTSEngine(ModalityEngine):
         "coral": "af_bella",
         "sage": "af_sarah",
         "verse": "am_michael",
+        "marin": "af_sky",
+        "cedar": "am_adam",
     }
 
     def clone_blocker(self, ref_text: str | None) -> str | None:

@@ -24,6 +24,8 @@ from starlette.responses import Response
 
 from yunshu_engine import settings
 
+from ..net.loopback import is_loopback_peer
+
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
     from .prometheus_exporter import PrometheusMetrics
@@ -364,6 +366,37 @@ class MetricsMiddleware:
                     extra_headers=dict(exc.headers or {}),
                 )
             await response(scope, receive, send)
+            return
+
+        headers = dict(scope.get("headers", []))
+        peer = scope.get("client")
+        # Only direct loopback telemetry reads may opt out; forwarded requests and
+        # inference calls must remain visible even if they supply the header.
+        internal = (
+            scope["method"] == "GET"
+            and scope["path"]
+            in {
+                "/health",
+                "/health/live",
+                "/health/ready",
+                "/v1/models",
+                "/v1/yunshu/status",
+                "/v1/yunshu/requests/recent",
+                "/v1/yunshu/host",
+                "/v1/yunshu/maintenance",
+                "/v1/yunshu/memory",
+                "/v1/yunshu/history",
+                "/v1/yunshu/spec-decode",
+                "/debug/spec-decode",
+                "/debug/kv-cache",
+            }
+            and headers.get(b"x-yunshu-internal") == b"1"
+            and b"x-forwarded-for" not in headers
+            and b"forwarded" not in headers
+            and is_loopback_peer(peer[0] if peer else None)
+        )
+        if internal:
+            await self.app(scope, receive, send)
             return
 
         t0 = time.monotonic()

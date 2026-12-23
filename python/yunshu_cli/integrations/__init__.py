@@ -314,7 +314,7 @@ def _fetch_info(url: str, model: str, api_key: str | None = None) -> ModelInfo:
     defaults (a 131K window instead of the model's own), so that fallback is said out loud."""
     import httpx
 
-    headers = auth_headers(url, api_key)
+    headers = {**auth_headers(url, api_key), "X-Yunshu-Internal": "1"}
     status = None
     try:
         resp = httpx.get(
@@ -450,7 +450,12 @@ def launch_tool(
     api_key = client_key(url, api_key)
 
     try:
-        resp = httpx.get(f"{url}/health", timeout=5, **http_kwargs(url))
+        resp = httpx.get(
+            f"{url}/health",
+            headers={"X-Yunshu-Internal": "1"},
+            timeout=5,
+            **http_kwargs(url),
+        )
         resp.raise_for_status()
     except httpx.ConnectError:
         from .._client import unreachable
@@ -468,7 +473,7 @@ def launch_tool(
     resolved_model = model
     if not resolved_model:
         try:
-            resolved_model = Gateway(url, api_key=api_key).resolve_model()
+            resolved_model = Gateway(url, api_key=api_key).resolve_model(internal=True)
         except GatewayError as exc:
             hint = (
                 " Pass --api-key or export YUNSHU_API_KEY."
