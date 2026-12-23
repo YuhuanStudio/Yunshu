@@ -8,6 +8,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -16,11 +17,13 @@ from gpuq_contention import (
     busy_foreign_models,
     contention_config,
     foreign_model_reason,
+    job_lock,
     requires_quiet,
 )
 from gpuq_jobs import (
     DEFAULT_MEM_GB,
     FINAL,
+    WINDOW_PRIORITY,
     _archived,
     _is_short,
     _jobs,
@@ -30,12 +33,13 @@ from gpuq_jobs import (
     _owner,
     _patch_job,
     _run_s,
+    arg_key,
     serving_ok,
 )
 from gpuq_lease import ledger_of
-from gpuq_process import _draining
+from gpuq_process import start_block
 from gpuq_serving import ServingGate, free_memory_gb, timing_job
-from gpuq_state import _dlog, _read, _write, clock, paths
+from gpuq_state import _dlog, _read, _write, clock, job_path, paths
 
 CLAIM_LOCK = threading.Lock()
 
@@ -73,12 +77,9 @@ IDLE_ADMIT_S = float(os.environ.get("GPUQ_IDLE_ADMIT_S", 600))
 
 
 def _admit_gb(job: dict, reserve_gb: float) -> float:
-    """The memory admission asks for: the stored ``mem_gb``, but a raise above what the submitter declared (``mem_requested_gb``) never exceeds
-    the budget, so records written before the cap (or on a bigger machine) cannot wait for memory no idle host has."""
-    need, req = float(job.get("mem_gb") or 0), job.get("mem_requested_gb")
-    if req is None or need <= float(req):
-        return need
-    return max(float(req), min(need, gpuq_overrun.budget_gb(reserve_gb)))
+    """The memory admission asks for: planned again now (``_need_gb``), because the peaks known at submit may since have been corrected or
+    joined by new ones; a declaration above the budget stays as declared."""
+    return _need_gb(job)
 
 
 def mem_blocked(job: dict, gate: ServingGate, free=free_memory_gb) -> bool:
@@ -234,6 +235,11 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
         head.get("priority", 0)
     ):
         return winner
+    return _memory_hold(head, winner, now)
+
+
+def _memory_hold(head: dict, winner, now: float):
+    """None while ``head`` still waits for the last job's memory to come back (MEM_HOLD_MAX_S), then ``winner``."""
     started = head.get("mem_hold_started")
     if started is None:
         started = now
@@ -258,9 +264,6 @@ def _hold_for_memory(jobs: list[dict], blockers: dict, winner, now: float):
 RESERVE_S = float(os.environ.get("GPUQ_RESERVE_S", 2 * 3600))
 RESERVE_MAX_S = float(os.environ.get("GPUQ_RESERVE_MAX_S", 3 * 3600))
 RESERVE_WINDOW_S = float(os.environ.get("GPUQ_RESERVE_WINDOW_S", 12 * 3600))
-# A lead speed window raises its jobs to this priority after pausing production for them; a reservation held by a job outside the
-# window must not idle the freed machine (12-20 window 235: a 100 GB p-3 job's reservation drained the lane for the whole window).
-WINDOW_PRIORITY = int(os.environ.get("GPUQ_WINDOW_PRIORITY", 9))
 RESERVE_MIN_GB = float(
     os.environ.get("GPUQ_RESERVE_MIN_GB", 60)
 )  # only a whole-machine job reserves; ordinary waiting stays priority-ordered
@@ -270,7 +273,107 @@ RESERVE_MIN_GB = float(
 WINDOW_OPENING_S = float(os.environ.get("GPUQ_WINDOW_OPENING_S", 600))
 
 
-def _mark_window(jobs: list[dict], gate: ServingGate, now: float) -> None:
+# Inside a window a job of the owner's priority >= 0 counts as new work for this long; older ones are backlog.
+WINDOW_FRESH_S = float(os.environ.get("GPUQ_WINDOW_FRESH_S", 12 * 3600))
+
+
+_FIRST_WARNED: dict = {}
+
+
+def window_first(cfg: dict) -> list[str]:
+    """Job ids a window must run before anything else, in this order: one per line in the file ``window_first`` of serving.json names
+    (default $GPUQ_DIR/WINDOW_FIRST). Read at every admission, so a line added while the window is open counts at the next job."""
+    path = Path(str(cfg.get("window_first") or paths.root / "WINDOW_FIRST"))
+    try:
+        raw = path.expanduser().read_bytes()
+    except (OSError, ValueError, RuntimeError):
+        return []
+    # a damaged byte costs its line, never the daemon (this runs at every admission); said once per content
+    text = raw.decode("utf-8", errors="replace")
+    if "\ufffd" in text and _FIRST_WARNED.get("raw") != raw:
+        _FIRST_WARNED["raw"] = raw
+        print(
+            f"gpuq: {path} is not UTF-8: the damaged ids are ignored",
+            file=sys.stderr,
+            flush=True,
+        )
+    ids = [w[0] for line in text.splitlines() if (w := line.split("#")[0].split())]
+    return list(dict.fromkeys(ids))  # listed twice: the first place counts
+
+
+def unknown_first(cfg: dict) -> list[str]:
+    """Ids of the list the queue has no record of (a typing mistake would otherwise be skipped without a word)."""
+    return [
+        i
+        for i in window_first(cfg)
+        if "/" in i or "\ufffd" in i or not job_path(i).exists()
+    ]
+
+
+# After this many picks of new work in a window one of the backlog runs, the oldest that fits: a job that needs the whole machine can only
+# run in a window, and new work can arrive without end. The WINDOW_FIRST list is the lead's own order and is not counted.
+WINDOW_NEW_PICKS = int(os.environ.get("GPUQ_WINDOW_NEW_PICKS", 3))
+
+
+def _backlog_turn(jobs: list[dict]) -> bool:
+    ran = [j for j in jobs if j.get("window_group") in (1, 2) and j.get("started")]
+    ran.sort(key=lambda j: j["started"])
+    ran = ran[-WINDOW_NEW_PICKS:]
+    return len(ran) == WINDOW_NEW_PICKS and all(j["window_group"] == 1 for j in ran)
+
+
+def _window_rank(jobs: list[dict], first: list[str], now: float):
+    """Sort key of the pending jobs of an open window: the WINDOW_FIRST list in its order, then new work (the owner's priority >= 0,
+    submitted within WINDOW_FRESH_S), then the backlog. 2026-12-23: every raised job counted as p9, so quality jobs of the day before
+    ran for 20 minutes while the listed jobs and new p0 jobs waited."""
+    place = {jid: i for i, jid in enumerate(first)}
+    last: dict[str, float] = {}
+    for j in jobs:
+        if j.get("started") and _lane(j) == "m5":
+            last[_owner(j)] = max(last.get(_owner(j), 0.0), j["started"])
+
+    def rank(j: dict) -> tuple:
+        if j["id"] in place:
+            return (0, place[j["id"]])
+        own = int(j.get("own_priority", j.get("priority", 0)))
+        new = own >= 0 and now - j.get("submitted", now) < WINDOW_FRESH_S
+        # inside a group as outside a window: priority, verdict jobs, short checks, the owner that ran longest ago, age
+        return (1 if new else 2, -own, not j.get("gate"), not _is_short(j), last.get(_owner(j), 0.0), j.get("submitted", 0))  # fmt: skip
+
+    return rank
+
+
+def _window_pick(jobs: list[dict], blockers: dict, first: list[str], now: float):
+    """The next job of an open window. Its head may wait MEM_HOLD_MAX_S for memory; then the next one that fits runs."""
+    ready = [
+        j
+        for j in jobs
+        if blockers.get(j["id"], "-") in (None, "mem") and _lane(j) == "m5"
+    ]
+    rank = _window_rank(jobs, first, now)
+    ready.sort(key=rank)
+    if not ready:
+        return None
+    for j in ready:
+        j["window_group"] = rank(j)[0]  # stays in the record of the one that starts
+    fits = [j for j in ready if blockers[j["id"]] is None]
+    old = [j for j in fits if j["window_group"] == 2]
+    if old and ready[0]["window_group"] == 1 and _backlog_turn(jobs):
+        return min(old, key=lambda j: j.get("submitted", 0))
+    winner = fits[0] if fits else None
+    # the first job in order that did not wait for memory in the last hour: one that does not fit must not idle the GPU before every pick
+    head = next((j for j in ready if blockers[j["id"]] is None or now - (j.get("mem_hold_gave_up") or -1e18) > 3600), None)  # fmt: skip
+    if head is not None and blockers[head["id"]] == "mem":
+        winner = _memory_hold(head, winner, now)
+        if head.get("mem_hold_started") is None:
+            head["mem_hold_gave_up"] = now
+            _patch_job(paths.jobs / f"{head['id']}.json", mem_hold_gave_up=now)
+    return winner
+
+
+def _mark_window(
+    jobs: list[dict], gate: ServingGate, now: float, first: list[str] = ()
+) -> None:
     """Mark the pending jobs a speed window is open for (``in_window``): window priority on the M5 lane, and either raised (or
     submitted) within WINDOW_OPENING_S or production is off right now. A p9 job that merely waits outside a window is an
     ordinary high-priority job (review H29 C: it switched the admission of long-waiting jobs off for hours)."""
@@ -279,8 +382,11 @@ def _mark_window(jobs: list[dict], gate: ServingGate, now: float) -> None:
             j.get("state") == "pending"
             and not j.get("cancel")
             and _lane(j) == "m5"
-            and int(j.get("priority", 0)) >= WINDOW_PRIORITY
+            and (int(j.get("priority", 0)) >= WINDOW_PRIORITY or j["id"] in first)
         ):
+            if int(j.get("priority", 0)) < WINDOW_PRIORITY:
+                j["in_window"] = gate.production_off(now)
+                continue
             raised = float(j.get("raised") or j.get("submitted") or 0)
             j["in_window"] = now - raised < WINDOW_OPENING_S or gate.production_off(now)
 
@@ -306,11 +412,7 @@ def _drain_reservation(jobs: list[dict], blockers: dict, winner, now: float):
     if window_waiting(jobs):
         # Only the window's own jobs may hold or start a reservation now. 2026-12-22: a p-3 job of 70 GB that had waited 2 h fitted
         # the moment production was unloaded and took the first slot of the window; the others keep their stamp and their turn.
-        pending = [
-            j
-            for j in pending
-            if _lane(j) != "m5" or j.get("in_window")
-        ]
+        pending = [j for j in pending if _lane(j) != "m5" or j.get("in_window")]
     reserved = {}
     for j in (
         pending
@@ -429,20 +531,25 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     ]
     blocker = _preempt_blocker if preempt else _blocker
     now = clock.now()
-    _mark_window(pending, gate, now)
+    first = window_first(gate.cfg)
+    _mark_window(pending, gate, now, first)
     blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
-    starved = None if preempt else starved_job(jobs, pending, now)
     drained: set = set()
-    winner = _pick(
-        jobs,
-        lambda j: (
-            j["id"] in blockers
-            and blockers[j["id"]] is None
-            and (preempt or j is starved or not _backlog_grace_hold(jobs, j, now))
-        ),
-        interleave=not preempt,
-    )
-    if not preempt:
+    in_window = not preempt and window_waiting(jobs)
+    if in_window:
+        winner = _window_pick(jobs, blockers, first, now)
+    else:
+        starved = None if preempt else starved_job(jobs, pending, now)
+        winner = _pick(
+            jobs,
+            lambda j: (
+                j["id"] in blockers
+                and blockers[j["id"]] is None
+                and (preempt or j is starved or not _backlog_grace_hold(jobs, j, now))
+            ),
+            interleave=not preempt,
+        )
+    if not preempt and not in_window:
         winner = _hold_for_memory(jobs, blockers, winner, now)
         winner, drained = _drain_reservation(jobs, blockers, winner, now)
     for job in pending:
@@ -521,9 +628,7 @@ def _defer_for_quiet(
         and blockers.get(j["id"]) is None
         and j.get("device", "m5") in {"m5", "any"}
         and not j.get("quiet_timeout")
-        and (
-            not winner.get("in_window") or j.get("in_window")
-        )
+        and (not winner.get("in_window") or j.get("in_window"))
     ]
     if not cands:
         return None  # nothing else to run: waiting would idle the GPU, start (flagged) as before
@@ -973,22 +1078,27 @@ def _claim(job: dict, lane: str) -> bool:
     """Atomic reservation shared by the dispatcher and local priority preemption."""
     with CLAIM_LOCK:
         path = paths.jobs / f"{job['id']}.json"
-        current = _read(path)
-        if current.get("state") != "pending" or current.get("cancel") or _draining():
-            return False
-        # ``starting`` until the pid is on record: a daemon that finds the record in that state knows the job never got further
-        job.update(
-            device=lane,
-            state="running",
-            started=clock.now(),
-            remote_host=None,
-            starting=True,
-        )
-        if lane == "m3":
-            from gpuq_remote import config
+        with job_lock(path):
+            current = _read(path)
+            if (
+                current.get("state") != "pending"
+                or current.get("cancel")
+                or start_block()
+            ):
+                return False
+            # ``starting`` until the pid is on record: a daemon that finds the record in that state knows the job never got further
+            job.update(
+                device=lane,
+                state="running",
+                started=clock.now(),
+                remote_host=None,
+                starting=True,
+            )
+            if lane == "m3":
+                from gpuq_remote import config
 
-            job["remote_host"] = config(job["env"])[0]
-        _write(path, job)
+                job["remote_host"] = config(job["env"])[0]
+            _write(path, job)
         return True
 
 
@@ -1069,6 +1179,9 @@ def _preempting(jobs: list[dict], all_jobs: list[dict] | None = None) -> list[di
 
 
 KEY_PEAK_WINDOW_S = 30 * 24 * 3600
+LEARN_RUNS = 8  # the newest runs of a workload that say what it needs
+LEARN_SPREAD = 1.5  # largest over smallest peak from which a workload counts as having more than one size
+UNDECLARED_GB = 4.0  # a job declared at 0 GB is planned at its learned peak from here on; below it is not worth a memory check
 _LEARNED: dict = {"t": -1e18, "peaks": {}, "floors": {}, "cold": True}
 LEARNED_FILE_S = 120.0  # a cold process trusts learned.json this young
 _NUM_TOK = re.compile(r"^r?\d+$")
@@ -1091,8 +1204,17 @@ def _workload(job: dict) -> str:
     return f"{stem}|{wl}" if wl else stem
 
 
+def _planned_peak(runs: list[tuple[float, float]]) -> float:
+    """The peak to plan for from [(ended, GB)]: the largest of the newest LEARN_RUNS runs, or of all of them when they are far apart
+    (eight small runs must not hide the big one: curve-160 at 92 GB after curve-40 at 18)."""
+    every = [gb for _, gb in runs]
+    if max(every) > LEARN_SPREAD * min(every):
+        return max(every)
+    return max(gb for _, gb in sorted(runs)[-LEARN_RUNS:])
+
+
 def _learn(now: float) -> dict:
-    """Largest peak and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
+    """Planned peak (``_planned_peak``) and last overrun floor per workload over KEY_PEAK_WINDOW_S, one pass over the live + archived
     jobs, cached 30 s (``_need_gb`` runs per pending job per poll)."""
     if _LEARNED.pop(
         "cold", False
@@ -1121,7 +1243,10 @@ def _learn(now: float) -> dict:
         ):
             _LEARNED.update(t=now, peaks=saved["peaks"], floors=saved["floors"])
     if now - _LEARNED["t"] > 30:
-        peaks: dict[str, float] = {}
+        machine = _machine_gb()
+        seen: dict[
+            str, list[tuple[float, float]]
+        ] = {}  # by workload, and by workload + arguments
         last: dict[str, tuple[float, float]] = {}
         for j in _jobs() + _archived():
             t = j.get("ended", j.get("started", 0.0))
@@ -1129,11 +1254,15 @@ def _learn(now: float) -> dict:
                 continue
             k = _workload(j)
             gb = float(j.get("peak_gb") or 0.0)
-            if k and gb:
-                peaks[k] = max(peaks.get(k, 0.0), gb)
+            # a "peak" above the machine's physical memory is a measurement artefact, not a need (12-17: 146.5 and 139.6 GB on a 137 GB
+            # machine); it must not hide the real peaks of the other runs either
+            if k and 0 < gb <= machine:
+                seen.setdefault(k, []).append((t, gb))
+                seen.setdefault(f"{k}#{arg_key(j)}", []).append((t, gb))
             ov = float(j.get("overrun_gb") or 0.0)
-            if k and ov and t > last.get(k, (-1e18, 0.0))[0]:
+            if k and 0 < ov <= machine and t > last.get(k, (-1e18, 0.0))[0]:
                 last[k] = (t, ov)
+        peaks = {k: _planned_peak(v) for k, v in seen.items()}
         floors = {
             k: round(v[1] * gpuq_overrun.OVERRUN_MARGIN, 1) for k, v in last.items()
         }
@@ -1155,27 +1284,26 @@ def _reserve_gb() -> float:
         return DEFAULT_RESERVE_GB
 
 
+def _machine_gb() -> float:
+    """Physical memory, from the budget derived from it."""
+    reserve = _reserve_gb()
+    return gpuq_overrun.budget_gb(reserve) / gpuq_overrun.ADMIT_SHARE + reserve
+
+
 def _need_gb(job: dict) -> float:
     """Memory a job needs: its declaration, raised to the largest peak footprint the same workload actually reached
     (declarations go stale: a 27B probe declared 24 GB and used 49) or to its last overrun peak + 5%. The raise is
     capped at the machine budget (total - production reserve): a number no admission can satisfy would block the job
     forever; a declaration above the budget is kept as declared."""
-    need = float(job.get("mem_gb", DEFAULT_MEM_GB))
-    if need <= 0:
-        return need
+    asked = job.get("mem_requested_gb")
+    need = float(job.get("mem_gb", DEFAULT_MEM_GB) if asked is None else asked)
     learned = _learn(clock.now())
     k = _workload(job)
-    raised = max(learned["peaks"].get(k, 0.0), learned["floors"].get(k, 0.0))
-    if raised <= need:
+    peaks = learned["peaks"]
+    # its own arguments have run before: that is what it needs; else the workload's figure
+    peak = peaks.get(f"{k}#{arg_key(job)}") or peaks.get(k, 0.0)
+    raised = max(peak, learned["floors"].get(k, 0.0))
+    # an impossible number may still come from a learned.json written by an older version
+    if raised <= need or raised > _machine_gb() or need <= 0 and raised < UNDECLARED_GB:
         return need
-    # a "peak" above the machine's physical memory is a measurement artefact, not a need (12-17: learned.json held
-    # 146.5 GB for the release ci-local and 139.6 GB for the gate's families stage on a 137 GB machine; raised to the
-    # 109 GB cap, neither could ever be admitted, and two windows held production paused for an hour each)
-    reserve = _reserve_gb()
-    budget = gpuq_overrun.budget_gb(reserve)
-    machine = (
-        budget / gpuq_overrun.ADMIT_SHARE + reserve
-    )  # the RAM the budget is derived from
-    if raised > machine:
-        return need
-    return max(need, min(raised, budget))
+    return max(need, min(raised, gpuq_overrun.budget_gb(_reserve_gb())))

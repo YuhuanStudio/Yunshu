@@ -10,10 +10,24 @@ from pathlib import Path
 
 from gpuq_contention import contention_config, requires_quiet
 from gpuq_jobs import FINAL, SHORT_MIN, _archived, _jobs, _lane_short, _run_s
-from gpuq_policy import SHORT_SHARE, _eff_priority, _waiting_top, interleave_budget
+from gpuq_policy import (
+    SHORT_SHARE,
+    _eff_priority,
+    _waiting_top,
+    interleave_budget,
+    unknown_first,
+)
 from gpuq_process import _draining, job_alive
 from gpuq_serving import load_serving_config
-from gpuq_state import POLL_S, _daemon_running, _read, clock, job_path, paths
+from gpuq_state import (
+    POLL_S,
+    _daemon_running,
+    _read,
+    clock,
+    hold_state,
+    job_path,
+    paths,
+)
 
 _NOISE = ("gpuq:", "[transformers]", "Traceback", "  File ")
 
@@ -72,13 +86,27 @@ def requeue_note(j: dict) -> str:
     return f"REQUEUED as {j['requeued_as']} ({why}): wait on {j['requeued_as']}"
 
 
-def wait(ids: list[str], max_seconds: float | None = None) -> int:
+def wait(ids: list[str], max_seconds: float | None = None, tend=None) -> int:
+    """Until every job has ended. ``tend`` keeps the queue served meanwhile (it starts a daemon when there is none)."""
     deadline = None if max_seconds is None else time.monotonic() + max_seconds
+    warned = False
     while True:
         jobs = [(jid, _read(job_path(jid))) for jid in ids]
+        if (
+            not warned
+            and any(
+                j and j.get("state") == "pending" and j.get("device") == "m3"
+                for _, j in jobs
+            )
+            and (closed := quarantine_line())
+        ):
+            print(f"gpuq: {closed}", file=sys.stderr, flush=True)
+            warned = True
         pending = any(j and j.get("state") not in FINAL for _, j in jobs)
         if not pending or (deadline is not None and time.monotonic() >= deadline):
             break
+        if tend is not None:
+            tend()
         delay = POLL_S * 2
         if deadline is not None:
             delay = min(delay, max(0.0, deadline - time.monotonic()))
@@ -267,6 +295,31 @@ def drain_line(jobs: list[dict], now: float) -> str:
     return head + "; the restart waits for " + ", ".join(parts)
 
 
+def hold_line(jobs: list[dict], now: float) -> str:
+    """The operator's hold in one line, with what still runs; '' without one."""
+    held = hold_state(now)
+    if not held:
+        return ""
+    running = [j["id"] for j in jobs if j["state"] == "running" and not j.get("paused")]
+    until = time.strftime("%m-%d %H:%M", time.localtime(held["until"]))
+    left = (held["until"] - now) / 60
+    why = f" ({held['reason']})" if held.get("reason") else ""
+    line = f"HOLD until {until}, {left:.0f} min left{why}: nothing new starts; `gpuq release` ends it"
+    return line + (f"; still running: {', '.join(running)}" if running else "")
+
+
+def quarantine_line() -> str:
+    """The laptop lane is closed until somebody deletes the file; '' when it is open."""
+    path = paths.root / "m3-quarantine.json"
+    if not path.exists():
+        return ""
+    q = _read(path)
+    return (
+        f"m3: QUARANTINED since job {q.get('job')} ({q.get('error')}): no laptop job starts; check that nothing of it runs there, "
+        f"then delete {path}"
+    )
+
+
 def prio_note(j: dict, now: float, wt: int) -> str:
     """'(eff pN)' on a pending job whose effective priority differs from the declared one (a lead cap)."""
     if j.get("state") != "pending":
@@ -288,6 +341,12 @@ def status() -> None:
         print("daemon is down: run `gpuq restart` (or submit a job) to start it")
     if _draining():
         print(drain_line(rows, now))
+    if held := hold_line(rows, now):
+        print(held)
+    if closed := quarantine_line():
+        print(closed)
+    if unknown := unknown_first(load_serving_config()):
+        print(f"WINDOW_FIRST names no job of this queue: {', '.join(unknown)}")
     idle = (
         _read(paths.root / "m3-idle.json")
         if (paths.root / "m3-idle.json").exists()
