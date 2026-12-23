@@ -71,9 +71,9 @@ const jobTone = (j: DownloadJob): StatusTone =>
       ? "queued"
       : j.state === "running" || j.state === "queued"
         ? "running"
-      : j.state === "done"
-        ? "done"
-        : "cancelled";
+        : j.state === "done"
+          ? "done"
+          : "cancelled";
 
 const jobLabel = (j: DownloadJob) =>
   j.state === "queued"
@@ -87,8 +87,8 @@ const jobLabel = (j: DownloadJob) =>
         : j.state === "done"
           ? t("downloads.state.done")
           : j.state === "cancelled"
-          ? t("downloads.state.cancelled")
-          : t("downloads.state.failed");
+            ? t("downloads.state.cancelled")
+            : t("downloads.state.failed");
 
 export function percentDone(j: DownloadJob): number | null {
   return j.bytesTotal && j.bytesTotal > 0 && j.bytesDone != null
@@ -168,7 +168,15 @@ function JobRow({
       <Td label={t("downloads.col.repo")} className={ENTITY_CELL}>
         <Entity
           icon={<LocalModelIcon id={job.repo} size={28} />}
-          name={job.repo}
+          name={
+            // a phone has no room for the owner: without it the rows stay tellable apart
+            <>
+              <span className="hidden sm:inline">
+                {job.repo.slice(0, job.repo.indexOf("/") + 1)}
+              </span>
+              {job.repo.slice(job.repo.indexOf("/") + 1)}
+            </>
+          }
           title={job.repo}
           badges={
             job.revision ? (
@@ -264,7 +272,7 @@ function JobRow({
         className={`hidden md:table-cell ${NUM_CELL}`}
         title={t("downloads.rateTitle")}
       >
-        {active ? (
+        {active && job.state !== "queued" ? (
           <span>
             {rateText(job.rateBps)}
             <span className="ml-1.5 text-xs text-muted-foreground">
@@ -428,10 +436,10 @@ export default function Downloads({
     j.state === "paused"
       ? void act(resumeDownload, j)
       : void submit({
-      repo: j.repo,
-      ...(j.revision ? { revision: j.revision } : {}),
-      ...(j.patterns.length ? { allow_patterns: j.patterns } : {}),
-    });
+          repo: j.repo,
+          ...(j.revision ? { revision: j.revision } : {}),
+          ...(j.patterns.length ? { allow_patterns: j.patterns } : {}),
+        });
   const cancel = async (j: DownloadJob) => {
     try {
       await cancelDownload(connection, j.id);
