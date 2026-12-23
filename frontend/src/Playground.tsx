@@ -1891,13 +1891,13 @@ function PlaygroundPage({
         <div className="space-y-4">
           <div>
             <div className="mb-2 flex items-center justify-between text-xs">
-              <span>Temperature</span>
+              <span>{t("playground.params.temperature")}</span>
               <span className="tabular-nums text-muted-foreground">
                 {fixed(temperature, 1)}
               </span>
             </div>
             <Slider
-              label="Temperature"
+              label={t("playground.params.temperature")}
               value={[temperature]}
               onValueChange={(v) => setTemperature(v[0])}
               min={0}
