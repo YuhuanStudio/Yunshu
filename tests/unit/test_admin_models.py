@@ -529,7 +529,7 @@ def test_fit_wont_fit_when_the_budget_is_too_small(fit_client):
     assert j["verdict"] == "wont_fit" and "needs 50.0 GB" in j["reason"]
 
 
-def test_fit_agrees_with_the_real_load_path(fit_client):
+def test_fit_agrees_with_the_real_load_path(fit_client, monkeypatch):
     """Verdict wont_fit <=> the load's room check raises; fits/tight <=> it finds room."""
     import asyncio
 
@@ -542,9 +542,8 @@ def test_fit_agrees_with_the_real_load_path(fit_client):
         async def load(m=m):
             from yunshu_engine.model_manager import _RoomWait
 
-            m._ledger.load_shortfall = lambda n: (
-                0
-            )  # the budget only, not this Mac's memory
+            # the budget only, not this Mac's memory
+            monkeypatch.setattr(m._ledger, "load_shortfall", lambda n: 0)
             assert await m._make_room(m._entries["org/m"], _RoomWait()) is None
 
         if expect_ok:
