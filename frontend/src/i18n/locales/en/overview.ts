@@ -73,7 +73,8 @@ const overview: Shape<typeof zh> = {
   "stats.ageShort": "{age} ago",
   "stats.prefixRate": "Prefix hit rate",
   "stats.metal": "Metal memory",
-  "stats.scope": "Decode, prefill, TTFT and prefix hit rate count the text and vision models only; speech, image and embedding models are in their own cards below. Memory is every loaded model.",
+  "stats.scope":
+    "Decode, prefill, TTFT and prefix hit rate count the text and vision models only; speech, image and embedding models are in their own cards below. Memory is every loaded model.",
   "stats.metalSub": "Physical {total} GB · peak {peak} GB",
   "hero.decode": "Decode live total · tok/s",
   "hero.prefill": "Prefill live total · tok/s",
@@ -114,7 +115,8 @@ const overview: Shape<typeof zh> = {
   "perf.noteLocal":
     "Sampled since this page opened (the engine has no history) · {n, plural, one {# sample} other {# samples}} · gaps are not filled",
   "throughput.title": "Throughput",
-  "throughput.desc": "Live total decode and prefill speed of the text models · blank when idle · tok/s",
+  "throughput.desc":
+    "Live total decode and prefill speed of the text models · blank when idle · tok/s",
   "throughput.metric": "Throughput metric",
   "throughput.compare": "Compare",
   "throughput.aria": "Throughput over time, in tok/s",
@@ -258,7 +260,8 @@ const overview: Shape<typeof zh> = {
   "host.pressureSub": "Memory pressure {level}",
   "host.chartTitle": "GPU power",
   "host.chartDesc": "Last 60 s · one point per engine sample",
-  "host.chartAria": "GPU and four-domain sum over the last 60 seconds, in watts",
+  "host.chartAria":
+    "GPU and four-domain sum over the last 60 seconds, in watts",
   "host.seriesGpu": "GPU",
   "host.seriesDomainsSum": "Domain sum",
   "host.details": "Details",
@@ -328,7 +331,8 @@ const overview: Shape<typeof zh> = {
   "models.noRecent": "No recent requests · {n} in total",
   "models.noActivity": "This server does not report activity for this model",
   "models.chartTitle": "Models over time",
-  "models.chartDesc": "One line per loaded model. Click a name to add it to or remove it from the chart.",
+  "models.chartDesc":
+    "One line per loaded model. Click a name to add it to or remove it from the chart.",
   "models.metric": "Chart metric",
   "models.mRequests": "Requests (60 s)",
   "models.mActive": "In flight",
@@ -336,10 +340,13 @@ const overview: Shape<typeof zh> = {
   "models.pick": "Models on the chart",
   "models.chartAria": "Per-model time series",
   "quick.snippetModel": "Model in the snippet",
-  "tip.hitZero": "0% means none of these requests hit a cached prefix: the prompts were all different, or the part they shared was shorter than the cache block (layers other than Qwen3.5 / Flash-Next store checkpoints on a 2048-token grid, so a shorter shared prefix is not kept).",
-  "host.reason.telemetry_disabled": "Host telemetry is switched off. Turn it on with YUNSHU_TELEMETRY=on (or run with --observe) to see power, GPU and temperature here.",
+  "tip.hitZero":
+    "0% means none of these requests hit a cached prefix: the prompts were all different, or the part they shared was shorter than the cache block (layers other than Qwen3.5 / Flash-Next store checkpoints on a 2048-token grid, so a shorter shared prefix is not kept).",
+  "host.reason.telemetry_disabled":
+    "Host telemetry is switched off. Turn it on with YUNSHU_TELEMETRY=on (or run with --observe) to see power, GPU and temperature here.",
   "strip.prefillWorking": "Prefilling {total} tokens · {time} so far",
-  "chart.collectingWhy": "A prompt is being read. The curve starts once output is produced.",
+  "chart.collectingWhy":
+    "A prompt is being read. The curve starts once output is produced.",
   "speed.notStarted": "Not started",
   "speed.running": "In progress",
   "speed.notYet": "No decode yet",
@@ -350,13 +357,16 @@ const overview: Shape<typeof zh> = {
   "stats.ttftFills": "Appears when a request finishes",
   "health.paused": "Paused",
   "health.reconnecting": "Reconnecting",
-  "health.pausedDetail": "The console is paused for a measurement; health returns when it resumes.",
-  "health.reconnectingDetail": "The engine is not answering; health returns once it is back.",
+  "health.pausedDetail":
+    "The console is paused for a measurement; health returns when it resumes.",
+  "health.reconnectingDetail":
+    "The engine is not answering; health returns once it is back.",
   "speed.prefillNone": "No prefill yet",
   "health.reason.servingPaused": "Inference requests are refused ({reason})",
   "resume.action": "Resume",
   "resume.title": "Resume serving?",
-  "resume.description": "Someone paused it, usually for a measurement or an upgrade. Resuming ends that and reloads the models that were loaded.",
+  "resume.description":
+    "Someone paused it, usually for a measurement or an upgrade. Resuming ends that and reloads the models that were loaded.",
   "resume.keep": "Stay paused",
   "resume.failed": "Could not resume",
   "models.metalGb": "Metal GB",

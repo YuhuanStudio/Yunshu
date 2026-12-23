@@ -11,7 +11,8 @@ const cache: Shape<typeof zh> = {
   disabledDescription: "加载支持前缀缓存的模型后，这里会显示用量和命中情况。",
   modelError: "该模型的缓存数据暂时无法读取。",
   "noPrefix.title": "没有前缀缓存的模型",
-  "noPrefix.description": "前缀缓存会保留对话的开头，让下一轮跳过预填。这些已加载的模型没有可复用的对话。",
+  "noPrefix.description":
+    "前缀缓存会保留对话的开头，让下一轮跳过预填。这些已加载的模型没有可复用的对话。",
   "noPrefix.reason.tts": "语音合成：每个请求都是新的文本",
   "noPrefix.reason.asr": "语音识别：每个请求都是新的音频",
   "noPrefix.reason.image": "图像生成：每个请求都是新的提示词",

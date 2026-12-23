@@ -74,6 +74,7 @@ import {
   loadSettingsMessages,
   loadStudioMessages,
   loadAgentMessages,
+  loadPlaygroundMessages,
   loadLogsMessages,
   loadQaMessages,
   LOCALE_NAMES,
@@ -106,7 +107,13 @@ import {
   routeHref,
   type Page,
 } from "./route";
-const AskAI = lazyPart(() => import("./docs/AskAI"));
+const AskAI = lazyPart(async () => {
+  const [module] = await Promise.all([
+    import("./docs/AskAI"),
+    loadPlaygroundMessages(),
+  ]);
+  return module;
+});
 const DocsNav = lazyPart(() => import("./docs/DocsNav"));
 const ShortcutsSheet = lazyPage(() =>
   import("./Shortcuts").then((m) => ({ default: m.ShortcutsSheet })),
@@ -155,11 +162,19 @@ import { operationResult } from "./operation-result";
 const Diagnostics = lazyPage(() =>
   import("./Diagnostics").then((m) => ({ default: m.Diagnostics })),
 );
-const Playground = lazyPage(() =>
-  import("./Playground").then((m) => ({ default: m.Playground })),
-);
+const Playground = lazyPage(async () => {
+  const [module] = await Promise.all([
+    import("./Playground"),
+    loadPlaygroundMessages(),
+  ]);
+  return { default: module.Playground };
+});
 const Agent = lazyPage(async () => {
-  const [module] = await Promise.all([import("./Agent"), loadAgentMessages()]);
+  const [module] = await Promise.all([
+    import("./Agent"),
+    loadAgentMessages(),
+    loadPlaygroundMessages(),
+  ]);
   return { default: module.Agent };
 });
 const Studio = lazyPage(async () => {

@@ -3,7 +3,8 @@ import type { Shape } from "../../types.ts";
 
 const errors: Shape<typeof zh> = {
   "adminKey.title": "这项更改需要管理员密钥",
-  "adminKey.body": "服务器拒绝了当前连接的权限。请在运行服务器的 Mac 上创建密钥，或取用服务器的访问令牌，再粘贴到这里。这个浏览器标签页会保留它，直到被拒绝或连接变更为止。",
+  "adminKey.body":
+    "服务器拒绝了当前连接的权限。请在运行服务器的 Mac 上创建密钥，或取用服务器的访问令牌，再粘贴到这里。这个浏览器标签页会保留它，直到被拒绝或连接变更为止。",
   "adminKey.field": "管理员密钥",
   "adminKey.submit": "重新发送",
   "adminKey.cancel": "取消",
@@ -14,7 +15,8 @@ const errors: Shape<typeof zh> = {
   "status.missing": "引擎没有要求的模型或接口。",
   "status.413": "请求太大。请缩短内容或移除附件。",
   "status.503": "引擎目前无法受理这个请求，可以稍后重试。",
-  "status.507": "内存或存储空间不足以处理这个请求。请缩短内容，或卸载其他模型后重试。",
+  "status.507":
+    "内存或存储空间不足以处理这个请求。请缩短内容，或卸载其他模型后重试。",
   "status.retryAfter": "{s} 秒后可重试。",
   "status.409": "操作与引擎当前的状态冲突，请确认后再试。",
   "status.429": "请求过于频繁或引擎繁忙，请稍后再试。",

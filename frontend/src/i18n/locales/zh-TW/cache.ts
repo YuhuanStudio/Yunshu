@@ -8,7 +8,8 @@ const cache = {
   disabledDescription: "載入支援前綴快取的模型後，這裡會顯示用量與命中情況。",
   modelError: "這個模型的快取資料暫時無法讀取。",
   "noPrefix.title": "沒有前綴快取的模型",
-  "noPrefix.description": "前綴快取會保留對話的開頭，讓下一輪跳過預填。這些已載入的模型沒有可重用的對話。",
+  "noPrefix.description":
+    "前綴快取會保留對話的開頭，讓下一輪跳過預填。這些已載入的模型沒有可重用的對話。",
   "noPrefix.reason.tts": "語音合成：每個請求都是新的文字",
   "noPrefix.reason.asr": "語音辨識：每個請求都是新的音訊",
   "noPrefix.reason.image": "圖像生成：每個請求都是新的提示詞",

@@ -51,7 +51,7 @@ const docs: Shape<typeof zh> = {
   "toc.title": "On this page",
   "nav.back": "Back to the console",
   "nav.reference": "Interactive reference (OpenAPI)",
-  "pager": "Previous and next page",
+  pager: "Previous and next page",
   prev: "Previous",
   next: "Next",
   copyLink: "Copy link to this section",

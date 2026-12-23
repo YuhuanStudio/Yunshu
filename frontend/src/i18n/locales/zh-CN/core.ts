@@ -8,7 +8,6 @@ import errors from "./errors.ts";
 import keys from "./keys.ts";
 import models from "./models.ts";
 import overview from "./overview.ts";
-import playground from "./playground.ts";
 import requests from "./requests.ts";
 import settings from "./settings.ts";
 import shell from "./shell.ts";
@@ -22,7 +21,6 @@ export default {
   downloads,
   docs,
   cache,
-  playground,
   diagnostics,
   api,
   settings,

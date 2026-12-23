@@ -71,7 +71,8 @@ const overview: Shape<typeof zh> = {
   "stats.ageShort": "{age}前",
   "stats.prefixRate": "前缀命中率",
   "stats.metal": "Metal 内存",
-  "stats.scope": "解码、预填充、首 token 延迟与前缀命中率只计文本与视觉模型；语音、图像、嵌入模型见下方各自的卡片。内存为所有已加载模型。",
+  "stats.scope":
+    "解码、预填充、首 token 延迟与前缀命中率只计文本与视觉模型；语音、图像、嵌入模型见下方各自的卡片。内存为所有已加载模型。",
   "stats.metalSub": "物理 {total} GB · 峰值 {peak} GB",
   "hero.decode": "解码实时合计速度 · tok/s",
   "hero.prefill": "预填充实时合计速度 · tok/s",
@@ -109,7 +110,8 @@ const overview: Shape<typeof zh> = {
   "perf.noteLocal":
     "本页打开后采样（此引擎没有提供历史） · {n} 条 · 中断期间不补数据",
   "throughput.title": "吞吐观测",
-  "throughput.desc": "文本模型的解码与预填充实时合计速度 · 没有请求时留白 · tok/s",
+  "throughput.desc":
+    "文本模型的解码与预填充实时合计速度 · 没有请求时留白 · tok/s",
   "throughput.metric": "吞吐指标",
   "throughput.compare": "对比",
   "throughput.aria": "吞吐速度时序图，单位 tok/s",
@@ -323,8 +325,10 @@ const overview: Shape<typeof zh> = {
   "models.pick": "图表中的模型",
   "models.chartAria": "各模型时序图",
   "quick.snippetModel": "示例使用的模型",
-  "tip.hitZero": "0% 表示这些请求没有命中已缓存的前缀：提示词各不相同，或共用的部分短于缓存块（Qwen3.5 / Flash-Next 以外的层以 2048 token 为一格存检查点，较短的共用前缀不会被存）。",
-  "host.reason.telemetry_disabled": "主机遥测已关闭。设置 YUNSHU_TELEMETRY=on（或以 --observe 启动）后，这里会显示功耗、GPU 与温度。",
+  "tip.hitZero":
+    "0% 表示这些请求没有命中已缓存的前缀：提示词各不相同，或共用的部分短于缓存块（Qwen3.5 / Flash-Next 以外的层以 2048 token 为一格存检查点，较短的共用前缀不会被存）。",
+  "host.reason.telemetry_disabled":
+    "主机遥测已关闭。设置 YUNSHU_TELEMETRY=on（或以 --observe 启动）后，这里会显示功耗、GPU 与温度。",
   "strip.prefillWorking": "预填 {total} 个 token · 已 {time}",
   "chart.collectingWhy": "正在读取提示词；开始输出后曲线就会出现。",
   "speed.notStarted": "尚未开始",
@@ -343,7 +347,8 @@ const overview: Shape<typeof zh> = {
   "health.reason.servingPaused": "推理请求一律拒绝（{reason}）",
   "resume.action": "恢复服务",
   "resume.title": "要恢复服务吗？",
-  "resume.description": "这是有人刻意暂停的，通常是为了测量或升级。恢复后会中断该工作，并重新加载暂停前的模型。",
+  "resume.description":
+    "这是有人刻意暂停的，通常是为了测量或升级。恢复后会中断该工作，并重新加载暂停前的模型。",
   "resume.keep": "保持暂停",
   "resume.failed": "无法恢复服务",
   "models.metalGb": "Metal 内存（GB）",

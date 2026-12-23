@@ -107,12 +107,14 @@ const models: Shape<typeof zh> = {
   "list.compare.pick": "Add to comparison",
   "list.compare.unpick": "Remove from comparison",
   "list.compare.title": "Comparing {count} models",
-  "list.compare.hint": "Tick one more model to compare side by side (up to {max}).",
+  "list.compare.hint":
+    "Tick one more model to compare side by side (up to {max}).",
   "list.compare.clear": "Clear comparison",
   "list.compare.row.state": "State",
   "list.compare.empty.size": "The engine did not report a file size",
   "list.compare.empty.params": "The engine did not report a parameter count",
-  "list.compare.empty.quant": "This checkpoint is not quantized (or the engine did not say)",
+  "list.compare.empty.quant":
+    "This checkpoint is not quantized (or the engine did not say)",
   "list.compare.empty.context": "The engine did not report a context length",
   "list.memoryUsage": "Unified memory used",
   "list.emptyTitle": "No matching models",
@@ -228,7 +230,8 @@ const models: Shape<typeof zh> = {
   "profile.error": "The model card could not be read: {error}",
   "profile.tier.first_tier": "First tier: tuned and measured",
   "profile.tier.tuned_family": "Tuned {family} family",
-  "profile.tier.first_tier_family": "First tier: {family} family, tuned and measured",
+  "profile.tier.first_tier_family":
+    "First tier: {family} family, tuned and measured",
   "profile.tier.generic_text": "Generic text path (mlx-lm)",
   "profile.tier.generic_vision": "Generic vision-language path (mlx-vlm)",
   "profile.tier.decisions": "Decision head",
@@ -380,33 +383,42 @@ const models: Shape<typeof zh> = {
   "picker.filterLoaded": "Loaded",
   "picker.filterVision": "Vision",
   "detail.live.emptyTitle": "Not loaded, so no live data",
-  "detail.live.emptyDescription": "Once loaded, this shows the model's own decode speed, time to first token and requests. An unloaded model holds no memory and has no activity.",
+  "detail.live.emptyDescription":
+    "Once loaded, this shows the model's own decode speed, time to first token and requests. An unloaded model holds no memory and has no activity.",
   "detail.live.sparkSpeed": "Speed, last {n} requests",
   "detail.live.sparkTtft": "Time to first token, last {n} requests",
   "detail.live.recentTitle": "Recent requests",
   "detail.live.noRequests": "No finished requests yet",
-  "detail.live.noRequestsWhy": "The engine's request log holds no finished request for this model since it started; requests appear here as soon as one completes.",
+  "detail.live.noRequestsWhy":
+    "The engine's request log holds no finished request for this model since it started; requests appear here as soon as one completes.",
   "detail.live.col.when": "When",
   "detail.live.col.outcome": "Outcome",
   "detail.live.col.tokens": "Tokens (in → out)",
   "detail.live.col.ttft": "TTFT",
   "detail.live.col.speed": "Speed",
   "detail.live.notMeasured": "n/a",
-  "detail.live.notMeasuredWhy": "The engine did not report this for the request (a cancelled or failed request has no speed or first token).",
+  "detail.live.notMeasuredWhy":
+    "The engine did not report this for the request (a cancelled or failed request has no speed or first token).",
   "detail.live.allRequests": "All requests",
   "rate.empty.prefill_tps": "No cold prefill yet",
-  "rate.why.prefill_tps": "Cold prefill counts only requests that had to compute their prompt; every request so far was served from the prefix cache, so there is nothing to measure.",
+  "rate.why.prefill_tps":
+    "Cold prefill counts only requests that had to compute their prompt; every request so far was served from the prefix cache, so there is nothing to measure.",
   "rate.empty.decode_tps": "No decode yet",
-  "rate.why.decode_tps": "No request finished decoding in the window, so there is no speed to report.",
+  "rate.why.decode_tps":
+    "No request finished decoding in the window, so there is no speed to report.",
   "rate.empty.ttft_p50_ms": "No finished request yet",
-  "rate.why.ttft_p50_ms": "Time to first token comes from requests that finished in the window; none has yet.",
+  "rate.why.ttft_p50_ms":
+    "Time to first token comes from requests that finished in the window; none has yet.",
   "rate.empty.generic": "Not measured yet",
-  "rate.why.generic": "No request of this kind finished in the window, so there is no number; 0 is never used instead.",
+  "rate.why.generic":
+    "No request of this kind finished in the window, so there is no number; 0 is never used instead.",
   "rate.emptyWindow": "No requests in {s} s",
-  "rate.whyWindow": "This model has served {n} requests, none finished in the last {s} s; rates count only requests that finished in the window.",
+  "rate.whyWindow":
+    "This model has served {n} requests, none finished in the last {s} s; rates count only requests that finished in the window.",
   "rate.lastKnown": "{value}, {age}",
   "rate.shortReply": "short reply, {n} tokens",
-  "rate.whyLast": "Shown from the last finished request of this model: none finished in the last {s} s (a long request finishes after the window it spent running).",
+  "rate.whyLast":
+    "Shown from the last finished request of this model: none finished in the last {s} s (a long request finishes after the window it spent running).",
   "detail.live.prefillOnly": "prefill only",
   "detail.facts.title": "Quick facts",
   "detail.facts.type": "Type",
@@ -436,10 +448,12 @@ const models: Shape<typeof zh> = {
   "detail.tryPlayground": "Try in Playground",
   "detail.showMore": "Show more",
   "detail.showLess": "Show less",
-  "detail.descDisclaimer": "Summary taken from the checkpoint's README; not an official description and not guaranteed accurate.",
+  "detail.descDisclaimer":
+    "Summary taken from the checkpoint's README; not an official description and not guaranteed accurate.",
   "detail.banner.loading": "Loading this model into memory.",
   "detail.perf.title": "Performance",
-  "detail.perf.hint": "Measured by the engine on this model's own requests. When it is idle, each card keeps its last measured value with its age.",
+  "detail.perf.hint":
+    "Measured by the engine on this model's own requests. When it is idle, each card keeps its last measured value with its age.",
   "detail.perf.decode": "Decode",
   "detail.perf.prefill": "Cold prefill",
   "detail.perf.ttft": "TTFT p50",
@@ -449,16 +463,21 @@ const models: Shape<typeof zh> = {
   "detail.perf.subLast": "last measured · {age}",
   "detail.perf.subCache": "last {n} requests",
   "detail.perf.notMeasured": "Not measured yet",
-  "detail.perf.notMeasuredWhy": "This model has not finished a request that reports it since the engine started.",
+  "detail.perf.notMeasuredWhy":
+    "This model has not finished a request that reports it since the engine started.",
   "detail.trend.title": "Live trend",
-  "detail.trend.hint": "Speed and time to first token of this model's last finished requests, oldest to newest.",
-  "detail.mem.hint": "What this model holds in unified memory, each part against the model's own total.",
+  "detail.trend.hint":
+    "Speed and time to first token of this model's last finished requests, oldest to newest.",
+  "detail.mem.hint":
+    "What this model holds in unified memory, each part against the model's own total.",
   "detail.mem.other": "Workspace and other",
   "detail.mem.unified": "Of unified memory",
   "detail.mem.weightsIfLoaded": "Weights when loaded",
-  "detail.recent.hint": "This model's last finished requests from the engine's request log. Click a column to sort.",
+  "detail.recent.hint":
+    "This model's last finished requests from the engine's request log. Click a column to sort.",
   "detail.caps.title": "Capabilities & optimizations",
-  "detail.caps.hint": "What the engine runs for this model and what the checkpoint supports. Hover a chip for why.",
+  "detail.caps.hint":
+    "What the engine runs for this model and what the checkpoint supports. Hover a chip for why.",
   "detail.card.show": "Show raw card",
   "detail.card.hide": "Hide raw card",
   "detail.card.copy": "Copy",
@@ -480,16 +499,22 @@ const models: Shape<typeof zh> = {
   "detail.cap.decision": "Decisions",
   "detail.tryNeedsLoad": "Load the model to try it in the Playground.",
   "detail.perf.subRequests": "last {s} s · {n} since load",
-  "detail.caps.none": "Nothing engaged: the engine reports no optimization for this model yet.",
+  "detail.caps.none":
+    "Nothing engaged: the engine reports no optimization for this model yet.",
   "detail.caps.why.layer": "The serving layer the engine runs this model on.",
-  "detail.caps.why.drafter": "A drafter proposes tokens and the model verifies them; the output equals decoding without it.",
-  "detail.caps.why.drafterPlan": "The engine plans to use this drafter once the model is loaded.",
-  "detail.caps.why.prefix": "Prompts that share a prefix reuse its computed cache instead of recomputing it.",
-  "detail.caps.why.streaming": "Expert weights stream from disk; only part of them stay resident.",
+  "detail.caps.why.drafter":
+    "A drafter proposes tokens and the model verifies them; the output equals decoding without it.",
+  "detail.caps.why.drafterPlan":
+    "The engine plans to use this drafter once the model is loaded.",
+  "detail.caps.why.prefix":
+    "Prompts that share a prefix reuse its computed cache instead of recomputing it.",
+  "detail.caps.why.streaming":
+    "Expert weights stream from disk; only part of them stay resident.",
   "detail.caps.why.tier": "Where this model sits in the support table.",
   "detail.memory.engineLink": "See the engine's memory (all models)",
   "detail.perf.subCold": "uncached prompts, last {s} s",
-  "detail.perf.subCacheGrid": "cache blocks are 2,048 tokens here; shorter prompts never hit",
+  "detail.perf.subCacheGrid":
+    "cache blocks are 2,048 tokens here; shorter prompts never hit",
   "list.compare.inPlayground": "Compare in Playground",
   "detail.caps.planShow": "Show how this model runs on this Mac",
   "detail.caps.planHide": "Hide the run plan",
