@@ -14,8 +14,8 @@ import subprocess
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from yunshu_common import process_group
@@ -122,7 +122,11 @@ class Adapter(ABC):
         if found:
             return [found], "path"
         if self.package and shutil.which("npx", path=search_path()):
-            return [shutil.which("npx", path=search_path()) or "npx", "--yes", self.package], "npx"
+            return [
+                shutil.which("npx", path=search_path()) or "npx",
+                "--yes",
+                self.package,
+            ], "npx"
         return [], None
 
     def detect(self) -> Detection:
@@ -172,15 +176,23 @@ def search_path() -> str:
     try:
         result = subprocess.run(
             [shell, "-lc", 'printf "\\n__YUNSHU_PATH__%s\\n" "$PATH"'],
-            capture_output=True, text=True, timeout=3, check=True,
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=True,
         )
         shell_path = result.stdout.rsplit("__YUNSHU_PATH__", 1)[-1].splitlines()[0]
     except (OSError, subprocess.SubprocessError, IndexError):
         pass
     home = Path.home()
-    parts = [*shell_path.split(os.pathsep), *os.environ.get("PATH", "").split(os.pathsep),
-             "/opt/homebrew/bin", str(home / ".local/bin"),
-             str(home / ".npm-global/bin"), str(home / ".bun/bin")]
+    parts = [
+        *shell_path.split(os.pathsep),
+        *os.environ.get("PATH", "").split(os.pathsep),
+        "/opt/homebrew/bin",
+        str(home / ".local/bin"),
+        str(home / ".npm-global/bin"),
+        str(home / ".bun/bin"),
+    ]
     return os.pathsep.join(dict.fromkeys(p for p in parts if p))
 
 

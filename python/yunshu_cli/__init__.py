@@ -180,7 +180,8 @@ def hoist_json(argv: list[str]) -> list[str]:
 def main() -> None:
     """Console-script entry point. In --json mode, wrap the Typer app so Click usage errors
     (missing/invalid arguments, unknown options) are reported as a JSON error object on the
-    stderr with a non-zero exit. The normal (non-JSON) path runs the app unchanged."""
+    real stdout with a non-zero exit — an agent parsing stdout always gets JSON, never an
+    empty stream. The normal (non-JSON) path runs the app unchanged."""
     import sys
 
     args = hoist_json(sys.argv[1:])
@@ -204,12 +205,14 @@ def main() -> None:
     try:
         rv = app(args=args, prog_name="yunshu", standalone_mode=False)
     except click_exc.ClickException as e:
-        print(_json.dumps({"error": e.format_message()}), file=sys.stderr)
+        # sys.__stdout__ (not sys.stdout, which --json has swapped to stderr) is the real
+        # stdout — the group callback that swaps it runs before subcommand arg validation.
+        print(_json.dumps({"error": e.format_message()}), file=sys.__stdout__)
         raise SystemExit(e.exit_code or 2) from None
     except typer.Abort:
         raise SystemExit(1) from None
     except ConfigFileError as e:
-        print(_json.dumps({"error": str(e)}), file=sys.stderr)
+        print(_json.dumps({"error": str(e)}), file=sys.__stdout__)
         raise SystemExit(2) from None
     # typer.Exit(code) from a command surfaces as the return value under standalone_mode=False
     if isinstance(rv, int) and rv != 0:

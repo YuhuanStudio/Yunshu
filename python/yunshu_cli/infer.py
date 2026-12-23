@@ -156,7 +156,9 @@ def complete(
     url: str = _URL,
     model: str | None = _MODEL,
     max_tokens: int = typer.Option(256, "--max-tokens", help="Max output tokens."),
-    temperature: float = typer.Option(0.7, "--temperature", "-t", help="Sampling temperature."),
+    temperature: float = typer.Option(
+        0.7, "--temperature", "-t", help="Sampling temperature."
+    ),
     system: str | None = typer.Option(None, "--system", "-s", help="System prompt."),
 ):
     """Chat completion (POST /v1/chat/completions)."""
@@ -290,7 +292,9 @@ def transcribe(
     ),
     url: str = _URL,
     model: str | None = _MODEL,
-    language: str | None = typer.Option(None, "--language", "-l", help="Language of the audio."),
+    language: str | None = typer.Option(
+        None, "--language", "-l", help="Language of the audio."
+    ),
     translate: bool = typer.Option(False, "--translate", help="Translate to English."),
 ):
     """Transcribe (or --translate) audio (POST /v1/audio/transcriptions|translations)."""

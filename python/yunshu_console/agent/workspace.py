@@ -19,8 +19,6 @@ def roots() -> list[Path]:
         p = Path(os.path.expanduser(str(raw))).resolve()
         if p.is_dir() and p not in out:
             out.append(p)
-    if not out and tuple(settings.get("YUNSHU_AGENT_ROOTS")) == ("~/Projects",):
-        out.append(Path.home().resolve())
     return out
 
 
