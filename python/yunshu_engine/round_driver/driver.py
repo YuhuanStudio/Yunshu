@@ -405,7 +405,7 @@ class Request:
     media: bool = (
         False  # the prompt carries media (APC checkpoints take the media rules)
     )
-    # n-gram speculation (generic layer, greedy rows; opt-in: per-request spec_decode or
+    # n-gram speculation (generic layer, greedy and keyed-sampler rows; opt-in: per-request spec_decode or
     # YUNSHU_NGRAM_DEFAULT). Ignored where the row cannot take it (``RoundDriver.ngram_ok``).
     ngram: bool = False
     # Speech row (generic layer): a ``speech_tap.SpeechTap`` collecting the Thinker accept-layer hidden rows the Talker
@@ -446,7 +446,9 @@ class _Row:
     ngram_logged: bool = False
     adapter_bank: Any = None  # the bank holding this row's adapter reference
     propose_s: float = 0.0  # seconds the drafter took to propose this step's window
-    ngram: Any = None  # NgramDrafter of a greedy generic-layer row that asked for n-gram speculation
+    ngram: Any = (
+        None  # NgramDrafter of a generic-layer row that asked for n-gram speculation
+    )
     nd: int = 0  # how many drafts ``draft_dev`` holds
     rates: list = field(default_factory=list)
     key: Any = None
@@ -710,8 +712,8 @@ class RoundDriver:
                     depth,
                     min_match=HEAD_MIN_MATCH,
                     needs_head=self.head is not None,
-                    # a head row verifies a sampled window through its keyed sampler, so a sampled row may copy
-                    sampled=self.head is not None,
+                    # every window verifies a sampled row through its keyed sampler, so a sampled row may copy
+                    sampled=True,
                     label="head" if self.head is not None else "n-gram",
                 )
         # the drafter batch (DFlash rows own their step) replaces the layer decode set when there is one
@@ -810,10 +812,11 @@ class RoundDriver:
         with hit_stages.stage("flush"):
             self.flush_checkpoints()  # a lookup must see what earlier requests captured
         t_build = time.perf_counter()
+        ngram = self.ngram_ok(req)
         keyed = None
         if (
             req.sampling is not None
-            and req.draft
+            and (req.draft or ngram)
             and self._processors_draft(req.processors, req.logprobs, req.guide)
             and keyed_sampling.supports(req.sampling)
         ):
@@ -832,7 +835,6 @@ class RoundDriver:
             and self._processors_draft(req.processors, req.logprobs, req.guide)
             and (req.sampling is None or keyed is not None)
         )
-        ngram = self.ngram_ok(req)
         row = _Row(
             req=req,
             cache=self._new_cache(),
@@ -976,13 +978,13 @@ class RoundDriver:
 
     def ngram_ok(self, req: Request) -> bool:
         """Whether ``req`` takes the model-free n-gram drafter: the generic layer only (packed
-        layers keep their batch-invariant tree verify), a greedy row without guide or thinking budget,
+        layers keep their batch-invariant tree verify), a greedy or keyed-sampler row without guide or thinking budget,
         with windowable processors. Logprobs do not exclude a row: the draw never depends on them and a
         window reports each row through its own one-row reduction (``row_logprobs``), the plain step's bits."""
         return bool(
             req.ngram
             and self.layer.caps.ngram
-            and req.sampling is None
+            and (req.sampling is None or keyed_sampling.supports(req.sampling))
             and req.guide is None
             and req.budget is None
             and req.prompt_logprobs is None
