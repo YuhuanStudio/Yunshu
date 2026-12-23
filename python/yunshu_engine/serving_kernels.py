@@ -351,6 +351,11 @@ def install(
         driver_lanes,
         block,
     )
+    from .kernels import norm_dtype
+
+    narrowed = norm_dtype.keep_input_dtype(lm)
+    if narrowed:
+        logger.info("fp32-weight norms returning the activations' dtype: %d", narrowed)
     # M1-M4 only; bounds the unfused head-dim-256 prefill score matrix
     sdpa_chunk.install()
     # Spec off on a spec family still runs the lane's plain-decode arithmetic
