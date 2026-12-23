@@ -6,6 +6,7 @@ from __future__ import annotations
 import plistlib
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -29,7 +30,7 @@ class Launchd:
         verb = args[0]
         rc, out, err = 0, "", ""
         if verb == "bootstrap":
-            plist = plistlib.loads(open(args[2], "rb").read())
+            plist = plistlib.loads(Path(args[2]).read_bytes())
             if plist["Label"] in self.jobs:
                 rc, err = 5, "Bootstrap failed: 5: Input/output error"
             else:
