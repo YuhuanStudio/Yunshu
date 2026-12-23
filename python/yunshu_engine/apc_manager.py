@@ -196,8 +196,8 @@ HANDOFF_WAIT_MAX_S = 15.0
 # the post-deploy turn gaps (3-17 min, serve_log 12-20) aged tips out of the old 120 s
 # freshness window and left them on the SSD tier with 30-46 s admission holds. Under memory
 # pressure protected tips are still released before admission refuses anyone: budget eviction
-# takes unprotected entries first, falls back to the oldest when everything is protected, and
-# shed drops oldest-first — a tip's arrays go write-behind to SSD (recoverable, not lost).
+# takes unprotected entries first, falls back to the shortest when everything is protected (so
+# does shed: both pop through ``ObservedCache``) — a tip's arrays go write-behind to SSD (recoverable, not lost).
 _FRESH_TIPS_MAX = 64
 # SPEC-67 Stage A: a request the memory gate holds logs one admission diagnostic when its
 # prompt is at least this long — the symptom (held long turns) lives at this scale, and the
