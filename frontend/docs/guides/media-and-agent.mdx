@@ -1,0 +1,20 @@
+---
+title: Video, images and the Agent page
+description: Video generation, Qwen-Image-2.1, the console's coding agent and starter models.
+---
+
+## Video generation
+
+Yunshu serves MiniMax-H3 text-to-video with stereo audio on the OpenAI Videos API: `POST /v1/videos`, then `GET /v1/videos/{id}` until it is `completed`, then `GET /v1/videos/{id}/content`. Its weights are under the MiniMax H3 Community License, which excludes some countries and adds duties for operators: read it before you serve the model. Weights and licence: [video guide](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/VIDEO.md).
+
+## Qwen-Image-2.1
+
+Install the `imagegen` extra. The model serves `/v1/images/generations` and `/v1/images/edits` (up to 10 reference images, transparent PNG on request). Its weights are under the Qwen Research License (commercial use needs a separate licence). Details: [image guide](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/IMAGE.md).
+
+## The Agent page
+
+The console's Agent page runs a coding harness you have installed (opencode, pi, Codex or DeepSeek Harness) in a project folder under `YUNSHU_AGENT_ROOTS` (default `~/Projects`), against your own server. Shell commands always ask first. It needs admin access. Details: [agent guide](https://github.com/YuhuanStudio/Yunshu/blob/main/docs/guides/EMBEDDED_AGENT.md).
+
+## Starter models
+
+`yunshu model starters` lists models that passed a check on a real server and says which fit this Mac's memory.

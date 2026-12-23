@@ -1,8 +1,14 @@
+import { RestartControl } from "./Service";
+import { reloadModel } from "./admin-settings-api";
 import { pairText } from "./pair-text.ts";
+import { EngineWaits } from "./EngineWaits";
+import { LeaseRows } from "./LeaseRows";
+import { ResumeServing } from "./ResumeServing";
 import { ScrollTabs } from "./ScrollTabs";
 import {
   Button,
   Card,
+  ConfirmModal,
   EmptyState,
   SegmentedBar,
   StableHeight,
@@ -18,7 +24,8 @@ import { PageHead } from "./PageHead";
 import { isCalm } from "./outage-view";
 import { memoryPairText } from "./byte-format";
 import { MemoryLedger } from "./MemoryLedger";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { lazyPart } from "./lazy-page";
 import { CodeBlock } from "./LazyCodeBlock";
 import {
   DashboardPage,
@@ -122,6 +129,10 @@ type Health = {
     total: number;
     tone: "accent" | "warning";
   };
+  /** Where the thing this row complains about is put right. */
+  links?: { href: string; label: string }[];
+  /** The engine is in a maintenance pause: the row offers to end it. */
+  paused?: boolean;
 };
 const stateLabel = (state: string) =>
   has(`diagnostics.state.${state}`) ? tr(`diagnostics.state.${state}`) : state;
@@ -177,6 +188,7 @@ export function healthChecks(
       key: "engine",
       name: t("diagnostics.health.engine.name"),
       status: status.load_error ? "offline" : running ? "online" : "away",
+      paused: !!paused,
       value: paused
         ? t("diagnostics.health.engine.paused")
         : stateLabel(status.state),
@@ -201,6 +213,15 @@ export function healthChecks(
         : loaded > 0
           ? t("diagnostics.health.models.hintLoaded")
           : t("diagnostics.health.models.hintNone"),
+      links:
+        loaded > 0 || paused
+          ? undefined
+          : [
+              {
+                href: "#/models?action=load",
+                label: t("diagnostics.fix.load"),
+              },
+            ],
     });
     const active = status.memory.active_gb,
       total = status.memory.total_gb;
@@ -222,6 +243,16 @@ export function healthChecks(
         ratio != null && ratio > 0.9
           ? t("diagnostics.health.memory.hintHigh")
           : t("diagnostics.health.memory.hintOk"),
+      links:
+        ratio != null && ratio > 0.9
+          ? [
+              { href: "#/models", label: t("diagnostics.fix.models") },
+              {
+                href: "#/cache?action=clear",
+                label: t("diagnostics.fix.cache"),
+              },
+            ]
+          : undefined,
     });
     rows.push({
       key: "queue",
@@ -235,6 +266,10 @@ export function healthChecks(
         status.requests.queued > 0
           ? t("diagnostics.health.queue.hintQueued")
           : t("diagnostics.health.queue.hintNone"),
+      links:
+        status.requests.queued > 0
+          ? [{ href: "#/requests", label: t("diagnostics.fix.requests") }]
+          : undefined,
     });
     const tps =
       status.throughput.live_decode_tps ?? status.throughput.window_decode_tps;
@@ -332,6 +367,23 @@ export function Diagnostics({
   engine: Engine;
 }) {
   const status = engine.status;
+  const [repairModel, setRepairModel] = useState<string | null>(null);
+  const [repairState, setRepairState] = useState<
+    "idle" | "busy" | "done" | "failed"
+  >("idle");
+  async function repair() {
+    if (!repairModel) return;
+    const id = repairModel;
+    setRepairModel(null);
+    setRepairState("busy");
+    try {
+      await reloadModel(connection, id);
+      setRepairState("done");
+      void engine.refresh();
+    } catch {
+      setRepairState("failed");
+    }
+  }
   const [group, setGroup] = useState<Group>("system"),
     [refresh, setRefresh] = useState(0),
     [results, setResults] = useState<Result[]>([]),
@@ -532,7 +584,19 @@ export function Diagnostics({
           },
         ]}
       />
+      <ConfirmModal
+        isOpen={repairModel !== null}
+        variant="warning"
+        title={t("diagnostics.repair.title")}
+        message={t("diagnostics.repair.message", { model: repairModel ?? "" })}
+        confirmText={t("settings.config.reloadModel")}
+        cancelText={t("settings.admin.cancel")}
+        onConfirm={() => void repair()}
+        onClose={() => setRepairModel(null)}
+      />
       <RealtimeHealth connection={connection} />
+      <EngineWaits status={status} />
+      <LeaseRows connection={connection} />
       <SupportBundlePreview endpoints={results.map((r) => r.path)} />
       {bundle.state !== "idle" && bundle.state !== "busy" && (
         <p
@@ -704,6 +768,52 @@ export function Diagnostics({
                   {check.value}
                 </span>
               </div>
+              {(check.links || check.paused) && (
+                <div
+                  className="mt-2 flex flex-wrap gap-2 pl-4"
+                  data-testid={`fix-${check.key}`}
+                >
+                  {check.paused && <ResumeServing connection={connection} />}
+                  {check.links?.map((link) => (
+                    <Button
+                      key={link.href}
+                      size="sm"
+                      variant="secondary"
+                      asChild
+                    >
+                      <a href={link.href}>{link.label}</a>
+                    </Button>
+                  ))}
+                </div>
+              )}
+              {check.key === "engine" &&
+                status &&
+                check.status === "offline" && (
+                  <div className="mt-2 pl-4">
+                    <RestartControl connection={connection} />
+                  </div>
+                )}
+              {check.key === "models" &&
+                status?.models
+                  .filter((m) => m.error && !m.loading)
+                  .map((m) => (
+                    <div key={m.id} className="mt-2 pl-4">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={repairState === "busy"}
+                        onClick={() => setRepairModel(m.id)}
+                      >
+                        {t("settings.config.reloadModel")}: {m.id}
+                      </Button>
+                    </div>
+                  ))}
+              {check.key === "models" && repairState === "failed" && (
+                <p role="alert">{t("settings.config.reloadFailed")}</p>
+              )}
+              {check.key === "models" && repairState === "done" && (
+                <p role="status">{t("settings.config.reloaded")}</p>
+              )}
               {check.bar && (
                 <SegmentedBar
                   className="mt-2 pl-4"

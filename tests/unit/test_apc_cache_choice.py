@@ -14,7 +14,7 @@ from mlx_vlm.apc import _sequence_hash  # noqa: E402
 from mlx_vlm.models.cache import KVCache  # noqa: E402
 
 from tests.support.apc_manager_support import _cache, _coordinator, _mgr  # noqa: E402
-from yunshu_engine.apc_manager import SpillDiskStore  # noqa: E402
+from yunshu_engine.apc_manager import SpillDiskStore, background_row  # noqa: E402
 
 REPLY = 1270
 PROMPT = list(range(2000))
@@ -214,3 +214,21 @@ def test_an_ssd_read_and_a_prefill_are_measured_by_the_plain_store(tiers):
     assert disk.eff_bps == pytest.approx((128 << 20) / 0.5)
     assert not disk.worth_reading(1, 64)  # half a second to save 32 ms
     assert disk.worth_reading(1, 2000 * 2)
+
+
+@pytest.mark.parametrize("extends", [False, True], ids=["another", "extending"])
+def test_a_background_row_leaves_the_standing_reply_alone(tiers, make, extends):
+    tiers.c.offer_standing(PROMPT[:REPLY], make(REPLY), extra_hash=7)
+    held = tiers.m._standing
+    ids = PROMPT if extends else [*range(5000, 6000)]
+    with background_row():
+        hit = tiers.c.lookup(
+            ids,
+            extra_hash=7,
+            safe_lookup_min=0,
+            suffix_is_text_only=lambda _: True,
+            prefix_has_media=lambda _: False,
+        )
+    assert not (hit or {}).get("standing")
+    assert tiers.m._standing is held
+    assert _restored(tiers, False, [REPLY]) == REPLY  # the person's next turn

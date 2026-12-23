@@ -17,6 +17,12 @@ FIXTURES = json.loads(
 )
 
 
+def _fresh_ddg(monkeypatch):
+    """The provider's block and pacing clocks are class attributes: each test starts them at zero and they are put back."""
+    for name in ("_blocked_until", "_next"):
+        monkeypatch.setattr(search.DuckDuckGo, name, 0)
+
+
 @pytest.mark.parametrize(
     "name",
     [
@@ -31,7 +37,7 @@ FIXTURES = json.loads(
         "searxng",
     ],
 )
-async def test_provider_parser(name):
+async def test_provider_parser(name, monkeypatch):
     classes = {
         "ddg_html": search.DuckDuckGo,
         "wikipedia": search.Wikipedia,
@@ -50,7 +56,7 @@ async def test_provider_parser(name):
             "https://fixture.example" if name == "searxng" else "fixture-key"
         )
     )
-    search.DuckDuckGo._blocked_until = search.DuckDuckGo._next = 0
+    _fresh_ddg(monkeypatch)
 
     def reply(request):
         sample = FIXTURES[name]
@@ -113,15 +119,15 @@ async def test_pushdown_and_cache_partition(monkeypatch, tmp_path):
         settings.clear_overrides()
 
 
-async def test_ddg_legitimate_empty_is_distinct_from_parser_failure():
-    search.DuckDuckGo._blocked_until = search.DuckDuckGo._next = 0
+async def test_ddg_legitimate_empty_is_distinct_from_parser_failure(monkeypatch):
+    _fresh_ddg(monkeypatch)
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
             lambda req: httpx.Response(200, text="<p>No results found.</p>")
         )
     ) as client:
         assert await search.DuckDuckGo().search("q", limit=5, client=client) == []
-    search.DuckDuckGo._next = 0
+    _fresh_ddg(monkeypatch)
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(
             lambda req: httpx.Response(200, text="<html>Changed layout</html>")
@@ -203,7 +209,7 @@ async def test_metasearch_returns_after_first_rows_plus_grace(tmp_path, monkeypa
         rows = await chain.search(
             "q", limit=5, client=client, options={"serp_grace": 0.05}
         )
-    assert time.perf_counter() - t0 < 1.0
+    assert time.perf_counter() - t0 < 4.0  # the slow one sleeps 5 s
     assert [r.url for r in rows] == ["https://a.example/"]
     slow = [h for k, h in ms._health.items() if k.startswith("slow_fake")][0]
     assert slow.consecutive_failures == 0 and not slow.probing

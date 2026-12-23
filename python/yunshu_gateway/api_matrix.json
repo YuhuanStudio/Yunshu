@@ -4917,6 +4917,161 @@
     }
    }
   },
+  "cache_salt": {
+   "what": "cache_salt separates the prefix cache between users of one server",
+   "fields": {
+    "c": [
+     "cache_salt"
+    ],
+    "r": [
+     "cache_salt"
+    ],
+    "m": [
+     "cache_salt"
+    ],
+    "p": [
+     "cache_salt"
+    ]
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "chat/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "responses/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "responses/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "responses/background": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_a_background_response_keeps_the_salt"
+      ]
+     ]
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "messages/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "completions/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "completions/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    }
+   }
+  },
   "cache_control": {
    "what": "cache_control breakpoints (system blocks, content blocks, top-level) become KV cache breakpoints; usage splits creation / read",
    "fields": {

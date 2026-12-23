@@ -144,6 +144,8 @@ const settingdesc = {
     "RAM budget (GiB) for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each). On a prefix hit the drafter starts with the stored window, restoring its acceptance. Lossless: the target verifies every draft. 0 disables.",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "How long a conversation stays active protects its newest checkpoint (tip) from APC budget eviction: the conversation's last store or exact serve refreshes the bound. Default 1800 s covers production turn gaps of 3-17 min; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_REPEAT_STOP_TOKENS:
+    "End a reply that has repeated one block (a word up to a paragraph) at least three times over this many tokens; finish_reason stays length and x_yunshu.stopped_by says repeat. 0 (default) never does. 512 is a sensible value: 64 and 128 cut code and tables with many equal lines, 256 still cuts long runs of zeros or of equal rows.",
   YUNSHU_PREVENT_SLEEP:
     "Keeps the Mac from idle-sleeping while a reply is being generated, so that a remote client's reply is not cut off. The display may still sleep. 0 turns it off.",
   YUNSHU_VISION_CACHE_GB:

@@ -567,7 +567,7 @@ def plan_rows_selection(
     (the widths ``_qsa_attention`` serves in one ``select_from_projected`` call -- a wider window
     splits into ordered pairs and re-projects slices); at most ``qsa_score_slots.MAX_SLOTS`` rows
     (the kernel's named bank pointers; chunking beyond that is a follow-up); bf16 projections;
-    exact ``QSAKVCache`` rows, no mask, 2-D positions, zero left padding; no row whose window the
+    exact ``QSAKVCache`` rows, no mask (or the two-position "causal"), 2-D positions, zero left padding; no row whose window the
     sparse-start boundary splits under either offset reading -- the base flow reads the cache's
     index offset before its own append, the plan's row loop reads it after pass 1 appended the
     row's keys, and a split at row time would hand one row's width-w plan to two width-1 calls;
@@ -614,13 +614,17 @@ def plan_rows_selection(
     sparse_start = (topk + 1) * ratio
     dense_predicted = 0
     for cache, mask, pos in zip(caches, masks, positions, strict=True):
-        if (
-            type(cache) is not ql.QSAKVCache
-            or mask is not None
-            or pos is None
-            or pos.ndim != 2
-        ):
-            _plan_decline("row contract")
+        # named one by one: the counter is how a served engine says which of them it meets
+        if type(cache) is not ql.QSAKVCache:
+            _plan_decline("row contract: cache type")
+            return None
+        # "causal" is the model's mask for a two-position window (MTP's pending token + draft): the sparse path
+        # asks the attention kernel for causal attention and hands it no mask, so it is the plan's None
+        if mask is not None and not (isinstance(mask, str) and mask == "causal"):
+            _plan_decline("row contract: mask")
+            return None
+        if pos is None or pos.ndim != 2:
+            _plan_decline("row contract: positions")
             return None
         padding_info = ql._qwen3_5_left_padding_info(cache)
         if padding_info is not None and padding_info[1] != 0:
@@ -628,7 +632,7 @@ def plan_rows_selection(
             return None
         past_index_len = getattr(cache, "index_offset", cache.offset)
         if isinstance(past_index_len, mx.array):
-            _plan_decline("row contract")
+            _plan_decline("row contract: traced offset")
             return None
         past = int(past_index_len)
         for probe in (past, past + width):

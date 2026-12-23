@@ -20,6 +20,8 @@ SERVER_CELLS = [c for c in load_cells() if "server" in c.target]
 # A whitespace tokenizer and no chat template cannot answer these; a model session does.
 MODEL_ONLY = {
     "tokenizer_wire",
+    # a server started with the setting, and a model that repeats itself
+    "setting_yunshu_repeat_stop_tokens_8",
     # countTokens renders the real chat template (generate / stream / error legs: tests/unit/test_gemini_api.py)
     "gemini_wire",
     "responses_input_tokens",
@@ -297,7 +299,7 @@ MODEL_ONLY |= {
 }
 
 # the lease routes answer only a caller on this machine's own network address, which the test client does not have
-MODEL_ONLY |= {"job_leases"}
+MODEL_ONLY |= {"job_leases", "job_beside_idle_model"}
 
 # engagement cells read the real engine's counters, which the scripted engine does not have
 MODEL_ONLY |= {c.id for c in SERVER_CELLS if c.kind == "engagement_case"}

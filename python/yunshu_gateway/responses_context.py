@@ -16,18 +16,20 @@ Compaction keeps every user / developer message verbatim and replaces the rest b
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import logging
 import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
+from yunshu_engine.request_tracker import current_request_info
 from yunshu_engine.sse_frames import SSEFramer
 
 from .conversations_store import ConversationError, get_store, normalize_item
@@ -449,9 +451,7 @@ def _summary_request_messages(
 ) -> list[dict]:
     """The real messages first (the prefix the server already holds in its cache), the
     summarize instruction last."""
-    ask = SUMMARY_INSTRUCTION
-    if guidance:
-        ask += "\n\nAdditional guidance:\n" + guidance
+    ask = summary_ask(guidance)
     head = [{"role": "system", "content": instructions}] if instructions else []
     return [*head, *history, {"role": "user", "content": ask}]
 
@@ -464,6 +464,7 @@ async def summarize(
     model: str,
     messages: list[dict],
     tools: list[dict] | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[str, dict]:
     """Ask this server (loopback chat completions, same model) to summarize ``messages``
     (which already end with the summarize instruction)."""
@@ -482,6 +483,8 @@ async def summarize(
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "none"
+    if cache_salt:  # the history is the caller's: it is read and stored under the caller's salt only
+        body["cache_salt"] = cache_salt
     async with _client(request) as c:
         r = await c.post("/v1/chat/completions", json=body)
     if r.status_code != 200:
@@ -564,6 +567,16 @@ def _add_usage(total: dict, u: dict) -> None:
     total.setdefault("output_tokens_details", {"reasoning_tokens": 0})
 
 
+def summary_ask(guidance: str | None) -> str:
+    return SUMMARY_INSTRUCTION + (
+        "\n\nAdditional guidance:\n" + guidance if guidance else ""
+    )
+
+
+# A summary asked for as the conversation's next turn: (text, usage), or None when it cannot be.
+AsTurn = Callable[[str | None], Any]
+
+
 async def summarize_history(
     request: Request,
     model: str,
@@ -572,6 +585,8 @@ async def summarize_history(
     guidance: str | None = None,
     tools: list[dict] | None = None,
     progress: Callable[[int, int], None] | None = None,
+    as_turn: AsTurn | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[str, dict]:
     """Summary of ``entries``. One call when the whole history fits the model window (the
     messages are the prompt prefix, so the cache the conversation built is reused); otherwise
@@ -609,7 +624,14 @@ async def summarize_history(
             cut = bounds[lo - 1]
         if progress:
             progress(n, MAX_SUMMARY_PASSES)
-        text, u = await summarize(request, model, build(cut), ctools)
+        # the whole history in one call: asked as the conversation's own next turn, which its cache holds (rendered
+        # through chat completions it left the cached text after a few hundred tokens)
+        if as_turn is not None and n == 1 and cut == len(pending):
+            got = await as_turn(guidance)
+            if got is not None:
+                return cast("tuple[str, dict]", got)
+        salted = {"cache_salt": cache_salt} if cache_salt else {}
+        text, u = await summarize(request, model, build(cut), ctools, **salted)
         _add_usage(usage, u)
         pending = pending[cut:]
         if not pending:
@@ -691,6 +713,8 @@ async def compact_entries(
     tools: list[dict] | None = None,
     progress: Callable[[int, int], None] | None = None,
     threshold: int | None = None,
+    as_turn: AsTurn | None = None,
+    cache_salt: str | None = None,
 ) -> tuple[list[dict], dict]:
     """Kept user/developer messages and still-unanswered calls verbatim, then one ``compaction``
     item; plus the usage."""
@@ -712,7 +736,15 @@ async def compact_entries(
         model,
     )
     summary, usage = await summarize_history(
-        request, model, entries, instructions, guidance, tools, progress
+        request,
+        model,
+        entries,
+        instructions,
+        guidance,
+        tools,
+        progress,
+        as_turn=as_turn,
+        cache_salt=cache_salt,
     )
     registry = request.app.state.registry
     pairs = latest_pairs(
@@ -755,6 +787,8 @@ async def _triggered_compaction(req, request: Request, items: list[dict]) -> Any
             entries,
             req.instructions,
             tools=_tool_dicts(req),
+            as_turn=as_next_turn(req, request, items),
+            cache_salt=req.cache_salt,
         )
 
     head = {
@@ -811,6 +845,168 @@ async def _triggered_compaction(req, request: Request, items: list[dict]) -> Any
         yield b"data: [DONE]\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+def shaping_fields(req, names: tuple[str, ...]) -> dict:
+    """The fields of ``req`` the caller gave that shape the prompt or name its cache. The summary turn takes these
+    and nothing else: an output rule of the conversation (a schema, a stop string, a penalty, ignore_eos) would
+    make the "summary" something else, and the history would be lost to it."""
+    return {
+        n: getattr(req, n)
+        for n in names
+        if n in req.model_fields_set and getattr(req, n) is not None
+    }
+
+
+# a refusal that says nothing about the turn form: the client is gone, its quota or the machine's memory is used up
+_PASSED_ON = (429, 499, 503)
+
+
+def pass_on(status: int, message: str) -> None:
+    """Raise it, instead of asking for the whole summary a second time."""
+    if status in _PASSED_ON:
+        raise ContextError(status, message, "compaction_failed")
+
+
+# The floor under a summary taken from the conversation's own turn: one token per 200 of history, at most 32. It only
+# has to reject an absurd one (a few tokens for a long conversation, which would then be the whole history), and a
+# rejected one costs no more than the old way, which is asked instead. Not a measure of a good summary.
+_SUMMARY_FLOOR_PER_INPUT = 200
+_SUMMARY_FLOOR_MOST = 32
+
+
+def implausibly_short(output_tokens: int, input_tokens: int) -> bool:
+    return output_tokens < min(
+        _SUMMARY_FLOOR_MOST, input_tokens // _SUMMARY_FLOOR_PER_INPUT
+    )
+
+
+@contextlib.contextmanager
+def hidden_run(request: Request):
+    """The request a generation of the server's own runs on, inside a client's request. It has its own state (a
+    background response's id on the real one stays for the real reply) and its own live record (what this run
+    notes: usage, budget, stats sent, calls dropped, sampling, does not reach the client's reply or its log row).
+    Billing is not the record's: the key pays for both runs once, at the end."""
+    state = dict(request.scope.get("state") or {})
+    state.pop("_forced_response_id", None)
+    inner = Request({**request.scope, "state": state}, request.receive)
+    from .x_yunshu import RequestInfo
+
+    info = cast("RequestInfo | None", current_request_info.get())
+    if info is None:
+        yield inner
+        return
+    copy = dataclasses.replace(info, latency_marks={}, _gen_samples=[], gen=None)
+    info.hidden = copy  # a cancel or the deadline of the request stops this run too
+    token = current_request_info.set(copy)
+    try:
+        yield inner
+    finally:
+        info.hidden = None
+        current_request_info.reset(token)
+        info.quota_reserved = copy.quota_reserved  # a hold taken in here is settled
+
+
+def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
+    """The summary of ``items`` as the next turn of the conversation ``req`` carries: the same route, instructions,
+    tools and items, the summarize instruction as the last user message. The tools are rendered and cannot be run."""
+
+    async def ask(guidance: str | None) -> tuple[str, dict] | None:
+        from .routers.responses import create_response
+        from .server_tools.responses_loop import has_server_tools_responses
+        from .wire.parsers.responses import ResponseInputText
+
+        if has_server_tools_responses(req):
+            return (
+                None  # the server would run a call: the summary is asked for on its own
+            )
+        turn = {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": summary_ask(guidance)}],
+        }
+        kept = shaping_fields(
+            req,
+            (
+                "model",
+                "instructions",
+                "tools",
+                "parallel_tool_calls",
+                "previous_response_id",
+                "lora_adapter",
+                "prompt_cache_key",
+                "prompt_cache_retention",
+                "prompt_cache_options",
+                # names the cache the conversation is in: without it a salted one would be summed up in the shared
+                # cache (the field comes with per-request salts; a request without it has none to carry)
+                "cache_salt",
+                "enable_thinking",
+                "reasoning",
+                "reasoning_effort",
+            ),
+        )
+        if req.tools and req.tool_choice == "auto":
+            kept["tool_choice"] = "auto"
+        try:
+            sub = type(req)(
+                **kept,
+                input=[ResponseInputText(**i) for i in [*items, turn]],
+                stream=False,
+                store=False,
+                temperature=0.2,
+                max_output_tokens=int(settings.get("YUNSHU_COMPACT_MAX_TOKENS")),
+            )
+            sub._answer_only = SUMMARY_PREFILL
+            with hidden_run(request) as inner:
+                resp = await create_response(sub, inner)
+            body = json.loads(resp.body) if resp.status_code == 200 else {}
+        except HTTPException as exc:
+            pass_on(exc.status_code, str(exc.detail))
+            logger.warning("compaction: the summary as a turn failed", exc_info=True)
+            return None
+        except Exception:
+            logger.warning("compaction: the summary as a turn failed", exc_info=True)
+            return None
+        if resp.status_code != 200:
+            message = "compaction summary request failed"
+            with contextlib.suppress(Exception):
+                message = json.loads(resp.body)["error"]["message"]
+            pass_on(resp.status_code, message)
+        text = "".join(
+            part.get("text", "")
+            for item in body.get("output") or []
+            if item.get("type") == "message"
+            for part in item.get("content") or []
+        ).strip()
+        if not text:
+            logger.warning(
+                "compaction: the summary as a turn gave no text (%s)", resp.status_code
+            )
+            return None
+        usage = body.get("usage") or {}
+        if implausibly_short(
+            usage.get("output_tokens", 0), usage.get("input_tokens", 0)
+        ):
+            logger.warning(
+                "compaction: a %d-token summary of %d tokens is not taken",
+                usage.get("output_tokens", 0),
+                usage.get("input_tokens", 0),
+            )
+            return None
+        return text, {
+            "input_tokens": usage.get("input_tokens", 0),
+            "output_tokens": usage.get("output_tokens", 0),
+            "total_tokens": usage.get("total_tokens", 0),
+            "input_tokens_details": {
+                "cached_tokens": (usage.get("input_tokens_details") or {}).get(
+                    "cached_tokens", 0
+                ),
+                "cache_write_tokens": 0,
+            },
+            "output_tokens_details": {"reasoning_tokens": 0},
+        }
+
+    return ask
 
 
 def needs_state(req) -> bool:
@@ -1075,6 +1271,8 @@ async def run_stateful_response(req, request: Request, inner):
                     req.instructions,
                     tools=_tool_dicts(req),
                     threshold=thr,
+                    as_turn=as_next_turn(req, request, items),
+                    cache_salt=req.cache_salt,
                 )
                 compaction = out[-1]
                 items = out[:-1] + [
@@ -1139,6 +1337,8 @@ def _compacting_stream(
                 tools=_tool_dicts(req),
                 threshold=_threshold(req),
                 progress=lambda n, total: marks.append((n, total)),
+                as_turn=as_next_turn(req, request, items),
+                cache_salt=req.cache_salt,
             )
         )
         yield b": compacting conversation\n\n"
@@ -1293,8 +1493,49 @@ async def compact_endpoint(request: Request, body: dict) -> dict:
         raise ContextError(400, "tools must be an array", "invalid_type", "tools")
     # ``instructions`` is the conversation's own system prompt (as in POST /responses; Codex sends
     # its base instructions here), so it leads the summary request and shares the prefix cache.
+    as_turn = None
+    try:
+        from .wire.parsers.responses import ResponsesRequest
+
+        as_turn = as_next_turn(
+            ResponsesRequest.model_validate(
+                {
+                    "model": model,
+                    "input": items or "",
+                    "instructions": instructions,
+                    "tools": tools,
+                    "previous_response_id": prev,
+                    "cache_salt": body.get("cache_salt"),
+                    # what else names the conversation's cache and renders it
+                    **{
+                        k: body[k]
+                        for k in (
+                            "lora_adapter",
+                            "prompt_cache_key",
+                            "prompt_cache_retention",
+                            "prompt_cache_options",
+                            "reasoning",
+                            "reasoning_effort",
+                            "enable_thinking",
+                            "parallel_tool_calls",
+                        )
+                        if k in body
+                    },
+                }
+            ),
+            request,
+            items,
+        )
+    except Exception:
+        logger.debug("compaction: no turn form of this request", exc_info=True)
     out, usage = await compact_entries(
-        request, model, entries, instructions, tools=tools
+        request,
+        model,
+        entries,
+        instructions,
+        tools=tools,
+        as_turn=as_turn,
+        cache_salt=body.get("cache_salt"),
     )
     return {
         "id": f"resp_{secrets.token_hex(12)}",

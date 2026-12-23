@@ -36,7 +36,7 @@ def main(argv=None):
     ap.add_argument("--model", required=True)
     ap.add_argument("--draft", required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--port", type=int, default=18996, choices=range(18990, 19000))
+    ap.add_argument("--port", type=int, default=18996, choices=range(18990, 18999))
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     if args.dry_run:

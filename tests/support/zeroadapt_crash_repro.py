@@ -1,4 +1,6 @@
-"""Bus error / segfault during prefill on the gemma4_text census tiny (CPU device): ``python -m tests.support.zeroadapt_crash_repro [TYPE] [--runs N]``.
+"""Exit statuses of one prefill per fresh process on a census tiny (CPU device): ``python -m tests.support.zeroadapt_crash_repro [TYPE] [--runs N]``.
+
+Written for B-107 (gemma4_text died with SIGBUS about one run in two: the tiny's per-layer table was narrower than the tokenizer).
 
 Builds the census tiny once, then runs one prefill per mode in a fresh process, N times each, and prints the exit status of every run (a negative
 number is the fatal signal: -10 SIGBUS, -11 SIGSEGV). Modes:

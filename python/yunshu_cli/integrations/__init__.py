@@ -249,7 +249,7 @@ class PiIntegration(Integration):
             name="pi",
             display_name="Pi",
             install_check="pi",
-            install_hint="npm install -g @mariozechner/pi-coding-agent",
+            install_hint="npm install -g @earendil-works/pi-coding-agent",
         )
 
     @staticmethod

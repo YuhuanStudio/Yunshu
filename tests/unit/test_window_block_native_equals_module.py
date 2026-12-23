@@ -5,8 +5,7 @@ B5 (gemma4_text layer 0 differed 0.50 from stock in the census layer diff): the 
 unstable sliding-window prefill under stock's own chunking (stock against itself differs by 1.5 between prefill chunk sizes), not the block. This test pins the
 block against the module on prefill and two decode steps with a rotating cache.
 
-It runs in its own process: the CPU device of mlx 0.32.x can die with SIGBUS (docs/research/modm/upstream_cpu_prefill_sigbus.md), and a crashed pytest worker
-would take other tests with it. A process killed by that signal is run again (up to 4 times)."""
+It runs in its own process: a native crash in a pytest worker would take other tests with it."""
 
 import re
 import subprocess
@@ -28,17 +27,12 @@ REPO = Path(__file__).resolve().parents[2]
     reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
 )
 def test_native_equals_the_modules_own_forward_on_prefill_and_decode():
-    out = ""
-    for _ in range(4):
-        run = subprocess.run(
-            [sys.executable, "-m", "tests.support.zeroadapt_window_native", "gemma4_text", "--layers", "2"],
-            capture_output=True, text=True, timeout=600, cwd=REPO,
-        )  # fmt: skip
-        if run.returncode == 0:
-            out = run.stdout
-            break
-        assert run.returncode in (-10, -11), run.stderr[-400:]
-    assert out, "the process died with the known fatal signal on every run"
+    run = subprocess.run(
+        [sys.executable, "-m", "tests.support.zeroadapt_window_native", "gemma4_text", "--layers", "2"],
+        capture_output=True, text=True, timeout=600, cwd=REPO,
+    )  # fmt: skip
+    assert run.returncode == 0, f"rc={run.returncode} {run.stderr[-400:]}"
+    out = run.stdout
     diffs = re.findall(
         r"relative max diff prefill ([0-9.e+-]+), decode ([0-9.e+-]+) ([0-9.e+-]+)", out
     )

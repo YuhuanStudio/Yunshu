@@ -2,6 +2,13 @@ import type zh from "../zh-TW/playground.ts";
 import type { Shape } from "../../types.ts";
 
 const playground: Shape<typeof zh> = {
+  "server.local": "此浏览器",
+  "server.title": "服务器上存储",
+  "server.scope": "管理密钥可看到所有密钥的对话。",
+  "server.delete": "删除",
+  "server.confirm": "删除这个对话？",
+  "server.confirmDelete": "会从服务器永久删除，无法恢复。",
+
   "stat.ttft": "首 token 延迟",
   "stat.cached": "前缀命中",
   "stat.prompt": "输入",
@@ -38,6 +45,7 @@ const playground: Shape<typeof zh> = {
   "reply.regenerate": "重新生成",
   "error.imageType": "请选择 8 MB 以下的 PNG、JPEG 或 WebP 图片。",
   "error.imageRead": "无法读取图片",
+  "error.memoryWait": "正在等内存，{s} 秒后重试",
   "error.stopped": "已停止生成；部分回复保留在下方。",
   "model.groupLoaded": "已载入",
   "model.groupLoadable": "可载入",
@@ -145,6 +153,10 @@ const playground: Shape<typeof zh> = {
   "params.seed": "随机种子",
   "params.more": "更多采样参数",
   "params.moreSet": "更多采样参数（已设置 {count} 项）",
+  "params.keepDefault": "设为此模型默认",
+  "params.forgetDefault": "清除默认",
+  "params.defaultSaved": "已保存：此模型之后会以这些参数开始。",
+  "params.defaultFailed": "这个浏览器不允许保存默认值。",
   "params.system": "系统提示词",
   "code.close": "关闭代码",
   "code.title": "查看代码",

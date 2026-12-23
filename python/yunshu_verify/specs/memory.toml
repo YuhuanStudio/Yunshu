@@ -58,3 +58,19 @@ est_s = 900
 tiers = ["release", "bringup"]
 rungs = [131072]
 probe_after_last = 1
+
+# A job outside the server beside the idle model (12-23: it got the model's own weights, and the next chat waited 16.6 s). The condition for
+# switching the GPU queue to the server's leases. It takes job_gb of real memory: declare it, `gpuq submit --mem-gb <model + 45>`, and run
+# it by name: yunshu-verify session --tier bringup --only job_beside_idle_model --model qwen4-35b-a3b-oq4e-mtp
+[cell.job_beside_idle_model]
+covers = ["route:POST /v1/yunshu/leases", "feature:idle_memory_return@batch"]
+level = "L2"
+kind = "idle_neighbour"
+target = ["server"]
+requires = ["chat"]
+timing = true
+est_s = 330
+tiers = ["bringup"]
+by_name = true
+job_gb = 40
+ttft_s = 1.0

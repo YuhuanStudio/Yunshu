@@ -90,6 +90,7 @@ MODULES = (
     "agentic",
     "modal",
     "op_parity",
+    "idle_neighbour",
 )
 _RUN: dict[str, Callable] = {}
 _VALIDATE: dict[str, Callable] = {}

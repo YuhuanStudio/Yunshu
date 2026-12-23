@@ -63,3 +63,18 @@ step = [
   {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "Say hi."}], max_tokens = 16, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
   {method = "GET", path = "/metrics", expect = [{status = 200}, {text = true, matches = 'yunshu_process_footprint_bytes\{type="current"\} [1-9][0-9]*'}]},
 ]
+
+# python/yunshu_engine/round_driver/driver.py (``_emit``): with the watch on, a reply repeating one block for 8 tokens ends
+# with finish_reason length before max_tokens. Greedy "repeat one word" loops on the small model.
+[cell.setting_yunshu_repeat_stop_tokens_8]
+covers = ["setting:YUNSHU_REPEAT_STOP_TOKENS=*"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release"]
+est_s = 8
+env = {YUNSHU_REPEAT_STOP_TOKENS = "8"}
+step = [
+  {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "no no no no no no no no no no no no", max_tokens = 64, temperature = 0}, expect = [{status = 200}, {json = "choices.0.finish_reason", eq = "length"}, {json = "usage.completion_tokens", lte = 40}]},
+]

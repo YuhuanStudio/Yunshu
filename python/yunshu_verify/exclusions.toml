@@ -1996,10 +1996,10 @@ tests = ["tests/unit/test_install_registry.py::test_restore_all_undoes_newest_in
 [[exclude]]
 id = "kernel:nax_prefill"
 kind = "unit-tested"
-reason = "the NAX lane matmul equals the stock quantized matmul bit for bit; skips when NAX is unavailable, so it needs an M5-class GPU"
+reason = "the NAX lane matmul is the fp32 product of the stored weight to bf16 precision (stock quantized_matmul is less accurate at 4/6/8 bits on the M5 with mlx 0.33.0.dev20261219, so it is not bit equal there); skips when NAX is unavailable, so it needs an M5-class GPU"
 owner = "line-verify2"
 expires = 2027-01-31
-tests = ["tests/unit/test_nax_prefill.py::test_nax_lane_matmul_equals_stock_quantized_matmul"]
+tests = ["tests/unit/test_nax_prefill.py::test_nax_lane_matmul_is_the_fp32_product_of_the_stored_weight"]
 
 [[exclude]]
 id = "kernel:preempt"
@@ -2069,6 +2069,78 @@ reason = "the scripted-engine wire test asserts probe system_cache_control on th
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
+
+[[exclude]]
+id = "apicell:cache_salt/chat/nonstream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/chat/stream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/responses/nonstream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/responses/stream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/responses/background"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_a_background_response_keeps_the_salt"]
+
+[[exclude]]
+id = "apicell:cache_salt/messages/nonstream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/messages/stream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/completions/nonstream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
+
+[[exclude]]
+id = "apicell:cache_salt/completions/stream"
+kind = "unit-tested"
+reason = "the field reaches the engine call through the real router; the engine side (another salt restores nothing) is tested with the real cache classes"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_cache_salt.py::test_every_api_hands_the_salt_to_the_engine"]
 
 [[exclude]]
 id = "apicell:cached_tokens/chat/nonstream"
@@ -5542,22 +5614,6 @@ reason = "off loads the checkpoint on the MLX thread as before"
 owner = "sonnet-sp"
 expires = 2027-01-31
 tests = ["tests/unit/test_apc_prefetch.py::test_ready_is_false_until_the_read_finishes_then_true"]
-
-[[exclude]]
-id = "setting:YUNSHU_SHARED_PREFIX=true"
-kind = "unit-tested"
-reason = "a restored row reads the stored checkpoint's K/V rows through one pointer and its own tail through a second: same bits, judged by the equality tests and the evict-while-aliased tests; concurrent-prefix cells and the quality gate are pending (SPEC-32)"
-owner = "sonnet-sp"
-expires = 2027-01-31
-tests = ["tests/unit/test_apc_shared_restore.py::test_restore_shares_rows_and_counts", "tests/unit/test_apc_shared_restore.py::test_evicting_the_source_while_rows_alias_it_changes_nothing", "tests/unit/test_qsa_shared_prefix.py::test_restore_reads_the_source_rows_and_copies_the_indexer"]
-
-[[exclude]]
-id = "setting:YUNSHU_SHARED_PREFIX=false"
-kind = "unit-tested"
-reason = "off restores a private padded copy per row, as main does"
-owner = "sonnet-sp"
-expires = 2027-01-31
-tests = ["tests/unit/test_apc_shared_restore.py::test_flag_off_restores_a_private_padded_copy"]
 
 [[exclude]]
 id = "legacy:realmodel.check_fish_*"

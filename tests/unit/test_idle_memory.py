@@ -478,3 +478,88 @@ def test_a_refused_request_and_a_crashed_slice_leave_no_assertion_behind(monkeyp
     runner._hold_wired_limit = lambda: None
     runner._drive_slice()
     assert log == ["take", "give"]
+
+
+def _guarded(log, busy, held):
+    def raise_limit():
+        held[0] = True
+        log.append("raise")
+
+    def release():
+        held[0] = False
+        log.append("release")
+
+    return IdleMemory(
+        lambda fn: fn(),
+        lambda: busy["busy"],
+        collect_after_s=0.01,
+        trim_after_s=0.05,
+        collect=lambda: None,
+        trim=lambda: log.append("trim"),
+        heartbeat_s=0.01,
+        beat=lambda: log.append("beat"),
+        release=release,
+        held=lambda: held[0],
+        raise_limit=raise_limit,
+    )
+
+
+def test_weights_stay_wired_while_a_job_runs_beside_an_idle_model():
+    log, busy, held = [], {"busy": False}, [False]
+    idle = _guarded(log, busy, held)
+    idle.protect(True)  # the model has been idle for long: its limit was given back
+    idle.protect(True)
+    assert _wait(lambda: log.count("beat") > 10)  # longer than one idle window
+    assert log[0] == "raise" and log.count("raise") == 1 and "release" not in log
+    # a request comes and ends: the idle trim gives the pool back, not the limit
+    busy["busy"] = True
+    idle.activity()
+    busy["busy"] = False
+    idle.drained()
+    assert _wait(lambda: "trim" in log)
+    beats = log.count("beat")
+    assert _wait(lambda: log.count("beat") > beats + 10)
+    assert "release" not in log and held[0]
+    idle.protect(False)  # the job has ended
+    assert log[-1] == "release" and not held[0]
+    beats = log.count("beat")
+    time.sleep(0.05)
+    assert log.count("beat") <= beats + 1
+    idle.close()
+
+
+def test_a_job_that_ends_inside_the_idle_window_leaves_the_release_to_the_trim():
+    log, busy, held = [], {"busy": False}, [True]
+    idle = _guarded(log, busy, held)
+    idle.protect(True)
+    idle.drained()
+    idle.protect(False)
+    assert "release" not in log
+    assert _wait(lambda: "release" in log)
+    assert log.index("trim") < log.index("release")
+    idle.close()
+
+
+def test_a_busy_runner_is_not_touched_by_the_guard():
+    log, busy, held = [], {"busy": True}, [False]
+    idle = _guarded(log, busy, held)
+    idle.protect(True)
+    idle.protect(False)
+    assert log == []
+    idle.close()
+
+
+def test_one_failed_beat_does_not_end_the_guard():
+    log, busy, held = [], {"busy": False}, [False]
+    idle = _guarded(log, busy, held)
+
+    def beat():
+        log.append("beat")
+        if log.count("beat") == 2:
+            raise RuntimeError("the GPU was reset")
+
+    idle._beat = beat
+    idle.protect(True)
+    assert _wait(lambda: log.count("beat") > 5)
+    idle.protect(False)
+    idle.close()

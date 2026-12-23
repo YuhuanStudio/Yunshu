@@ -37,7 +37,7 @@ def summarize(runs: list[dict]) -> dict:
 
 
 def free_port() -> int:
-    for port in range(18990, 19000):
+    for port in range(18990, 18999):
         with socket.socket() as s:
             try:
                 s.bind(("127.0.0.1", port))

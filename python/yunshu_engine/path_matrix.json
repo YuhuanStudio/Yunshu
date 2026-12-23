@@ -2894,6 +2894,7 @@
     "python/yunshu_engine/kernels/moe_grouped_gemm.py": "the M5 grouped GEMM of the moe_prefill_grouped feature (ported kernels + their admission; the feature row owns the decision)"
   },
   "settings": {
+    "YUNSHU_REPEAT_STOP_TOKENS": "thinking_budget",
     "YUNSHU_MTP": "draft_family_coverage",
     "YUNSHU_DRAFT": "draft_family_coverage",
     "YUNSHU_SPEC_CALIBRATE": "draft_family_coverage",
@@ -2912,7 +2913,6 @@
     "YUNSHU_APC_DISK_GB": "apc_prefix_cache",
     "YUNSHU_APC_DISK_CHUNKS": "apc_prefix_cache",
     "YUNSHU_APC_DISK_PREFETCH": "apc_prefix_cache",
-    "YUNSHU_SHARED_PREFIX": "apc_prefix_cache",
     "YUNSHU_APC_PERSIST": "apc_prefix_cache",
     "YUNSHU_APC_DISK_TIERS": "apc_prefix_cache",
     "YUNSHU_APC_DISK_ENCODING": "apc_prefix_cache",

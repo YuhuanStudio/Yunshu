@@ -3,7 +3,7 @@ title: Multimodal and retrieval endpoints
 description: Which routes serve images, audio, video, speech, Realtime voice, OCR, image generation, embeddings and rerank, which extras they need, and where the limits are.
 ---
 
-Optional extras install the dependencies: `pip install 'yunshu[audio]'`, `[vision]`, `[generation]`, `[embeddings]` and `[omni]`. Each route needs a model that supports it; `GET /v1/models` says which. Request shapes live in the API reference pages linked below.
+Optional extras install the dependencies: `pip install 'yunshu[audio]'`, `[vision]`, `[generation]`, `[embeddings]` and `[omni]`; `[audio-ja]` adds Japanese speech with Kokoro, about 250 MB of dictionary. Each route needs a model that supports it; `GET /v1/models` says which. Request shapes live in the API reference pages linked below.
 
 <Callout type="info">
 Speech, ASR, TTS, image generation and OCR are supported capabilities, not the tuned path. Features differ per checkpoint and are verified per model: see [Model support](/docs/guides/model-support).

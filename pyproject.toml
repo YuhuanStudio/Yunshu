@@ -129,7 +129,7 @@ Issues = "https://github.com/YuhuanStudio/Yunshu/issues"
 Changelog = "https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-webrtc = ["aiortc>=1.15,<2"]
+webrtc = ["aiortc>=1.17,<2"]
 web-render = ["playwright>=1.48,<2"]
 # Vision / VLM / OCR: image inputs (mlx-vlm itself is a core dependency).
 vision = [
@@ -150,6 +150,15 @@ audio = [
     "soundfile>=0.12",
     # In-process mp3 / opus / aac / flac encoding and video audio-track extraction (wheels bundle the codecs).
     "av>=14",
+]
+# Japanese speech with Kokoro, on its own: the dictionary is about 250 MB installed. MeCab binding (MIT, MeCab BSD),
+# width folding (MIT) and unidic-lite (MIT/WTFPL, dictionary BSD; source only, built at install). Instead of
+# misaki[ja], two of whose packages have no wheel and are not needed (yunshu_engine/kokoro_ja.py).
+audio-ja = [
+    "yunshu[audio]",
+    "fugashi>=1.4",
+    "jaconv>=0.4",
+    "unidic-lite>=1.0.8",
 ]
 # Native omni (Qwen3-Omni Thinker+Talker: speech-in/speech-out from ONE model)
 # — the forward-differentiation surface (/v1/omni/speech/stream + the native
@@ -185,7 +194,7 @@ compression = [
 # Every optional modality.
 all = [
     "yunshu[vision]",
-    "yunshu[audio]",
+    "yunshu[audio-ja]",
     "yunshu[omni]",
     "yunshu[embeddings]",
     "yunshu[generation]",

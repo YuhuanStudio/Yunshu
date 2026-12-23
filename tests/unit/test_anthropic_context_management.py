@@ -628,6 +628,10 @@ def test_a_picture_reaches_the_summary_as_a_data_url(server, monkeypatch):  # no
         return "SUMMARY-TEXT", {"input_tokens": 9, "output_tokens": 1}
 
     monkeypatch.setattr(responses_context, "summarize", chat_route)
+    # the summary that goes through chat completions (the turn form takes the client's own blocks)
+    from yunshu_gateway.wire import anthropic_dialect
+
+    monkeypatch.setattr(anthropic_dialect, "_as_next_turn", lambda *a: None)
     monkeypatch.setattr(responses_context, "_context_budget", lambda *_: 10**6)
     monkeypatch.setattr(responses_context, "_count_tokens", lambda *_a, **_k: 10)
     client, captured = server

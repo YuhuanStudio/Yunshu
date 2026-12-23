@@ -454,7 +454,7 @@ def test_requeued_row_carries_its_guide_once(runner):
 def test_requeued_row_is_estimated_as_if_it_had_just_arrived(runner):
     """What the last admission took off or added must not leak into the next estimate."""
     fresh, bg = job(-1), job(-1)
-    bg.mem_est, bg.shared_tokens = 5, 6
+    bg.mem_est = 5
     bg.adopted_tokens, bg.adopt_saved = 7, 8
     bg.adopt_probe, bg.adopt_state = (7, 8), object()
     bg.__dict__.update(_wait=(fresh, 1, (0, False), 0.0), _wait_over=True)
