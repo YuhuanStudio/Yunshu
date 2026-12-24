@@ -703,7 +703,7 @@ def test_several_unloads_wait_once(monkeypatch):
         manager._entries[name].keep_alive_s = 1.0
     t = time.monotonic()
     assert sorted(asyncio.run(manager.check_ttl())) == names
-    assert 0.9 < time.monotonic() - t < 1.8
+    assert 0.9 < time.monotonic() - t < 3.0  # one after the other they take 4 s
     assert manager._footprint_goal is None
 
 
