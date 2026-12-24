@@ -46,7 +46,9 @@ class SlowTTS(TTSEngine):
     def __init__(self, seen):
         self.seen = seen
         self.model_id = "m"
-        self._model = None  # no checkpoint: check_options and the speaker list take anything
+        self._model = (
+            None  # no checkpoint: check_options and the speaker list take anything
+        )
 
     sample_rate = 24000
     is_loaded = True
