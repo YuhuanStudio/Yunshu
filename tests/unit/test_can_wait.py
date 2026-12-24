@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from types import SimpleNamespace
 
 import httpx
@@ -207,6 +208,26 @@ def test_a_client_that_changes_it_at_every_step_moves_it_once_a_second(
     assert len(moves) == 1
     drive(runner, 40)
     assert long.stats.generated == 30 and chat.stats.generated == 12
+
+
+def test_a_row_wanted_again_within_the_second_goes_on_and_then_comes_back_by_itself(
+    runner, monkeypatch
+):
+    """Nobody asks a second time."""
+    monkeypatch.setattr(vbr, "MOVE_EVERY_S", 0.2)
+    long, chat = job(runner, 10**6), job(runner, 10**6)
+    drive(runner)
+    long.cancel_event.work.lower("user")
+    drive(runner)
+    assert long.driver is runner._background_driver
+    long.cancel_event.work.change(0)
+    drive(runner, 3)
+    assert long.driver is runner._background_driver
+    assert long.stats.generated == 4, "it runs on where it is"
+    time.sleep(0.21)
+    drive(runner, 2)
+    assert long.driver is runner.driver and long.stats.generated == 6
+    assert chat.stats.generated == 7
 
 
 def test_the_time_it_stood_still_is_no_speed_of_its_own(runner, monkeypatch):
