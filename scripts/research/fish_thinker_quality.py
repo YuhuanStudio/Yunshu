@@ -103,6 +103,7 @@ def main():
     parser.add_argument("--batch", type=int, default=4)
     args = parser.parse_args()
     os.environ["MLX_ENABLE_TF32"] = "0"  # before mlx is loaded
+    os.environ["MLX_ENABLE_INT8_QMM"] = "0"  # as the engine serves (B-548)
     sys.path.insert(0, str(REPO / "python"))
     parity = parity_module()
 
