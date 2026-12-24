@@ -146,24 +146,26 @@ def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[i
 
 
 def _comes_back(runner, background) -> None:
-    """Wanted again, asked for once. One request changes sides once a second at most: until then its row goes on where it is, and
-    when the second is over it moves by itself."""
-    wait = background.moved_at + br.MOVE_EVERY_S - time.monotonic()
+    """Wanted again, asked for once. One request changes sides once a second at most: until then its row goes on where it is,
+    and when the second is over it moves by itself. A small model would end its reply within that second, so the second passes
+    here after two slices (test_can_wait lets it pass by the clock)."""
+    background.moved_at = time.monotonic()
     sent = background.stats.generated
     background.cancel_event.work.change(0)
-    until = time.monotonic() + max(0.0, wait) + 5.0
-    slices = 0
-    while not background.terminal and background.driver is not runner.driver:
-        assert time.monotonic() < until, "it never came back"
-        early = time.monotonic() < background.moved_at + br.MOVE_EVERY_S
+    for _ in range(2):
         runner._drive_slice(resubmit=False)
-        slices += 1
-        assert early or background.terminal or background.driver is runner.driver
+        assert background.terminal or background.driver is runner._background_driver
+    background.moved_at -= br.MOVE_EVERY_S
+    if not background.terminal:
+        runner._drive_slice(resubmit=False)
+        assert background.terminal or background.driver is runner.driver, (
+            "it did not come back"
+        )
+    there = background.stats.generated
     print(
-        f"wanted again: {wait:.2f} s of the limit left, back after {slices} slices, "
-        f"{background.stats.generated - sent} tokens meanwhile, ended there: {background.terminal}"
+        f"wanted again: {there - sent} tokens before it was back, ended before: {background.terminal}"
     )
-    BACK.append(background.driver is runner.driver)
+    BACK.append(not background.terminal and background.driver is runner.driver)
 
 
 BACK: list[bool] = []  # of each change: whether the row came back before it ended
