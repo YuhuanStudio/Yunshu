@@ -100,6 +100,21 @@ async def stream_rate(
     return (len(stamps) - 1) / (stamps[-1] - stamps[0])
 
 
+async def quiet_for(
+    busy: Callable[[], bool], idle_s: float = IDLE_S, tick_s: float = TICK_S
+) -> None:
+    """Return once nothing has run for ``idle_s``: what measuring beside a server waits for."""
+    since: float | None = None
+    while True:
+        if busy():
+            since = None
+        elif since is None:
+            since = time.monotonic()
+        if since is not None and time.monotonic() - since >= idle_s:
+            return
+        await asyncio.sleep(tick_s)
+
+
 class IdleCalibration:
     """The four passes (compile, time; with drafts, then without), each only while nothing else runs.
 
@@ -119,15 +134,7 @@ class IdleCalibration:
         self.given_way = 0
 
     async def _quiet(self) -> None:
-        since: float | None = None
-        while True:
-            if self.busy():
-                since = None
-            elif since is None:
-                since = time.monotonic()
-            if since is not None and time.monotonic() - since >= self.idle_s:
-                return
-            await asyncio.sleep(self.tick_s)
+        await quiet_for(self.busy, self.idle_s, self.tick_s)
 
     async def _alone(self, draft: bool) -> float | None:
         while True:
@@ -165,6 +172,7 @@ __all__ = [
     "MARGIN",
     "TOKENS",
     "PROMPT",
+    "quiet_for",
     "cached_choice",
     "decide",
     "json",

@@ -61,6 +61,12 @@ from .types import EngineConfig
 from .video_input import FrameGroup, LoadedVideo
 
 logger = logging.getLogger(__name__)
+
+# what a memory gate takes from the probe
+_GATE_MEASURED = (
+    "kv_per_token", "expand_per_token", "retained_per_token", "workspace", "workspace_bound", "cache_fixed",
+    "flush_per_token", "ckpt_per_token", "ckpt_fixed", "ckpt_spans", "prefill_span",
+)  # fmt: skip
 _DISPOSALS: set[asyncio.Future] = (
     set()
 )  # releases of cancelled starts still in flight (strong refs)
@@ -273,8 +279,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return
         # Always load on the MLX executor thread — required for mlx-vlm models
         # whose weights must share the same GPU stream as compute
-        from .memory_ledger import run_load, run_read
+        from .memory_ledger import current_load, get_ledger, run_load, run_read
 
+        self._load_beside_work = get_ledger().working(load=current_load.get())
         try:
             await run_read(self.prefetch_weights)
             await run_load(self._executor, self.load)
@@ -307,7 +314,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         the automatic choice loaded the head and this engine version has no verdict for this device + checkpoint."""
         choice = getattr(self, "_spec_choice", None)
         runner = getattr(self, "_batch_runner", None)
+        pending = self._probe_pending is not None and runner is not None
         if choice is None:
+            if pending:
+                self._calibration = asyncio.ensure_future(self._measure_when_idle())
             return
         self._spec_measured = bool(choice.measured)
         if runner is None:
@@ -324,7 +334,54 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             and self._tokenizer is not None
             and settings.get_bool("YUNSHU_SPEC_CALIBRATE")
         ):
-            self._calibration = asyncio.ensure_future(self._calibrate_spec())
+            self._calibration = asyncio.ensure_future(
+                self._measure_when_idle(then_calibrate=True)
+            )
+        elif pending:
+            self._calibration = asyncio.ensure_future(self._measure_when_idle())
+
+    _probe_pending: tuple[bool, int | None] | None = None
+    _load_beside_work = False
+
+    async def _measure_when_idle(self, then_calibrate: bool = False) -> None:
+        """The memory probe a load beside running replies put off, then the calibration. Never raises into anything
+        that waits."""
+        from . import probe_memo, spec_calibrate
+
+        pending, runner = self._probe_pending, self._batch_runner
+        if pending is not None and runner is not None:
+            await spec_calibrate.quiet_for(
+                self._other_work,
+                spec_calibrate.IDLE_S
+                if self._calibration_idle_s is None
+                else self._calibration_idle_s,
+            )
+            measure, packed_chunk = pending
+
+            def probe_and_apply() -> None:
+                measured, workspace = self._probe_memory(measure, packed_chunk)
+                if measured is None or workspace is None:
+                    return
+                probe_memo.store(
+                    self._probe_key(measure, packed_chunk), measured, workspace
+                )
+                fresh = self._gate_from(measured, workspace, measure)
+                gate = runner.memory_gate
+                if fresh is None or gate is None:
+                    return
+                for attr in _GATE_MEASURED:  # in place: others hold the gate itself
+                    setattr(gate, attr, getattr(fresh, attr))
+
+            try:
+                await asyncio.get_running_loop().run_in_executor(
+                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                    probe_and_apply,
+                )
+                self._probe_pending = None
+            except Exception:
+                logger.warning("the idle memory probe failed", exc_info=True)
+        if then_calibrate:
+            await self._calibrate_spec()
 
     def _other_work(self) -> bool:
         """Whether anything but a calibration pass runs: a request of this engine, or work or a load elsewhere."""
@@ -1254,8 +1311,53 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         (Qwen3.5 / Flash-Next): the same two measurements go through that layer's own prefill path."""
         if not settings.get("YUNSHU_MEMORY_ADMISSION"):
             return None
-        from .memory_admission import build_gate
+        from . import probe_memo
+        from .memory_admission import kv_bytes_per_token, unmeasured_workspace
 
+        probed = measure or packed_chunk is not None
+        key = self._probe_key(measure, packed_chunk) if probed else None
+        found = probe_memo.recall(key) if key else None
+        self._probe_pending = None
+        if found is not None:
+            from .round_driver.generic import CacheCost
+
+            cost, workspace, fixed = found
+            measured = CacheCost(cost)
+            measured.fixed = fixed
+            logger.info("Memory admission: the probe's remembered result is used")
+        elif (
+            key
+            and getattr(self, "_load_beside_work", False)
+            and kv_bytes_per_token(self._config) > 0
+        ):
+            # other replies are running: serve on a generous bound and measure when idle
+            self._probe_pending = (measure, packed_chunk)
+            measured, workspace = None, unmeasured_workspace(self._config)
+            logger.info(
+                "Memory admission: other work runs, probing when idle; until then a prefill chunk is taken to need %.1f GiB",
+                workspace[0] / (1 << 30),
+            )
+        else:
+            measured, workspace = self._probe_memory(measure, packed_chunk)
+            if key and measured is not None and workspace is not None:
+                probe_memo.store(key, measured, workspace)
+        return self._gate_from(measured, workspace, measure)
+
+    def _probe_key(self, measure: bool, packed_chunk: int | None) -> str:
+        from . import probe_memo
+
+        return probe_memo.name(
+            self._model_path,
+            kind="generic" if measure else "packed",
+            chunk=packed_chunk,
+            split=None if measure else self._key_plan().split_invariant,
+            memory=self._memory_total_bytes(),
+            kv=self._kv_format,
+            resident=self._estream_resident,
+        )
+
+    def _probe_memory(self, measure: bool, packed_chunk: int | None):
+        """``(cache cost, prefill workspace)`` measured on the model's own forward; None where a probe failed."""
         measured = None
         workspace = None
         from . import expert_stream
@@ -1315,6 +1417,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     measured,
                     workspace,
                 )
+        return measured, workspace
+
+    def _gate_from(self, measured, workspace, measure: bool):
+        from . import expert_stream
+        from .memory_admission import build_gate
+
         gate = build_gate(
             self._config,
             measured=measured,

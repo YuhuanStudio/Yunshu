@@ -331,6 +331,16 @@ def activation_bytes_per_token(config: dict) -> int:
     return int(tc.get("hidden_size") or 0) * 2 * ACT_EXPANSION
 
 
+def unmeasured_workspace(config: dict) -> tuple[int, int]:
+    """``(fixed, per context token)`` bytes a full prefill chunk is taken to need before the model was probed (a load
+    beside running replies measures when idle). Well above what probes read: 2.3 GB fixed and 18 KB per context token
+    on the 27B (hidden 2816) against 3.0 GB and 64 KB here; the config's dense formula reads ten times too little."""
+    text = config.get("text_config") or config
+    hidden = int(text.get("hidden_size") or 0) or 4096
+    heads = int(text.get("num_attention_heads") or 0) or 32
+    return PREFILL_STEP * hidden * 512, PREFILL_STEP * heads * 2
+
+
 def weights_bytes_on_disk(
     model_path: str | Path, resident: float = 0.0, prune: float = 0.0
 ) -> int:
