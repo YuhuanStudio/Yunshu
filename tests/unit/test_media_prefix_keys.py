@@ -534,3 +534,26 @@ def test_whole_prompt_layout_survives_next_turn(family, field, shape):
     assert keys(first_ids, first) == keys(second_ids, second)[:10]
     second["aspect_ratio_ids"] = np.array([[2]])
     assert layout_digest(first) != layout_digest(second)
+
+
+@pytest.mark.parametrize("by_span", [True, False])
+def test_the_same_media_in_another_order_of_kinds_get_other_keys(by_span):
+    """H99 B1: a picture and a video of one length. The digests are listed pictures first however the prompt orders
+    them, so only the placeholder ids say which run is which."""
+    from yunshu_engine import media_keys
+
+    picture, video = 151655, 151656
+    digests = [b"p" * 32, b"v" * 32]
+    keys = [
+        media_keys.image_key_ids(
+            [1, *[a] * 4, 2, *[b] * 4, 3],
+            {picture, video},
+            digests,
+            None,
+            1,
+            by_span=by_span,
+        )
+        for a, b in ((picture, video), (video, picture))
+    ]
+    assert keys[0] != keys[1]
+    assert keys[0][1:5] != keys[1][1:5]
