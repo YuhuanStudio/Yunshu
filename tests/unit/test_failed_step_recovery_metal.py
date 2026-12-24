@@ -150,6 +150,49 @@ def test_a_real_refused_allocation_changes_no_token(build, monkeypatch, kind):
     assert len(hit) == 2 and got == want
 
 
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside"])
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_join_that_fails_half_way_leaves_nothing(build, monkeypatch, kind, beside):
+    """A row moves into the shared slots layer by layer: one that fails in between is in no list yet, and what it left there
+    stood in front of the next row's state."""
+    from tests.support.failed_step_support import Breaker, drive
+
+    new, requests = build
+    rows = lambda: requests()[: 2 if beside else 1] if beside else [requests()[1]]  # noqa: E731
+    want, _ = run_broken(lambda: new(kind), rows(), monkeypatch, lambda n, d: None)
+    at = 0
+    while True:
+        driver, joining, asked = new(kind), [], []
+        for part in (driver.batch, driver.head):
+            if part is None:
+                continue
+
+            def join(moved, real=part.join):
+                joining.append(1)
+                try:
+                    return real(moved)
+                finally:
+                    joining.clear()
+
+            monkeypatch.setattr(part, "join", join)
+
+        def fire(n, d, at=at, joining=joining, asked=asked):
+            if not joining:
+                return None
+            asked.append(1)
+            return TIMEOUT if len(asked) == at + 1 else None
+
+        with Breaker(driver, fire).installed(monkeypatch) as breaker:
+            got = drive(driver, rows())
+        assert got == want, at
+        if not breaker.fired:
+            break
+        at += 1
+    assert at >= (
+        0 if kind == "dflash" else 1
+    )  # one shared-slot layer in the tiny model
+
+
 def _state(driver):
     """``{(handle, positions): bits of the row's own part of the decode set}`` of every row."""
     import mlx.core as mx

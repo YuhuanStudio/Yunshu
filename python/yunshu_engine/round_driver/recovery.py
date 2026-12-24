@@ -213,11 +213,11 @@ class Recovery:
         """Take every row out of the decode set and the drafters, and forget the device state of ``rows``."""
         d = self.driver
         d._open = False
-        d.batch.leave(list(d.batch.rows))
+        d.batch.reset()
         if d.dflash is not None:
             d.dflash.leave(rows)
-        if d.head is not None and d.head.rows:
-            d.head.leave(list(d.head.rows))
+        if d.head is not None:
+            d.head.reset()
         if d.copy_rows is not None:
             d.copy_rows.drop(rows)
         d._pending_join, d._pending_heads, d._prefill_rows = [], {}, []

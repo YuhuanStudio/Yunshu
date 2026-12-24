@@ -139,6 +139,13 @@ class DecodeBatch(DecodeSet):
                 self.state[i] = [self.state[i][b] for b in keep]
                 self.conv[i] = [self.conv[i][b] for b in keep]
 
+    def reset(self) -> None:
+        self.leave(list(self.rows))
+        # a join that failed has taken slots and put states of some layers in front of the next row's
+        self.state = [[] for _ in self.linear]
+        self.conv = [[] for _ in self.linear]
+        self.slots = Slots(len(self.linear), self.slots.kv_format)
+
     def arrays(self) -> list[mx.array]:
         """Everything the batch keeps between steps (evaluated each step so no
         lazy graph carries over)."""
