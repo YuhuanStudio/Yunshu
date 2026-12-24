@@ -76,8 +76,12 @@ export function Entity({
       {icon}
       <div className="min-w-0 flex-1">
         <div data-entity-row="" className="flex min-w-0 items-center gap-x-1.5">
-          {/* One line, ellipsis; the full name is in the entity's title. The name takes the space left by the inline id. */}
-          <span data-entity-name="" className="min-w-0 flex-1 truncate font-medium">
+          {/* One line, ellipsis; the full name is in the entity's title. With an inline id the name takes the space it leaves;
+              without one the badges follow the name instead of standing at the far end of the cell. */}
+          <span
+            data-entity-name=""
+            className={`min-w-0 truncate font-medium ${idInline ? "flex-1" : ""}`}
+          >
             {name}
           </span>
           {badges}

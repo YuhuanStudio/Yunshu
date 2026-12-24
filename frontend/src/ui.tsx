@@ -377,7 +377,7 @@ export function CopyField({
 
 /**
  * A feature the connected engine does not offer (older version, no access): one compact notice
- * at normal measure, never a giant empty container.
+ * as wide as what stands around it, never a giant empty container.
  */
 export function UnavailableNotice({
   title,
@@ -392,12 +392,7 @@ export function UnavailableNotice({
   toSettings?: boolean;
 }) {
   return (
-    <Alert
-      variant="neutral"
-      title={title}
-      data-testid={testId}
-      className="max-w-3xl"
-    >
+    <Alert variant="neutral" title={title} data-testid={testId}>
       {description}
       {toSettings && (
         <a

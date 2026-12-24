@@ -112,7 +112,7 @@ test("diagnostics without /debug shows one explanation, no empty tiles", async (
   await expect(body).not.toContainText("Not Found");
   await expect(body).not.toContainText("個邏輯核心");
   await expect(body.getByText("—%")).toHaveCount(0);
-  await expect(body.getByText("未啟用").first()).toBeVisible();
+  await expect(body.getByText("詳細診斷沒有開啟")).toBeVisible();
   await page.screenshot({
     path: "test-results/round4-d-diagnostics-off.png",
     fullPage: true,

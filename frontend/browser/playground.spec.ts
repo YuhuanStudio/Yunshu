@@ -1099,7 +1099,8 @@ test("presets: built-in applies, a saved preset persists per service address and
   await page.getByRole("link", { name: "推理測試", exact: true }).click();
   await page.getByRole("button", { name: "預設與紀錄" }).click();
   await expect(library.getByTestId("saved-preset")).toContainText("我的預設");
-  await library.getByRole("button", { name: "刪除預設 我的預設" }).click();
+  await library.getByRole("button", { name: "更多動作" }).first().click();
+  await page.getByRole("menuitem", { name: "刪除" }).click();
   await expect(library.getByTestId("saved-preset")).toHaveCount(0);
   await expect(playground).toBeVisible();
 });
@@ -1124,7 +1125,8 @@ test("history: a finished chat is kept locally, resumes after a new test, delete
   await expect(playground).toContainText("is four.");
   await page.getByRole("button", { name: "預設與紀錄" }).click();
   await library.getByRole("tab", { name: "紀錄" }).click();
-  await library.getByRole("button", { name: /^刪除紀錄/ }).click();
+  await library.getByRole("button", { name: "更多動作" }).first().click();
+  await page.getByRole("menuitem", { name: "刪除" }).click();
   await expect(library).toContainText("尚無紀錄");
 });
 
@@ -1172,12 +1174,14 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
   // Preset: save, rename, overwrite.
   await library.getByLabel("預設名稱").fill("原名");
   await library.getByRole("button", { name: "儲存目前設定" }).click();
-  await library.getByRole("button", { name: "編輯預設 原名" }).click();
+  await library.getByRole("button", { name: "更多動作" }).first().click();
+  await page.getByRole("menuitem", { name: "編輯" }).click();
   const editor = library.getByTestId("preset-editor");
   await editor.getByLabel("預設名稱").fill("新名");
   await editor.getByRole("button", { name: "儲存名稱" }).click();
   await expect(library.getByTestId("saved-preset")).toContainText("新名");
-  await library.getByRole("button", { name: "編輯預設 新名" }).click();
+  await library.getByRole("button", { name: "更多動作" }).first().click();
+  await page.getByRole("menuitem", { name: "編輯" }).click();
   await library
     .getByTestId("preset-editor")
     .getByRole("button", { name: "以目前設定覆寫" })
@@ -1188,7 +1192,8 @@ test("library: rename and overwrite a preset, branch a conversation, export and 
   await expect(library.getByTestId("history-list").locator("li")).toHaveCount(
     1,
   );
-  await library.getByRole("button", { name: /^從 .* 建立分支$/ }).click();
+  await library.getByRole("button", { name: "更多動作" }).first().click();
+  await page.getByRole("menuitem", { name: "建立分支" }).click();
   await library
     .getByTestId("branch-editor")
     .getByRole("button", { name: "建立分支", exact: true })
@@ -2506,13 +2511,14 @@ test("history: search, rename (kept after resume), export Markdown and JSON, ver
   await expect(library.getByTestId("history-no-match")).toBeVisible();
   await library.getByRole("searchbox", { name: "搜尋對話" }).fill("alpha");
   // Rename, then export both formats.
-  await list.getByRole("button", { name: /^重新命名 / }).click();
+  await list.getByRole("button", { name: "更多動作" }).first().click();
+  await page.getByRole("menuitem", { name: "重新命名" }).click();
   await library.getByRole("textbox", { name: "對話標題" }).fill("Renamed alpha");
   await library.getByRole("button", { name: "儲存名稱" }).click();
   await expect(list).toContainText("Renamed alpha");
-  await list.getByRole("button", { name: /^重新命名 / }).click();
+  await list.getByRole("button", { name: "更多動作" }).first().click();
   const md = page.waitForEvent("download");
-  await library.getByRole("button", { name: "Markdown" }).click();
+  await page.getByRole("menuitem", { name: "匯出 Markdown" }).click();
   const mdFile = await md;
   expect(mdFile.suggestedFilename()).toMatch(/\.md$/);
   const { readFileSync } = await import("node:fs");
@@ -2520,7 +2526,8 @@ test("history: search, rename (kept after resume), export Markdown and JSON, ver
   expect(mdText).toContain("# Renamed alpha");
   expect(mdText).toContain("alpha question");
   const js = page.waitForEvent("download");
-  await library.getByRole("button", { name: "JSON" }).click();
+  await list.getByRole("button", { name: "更多動作" }).first().click();
+  await page.getByRole("menuitem", { name: "匯出 JSON" }).click();
   const jsFile = await js;
   const exported = JSON.parse(readFileSync((await jsFile.path())!, "utf8"));
   expect(exported.kind).toBe("yunshu.conversation");
@@ -2613,7 +2620,8 @@ test("shots: history library, several files, shortcuts", async ({ page }) => {
   const library = page.getByTestId("playground-library");
   await library.getByRole("tab", { name: "紀錄" }).click();
   await library.getByRole("searchbox", { name: "搜尋對話" }).fill("question");
-  await library.getByRole("button", { name: /^重新命名 / }).first().click();
+  await library.getByRole("button", { name: "更多動作" }).first().click();
+  await page.getByRole("menuitem", { name: "重新命名" }).click();
   await shotIf(page, `${tag}-library`);
   await page.keyboard.press("Escape");
   await page.evaluate(() => {
