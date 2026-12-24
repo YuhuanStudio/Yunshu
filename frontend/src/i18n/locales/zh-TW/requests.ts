@@ -136,7 +136,7 @@ const requests = {
   "list.moreActions": "更多動作",
   "list.details": "詳情",
   "list.cancel": "取消",
-  "list.setCanWait": "可以等",
+  "list.setCanWait": "設為可以等",
   "list.setNormal": "改回一般",
   "list.noMatch": "沒有符合搜尋的請求",
   "list.noActive": "目前沒有進行中的請求",

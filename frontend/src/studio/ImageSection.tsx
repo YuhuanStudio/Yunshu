@@ -321,6 +321,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
         testId="image-result"
         minH="min-h-[28rem]"
         busy={run.busy}
+        held={wait.paused}
         filled={shown.length > 0}
         onCancel={run.cancel}
         error={run.error}
@@ -333,7 +334,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
             : t("studio.working")
         }
       >
-        {run.busy && <Progress className="mb-3" value={percent} indeterminate={percent === undefined} label={t("studio.progress")} />}
+        {run.busy && <Progress className="mb-3" value={percent ?? (wait.paused ? 0 : undefined)} indeterminate={percent === undefined && !wait.paused} label={t("studio.progress")} />}
         {run.busy && preview ? (
           <img src={preview} alt={t("studio.image.previewAlt")} className="mx-auto max-h-[26rem] rounded-md object-contain opacity-80" />
         ) : shown.length ? (

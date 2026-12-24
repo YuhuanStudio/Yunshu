@@ -21,7 +21,7 @@ The class of a request is in `x_yunshu.class`, in `GET /v1/yunshu/status`, and i
 
 ## Changing it while it runs
 
-`PATCH /v1/requests/{id}` with `{"class": "background"}` or `{"class": "interactive"}` changes a request that waits or runs; `{id}` is the `X-Request-Id` you sent. On the console: **Can wait** and **Wanted now** in the menu of a row on the Requests page, and the **Can wait** switch beside the button in the Studio (it may be changed while the picture, speech or clip is made).
+`PATCH /v1/requests/{id}` with `{"class": "background"}` or `{"class": "interactive"}` changes a request that waits or runs; `{id}` is the `X-Request-Id` you sent. On the console: **Let it wait** and **Back to normal** in the menu of a row on the Requests page, and the **Can wait** switch beside the button in the Studio (it may be changed while the picture, speech or clip is made).
 
 The change counts at once. A reply that can wait stops at its last token and goes on from there, with the same text, once nothing interactive is served; without room for the copy of its state it runs on until there is. A picture, a speech reply or a clip stops between two steps. There is no "to the front": let the other request wait instead.
 

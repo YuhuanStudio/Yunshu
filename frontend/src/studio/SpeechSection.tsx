@@ -247,6 +247,7 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
         testId="speech-result"
         minH="min-h-64"
         busy={run.busy}
+        held={wait.paused}
         filled={!!result}
         onCancel={() => {
           player.current?.stop();

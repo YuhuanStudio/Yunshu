@@ -957,7 +957,7 @@ export function Requests({
           {/* offered only once there is background work to tell apart */}
           {(who !== "all" || rows.some((r) => r.class === "background")) && (
             <CustomSelect
-              className="w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs"
+              className={`w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs ${filter === "active" ? "max-sm:col-span-3" : ""}`}
               aria-label={t("requests.list.classAria")}
               value={who}
               onChange={setWho}
@@ -1136,8 +1136,13 @@ export function Requests({
                             row.phase === "complete"
                               ? slowParts(row, rule)
                               : { ttft: false, total: false };
-                        const statusTone: StatusTone =
-                          row.phase === "complete"
+                        // it keeps its phase but nothing happens in it: no phase colour, and the dot says why
+                        const held =
+                          row.phase !== "complete" &&
+                          row.queue_reason === "background";
+                        const statusTone: StatusTone = held
+                          ? "queued"
+                          : row.phase === "complete"
                             ? row.outcome === "error"
                               ? "failed"
                               : row.outcome === "cancelled"
@@ -1152,9 +1157,11 @@ export function Requests({
                           <StatusDot
                             tone={statusTone}
                             label={
-                              row.phase !== "complete"
-                                ? phaseLabel(row.phase)
-                                : outcomeLabel(row.outcome ?? "completed")
+                              held
+                                ? t("requests.list.waitPerson")
+                                : row.phase !== "complete"
+                                  ? phaseLabel(row.phase)
+                                  : outcomeLabel(row.outcome ?? "completed")
                             }
                           />
                         );
@@ -1293,7 +1300,8 @@ export function Requests({
                                   {(row.class === "background" ||
                                     row.queue_reason === "memory") && (
                                     <p
-                                      className="mt-0.5 break-words text-xs text-muted-foreground"
+                                      // under the name, not under the icon; on a phone the lines below start at the edge too
+                                      className="mt-0.5 break-words text-xs text-muted-foreground md:pl-[34px]"
                                       data-testid="request-class"
                                     >
                                       {waitLabel(row)}
