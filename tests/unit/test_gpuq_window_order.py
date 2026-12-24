@@ -265,3 +265,18 @@ def test_a_waiting_parent_the_window_chose_still_yields_to_its_child(q, monkeypa
     pauser = q.Pauser(q._read(q.paths.jobs / "par.json"), q.paths.jobs / "par.json")
     monkeypatch.setattr(pauser, "_signal", lambda sig: None)
     assert q._priority_step(pauser, gate(q), q.t[0]) and ran == ["kid"]
+
+
+def test_the_list_opens_no_window_of_its_own(q):
+    """12-24: a listed p-3 job of two days before ran ahead of every waiting p0 job while production was down."""
+    q.gpuq_jobs._JOBS_CACHE["t"] = q.gpuq_jobs._JOBS_CACHE["t_full"] = 0.0
+    jobs = [
+        {"id": "low", "state": "pending", "priority": -3, "submitted": 0.0},
+        {"id": "new", "state": "pending", "priority": 0, "submitted": 1.0},
+    ]
+    off = type("Gate", (), {"production_off": lambda self, now: True})()
+    q.gpuq_policy._mark_window(jobs, off, 100.0, ["low"])
+    assert not jobs[0]["in_window"]
+    jobs.append({"id": "w", "state": "running", "priority": 9, "submitted": 2.0})
+    q.gpuq_policy._mark_window(jobs, off, 100.0, ["low"])
+    assert jobs[0]["in_window"]

@@ -55,7 +55,7 @@ SHORT_WINDOW_S = 2 * 3600
 # left the GPU idle ~54 min/week while another line's job waited).
 HOLD_GAP_S = float(os.environ.get("GPUQ_HOLD_GAP_S", 30))
 
-HOLD_MAX_S = float(os.environ.get("GPUQ_HOLD_MAX_S", 4 * 3600))
+HOLD_MAX_S = float(os.environ.get("GPUQ_HOLD_MAX_S", 3600))
 
 HOLD_WAIT_MAX_S = float(os.environ.get("GPUQ_HOLD_WAIT_MAX_S", 60 * 60))
 
@@ -377,6 +377,15 @@ def _mark_window(
     """Mark the pending jobs a speed window is open for (``in_window``): window priority on the M5 lane, and either raised (or
     submitted) within WINDOW_OPENING_S or production is off right now. A p9 job that merely waits outside a window is an
     ordinary high-priority job (review H29 C: it switched the admission of long-waiting jobs off for hours)."""
+    # the list orders an open window, it does not open one: a listed low job beat every waiting p0 job whenever
+    # production happened to be down (12-24)
+    opened = any(
+        int(j.get("priority", 0)) >= WINDOW_PRIORITY
+        and _lane(j) == "m5"
+        and j.get("state") in ("pending", "running")
+        and not j.get("cancel")
+        for j in jobs
+    )
     for j in jobs:
         if (
             j.get("state") == "pending"
@@ -385,7 +394,7 @@ def _mark_window(
             and (int(j.get("priority", 0)) >= WINDOW_PRIORITY or j["id"] in first)
         ):
             if int(j.get("priority", 0)) < WINDOW_PRIORITY:
-                j["in_window"] = gate.production_off(now)
+                j["in_window"] = opened and gate.production_off(now)
                 continue
             raised = float(j.get("raised") or j.get("submitted") or 0)
             j["in_window"] = now - raised < WINDOW_OPENING_S or gate.production_off(now)
@@ -532,7 +541,7 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
     blocker = _preempt_blocker if preempt else _blocker
     now = clock.now()
     first = window_first(gate.cfg)
-    _mark_window(pending, gate, now, first)
+    _mark_window(jobs, gate, now, first)
     blockers = {j["id"]: blocker(j, gate, cpu=False) for j in pending}
     pending = [j for j in pending if j["state"] == "pending"]  # one may be refused
     drained: set = set()
@@ -673,6 +682,8 @@ def _defer_for_quiet(
 # the only way waiting lets a job pass a higher declared priority.
 # Env: GPUQ_AGE_S, GPUQ_AGE_STARVE_S, GPUQ_AGE_STARVE_WINDOW_S.
 AGE_S = float(os.environ.get("GPUQ_AGE_S", 30 * 60))
+# a long job this old no longer waits behind short ones
+LONG_AS_SHORT_S = float(os.environ.get("GPUQ_LONG_AS_SHORT_S", 2 * 3600))
 AGE_STARVE_S = float(os.environ.get("GPUQ_AGE_STARVE_S", 2 * 3600))
 AGE_STARVE_WINDOW_S = float(os.environ.get("GPUQ_AGE_STARVE_WINDOW_S", 3600))
 
@@ -951,11 +962,10 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
         if "started" in j:
             k = (_owner(j), _lane(j))
             last[k] = max(last.get(k, 0.0), j["started"])
-    # Short correctness checks (tiny / smoke / dry-run labels) go first within a
-    # priority: they take a minute and unblock a worker's next step, while a
-    # 27B timing job behind them barely moves.
-    # A job that has waited AGE_S wins a tie by submit time (FIFO), ahead of owner rotation: aging
-    # exists so an old p1 beats a fresh p1 stream of another owner.
+    # Within a priority: verdict jobs (--gate), then short ones (a check's label, or a
+    # declared timeout the short lane takes; a long one counts as short once it has
+    # waited LONG_AS_SHORT_S), then the line served longest ago, then age. No line waits
+    # for another's whole backlog, and no job waits for ever behind short ones.
     winner = min(
         pending,
         key=lambda j: (
@@ -966,9 +976,13 @@ def _pick(jobs: list[dict], eligible=None, interleave=False) -> dict | None:
             -max(
                 j.get("priority", 0), 0
             ),  # an aged job never ties a higher declared priority
-            not _is_aged(j, now),
-            j["submitted"] if _is_aged(j, now) else 0.0,
-            not _is_short(j),
+            # short jobs first, and a long one that has waited LONG_AS_SHORT_S counts as short
+            not (
+                _is_short(j)
+                or not _long(j)
+                or now - j.get("submitted", now) >= LONG_AS_SHORT_S
+            ),
+            # then the line served longest ago: every line gets its turn, however many jobs another has queued
             last.get((_owner(j), _lane(j)), 0.0),
             j["submitted"],
         ),
