@@ -60,8 +60,9 @@ async function until<T>(
   throw new Error(`timed out waiting for ${what}${last ? `: ${last}` : ""}`);
 }
 
-async function freePort(not = 0): Promise<number> {
-  for (let port = 18990; port <= 18999; port++) {
+async function freePort(not = 0, fromTop = false): Promise<number> {
+  for (let i = 0; i < 10; i++) {
+    const port = fromTop ? 18999 - i : 18990 + i;
     if (port === not) continue;
     // A bind test alone is not enough: Node binds with SO_REUSEADDR, so 127.0.0.1 binds even when a server already
     // listens on 0.0.0.0 at that port (the resident console on 18999). Something that accepts a connection is in use.
@@ -127,11 +128,8 @@ let C = 0;
 const consoleUrl = () => `http://127.0.0.1:${C}`;
 const engineUrl = () => `http://127.0.0.1:${E}`;
 
-test.beforeAll(async () => {
+test.beforeAll(async ({}, info) => {
   test.setTimeout(120_000);
-  // Server ports for agents are 18990-18999; other jobs use some of them, so take two that are free.
-  E = await freePort();
-  C = await freePort(E);
   home = mkdtempSync(join(tmpdir(), "yunshu-e2e-"));
   dist = mkdtempSync(join(tmpdir(), "yunshu-e2e-dist-"));
   execFileSync(
@@ -142,6 +140,14 @@ test.beforeAll(async () => {
       stdio: ["ignore", "ignore", "inherit"],
     },
   );
+  // Server ports for agents are 18990-18999; other jobs use some of them, so take two that are free.
+  // The Chromium and the WebKit shard reach this file at the same moment: one looks from the top, the other from the
+  // bottom, else both use one engine and see each other's requests. Chosen after the build: a port free before it may
+  // be taken by the time it ends.
+  const { current, total } = info.config.shard ?? { current: 1, total: 1 };
+  const fromTop = current > total / 2 && total > 1;
+  E = await freePort(0, fromTop);
+  C = await freePort(E, fromTop);
   engineProc = start([join(__dirname, "support/fake_engine.py"), String(E)]);
   await until(
     "the stand-in engine",
