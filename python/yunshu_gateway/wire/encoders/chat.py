@@ -145,6 +145,7 @@ def _envelope(completion_id: str, model: str, choices: list, **extra: Any) -> di
     return {
         "id": completion_id,
         "object": "chat.completion.chunk",
+        "service_tier": "default",
         "created": int(time.time()),
         "model": model,
         "choices": choices,
@@ -545,6 +546,7 @@ def chat_body(
     return {
         "id": completion_id,
         "object": "chat.completion",
+        "service_tier": "default",
         "created": int(time.time()) if created is None else created,
         "model": model,
         "choices": [b.choice() for b in bodies],

@@ -83,7 +83,9 @@ def bits(a):
     return a.view(mx.uint16 if a.dtype == mx.bfloat16 else mx.uint32)
 
 
-def test_the_planned_decode_is_the_per_call_path_bit_for_bit(monkeypatch):
+def test_the_planned_decode_is_the_per_call_path(monkeypatch):
+    """With the one-row output tile off, every bit of the per-call path. With it on, the same recurrent state bits
+    and an output that differs only by the tile's rounding (a few bf16 ULP)."""
     assert gdn_prework.apply_qwen35_gdn_prework_patch()
     module = tiny_layer()
     assert gdn_prework._qwen4_decode_plan(module) is not None, (
@@ -91,22 +93,33 @@ def test_the_planned_decode_is_the_per_call_path_bit_for_bit(monkeypatch):
     )
     mx.random.seed(5)
     steps = [mx.random.normal((1, 1, HIDDEN)).astype(mx.bfloat16) for _ in range(6)]
-    monkeypatch.setattr(gdn_prework, "_QWEN4_DECODE_ENGAGED_LOGGED", False)
-    planned = decode(module, steps)
-    assert gdn_prework._QWEN4_DECODE_ENGAGED_LOGGED, "the planned closure did not run"
 
-    with monkeypatch.context() as m:
-        m.setattr(gdn_prework, "_QWEN4_DECODE_PLAN_ENABLED", False)
-        per_call = decode(module, steps)
+    def run(**switches):
+        with monkeypatch.context() as m:
+            for name, value in switches.items():
+                m.setattr(gdn_prework, name, value)
+            module.__dict__.pop("_omlx_qwen4_decode_plan", None)
+            return decode(module, steps)
+
+    def same(a, b):
+        return mx.array_equal(bits(a), bits(b)).item()
+
+    def close(a, b):
+        return mx.allclose(
+            a.astype(mx.float32), b.astype(mx.float32), rtol=2e-2, atol=2e-2
+        ).item()
+
+    per_call = run(_QWEN4_DECODE_PLAN_ENABLED=False)
+    monkeypatch.setattr(gdn_prework, "_QWEN4_DECODE_ENGAGED_LOGGED", False)
+    planned = run()
+    assert gdn_prework._QWEN4_DECODE_ENGAGED_LOGGED, "the planned closure did not run"
+    stock_out = run(_QWEN4_DECODE_QMV=False)
     with monkeypatch.context() as m:
         m.setattr(gdn_prework, "_is_qwen4_gdn", lambda _module: False)
         stock = decode(module, steps)
 
-    for a, b in zip(planned[0], per_call[0], strict=True):
-        assert mx.array_equal(bits(a), bits(b)).item()
-    assert mx.array_equal(bits(planned[1]), bits(per_call[1])).item()
-    assert mx.array_equal(bits(planned[2]), bits(per_call[2])).item()
-    for a, b in zip(planned[0], stock[0], strict=True):
-        assert mx.allclose(
-            a.astype(mx.float32), b.astype(mx.float32), rtol=2e-2, atol=2e-2
-        ).item()
+    for got in (planned, stock_out):
+        assert same(got[1], per_call[1]) and same(got[2], per_call[2])
+    assert all(same(a, b) for a, b in zip(stock_out[0], per_call[0], strict=True))
+    assert all(close(a, b) for a, b in zip(planned[0], per_call[0], strict=True))
+    assert all(close(a, b) for a, b in zip(planned[0], stock[0], strict=True))

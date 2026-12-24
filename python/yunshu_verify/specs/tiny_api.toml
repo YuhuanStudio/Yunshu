@@ -56,3 +56,19 @@ step = [
   {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty."}], max_tokens = 32, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {log = "step", contains = "without drafting"}]},
 ]
 
+
+[cell.tiny_background_response_in_conversation]
+tiers = ["merge", "release", "bringup"]
+covers = ["apicell:conversation_object/responses/background"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/conversations", json = {}, expect = [{status = 200}], save = {cv = "id"}},
+  {method = "POST", path = "/v1/responses", timeout = 600, json = {model = "${model}", input = "Say hello.", conversation = "${cv}", max_output_tokens = 16, temperature = 0, background = true}, expect = [{status = 200}], save = {rid = "id"}},
+  {method = "GET", path = "/v1/responses/${rid}", poll = {until = ["completed", "incomplete", "failed", "cancelled"], field = "status", every = 0.5, within = 300}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}, {json = "background", eq = true}]},
+  {method = "GET", path = "/v1/conversations/${cv}/items?order=asc", expect = [{status = 200}, {json = "data.*.role", eq = ["user", "assistant"]}]},
+]

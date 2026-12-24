@@ -294,26 +294,53 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self._start_time = time.monotonic()
         await self._load_probe()
         await self._warm_prompt_prefill()
-        await self._calibrate_spec()
+        self._schedule_calibration()
 
-    async def _calibrate_spec(self) -> None:
-        """Head vs plain, measured in this process (see ``spec_calibrate``): only when the automatic choice loaded the head and no
-        verdict is remembered for this device + checkpoint. Failure keeps the per-shape table. Never blocks the start."""
-        from . import spec_calibrate, spec_select
+    _calibration: asyncio.Task | None = None
+    _spec_measured = False
+    _calibration_idle_s: float | None = None  # tests; else spec_calibrate.IDLE_S
 
+    def _schedule_calibration(self) -> None:
+        """After a load: measure head against plain later, when nothing runs (see ``spec_calibrate``). Only when
+        the automatic choice loaded the head and this engine version has no verdict for this device + checkpoint."""
         choice = getattr(self, "_spec_choice", None)
         runner = getattr(self, "_batch_runner", None)
-        if (
-            choice is None
-            or not choice.automatic
-            or choice.kind != "mtp"
-            or runner is None
-            or getattr(runner, "drafter", None) is None
-            or not settings.get_bool("YUNSHU_SPEC_CALIBRATE")
-            or spec_calibrate.cached_choice(self._model_path) is not None
-            or self._tokenizer is None
-        ):
+        if choice is None:
             return
+        self._spec_measured = bool(choice.measured)
+        if runner is None:
+            return
+        if choice.plain:
+            runner.drafting_off = True
+            # the engaged mode the verify tool reads is the last "Batch runner" line: the build line said mtp
+            logger.info("Batch runner: draft=off (%s)", choice.reason)
+        if (
+            choice.automatic
+            and choice.kind == "mtp"
+            and not choice.measured
+            and runner.drafter is not None
+            and self._tokenizer is not None
+            and settings.get_bool("YUNSHU_SPEC_CALIBRATE")
+        ):
+            self._calibration = asyncio.ensure_future(self._calibrate_spec())
+
+    def _other_work(self) -> bool:
+        """Whether anything but a calibration pass runs: a request of this engine, or work or a load elsewhere."""
+        if self.has_active_requests():
+            return True
+        runner = self._batch_runner
+        if runner is None:
+            return False
+        return bool(
+            runner.ledger.working(exclude=getattr(runner, "_committed_owner", None))
+        )
+
+    async def _calibrate_spec(self) -> None:
+        """Head vs plain, measured while idle; the faster mode applies to requests made after. A failed pass stores
+        nothing and the per-shape table decides. Never raises into anything that waits."""
+        from . import spec_calibrate, spec_select
+
+        runner = self._batch_runner
         try:
             verdict = await self._measure_spec(runner, spec_calibrate)
         except Exception:
@@ -321,18 +348,17 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 "spec calibration failed; the static table decides", exc_info=True
             )
             verdict = None
+        measured = verdict is not None
         if verdict is None and spec_select.table_loss(self._config):
             verdict = "none"
-        if verdict == "none":
-            driver = runner.driver
-            if driver is not None:
-                driver.drop_head()
-            runner.drafter = None
-            logger.info(
-                "Speculative decoding: off (the checkpoint MTP head does not beat plain decode here)"
-            )
-            # the engaged mode the verify tool reads is the last "Batch runner" line: the build line said mtp
-            logger.info("Batch runner: draft=off (spec calibration dropped the head)")
+        if verdict is None or self._batch_runner is not runner:
+            return
+        self._spec_measured = measured
+        runner.drafting_off = verdict == "none"
+        logger.info(
+            "Batch runner: draft=%s (spec calibration)",
+            "off" if runner.drafting_off else "mtp",
+        )
 
     async def _measure_spec(self, runner, spec_calibrate) -> str | None:
         import mlx.core as mx
@@ -360,35 +386,62 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 )
             ]
 
-        async def rate() -> float | None:
-            stream = runner.aiter_tokens(
-                ids,
-                max_tokens=spec_calibrate.TOKENS,
-                temperature=0.0,
-                logits_processors=no_eos(),
-                cancel_event=threading.Event(),
-            )
-            return cast("float | None", await spec_calibrate.stream_rate(stream))
+        async def run_pass(draft: bool, cancel: threading.Event) -> float | None:
+            runner.calibration_cancel = cancel
+            try:
+                stream = runner.aiter_tokens(
+                    ids,
+                    max_tokens=spec_calibrate.TOKENS,
+                    temperature=0.0,
+                    logits_processors=no_eos(),
+                    cancel_event=cancel,
+                    allow_draft=draft,
+                )
+                return cast("float | None", await spec_calibrate.stream_rate(stream))
+            except Exception:
+                if not cancel.is_set():
+                    raise
+                return None
+            finally:
+                runner.calibration_cancel = None
 
-        await rate()  # warm-up: compiles the shapes the timed passes use
-        with_head = await rate()
-        driver = runner.driver
-        if driver is None or with_head is None:
+        passes = spec_calibrate.IdleCalibration(
+            run_pass,
+            self._other_work,
+            idle_s=spec_calibrate.IDLE_S
+            if self._calibration_idle_s is None
+            else self._calibration_idle_s,
+        )
+        rates = await passes.rates()
+        if rates is None:
             return None
-        with driver.head_suspended():
-            await rate()
-            plain = await rate()
-        if plain is None:
-            return None
+        with_head, plain = rates
         choice = spec_calibrate.store_choice(self._model_path, with_head, plain)
         logger.info(
-            "spec calibration: MTP head %.1f tok/s, plain %.1f tok/s -> %s (active memory %+.0f MiB)",
+            "spec calibration: MTP head %.1f tok/s, plain %.1f tok/s -> %s (active memory %+.0f MiB, %d pass(es) given way)",
             with_head,
             plain,
             "MTP head" if choice == "mtp" else "plain decode",
             (mx.get_active_memory() - active0) / (1 << 20),
+            passes.given_way,
         )
         return cast("str | None", choice)
+
+    def spec_state(self) -> dict | None:
+        """What a request made now drafts with, and whether this engine version measured that choice here."""
+        choice = getattr(self, "_spec_choice", None)
+        if choice is None:
+            return None
+        runner = getattr(self, "_batch_runner", None)
+        off = (
+            runner is None
+            or getattr(runner, "drafter", None) is None
+            or runner.drafting_off
+        )
+        return {
+            "mode": "off" if off else choice.kind,
+            "measured": self._spec_measured,
+        }
 
     def _probe_prompt_ids(self) -> list[int]:
         """The probe's prompt: what a chat request renders (the template's tokens for one short user turn), so the first step takes the
@@ -609,6 +662,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         """
         if not self._running and self._model is None:
             return
+        if self._calibration is not None:
+            self._calibration.cancel()
+            await asyncio.gather(self._calibration, return_exceptions=True)
+            self._calibration = None
         # Wait for active requests to complete before releasing model
         # to prevent use-after-free on _model during in-flight inference.
         import time as _time_mod
