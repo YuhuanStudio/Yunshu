@@ -22,6 +22,7 @@ import asyncio
 import bisect
 import contextlib
 import functools
+import gc
 import hashlib
 import logging
 import os
@@ -1556,6 +1557,7 @@ class BatchRunner(SliceHost):
         driver.finish_hook = self._driver_store_decode
         driver.relief = functools.partial(self._relieve, driver)
         driver.room_for = self._room_for
+        driver.others = self._drivers
         if driver is self._background_driver:
             driver.yields_to = lambda: self.driver.busy()
         driver.reply_room = self._reply_room
@@ -1950,6 +1952,15 @@ class BatchRunner(SliceHost):
             )
         return True
 
+    def _drivers(self) -> list:
+        return [d for d in (self.driver, self._background_driver) if d is not None]
+
+    def _saw(self, exc: Exception) -> None:
+        """A failure in a store beside the steps: a failed command concerns every row with queued work."""
+        drivers = self._drivers()
+        for driver in [d for d in drivers if d.recovery.inside] or drivers:
+            driver.recovery.saw(exc)
+
     def _room_for(self, row: Any) -> bool:
         """Round driver hook: the host has the memory a paused row was admitted with."""
         gate = getattr(self, "memory_gate", None)
@@ -1964,9 +1975,11 @@ class BatchRunner(SliceHost):
         # a reply kept for later may hold arrays the failed step was still writing (a row that keeps its own caches hands
         # them over unevaluated): never stored, never pooled
         freed = self.held_decode_bytes()
-        self.__dict__.pop("_decode_pending", None)
+        held = self.__dict__.pop("_decode_pending", None) is not None
         if not oom:
             return False
+        if held:
+            gc.collect()  # a cache held by a reference cycle is freed only by the cyclic collector
         if self.feature_store is not None:
             freed += int(self.feature_store.reclaim(1 << 62))
         shed = getattr(self.apc_manager, "shed_ram", None)
@@ -2355,6 +2368,7 @@ class BatchRunner(SliceHost):
 
                 if device_failure(exc):
                     raise
+            self._saw(exc)
         finally:
             self._decode_store_bytes = 0
             from .kernels.buffer_cache import offer_restore_buffers
@@ -2393,6 +2407,7 @@ class BatchRunner(SliceHost):
             if take is not None:
                 with contextlib.suppress(Exception):
                     take()
+            self._saw(exc)
         self._decode_pending = pending
         return False
 

@@ -23,6 +23,7 @@ def _row(max_tokens=100, **over):
         replay=[],
         replayed=False,
         failures=0,
+        queue_failures=0,
         ahead_extra=None,
         ahead_logged=False,
         pipelined_counted=False,

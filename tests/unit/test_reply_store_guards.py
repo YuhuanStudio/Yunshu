@@ -16,6 +16,7 @@ def test_a_row_whose_window_could_not_be_undone_is_not_stored():
 
     offered: list = []
     driver = object.__new__(RoundDriver)
+    driver.recovery = Recovery(driver)
     driver.rows, driver.batch, driver.dflash = [], None, None
     driver.layer = SimpleNamespace(
         caps=SimpleNamespace(slot_decode=False, per_token_rows=True)
@@ -97,7 +98,7 @@ def _copying_driver(rows, **over):
     )
     driver.batch = SimpleNamespace(packed_slot_rows=True, slots=None)
     driver.head, driver.reply_room = None, None
-    driver.recovery = Recovery(driver)
+    driver.recovery, driver.others = Recovery(driver), None
     for name, value in over.items():
         setattr(driver, name, value)
     return driver
@@ -142,6 +143,7 @@ def test_a_device_failure_while_a_reply_is_copied_reaches_the_other_rows(place, 
     assert driver.recovery.late is (error if device else None)
     if device:  # inside a step it has failed at once
         driver.recovery.inside, row.cache = True, None
+        driver.recovery.late = None
         with pytest.raises(RuntimeError, match="METAL"):
             driver._store_reply(row, False)
 
@@ -160,8 +162,14 @@ def test_an_early_store_raises_a_device_failure_and_an_idle_one_logs_it():
         [],
         None,
     )
+    told: list = []
+    runner.driver = SimpleNamespace(
+        recovery=SimpleNamespace(inside=False, saw=told.append)
+    )
+    runner._background_driver = None
     runner._decode_pending = pending
-    runner._flush_decode_cache()  # idle: nothing else is running
+    runner._flush_decode_cache()  # by itself: no error, but rows with queued work hear of it
+    assert told == [error]
     runner._decode_pending = pending
     with pytest.raises(RuntimeError, match="METAL"):
         runner._flush_decode_cache(stand=False)
