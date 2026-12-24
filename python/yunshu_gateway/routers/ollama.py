@@ -708,16 +708,14 @@ def _embed_input(inp: Any) -> Any:
 
 async def _load_if_cold(registry, model: str) -> int:
     """Load ``model`` when it is registered and not loaded; the nanoseconds that took (Ollama's
-    ``load_duration``), else 0. A failed load is left to the request itself to report."""
+    ``load_duration``), else 0. A failed load is the reply: the call that follows would only wait
+    for the same room again."""
     manager = registry.model_manager
     entry = manager.get_entry(registry.canonical_id(model)) if manager else None
     if entry is None or entry.is_loaded:
         return 0
     start = time.perf_counter()
-    try:
-        await registry.get_engine_for_model(model)
-    except Exception:  # noqa: BLE001 - the embeddings call answers with the proper error
-        return 0
+    await registry.get_engine_for_model(model)
     return int((time.perf_counter() - start) * _NS)
 
 
