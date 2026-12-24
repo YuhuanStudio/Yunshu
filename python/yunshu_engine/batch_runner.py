@@ -1697,7 +1697,7 @@ class BatchRunner(SliceHost):
             job.priority = _priority_now(job)
         for job in list(self._driver_jobs.values()):
             job.priority = _priority_now(job)
-            source = job.driver
+            source = job.driver or self.driver
             target = self._driver_of(POLICY.is_background(job.priority))
             if source is target or not self._room_to_move(job):
                 continue
@@ -1787,7 +1787,7 @@ class BatchRunner(SliceHost):
     def _may_step(self, driver: Any) -> bool:
         """While interactive work is served, only a driver with an interactive row runs."""
         return any(
-            j.driver is driver and not POLICY.is_background(j.priority)
+            (j.driver or self.driver) is driver and not POLICY.is_background(j.priority)
             for j in self._driver_jobs.values()
         )
 
