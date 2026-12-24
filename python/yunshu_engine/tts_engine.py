@@ -434,7 +434,12 @@ class TTSEngine(ModalityEngine):
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs and traits.instruct:
+        elif (
+            has_instruct_param
+            and "instruct" not in gen_kwargs
+            and traits.instruct
+            and traits.default_instruct
+        ):
             # VoiceDesign models require instruct — provide sensible default
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
         if speed != 1.0 and "speed" in gen_params and traits.native_speed:
@@ -608,7 +613,12 @@ class TTSEngine(ModalityEngine):
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs and traits.instruct:
+        elif (
+            has_instruct_param
+            and "instruct" not in gen_kwargs
+            and traits.instruct
+            and traits.default_instruct
+        ):
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
         if speed != 1.0 and "speed" in gen_params and traits.native_speed:
             gen_kwargs["speed"] = speed
