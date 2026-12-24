@@ -36,3 +36,13 @@ def test_img2img_probe_varies_seed_and_strength(monkeypatch):
 
     assert {seed for _, seed, _ in probe.SHOTS} == {11, 99}
     assert len({name for name, _, _ in probe.SHOTS}) == len(probe.SHOTS)
+
+
+def test_the_speed_measurement_does_not_count_its_warmup(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "research"))
+    import pic_zimage_speed as speed
+
+    calls = []
+    out = speed.measure(lambda n, seed: calls.append((n, seed)), reps=2, steps=(4, 8))
+    assert set(out) == {"4", "8"}
+    assert calls == [(4, 1), (4, 11), (4, 12), (8, 11), (8, 12)]
