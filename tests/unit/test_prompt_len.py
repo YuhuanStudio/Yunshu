@@ -100,6 +100,8 @@ LENGTH_ARG = re.compile(
     r"""["']--[a-z0-9-]*(?:ctx|size|words|chars|pp|prompt-?len|prompt-?tokens|context|lengths?)[a-z0-9-]*["']"""
 )
 ALLOW = {
+    "reasoning_reuse.py": "max_tokens bounds are reply limits; the script compares cached tokens of the served prompts",
+    "sdk_check.py": "sizes are picture sizes; max_tokens bounds are small fixed replies, no prompt length is labelled",
     "image_count.py": "SIZES are picture sizes in pixels; the script compares count_tokens with the served prompt tokens",
     "compaction_tool_calls.py": "--words sizes the filler of one chapter; the check asserts tool calls, compactions and answers, no result is labelled with a length",
     "tool_silence.py": "--tokens bounds the reply of a file-writing call; no result is labelled with a prompt length",
