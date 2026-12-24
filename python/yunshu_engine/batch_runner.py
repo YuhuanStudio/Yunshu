@@ -2651,7 +2651,6 @@ class BatchRunner(SliceHost):
             return False
         if decision.refuse:
             from .memory_admission import (
-                ESTIMATE_MARGIN,
                 MemoryAdmissionError,
                 prompt_refusal,
             )
