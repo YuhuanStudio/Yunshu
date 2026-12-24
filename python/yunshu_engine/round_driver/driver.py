@@ -2097,6 +2097,10 @@ class RoundDriver:
                 [round(x, 2) for x in gone[0].rates[: self.max_draft]],
             )
         for r in gone:
+            # keyed by ``id(row)``: a later row may get the same id
+            self._lazy_ids.pop(id(r), None)
+            self._pending_heads.pop(id(r), None)
+        for r in gone:
             bank = getattr(r, "adapter_bank", None)
             if bank is not None:
                 bank.release_adapter(r.req.adapter)
@@ -2117,7 +2121,11 @@ class RoundDriver:
             if getattr(r, "adopted_point", None) is not None:
                 if (r.faulted or not r.finished) and r.cache:
                     # cancelled or failed: the tip this row took over goes back at its own length
-                    r.reference_point = r.adopted_point
+                    longer = getattr(r, "reference_point", None)
+                    if not (r.finished and longer and longer[0] > r.adopted_point[0]):
+                        r.reference_point = (
+                            r.adopted_point
+                        )  # no longer checkpoint to keep
                     r.adopted_point = None
                     try:  # putting a tip back must never stop the release of the row's slots
                         self._republish_reference(r, list(r.cache))
@@ -2129,15 +2137,20 @@ class RoundDriver:
                     r.cache = r.reference_point = None
                     continue
                 r.adopted_point = None
-            if (
-                getattr(r, "reference_point", None) is not None
-                and r.reference_point[4] == "end"
-            ):
-                # the row decoded in its own caches and has finished: they move into the checkpoint (the reply cache is not stored
-                # for this row: it would hold the same buffers a second time)
-                if r.finished and not r.faulted and r.cache:
-                    self._republish_reference(r, list(r.cache))
-                    r.cache = None
+            if getattr(r, "reference_point", None) is not None:
+                # the row has finished and its own buffers are still its own ("end": it decoded in them; "join": it left before
+                # it joined, at its first token): they move into the checkpoint (the reply cache is not stored for this row: it
+                # would hold the same buffers a second time). A grammar dead end too: the checkpoint is the prompt alone.
+                if r.finished and r.cache:
+                    try:  # a checkpoint that cannot be stored must not fail the other rows' step
+                        self._republish_reference(r, list(r.cache))
+                    except Exception as exc:
+                        logger.warning(
+                            "APC: the reference checkpoint could not be stored",
+                            exc_info=True,
+                        )
+                        fallbacks.record("apc_reference_unstored", repr(exc))
+                    r.cache = r.reference_point = None
                 else:
                     r.reference_point = None
         if (
