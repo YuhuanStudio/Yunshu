@@ -209,6 +209,7 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
         {history.entries.map((e) => {
           const m = metaOf(e);
           const active = ACTIVE.has(m.status);
+          const held = active && !!m.waits && paused.has(m.jobId);
           const elapsed = (now - m.startedAt) / 1000;
           const eta = etaSeconds(elapsed, m.progress);
           return (
@@ -250,12 +251,12 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
               </p>
               {active && (
                 <div className="space-y-1">
-                  <Progress value={m.progress} indeterminate={m.progress <= 0} label={t("studio.progress")} />
+                  <Progress value={m.progress} indeterminate={m.progress <= 0 && !held} label={t("studio.progress")} />
                   <p className="text-xs tabular-nums text-muted-foreground">
-                    {m.waits && paused.has(m.jobId) ? t("studio.canWaitPaused") : m.status === "queued" ? t("studio.video.waiting") : m.progress <= 0 ? t("studio.video.preparing") : t("studio.video.percent", { p: Math.round(m.progress) })}
+                    {held ? t("studio.canWaitPaused") : m.status === "queued" ? t("studio.video.waiting") : m.progress <= 0 ? t("studio.video.preparing") : t("studio.video.percent", { p: Math.round(m.progress) })}
                     {" · "}
                     {t("studio.video.elapsed", { t: clock(elapsed) })}
-                    {eta != null ? ` · ${t("studio.video.left", { t: clock(eta) })}` : ""}
+                    {eta != null && !held ? ` · ${t("studio.video.left", { t: clock(eta) })}` : ""}
                   </p>
                 </div>
               )}
