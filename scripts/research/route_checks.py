@@ -939,6 +939,7 @@ def _console_admin_config(c: Ctx):
     "POST /v1/cancel",
     "DELETE /v1/requests/{request_id}",
     "GET /v1/requests/{request_id}",
+    "PATCH /v1/requests/{request_id}",
     served=True,
 )
 def _cancel_live(c: Ctx):
@@ -1022,6 +1023,14 @@ def _cancel_live(c: Ctx):
             f"request {rid} never visible in /v1/requests/{{id}} (stream: {res}, "
             f"thread alive: {t.is_alive()}, first polls {polls[:4]}, last {polls[-2:]})",
         )
+        for value in ("background", "interactive"):
+            r = c.req("PATCH", f"/v1/requests/{rid}", json={"class": value})
+            expect(
+                r.status_code == 200 and r.json()["class"] == value,
+                f"class {value} -> {r.status_code} {r.text[:100]}",
+            )
+            now = c.req("GET", f"/v1/requests/{rid}").json().get("class")
+            expect(now == value, f"the request says {now}, not {value}")
         if how == "cancel":
             r = c.req("POST", "/v1/cancel", json={"request_id": rid})
         else:
@@ -1414,7 +1423,9 @@ def _job_leases(ctx):
         fits = ctx.req("GET", f"{base}/check", params={"bytes": size}).json()
         expect(fits.get("granted") is True, f"64 MiB does not fit: {fits}")
         never = ctx.req("GET", f"{base}/check", params={"bytes": 10**13}).json()
-        expect(never.get("never") and "never fits" in never["reason"], f"10 TB: {never}")
+        expect(
+            never.get("never") and "never fits" in never["reason"], f"10 TB: {never}"
+        )
 
         body = {"label": "route check", "bytes": size, "pid": one.pid}
         r = ctx.req("POST", base, json=body)

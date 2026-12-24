@@ -241,8 +241,8 @@ def test_every_profile_names_its_drafter_and_mtp_prefix():
         assert prof["text"]["num_hidden_layers"] >= (3 if arch == "lfm2_vl" else 4), (
             arch
         )
-        # Clef and D1 are not Qwen4: their tinies are kept shallow (no norm detector to satisfy)
-        if prof.get("builder", "vlm") == "vlm" and arch not in ("clef", "lfm2_vl"):
+        # Clef, D1 and SmolVLM are not Qwen4: their tinies are kept shallow (no norm detector to satisfy)
+        if prof.get("builder", "vlm") == "vlm" and arch not in ("clef", "lfm2_vl", "idefics3"):
             assert prof["text"]["num_hidden_layers"] >= 8, (
                 arch
             )  # the Qwen4 norm detector and two full-attention layers need depth

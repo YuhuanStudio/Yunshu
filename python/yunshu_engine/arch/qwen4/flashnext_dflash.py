@@ -291,6 +291,8 @@ class FlashNextDFlash(DFlashBatch):
             )  # drop the forward's graph: the stash must not pin the step's cache buffers
             self._defer_ring(row, feats)
 
+    ROW_STATE: tuple[str, ...] = (*DFlashBatch.ROW_STATE, "_stash", "_pending")
+
     def __init__(self, model, draft, kv_format: str = "bf16"):
         if draft is None:
             raise ValueError(
@@ -498,23 +500,17 @@ class FlashNextDFlash(DFlashBatch):
             for table in self.depth_tables.values():
                 table.restart()  # a new request: its text is not the last one's, every width is read again
         for row in rows:
-            hidden = self.hidden.pop(id(row), None)
-            ring = dflash_ring.Ring(self.draft, self.keep + 64, self.keep)
-            count = 0 if hidden is None else int(hidden.shape[1])
-            # window-relative drafter positions, like the Qwen3.5 batch's ring
-            ring.pos = mx.array([0], dtype=mx.int32)
-            if count:
-                ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
-            self.rings[id(row)] = ring
-            if self.copy_rows is None and (
-                depth := setting_depth(flashnext.COPY_DEPTH)
-            ):
-                # YUNSHU_SPEC_COPY_ROWS; the cap is the widest chain the verify is certified bit-equal to plain decode for
-                self.copy_rows = CopyRows(
-                    depth, sampled=True, label="Flash-Next DFlash"
-                )
-            row.slot = id(row)
-            self.rows.append(row)
+            self._open_ring(row, self.hidden.pop(id(row), None))
+            self._admit(row)
+
+    def _open_copy_rows(self) -> None:
+        if self.copy_rows is None and (depth := setting_depth(flashnext.COPY_DEPTH)):
+            # YUNSHU_SPEC_COPY_ROWS; the cap is the widest chain the verify is certified bit-equal to plain decode for
+            self.copy_rows = CopyRows(depth, sampled=True, label="Flash-Next DFlash")
+
+    def take(self, row) -> None:
+        self._lane_prev = None  # as at a join
+        super().take(row)
 
     # ── one step ─────────────────────────────────────────────────────────
     def step(self, driver) -> list[Event]:

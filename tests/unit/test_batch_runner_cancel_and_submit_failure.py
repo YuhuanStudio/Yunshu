@@ -52,7 +52,7 @@ def _job(name, cancelled=False):
         priority=0,
         subagent=False,
         last_service=0.0,
-        stats=SimpleNamespace(finish_reason=None, t_first=None),
+        stats=SimpleNamespace(finish_reason=None, t_first=None, queue_reason=None),
         driver=None,
     )
 

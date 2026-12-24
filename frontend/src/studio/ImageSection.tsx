@@ -34,6 +34,7 @@ import {
   useStudioHistory,
   useStudioModels,
 } from "./studio-parts";
+import { CanWaitSwitch, useCanWait } from "./can-wait";
 import { IMAGE_SIZES, imageStreamStep, pngHasAlpha } from "./studio-lib";
 import { postJson, postStream } from "./studio-net";
 
@@ -73,6 +74,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
   const [preview, setPreview] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ step: number; total: number } | null>(null);
   const run = useRun();
+  const wait = useCanWait(connection, run.busy);
   const history = useStudioHistory("image");
   const urls = useBlobUrls(history.entries);
   const refsRef = useRef(refs);
@@ -150,7 +152,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
         const r = await postJson<{ data: { b64_json: string }[] }>(
           connection,
           "/images/variations",
-          { json: { image, model, size, n: count, response_format: "b64_json" } },
+          { json: { image, model, size, n: count, response_format: "b64_json" }, headers: wait.headers() },
           signal,
         );
         await keep(r.data.map((d) => b64Blob(d.b64_json, "image/png")), { variation: true });
@@ -161,7 +163,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
         refs.forEach((r) => form.append("image", r.file, "reference.png"));
         form.append("prompt", prompt);
         for (const [k, v] of Object.entries(common)) form.append(k, String(v));
-        const r = await postJson<{ data: { b64_json: string }[] }>(connection, "/images/edits", { form }, signal);
+        const r = await postJson<{ data: { b64_json: string }[] }>(connection, "/images/edits", { form, headers: wait.headers() }, signal);
         await keep(r.data.map((d) => b64Blob(d.b64_json, "image/png")), { refs: refs.length });
         return;
       }
@@ -182,6 +184,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
             else if (s.kind === "error") err = s.message;
           },
           signal,
+          wait.headers(),
         );
         if (err) throw new Error(err);
         if (final) await keep([b64Blob(final, "image/png")], {});
@@ -190,7 +193,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
       const r = await postJson<{ data: { b64_json: string }[] }>(
         connection,
         "/images/generations",
-        { json: { ...common, prompt } },
+        { json: { ...common, prompt }, headers: wait.headers() },
         signal,
       );
       await keep(r.data.map((d) => b64Blob(d.b64_json, "image/png")), {});
@@ -305,6 +308,7 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
         </div>
         <Switch checked={transparent} onCheckedChange={setTransparent} label={t("studio.image.transparent")} />
       </div>
+      <CanWaitSwitch wait={wait} />
       <Button className="w-full" disabled={!canGo || run.busy} onClick={() => void go()} data-testid="image-go">
         {mode === "edit" ? t("studio.image.runEdit") : t("studio.image.run")}
       </Button>
@@ -317,17 +321,20 @@ export function ImageSection({ connection, engine }: { connection: Connection; e
         testId="image-result"
         minH="min-h-[28rem]"
         busy={run.busy}
+        held={wait.paused}
         filled={shown.length > 0}
         onCancel={run.cancel}
         error={run.error}
         cancelled={run.cancelled}
         status={
-          progress && progress.total
+          wait.paused
+            ? t("studio.canWaitPaused")
+            : progress && progress.total
             ? t("studio.image.step", { step: progress.step, total: progress.total })
             : t("studio.working")
         }
       >
-        {run.busy && <Progress className="mb-3" value={percent} indeterminate={percent === undefined} label={t("studio.progress")} />}
+        {run.busy && <Progress className="mb-3" value={percent ?? (wait.paused ? 0 : undefined)} indeterminate={percent === undefined && !wait.paused} label={t("studio.progress")} />}
         {run.busy && preview ? (
           <img src={preview} alt={t("studio.image.previewAlt")} className="mx-auto max-h-[26rem] rounded-md object-contain opacity-80" />
         ) : shown.length ? (

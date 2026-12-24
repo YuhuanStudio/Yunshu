@@ -1403,6 +1403,8 @@ class FlashNextHead:
     ``(embed(token[p + 1]), hc_state[p])`` and returns the next HC state; the draft is the greedy token of
     the mixed state through the target's head. Drafts only decide how much a step can commit."""
 
+    shared_buffers = False  # each row has its own head cache
+
     def __init__(self, drafter: Any, language_model: Any, logits_fn):
         self.drafter = drafter
         self.lm = language_model
@@ -1668,6 +1670,13 @@ class FlashNextHead:
             self.caches[id(row)] = row.mtp_cache
             row.mtp_cache = None
         self.rows.extend(rows)
+
+    def hand_over(self, row: Any, to: Any) -> None:
+        """The row's head state goes on in ``to``, the head of another driver of this model."""
+        absorbed, row.mtp_cache = row.hn, self.caches[id(row)]
+        self.leave([row])
+        to.join([row])
+        row.hn = absorbed  # the cache may hold more: drafted positions the next step overwrites
 
     def leave(self, gone: list) -> None:
         ids = {id(r) for r in gone}

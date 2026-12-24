@@ -134,6 +134,7 @@ def _compute_sigmas(
 
 from .active_tracking import tracks_active, tracks_active_gen
 from .modality_engine import ModalityEngine
+from .serving.one_at_a_time import OneAtATime
 
 
 def put_terminal(q, item) -> None:
@@ -523,13 +524,13 @@ class ImageGenEngine(ModalityEngine):
         return cast(bytes, png_bytes)
 
     @property
-    def _picture_lock(self) -> asyncio.Lock:
+    def _picture_lock(self) -> OneAtATime:
         """One picture at a time: a request's LoRA is wrapped into the shared transformer for its whole picture, and
         a stepped picture lets another engine task in between two steps. Held only around the picture, so the chat
         model still gets its turns between the steps."""
         lock = self.__dict__.get("_picture_lock_")
         if lock is None:
-            lock = self.__dict__["_picture_lock_"] = asyncio.Lock()
+            lock = self.__dict__["_picture_lock_"] = OneAtATime()
         return lock
 
     async def _run_steps_cancellable(self, make_steps, cancel_event=None):

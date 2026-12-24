@@ -62,7 +62,7 @@ def this_machine(request: Request) -> bool:
     return not origin or is_this_machine_name(urlsplit(origin).netloc)
 
 
-# what the console's pages call: its own routes, model loading, diagnostics (reads) and request cancel. Managing
+# what the console's pages call: its own routes, model loading, diagnostics (reads), request cancel and class. Managing
 # model files (``/api/copy|delete|pull``) asks for a key: any program on this Mac can reach a loopback port.
 _CONSOLE_PREFIXES = ("/v1/yunshu/", "/v1/models/load", "/v1/models/unload/")
 
@@ -72,7 +72,7 @@ def is_console_path(path: str, method: str = "GET") -> bool:
         return True
     if path.startswith("/debug/"):
         return method in ("GET", "HEAD")
-    return method == "DELETE" and path.startswith("/v1/requests/")
+    return method in ("DELETE", "PATCH") and path.startswith("/v1/requests/")
 
 
 ADMIN_KEY_MESSAGE = (

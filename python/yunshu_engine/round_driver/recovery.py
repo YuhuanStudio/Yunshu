@@ -213,11 +213,9 @@ class Recovery:
         """Take every row out of the decode set and the drafters, and forget the device state of ``rows``."""
         d = self.driver
         d._open = False
-        d.batch.reset()
+        d._empty_set()
         if d.dflash is not None:
             d.dflash.leave(rows)
-        if d.head is not None:
-            d.head.reset()
         if d.copy_rows is not None:
             d.copy_rows.drop(rows)
         d._pending_join, d._pending_heads, d._prefill_rows = [], {}, []
@@ -255,8 +253,8 @@ class Recovery:
         row.memory_wait_until, row.memory_wait_extended = 0.0, False
         row.models_asked_at = 0.0
 
-    def _must_end(self, row: _Row, *, alone: bool, given: bool) -> str | None:
-        """Why ``row`` cannot go on, or None. ``given``: something else made room, so no count of its tries ends it."""
+    @staticmethod
+    def _cannot_restart(row: _Row) -> str | None:
         if row.speech_tap is not None:
             return "its speech model has read the prompt's rows already"
         if any(
@@ -264,6 +262,12 @@ class Recovery:
             for p in row.req.processors
         ):
             return "one of its logits processors cannot go back"
+        return None
+
+    def _must_end(self, row: _Row, *, alone: bool, given: bool) -> str | None:
+        """Why ``row`` cannot go on, or None. ``given``: something else made room, so no count of its tries ends it."""
+        if (why := self._cannot_restart(row)) is not None:
+            return why
         if given:
             return None
         if row.restarts > MAX_RESTARTS:
@@ -292,10 +296,17 @@ class Recovery:
             d._flush_pending([row.apc])  # it goes on from as far as it got
         self._pause(row, why)
 
-    def give_way(self) -> bool:
-        """Between two steps: pause one row, for a request of another driver that goes first. False: there is none."""
+    def give_way(self, handle: Any = None) -> bool:
+        """Between two steps: pause one row (that of ``handle``), for a request of another driver that goes first. False:
+        there is none that could start again."""
         d = self.driver
-        rows = [r for r in d.rows if not r.finished]
+        rows = [
+            r
+            for r in d.rows
+            if not r.finished
+            and (handle is None or r.req.handle is handle)
+            and self._cannot_restart(r) is None
+        ]
         if not rows:
             return False
         row = self._victim(rows, True)
@@ -306,10 +317,25 @@ class Recovery:
             d.head.leave([row])
         if d.copy_rows is not None:
             d.copy_rows.drop([row])
-        self._pause(row, "a request that goes first needs its memory")
+        self._pause(row, "a request that goes first needs its memory", failed=False)
         return True
 
-    def _pause(self, row: _Row, why: str) -> None:
+    def take_in(self, row: _Row) -> bool:
+        """``row`` lost its device state on the way here from another driver: it starts again in the place it has left. False:
+        it cannot be read again."""
+        self._forget(row)
+        if (why := self._cannot_restart(row)) is not None:
+            logger.error("a request ends after a failed move: %s", why)
+            return False
+        row.paused, row.paused_at = True, time.monotonic()
+        row.waiting_since = row.waiting_since or row.paused_at
+        self.paused.append(row)
+        self.room += 1
+        self._waits(row, "starts again: it could not be moved")
+        return True
+
+    def _pause(self, row: _Row, why: str, *, failed: bool = True) -> None:
+        """``failed``: a step did; such a pause counts against the row (``_must_end``)."""
         logger.warning(
             "a request is paused after %d tokens, %d go on: %s",
             row.generated,
@@ -320,7 +346,7 @@ class Recovery:
         if self.driver.dflash is not None:
             self.driver.dflash.leave([row])
         self._forget(row)
-        row.pauses += 1
+        row.pauses += failed
         row.paused_at = time.monotonic()
         row.waiting_since = row.waiting_since or row.paused_at
         row.paused = True
@@ -424,7 +450,8 @@ class Recovery:
                 self._waits(row, None)
                 self._restart(row)
                 self.unsettled = []
-            elif now - row.waiting_since > PAUSED_MAX_S:
+            elif d.yields_to is None and now - row.waiting_since > PAUSED_MAX_S:
+                # (work that waits for others does so without a limit)
                 self.paused.remove(row)
                 d._release([row])
                 late = MemoryBusyError(
@@ -441,6 +468,9 @@ class Recovery:
         paused row has no device state. False: it is not paused here."""
         rows = [r for r in self.paused if r.req.handle is handle]
         self.paused = [r for r in self.paused if r.req.handle is not handle]
+        for r in rows:
+            # it waited for others until now, not for memory
+            r.waiting_since = time.monotonic()
         to.paused += rows
         return bool(rows)
 

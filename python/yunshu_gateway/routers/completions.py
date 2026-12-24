@@ -21,7 +21,6 @@ from yunshu_engine.output_limits import (
     SOURCE_REQUEST,
     SOURCE_SPEC_DEFAULT,
 )
-from yunshu_engine.request_tracker import whole_reply
 from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.tracing import get_inference_tracer, get_structured_logger
 
@@ -159,7 +158,6 @@ async def create_completion(req: CompletionRequest, request: Request):
     from ..sampling_defaults import resolve_sampling
 
     resolve_sampling(registry, req)
-    whole_reply.set(not req.stream)
     _check_permission(request, "can_infer")
     from ..capability_gate import enforce_completion
 
