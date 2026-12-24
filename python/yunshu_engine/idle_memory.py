@@ -534,13 +534,16 @@ def _collect() -> None:
 
 def _trim() -> None:
     from . import engagement
+    from .footprint_sampler import return_freed_heap
     from .mlx_executor import sync_and_clear_cache
 
     gc.collect()
     before = _gib()
     sync_and_clear_cache()
-    host_released = _trim_host_allocator()
-    logger.info("idle memory: host allocator released %d bytes", host_released)
+    logger.info(
+        "idle memory: %.2f GiB of freed heap given back",
+        return_freed_heap() / (1 << 30),
+    )
     after = _gib()
     engagement.count("idle_memory_return")
     logger.info(
@@ -548,24 +551,3 @@ def _trim() -> None:
         before[1],
         after[1],
     )
-
-
-def _trim_host_allocator() -> int:
-    """Return free malloc pages as well as Metal buffers, only at the idle trim.
-
-    Darwin's NULL-zone / zero-goal request asks every zone to release all unused
-    pages. Live objects remain allocated; the returned count is diagnostic only.
-    """
-    import ctypes
-    import sys
-
-    if sys.platform != "darwin":
-        return 0
-    try:
-        relief = ctypes.CDLL("/usr/lib/libSystem.B.dylib").malloc_zone_pressure_relief
-        relief.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
-        relief.restype = ctypes.c_size_t
-        return int(relief(None, 0))
-    except (AttributeError, OSError):
-        logger.debug("host allocator pressure relief unavailable", exc_info=True)
-        return 0
