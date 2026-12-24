@@ -177,9 +177,10 @@ def test_batched_steps_equal_the_rows_on_their_own(served):
                 ).item()
                 differences.append(f"step {step} row {r}: output differs by {gap}")
             mine, theirs = _state(packed[r]), _state(alone[r])
-            if mine["index_offset"] != mine["offset"]:
+            recorded = mine["index_keys"].shape[1]
+            if recorded != mine["offset"]:
                 differences.append(
-                    f"step {step} row {r}: {mine['index_offset']} index keys for {mine['offset']} positions"
+                    f"step {step} row {r}: {recorded} index keys for {mine['offset']} positions"
                 )
             differences += [
                 f"step {step} row {r}: cache {field} differs"
