@@ -91,8 +91,11 @@ def test_the_failure_handler_aborts_the_windows_before_the_rows_go():
     runner.inflight = boom
     runner._drained = lambda: None
     runner._schedule = lambda: None
+    runner._decode_pending = ("group", "job", [], None)
     runner._drive_slice_body(True)
     assert order == ["abort", "remove"]
+    # a reply kept for later is dropped with the failed step
+    assert runner.__dict__.get("_decode_pending") is None
 
 
 # -- window undo is exact (R3-FORWARD F3): a row that survives a failed step holds ``row.n`` positions again

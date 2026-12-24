@@ -5975,10 +5975,21 @@ class YunshuAPCManager(APCManager):
             # restored without changing the recurrence's numerical spans.
             semantic = self.semantic_boundaries(tokens)
             stride = self.prefill_alignment or self.prefill_stride
+            # a reply stored after another request counts its own prompt's checkpoint as an earlier one: that point
+            # (a tail cut, one token short of a prompt) is off the grid and stays for the re-ask
+            own = (
+                max(
+                    (n for n in chain.values() if self.is_tail_cut(tokens, n)),
+                    default=0,
+                )
+                if decode_tail
+                else 0
+            )
             dropped_by_filter = {
                 k: n
                 for k, n in chain.items()
-                if not (
+                if n != own
+                and not (
                     self.on_alignment(n)
                     if self.prefill_grid
                     else (n % stride == 0 or n in semantic)
