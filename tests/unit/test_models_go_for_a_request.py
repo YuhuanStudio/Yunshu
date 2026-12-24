@@ -428,7 +428,23 @@ def test_a_load_that_can_never_serve_a_request_says_so_to_all(mac, monkeypatch, 
     assert len(reads) == 1  # known by now
     registry = object.__new__(EngineRegistry)
     registry.model_manager = SimpleNamespace(resolve_model_id=str)
-    assert registry.resolution_error("new", said[0]).status_code == 507
+    # the load's own plan says it with a plain MemoryError (gpuq 1224-083245: 503, "see the server log")
+    for exc in (said[0], MemoryError("needs 9.3 GiB, 9.2 are available")):
+        told = registry.resolution_error("new", exc)
+        assert told.status_code == 507 and str(exc) in told.detail
+
+
+def test_the_loads_own_plan_is_told_to_all_who_wait(mac, monkeypatch):
+    mac.add("new", 4 * GB, loaded=False)
+
+    async def load(entry, config):
+        await asyncio.sleep(0.02)
+        raise MemoryError("needs 9.3 GiB, 9.2 are available")
+
+    monkeypatch.setattr(mac.manager, "_create_and_load_engine", load)
+    said = asyncio.run(_four(mac))
+    assert all(isinstance(e, MemoryError) and "9.3 GiB" in str(e) for e in said)
+    assert not any(isinstance(e, MemoryBusyError) for e in said)
 
 
 @pytest.mark.parametrize("who", ["agent", "in use", "idle"])

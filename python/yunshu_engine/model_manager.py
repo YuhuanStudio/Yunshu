@@ -386,7 +386,7 @@ class ModelEntry:
     is_pinned: bool = False
     is_loaded: bool = False
     load_error: str | None = None
-    load_refusal: MemoryAdmissionError | None = None  # the last load failed for memory
+    load_refusal: MemoryError | None = None  # the last load failed for memory
     first_bytes: int = (
         0  # what its first request needed, known since a load of it (0: not yet)
     )
@@ -1149,7 +1149,7 @@ class ModelManager:
                 entry.is_loaded = False
                 entry.engine = None
                 entry.load_error = str(e) or type(e).__name__
-                entry.load_refusal = e if isinstance(e, MemoryAdmissionError) else None
+                entry.load_refusal = e if isinstance(e, MemoryError) else None
                 notify_state_change()
                 logger.error(f"Failed to load model {model_id}: {e!r}")
                 await self._dispose_failed_load(
