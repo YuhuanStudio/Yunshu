@@ -254,6 +254,7 @@ def ways(model: str, out: Path) -> int:
             here[1] += a
     print({k: v for k, v in cost.items() if k.startswith("bytes")}, flush=True)
     (out / "ways_cost.json").write_text(json.dumps(cost, indent=1))
+    print(f"peak {m.mx.get_peak_memory() / 1e9:.1f} GB", flush=True)
     print("DONE", flush=True)
     return 0
 
@@ -427,6 +428,7 @@ def whole(model: str, out: Path, tf32: bool) -> int:
     (out / f"whole-cost-{'tf32' if tf32 else 'fp32'}.json").write_text(
         json.dumps(cost, indent=1)
     )
+    print(f"peak {m.mx.get_peak_memory() / 1e9:.1f} GB", flush=True)
     print("DONE", flush=True)
     return 0
 
@@ -516,6 +518,7 @@ def sample(model: str, out: Path, n: int, tokens: int) -> int:
         got[f"given {word}"] = rows
         show(f"given {word}, exact", rows)
         (out / "sample.json").write_text(json.dumps(got, ensure_ascii=False, indent=1))
+    print(f"peak {m.mx.get_peak_memory() / 1e9:.1f} GB", flush=True)
     print("DONE", flush=True)
     return 0
 
@@ -557,6 +560,7 @@ def suite(model: str, out: Path, n: int, tokens: int) -> int:
                 json.dumps(rows, ensure_ascii=False)
             )
         print(label, verdict(rows), flush=True)
+    print(f"peak {m.mx.get_peak_memory() / 1e9:.1f} GB", flush=True)
     print("DONE", flush=True)
     return 0
 

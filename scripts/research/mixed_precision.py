@@ -38,6 +38,8 @@ class Mixed:
             int(tf32)
         )  # the teacher module sets 0; MLX reads it at the first matmul
         self.mx = mx
+        mx.set_cache_limit(4 << 30)  # as the teacher: without it one run grew to 107 GB
+        mx.set_memory_limit(80 << 30)
         self.tok = AutoTokenizer.from_pretrained(capture.tokenizer_dir(model))
         net, _ = load(model)
         self.net = net
