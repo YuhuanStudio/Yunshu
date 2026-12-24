@@ -130,7 +130,7 @@ description: 健康檢查探針、Prometheus 指標、即時請求檢視與取�
 | `GET /v1/yunshu/memory` | 統一記憶體帳本：各持有者（權重、前綴快取 RAM 與 warm 層、MLX 快取、即時 KV）、工作集、主機壓力 |
 | `GET /v1/yunshu/cache, /cache/tiers` | 前綴快取條目與各層用量、命中、SSD 讀取速率（只有雜湊標籤，不含 token） |
 | `POST /v1/yunshu/cache/clear, /cache/tiers/clear` | 清除常駐 APC 或單一層（admin；全域清除時引擎未閒置會回 409） |
-| `POST /v1/yunshu/downloads`, `GET /v1/yunshu/downloads`, `DELETE /v1/yunshu/downloads/{id}` | 佇列、列出與取消 Hugging Face 下載到模型目錄；磁碟放不下時回 507 |
+| `POST /v1/yunshu/downloads`, `GET /v1/yunshu/downloads`, `DELETE /v1/yunshu/downloads/{id}`, `POST /v1/yunshu/downloads/{id}/pause`、`/resume`、`/first` | 佇列、列出與取消 Hugging Face 下載到模型目錄，暫停、繼續單一下載或把它排到最前面；磁碟放不下時回 507 |
 | `GET /v1/yunshu/models/local` | 磁碟上所有模型（無論是否已註冊） |
 | `POST /v1/yunshu/models/register`, `DELETE /v1/yunshu/models/register/{model_id}` | 註冊或取消註冊本機 checkpoint，不載入（多模型模式） |
 | `POST /v1/yunshu/models/{id}/reload`, `GET /v1/yunshu/models/{id}/fit`, `GET /v1/yunshu/models/impact`, `POST /v1/yunshu/models/cancel` | 重新載入以套用設定、記憶體 fit 試算、驅逐影響、取消載入或下載 |

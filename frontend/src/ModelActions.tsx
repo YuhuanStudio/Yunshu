@@ -111,7 +111,7 @@ export function ModelActions({
             {t("models.drain.running", { n: running })}
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
           <Button variant="secondary" onClick={() => setReview(null)}>
             {t("models.fit.cancel")}
           </Button>

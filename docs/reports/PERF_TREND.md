@@ -1612,3 +1612,14 @@ same-tree comparisons of the named arms).
 | Qwen3.5-0.8B vs stock | - | 0.32x (MTP head on) / 0.77x (spec off): the packed plain-row path, W-INVCOST row A1 |
 | 4-row Gemma-4 e4b decode, lockstep commits | 36.31 tok/s (before the C6 lockstep commits) | 33.83 (lockstep) / 33.47 (after the Python hoist): the remainder is the per-projection park, handed to W-GENBATCH |
 | YUNSHU_QWEN4_PREFILL_STEP 8192 vs 2048 (Flash-Next) | - | cold TTFT 32K -7.3 %, 8K +5.7 %, peak memory @131072 +4.93 GiB (limit 2.4): the flag is deleted, 2048 stays |
+
+## 2026-12-17 - qwen3.8-27b-oq4e-mtp: releng015-release-gate-long-237cc13f (conc PASS)
+
+yv `20261217-194030-237cc13f-releng015-release-gate-long-237cc13f` (run overall FAIL): base b783ed4f9 -> cand 237cc13f2, merged as 3bf26a270, suite long-gate, 1 rounds.
+
+| stage | cell | base | cand | delta | noise / CI | cell verdict |
+|---|---|---|---|---|---|---|
+| conc | conc_decode:2 | 62.83 | 62.5 | +0.4% | CI [-1.77, 2.55]%, 36 pairs | ok |
+| conc | conc_decode:1 | 92.65 | 92.55 | -0.1% | CI [-1.27, 1.12]%, 32 pairs | ok |
+
+<!-- yv-run: 20261217-194030-237cc13f-releng015-release-gate-long-237cc13f -->

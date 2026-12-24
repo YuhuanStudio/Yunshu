@@ -167,10 +167,15 @@ Yunshu 新增的内容都放在专属的命名空间下，官方 SDK 因此完�
 | `POST /v1/containers` 及相关路由、Responses 的 `code_interpreter` 与托管 `shell`、Anthropic `code_execution` | 可选的代码执行（关闭时返回 `400`），见[代码执行指南](/docs/guides/code-execution) |
 | `WS /v1/realtime`、`POST /v1/realtime/client_secrets`、`POST /v1/realtime/calls`、`POST /v1/realtime/sessions`、`POST /v1/realtime/transcription_sessions` | [Realtime](/docs/api/realtime) |
 | `POST /api/chat`、`POST /api/generate`、`POST /api/embed`、`GET /api/tags` 及相关路由 | [Ollama](/docs/api/ollama) |
+| LM Studio 的 REST API：`/api/v0/*`、`GET /api/v1/models`、`POST /api/v1/chat` | [见下文](#lm-studio-路由) |
 | `POST /v1beta/models/{model}:generateContent`、`:streamGenerateContent`、`:countTokens`、`:embedContent`、`:batchEmbedContents`、`GET /v1beta/models` | [Gemini](/docs/api/gemini) |
 | `POST /v1/mcp`、`GET /v1/mcp/sse` | [MCP](/docs/api/mcp) |
 | `POST /v1/decisions`、`POST /v1/systemone` | [Decisions](/docs/api/decisions) |
 | `GET /v1/requests`、`DELETE /v1/requests/{id}`、`POST /v1/cancel`、`GET /v1/yunshu/status`、`GET /health`、`GET /metrics` | [运维](/docs/api/operations) |
+
+## LM Studio 路由
+
+按 LM Studio 的 REST API 写的客户端可以直接使用。`/api/v0/chat/completions`、`/api/v0/completions`、`/api/v0/embeddings` 就是换了路径的 `/v1` 路由，认证与配额相同。`/api/v0/models` 与 `/api/v1/models` 以 LM Studio 的格式列出模型，`POST /api/v1/chat` 以 LM Studio 的格式回答，可以流式也可以不流式。LM Studio 的插件集成不提供；请求里给出的 MCP 服务器可以使用。这些路由依据 LM Studio 的公开文档实现，尚未用它的客户端实际跑过。
 
 ## 暂不提供的 OpenAI 与 Anthropic 功能
 

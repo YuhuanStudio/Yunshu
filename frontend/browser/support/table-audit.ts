@@ -21,7 +21,12 @@ export const AUDIT = () => {
       for (let i = 0; i + 1 < cells.length; i++) {
         const a = cells[i].getBoundingClientRect(),
           b = cells[i + 1].getBoundingClientRect();
-        if (a.right > b.left + 0.5)
+        // side by side and crossing: a stacked card row (one cell under another) is not an overlap
+        if (
+          a.right > b.left + 0.5 &&
+          a.bottom > b.top + 0.5 &&
+          b.bottom > a.top + 0.5
+        )
           out.push(`${where}: cell ${i} overlaps ${i + 1}`);
       }
       for (const [i, c] of cells.entries()) {
