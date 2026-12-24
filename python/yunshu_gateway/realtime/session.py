@@ -358,6 +358,12 @@ class RealtimeSession:
             events._event("output_audio_buffer.cleared", response_id=response_id)
         )
 
+    def _drop_queued_audio(self) -> None:
+        """Forget reply audio queued in the transport and not yet played (a socket client holds its own)."""
+        output = getattr(self.ws, "output", None)
+        if output is not None:
+            output.clear()
+
     async def _admit_key(self) -> bool:
         """Admit one response against the session key's quotas (holding its concurrency
         slot until ``_settle_key``); on refusal send the error event and return False."""
@@ -2161,75 +2167,78 @@ class RealtimeSession:
             # (gated on _snap_tools); the cleaned transcript still ships in transcript.done.
             _suppress_stream = False
             _omni_cut = False
-            async for ch in eng.stream(
-                prompt,
-                audio_path=_audio_path,
-                image_path=_image_path,
-                speaker=_snap_voice or None,
-            ):
-                if ch.kind == "done" and isinstance(ch.data, dict):
-                    _omni_cut = ch.data.get("finish_reason") == "length"
-                if ch.kind == "text":
-                    if not ch.data:
-                        continue
-                    full_text += ch.data
-                    self._partial_text = full_text
-                    # Trip suppression as soon as the turn looks like a tool call —
-                    # either <tool_call> markup OR (Qwen3-Omni) a bare-JSON payload that
-                    # starts the turn with `{`/`[`. Catching the leading brace keeps the
-                    # Talker from vocalizing the JSON (only the first token can leak).
-                    if _snap_tools and not _suppress_stream:
-                        _ft = full_text.lstrip()
-                        if "<tool_call" in full_text or _ft[:1] in ("{", "["):
-                            _suppress_stream = True
-                    if "text" in modalities and not _suppress_stream:
-                        await self.send_event(
-                            events._event(
-                                RealtimeEvent.RESPONSE_TEXT_DELTA,
-                                response_id=response_id,
-                                item_id=item_id,
-                                output_index=0,
-                                content_index=0,
-                                delta=ch.data,
+            async with contextlib.aclosing(
+                eng.stream(
+                    prompt,
+                    audio_path=_audio_path,
+                    image_path=_image_path,
+                    speaker=_snap_voice or None,
+                )
+            ) as turn:
+                async for ch in turn:
+                    if ch.kind == "done" and isinstance(ch.data, dict):
+                        _omni_cut = ch.data.get("finish_reason") == "length"
+                    if ch.kind == "text":
+                        if not ch.data:
+                            continue
+                        full_text += ch.data
+                        self._partial_text = full_text
+                        # Trip suppression as soon as the turn looks like a tool call —
+                        # either <tool_call> markup OR (Qwen3-Omni) a bare-JSON payload that
+                        # starts the turn with `{`/`[`. Catching the leading brace keeps the
+                        # Talker from vocalizing the JSON (only the first token can leak).
+                        if _snap_tools and not _suppress_stream:
+                            _ft = full_text.lstrip()
+                            if "<tool_call" in full_text or _ft[:1] in ("{", "["):
+                                _suppress_stream = True
+                        if "text" in modalities and not _suppress_stream:
+                            await self.send_event(
+                                events._event(
+                                    RealtimeEvent.RESPONSE_TEXT_DELTA,
+                                    response_id=response_id,
+                                    item_id=item_id,
+                                    output_index=0,
+                                    content_index=0,
+                                    delta=ch.data,
+                                )
                             )
-                        )
-                    if "audio" in modalities and not _suppress_stream:
-                        await self.send_event(
-                            events._event(
-                                RealtimeEvent.RESPONSE_AUDIO_TRANSCRIPT_DELTA,
-                                response_id=response_id,
-                                item_id=item_id,
-                                output_index=0,
-                                content_index=0,
-                                delta=ch.data,
+                        if "audio" in modalities and not _suppress_stream:
+                            await self.send_event(
+                                events._event(
+                                    RealtimeEvent.RESPONSE_AUDIO_TRANSCRIPT_DELTA,
+                                    response_id=response_id,
+                                    item_id=item_id,
+                                    output_index=0,
+                                    content_index=0,
+                                    delta=ch.data,
+                                )
                             )
+                    elif (
+                        ch.kind == "audio"
+                        and "audio" in modalities
+                        and not _suppress_stream
+                    ):
+                        pcm = audio_codec._f32_to_pcm16_bytes(
+                            ch.data
+                        )  # Talker f32 @ eng.sample_rate
+                        _omni_sr = getattr(eng, "sample_rate", 24000)
+                        out, _csz = self._encode_output_audio(
+                            pcm, _omni_sr, fmt=_snap_out_fmt
                         )
-                elif (
-                    ch.kind == "audio"
-                    and "audio" in modalities
-                    and not _suppress_stream
-                ):
-                    pcm = audio_codec._f32_to_pcm16_bytes(
-                        ch.data
-                    )  # Talker f32 @ eng.sample_rate
-                    _omni_sr = getattr(eng, "sample_rate", 24000)
-                    out, _csz = self._encode_output_audio(
-                        pcm, _omni_sr, fmt=_snap_out_fmt
-                    )
-                    offset = 0
-                    while offset < len(out):
-                        sub = out[offset : offset + _csz]
-                        await self.send_event(
-                            events._event(
-                                RealtimeEvent.RESPONSE_AUDIO_DELTA,
-                                response_id=response_id,
-                                item_id=item_id,
-                                output_index=0,
-                                content_index=0,
-                                delta=base64.b64encode(sub).decode(),
+                        offset = 0
+                        while offset < len(out):
+                            sub = out[offset : offset + _csz]
+                            await self.send_event(
+                                events._event(
+                                    RealtimeEvent.RESPONSE_AUDIO_DELTA,
+                                    response_id=response_id,
+                                    item_id=item_id,
+                                    output_index=0,
+                                    content_index=0,
+                                    delta=base64.b64encode(sub).decode(),
+                                )
                             )
-                        )
-                        offset += _csz
+                            offset += _csz
 
             # Parse tool calls from the Thinker text and strip their markup (+ any
             # reasoning) from the visible transcript so it isn't spoken or leaked
@@ -2449,6 +2458,9 @@ class RealtimeSession:
             if self._cancel_event is not None:
                 self._cancel_event.set()
             task.cancel()
+            # Reply audio the transport still holds (WebRTC paces up to 2 s) goes now, not when the
+            # task has unwound: nothing can be appended between the cancel above and this.
+            self._drop_queued_audio()
             # Await the cancelled task to ensure its finally block runs before we
             # return, preventing a race with a subsequent response.create.
             with contextlib.suppress(asyncio.CancelledError):

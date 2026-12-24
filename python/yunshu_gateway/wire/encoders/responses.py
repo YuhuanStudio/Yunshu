@@ -458,7 +458,6 @@ class ResponsesEncoder:
         format_logprobs,
         seal,
         cancelled,
-        truncated,
     ):
         import uuid
 
@@ -469,7 +468,6 @@ class ResponsesEncoder:
         self._lp = format_logprobs
         self._seal = seal
         self._cancelled = cancelled
-        self._truncated = truncated
         self.msg_id = f"msg-{uuid.uuid4().hex[:24]}"
         self.rs_id = f"rs-{uuid.uuid4().hex[:24]}"
         self._seq = 0
@@ -946,7 +944,7 @@ class ResponsesEncoder:
             return out
         if self._cancelled():
             reason = "cancelled"
-        elif last_finish in self._truncated or st.call_cut:
+        elif st.truncated:
             reason = "max_output_tokens"
         elif last_finish in _INTERRUPTED:
             reason = _INTERRUPTED[last_finish]

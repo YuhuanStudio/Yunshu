@@ -19,7 +19,10 @@ import { SETTINGS_SECTIONS, type SettingsSection } from "./route";
 import { CorsSection, NetworkSection, ServiceSection } from "./Service";
 import { Suspense } from "react";
 import { lazyPart } from "./lazy-page";
-const SearchProviders = lazyPart(async () => ({ default: (await import("./SearchProviders")).SearchProviders }));
+const SettingsBackup = lazyPart(() => import("./SettingsBackup"));
+const SearchProviders = lazyPart(async () => ({
+  default: (await import("./SearchProviders")).SearchProviders,
+}));
 import {
   forgetRememberedToken,
   isTokenRemembered,
@@ -180,6 +183,11 @@ export function Settings({
               </div>
             </SectionCard>
           )}
+          {section === "connection" && (
+            <Suspense fallback={null}>
+              <SettingsBackup baseUrl={connection.baseUrl} />
+            </Suspense>
+          )}
           {section === "appearance" && (
             <SectionCard
               id="settings-appearance"
@@ -237,7 +245,9 @@ export function Settings({
             <div id="settings-network" className="scroll-mt-4 space-y-6">
               <NetworkSection connection={connection} />
               <CorsSection connection={connection} />
-              <Suspense fallback={null}><SearchProviders connection={connection} /></Suspense>
+              <Suspense fallback={null}>
+                <SearchProviders connection={connection} />
+              </Suspense>
             </div>
           )}
           {section === "shortcuts" && tablet ? (

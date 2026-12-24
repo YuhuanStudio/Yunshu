@@ -15,7 +15,6 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from yunshu_engine import settings
-from yunshu_engine.tool_format import TRUNCATED_REASONS
 
 from ...usage_shapes import openai_usage
 from ...x_yunshu import stamp_event
@@ -256,8 +255,7 @@ def tool_args_chunk(
 def final_finish(state: OutputState, has_tool_calls: bool) -> str:
     """The finish reason chat reports for a finished stream. A truncated one is ``length`` even
     with complete tool calls in it."""
-    truncated = state.finish_reason in TRUNCATED_REASONS and not state.matched_stop
-    if truncated or state.call_cut:
+    if state.truncated:
         return "length"
     return (
         "tool_calls" if has_tool_calls else normalize_finish_reason(state.finish_reason)

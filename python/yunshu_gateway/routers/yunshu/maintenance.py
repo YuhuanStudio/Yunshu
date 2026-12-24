@@ -3,6 +3,8 @@
 ``POST /v1/yunshu/maintenance {"paused": true, "reason": "...", "drain_timeout_s": 120}`` drains in-flight requests,
 unloads every model (memory back to the machine) and answers inference with 503 + Retry-After; /v1/models, /health,
 /metrics and the console keep working. ``{"paused": false}`` ends it and reloads the models that were loaded.
+With ``wait_s`` a request that arrives is not refused but held for up to that long and answered when the pause ends;
+``paused.waiting`` counts them, so whoever paused can give the machine back at the first one.
 A pause ends by itself after ``max_s`` (4 h; post it again to renew) and is kept
 across a restart of the server. ``GET /v1/yunshu/maintenance`` shows the state. An operator route (like model load / unload).
 """
@@ -28,6 +30,7 @@ class MaintenanceRequest(BaseModel):
     drain_timeout_s: float = Field(default=120.0, ge=0, le=3600)
     retry_after_s: int = Field(default=60, ge=1, le=3600)
     max_s: float = Field(default=4 * 3600, gt=0, le=24 * 3600)
+    wait_s: float = Field(default=0, ge=0, le=600)
 
 
 def _manager(request: Request):
@@ -62,6 +65,7 @@ async def set_maintenance(req: MaintenanceRequest, request: Request) -> dict:
             drain_timeout_s=req.drain_timeout_s,
             retry_after_s=req.retry_after_s,
             max_s=req.max_s,
+            wait_s=req.wait_s,
         )
         return out
     reload = manager.resume_serving()
