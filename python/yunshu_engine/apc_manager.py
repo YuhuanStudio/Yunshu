@@ -2522,6 +2522,24 @@ def release_freed_buffers(freed_bytes: int) -> None:
         mx.clear_cache()
 
 
+def _index_fits(caches) -> bool:
+    """Whether the block indexer of a restored state records its positions as the K/V holds them. Every indexed
+    layer records the same windows, so the first one answers. A trim cuts the index to the K/V length, so a
+    doubled window leaves the length right and shows in the positions: a text row's run one by one, a picture
+    row's time axis never goes back."""
+    import mlx.core as mx
+
+    for cache in caches:
+        positions = getattr(cache, "index_position_ids", None)
+        if positions is None or positions.shape[-1] < 2:
+            continue
+        axes = positions.ndim == 3 and positions.shape[0] == 3
+        line = (positions[0] if axes else positions).reshape(-1, positions.shape[-1])
+        step = line[:, 1:] - line[:, :-1]
+        return bool(mx.all(step >= 0 if axes else step == 1).item())
+    return True
+
+
 def thin_chain(chain: dict, end: int) -> list:
     """Keys of ``chain`` (key -> length) to keep before a checkpoint of length ``end``.
 
@@ -3171,7 +3189,36 @@ class _Coordinator(APCCoordinator):
             find = self._lookup_canonical
         else:
             find = functools.partial(self._lookup_planned, policy)
-        return self._lookup_choosing(token_ids, find, **kwargs)
+        hit = self._lookup_choosing(token_ids, find, **kwargs)
+        if hit is not None and not _index_fits(hit.get("warm_cache") or ()):
+            self._drop_misindexed(token_ids, hit)
+            return None
+        return hit
+
+    def _drop_misindexed(self, token_ids, hit: dict) -> None:
+        """A restored state whose indexer does not follow its K/V (a row under the indexer's dense budget once
+        recorded its keys twice beside a longer one): a miss, and the entry goes, from RAM and from disk, so the
+        conversation is prefilled once and stored right again."""
+        n = int(hit["prefix_len"])
+        manager = self.manager
+        manager.retract_lookup(n)
+        key = _sequence_hash(
+            tuple(token_ids[:n]), int(hit.get("extra_hash", 0)), manager.block_size
+        )
+        with manager.lock:
+            manager._exact_cache.pop(key, None)
+        with manager._plock:
+            manager._born.pop(key, None)
+            manager._anchors.pop(key, None)
+            manager._anchor_sig.pop(key, None)
+        path = getattr(manager.disk, "_exact_index", {}).get(key)
+        if path is not None:
+            manager.disk.quarantine(path, "its indexer does not follow its K/V")
+        _engagement.count("apc_index_mismatch")
+        fallbacks.record("apc_index_mismatch", f"{n} tokens: prefilled again")
+        logger.warning(
+            "APC: a %d-token entry's indexer does not follow its K/V; dropped", n
+        )
 
     def _lookup_choosing(self, token_ids, find, **kwargs):
         """One choice among every source. The previous reply's cache is a candidate: when some tier (RAM, warm,
