@@ -594,6 +594,15 @@ class SpeedStages(StageHost):
         # a decode sample on the un-pipelined path of a model that pipelines: not a measurement of what users get
         if off_path:
             return self.stage_result(stage, [], off_path, nums)
+        if res["verdict"] == "N/A":
+            # every cell of the stage is not applicable to this model: the suite's verdict ignores it, and is N/A itself if
+            # nothing else measured
+            return {
+                "name": stage,
+                "status": "N/A",
+                "reasons": res["why"],
+                "numbers": nums,
+            }
         if res["verdict"] == "FAIL":
             return self.stage_result(stage, res["why"], [], nums)
         return self.stage_result(stage, [], [], nums, list(res["why"]))
