@@ -37,7 +37,11 @@ def _switch_out(value: Any) -> None:
 
 
 class _StepPause:
-    def call_in_loop(self, t: int, **_kw: Any) -> None:
+    def call_in_loop(self, t: int, latents: Any = None, **_kw: Any) -> None:
+        # compute the step before pausing: mflux evaluates after its callbacks, so the step would otherwise run
+        # in the next slice, together with that slice's own work
+        if latents is not None:
+            mx.eval(latents)
         _switch_out(t)
 
 
