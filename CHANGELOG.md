@@ -142,6 +142,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
 - SmolVLM and other models whose chat template writes only list content (Idefics3) were given an empty question: every
   request rendered to the same few tokens. They get the message's text now.
 - Qwen3.5 and Qwen3.8-27B (0.1.1 to 0.1.9): when the GPU failed, or the engine hit an error, just as a request that had read its prompt began to decode, the next request could be answered from the failed one's state, wrongly and without an error. The engine now clears that state. Rare: it needs a failure in the few milliseconds of that move.
