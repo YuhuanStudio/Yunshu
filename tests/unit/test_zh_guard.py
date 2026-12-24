@@ -161,3 +161,66 @@ def test_simplified_tokens_are_lowered_only_for_a_traditional_prompt():
     assert [tok.PIECES[i] for i in quoting.foreign] == ["请说明这个"]
     simple = zh_guard.ChineseEnglishGuard(tok, [tok.id("请说明这个")], 5.0)
     assert simple.foreign == []
+
+
+@pytest.mark.parametrize(
+    "prompt,asked",
+    [
+        ("請把這段翻成簡體中文", True),
+        ("翻成简体", True),
+        ("用简体回答下面的问题", True),
+        ("Please convert the text to Simplified Chinese.", True),
+        ("Reply in simplified characters.", True),
+        ("locale zh-CN", True),
+        ("請用繁體中文回答，不要用簡體", False),
+        ("請勿使用簡體字", False),
+        ("Use Traditional Chinese, not Simplified Chinese.", False),
+        ("不要用簡體。需要對照時可以附简体版本", True),
+        ("請說明這個電路的運作", False),
+    ],
+)
+def test_a_request_for_simplified_text_is_recognised(prompt, asked):
+    assert zh_guard.asks_for(zh_guard._ASKS_SIMPLIFIED, prompt) is asked
+
+
+class _Han(Tokens):
+    PIECES = [
+        *Tokens.PIECES,
+        "請說明這個",
+        "这",
+        "翻成簡體",
+        "用英文單字舉例",
+        "不要用英文",
+        "「",
+        "」",
+        "（",
+        "）",
+    ]
+
+
+def test_asking_switches_the_matching_part_off():
+    tok = _Han()
+
+    def build(*prompt):
+        return zh_guard.ChineseEnglishGuard(tok, [tok.id(p) for p in prompt], 4.0)
+
+    plain = build("請說明這個")
+    assert plain.foreign and plain.banned
+    assert build("請說明這個", "翻成簡體").foreign == []
+    assert build("請說明這個", "翻成簡體").banned
+    assert build("請說明這個", "用英文單字舉例").banned == []
+    assert build("請說明這個", "不要用英文").banned
+
+
+def test_quoted_and_parenthesised_words_are_left_alone():
+    tok = _Han()
+    g = zh_guard.ChineseEnglishGuard(tok, [tok.id("請說明這個")], 4.0)
+    start = [tok.id("請說明這個")]
+    assert not g.state(start + [tok.id("中"), tok.id("「")]).prose()
+    assert not g.state(start + [tok.id("中"), tok.id("（")]).prose()
+    g = zh_guard.ChineseEnglishGuard(tok, start, 4.0)
+    closed = start + [tok.id(p) for p in ("中", "「", "中", "」", "中")]
+    assert g.state(closed).prose()
+    g = zh_guard.ChineseEnglishGuard(tok, start, 4.0)
+    newline = start + [tok.id(p) for p in ("中", "「", "中", "\n", "中")]
+    assert g.state(newline).prose()

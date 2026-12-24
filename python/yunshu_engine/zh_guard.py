@@ -10,6 +10,9 @@ The same model also writes Simplified characters into Traditional Chinese answer
 Traditional Chinese, tokens holding a Simplified-only character (in neither Big5) lose the same amount anywhere in
 the answer text, except characters the prompt itself has.
 
+A prompt that mentions Simplified Chinese (not negated) keeps the Simplified part off, one that mentions English
+keeps the word part off, and text inside quotation marks or parentheses keeps its words.
+
 The processor reads only the row's token context, so it applies to every row of a speculative window exactly as to
 the serial step, and drafting stays on.
 """
@@ -65,6 +68,31 @@ def writes_traditional(text: str) -> bool:
     return trad >= 3 and trad > sum(map(simplified_only, text))
 
 
+# the prompt asks for (or about) Simplified Chinese, or for English: the matching part of the guard stays off
+_ASKS_SIMPLIFIED = re.compile(
+    r"简体|簡體|简化字|簡化字|simplified\s+(chinese|characters)|in\s+simplified|zh[-_](cn|hans)",
+    re.I,
+)
+_ASKS_ENGLISH = re.compile(r"英文|英语|英語|english", re.I)
+# "不要用簡體" / "no English words" is the opposite request
+_NEGATED = re.compile(
+    r"(不要|不用|不可|不得|勿|別|别|禁止|避免|而非|不是|not|no|never|avoid|without|instead of)[^，。,.\n]{0,6}$",
+    re.I,
+)
+
+
+def asks_for(pattern: re.Pattern, text: str) -> bool:
+    """``text`` mentions what ``pattern`` names at least once without a negation just before it."""
+    return any(
+        not _NEGATED.search(text[max(0, m.start() - 16) : m.start()])
+        for m in pattern.finditer(text)
+    )
+
+
+_OPEN = "「『“（("
+_CLOSE = "」』”）)"
+
+
 class Region:
     """Where the text stands: plain Chinese prose, or somewhere the guard must not act."""
 
@@ -74,15 +102,17 @@ class Region:
         "inline",
         "math",
         "math_block",
+        "quoted",
         "run",
         "think",
-        "tool",
         "tick",
+        "tool",
     )
 
     def __init__(self) -> None:
         self.cjk = self.fence = self.inline = self.math = self.math_block = False
         self.think = self.tool = False
+        self.quoted = 0  # open quotation marks and parentheses on this line
         self.tick = ""  # the character of the current run of ` or $
         self.run = 0
 
@@ -120,8 +150,13 @@ class Region:
                 continue
             if self.tick:
                 self._end_run()
+            if ch in _OPEN:
+                self.quoted += 1
+            elif ch in _CLOSE and self.quoted:
+                self.quoted -= 1
             if ch == "\n":
                 self.inline = self.math = False
+                self.quoted = 0
             elif not ch.isspace():
                 # a token may hold part of a multi-byte character; those are Chinese far more often than not
                 self.cjk = ch == "�" or _CJK.match(ch) is not None
@@ -139,8 +174,9 @@ class Region:
         )
 
     def prose(self) -> bool:
-        """Answer text whose last visible character is Chinese."""
-        return self.cjk and self.text_of_answer()
+        """Answer text whose last visible character is Chinese, outside quotation marks and parentheses (a quoted
+        term or an example asked for stays as the model writes it)."""
+        return self.cjk and not self.quoted and self.text_of_answer()
 
 
 class _Vocabulary:
@@ -191,12 +227,16 @@ class ChineseEnglishGuard:
         used: set[str] = set()
         for word in _WORDS.findall(text.lower()):
             used.update(word[:n] for n in range(3, len(word) + 1))
-        self.banned = [i for i, w in self.vocab.words.items() if w not in used]
+        self.banned = (
+            []
+            if asks_for(_ASKS_ENGLISH, text)
+            else [i for i, w in self.vocab.words.items() if w not in used]
+        )
         # Simplified characters are lowered for a Traditional Chinese request, except those the prompt itself has
         quoted = set(text)
         self.foreign = (
             [i for i, chars in self.vocab.simplified.items() if not chars <= quoted]
-            if writes_traditional(text)
+            if writes_traditional(text) and not asks_for(_ASKS_SIMPLIFIED, text)
             else []
         )
         self._index: dict[str, Any] = {}
