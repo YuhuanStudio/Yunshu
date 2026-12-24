@@ -348,10 +348,12 @@ def serve_with_dumps(args: list[str]) -> int:
     return 0
 
 
-def ask(url: str, model: str, question: str, *, thinking=False, headers=None) -> dict:
+def ask(
+    url: str, model: str, question: str, *, thinking=False, headers=None, tokens=1
+) -> dict:
     body = dict(
         model=model,
-        max_tokens=1,
+        max_tokens=tokens,
         temperature=0,
         logprobs=True,
         top_logprobs=20,
@@ -386,6 +388,7 @@ def ask(url: str, model: str, question: str, *, thinking=False, headers=None) ->
 FILLER = "請先讀這段話再回答。天氣預報由氣象站的觀測、衛星影像和數值模式合成，預報的時間越長，誤差越大。"
 CASES = {  # the requests before the question that fill the cache; each case has a server and a home of its own
     "own": [],
+    "thinking": [QUESTION],
     "short": ["你好"],
     "longer": [FILLER + QUESTION],
     "long600": [FILLER * 14 + QUESTION],
@@ -403,6 +406,7 @@ def served(model: str, tree: Path, out: Path) -> int:
         else []
     )
     label = tree.name
+    rows = [r for r in rows if r["tree"] != label]
     for case, before in CASES.items():
         env = {
             "PYTHONPATH": f"{tree / 'python'}:{tree}",
@@ -438,34 +442,27 @@ def served(model: str, tree: Path, out: Path) -> int:
         )
         srv.wait_ready()
         try:
-            for q in before:
+            here = dict(tree=label, case=case)
+            off = {"X-Yunshu-Cache": "off", "X-Yunshu-Cache-Store": "off"}
+            if case == "own":
                 rows.append(
-                    dict(
-                        tree=label,
-                        case=case,
-                        step="before",
-                        **ask(srv.url, srv.model_id, q),
+                    here
+                    | dict(
+                        step="cold", **ask(srv.url, srv.model_id, QUESTION, headers=off)
                     )
                 )
-            if (
-                case == "own"
-            ):  # does a request with thinking on leave a checkpoint this one can take?
-                off = {"X-Yunshu-Cache": "off", "X-Yunshu-Cache-Store": "off"}
-                for _ in range(2):
-                    rows.append(
-                        dict(
-                            tree=label,
-                            case=case,
-                            step="cold",
-                            **ask(srv.url, srv.model_id, QUESTION, headers=off),
-                        )
-                    )
+            for q in before or [QUESTION]:
                 rows.append(
-                    dict(
-                        tree=label,
-                        case=case,
-                        step="thinking on",
-                        **ask(srv.url, srv.model_id, QUESTION, thinking=True),
+                    here
+                    | dict(
+                        step="before",
+                        **ask(
+                            srv.url,
+                            srv.model_id,
+                            q,
+                            thinking=case == "thinking",
+                            tokens=48,
+                        ),
                     )
                 )
             for i in range(3):
