@@ -33,7 +33,10 @@ def activate() -> bool:
 
     def on_gpu(where) -> bool:
         device = getattr(where, "device", where)  # a Stream carries its device
-        return getattr(device, "type", None) == mx.DeviceType.gpu
+        kind = getattr(device, "type", None)
+        # a thread-local stream carries neither: its device was checked when it was made (and a DeviceType cannot be
+        # compared with None)
+        return kind is not None and kind == mx.DeviceType.gpu
 
     def guarded(function):
         def call(where, *args, **kwargs):
