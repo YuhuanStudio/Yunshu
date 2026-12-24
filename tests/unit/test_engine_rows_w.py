@@ -194,11 +194,13 @@ def test_the_token_drawn_behind_an_accepted_dead_end_is_not_sent_as_text(tree):
             finished=False,
             replay=[],
             failures=0,
+            key_draws=0,
+            ahead=None,
         )
         row.req.prompt_logprobs = None
         driver = RoundDriver.__new__(RoundDriver)
         driver.stop_tokens, driver.head, driver.rows = set(), None, [row]
-        driver._emitted = []
+        driver._emitted, driver.recovery = [], Recovery(driver)
         out: list = []
         driver._emit(row, committed, None, out)
         assert guide.fault is None  # it would fail the tokens in front as well
@@ -238,10 +240,12 @@ def _dead_end_runner(guide=None):
         finished=False,
         replay=[],
         failures=0,
+        key_draws=0,
+        ahead=None,
     )
     driver = RoundDriver.__new__(RoundDriver)
     driver.stop_tokens, driver.head, driver.rows = set(), None, [row]
-    driver._emitted = []
+    driver._emitted, driver.recovery = [], Recovery(driver)
     r = BatchRunner.__new__(BatchRunner)
     job = SimpleNamespace(
         ids=[1],

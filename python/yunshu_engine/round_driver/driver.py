@@ -530,7 +530,12 @@ class _Row:
     failures: int = 0  # failed steps since its last new token
     restarts: int = 0
     pauses: int = 0
+    paused: bool = False
     paused_at: float = 0.0
+    waiting_since: float = 0.0  # its first pause since its last new token
+    # draws of a stateful sampling key: all, and those whose token is out
+    key_draws: int = 0
+    key_sent: int = 0
     # taken by a draw whose token is not out yet: a failed step gives them back
     force_drawn: list = field(default_factory=list)
     miro_was: Any = None
@@ -718,6 +723,10 @@ class RoundDriver:
         self.finish_hook: Any = None
         # ``(out of memory, a retry failed too)``: frees what the host can spare after a failed step (set by the runner)
         self.relief: Any = None
+        # set by the runner: whether requests that go before every row of this driver are being served; whether the host has
+        # room for a paused row
+        self.yields_to: Callable[[], bool] | None = None
+        self.room_for: Callable[[Any], bool] | None = None
         self.model = model
         self.lm = language_model(model)
         # Placeholder ids of image / video / audio tokens (APC never cuts or restores across them)
@@ -1352,6 +1361,7 @@ class RoundDriver:
         except Exception as exc:
             logger.warning("APC lookup failed; prefilling from scratch", exc_info=True)
             fallbacks.record("apc_lookup_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
             # it served nothing: its hit and matched-token stats are not a hit
             if looked:
                 row.apc.manager.retract_lookup(looked)
@@ -1661,6 +1671,7 @@ class RoundDriver:
         except Exception as exc:
             logger.warning("reference checkpoint failed", exc_info=True)
             fallbacks.record("reference_checkpoint_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
             return
         logger.info(
             "round driver: reference checkpoint %s (%d tokens, %s)",
@@ -1711,6 +1722,7 @@ class RoundDriver:
         except Exception as exc:
             logger.warning("restore point republish failed", exc_info=True)
             fallbacks.record("restore_republish_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
             return
         logger.info(
             "round driver: restore point of a standing resume %s (%d tokens, no copy)",
@@ -1851,6 +1863,7 @@ class RoundDriver:
                 engagement.count("apc_store_dropped_store_failed")
                 logger.warning("APC checkpoint store failed", exc_info=True)
                 fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
+                self.recovery.saw(exc)
             return
         # A row captures its checkpoint as lazy detached arrays and the copy is evaluated by
         # flush_checkpoints after ITS first token is out -- per row (SPEC-65b Q2). The old
@@ -1911,6 +1924,7 @@ class RoundDriver:
         except Exception as exc:
             engagement.count("apc_store_dropped_store_failed")
             fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
             logger.warning("APC checkpoint store failed", exc_info=True)
         finally:
             if defer:
@@ -2048,6 +2062,7 @@ class RoundDriver:
             except Exception as exc:
                 logger.warning("APC deferred checkpoint flush failed", exc_info=True)
                 fallbacks.record("apc_flush_failed", lambda exc=exc: repr(exc))
+                self.recovery.saw(exc)
 
     def remove(self, handle: Any, *, failed: bool = False) -> None:
         """Take a row out of the batch. ``failed``: its step raised, so its buffers are not trustworthy (the failed
@@ -2095,7 +2110,8 @@ class RoundDriver:
     def _release(self, gone: list[_Row]) -> None:
         """Drop rows' slots in the decode batch and the head's."""
         if gone:
-            self.recovery.room = True  # a paused row may go on
+            # a paused row may go on in the place of each that held one
+            self.recovery.room += sum(not getattr(r, "paused", False) for r in gone)
             from .. import gpu_window
 
             gpu_window.boundary("request_end")
@@ -2175,6 +2191,7 @@ class RoundDriver:
                             exc_info=True,
                         )
                         fallbacks.record("apc_reference_unstored", repr(exc))
+                        self.recovery.saw(exc)
                     r.cache = r.reference_point = None
                 else:
                     r.reference_point = None
@@ -2214,6 +2231,7 @@ class RoundDriver:
             except Exception as exc:
                 logger.warning("decode cache cut-out failed", exc_info=True)
                 fallbacks.record("decode_cutout_failed", lambda exc=exc: repr(exc))
+                self.recovery.saw(exc)
                 row.cache = None
         if len(gone) == 1 and not self.rows and gone[0].cache:
             # The last row leaves with its own K/V buffers (the DFlash batch decodes in the row's
@@ -2233,6 +2251,7 @@ class RoundDriver:
                 except Exception as exc:
                     logger.warning("decode cache store failed", exc_info=True)
                     fallbacks.record("decode_store_failed", lambda exc=exc: repr(exc))
+                    self.recovery.saw(exc)
             if not held:
                 buffer_cache.offer_restore_buffers(row.cache)
         if any(r.slot is not None for r in gone):
@@ -2320,6 +2339,7 @@ class RoundDriver:
         x = keyed_sampling.filter_logprobs(logprobs, p)
         if row.key is not None:
             row.key, sub = mx.random.split(row.key)
+            row.key_draws += 1
             return mx.random.categorical(x, key=sub)
         return mx.random.categorical(x)
 
@@ -2591,11 +2611,14 @@ class RoundDriver:
                 )
             )
         try:
+            self.recovery.inside = True
+            self.recovery.raise_late()  # of work since the last step
             self.recovery.resume()
             return self._step_impl()
         except Exception as exc:
             return self.recovery.recover(exc, self._emitted)
         finally:
+            self.recovery.inside = False
             self.layer.clear_verify_state()  # the layer's verify kernels' per-forward tables (no leak per step)
 
     def _step_impl(self) -> list[Event]:
@@ -2961,6 +2984,7 @@ class RoundDriver:
                 logger.debug("round driver replay store failed", exc_info=True)
                 fallbacks.record("replay_store_failed", lambda exc=exc: repr(exc))
                 replay.clear()
+                self.recovery.saw(exc)
 
     def _ckpt_inline(self, row: _Row) -> bool:
         """A checkpoint inside a streamed prefill step does not end the step: the layer-major pass snapshots each
@@ -3076,6 +3100,10 @@ class RoundDriver:
                 waiting.remove(r)
                 if exc is CHUNK_WAIT:
                     continue  # asked again next step; the row keeps its cache and the others go on
+                if r.generated:
+                    # it reads its prompt again after a failed step and has already answered
+                    self.recovery.hold(r, str(exc))
+                    continue
                 self.remove(r.req.handle)  # its cache is healthy: kept as far as it got
                 self.failed.append((r.req.handle, exc))
         if gate is not None and not waiting:
@@ -4028,13 +4056,16 @@ class RoundDriver:
                 extra
             )  # a report that cannot be evaluated must not fail in the middle of a token
         row.force_drawn, row.miro_was = [], None
+        # the draw of a queued next step is not out with this token
+        row.key_sent = row.key_draws - (row.ahead is not None)
         mark = len(out)
         try:
             return self._emit_row(row, committed, extra, out)
         finally:
             if len(out) > mark:
                 self._emitted += out[mark:]
-                row.failures, row.replayed = 0, False
+                row.replayed = False
+                self.recovery.sent(row)
 
     def _emit_row(self, row: _Row, committed: list[int], extra, out: list) -> int:
         """Emit ``committed`` in order until a stop, the length limit or the

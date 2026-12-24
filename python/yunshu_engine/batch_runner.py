@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import bisect
 import contextlib
+import functools
 import hashlib
 import logging
 import os
@@ -1553,7 +1554,10 @@ class BatchRunner(SliceHost):
             driver = self._background_driver
         job.driver = driver
         driver.finish_hook = self._driver_store_decode
-        driver.relief = self._relieve
+        driver.relief = functools.partial(self._relieve, driver)
+        driver.room_for = self._room_for
+        if driver is self._background_driver:
+            driver.yields_to = lambda: self.driver.busy()
         # a grammar dead end fails this row, not the driver step (``_step_driver`` reads ``fault``)
         from .tool_call_grammar import ToolCallProcessor
 
@@ -1709,7 +1713,8 @@ class BatchRunner(SliceHost):
                 self._emit(job, _DONE)
         if not self._driver_jobs:
             return
-        events = []
+        events: list = []
+        stepped: list = []
         for driver in (self.driver, self._background_driver):
             if driver is None or (primary and driver is self._background_driver):
                 continue
@@ -1729,7 +1734,7 @@ class BatchRunner(SliceHost):
                 background_row(driver is self._background_driver),
             ):
                 events.extend(driver.step())
-            self._fail_rows(driver)
+            stepped.append(driver)
             self._note_driver_prefill(driver)
         faulted: set[int] = set()
         for event in events:
@@ -1784,6 +1789,8 @@ class BatchRunner(SliceHost):
                     job, "observe_prefill", lambda job=job: self._observe_prefill(job)
                 )
                 self._emit(job, _DONE)
+        for driver in stepped:
+            self._fail_rows(driver)  # behind the tokens the same step had sent
         if events:
             # the first tokens are out: evaluate the captured APC checkpoints now
             for driver in (self.driver, self._background_driver):
@@ -1939,11 +1946,19 @@ class BatchRunner(SliceHost):
             )
         return True
 
-    def _relieve(self, oom: bool, again: bool) -> None:
+    def _room_for(self, row: Any) -> bool:
+        """Round driver hook: the host has the memory a paused row was admitted with."""
+        gate = getattr(self, "memory_gate", None)
+        room = None if gate is None else gate.available()
+        need = int(getattr(row.req.handle, "mem_est", 0) or 0)
+        return room is not None and need > 0 and need * (1 + ESTIMATE_MARGIN) < room
+
+    def _relieve(self, driver: Any, oom: bool, again: bool) -> bool:
         """Round driver hook, after a step whose GPU work failed: give back what the rows can do without before they start
-        again. The prefix cache holds the checkpoints they start from, so it goes only when a retry ran out of memory too."""
+        again. The prefix cache holds the checkpoints they start from, so it goes only when a retry ran out of memory too.
+        True: a background row was paused for them."""
         if not oom:
-            return
+            return False
         freed = self.release_held_decode()
         if self.feature_store is not None:
             freed += int(self.feature_store.reclaim(1 << 62))
@@ -1956,6 +1971,11 @@ class BatchRunner(SliceHost):
         logger.warning(
             "memory ran out in a step: %.2f GiB given back", freed / (1 << 30)
         )
+        background = self._background_driver
+        if background is None or background is driver:
+            return False
+        with background_row():
+            return bool(background.recovery.give_way())
 
     def _driver_store_decode(self, row: Any) -> bool:
         """Round driver hook: the last row of a driver leaves finished, its K/V still in its own

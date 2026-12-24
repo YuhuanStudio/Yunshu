@@ -11,9 +11,10 @@ tokens run through the decode forward again, with nothing emitted (``_Row.replay
 next draw then sees the state it would have seen. Prompts still waiting for their prefill took no part: they keep their
 caches if these still evaluate.
 
-Who pays for the memory: when it ran out, or a retry failed again, one row is paused (background work first, then the
-newest) and goes on when another row leaves. A row that fails alone twice ends with the error. Every failure without a new
-token either pauses a row or ends one, so there is no endless retry.
+Who pays for the memory: when it ran out, or a retry failed again, one row is paused (background work first, that of another
+driver too, then the newest). For every row that leaves one paused row goes on, the next when that one has sent a token.
+A row that fails alone twice ends with the error. Every failure without a new token either pauses a row or ends one, so there
+is no endless retry. A failure in the recovery itself is the next failed step.
 """
 
 from __future__ import annotations
@@ -41,6 +42,8 @@ MAX_PAUSES = 3
 MAX_RESTARTS = 16
 # how long a paused row waits for another one to leave before it is told to come back later
 PAUSED_MAX_S = 600.0
+# a paused row for which nobody left tries again after this long, four times as long after each further pause
+RETRY_S = 2.0
 
 
 def out_of_memory(exc: BaseException) -> bool:
@@ -49,6 +52,11 @@ def out_of_memory(exc: BaseException) -> bool:
         or str(exc).startswith("[metal::malloc]")
         or metal_oom_refusal(exc) is not None
     )
+
+
+def command_failed(exc: BaseException) -> bool:
+    """A command the GPU had begun failed, so work queued beside it may be lost too; a refused allocation touched nothing."""
+    return str(exc).startswith("[METAL]")
 
 
 def device_failure(exc: BaseException) -> bool:
@@ -62,14 +70,45 @@ class Recovery:
     def __init__(self, driver: RoundDriver) -> None:
         self.driver = driver
         self.paused: list[_Row] = []
-        self.room = False  # a row left since the last pause
+        self.room = (
+            0  # rows that left since the last pause and whose place nobody has taken
+        )
+        self.trying: _Row | None = None  # it went on last and has not sent a token yet
+        self.unsettled: list[_Row] = []  # rows whose restart is not complete
+        self.inside = False  # a step runs
+        self.late: Exception | None = None  # see ``saw``
 
     # ── after a failed step ──────────────────────────────────────────────
+    def saw(self, exc: Exception) -> None:
+        """A device failure in work the rows can do without (a copy for the cache). A failed command may have taken the rows'
+        own queued work with it: the step has failed, at once, for its next token may be read from that work. Between two
+        steps the next one fails (``raise_late``)."""
+        if not command_failed(exc):
+            return
+        if self.inside:
+            raise exc
+        self.late = exc
+
+    def raise_late(self) -> None:
+        exc, self.late = self.late, None
+        if exc is not None and self.driver.rows:
+            raise exc
+
     def recover(self, exc: Exception, emitted: list[Event]) -> list[Event]:
         """Bring the rows of the failed step back. Returns the events it had already handed out; raises ``exc`` when it is
         no device failure (as before: every row ends)."""
-        if not device_failure(exc):
-            raise exc
+        for _ in range(MAX_RESTARTS + 2):  # each pass counts as a restart of its rows
+            if not device_failure(exc):
+                break
+            self.late = None
+            try:
+                self._recover(exc, emitted)
+                return emitted
+            except Exception as again:  # noqa: BLE001 - raised again unless it is the next device failure
+                exc = again
+        raise exc
+
+    def _recover(self, exc: Exception, emitted: list[Event]) -> None:
         d = self.driver
         logger.error(
             "a step failed with %d row(s); they go on from their tokens",
@@ -79,7 +118,15 @@ class Recovery:
         fallbacks.record("decode_step_failed", repr(exc))
         exc.__traceback__ = None  # its frames hold the step's arrays
         over = {id(e.handle) for e in emitted if e.finish or e.fault}
-        took_part = {id(r) for r in [*d.batch.rows, *d._pending_join, *d._prefill_rows]}
+        took_part = {
+            id(r)
+            for r in [
+                *d.batch.rows,
+                *d._pending_join,
+                *d._prefill_rows,
+                *self.unsettled,
+            ]
+        }
         rows: list[_Row] = []
         ended: list[_Row] = []
         idle: list[_Row] = []
@@ -90,6 +137,7 @@ class Recovery:
                 rows.append(r)
             else:
                 idle.append(r)
+        self.unsettled = rows
         self._clear([*rows, *ended])
         for r in ended:
             r.finished = False  # nothing of its cache is kept
@@ -107,8 +155,9 @@ class Recovery:
                 self._forget(r)
         oom = out_of_memory(exc)
         again = any(r.failures for r in rows)
-        if d.relief is not None:
-            d.relief(oom, again)
+        # background work of another driver may make room; background work itself waits for the others
+        gave = d.relief is not None and bool(d.relief(oom, again))
+        waits = oom and d.yields_to is not None and bool(d.yields_to())
         mx.clear_cache()
         for r in rows:
             r.failures += 1
@@ -116,22 +165,26 @@ class Recovery:
         # who could give memory: when it ran out, a prompt in the middle of its prefill holds some as well
         holders = [r for r in d.rows if r in rows or (oom and r in idle)]
         for r in list(rows):
-            why = self._must_end(r, alone=len(holders) == 1)
+            why = None
+            if not gave:
+                why = self._must_end(r, alone=len(holders) == 1 and not waits)
             if why:
                 logger.error("a request ends after a failed step: %s", why)
                 rows.remove(r)
                 holders.remove(r)
                 d.remove(r.req.handle, failed=True)
                 d.failed.append((r.req.handle, exc))
-        if len(holders) > 1 and (oom or again):
+        if holders and not gave and (len(holders) > 1 or waits) and (oom or again):
             victim = self._victim(holders, oom)
-            self._pause(victim)
+            self._pause(victim, "memory ran out")
             rows = [r for r in rows if r is not victim]
+        self.unsettled = list(rows)
         for r in rows:
             self._restart(r)
+        self.unsettled = []
         d._prefilled_last, d._decode_credit = False, 0.0
-        engagement.count("failed_step_recovered")
-        return emitted
+        if d.busy():
+            engagement.count("failed_step_recovered")
 
     def _clear(self, rows: list) -> None:
         """Take every row out of the decode set and the drafters, and forget the device state of ``rows``."""
@@ -168,6 +221,7 @@ class Recovery:
             if row.apc in d._deferred_apcs:
                 d._deferred_apcs.remove(row.apc)
         d._lazy_ids.pop(id(row), None)
+        d._pending_heads.pop(id(row), None)
         row.cache = row.mtp_cache = row.head_cache = row.apc = None
         row.restore_point = row.reference_point = row.adopted_point = None
         row.ahead = row.ahead_extra = row.head_state = row.draft_dev = None
@@ -205,11 +259,36 @@ class Recovery:
 
         return cast("_Row", rows[max(range(len(rows)), key=rank)])
 
-    def _pause(self, row: _Row) -> None:
+    def hold(self, row: _Row, why: str) -> None:
+        """A row that already answers reads its prompt again and the next part does not fit: it waits instead of ending."""
+        d = self.driver
+        if row.apc is not None and row.apc in d._deferred_apcs:
+            d._flush_pending([row.apc])  # it goes on from as far as it got
+        self._pause(row, why)
+
+    def give_way(self) -> bool:
+        """Between two steps: pause one row, for a request of another driver that goes first. False: there is none."""
+        d = self.driver
+        rows = [r for r in d.rows if not r.finished]
+        if not rows:
+            return False
+        row = self._victim(rows, True)
+        d._drop_ahead([row])
+        d._pending_join = [r for r in d._pending_join if r is not row]
+        d.batch.leave([row])
+        if d.head is not None and row.hslot is not None:
+            d.head.leave([row])
+        if d.copy_rows is not None:
+            d.copy_rows.drop([row])
+        self._pause(row, "a request that goes first needs its memory")
+        return True
+
+    def _pause(self, row: _Row, why: str) -> None:
         logger.warning(
-            "a request is paused after %d tokens until another one ends (%d go on)",
+            "a request is paused after %d tokens, %d go on: %s",
             row.generated,
             len(self.driver.rows) - 1,
+            why,
         )
         engagement.count("row_paused")
         if self.driver.dflash is not None:
@@ -217,10 +296,14 @@ class Recovery:
         self._forget(row)
         row.pauses += 1
         row.paused_at = time.monotonic()
+        row.waiting_since = row.waiting_since or row.paused_at
+        row.paused = True
         self.driver.rows.remove(row)
         self.paused.append(row)
-        self._waits(row, "paused until another request ends: memory ran out")
-        self.room = False
+        self._waits(row, f"paused until there is memory again: {why}")
+        self.room = 0
+        if self.trying is row:
+            self.trying = None
 
     @staticmethod
     def _waits(row: _Row, why: str | None) -> None:
@@ -246,7 +329,9 @@ class Recovery:
         if row.miro_was is not None:
             row.miro, row.miro_was = row.miro_was, None
         if row.key is not None:
-            row.key = self._key_after(int(req.sampling.seed), row.generated)
+            # a forced token draws nothing: the draws behind the tokens that are out, not the tokens
+            row.key_draws = row.key_sent
+            row.key = self._key_after(int(req.sampling.seed), row.key_sent)
         states = {id(p): p for p in [*req.processors, row.penalty] if p is not None}
         for p in states.values():
             if hasattr(p, "restart"):
@@ -255,6 +340,8 @@ class Recovery:
             row.ngram = d._ngram_drafter()
         d.layer.admit(row, req)
         d._restore(row)
+        if row.hit and row.apc is not None:
+            row.apc.manager.retract_lookup(row.hit, served=True)  # counted at its start
         d._plan_inline(row)
         d._ple_admit(row)
 
@@ -268,31 +355,56 @@ class Recovery:
                 mx.eval(key)
         return key
 
+    def _may_go(self, row: _Row, now: float) -> bool:
+        d = self.driver
+        if self.trying is not None or (d.yields_to is not None and d.yields_to()):
+            return False
+        if self.room:
+            return True
+        # nobody left: it tries by itself, alone or when the host says that it fits
+        if now - row.paused_at < RETRY_S * 4 ** (row.pauses - 1):
+            return False
+        return not d.rows or (d.room_for is not None and bool(d.room_for(row)))
+
+    def sent(self, row: _Row) -> None:
+        """``row`` has sent a new token."""
+        row.failures, row.waiting_since = 0, 0.0
+        if self.trying is row:
+            self.trying = None
+
     def resume(self) -> None:
-        """Before a step: a paused row goes on when another one has left or nothing else runs."""
+        """Before a step: one paused row goes on, if there is room (``_may_go``)."""
+        if not self.paused:
+            return
         d = self.driver
         now = time.monotonic()
-        for r in list(self.paused):
-            if d.rows and now - r.paused_at > PAUSED_MAX_S:
-                self.paused.remove(r)
-                room, self.room = self.room, False
-                d._release([r])
-                self.room = room  # it held nothing
+        if self.trying is not None and self.trying not in d.rows:
+            self.trying = None
+        for row in list(self.paused):
+            if self._may_go(row, now):
+                self.paused.remove(row)
+                self.room = max(0, self.room - 1)
+                self.trying, row.paused = row, False
+                logger.info(
+                    "a paused request goes on (%d tokens so far)", row.generated
+                )
+                # first: if it cannot start, the failed step finds it there
+                d.rows.append(row)
+                self.unsettled = [row]
+                self._waits(row, None)
+                self._restart(row)
+                self.unsettled = []
+            elif now - row.waiting_since > PAUSED_MAX_S:
+                self.paused.remove(row)
+                d._release([row])
                 late = MemoryBusyError(
-                    f"memory ran out after {r.generated} tokens and other requests held it for "
+                    f"memory ran out after {row.generated} tokens and did not come back for "
                     f"{PAUSED_MAX_S:.0f} s; try again later",
                     5,
                 )
-                d.failed.append((r.req.handle, late))
-        if self.paused and (self.room or not d.rows):
-            row = self.paused.pop(0)
-            self.room = False
-            logger.info("a paused request goes on (%d tokens so far)", row.generated)
-            d.rows.append(
-                row
-            )  # first: if it cannot start, the failed step finds it there
-            self._waits(row, None)
-            self._restart(row)
+                d.failed.append((row.req.handle, late))
+        if not d.rows and self.paused and (d.yields_to is None or not d.yields_to()):
+            time.sleep(0.02)  # nothing runs until one of them may try: do not spin
 
     def drop(self, handle: Any) -> list:
         """The paused rows of ``handle``, which wait no longer (cancelled, or everything ends)."""

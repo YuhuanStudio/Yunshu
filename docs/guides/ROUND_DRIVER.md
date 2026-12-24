@@ -249,8 +249,14 @@ A step whose GPU work fails (memory ran out, a timeout, a hang) ends no running 
    through the decode forward again without being sent (`_Row.replay`), several a round where the layer's window rows are
    certified equal to plain decode, else one. The next token is drawn from the state it would have had. Until it is out,
    nothing is queued behind a step.
-4. **One request pays when memory is short.** It is paused, background work first, then the newest, and goes on when another
-   request ends. After 10 minutes it is told to come back (`503`). Its status says `queue_reason: memory` meanwhile.
+4. **One request pays when memory is short.** It is paused: background work first, also that of the background driver, then
+   the newest. For every request that ends one paused request goes on, the next when that one has sent a token. If nobody
+   ends, it tries again after 2 s, then 8 s and 32 s, when it is alone or the host has the memory it was admitted with;
+   background work waits until no other request is served. After 10 minutes it is told to come back (`503`). Its status says
+   `queue_reason: memory` meanwhile. A running answer that reads its prompt again and does not fit is paused as well.
+
+A failure in the recovery itself is the next failed step. A failed GPU command in a copy for the prefix cache or the reply
+cache counts as one too; a refused allocation there does not, it touched nothing.
 
 It ends: a row that fails alone twice without a new token gets the error, and every other failure without a new token pauses
 one row. A failure of another kind (a bug) ends the step as before. Not brought back: a speech row whose Talker has read its

@@ -57,7 +57,7 @@ class Breaker:
         if text:
             self.fired += 1
             self.inside = False  # the recovery itself runs on a working device
-            if not self.copying:
+            if not (self.copying and text == OOM):  # a refused copy touched nothing
                 spoil(self.driver)
             raise RuntimeError(text)
 
@@ -106,8 +106,17 @@ class Breaker:
             if hasattr(d.batch, "forward"):  # a drafter batch has its own step
                 wrap(d.batch, "forward")
             wrap(d, "_draw")
-            copies("_record_tail")
-            copies("_flush_pending")
+            for name in (
+                "_record_tail",
+                "_flush_pending",
+                "_store_reply",
+                "_store_checkpoint",
+                "_restore",
+                "_republish_reference",
+                "_republish_restore",
+            ):
+                if hasattr(d, name):
+                    copies(name)
             wrap(d, "_release")
             wrap(d.batch, "join", after=True)
             wrap(d.batch, "commit_window", after=True)

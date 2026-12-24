@@ -38,6 +38,7 @@ from tests.support.round_driver_generic_support import (  # noqa: E402
     prompt,
     prompt_kwargs,
 )
+from yunshu_engine.memory_admission import MemoryBusyError  # noqa: E402
 from yunshu_engine.round_driver import recovery  # noqa: E402
 from yunshu_engine.round_driver.driver import Request, RoundDriver  # noqa: E402
 from yunshu_engine.sampling_processors import (  # noqa: E402
@@ -417,8 +418,8 @@ def test_a_paused_row_can_be_cancelled_and_does_not_wait_for_ever(make, monkeypa
         assert row.req.handle == 2
         driver.remove(2)
         assert not driver.recovery.paused and len(driver.rows) == 2
-        driver.recovery._pause(driver.rows[-1])
-        driver.recovery.paused[0].paused_at -= recovery.PAUSED_MAX_S + 1
+        driver.recovery._pause(driver.rows[-1], "short")
+        driver.recovery.paused[0].waiting_since -= recovery.PAUSED_MAX_S + 1
         driver.step()
     ((handle, exc),) = driver.failed
     assert handle == 1 and exc.retry_after_s > 0 and len(driver.rows) == 1
@@ -484,3 +485,373 @@ def test_every_client_of_a_server_gets_its_whole_reply():
     assert [len(t) for t in want] == [13] * 3  # and the mark of the end
     assert got == want and fired == 2
     assert emptied == [2]
+
+
+# ── the edges (review H102) ────────────────────────────────────────────────────────────────
+
+
+def _once(cond, text=TIMEOUT):
+    hit: list = []
+
+    def fire(n, d):
+        if not hit and cond(d):
+            hit.append(1)
+            return text
+        return None
+
+    return fire
+
+
+def _late(k):
+    return lambda d: d.batch.rows and min(r.generated for r in d.batch.rows) >= k
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The recovery's clock: a sleep moves it."""
+    now = [1000.0]
+    # the module's own name for it: other threads of the process go on sleeping
+    monkeypatch.setattr(
+        recovery,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: now[0],
+            sleep=lambda s: now.__setitem__(0, now[0] + 50 * s),
+        ),
+    )
+    return now
+
+
+@pytest.mark.parametrize("refusals", [2, 10**9])
+def test_an_answer_that_reads_its_prompt_again_waits_for_memory(
+    make, monkeypatch, clock, refusals
+):
+    """The gate for the next part of a prompt says no: a prompt without a token ends, a running answer waits (F2)."""
+    new, extra, ids = make("generic")
+    long = [list(ids[0]) * 4]
+    want, _ = run_broken(new, _requests(long, extra), monkeypatch, lambda n, d: None)
+    asked: list = []
+
+    def build():
+        d = new()
+        d.idle_budget = 8
+
+        def gate(row, n):
+            if not row.generated:
+                return None
+            asked.append(clock[0])
+            return MemoryBusyError("short", 5) if len(asked) <= refusals else None
+
+        d.chunk_gate = gate
+        return d
+
+    (out, failed, _), _ = run_broken(
+        build, _requests(long, extra), monkeypatch, _once(_late(3))
+    )
+    if refusals == 2:
+        assert out == want[0] and not failed
+    else:
+        assert isinstance(failed[0], MemoryBusyError) and out[0] == want[0][0][:3]
+        assert 5 <= len(asked) < 10  # it asked less and less often
+        assert clock[0] - asked[0] >= recovery.PAUSED_MAX_S
+
+
+@pytest.mark.parametrize(
+    "where", ["relief", "_clear", "_new_cache", "admit", "_restart"]
+)
+@pytest.mark.parametrize("text", [TIMEOUT, OOM], ids=["timeout", "oom"])
+def test_a_failure_in_the_recovery_is_the_next_failed_step(
+    make, monkeypatch, where, text
+):
+    new, extra, ids = make("generic")
+    want, _ = run_broken(new, _requests(ids, extra), monkeypatch, lambda n, d: None)
+    hit: list = []
+
+    def build():
+        d = new()
+        inside: list = []
+        real = d.recovery._recover
+
+        def recover(*a):
+            inside.append(1)
+            try:
+                return real(*a)
+            finally:
+                inside.clear()
+
+        d.recovery._recover = recover
+        d.relief = lambda oom, again: False
+        owner = {
+            "relief": d,
+            "_new_cache": d,
+            "admit": d.layer,
+        }.get(where, d.recovery)
+        step = getattr(owner, where)
+
+        def bad(*a, **k):
+            if inside and not hit:
+                hit.append(1)
+                if where == "_restart":
+                    step(*a, **k)  # half way in
+                raise RuntimeError(text)
+            return step(*a, **k)
+
+        monkeypatch.setattr(owner, where, bad, raising=False)
+        return d
+
+    got, _ = run_broken(
+        build, _requests(ids, extra), monkeypatch, _once(_late(3), text)
+    )
+    assert hit and got == want
+
+
+def test_a_row_that_was_half_restarted_starts_again(make, monkeypatch):
+    """The key of its seed fails, before its processors are set back."""
+    monkeypatch.setattr("yunshu_engine.keyed_sampling.supports", lambda params: False)
+    new, extra, ids = make("generic")
+    kw = {
+        "sampling": lambda: _params(seed=7),
+        "processors": lambda: [
+            TokenMaskProcessor(eos_ids=list(range(0, 64, 2)), min_tokens=6)
+        ],
+    }
+    new_requests = lambda: _requests(ids[:2], extra, **kw)  # noqa: E731
+    want, _ = run_broken(new, new_requests(), monkeypatch, lambda n, d: None)
+    real, hit = recovery.Recovery._key_after, []
+
+    def key_after(seed, draws):
+        if not hit:
+            hit.append(1)
+            raise RuntimeError(TIMEOUT)
+        return real(seed, draws)
+
+    monkeypatch.setattr(recovery.Recovery, "_key_after", staticmethod(key_after))
+    got, _ = run_broken(new, new_requests(), monkeypatch, _once(_late(3)))
+    assert hit and got == want
+
+
+def test_a_recovery_that_always_fails_comes_to_an_end(make, monkeypatch):
+    new, extra, ids = make("generic")
+    driver = new()
+    for r in _requests(ids, extra):
+        driver.add(r)
+    while not driver.batch.rows:
+        driver.step()
+
+    def relief(oom, again):
+        raise RuntimeError(TIMEOUT)
+
+    driver.relief = relief
+    driver.failed = []
+    with pytest.raises(RuntimeError, match="GPU Timeout"):
+        driver.recovery.recover(RuntimeError(TIMEOUT), [])
+
+
+def test_every_row_that_leaves_makes_room_for_one(make, monkeypatch, clock):
+    """Memory for three rows of five. Two leave in one step: both paused rows go on, one behind the other (F5)."""
+    new, extra, ids = make("generic")
+    ids = [*ids, ids[0][:9], ids[1][:7]]
+    requests = _requests(ids, extra)
+    for r, n in zip(requests, (120, 12, 12, 120, 120), strict=True):
+        r.max_tokens = n
+    driver, waited = new(), 0
+    out: dict = {r.handle: [] for r in requests}
+    fire = lambda n, d: OOM if len(d.batch.rows) > 3 else None  # noqa: E731
+    with Breaker(driver, fire).installed(monkeypatch) as breaker:
+        for r in requests:
+            driver.add(r)
+        while driver.busy():
+            for e in driver.step():
+                out[e.handle].append(e.token)
+            assert not driver.failed
+            waited += bool(driver.recovery.paused and len(driver.rows) < 3)
+            again = [r for r in driver.rows if r.pauses and r.waiting_since]
+            assert len(again) <= 1  # the next one when this one has sent a token
+    assert [len(t) for t in out.values()] == [120, 12, 12, 120, 120]
+    assert breaker.fired == 2 and waited < 20
+
+
+def test_a_paused_row_goes_on_when_the_host_has_room_again(make, monkeypatch, clock):
+    """Nobody leaves, but another program gave memory back."""
+    new, extra, ids = make("generic")
+    driver, free = new(), []
+    driver.room_for = lambda row: bool(free)
+    fire = _once(lambda d: len(d.batch.rows) == 3, OOM)
+    with Breaker(driver, fire).installed(monkeypatch):
+        for r in _requests(ids, extra, n=60):
+            driver.add(r)
+        while not driver.recovery.paused:
+            driver.step()
+        for _ in range(5):
+            clock[0] += 10
+            driver.step()
+        assert driver.recovery.paused
+        free.append(1)
+        driver.step()
+    assert not driver.recovery.paused and len(driver.rows) == 3
+
+
+def test_a_cancelled_paused_row_wakes_nobody(make, monkeypatch):
+    new, extra, ids = make("generic")
+    driver = new()
+    fire = lambda n, d: OOM if len(d.batch.rows) > 1 else None  # noqa: E731
+    with Breaker(driver, fire).installed(monkeypatch):
+        for r in _requests(ids, extra, n=40):
+            driver.add(r)
+        while len(driver.recovery.paused) < 2:
+            driver.step()
+        driver.remove(driver.recovery.paused[0].req.handle)
+        driver.step()
+    assert len(driver.recovery.paused) == 1
+
+
+@pytest.mark.parametrize("kind", ["generic", "flash_next_mtp"])
+def test_a_forced_token_takes_no_draw_of_the_seed(make, monkeypatch, kind):
+    """A seed whose sampler keeps one key: it goes back by the draws that are out, not by the tokens (F6)."""
+    monkeypatch.setattr("yunshu_engine.keyed_sampling.supports", lambda params: False)
+    new, extra, ids = make(kind)
+    kw = {
+        "sampling": lambda: _params(seed=7),
+        "processors": list,
+        "budget": _Budget,
+        "n": 14,
+    }
+    sweep(new, lambda: _requests(ids[:2], extra, **kw), monkeypatch, TIMEOUT, 5)
+
+
+@pytest.mark.parametrize("text,again", [(TIMEOUT, True), (OOM, False)])
+def test_a_failed_copy_for_the_cache_reaches_the_rows(make, monkeypatch, text, again):
+    """A command that failed may have taken queued work of the rows with it; a refused allocation touched nothing."""
+    text = text if again else "[metal::malloc] Attempting to allocate too much"
+    new, extra, ids = make("generic")
+    want, _ = run_broken(new, _requests(ids, extra), monkeypatch, lambda n, d: None)
+    driver, restarted = new(), []
+
+    class Apc:
+        def flush_deferred_checkpoints(self):
+            raise RuntimeError(text)
+
+    impl, restart = driver._step_impl, driver.recovery._restart
+
+    def step():
+        if len(driver.batch.rows) == 3 and not restarted and not flushed:
+            flushed.append(1)
+            driver._flush_pending([Apc()])
+        return impl()
+
+    flushed: list = []
+    driver._step_impl = step
+    driver.recovery._restart = lambda row: (restarted.append(row), restart(row))
+    assert drive(driver, _requests(ids, extra)) == want
+    assert flushed and len(restarted) == (3 if again else 0)
+
+
+@pytest.mark.parametrize("kind", ["generic", "dense", "flash_next", "flash_next_mtp"])
+def test_the_prefix_cache_after_a_failure(make, monkeypatch, kind):
+    """The rows start again from the prefix cache; the next turns, served from it, answer as without it."""
+    from yunshu_engine.apc_manager import YunshuAPCManager
+    from yunshu_engine.round_driver import replay
+
+    new, extra, ids = make(kind)
+    ids = [list(i) * 3 for i in ids[:2]]
+    turns = [i + [3, 9, 4, 7, 5] for i in ids] + ids
+
+    def build():
+        d = new()
+        m = YunshuAPCManager(
+            num_blocks=64,
+            block_size=16,
+            overrides={"memory_max_gb": 1, "checkpoint_interval_tokens": 16},
+        )
+        m._memory_headroom = lambda: 64 << 30  # not the host's business here
+        m.exact_cache_min_tokens = 4
+        d._apc_manager = d.apc = m
+        return d
+
+    cold = drive(new(), _requests(turns, extra))
+    want, probe = run_broken(
+        build, _requests(ids, extra), monkeypatch, lambda n, d: None
+    )
+    restored = 0
+    for at in range(0, len(probe.names), 13):
+        replay.clear()
+        driver = build()
+        fire = lambda n, d, at=at: TIMEOUT if n == at else None  # noqa: E731
+        with Breaker(driver, fire).installed(monkeypatch):
+            out, failed, _ = drive(driver, _requests(ids, extra))
+        assert not any(out[h] for h in failed), at
+        assert all(out[h] == want[0][h] for h in out if h not in failed), at
+        stats = driver._apc_manager.stats
+        before = stats.restored_tokens
+        assert drive(driver, _requests(turns, extra))[0] == cold[0], at
+        restored += stats.restored_tokens - before
+    assert restored
+
+
+def test_background_work_of_the_other_driver_waits_first():
+    """Through ``BatchRunner``, whose background requests have a driver of their own: a person's request does not fit beside
+    one, so the background one waits and both answer in full (F4)."""
+    from tests.support.driver_runner import driver_runner
+
+    model = tiny_dense()
+
+    def answers(short):
+        runner = driver_runner(model)
+        runner._schedule = lambda: None
+        runner._apc_admit = lambda ids: False
+        low = runner._new_job(prompt(18), max_tokens=60)
+        low.priority = -1
+        runner._pending.append(low)
+        for _ in range(12):
+            runner._drive_slice_body(False)
+        background = runner._background_driver
+        assert background.rows and low.out.qsize()
+        real, fired, waited = runner.driver.batch.forward, [], []
+
+        def forward(*a):
+            if short and background.rows:
+                fired.append(1)
+                raise RuntimeError(OOM)
+            waited.append(len(background.recovery.paused))
+            return real(*a)
+
+        runner.driver.batch.forward = forward
+        me = runner._new_job(prompt(11, salt=3), max_tokens=12)
+        runner._pending.append(me)
+        for _ in range(2000):
+            if me.terminal and low.terminal:
+                break
+            runner._drive_slice_body(False)
+            background.recovery.paused and setattr(
+                background.recovery.paused[0], "paused_at", 0.0
+            )
+        got = []
+        for j in (me, low):
+            items = [j.out.get_nowait() for _ in range(j.out.qsize())]
+            got.append([i[0] if isinstance(i, tuple) else i for i in items])
+        return got, len(fired), waited
+
+    want, _, _ = answers(False)
+    got, fired, waited = answers(True)
+    assert [len(t) for t in want] == [13, 61]  # and the mark of the end
+    assert got == want and fired == 1 and set(waited) == {1}
+
+
+def test_background_work_alone_waits_for_the_person_instead_of_ending(
+    make, monkeypatch, clock
+):
+    new, extra, ids = make("generic")
+    want, _ = run_broken(new, _requests(ids[:1], extra), monkeypatch, lambda n, d: None)
+    driver, person = new(), [1]
+    driver.yields_to = lambda: bool(person)
+    fire = lambda n, d: OOM if person and _late(3)(d) else None  # noqa: E731
+    out: list = []
+    with Breaker(driver, fire).installed(monkeypatch) as breaker:
+        driver.add(_requests(ids[:1], extra)[0])
+        for step in range(400):
+            out += [e.token for e in driver.step()]
+            assert not driver.failed
+            if step == 200:
+                assert driver.recovery.paused
+                person.clear()
+    assert out == [t for t, _ in want[0][0]] and breaker.fired == 1

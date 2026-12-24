@@ -7666,15 +7666,16 @@ class YunshuAPCManager(APCManager):
         with disk._in_flight_lock:
             return int(key) in disk._in_flight
 
-    def retract_lookup(self, cached: int) -> None:
+    def retract_lookup(self, cached: int, *, served: bool = False) -> None:
         """Take back the stats of the newest hit of ``cached`` tokens: the coordinator's
-        acceptance checks refused the restore, so it served no request."""
+        acceptance checks refused the restore, so it served no request. ``served``: it did, but not a new request
+        (a row that starts again), so only the numbers go back."""
         # the refused restore served nothing: the manager-level _last_hit must not still claim it
         # (the refused request's own checkpoint plan reads that slot through _hit_len). Clear it
         # only while it holds a hit of this length — a newer hit of another length belongs to
         # another request's lookup, and that request still owns its own cut.
         last = self.__dict__.get("_last_hit")
-        if last is not None and len(last[0]) == int(cached):
+        if last is not None and len(last[0]) == int(cached) and not served:
             self._last_hit = None
         newest = next((u for u in reversed(self._hit_undo) if u["n"] == cached), None)
         # a standing-reply hit made no Lookup record: another hit of the same length is not its record
@@ -7706,7 +7707,7 @@ class YunshuAPCManager(APCManager):
                 else:
                     self.observation.hits[okey] = undo["oprior"]
             adopted = undo.get("adopted")
-            if adopted is not None:
+            if adopted is not None and not served:
                 # the refused hit was an adoption: the retired entry goes back exactly as it
                 # was — the row never touched it (the refusal precedes any handoff), the
                 # cells' offset was already its own length, and the stats above are the only
