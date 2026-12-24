@@ -5,10 +5,14 @@ def test_a_restore_must_beat_recomputing_its_prefix():
     cost = MediaRestoreCost()
     assert cost.worth(10_000_000, 96, 31)  # no device observations yet
     cost.observe(108, 0, 0.06)
-    cost.observe(108, 107, 0.5)  # a slow restore: launch and merge above the prefix work
+    cost.observe(
+        108, 107, 0.5
+    )  # a slow restore: launch and merge above the prefix work
     assert not cost.worth(10_000_000, 96, 31)
     assert cost.worth(10_000_000, 107, 1)
-    assert cost.worth(3 << 30, 32716, 39)  # 32716 tokens of work is 18 s, 3 GiB copy 0.08 s plus 0.5 s
+    assert cost.worth(
+        3 << 30, 32716, 39
+    )  # 32716 tokens of work is 18 s, 3 GiB copy 0.08 s plus 0.5 s
     assert not cost.worth(1000 << 30, 32716, 39)
 
 
