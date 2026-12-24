@@ -34,7 +34,9 @@ PATHS = (
 WARM = ("short_restore", "short_turn")
 # what the 95 % limit of a restore's own loss must stay under: over the tokens behind the cut, and on the first token of the answer
 MARGIN_SPAN = (0.25, 0.020)
-MARGIN_ANSWER = (0.50, 0.050)
+# From the calibration of 2026-12-24: an arm whose every prompt moved by rounding alone excludes a loss above 13 to 21 % and 4.4 to 6.8 points. First and second choice swapped in 5 %
+# of the answers pass 1 of 120 simulated draws at these limits, and 8 of 120 at the former 50 % / 5 points
+MARGIN_ANSWER = (0.25, 0.070)
 UNSTABLE = 0.02  # nats: about the distance of the served engine from the teacher on the other paths
 MIN_ANSWERS = 60
 # the spread between two captures of one commit over the bootstrap error, as ``qrule.SE_SCALE`` has it for ``rows``: which step the concurrent rows join varies.

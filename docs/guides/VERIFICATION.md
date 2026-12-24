@@ -905,7 +905,7 @@ once cold and once through a prefix cache set up as in production: each turn, th
   and `short_cold:answer`, `short_restore:answer`, `short_turn:answer`, the first token of each answer alone: a restore that ruins it in 5 % of the prompts hardly shows among
   the tokens behind the cut;
 * **each arm against itself**: what was computed behind a cut against the same positions in one span, both against fp32. `:span` is the mean over all tokens behind the cut
-  (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
+  (margin 25 % / 2 points), `:answer` the first token of the answer alone (25 % / 7 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
   conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
 
 **When this suite runs.** For a release, and for a change of cache restore, cancel, eviction or draft rollback. Every other change uses `--skip-short`: the suite takes about 17 GPU
@@ -924,6 +924,10 @@ fewer than 200 such windows fails. The drafts come from the text, not from the M
 
 **Which ways a cell took.** The report ends with the engagement counters each request group moved, and those of the files it ran that no cell moved (`NOT ENTERED`). A green cell says nothing
 about a way that is not in its line.
+
+**Calibration** (2026-12-24, Qwen4-35B-A3B oQ4e, base `5ea63a255`, `--paths short --calibrate`). The base captured twice is bit-identical on every path except `short_reject` and `short_busy`,
+where the two runs lie at most 2.0 bootstrap errors apart; the factor 1.6 covers that. An arm with one unit changed in 1/64 of the unpacked weights fails no path. On the handover cell four sound captures
+gave 96 replies and none was called broken; one of the four was the base again, with the same tokens.
 
 **A handover** (`scripts/kldcap/qhand.py`). SPEC-67 took a prefix out of an unfinished disk write, and let the next turn take over the last turn's checkpoint in place. Both need long prefixes
 and a request that follows at once. This cell uses the 17K and 65K windows, and its disk writes start 2 s late: two concurrent prompts behind a checkpoint that lives only in its write (0.1 GiB of cache), a next turn
