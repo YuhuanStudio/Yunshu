@@ -333,7 +333,6 @@
   "yunshu_engine/batch_runner.py:CHUNK_WAIT_S": "longest wait of a prompt for memory that is on its way to the SSD, before a retryable 503; not a user setting",
   "yunshu_engine/batch_runner.py:SHED_STALL_S": "pause of the pressure path after a shed that gave no memory back; not a user setting",
   "yunshu_engine/memory_admission.py:ESTIMATE_MARGIN": "unreviewed: PM-SWEEP-411 baseline",
-  "yunshu_engine/memory_admission.py:YIELDED_MARK": "the mark that carries a stopped background row through the text error channel (wire constant)",
   "yunshu_engine/memory_admission.py:MEMORY_BUSY_MARK": "a fixed wire mark of the engine's text error channel, not a tuning value",
   "yunshu_engine/memory_admission.py:HELD_MAX_S": "admission bound decided in DESIGN_WORKSTATION_CORE decision 3 (longest production wait 473 s)",
   "yunshu_engine/memory_admission.py:HOST_READ_COPIES": "unreviewed: PM-SWEEP-411 baseline",
