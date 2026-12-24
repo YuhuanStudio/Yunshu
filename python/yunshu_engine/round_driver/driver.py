@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import dataclasses
 import hashlib
 import logging
 import os
@@ -3131,13 +3130,6 @@ class RoundDriver:
     def _record_tail(self, items: list[Item], hidden, captures) -> None:
         """Keep the final block a real forward produced for the next identical prompt."""
         for it in items:
-            at = it.row.inline_at
-            if at and it.seg is not None and it.start < at:
-                # the final block of a prompt that ran as one span is its rows after the checkpoint: a restore at the checkpoint
-                # replays them as it would the tail forward
-                it = dataclasses.replace(
-                    it, start=at, at=it.at + (at - it.start), count=it.end - at
-                )
             key = self._replay_key(it)
             if key is None or it.seg is None or not it.row.req.cache_store:
                 continue

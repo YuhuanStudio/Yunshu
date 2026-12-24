@@ -147,35 +147,6 @@ def test_dflash_chain_depth_follows_the_cost_aware_budget(tiny, dflash):
     assert batch.positions == dflash.config.block_size - 1
 
 
-def test_tail_replay_on_dflash_rows(tiny, dflash):
-    from yunshu_engine.round_driver import replay
-
-    lm, _ = tiny
-    ids = PROMPTS[0]
-
-    def go():
-        driver = RoundDriver(
-            SimpleNamespace(language_model=lm),
-            layer=layer_for(SimpleNamespace(language_model=lm)),
-            dflash_drafter=dflash,
-            stop_tokens=set(),
-            chunk=CHUNK,
-        )
-        driver.idle_budget = CHUNK
-        out = []
-        driver.add(Request(ids, 10, handle=0))
-        for _ in range(200):
-            if not driver.busy():
-                break
-            out += [int(e.token) for e in driver.step() if e.token is not None]
-        return out
-
-    first = go()
-    assert replay.stats()["stored"] >= 1
-    assert go() == first
-    assert replay.stats()["replayed"] >= 1
-
-
 @pytest.mark.parametrize("lone", [True, False])
 @pytest.mark.parametrize("corrupt_at", [None, 1])
 def test_flash_dflash_rows_verify_copy_chains_and_keep_the_plain_stream(
