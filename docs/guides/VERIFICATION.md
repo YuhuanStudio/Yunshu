@@ -914,7 +914,11 @@ the sparse attention of `n-qsa-dense`. Its three arms, chosen on the same day an
 
 **Result** (2026-12-24). Both arms moved 99.8 % of the tokens. `n-chunk1024` passed every path (largest t 2.12). **`n-hc-stock` FAILed `long_prefill`** (t 3.71 at a limit of 3.5, KLD 4.4 % higher) and
 could not be decided on `long_decode` and `long_spec`; it passed the other eleven. The error estimate is not the reason: blocks of 128 to 8,192 tokens give t 3.5 to 4.1. So the noise check does not hold on this
-model, no verdict on it is a PASS, and no limit was moved. Open: whether upstream's loop is really a little less exact on long cold prompts, or whether two correct kernels can lie this far apart.
+model, no verdict on it is a PASS, and no limit was moved. Open: whether upstream's loop is really a little less exact
+on long cold prompts, or whether it is these two texts. Its hyper-connections as they are served are 20 % more exact than ours on the mixed output and 30 % less on the injection gate, and on 28 short
+texts the arm is 1.6 % better. Twelve new long texts will decide it.
+
+**State on Qwen4-35B-A3B: the noise check is open, every verdict is read by hand.** The tool prints INCONCLUSIVE with the reason; the numbers of each path stand in the report.
 
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
