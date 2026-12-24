@@ -908,7 +908,9 @@ BY HAND`.
 | `n-hc-stock` | the hyper-connections of a prompt run in upstream's loop instead of our three-dispatch kernels | the same formula and weights; our kernels are admitted within 2 % of it, not bit for bit |
 
 Both are captured on every path, the long cache paths too. Each must PASS on every path at the limits as they were on that day, and must move at least half of the tokens on most paths, or it proves
-nothing. If one fails, no limit is moved. On Qwen3.8-27B the second arm is `n-prefill-lanemm` (the row-invariant matmul instead of MLX's), since that model has no hyper-connections.
+nothing. If one fails, no limit is moved. Qwen3.8-27B has neither hyper-connections nor
+the sparse attention of `n-qsa-dense`. Its three arms, chosen on the same day and before any capture of them against the teacher: `n-chunk1024`, `n-prefill-lanemm` (the row-invariant matmul instead of MLX's) and
+`n-prefill-stock` (MLX's attention instead of our tile kernel).
 
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
