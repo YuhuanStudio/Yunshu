@@ -19,9 +19,8 @@ import os
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops
-
 from pic_slice0_shots import hole_mask, line_drawing
+from PIL import Image, ImageChops
 
 SIZE = 768
 STEPS = 20
