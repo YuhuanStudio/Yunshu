@@ -157,6 +157,8 @@ def _state(driver):
     out = []
     for a in driver.batch.arrays():
         for r in driver.batch.rows:
+            if a.shape[0] <= r.slot:
+                continue  # a table that is empty so far
             part = a[r.slot] if a.ndim != 4 else a[r.slot, :, : r.n]
             part = part.astype(mx.float32)
             out.append((mx.sum(part).item(), mx.sum(mx.abs(part)).item()))

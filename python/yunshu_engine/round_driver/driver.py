@@ -529,6 +529,7 @@ class _Row:
     replayed: bool = False  # the last round was one of these
     failures: int = 0  # failed steps since its last new token
     restarts: int = 0
+    copy_restarts: int = 0  # those for a copy for a cache that failed
     pauses: int = 0
     queue_failures: int = 0  # next steps that could not be queued behind its token
     paused: bool = False
@@ -1267,6 +1268,7 @@ class RoundDriver:
         # one coordinator per row: its checkpoint plan is request state
         row.apc = self._new_coordinator(self._apc_manager)
         row.apc.media_checkpoint = row.req.embeds is not None or row.req.media
+        row.apc.target_layers = len(row.cache or ())
         if row.req.cache_plan is not None:
             # the policy steers this coordinator's lookup and checkpoint plan (it is per row)
             row.apc.set_request(ids, row.req.cache_plan)
@@ -1294,9 +1296,6 @@ class RoundDriver:
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,
-                target_layers=len(
-                    row.cache or ()
-                ),  # the restored index is judged on these
                 safe_lookup_min=0
                 if keyed
                 else max(0, _apc.media_safe_prefix_min(ids, media) - 1),
@@ -2081,6 +2080,8 @@ class RoundDriver:
         command may have been the copy of them): nothing of it is stored, and an adopted tip is dropped."""
         gone = [r for r in self.rows if r.req.handle is handle]
         gone += self.recovery.drop(handle)
+        if self.recovery.late is not None and command_failed(self.recovery.late):
+            failed = True  # known since the last step: its buffers may be part of it
         if failed:
             for r in gone:
                 r.reference_point = r.adopted_point = r.restore_point = None
@@ -2111,6 +2112,7 @@ class RoundDriver:
                 apc.discard_deferred_checkpoints()
                 self._deferred_apcs.remove(apc)
         self.rows = [r for r in self.rows if r.req.handle is not handle]
+        self.recovery.forget_late()
         # a row cancelled after its first token but before it joined the decode batch must not stay queued to join it
         self._pending_join = [
             r for r in self._pending_join if r.req.handle is not handle
@@ -2741,6 +2743,7 @@ class RoundDriver:
             return self.recovery.recover(exc, self._emitted)
         finally:
             self.recovery.inside = False
+            self.recovery.forget_late()
             self.layer.clear_verify_state()  # the layer's verify kernels' per-forward tables (no leak per step)
 
     def _step_impl(self) -> list[Event]:
@@ -3945,6 +3948,8 @@ class RoundDriver:
                 self._open = False
                 for r in rows:
                     r.ahead = r.ahead_extra = None
+                logger.error("the next step could not be queued", exc_info=True)
+                exc.__traceback__ = None
                 self.recovery.late = exc
             gpu_window.mark("plain.readback")
             # the tokens themselves, no new graph node: a concatenate or astype here would be queued behind

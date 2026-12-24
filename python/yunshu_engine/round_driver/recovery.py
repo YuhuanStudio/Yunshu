@@ -75,11 +75,13 @@ class Recovery:
         steps the next one fails (``raise_late``)."""
         if not command_failed(exc):
             return
-        self.beside = exc
         if self.inside:
+            self.beside = exc
             raise exc
+        exc.__traceback__ = None  # its frames hold the cache that was to be stored
         self._tell(exc)
-        self.late = self.told = exc
+        if self.driver.rows:
+            self.late = self.told = self.beside = exc
 
     def hear(self, exc: Exception) -> None:
         """Another driver's command failed; the rows here may have work queued on the same stream."""
@@ -91,6 +93,12 @@ class Recovery:
         for other in self.driver.others() if self.driver.others is not None else ():
             if other is not self.driver:
                 other.recovery.hear(exc)
+
+    def forget_late(self) -> None:
+        """With its last row a noted failure is gone too: it is not the next request's."""
+        if self.late is not None and not self.driver.rows:
+            logger.warning("a noted failure has no row left: %r", self.late)
+            self.late = self.heard = self.told = self.beside = None
 
     def raise_late(self) -> None:
         exc, self.late = self.late, None
@@ -173,7 +181,8 @@ class Recovery:
         mx.clear_cache()
         for r in rows:
             r.failures += mine and not beside
-            r.restarts += 1
+            r.restarts += mine
+            r.copy_restarts += beside
         # who could give memory: when it ran out, a prompt in the middle of its prefill holds some as well
         holders = [r for r in d.rows if r in rows or (oom and r in idle)]
         for r in list(rows):
@@ -379,10 +388,10 @@ class Recovery:
         if row.ngram is not None:
             row.ngram = d._ngram_drafter()
         d.layer.admit(row, req)
-        if row.restarts <= MAX_PAUSES:
+        if row.copy_restarts <= MAX_PAUSES:
             d._restore(row)
         else:
-            # perhaps it is the copy for the cache that fails each time: read from the start, cut the same, store nothing
+            # it is the copy for the cache that fails each time: read from the start, cut the same, store nothing
             d._plan_only(row)
         if row.hit and row.apc is not None:
             row.apc.manager.retract_lookup(row.hit, served=True)  # counted at its start
