@@ -717,28 +717,126 @@ def test_several_unloads_are_all_waited_for(monkeypatch):
     assert process.late == 0
 
 
+@pytest.mark.parametrize("fails", [False, True])
 @pytest.mark.parametrize("where", ["in the stop", "in the wait"])
-def test_a_cancelled_unload_releases_the_memory_it_promised(monkeypatch, where):
-    """Its client left: nobody comes back for the lease, and its bytes would count until a restart."""
+def test_an_unload_ends_whole_when_its_caller_is_cancelled(monkeypatch, where, fails):
+    """Its client left while the engine stops (its cache is written: seconds). Half gone, the model would count as not
+    loaded while its weights stay, and no second unload would find it."""
     process = _Process(monkeypatch, {"m": 4 * GB}, late_s=60)
-    entry = process.manager._entries["m"]
-    if where == "in the stop":
+    manager, entry = process.manager, process.manager._entries["m"]
+    stop, stopped = entry.engine.stop, []
 
-        async def stop():
-            await asyncio.sleep(60)
+    async def slow():
+        if where == "in the stop":
+            await asyncio.sleep(0.3)
+        await stop()
+        stopped.append(True)
+        if fails:
+            raise RuntimeError("the cache could not be written")
 
-        entry.engine.stop = stop
+    entry.engine.stop = slow
 
     async def main():
-        task = asyncio.create_task(process.manager.unload_model("m"))
-        await asyncio.sleep(0.2)
-        task.cancel()
+        task = asyncio.create_task(manager.unload_model("m"))
+        await asyncio.sleep(0.15)
+        for _ in range(3):  # a server that shuts down cancels again
+            task.cancel()
+            await asyncio.sleep(0.01)
+        assert manager._lock.locked() == (where == "in the stop")
+        async with manager._lock:  # whoever comes next finds it gone, not half gone
+            assert stopped and entry.engine is None and process.active == 0
+            assert process.events == ["m"] and entry.lease is None
         with pytest.raises(asyncio.CancelledError):
             await task
 
     asyncio.run(main())
-    assert process.events == ["m"] and entry.lease is None
-    assert process.manager._footprint_goal is None
+    assert process.events == ["m"] and manager._footprint_goal is None
+
+
+def test_a_request_in_the_turn_the_unload_begins_does_not_get_the_engine(monkeypatch):
+    """The check that nobody uses the model and the end of its engine are one step for everybody else."""
+    process = _Process(monkeypatch, {"m": 4 * GB}, late_s=0)
+    manager, entry = process.manager, process.manager._entries["m"]
+    seen = []
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        real = asyncio.ensure_future
+
+        def ensure_future(work, **kw):  # whoever has the turn before the new task
+            loop.call_soon(lambda: seen.append(entry.is_loaded))
+            return real(work, **kw)
+
+        monkeypatch.setattr(model_manager.asyncio, "ensure_future", ensure_future)
+        await manager.unload_model("m")
+
+    asyncio.run(main())
+    assert seen and not any(seen)
+
+
+def test_the_callers_own_cancel_goes_on_not_a_new_one(monkeypatch):
+    process = _Process(monkeypatch, {"m": 4 * GB}, late_s=60)
+
+    async def main():
+        task = asyncio.create_task(process.manager.unload_model("m"))
+        real = process.manager._entries["m"].engine.stop
+
+        async def slow():
+            await asyncio.sleep(0.1)
+            await real()
+
+        process.manager._entries["m"].engine.stop = slow
+        await asyncio.sleep(0.02)
+        task.cancel("who sent it")
+        with pytest.raises(asyncio.CancelledError) as e:
+            await task
+        assert e.value.args == ("who sent it",)
+
+    asyncio.run(main())
+
+
+def test_a_scope_that_cancels_every_turn_takes_its_cancel_back_and_does_not_spin(
+    monkeypatch,
+):
+    """Starlette ends a response through anyio, which cancels again and again until the task ends."""
+    import anyio
+
+    process = _Process(monkeypatch, {"m": 4 * GB}, late_s=0)
+    manager, entry = process.manager, process.manager._entries["m"]
+    real = entry.engine.stop
+
+    async def slow():
+        await asyncio.sleep(0.4)
+        await real()
+
+    entry.engine.stop = slow
+    turns = []
+
+    async def main():
+        shield = asyncio.shield
+        monkeypatch.setattr(model_manager.asyncio, "shield", lambda t: turns.append(1) or shield(t))  # fmt: skip
+        with anyio.CancelScope() as scope:
+            asyncio.get_running_loop().call_later(0.05, scope.cancel)
+            await manager.unload_model("m")
+            await asyncio.sleep(1)
+            raise AssertionError("the scope was not cancelled")
+        assert scope.cancelled_caught  # not a bare CancelledError for whoever is above
+        assert entry.engine is None and process.events == ["m"]
+
+    asyncio.run(main())
+    assert len(turns) <= 2, f"waited anew {len(turns)} times"
+
+
+def test_an_error_of_the_unload_itself_reaches_its_caller(monkeypatch):
+    process = _Process(monkeypatch, {"m": 4 * GB})
+
+    async def broken(entry, before):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(process.manager, "_stop_engine", broken)
+    with pytest.raises(RuntimeError, match="no"):
+        asyncio.run(process.manager.unload_model("m"))
+    assert process.events == ["m"] and process.manager._footprint_goal is None
 
 
 def test_nobody_uses_a_reading_from_before_an_unload():
