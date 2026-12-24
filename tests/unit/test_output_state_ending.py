@@ -41,3 +41,39 @@ def test_counts_are_the_state_s_numbers():
         prompt_tokens=7, completion_tokens=5, reasoning_tokens=2, cached_tokens=3
     )
     assert tuple(state.counts()) == (7, 5, 2, 3)
+
+
+def test_the_log_reports_what_the_client_was_told():
+    from types import SimpleNamespace
+
+    from yunshu_gateway.x_yunshu import finish_of
+
+    ran = SimpleNamespace(stop_string_hit=False, finish_reason="stop")
+    assert finish_of(ran) == "stop"
+    assert (
+        finish_of(ran, "truncated") == "length"
+    )  # a call was lost at the model's stop
+    assert finish_of(ran, "stop_string") == "stop"
+    assert finish_of(ran, "complete") == "stop"
+
+
+async def test_the_pipeline_leaves_the_ending_on_the_request(monkeypatch):
+    from yunshu_engine.request import RequestOutput
+    from yunshu_engine.request_tracker import current_request_info
+    from yunshu_gateway.wire.pipeline import OutputEvents
+    from yunshu_gateway.x_yunshu import RequestInfo
+
+    info = RequestInfo("r", "POST", "/v1/chat/completions")
+    token = current_request_info.set(info)
+
+    async def replies():
+        yield RequestOutput(
+            request_id="r", new_text="a", finished=True, finish_reason="length"
+        )
+
+    try:
+        async for _ in OutputEvents(replies()):
+            pass
+    finally:
+        current_request_info.reset(token)
+    assert info.ending == "truncated"

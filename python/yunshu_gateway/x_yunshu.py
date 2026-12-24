@@ -252,6 +252,8 @@ class RequestInfo:
     client_runs_tools: bool = False
     # why a call the model wrote did not reach the client (x_yunshu.tool_calls_not_delivered)
     tool_calls_not_delivered: list[str] | None = None
+    # how the gateway ended the reply (OutputState.ending); None for a route without the pipeline
+    ending: str | None = None
     # The engines of the app serving it (None for a record built outside the middleware).
     registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
@@ -1040,9 +1042,14 @@ def queue_headers(info: RequestInfo) -> list[tuple[bytes, bytes]]:
     ]
 
 
-def finish_of(run_stats) -> str | None:
-    """Why the generation ended, for logs. A stop string ends it above the runner, which then
-    drops the row and records no reason of its own."""
+def finish_of(run_stats, ending: str | None = None) -> str | None:
+    """Why the generation ended, for logs. What the client was told wins: ``ending`` of the
+    gateway's output state (a reply cut by a limit or with a lost call is ``length``). Without it
+    a stop string ends the reply above the runner, which drops the row and records no reason."""
+    if ending == "truncated":
+        return "length"
+    if ending == "stop_string":
+        return "stop"
     if getattr(run_stats, "stop_string_hit", False):
         return "stop"
     return getattr(run_stats, "finish_reason", None)
@@ -1110,7 +1117,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             # enums only, never prompt text.
             "path": info.path,
             "status": info.status or None,
-            "finish_reason": finish_of(getattr(info.gen, "stats", None)),
+            "finish_reason": finish_of(getattr(info.gen, "stats", None), info.ending),
             "stream": info.stream,
             "tool_calls_parsed": info.tool_calls_parsed,
             "tool_markup_failed": info.tool_markup_failed,
@@ -1132,7 +1139,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "tool_calls_parsed=%s tool_markup_failed=%s",
             info.path,
             info.stream,
-            finish_of(getattr(info.gen, "stats", None)),
+            finish_of(getattr(info.gen, "stats", None), info.ending),
             stats.get("completion_tokens") or 0,
             info.tool_calls_parsed,
             info.tool_markup_failed,
