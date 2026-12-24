@@ -57,3 +57,18 @@ def test_slice1_plan(monkeypatch):
     assert "4-controlnet" in base and "4-controlnet" not in turbo
     for names in (base, turbo):
         assert names.index("5-lora-off") < names.index("7-lora-off-again")
+
+
+def test_parity_compare_sees_one_pixel(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "research"))
+    import pic_qwen_parity as parity
+
+    for arm in ("yunshu", "mflux"):
+        (tmp_path / arm).mkdir()
+        for i, case in enumerate(parity.CASES):
+            Image.new("RGB", (8, 8), (i, 0, 0)).save(tmp_path / arm / f"{case}.png")
+    assert parity.compare(tmp_path) == 0
+    off = Image.open(tmp_path / "mflux" / "mask.png")
+    off.putpixel((0, 0), (200, 0, 0))
+    off.save(tmp_path / "mflux" / "mask.png")
+    assert parity.compare(tmp_path) == 1
