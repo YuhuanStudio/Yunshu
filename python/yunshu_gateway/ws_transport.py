@@ -449,6 +449,7 @@ class Connection:
             self.dialect == "responses"
             and api == "responses"
             and "store" not in body
+            and not body.get("background")  # kept until it is fetched, as over HTTP
             and cache_store_off(self.ws.headers.get(CACHE_STORE_HEADER))
         ):
             body["store"] = False

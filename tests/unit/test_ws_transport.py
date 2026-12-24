@@ -550,3 +550,57 @@ def test_responses_ws_store_false_responses_chain_until_the_socket_closes(header
             break
         time.sleep(0.02)
     assert stored_responses.get_stored_response(head) is None
+
+
+@pytest.mark.parametrize("background", [False, True])
+def test_the_cache_store_header_of_a_socket_leaves_a_background_response_alone(
+    background,
+):
+    """``X-Yunshu-Cache-Store: off`` makes a message without ``store`` a ``store: false`` one, dropped with the socket; a
+    background response is fetched later, so its message goes on as it came."""
+    app = FastAPI()
+    app.state.registry = registry()
+    app.include_router(stream_ws.router)
+    seen = []
+
+    @app.post("/v1/responses")
+    async def create(request: Request):
+        body = await request.json()
+        seen.append((body.get("store"), request.headers.get("x-yunshu-cache-store")))
+        rid = f"resp_bg_{background}"
+        stored_responses.store_response(rid, {"id": rid})
+        done = {
+            "type": "response.completed",
+            "response": {"id": rid, "store": body.get("store", True)},
+        }
+
+        async def gen():
+            yield "event: response.completed\ndata: " + json.dumps(done) + "\n\n"
+
+        return StreamingResponse(gen(), media_type="text/event-stream")
+
+    msg = {"type": "response.create", "model": "m", "input": "x"}
+    if background:
+        msg["background"] = True
+    with (
+        TestClient(app) as c,
+        c.websocket_connect(
+            "/v1/responses", headers={"X-Yunshu-Cache-Store": "off"}
+        ) as ws,
+    ):
+        ws.send_text(json.dumps(msg))
+        done = json.loads(ws.receive_text())["response"]
+    assert done["store"] is background
+    # not named for the inner request, which decides with the header; True there means "kept for this socket"
+    assert seen == [(None if background else True, "off")]
+
+    def kept():
+        return stored_responses.get_stored_response(done["id"]) is not None
+
+    for _ in range(100):
+        if kept() is background:
+            break
+        time.sleep(0.02)
+    time.sleep(0.1)  # a drop that comes late would show
+    assert kept() is background
+    stored_responses.delete_stored_response(done["id"])

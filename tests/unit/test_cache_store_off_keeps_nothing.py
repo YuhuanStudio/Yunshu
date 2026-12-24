@@ -290,16 +290,24 @@ def test_a_response_is_stored_by_default_only_without_the_header(
     assert found == (200 if kept else 404)
 
 
-def test_a_background_response_is_kept_until_it_is_fetched(client):
+@pytest.mark.parametrize("over", ["http", "socket"])
+def test_a_background_response_is_kept_until_it_is_fetched(client, over):
     import time
 
-    r = client.post(
-        "/v1/responses",
-        json={"model": "scripted", "input": "hi", "background": True},
-        headers=OFF,
-    )
+    body = {"model": "scripted", "input": "hi", "background": True}
+    if over == "http":
+        rid = client.post("/v1/responses", json=body, headers=OFF).json()["id"]
+    else:
+        rid, event = None, {}
+        with client.websocket_connect("/v1/responses", headers=OFF) as ws:
+            ws.send_json({"type": "response.create", **body})
+            # to its end: the test client runs the socket on a loop of its own, which takes the generation with it
+            while event.get("type") != "response.completed":
+                event = ws.receive_json()
+                assert event["type"] != "error", event
+                rid = (event.get("response") or {}).get("id") or rid
     for _ in range(200):
-        got = client.get(f"/v1/responses/{r.json()['id']}")
+        got = client.get(f"/v1/responses/{rid}")
         if got.status_code != 200 or got.json()["status"] == "completed":
             break
         time.sleep(0.02)
