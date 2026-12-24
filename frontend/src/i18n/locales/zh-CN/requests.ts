@@ -139,7 +139,7 @@ const requests: Shape<typeof zh> = {
   "list.moreActions": "更多操作",
   "list.details": "详情",
   "list.cancel": "取消",
-  "list.setCanWait": "可以等",
+  "list.setCanWait": "设为可以等",
   "list.setNormal": "改回普通",
   "list.noMatch": "没有符合搜索的请求",
   "list.noActive": "当前没有进行中的请求",

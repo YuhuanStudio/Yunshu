@@ -144,8 +144,8 @@ const requests: Shape<typeof zh> = {
   "list.moreActions": "More actions",
   "list.details": "Details",
   "list.cancel": "Cancel",
-  "list.setCanWait": "Can wait",
-  "list.setNormal": "Wanted now",
+  "list.setCanWait": "Let it wait",
+  "list.setNormal": "Back to normal",
   "list.noMatch": "No requests match the search",
   "list.noActive": "No active requests",
   "list.noneFiltered":

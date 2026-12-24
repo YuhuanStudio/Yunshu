@@ -219,7 +219,7 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
                 <span className="flex shrink-0 gap-1">
                   {active && (
                     <Button size="sm" variant="outline" onClick={() => void setWaits(e, !m.waits)} data-testid="video-can-wait">
-                      {t(m.waits ? "studio.wantNow" : "studio.canWait")}
+                      {t(m.waits ? "studio.wantNow" : "studio.letWait")}
                     </Button>
                   )}
                   {active ? (

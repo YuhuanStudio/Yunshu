@@ -25,7 +25,7 @@ test("requests: a running request can wait, a waiting one is wanted again", asyn
     row("req_batch").getByRole("img", { name: "等其他請求先完成" }).last(),
   ).toBeVisible();
   await row("req_person").getByRole("button", { name: "更多動作" }).click();
-  await expect(page.getByTestId("request-can-wait")).toHaveText("可以等");
+  await expect(page.getByTestId("request-can-wait")).toHaveText("設為可以等");
   await shot(page, "requests-menu");
   await page.getByTestId("request-can-wait").click();
   await row("req_batch").getByRole("button", { name: "更多動作" }).click();
@@ -67,7 +67,7 @@ test("studio: a clip in the queue can wait and is wanted again", async ({ page }
   await page.getByTestId("video-prompt").fill("waves");
   await page.getByTestId("video-go").click();
   const clip = page.getByTestId("video-job");
-  await clip.getByRole("button", { name: "可以等" }).click();
+  await clip.getByRole("button", { name: "設為可以等" }).click();
   await expect(clip).toContainText("暫停中：其他請求先做");
   await expect(clip.getByRole("progressbar")).not.toHaveAttribute("aria-busy", "true");
   await shot(page, "studio-video");

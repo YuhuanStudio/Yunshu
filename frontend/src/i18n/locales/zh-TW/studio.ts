@@ -13,6 +13,7 @@ const studio = {
   "canWaitPaused": "暫停中：其他請求先做",
   "canWaitFailed": "引擎沒有接受這個變更，可能剛好已經結束。",
   "wantNow": "改回一般",
+  "letWait": "設為可以等",
   "history": "歷史紀錄",
   "clearHistory": "清除歷史",
   "historyEmpty": "還沒有結果。完成的內容會保留在這個瀏覽器裡。",
