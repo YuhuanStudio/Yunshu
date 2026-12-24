@@ -481,11 +481,6 @@ def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
             for b in body.get("content") or []
             if b.get("type") == "text"
         ).strip()
-        if not text:
-            logger.warning(
-                "compaction: the summary as a turn gave no text (%s)", resp.status_code
-            )
-            return None
         u = body.get("usage") or {}
         cached = int(u.get("cache_read_input_tokens") or 0)
         prompt = (
@@ -494,18 +489,20 @@ def _as_next_turn(req: AnthropicMessagesRequest, request: Request):
             + int(u.get("cache_creation_input_tokens") or 0)
         )
         out = int(u.get("output_tokens") or 0)
-        if implausibly_short(out, prompt):
-            logger.warning(
-                "compaction: a %d-token summary of %d tokens is not taken", out, prompt
-            )
-            return None
-        return text, {
+        spent = {
             "input_tokens": prompt,
             "output_tokens": out,
             "total_tokens": prompt + out,
             "input_tokens_details": {"cached_tokens": cached, "cache_write_tokens": 0},
             "output_tokens_details": {"reasoning_tokens": 0},
         }
+        if not text or implausibly_short(out, prompt):
+            logger.warning(
+                "compaction: a %d-token summary of %d tokens is not taken", out, prompt
+            )
+            ask.discarded = spent  # type: ignore[attr-defined]
+            return None
+        return text, spent
 
     return ask
 

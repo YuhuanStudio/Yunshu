@@ -375,6 +375,8 @@ def test_a_summary_too_short_for_its_history_is_not_taken(monkeypatch):
     r = _messages(client)
     assert r.status_code == 200, r.text
     assert separate == ["m"]  # the old form was asked instead
+    spent = [i for i in r.json()["usage"]["iterations"] if i["type"] == "compaction"][0]
+    assert spent["output_tokens"] >= 2 and spent["input_tokens"] >= 80000  # both
 
 
 def _refuse_the_turn_form(monkeypatch, module, name):

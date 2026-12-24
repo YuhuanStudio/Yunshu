@@ -2038,7 +2038,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             build_penalty_processors,
         )
         from .structural_tag import constrains_initial_output
-        from .text_utils import StopHoldbackBuffer, detok_segment
+        from .text_utils import StopHoldbackBuffer, detok_segment, final_segment
         from .text_utils import clean_special_tokens as _clean_special_tokens
 
         max_tokens = clamp_to_context(
@@ -2135,8 +2135,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         def drain_tail(reasoning: bool) -> tuple[str, bool]:
             """The text still held back at the end, and whether a stop string completed in
             it (only in the final detokenizer flush; stop strings never apply to reasoning)."""
-            detok.finalize()
-            last = _clean_special_tokens(detok_segment(detok))
+            last = _clean_special_tokens(final_segment(detok))
             if fed:
                 fed[-1] += len(last)  # the flushed bytes belong to the last token
             tail = holdback.feed(last) + holdback.flush()
