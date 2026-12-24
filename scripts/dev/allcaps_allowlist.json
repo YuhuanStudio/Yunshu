@@ -16,6 +16,7 @@
   "yunshu_gateway/realtime/voice.py:SAVED_PREFIX": "the id prefix of the voices API; not a tunable",
   "yunshu_engine/repeat_watch.py:MAX_PERIOD": "B-139: longest repeated block looked for; longer blocks occur in real text",
   "yunshu_engine/memory_ledger.py:AGENT_TURN_S": "how long an agent's next turn is expected after a reply that called tools: 90 % of 4,889 served ones came within 541 s",
+  "yunshu_engine/memory_ledger.py:SETTLE_S": "how long a short request waits for memory just freed: macOS took 1.5 GiB off the process 0.5 s after the unload (measured 12-24)",
   "yunshu_engine/model_manager.py:WAIT_LOG_S": "how often a load that goes on waiting says so in the log",
   "yunshu_engine/memory_ledger.py:RECLAIM_WAIT_S": "B-046: how long an eviction after a load waits for the SSD writer",
   "yunshu_engine/arch/fish_omni/audio_layout.py:SAMPLE_RATE": "fixed by the Fish Thinker checkpoint's frontend and encoder format; not a tunable",
