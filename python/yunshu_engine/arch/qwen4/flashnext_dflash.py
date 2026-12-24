@@ -500,15 +500,7 @@ class FlashNextDFlash(DFlashBatch):
             for table in self.depth_tables.values():
                 table.restart()  # a new request: its text is not the last one's, every width is read again
         for row in rows:
-            hidden = self.hidden.pop(id(row), None)
-            ring = dflash_ring.Ring(self.draft, self.keep + 64, self.keep)
-            count = 0 if hidden is None else int(hidden.shape[1])
-            # window-relative drafter positions, like the Qwen3.5 batch's ring
-            ring.pos = mx.array([0], dtype=mx.int32)
-            if count:
-                ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
-            self.rings[id(row)] = ring
-            self._open_copy_rows()
+            self._open_ring(row, self.hidden.pop(id(row), None))
             self._admit(row)
 
     def _open_copy_rows(self) -> None:
