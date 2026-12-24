@@ -101,9 +101,11 @@ def instrument(model, marks: list) -> None:
 
 
 async def run(args) -> int:
-    from s36_asr import edit_distance, normalize_en
-
+    # first: the code under test is the one on PYTHONPATH (s36_asr puts this checkout's in front of the path)
     from yunshu_engine.asr_engine import ASREngine
+
+    print(f"CODE {sys.modules['yunshu_engine'].__file__}", flush=True)
+    from s36_asr import edit_distance, normalize_en
 
     data = Path(args.data)
     sets = {
