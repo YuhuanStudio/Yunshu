@@ -19,6 +19,7 @@ from tests.support.failed_step_support import (  # noqa: E402
     Breaker,
     drive,
     run_broken,
+    spoil,
     sweep,
 )
 from tests.support.round_driver_dense_support import tiny_dense  # noqa: E402
@@ -438,6 +439,167 @@ def test_a_speech_row_is_not_run_twice(make, monkeypatch):
     driver.failed = []
     assert driver.recovery.recover(exc, []) == []
     assert driver.failed == [(0, exc)] and [r.req.handle for r in driver.rows] == [1]
+
+
+def test_a_speech_row_is_not_run_twice_when_a_background_row_makes_room(make):
+    new, extra, ids = make("generic")
+    driver = new()
+    for r in _requests(ids[:2], extra):
+        driver.add(r)
+    while len(driver.batch.rows) < 2:
+        driver.step()
+    driver.rows[0].speech_tap = object()
+    driver.relief = lambda oom, again: True
+    exc = RuntimeError(OOM)
+    driver.failed = []
+    driver.recovery.recover(exc, [])
+    assert driver.failed == [(0, exc)] and [r.req.handle for r in driver.rows] == [1]
+
+
+@pytest.mark.parametrize("where", ["step", "beside"])
+def test_a_failed_command_reaches_the_other_driver(make, monkeypatch, where):
+    """Two drivers of one model queue their work on one stream: what one loses, the other may have lost too."""
+    new, extra, ids = make("generic")
+    want, _ = run_broken(new, _requests(ids[:2], extra), monkeypatch, lambda n, d: None)
+    one, two = new(), new()
+    one.others = two.others = lambda: [one, two]
+    out: dict = {0: [], 1: []}
+    for driver, request in zip((one, two), _requests(ids[:2], extra), strict=True):
+        driver.add(request)
+
+    def step(driver):
+        for e in driver.step():
+            out[e.handle].append((e.token, None))
+
+    while not all(d.rows and d.rows[0].generated > 2 for d in (one, two)):
+        step(one)
+        step(two)
+    assert two.rows[0].ahead is not None  # its next step is queued
+    spoil(two)
+    if where == "step":
+        spoil(one)
+        one.recovery.recover(RuntimeError(TIMEOUT), [])
+    else:
+        one.recovery.saw(RuntimeError(TIMEOUT))
+    assert two.recovery.late is not None
+    row = two.rows[0]
+    for _ in range(200):
+        step(two)
+        step(one)
+    assert not one.busy() and not two.busy() and out == want[0]
+    assert row.restarts == 1  # told once: the two do not go on telling each other
+
+
+def test_a_next_step_that_is_always_refused_does_not_end_the_answer(make, monkeypatch):
+    """It is queued no more behind that row (H109 V4)."""
+    new, extra, ids = make("generic")
+    want, _ = run_broken(
+        new, _requests(ids[:1], extra, n=40), monkeypatch, lambda n, d: None
+    )
+    driver, refused = new(), []
+
+    def queue(rows, draws):
+        refused.append(1)
+        raise RuntimeError(OOM)
+
+    monkeypatch.setattr(driver, "_queue_ahead", queue)
+    assert drive(driver, _requests(ids[:1], extra, n=40)) == want
+    assert len(refused) == 2
+
+
+def test_no_token_of_a_lost_step_goes_out_when_a_request_arrives(make, monkeypatch):
+    """The failure is known between two steps, and a new request is admitted before the next one: that step would first read
+    the queued tokens to let it in (H110)."""
+    new, extra, ids = make("generic")
+    want, _ = run_broken(new, _requests(ids, extra), monkeypatch, lambda n, d: None)
+    driver, out = new(), {0: [], 1: [], 2: []}
+    requests = _requests(ids, extra)
+    for r in requests[:2]:
+        driver.add(r)
+
+    def step():
+        for e in driver.step():
+            out[e.handle].append((e.token, None))
+
+    while len(driver.batch.rows) < 2 or driver.batch.rows[0].ahead is None:
+        step()
+    driver.recovery.saw(RuntimeError(TIMEOUT))
+    spoil(driver)
+    driver.add(requests[2])
+    while driver.busy():
+        step()
+    assert out == want[0]
+
+
+def test_a_copy_for_the_cache_that_always_fails_does_not_end_the_answer(
+    make, monkeypatch
+):
+    """Every restart stores its checkpoints again: after a few it stores none."""
+    new, extra, ids = make("generic")
+    ids = [list(ids[0]) * 4]
+    want, _ = run_broken(
+        new, _requests(ids, extra, n=40), monkeypatch, lambda n, d: None
+    )
+    driver, flushed = new(), []
+    driver._apc_manager = driver.apc = _manager()
+
+    def flush(pending):
+        if pending:
+            flushed.append(1)
+            driver.recovery.saw(RuntimeError(TIMEOUT))
+
+    monkeypatch.setattr(driver, "_flush_pending", flush)
+    assert drive(driver, _requests(ids, extra, n=40)) == want
+    assert 1 < len(flushed) <= recovery.MAX_PAUSES + 1
+
+
+def test_a_paused_row_can_move_to_another_driver(make, monkeypatch):
+    new, extra, ids = make("generic")
+    want, _ = run_broken(new, _requests(ids, extra), monkeypatch, lambda n, d: None)
+    one, two, out = new(), new(), {0: [], 1: [], 2: []}
+    with Breaker(one, _once(lambda d: len(d.batch.rows) == 3, OOM)).installed(
+        monkeypatch
+    ):
+        for r in _requests(ids, extra):
+            one.add(r)
+        while not one.recovery.paused:
+            for e in one.step():
+                out[e.handle].append((e.token, None))
+    (row,) = one.recovery.paused
+    handle = row.req.handle
+    assert one.recovery.move(handle, two.recovery) and not one.recovery.paused
+    assert not one.recovery.move(handle, two.recovery)
+    two.recovery.room = 1
+    while one.busy() or two.busy():
+        for e in [*one.step(), *two.step()]:
+            out[e.handle].append((e.token, None))
+    assert out == want[0]
+
+
+def test_an_error_of_the_code_while_queueing_costs_no_drawn_token(make, monkeypatch):
+    new, extra, ids = make("generic")
+    want, _ = run_broken(new, _requests(ids[:1], extra), monkeypatch, lambda n, d: None)
+    tokens = [t for t, _ in want[0][0]]
+    for stop in (None, tokens[3]):
+        driver, out = new(), []
+        if stop is not None:
+            driver.stop_tokens = {stop}
+        real = driver._queue_ahead
+
+        def queue(rows, draws, real=real):
+            if rows[0].generated == 3:
+                raise ValueError("a bug")
+            real(rows, draws)
+
+        monkeypatch.setattr(driver, "_queue_ahead", queue)
+        driver.add(_requests(ids[:1], extra)[0])
+        try:
+            while driver.busy():
+                out += [e.token for e in driver.step()]
+        except ValueError:
+            assert out == tokens[:4] and stop not in tokens[:4]
+        else:
+            assert stop is not None and out == tokens[: tokens.index(stop) + 1]
 
 
 def test_every_client_of_a_server_gets_its_whole_reply():

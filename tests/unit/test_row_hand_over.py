@@ -4,6 +4,7 @@ beside it untouched, and nothing left behind. At every step of its life, there a
 
 from __future__ import annotations
 
+import types
 from types import SimpleNamespace
 
 import pytest
@@ -129,9 +130,10 @@ def play(kind: Kind, sampled: bool, moves: dict[int, str], beside: bool = True) 
     while first.busy() or second.busy():
         if (way := moves.get(steps)) is not None:
             source, target = (first, second) if way == "other" else (second, first)
-            alive = any(r.req.handle == "moves" for r in source.rows)
-            take(source.hand_over("moves", target))
-            if alive and any(r.req.handle == "moves" for r in target.rows):
+            take(source.settle())
+            take(target.settle())
+            if any(r.req.handle == "moves" for r in source.rows):
+                assert source.hand_over("moves", target)
                 moved += 1
                 assert not any(r.req.handle == "moves" for r in source.rows)
         for driver in (first, second):
@@ -184,8 +186,236 @@ def test_a_moved_row_still_drafts(kinds, name):
     first.add(kind.request("moves", False))
     while not first.rows[0].generated >= 3:
         first.step()
-    first.hand_over("moves", second)
+    first.settle()
+    assert first.hand_over("moves", second)
     drafted = second.drafted
     while second.busy():
         second.step()
     assert second.drafted > drafted
+
+
+# ── what a driver keeps for a row ───────────────────────────────────────
+
+PLAIN = (mx.array, str, bytes, int, float, bool, type(None), type, types.FunctionType, types.BuiltinFunctionType, types.ModuleType, types.MethodType)  # fmt: skip
+# shared by the drivers of a model on purpose, or no state of a row
+SHARED = {"model", "lm", "plan", "drafter", "_apc_manager", "apc", "req", "_plan_manager", "draft", "embed", "logits", "stop_tokens"}  # fmt: skip
+
+
+def places(root, row, depth: int = 7) -> dict[str, str]:
+    """Where ``root`` keeps something of ``row``, found by walking it: a key ``id(row)``, the row, its request, its caches."""
+    mine = {id(row): "row", id(row.req): "request", id(row.context): "context"}
+    for name in ("cache", "mtp_cache"):
+        for c in getattr(row, name) or ():
+            mine[id(c)] = name
+    if row.apc is not None:
+        mine[id(row.apc)] = "coordinator"
+    found: dict[str, str] = {}
+    seen: set[int] = set()
+
+    def is_key(k) -> bool:
+        parts = k if isinstance(k, tuple) else (k,)
+        return any(isinstance(p, int) and p in mine for p in parts)
+
+    def walk(x, path: str, d: int) -> None:
+        if isinstance(x, PLAIN) or d < 0:
+            return
+        if id(x) in mine and path:
+            found.setdefault(path, mine[id(x)])
+            return
+        if id(x) in seen:
+            return
+        seen.add(id(x))
+        if isinstance(x, dict):
+            for k, v in list(x.items()):
+                if is_key(k):
+                    found.setdefault(path + "[id]", type(v).__name__)
+                else:
+                    walk(v, path + ("." + k if isinstance(k, str) else "[*]"), d - 1)
+        elif isinstance(x, (list, tuple, set, frozenset)):
+            for v in list(x):
+                if isinstance(v, int) and v > 1 << 20 and v in mine:
+                    found.setdefault(path + "{id}", "id")
+                walk(v, path + "[]", d - 1)
+        elif hasattr(x, "__dict__") and type(x).__module__.startswith(("yunshu_engine", "types")):  # fmt: skip
+            for k, v in list(vars(x).items()):
+                if k not in SHARED:
+                    walk(v, f"{path}.{k}" if path else k, d - 1)
+
+    walk(root, "", depth)
+    return found
+
+
+# what may stay behind or need not come along, with the reason
+STAYS = {"_last_alloc_ids{id}"}  # which rows the last draft widths were chosen for: read against the rows of the next choice  # fmt: skip
+READ_ANEW = {"copy_rows.rows[id]", "batch.copy_rows.rows[id]", "dflash.copy_rows.rows[id]"}  # the index of the row's own tokens  # fmt: skip
+
+
+def _at(kind, stage: int):
+    """Two drivers with other rows, and the row to move at ``stage``: tokens sent, or minus the prompt chunks read."""
+    a, b = kind.driver(), kind.driver()
+    a.add(kind.request("moves", False))
+    a.add(kind.request("here", False))
+    b.add(kind.request("there", False))
+    for _ in range(4):
+        b.step()
+    row = next(r for r in a.rows if r.req.handle == "moves")
+    chunk = kind.kw["chunk"]
+    for _ in range(200):
+        if row.done >= -stage * chunk if stage < 0 else row.generated >= stage:
+            break
+        a.step()
+    a.settle(), b.settle()
+    return a, b, row
+
+
+@pytest.mark.parametrize("stage", [-1, -2, 1, 2, 7])
+@pytest.mark.parametrize("name", [*CPU, *GPU])
+def test_a_moved_row_leaves_nothing_behind_and_takes_everything_along(
+    kinds, name, stage
+):
+    """A new table keyed by the row turns this red until somebody has decided what a move does with it."""
+    a, b, row = _at(kinds(name), stage)
+    before = places(a, row)
+    assert before and a.hand_over("moves", b)
+    assert set(places(a, row)) <= STAYS
+    assert set(before) - set(places(b, row)) <= STAYS | READ_ANEW
+
+
+@pytest.mark.parametrize("name", ["generic", "dense", "flash", "flash-head"])
+def test_a_table_nobody_decided_about_is_found(kinds, name):
+    a, b, row = _at(kinds(name), 3)
+    for d in (a, b):
+        d.batch.new_table = {id(r): object() for r in d.rows}
+    assert "batch.new_table[id]" in places(a, row)
+    a.hand_over("moves", b)
+    assert "batch.new_table[id]" in places(a, row)
+
+
+# ── a move that fails, a row that is paused ─────────────────────────────
+
+TIMEOUT = "[METAL] Command buffer execution failed: Caused GPU Timeout Error"
+REFUSED = "[metal::malloc] Attempting to allocate 1 bytes which is greater than the maximum allowed buffer size"
+
+
+def play_failing(kind: Kind, where: str | None, text: str, monkeypatch):
+    """Move the row at its sixth token, all drivers with a queued step where they queue one; ``where`` fails. As
+    ``BatchRunner._follow_classes`` does it."""
+    a, b = kind.driver(), kind.driver()
+    for d in (a, b):
+        d.others = lambda: [a, b]
+    out: dict[str, list[tuple]] = {}
+
+    def take(events):
+        for e in events:
+            out.setdefault(e.handle, []).append((int(e.token), str(e.logprob)))
+
+    a.add(kind.request("moves", False))
+    a.add(kind.request("here", False))
+    b.add(kind.request("there", False))
+    moved = False
+    for _ in range(600):
+        if not (a.busy() or b.busy()):
+            break
+        row = next((r for r in a.rows if r.req.handle == "moves"), None)
+        if not moved and row is not None and row.generated >= 6 and b.batch.rows:
+
+            def boom(*x, **k):
+                raise RuntimeError(text)
+
+            with monkeypatch.context() as m:
+                if where == "read":
+                    m.setattr(b, "_settle_ahead", boom)
+                    m.setattr(b, "_finish_join", boom)
+                take(a.settle())
+                take(b.settle())
+            with monkeypatch.context() as m:
+                if where == "cut":
+                    m.setattr(type(a.batch), "hand_over", boom)
+                elif where == "take":
+                    m.setattr(type(b.batch), "take", boom)
+                elif where == "end":
+                    m.setattr(RoundDriver, "live_kv_arrays", boom)
+                try:
+                    # not now when a failure was noted while the tokens were read: asked again at the next slice
+                    moved = a.hand_over("moves", b)
+                    assert moved or where == "read"
+                except RuntimeError as exc:
+                    a.recovery.saw(exc)
+                    moved = True
+            where = None
+        for d in (a, b):
+            if d.busy():
+                take(d.step())
+                assert not d.failed
+    assert moved and not a.busy() and not b.busy()
+    return out
+
+
+@pytest.mark.parametrize("text", [TIMEOUT, REFUSED], ids=["timeout", "refused"])
+@pytest.mark.parametrize("where", ["cut", "take", "end", "read"])
+@pytest.mark.parametrize("name", [*CPU, "qwen35-mtp", "qwen35-dflash"])
+def test_a_device_failure_in_a_move_costs_nobody_a_token(
+    kinds, name, where, text, monkeypatch
+):
+    kind = kinds(name)
+    plain = play_failing(kind, None, text, monkeypatch)
+    assert {k: len(v) for k, v in plain.items()} == dict.fromkeys(plain, 24)
+    assert play_failing(kind, where, text, monkeypatch) == plain
+
+
+@pytest.mark.parametrize("name", ["generic", "dense", "flash-head"])
+def test_a_failure_noted_before_the_move_is_raised_before_a_token_is_read(kinds, name):
+    kind = kinds(name)
+    a, b, row = _at(kind, 5)
+    for _ in range(2):
+        a.step()
+    sent = {r.req.handle: r.generated for r in a.rows}
+    a.recovery.saw(RuntimeError(TIMEOUT))
+    a.settle()
+    assert {r.req.handle: r.generated for r in a.rows} == sent
+    assert all(r.restarts == 1 for r in a.rows), [(r.failures, r.restarts, r.paused) for r in a.rows]  # fmt: skip
+
+
+@pytest.mark.parametrize("name", ["generic", "dense", "flash-head"])
+def test_a_paused_row_goes_on_in_the_driver_it_is_given_to(kinds, name):
+    """It stood in the paused list of the driver it left, which nobody steps any more: it hung."""
+    kind = kinds(name)
+    want, _ = play(kind, False, {}, beside=False)
+    a, b = kind.driver(), kind.driver()
+    a.add(kind.request("moves", False))
+    got = []
+    while len(got) < 7:
+        got += [(int(e.token), str(e.logprob)) for e in a.step()]
+    got += [(int(e.token), str(e.logprob)) for e in a.settle()]
+    assert a.recovery.give_way("moves") and a.recovery.paused and not a.rows
+    assert a.hand_over("moves", b)
+    assert not a.busy() and b.busy()
+    for _ in range(3000):
+        if not b.busy():
+            break
+        got += [(int(e.token), str(e.logprob)) for e in b.step()]
+    assert got == want["moves"] and not b.failed
+
+
+def test_a_paused_row_of_waiting_work_has_no_time_limit(kinds, monkeypatch):
+    """It stood still for a conversation of an hour; its first step must not end it."""
+    from yunshu_engine.round_driver import recovery
+
+    kind = kinds("generic")
+    d = kind.driver()
+    for h in ("moves", "here"):
+        d.add(kind.request(h, False))
+    d.yields_to, d.room_for = lambda: False, lambda row: False
+    while not all(r.generated >= 2 for r in d.rows):
+        d.step()
+    d.settle()
+    assert d.recovery.give_way("moves")
+    (row,) = d.recovery.paused
+    assert row.pauses == 0, "it gave way: nothing of it failed"
+    row.waiting_since = row.paused_at = -1e9
+    monkeypatch.setattr(recovery, "RETRY_S", 1e12)
+    d.step()
+    assert d.recovery.paused and not d.failed
+    d.yields_to = None  # a person's driver: told to come back later
+    d.step()
+    assert [h for h, _ in d.failed] == ["moves"]

@@ -23,9 +23,9 @@ The class of a request is in `x_yunshu.class`, in `GET /v1/yunshu/status`, and i
 
 `PATCH /v1/requests/{id}` with `{"class": "background"}` or `{"class": "interactive"}` changes a request that waits or runs; `{id}` is the `X-Request-Id` you sent. On the console: **Let it wait** and **Back to normal** in the menu of a row on the Requests page, and the **Can wait** switch beside the button in the Studio (it may be changed while the picture, speech or clip is made).
 
-The change counts at once. A reply that can wait stops at its last token and goes on from there, with the same text, once nothing interactive is served; without room for the copy of its state it runs on until there is. A picture, a speech reply or a clip stops between two steps. There is no "to the front": let the other request wait instead.
+The change counts at once. A reply that can wait stops at its last token and goes on from there, with the same text, once nothing interactive is served, also when it had to give its memory up meanwhile; without room for the copy of its state it runs on until there is. A picture, a speech reply or a clip stops between two steps. There is no "to the front": let the other request wait instead.
 
-A key may change its own requests. What a key's class or the header made background only an admin makes interactive.
+A key may change its own requests. What a key's class, the header or an admin made background only an admin makes interactive. One request changes sides at most once a second.
 
 ## What happens on the GPU
 
@@ -39,8 +39,9 @@ A key may change its own requests. What a key's class or the header made backgro
 A paused row still holds its memory. When an interactive request is held for memory, the newest background row gives its memory back, one row at a time until the request fits:
 
 - a row that has sent nothing goes back to the queue and starts again from its last stored checkpoint;
-- a reply its client gets in one piece (not streamed: batches, evals) starts again by itself; the client sees and pays for one reply;
-- a streamed reply that has sent tokens ends with a retryable error.
+- a reply in progress, streamed or not, is paused: it gives its memory back, and when there is room it reads its prompt and its own tokens again and goes on from the last one, with the same text. The client sees nothing but the pause.
+
+A reply ends with a retryable error (`503`) only when its model has to leave memory for another one, or when it cannot be read again (audio output of an omni model).
 
 Background rows use the prefix cache like any other. What they store is not protected as a live conversation, so memory pressure removes it before your conversations.
 

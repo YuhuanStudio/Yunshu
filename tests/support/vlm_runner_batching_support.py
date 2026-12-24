@@ -34,7 +34,7 @@ class FakeDriver:
         self.can_draft = True
         self.max_rows = 0
         self.apc = None  # RoundDriver always has it (None without a prefix cache)
-        self.recovery = FakeRecovery(self)
+        self.recovery, self.yields_to = FakeRecovery(self), None
         self.failed = []
         self.queued = []  # events of a next step that is queued on the device
 
@@ -76,8 +76,9 @@ class FakeDriver:
         from yunshu_engine.round_driver.driver import Event
 
         out = []
-        back, self.recovery.paused = self.recovery.paused, []
-        self.rows += [r.row for r in back]
+        if not (self.yields_to is not None and self.yields_to()):
+            back, self.recovery.paused = self.recovery.paused, []
+            self.rows += [r.row for r in back]
         for row in self.rows:
             row[1] += 1
             done = row[1] >= row[0].max_tokens

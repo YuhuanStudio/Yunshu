@@ -531,7 +531,7 @@ def test_the_next_row_is_given_up_only_after_a_new_host_reading(
     with presence.hold():
         for _ in range(4):
             runner._drive_slice(resubmit=False)
-    assert [j.terminal for j in rows] == [False, True]
+    assert [runner._paused(j) for j in rows] == [False, True]
 
 
 def test_only_rows_are_work_in_progress_not_waiting_requests(runner, presence):
@@ -806,7 +806,7 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
     def admit(owner, estimate, repeat=False, **_):
         if repeat:
             runner._drive_slice(resubmit=False)  # the runner's own next slice
-        return Decision(not runner._driver_jobs, "memory")
+        return Decision(not runner.holds_background(), "memory")
 
     async def nothing_to_reclaim(want):
         return 0
@@ -814,7 +814,7 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
     ledger.admit, ledger.areclaim = admit, nothing_to_reclaim
     with presence.enter():
         async with ledger.request("image", 1 << 30):
-            assert bg.terminal and not presence.memory_wanted()
+            assert runner._paused(bg) and not presence.memory_wanted()
 
 
 def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence):
@@ -830,7 +830,7 @@ def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence
     gate = SimpleNamespace(
         host=lambda: None,
         chunk_workspace=lambda tokens, total: 1 << 30,
-        available=lambda: 0 if id(bg) in runner._driver_jobs else 1 << 40,
+        available=lambda: 0 if runner.holds_background() else 1 << 40,
         held_bytes=lambda: 0,
         forget=lambda: None,
     )
@@ -862,7 +862,7 @@ def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence
     assert first > vbr.time.monotonic()
     assert ask(chat) is CHUNK_WAIT and rows[id(chat)].memory_wait_until >= first
     runner._drive_slice(resubmit=False)
-    assert bg.terminal and not presence.memory_wanted()
+    assert runner._paused(bg) and not presence.memory_wanted()
     assert ask(chat) is None and not rows[id(chat)].memory_wait_until
 
     runner._chunk_short = True

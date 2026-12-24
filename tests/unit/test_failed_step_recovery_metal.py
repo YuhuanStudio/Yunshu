@@ -150,6 +150,19 @@ def test_a_real_refused_allocation_changes_no_token(build, monkeypatch, kind):
     assert len(hit) == 2 and got == want
 
 
+def _state(driver):
+    """The bits of every row's own part of the decode set, and of its queued token."""
+    import mlx.core as mx
+
+    out = []
+    for a in driver.batch.arrays():
+        for r in driver.batch.rows:
+            part = a[r.slot] if a.ndim != 4 else a[r.slot, :, : r.n]
+            part = part.astype(mx.float32)
+            out.append((mx.sum(part).item(), mx.sum(mx.abs(part)).item()))
+    return out + [r.ahead.tolist() for r in driver.batch.rows if r.ahead is not None]
+
+
 @pytest.mark.parametrize("kind", KINDS)
 def test_a_refused_copy_beside_the_rows_takes_nothing_from_them(
     build, monkeypatch, kind
@@ -160,7 +173,7 @@ def test_a_refused_copy_beside_the_rows_takes_nothing_from_them(
 
     new, requests = build
     want, _ = run_broken(lambda: new(kind), requests(), monkeypatch, lambda n, d: None)
-    driver, refused, restarted = new(kind), [], []
+    driver, refused, restarted, states = new(kind), [], [], []
     driver.recovery._restart = restarted.append
     side, step = 1 << 21, driver._step_impl
 
@@ -174,6 +187,8 @@ def test_a_refused_copy_beside_the_rows_takes_nothing_from_them(
             except Exception as exc:
                 refused.append(exc)
                 raise
+            finally:
+                states.append(_state(driver))
 
     def with_copy():
         if len(driver.batch.rows) > 1:
@@ -184,3 +199,15 @@ def test_a_refused_copy_beside_the_rows_takes_nothing_from_them(
     got, _ = run_broken(lambda: driver, requests(), monkeypatch, lambda n, d: None)
     assert len(refused) > 5 and got == want
     assert not restarted and driver.recovery.late is None
+    if kind in ("plain", "dflash_off"):  # how deep a row drafts follows the clock
+        control, clean = new(kind), []
+        plain = control._step_impl
+
+        def seen():
+            if len(control.batch.rows) > 1:
+                clean.append(_state(control))
+            return plain()
+
+        control._step_impl = seen
+        run_broken(lambda: control, requests(), monkeypatch, lambda n, d: None)
+        assert states == clean

@@ -64,6 +64,9 @@ class Recovery:
         self.unsettled: list[_Row] = []  # rows whose restart is not complete
         self.inside = False  # a step runs
         self.late: Exception | None = None  # see ``saw``
+        self.heard: Exception | None = None  # the late failure is another driver's
+        self.told: Exception | None = None  # the others know of the late failure
+        self.beside: Exception | None = None  # it was in work beside the step
 
     # ── after a failed step ──────────────────────────────────────────────
     def saw(self, exc: Exception) -> None:
@@ -72,9 +75,22 @@ class Recovery:
         steps the next one fails (``raise_late``)."""
         if not command_failed(exc):
             return
+        self.beside = exc
         if self.inside:
             raise exc
-        self.late = exc
+        self._tell(exc)
+        self.late = self.told = exc
+
+    def hear(self, exc: Exception) -> None:
+        """Another driver's command failed; the rows here may have work queued on the same stream."""
+        if self.driver.rows:
+            self.late = self.heard = exc
+
+    def _tell(self, exc: Exception) -> None:
+        """The other drivers of the model have their work on the same stream."""
+        for other in self.driver.others() if self.driver.others is not None else ():
+            if other is not self.driver:
+                other.recovery.hear(exc)
 
     def raise_late(self) -> None:
         exc, self.late = self.late, None
@@ -87,15 +103,23 @@ class Recovery:
         for _ in range(MAX_RESTARTS + 2):  # each pass counts as a restart of its rows
             if not device_failure(exc):
                 break
-            self.late = None
+            mine = exc is not self.heard
+            told, beside = exc is self.told, exc is self.beside
+            self.late = self.heard = self.told = self.beside = None
+            if mine and not told and command_failed(exc):
+                self._tell(exc)
             try:
-                self._recover(exc, emitted)
+                self._recover(exc, emitted, mine, beside)
                 return emitted
             except Exception as again:  # noqa: BLE001 - raised again unless it is the next device failure
                 exc = again
         raise exc
 
-    def _recover(self, exc: Exception, emitted: list[Event]) -> None:
+    def _recover(
+        self, exc: Exception, emitted: list[Event], mine: bool, beside: bool
+    ) -> None:
+        """``mine``: this driver's failure, not one it was told of. ``beside``: in a copy for a cache, which is no try of a
+        row; after a few restarts a row makes none (``_restart``)."""
         d = self.driver
         logger.error(
             "a step failed with %d row(s); they go on from their tokens",
@@ -140,21 +164,24 @@ class Recovery:
                 idle.remove(r)
                 rows.append(r)
                 self._forget(r)
-        oom = out_of_memory(exc)
-        again = any(r.failures for r in rows)
+        # another driver's failure: these rows only go back, that driver sees to the memory
+        oom = mine and out_of_memory(exc)
+        again = mine and any(r.failures for r in rows)
         # background work of another driver may make room; background work itself waits for the others
         gave = d.relief is not None and bool(d.relief(oom, again))
         waits = oom and d.yields_to is not None and bool(d.yields_to())
         mx.clear_cache()
         for r in rows:
-            r.failures += 1
+            r.failures += mine and not beside
             r.restarts += 1
         # who could give memory: when it ran out, a prompt in the middle of its prefill holds some as well
         holders = [r for r in d.rows if r in rows or (oom and r in idle)]
         for r in list(rows):
-            why = None
-            if not gave:
-                why = self._must_end(r, alone=len(holders) == 1 and not waits)
+            why = self._must_end(
+                r,
+                alone=len(holders) == 1 and not (waits or beside),
+                given=gave or not mine,
+            )
             if why:
                 logger.error("a request ends after a failed step: %s", why)
                 rows.remove(r)
@@ -219,7 +246,8 @@ class Recovery:
         row.memory_wait_until, row.memory_wait_extended = 0.0, False
         row.models_asked_at = 0.0
 
-    def _must_end(self, row: _Row, *, alone: bool) -> str | None:
+    @staticmethod
+    def _cannot_restart(row: _Row) -> str | None:
         if row.speech_tap is not None:
             return "its speech model has read the prompt's rows already"
         if any(
@@ -227,6 +255,14 @@ class Recovery:
             for p in row.req.processors
         ):
             return "one of its logits processors cannot go back"
+        return None
+
+    def _must_end(self, row: _Row, *, alone: bool, given: bool) -> str | None:
+        """Why ``row`` cannot go on, or None. ``given``: something else made room, so no count of its tries ends it."""
+        if (why := self._cannot_restart(row)) is not None:
+            return why
+        if given:
+            return None
         if row.restarts > MAX_RESTARTS:
             return f"it was brought back {MAX_RESTARTS} times"
         if row.failures > 1 and row.pauses >= MAX_PAUSES:
@@ -255,12 +291,14 @@ class Recovery:
 
     def give_way(self, handle: Any = None) -> bool:
         """Between two steps: pause one row (that of ``handle``), for a request of another driver that goes first. False:
-        there is none."""
+        there is none that could start again."""
         d = self.driver
         rows = [
             r
             for r in d.rows
-            if not r.finished and (handle is None or r.req.handle is handle)
+            if not r.finished
+            and (handle is None or r.req.handle is handle)
+            and self._cannot_restart(r) is None
         ]
         if not rows:
             return False
@@ -341,7 +379,11 @@ class Recovery:
         if row.ngram is not None:
             row.ngram = d._ngram_drafter()
         d.layer.admit(row, req)
-        d._restore(row)
+        if row.restarts <= MAX_PAUSES:
+            d._restore(row)
+        else:
+            # perhaps it is the copy for the cache that fails each time: read from the start, cut the same, store nothing
+            d._plan_only(row)
         if row.hit and row.apc is not None:
             row.apc.manager.retract_lookup(row.hit, served=True)  # counted at its start
         d._plan_inline(row)
@@ -408,6 +450,18 @@ class Recovery:
                 d.failed.append((row.req.handle, late))
         if not d.rows and self.paused and (d.yields_to is None or not d.yields_to()):
             time.sleep(0.02)  # nothing runs until one of them may try: do not spin
+
+    def move(self, handle: Any, to: Recovery) -> bool:
+        """Hand the paused row of ``handle`` to another driver of the same model, which waits for its place from now on. A
+        paused row has no device state. False: it is not paused here."""
+        rows = [r for r in self.paused if r.req.handle is handle]
+        self.paused = [r for r in self.paused if r.req.handle is not handle]
+        for r in rows:
+            r.waiting_since = (
+                time.monotonic()
+            )  # it waited for others until now, not for memory
+        to.paused += rows
+        return bool(rows)
 
     def drop(self, handle: Any) -> list:
         """The paused rows of ``handle``, which wait no longer (cancelled, or everything ends)."""

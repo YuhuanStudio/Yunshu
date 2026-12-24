@@ -191,6 +191,7 @@ def test_a_paused_row_continues_with_the_same_tokens(
                     ("prefill", "pause"),
                     ("decode", "pause"),
                     ("prefill", "requeue"),
+                    ("decode", "requeue"),
                     ("prefill", "change"),
                     ("decode", "change"),
                 ):

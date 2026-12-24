@@ -106,7 +106,7 @@ from .contracts import (
     window_processed,
 )
 from .layer import language_model
-from .recovery import Recovery, device_failure
+from .recovery import Recovery, command_failed, device_failure
 from .speech_tap import SpeechTap
 from .stage_profile import RoundProfile
 
@@ -530,6 +530,7 @@ class _Row:
     failures: int = 0  # failed steps since its last new token
     restarts: int = 0
     pauses: int = 0
+    queue_failures: int = 0  # next steps that could not be queued behind its token
     paused: bool = False
     paused_at: float = 0.0
     waiting_since: float = 0.0  # its first pause since its last new token
@@ -588,7 +589,7 @@ PIPELINE_BLOCKERS = {
     "processors": "logits processors that read the emitted context on the host (a pure mask or bias does not: pipelinable_only)",
     "budget": "the thinking budget counts tokens on the host",
     "sampling": "mirostat: its state (mu) is updated from each token on the host (keyed and random-key draws are pure in the draw index: pipelined)",
-    "failed_step": "a row goes on after a failed step: its next token goes out before anything is queued behind it",
+    "failed_step": "a row goes on after a failed step: its next token goes out before anything is queued behind it (or a queued step failed twice in its reply)",
     "penalty": "a drafting, n-gram or generic-layer penalty row: its counts are updated on the host after each token (a plain keyed row counts on the device: ahead_penalty)",
 }
 
@@ -723,6 +724,8 @@ class RoundDriver:
         self.finish_hook: Any = None
         # ``(out of memory, a retry failed too)``: frees what the host can spare after a failed step (set by the runner)
         self.relief: Any = None
+        # the drivers of the model (set by the runner): a failed command concerns the queued work of all
+        self.others: Callable[[], list] | None = None
         # set by the runner: whether requests that go before every row of this driver are being served; whether the host has
         # room for a paused row
         self.yields_to: Callable[[], bool] | None = None
@@ -2061,13 +2064,17 @@ class RoundDriver:
                 )
 
     def _flush_pending(self, pending: list) -> None:
+        failure: Exception | None = None
         for apc in pending:
             try:
                 apc.flush_deferred_checkpoints()
             except Exception as exc:
                 logger.warning("APC deferred checkpoint flush failed", exc_info=True)
                 fallbacks.record("apc_flush_failed", lambda exc=exc: repr(exc))
-                self.recovery.saw(exc)
+                if failure is None or not command_failed(failure):
+                    failure = exc
+        if failure is not None:
+            self.recovery.saw(failure)
 
     def remove(self, handle: Any, *, failed: bool = False) -> None:
         """Take a row out of the batch. ``failed``: its step raised, so its buffers are not trustworthy (the failed
@@ -2255,6 +2262,7 @@ class RoundDriver:
                             "APC: the adopted tip could not be put back", exc_info=True
                         )
                         fallbacks.record("apc_adopted_tip_unprotected", repr(exc))
+                        self.recovery.saw(exc)
                     r.cache = r.reference_point = None
                     continue
                 r.adopted_point = None
@@ -2314,7 +2322,8 @@ class RoundDriver:
         )
         # a state no key can vouch for is never stored: a window that could not be undone. The rows of a failed step do not
         # come here with a cache (``recovery.py``)
-        if row.broken:
+        # nor of one whose next step could not be queued
+        if row.broken or self.recovery.late is not None:
             return False
         if not alone and not (
             wanted
@@ -3653,7 +3662,9 @@ class RoundDriver:
             "batch": len(self.batch.rows) != len(rows),
             "ngram": any(r.ngram is not None for r in rows),
             "force": any(r.force for r in rows),
-            "failed_step": any(r.replay or r.failures for r in rows),
+            "failed_step": any(
+                r.replay or r.failures or r.queue_failures > 1 for r in rows
+            ),
             "guide": any(r.req.guide is not None for r in rows),
             "processors": any(
                 r.req.processors
@@ -3922,7 +3933,19 @@ class RoundDriver:
         window_tokens: list[list[int]]
         draft_tokens: list[list[int]]
         if plain:
-            self._queue_ahead(rows, draws)
+            try:
+                self._queue_ahead(rows, draws)
+            except Exception as exc:
+                for r in rows:
+                    r.queue_failures += 1
+                if device_failure(exc):
+                    raise  # the draws may be part of what failed
+                # an error of our own code: what is drawn is good and goes out, the next step raises the error
+                self.batch.abort()
+                self._open = False
+                for r in rows:
+                    r.ahead = r.ahead_extra = None
+                self.recovery.late = exc
             gpu_window.mark("plain.readback")
             # the tokens themselves, no new graph node: a concatenate or astype here would be queued behind
             # the next step's forward and the read would wait for it
