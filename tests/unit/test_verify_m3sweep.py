@@ -34,7 +34,7 @@ GOLDEN = {
     "routes-image": f"routes --media image={_vpaths.MODELS_PRIMARY}/Z-Image-Turbo-MLX-4bit",
     "routes-embed": f"routes --media embed={_vpaths.MODELS_PRIMARY}/Qwen3-Embedding-0.6B",
     "routes-embed2": f"routes --media embed2={_vpaths.MODELS_PRIMARY}/google/embeddinggemma-2",
-    "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
+    "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-9B-MLX-4bit",
     "agent-q25-3b": f"agent --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit",
     "units": f"units --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
 }  # fmt: skip

@@ -45,7 +45,7 @@ ROUTE_KEYS = (
 
 # key -> (job kind, checkpoints under MODELS, declared GB (the old queue's admission; the helper lane has none), timeout min).
 # The 14 keys of the retired scripts/dev/m3sweep (their names keep the retired checkpoints: q25-3b is now the second
-# model family, Gemma 4 E4B, and q35-2b the 0.8B; B-577); legacy:m3sweep.<key> in sources/legacy.py reads this dict.
+# model family, Gemma 4 E4B, and q35-2b the 9B (the 0.8B answers the strict session's question wrongly); B-577); legacy:m3sweep.<key> in sources/legacy.py reads this dict.
 PLAN = {
     "env": ("env", [], 1, 20),
     "wire-q25-3b": ("wire", ["mlx-community/gemma-4-e4b-it-4bit"], 8, 30),
@@ -76,7 +76,7 @@ PLAN = {
     "routes-image": ("routes", [], 14, 20),
     "routes-embed": ("routes", [], 6, 20),
     "routes-embed2": ("routes", [], 8, 20),
-    "agent-q35-2b": ("agent", ["Qwen3.5-0.8B-MLX-bf16"], 6, 35),
+    "agent-q35-2b": ("agent", ["Qwen3.5-9B-MLX-4bit"], 12, 40),
     "agent-q25-3b": ("agent", ["mlx-community/gemma-4-e4b-it-4bit"], 8, 35),
     "units": (
         "units",
