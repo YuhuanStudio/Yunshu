@@ -15,7 +15,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 LENGTHS = (5, 40, 97, 130)
-CAP, HKV, D = 192, 2, 128
+CAP, HKV = 192, 2
 
 
 def _case(t: int, heads: int, d: int, dtype):
@@ -31,18 +31,18 @@ def _poisoned(a, bad: float):
     return mx.where(keep, a, mx.array(bad, a.dtype)).astype(a.dtype)
 
 
-def _impls():
-    yield "per_head", 1
-    yield "key_parallel", 1
-    yield "key_parallel", 4
+def _cases():
+    """(impl, query tokens, heads, head_dim): the shapes each kernel is built for."""
+    yield "per_head", 1, 4, 128
+    yield "key_parallel", 1, 8, 256
+    yield "key_parallel", 4, 8, 256
     if ra.tile_for(256, 4):
-        yield "tile", 4
+        yield "tile", 4, 8, 256
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
 def test_a_tail_of_bad_values_changes_no_bit(bad):
-    for impl, t in _impls():
-        heads, d = (8, 256) if impl == "tile" else (4, D)
+    for impl, t, heads, d in _cases():
         q, k, v = _case(t, heads, d, mx.bfloat16)
         args = (mx.array(LENGTHS, dtype=mx.int32), d**-0.5)
         kw = {"max_length": max(LENGTHS), "impl": impl, "row_lengths": LENGTHS}
