@@ -103,7 +103,7 @@ engine = "LLM"
 family = "qwen2"
 devices = ["m3", "m5"]
 dir = "Qwen2.5-3B-Instruct-4bit"
-traits = ["chat", "text_engine", "draft_lm_host", "kv_int8", "constrained"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
+traits = ["chat", "text_engine", "kv_int8", "constrained"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
 note = "text-only mlx-lm fast path"
 
 [[model]]
