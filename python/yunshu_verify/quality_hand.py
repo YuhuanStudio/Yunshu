@@ -57,6 +57,21 @@ def judge(ref: dict, dirs: dict[str, Path], boot: int) -> dict:
     )
 
 
+def false_alarms(ref: dict, arms: list[Path]) -> tuple[int, list[str]]:
+    """How many replies of sound arms were held against their cold run, and which of them the rule called broken."""
+    from kldcap import qhand, qhandover, qjudge
+
+    n, bad = 0, []
+    for arm in arms:
+        where = beside(arm)
+        for path in qhand.PATHS:
+            n += len(qjudge.load_path(where, "id", path))
+            bad += [
+                f"{arm.name[:6]} {path} {w}" for w in qhandover.broken(ref, where, path)
+            ]
+    return n, bad
+
+
 def reasons(doc: dict, level: str) -> list[str]:
     out = []
     for p, c in doc["self"]["cand"].items():

@@ -165,7 +165,9 @@ def test_state_another_owner_changed_fails_that_path_against_the_base_and_the_co
     assert self["hand_serve:cold"] == self["hand_disk_prefill:cold"] == "FAIL"
 
 
-def test_two_ruined_replies_of_eight_are_a_fail_and_not_a_wide_error(tmp_path):
+def test_two_ruined_replies_of_eight_are_a_fail_and_not_a_wide_error(
+    tmp_path, monkeypatch
+):
     """12-24, 63075909e: 4.00 and 3.00 nats in two replies, and the rule of the other paths said INCONCLUSIVE."""
     rng = np.random.default_rng(3)
     truth, ref = {}, {}
@@ -185,6 +187,11 @@ def test_two_ruined_replies_of_eight_are_a_fail_and_not_a_wide_error(tmp_path):
     assert judged.verdict == "FAIL" and "long-1@x0" in judged.reason
     assert set(qhandover.broken(ref, bad, "hand_serve")) == {"long-1@x0", "long-1@x2"}
     assert qhandover.broken(ref, good, "hand_serve") == {}
+    # how often the rule is wrong is counted over sound arms: 2 windows, 4 replies each, 5 paths
+    monkeypatch.setattr(quality_hand, "beside", lambda d: d)
+    assert quality_hand.false_alarms(ref, [good]) == (40, [])
+    n, named = quality_hand.false_alarms(ref, [good, bad])
+    assert n == 80 and len(named) == 2 and "hand_serve long-1@x0" in named[0]
     # the base has it too: not the candidate's fault there, and visible against its own cold run
     both = qhandover.against(ref, bad, bad, 200)["hand_serve"][1]
     assert both.verdict == "PASS"

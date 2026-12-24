@@ -241,7 +241,10 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]
+    from kldcap import qjudge
+
     refused = 0
+    long_ref = qjudge.load_ref(quality_teacher.ensure(ctx, "main"))
     for name in ("again", "n-ulp1"):
         doc = judge(
             teacher_root(ctx), {"base": dirs["base"], "cand": dirs[name]}, a.boot
@@ -263,6 +266,30 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
                 + f"  {'identical' if x['cmp']['identical'] else ''} {x['verdict']} {x['reason']}"
             )
         print("\n".join(lines(doc)))
+        # the handover cell of the same arms: its rule for single replies was set on other captures, so these are its test
+        hand = quality_hand.judge(
+            long_ref,
+            {
+                n: s.dir(ctx)
+                for n, s in (
+                    ("base", arms[0]),
+                    ("cand", next(s for s in arms if s.name == name)),
+                )
+            },
+            a.boot,
+        )
+        for p, x in hand["paths"].items():
+            refused += x["verdict"] != "PASS"
+            print(
+                f"  {p:22} n {x['cmp']['tokens']:6d}  t {x['judged']['t']:5.2f}  {x['verdict']} {x['reason']}"
+            )
+        print("\n".join(quality_hand.lines(hand)))
+    replies, false = quality_hand.false_alarms(long_ref, [s.dir(ctx) for s in arms])
+    print(
+        f"handover, single replies of {len(arms)} sound arms: {replies} judged, {len(false)} called broken"
+        + (": " + ", ".join(false) if false else "")
+    )
+    refused += len(false)
     print(f"{refused} comparisons of sound arms did not PASS")
     return quality.EXIT["PASS" if not refused else "INCONCLUSIVE"]
 
