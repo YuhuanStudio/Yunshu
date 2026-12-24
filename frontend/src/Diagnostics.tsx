@@ -378,10 +378,13 @@ export function Diagnostics({
     [systemState, setSystemState] = useState<
       "ok" | "disabled" | "error" | "pending"
     >("pending"),
-    [systemReason, setSystemReason] = useState<string | null>(null);
+    [systemReason, setSystemReason] = useState<string | null>(null),
+    /** The engine answered while the last read of /debug/system ran: only then does its failure say anything. */
+    [readUp, setReadUp] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setSystemState("pending");
+    setReadUp(!!status);
     void requestServerJson(connection, "/debug/system", {
       signal: controller.signal,
     })
@@ -399,7 +402,12 @@ export function Diagnostics({
         );
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, refresh]);
+  }, [connection.baseUrl, connection.token, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outdated = systemState === "error" && !readUp && !!status;
+  useEffect(() => {
+    // the read failed while the engine was away: read again now that it is back
+    if (outdated) setRefresh((n) => n + 1);
+  }, [outdated]);
   useEffect(() => {
     if (systemState === "pending") return;
     if (systemState === "disabled") {
@@ -455,7 +463,13 @@ export function Diagnostics({
       ? "paused"
       : "waiting"
     : null;
-  const checks = healthChecks(status, system, systemState, systemReason, calm);
+  const checks = healthChecks(
+    status,
+    system,
+    outdated ? "pending" : systemState,
+    systemReason,
+    calm,
+  );
   // Paused on purpose: neither healthy nor a complaint.
   const paused = !!status?.serving_paused;
   const verdict: Verdict =
