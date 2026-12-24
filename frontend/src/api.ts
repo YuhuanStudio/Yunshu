@@ -130,6 +130,8 @@ export interface EngineStatus {
     queued: number;
     prefill: number;
     decode: number;
+    /** Part of `active`: requests that can wait and stand still for others now. */
+    waiting: number;
     items: RequestRow[];
   };
   last: EngineLastRequest | null;
@@ -157,7 +159,7 @@ export interface WarmupRequest {
 }
 
 export interface RequestOptions {
-  method?: "GET" | "POST" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -638,6 +640,8 @@ export function parseEngineStatus(value: unknown): EngineStatus {
       queued: requiredNumber(requests.queued, "requests.queued"),
       prefill: requiredNumber(requests.prefill, "requests.prefill"),
       decode: requiredNumber(requests.decode, "requests.decode"),
+      // an engine before 0.1.10 does not count them
+      waiting: typeof requests.waiting === "number" ? requests.waiting : 0,
       items: requests.items.map(validateRequestRow),
     },
     last: parsedLast,
@@ -760,6 +764,18 @@ export async function cancelRequest(
     method: "DELETE",
     signal: options.signal,
     timeoutMs: options.timeoutMs ?? 180_000,
+  });
+}
+
+/** Say of a waiting or running request that it can wait (`background`) or is wanted now again (`interactive`); it counts at once. */
+export async function setRequestClass(
+  connection: Connection,
+  requestId: string,
+  value: "interactive" | "background",
+): Promise<void> {
+  await requestJson(connection, `/requests/${encodeURIComponent(requestId)}`, {
+    method: "PATCH",
+    body: { class: value },
   });
 }
 

@@ -37,6 +37,7 @@ class DecodeBatch(DecodeSet):
     """The decoding rows of one target model (see the module docstring)."""
 
     packed_slot_rows = True
+    shared_buffers = True
 
     def __init__(
         self, language_model: Any, kv_format: str = "bf16", verifier: Any = None
@@ -107,6 +108,12 @@ class DecodeBatch(DecodeSet):
             *[a for a in gdn if a is not None]
         )  # copies, not views of the batch lists
         row.cache = cache
+
+    def take(self, row: Any) -> None:
+        self.join([row])
+
+    def moving_bytes(self, row: Any) -> int:
+        return self._slot_moving_bytes(row)
 
     def leave(self, gone: list) -> None:
         """Drop rows (finished or cancelled) from the batch."""

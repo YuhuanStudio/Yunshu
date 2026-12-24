@@ -94,6 +94,19 @@ test("decoding shows live tok/s and the active count", () => {
   assert.equal(pills.find((p) => p.key === "load")!.value, "2 進行 1 排隊");
 });
 
+test("a request that waits for others is its own number, not a running one", () => {
+  const load = (waiting: number) =>
+    footerPills(
+      input(
+        mk({
+          requests: { active: 2, queued: 0, prefill: 0, decode: 2 - waiting, waiting, items: [] },
+        }),
+      ),
+    ).find((p) => p.key === "load")!.value;
+  assert.equal(load(1), "1 進行 0 排隊 1 等待");
+  assert.equal(load(0), "2 進行 0 排隊");
+});
+
 test("memory tone follows pressure level, swap and gpu only when present", () => {
   const ledger = parseMemory({
     total_gb: 137.438953472,

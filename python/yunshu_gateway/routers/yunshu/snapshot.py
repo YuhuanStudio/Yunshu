@@ -12,10 +12,16 @@ from typing import TYPE_CHECKING, Any
 from yunshu_engine.model_discovery import model_type_of
 from yunshu_engine.model_manager import ModelType, model_kind
 from yunshu_engine.request_tracker import get_request_tracker
+from yunshu_engine.serving.work_scheduler import WorkClass
 from yunshu_engine.units import put_gb
 
 from ... import modality_metrics
-from ...x_yunshu import progress_payload, registry, served_model
+from ...x_yunshu import (
+    progress_payload,
+    registry,
+    served_model,
+    waits_for_interactive,
+)
 
 if TYPE_CHECKING:
     from ...registry import EngineRegistry
@@ -296,33 +302,44 @@ def _requests(engine_registry: EngineRegistry) -> list[dict[str, Any]]:
             row["cancelled"] = gen.cancel_event.is_set()
         out.append(row)
     for call in modality_metrics.ledger.active_calls():
-        out.append(
-            {
-                "request_id": call.request_id,
-                "phase": "running",
-                "modality": call.modality,
-                "model": served_model(engine_registry, call.model),
-                "elapsed_s": round(time.perf_counter() - call.arrived, 2),
-                "path": call.path,
-                "stream": False,
-            }
-        )
+        row = {
+            "request_id": call.request_id,
+            "phase": "running",
+            "modality": call.modality,
+            "model": served_model(engine_registry, call.model),
+            "class": call.work.name,
+            "elapsed_s": round(time.perf_counter() - call.arrived, 2),
+            "path": call.path,
+            "stream": False,
+            **_stands_still(call.work),
+        }
+        if call.actor:
+            row["actor"] = call.actor
+        out.append(row)
     known = {r.get("engine_request_id") for r in out}
     # Generations that did not come through a tracked HTTP path (batch jobs, Ollama proxy).
     for gen in tracker.all_active():
         if gen.request_id not in known and gen.client_request_id not in {
             r["request_id"] for r in out
         }:
+            work = gen.cancel_event.work  # type: ignore[attr-defined]
             out.append(
                 {
                     "request_id": gen.client_request_id or gen.request_id,
                     "engine_request_id": gen.request_id,
                     "phase": "running",
                     "model": served_model(engine_registry, gen.model),
+                    "class": work.name,
                     "elapsed_s": round(gen.elapsed_s, 2),
+                    **waits_for_interactive(work),
                 }
             )
     return out
+
+
+def _stands_still(work: WorkClass) -> dict[str, str]:
+    """A call that is no row says itself whether it stands still: a short one is a single step and does not stop."""
+    return waits_for_interactive(work) if work.waits else {}
 
 
 def _orphans() -> dict[str, Any]:

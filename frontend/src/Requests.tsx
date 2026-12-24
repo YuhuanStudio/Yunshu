@@ -89,7 +89,13 @@ import {
   ScrollText,
   Search,
 } from "lucide-react";
-import { ApiError, cancelRequest, requestJson, type Connection } from "./api";
+import {
+  ApiError,
+  cancelRequest,
+  requestJson,
+  setRequestClass,
+  type Connection,
+} from "./api";
 import {
   causeOf,
   StageRail,
@@ -124,6 +130,7 @@ import {
   outcomeLabel,
 } from "./recentRequests";
 import { useSignals } from "./signals";
+import { activity, waitingPart } from "./engineView";
 import { isCalm } from "./outage-view";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
 // them out of the Requests first load (the check-bundle budget).
@@ -247,16 +254,16 @@ function SortTh({
 
 const hasTrend = (data: number[]) => data.length >= 5 && new Set(data).size > 1;
 
-/** "Background", and why a queued request is not running yet. */
+/** "Can wait", and why a request is not running now. */
 const waitLabel = (row: Row) =>
   [
     row.class === "background" ? t("requests.list.classBackground") : null,
-    row.phase !== "queued"
+    row.phase === "complete"
       ? null
-      : row.queue_reason === "memory"
-        ? t("requests.list.waitMemory")
-        : row.queue_reason === "background"
-          ? t("requests.list.waitPerson")
+      : row.queue_reason === "background"
+        ? t("requests.list.waitPerson")
+        : row.phase === "queued" && row.queue_reason === "memory"
+          ? t("requests.list.waitMemory")
           : null,
   ]
     .filter(Boolean)
@@ -467,8 +474,10 @@ export function Requests({
     }
   };
   const status = engine.status,
-    activeNow = status?.requests.active ?? 0;
-  const activeSeries = engine.history.map((p) => p.status.requests.active);
+    counts = status ? activity(status).counts : null;
+  const activeSeries = engine.history.map(
+    (p) => activity(p.status).counts.active,
+  );
   const decodeSeries = engine.history.flatMap((p) => {
     const v =
       p.status.throughput.live_decode_tps ??
@@ -506,13 +515,13 @@ export function Requests({
   const tiles = [
     {
       label: t("requests.tile.activeLabel"),
-      value: status ? number(activeNow, 0) : "—",
+      value: counts ? number(counts.active, 0) : "—",
       hint: status
         ? t("requests.tile.activeHint", {
             queued: number(status.requests.queued, 0),
             prefill: number(status.requests.prefill, 0),
             decode: number(status.requests.decode, 0),
-          })
+          }) + waitingPart(status.requests.waiting)
         : engine.phase === "offline"
           ? t("requests.tile.activeAway")
           : undefined,
@@ -951,7 +960,7 @@ export function Requests({
           {/* offered only once there is background work to tell apart */}
           {(who !== "all" || rows.some((r) => r.class === "background")) && (
             <CustomSelect
-              className="w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs"
+              className={`w-full sm:w-36 [&_button]:h-8 [&_button]:text-xs ${filter === "active" ? "max-sm:col-span-3" : ""}`}
               aria-label={t("requests.list.classAria")}
               value={who}
               onChange={setWho}
@@ -1130,8 +1139,13 @@ export function Requests({
                             row.phase === "complete"
                               ? slowParts(row, rule)
                               : { ttft: false, total: false };
-                        const statusTone: StatusTone =
-                          row.phase === "complete"
+                        // it keeps its phase but nothing happens in it: no phase colour, and the dot says why
+                        const held =
+                          row.phase !== "complete" &&
+                          row.queue_reason === "background";
+                        const statusTone: StatusTone = held
+                          ? "queued"
+                          : row.phase === "complete"
                             ? row.outcome === "error"
                               ? "failed"
                               : row.outcome === "cancelled"
@@ -1146,9 +1160,11 @@ export function Requests({
                           <StatusDot
                             tone={statusTone}
                             label={
-                              row.phase !== "complete"
-                                ? phaseLabel(row.phase)
-                                : outcomeLabel(row.outcome ?? "completed")
+                              held
+                                ? t("requests.list.waitPerson")
+                                : row.phase !== "complete"
+                                  ? phaseLabel(row.phase)
+                                  : outcomeLabel(row.outcome ?? "completed")
                             }
                           />
                         );
@@ -1287,7 +1303,8 @@ export function Requests({
                                   {(row.class === "background" ||
                                     row.queue_reason === "memory") && (
                                     <p
-                                      className="mt-0.5 break-words text-xs text-muted-foreground"
+                                      // under the name, not under the icon; on a phone the lines below start at the edge too
+                                      className="mt-0.5 break-words text-xs text-muted-foreground md:pl-[34px]"
                                       data-testid="request-class"
                                     >
                                       {waitLabel(row)}
@@ -1466,6 +1483,22 @@ export function Requests({
                                     >
                                       <RequestRowMenu
                                         disabled={!isOnline(engine) || !!busy}
+                                        waits={
+                                          row.class
+                                            ? row.class === "background"
+                                            : undefined
+                                        }
+                                        onWaits={(waits) =>
+                                          void perform(`class:${row.id}`, () =>
+                                            setRequestClass(
+                                              connection,
+                                              row.id,
+                                              waits
+                                                ? "background"
+                                                : "interactive",
+                                            ),
+                                          )
+                                        }
                                         onCancel={() => setCancel(row)}
                                       />
                                     </Suspense>

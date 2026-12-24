@@ -9,6 +9,8 @@ Routers import only from here, never from ``mlx_executor``.
 
 from __future__ import annotations
 
+from .serving.work_scheduler import current_class
+
 
 async def run_engine_work(engine, fn, *args, workspace: int = 0):
     """Run ``fn(*args)`` on the MLX thread as a request of ``engine`` (``workspace`` bytes admitted through the
@@ -61,10 +63,13 @@ async def run_sliced(
     items = list(items)
     if slice_ms <= 0 or len(items) <= 1:
         return await run_engine_work(engine, fn, items, workspace=workspace)
+    work, gone = current_class.get(), _gone(cancel_event)
     out: list = []
     i, k = 0, 1
     while i < len(items):
-        if cancel_event is not None and cancel_event.is_set():
+        if work is not None:
+            await work.turn(gone)
+        if gone():
             raise asyncio.CancelledError("aux call cancelled between slices")
         chunk = items[i : i + k]
         t0 = time.monotonic()
@@ -73,6 +78,10 @@ async def run_sliced(
         k = max(1, int((slice_ms / 1000.0) / per_item)) if per_item > 0 else len(items)
         i += len(chunk)
     return out
+
+
+def _gone(cancel_event):
+    return lambda: cancel_event is not None and cancel_event.is_set()
 
 
 def _drain(gen):
@@ -106,7 +115,7 @@ async def run_stepped(
     result. The work is exactly what one task would have done, so the output does not change. ``slice_ms`` <= 0
     (``YUNSHU_AUX_SLICE_MS`` unset or 0) runs it to the end in one task, the previous behaviour. A cancelled caller or a
     set ``cancel_event`` stops before the next step and closes the generator on the MLX thread (its ``finally`` blocks
-    run there)."""
+    run there). A background request pauses between two steps while an interactive one is served."""
     import asyncio
     import contextlib
 
@@ -118,10 +127,13 @@ async def run_stepped(
         return await run_engine_work(
             engine, lambda: _drain(make_gen()), workspace=workspace
         )
+    work, gone = current_class.get(), _gone(cancel_event)
     gen = await run_engine_work(engine, make_gen)
     try:
         while True:
-            if cancel_event is not None and cancel_event.is_set():
+            if work is not None:
+                await work.turn(gone)
+            if gone():
                 raise asyncio.CancelledError("aux call cancelled between steps")
             done, value = await run_engine_work(
                 engine, _advance, gen, workspace=workspace
