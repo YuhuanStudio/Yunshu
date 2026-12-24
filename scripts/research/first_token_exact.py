@@ -264,7 +264,9 @@ def ways(model: str, out: Path) -> int:
 # ---- the price of the whole prompt in fp32 ---------------------------------------------------------------------------------------------
 
 
-def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
+def whole(
+    model: str, out: Path, tf32: bool, parts: bool = False, wide: bool = False
+) -> int:
     """The prompt in fp32 over the quantized weights: which state may be stored in bf16, whether the end alone is enough, and the time.
 
     ``tf32``: float32 matmuls on the tensor units in their reduced precision (MLX's default). Every arm is compared with exact float32 (written by
@@ -408,9 +410,35 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
 
     if parts:
         arms = {k: without(b) for k, b in but.items()}
-    label = "parts" if parts else "tf32" if tf32 else "fp32"
+    if wide:
+
+        def widened(mode, classes=()):
+            """fp32 between the matmuls, bf16 into them, their sums not rounded; K/V and convolution stored in bf16."""
+            inner = without(classes)
+
+            def go(q, cuts):
+                m.wide_matmuls(mode)
+                try:
+                    return inner(q, cuts)
+                finally:
+                    m.wide_matmuls(None)
+
+            return go
+
+        arms = {
+            "bf16": low,
+            "bf16 but router": without(tuple(sorted(ALL - {"router"}))),
+            "bf16 but router + residual": without(
+                tuple(sorted(ALL - {"router", "residual"}))
+            ),
+            "fp32, K/V stored in bf16": fp32(("kv",)),
+            "bf16 into the matmuls, fp32 out": widened("rounded"),
+            "the same, attention in bf16": widened("rounded", ("attention",)),
+            "the same, weights exact": widened("exact"),
+        }
+    label = "wide" if wide else "parts" if parts else "tf32" if tf32 else "fp32"
     keep = out / "whole-exact.npz"
-    truth = dict(np.load(keep)) if tf32 else {}
+    truth = dict(np.load(keep)) if tf32 or wide else {}
     table = {}
     for name, go in arms.items():
         t0 = time.time()
@@ -426,6 +454,15 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
                 truth[pid] = lp
             kl[pid] = float((np.exp(truth[pid]) * (truth[pid] - lp)).sum())
         table[name] = dict(mass=mass, kl=kl)
+        if wide:  # a second draw of the rounding for every prompt
+            table[name]["kl_whole"] = {
+                pid: float(
+                    (
+                        np.exp(truth[pid]) * (truth[pid] - np.array(go(q, ())[0])[0])
+                    ).sum()
+                )
+                for pid, q in suite
+            }
         s, big = (
             [v for k, v in kl.items() if k.startswith(size)]
             for size in ("short", "long")
@@ -435,6 +472,9 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
             flush=True,
         )
         (out / f"whole-{label}.json").write_text(json.dumps(table))
+    if wide:
+        print(f"peak {mx.get_peak_memory() / 1e9:.1f} GB\nDONE", flush=True)
+        return 0
     if not tf32:
         np.savez(keep, **truth)
     # time: whole prompts in spans of 2,048, then the short turn after a restore
@@ -1110,6 +1150,7 @@ def main() -> int:
             "whole",
             "whole-tf32",
             "parts",
+            "wide",
             "handover",
             "handover-tf32",
             "sample",
@@ -1132,6 +1173,8 @@ def main() -> int:
         return ways(a.model, a.out)
     if a.what in ("handover", "handover-tf32"):
         return handover(a.model, a.out, a.what == "handover-tf32")
+    if a.what == "wide":
+        return whole(a.model, a.out, False, wide=True)
     if a.what in ("whole", "whole-tf32", "parts"):
         return whole(a.model, a.out, a.what != "whole", a.what == "parts")
     if a.what in ("sample", "suite"):

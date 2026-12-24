@@ -173,6 +173,53 @@ class Mixed:
         self.rounded = [Rounded(layer) for layer in self.layers]
         self.low_now: frozenset = frozenset()
 
+    def wide_matmuls(self, mode: str | None) -> None:
+        """Every quantized matmul of a float32 module as a tensor-unit kernel could do it at the bf16 price: bf16 input, float32 sum, NOT rounded.
+
+        ``rounded``: weights dequantized to bf16 as MLX's bf16 kernel does; ``exact``: weights in float32; None: MLX's own. This emulates the
+        arithmetic (it is slow); bf16 modules (``Low``) keep MLX's kernels."""
+        import mlx.nn as nn
+
+        mx, bf, fp = self.mx, self.mx.bfloat16, self.mx.float32
+        switch = next(
+            type(spot[2].up_proj)
+            for (cls, _), spots in self.places.items()
+            if cls == "experts"
+            for spot in spots
+        )
+        if not hasattr(self, "_calls"):
+            self._calls = {c: c.__call__ for c in (nn.QuantizedLinear, switch)}
+        linear, gather = self._calls[nn.QuantizedLinear], self._calls[switch]
+
+        def weights(m):
+            t = bf if mode == "rounded" else fp
+            return mx.dequantize(
+                m.weight,
+                m.scales.astype(t),
+                m.biases.astype(t),
+                group_size=m.group_size,
+                bits=m.bits,
+            ).astype(fp)
+
+        def one(m, x):
+            if x.dtype != fp:
+                return linear(m, x)
+            y = x.astype(bf).astype(fp) @ weights(m).T
+            return y + m["bias"] if "bias" in m else y
+
+        def many(m, x, indices, sorted_indices=False):
+            if x.dtype != fp:
+                return gather(m, x, indices, sorted_indices=sorted_indices)
+            return mx.gather_mm(
+                x.astype(bf).astype(fp),
+                weights(m).swapaxes(-1, -2),
+                rhs_indices=indices,
+                sorted_indices=sorted_indices,
+            )
+
+        nn.QuantizedLinear.__call__ = one if mode else linear
+        switch.__call__ = many if mode else gather
+
     def _to(self, x, dtype):
         mx = self.mx
         if isinstance(x, mx.array):
