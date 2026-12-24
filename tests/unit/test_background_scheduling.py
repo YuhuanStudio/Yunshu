@@ -433,7 +433,7 @@ def test_a_row_that_cannot_start_again_ends_with_the_retryable_error(
 
 def test_one_background_row_is_given_up_at_a_time_newest_first(runner, monkeypatch):
     def wait(self, held, active):
-        holding = [j for j in self._driver_jobs.values() if not self._paused(j)]
+        holding = [j for j in self._driver_jobs.values() if not vbr._gave_way(j)]
         hold = held.priority >= 0 and len(holding) > 1
         held.stats.queue_reason = "memory" if hold else None
         return hold
@@ -447,7 +447,7 @@ def test_one_background_row_is_given_up_at_a_time_newest_first(runner, monkeypat
     runner._submit(chat)
     for _ in range(3):
         runner._drive_slice(resubmit=False)
-    assert runner._paused(new) and not runner._paused(old)
+    assert vbr._gave_way(new) and not vbr._gave_way(old)
     assert chat.stats.generated == 2
 
 
@@ -460,7 +460,7 @@ def test_held_chat_takes_the_memory_of_another_models_background_row(
     chat.stats.queue_reason = "memory"
     other_runner._pending.append(chat)
     runner._drive_slice(resubmit=False)
-    assert runner._paused(bg) and not runner.holds_background()
+    assert vbr._gave_way(bg) and not runner.holds_background()
 
 
 def test_requeued_row_carries_its_guide_once(runner):
@@ -531,7 +531,7 @@ def test_the_next_row_is_given_up_only_after_a_new_host_reading(
     with presence.hold():
         for _ in range(4):
             runner._drive_slice(resubmit=False)
-    assert [runner._paused(j) for j in rows] == [False, True]
+    assert [vbr._gave_way(j) for j in rows] == [False, True]
 
 
 def test_only_rows_are_work_in_progress_not_waiting_requests(runner, presence):
@@ -814,7 +814,7 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
     ledger.admit, ledger.areclaim = admit, nothing_to_reclaim
     with presence.enter():
         async with ledger.request("image", 1 << 30):
-            assert runner._paused(bg) and not presence.memory_wanted()
+            assert vbr._gave_way(bg) and not presence.memory_wanted()
 
 
 def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence):
@@ -862,7 +862,7 @@ def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence
     assert first > vbr.time.monotonic()
     assert ask(chat) is CHUNK_WAIT and rows[id(chat)].memory_wait_until >= first
     runner._drive_slice(resubmit=False)
-    assert runner._paused(bg) and not presence.memory_wanted()
+    assert vbr._gave_way(bg) and not presence.memory_wanted()
     assert ask(chat) is None and not rows[id(chat)].memory_wait_until
 
     runner._chunk_short = True

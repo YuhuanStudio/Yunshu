@@ -1741,7 +1741,7 @@ class BatchRunner(SliceHost):
                 if device_failure(exc):
                     source.recovery.saw(exc)
                 job.driver = target
-                if not (device_failure(exc) and self._paused(job)):
+                if not (device_failure(exc) and _gave_way(job)):
                     target.remove(job, failed=True)
                     self._driver_jobs.pop(id(job), None)
                     self._emit(job, exc)
@@ -2721,7 +2721,7 @@ class BatchRunner(SliceHost):
         gate = self.memory_gate
         total = 0
         for j in running:
-            if j.mem_est and not self._paused(j):
+            if j.mem_est and not _gave_way(j):
                 done = (
                     max(
                         0,
@@ -3716,18 +3716,11 @@ class BatchRunner(SliceHost):
     def holds_background(self) -> bool:
         """A background request holds memory here (``PRESENCE`` asks every runner): a row that is not paused, or a restore."""
         return any(
-            POLICY.is_background(j.priority) and not self._paused(j)
+            POLICY.is_background(j.priority) and not _gave_way(j)
             for j in list(self._driver_jobs.values())
         ) or any(
             POLICY.is_background(j.priority) and "_restore_ticket" in j.__dict__
             for j in list(self._pending)
-        )
-
-    def _paused(self, job: _Job) -> bool:
-        """The row gave its memory up and waits (``recovery.py``)."""
-        recovery = getattr(job.driver, "recovery", None)
-        return recovery is not None and any(
-            r.req.handle is job for r in list(recovery.paused)
         )
 
     def background_bytes(self) -> int:
@@ -3785,7 +3778,7 @@ class BatchRunner(SliceHost):
         rows = [
             j
             for j in self._driver_jobs.values()
-            if POLICY.is_background(j.priority) and not self._paused(j)
+            if POLICY.is_background(j.priority) and not _gave_way(j)
         ]
         if not rows or not PRESENCE.take_yield():
             return
@@ -4292,6 +4285,14 @@ def _stage_standing(group: Any, job: Any, caches: list, *, copy: bool = False) -
     offer(reply[:n], rows, extra_hash=salt)
     logger.info("decode cache standing after its store: %d tokens", n)
     return True
+
+
+def _gave_way(job: Any) -> bool:
+    """The job's row gave its memory up and waits (``recovery.py``)."""
+    recovery = getattr(getattr(job, "driver", None), "recovery", None)
+    return recovery is not None and any(
+        r.req.handle is job for r in list(recovery.paused)
+    )
 
 
 def _priority_now(job: _Job) -> int:

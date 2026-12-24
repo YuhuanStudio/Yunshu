@@ -170,6 +170,7 @@ def test_a_paused_row_continues_with_the_same_tokens(
     monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
     monkeypatch.setattr(br.PRESENCE, "YIELD_EVERY_S", 0.0)
+    monkeypatch.setattr(br, "MOVE_EVERY_S", 0.0)
 
     def all_runs(runner, tokenizer):
         executor, runner._executor = runner._executor, None  # slices are driven here
