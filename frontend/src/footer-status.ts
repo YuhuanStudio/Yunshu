@@ -167,7 +167,7 @@ export function footerPills(input: FooterInput): FooterPill[] {
         ? `${first} +${loaded.length - 1}`
         : first
       : undefined,
-    tone: !paused ? "success" : paused.wait_s ? "neutral" : "warning",
+    tone: paused ? "neutral" : "success",
     dot: true,
     help: paused
       ? pauseText(status)

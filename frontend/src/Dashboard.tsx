@@ -77,6 +77,7 @@ import { isCalm } from "./outage-view";
 import {
   FoldSection,
   HealthLine,
+  NoValue,
   SpeedPair,
   StateStrip,
   TotalsLine,
@@ -764,7 +765,10 @@ export function Dashboard({
                   >
                     <span className="text-foreground">
                       {online
-                        ? (status?.state ?? t("overview.status.connected"))
+                        ? status && has(`diagnostics.state.${status.state}`)
+                          ? // i18n-keys: diagnostics.state.
+                            tr(`diagnostics.state.${status.state}`)
+                          : (status?.state ?? t("overview.status.connected"))
                         : engine.phase === "connecting"
                           ? t("overview.status.connecting")
                           : engine.outage.kind === "paused"
@@ -839,11 +843,7 @@ export function Dashboard({
                   value={
                     <span title={t("overview.tip.ttft")}>
                       {ttft.median == null ? (
-                        <EmptyValue
-                          className="text-base font-semibold"
-                          data-testid="ttft-none"
-                          label={<>{t("overview.stats.noneYet")}</>}
-                        />
+                        <NoValue testId="ttft-none" />
                       ) : (
                         <StatValue text={formatMs(ttft.median)} />
                       )}
@@ -851,8 +851,12 @@ export function Dashboard({
                   }
                   subtext={
                     ttft.median == null
-                      ? t("overview.stats.ttftFills")
-                      : ttftWindow(ttft, recentRequests.supported === true, formatMs)
+                      ? t("overview.stats.noneYet")
+                      : ttftWindow(
+                          ttft,
+                          recentRequests.supported === true,
+                          formatMs,
+                        )
                   }
                 />
                 <StatCard
@@ -869,20 +873,17 @@ export function Dashboard({
                       }
                     >
                       {hit.pct == null ? (
-                        <EmptyValue
-                          className="text-base font-semibold"
-                          data-testid="hit-none"
-                          label={<>{t("overview.stats.noneYet")}</>}
-                        />
+                        <NoValue testId="hit-none" />
                       ) : (
                         `${number(hit.pct, 0)}%`
                       )}
                     </span>
                   }
-                  subtext={prefixHitWindow(
-                    hit,
-                    recentRequests.supported === true,
-                  )}
+                  subtext={
+                    hit.pct == null
+                      ? t("overview.stats.noneYet")
+                      : prefixHitWindow(hit, recentRequests.supported === true)
+                  }
                 />
                 <StatCard
                   compact

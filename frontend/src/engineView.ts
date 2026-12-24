@@ -378,7 +378,7 @@ export function livePill(
     return {
       phase: t("shell.engine.live.paused"),
       detail: "",
-      tone: status.serving_paused.wait_s ? "neutral" : "away",
+      tone: "neutral",
     };
   // A model that is loading is work the engine is doing: never "idle".
   const loading = status.models.find((m) => m.loading);

@@ -5,7 +5,6 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-  EmptyValue,
   HeldText,
   HugWidth,
   StatusIndicator,
@@ -127,8 +126,22 @@ export function StateStrip({
     >
       {header}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <p
+          className="min-h-6 min-w-0 flex-1 truncate text-sm tabular-nums max-sm:h-auto max-sm:min-h-10 max-sm:basis-full max-sm:whitespace-normal max-sm:[display:-webkit-box] max-sm:[-webkit-box-orient:vertical] max-sm:[-webkit-line-clamp:2]"
+          data-testid="state-strip-detail"
+        >
+          {left}
+        </p>
+        <Slot
+          ch={22}
+          align="right"
+          className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden"
+        >
+          <HeldText text={right} />
+        </Slot>
         <ul
-          className="-ml-2 flex shrink-0 items-center gap-0.5 max-sm:w-full max-sm:justify-between"
+          // the place is kept: a request that starts moves nothing
+          className={`-mr-2 flex shrink-0 items-center gap-0.5 max-sm:-ml-2 max-sm:mr-0 ${a && a.phase !== "idle" ? "" : "invisible"}`}
           aria-label={t("overview.strip.aria")}
         >
           {order.map((id) => {
@@ -150,21 +163,17 @@ export function StateStrip({
             );
           })}
         </ul>
-        <p
-          className="min-h-6 min-w-0 flex-1 truncate text-sm tabular-nums max-sm:h-auto max-sm:min-h-10 max-sm:basis-full max-sm:whitespace-normal max-sm:[display:-webkit-box] max-sm:[-webkit-box-orient:vertical] max-sm:[-webkit-line-clamp:2]"
-          data-testid="state-strip-detail"
-        >
-          {left}
-        </p>
-        <Slot
-          ch={22}
-          align="right"
-          className="min-w-0 truncate text-xs text-muted-foreground max-sm:hidden"
-        >
-          <HeldText text={right} />
-        </Slot>
       </div>
     </Card>
+  );
+}
+
+/** A figure nobody measured yet: a quiet dash; the card's second line gives the reason. */
+export function NoValue({ testId }: { testId: string }) {
+  return (
+    <span className="text-muted-foreground" data-testid={testId}>
+      —
+    </span>
   );
 }
 
@@ -194,24 +203,8 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
         label={term}
         value={
           headline.value == null ? (
-            // Nothing decoded: say why in words, not "— tok/s".
-            <EmptyValue
-              className="min-w-0 break-words text-base font-semibold"
-              data-testid={testId + "-none"}
-              label={
-                <>
-                  {testId === "speed-prefill"
-                    ? // The prefill tile says its own reason (all from cache, prefilling now), never a decode message.
-                      (headline.short ??
-                      (status.requests.active > 0
-                        ? t("overview.speed.running")
-                        : t("overview.speed.prefillNone")))
-                    : status.requests.active === 0
-                      ? t("overview.speed.notYet")
-                      : t("overview.speed.notStarted")}
-                </>
-              }
-            />
+            // The same quiet dash in every card; the line below says why.
+            <NoValue testId={testId + "-none"} />
           ) : (
             <HugWidth>
               <span className="tabular-nums">
@@ -236,33 +229,28 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
               data-testid={testId + "-label"}
               title={headline.note || undefined}
             >
-              {[
-                headline.label,
-                headline.kind === "last" && status.last
-                  ? t("overview.stats.ageShort", {
-                      age: elapsed(
-                        Math.max(0, Date.now() / 1000 - status.last.t),
-                      ),
-                    })
-                  : null,
-                headline.note &&
-                !(
-                  testId === "speed-prefill" &&
-                  headline.value == null &&
-                  headline.short
-                ) &&
-                headline.kind !== "live" &&
-                (headline.kind !== "last" || status.requests.active > 0)
-                  ? (headline.short ?? headline.note)
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+              {headline.value == null
+                ? headline.short || headline.note
+                : [
+                    headline.label,
+                    headline.kind === "last" && status.last
+                      ? t("overview.stats.ageShort", {
+                          age: elapsed(
+                            Math.max(0, Date.now() / 1000 - status.last.t),
+                          ),
+                        })
+                      : null,
+                    headline.kind === "last" && status.requests.active > 0
+                      ? (headline.short ?? headline.note)
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
             </div>
             {testId === "speed-decode" && (
               <div className="break-keep [overflow-wrap:anywhere]">
                 {windowMean == null
-                  ? t("overview.speed.windowNone", { s: Math.round(f.windowS) })
+                  ? "\u00a0"
                   : `${windowText} ${fixed(windowMean)}`}
               </div>
             )}
@@ -386,13 +374,10 @@ export function HealthLine({
             .map((r) => tr(`overview.health.reason.${r.code}`, r.vars))
             .join(t("overview.health.sep")) +
           (more > 0 ? t("overview.health.more", { n: more }) : "");
-  const lent = reasons[0]?.code === "servingLent",
-    servingPaused =
-      !away &&
-      !checking &&
-      reasons.some(
-        (r) => r.code === "servingPaused" || r.code === "servingLent",
-      );
+  const servingPaused =
+    !away &&
+    !checking &&
+    reasons.some((r) => r.code === "servingPaused" || r.code === "servingLent");
   const target = reasons[0] ? HEALTH_TARGET[reasons[0].code] : null;
   return (
     <div
@@ -410,7 +395,7 @@ export function HealthLine({
                 ? "neutral"
                 : "online"
               : level === "watch"
-                ? lent
+                ? servingPaused
                   ? "neutral"
                   : "away"
                 : "offline"
