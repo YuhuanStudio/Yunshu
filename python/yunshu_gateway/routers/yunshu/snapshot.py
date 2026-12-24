@@ -227,6 +227,9 @@ def _models(
                     fish_audio_notice(fish_path) if fish_path else None
                 )
                 rows[-1]["memory"] = _model_memory(e.engine, e.estimated_bytes)
+                # drafting mode now, and whether it was measured here (spec_calibrate)
+                state = getattr(e.engine, "spec_state", None)
+                rows[-1]["speculative"] = state() if callable(state) else None
                 # why its next first token may be slow: {at, by, bytes_at_most}
                 rows[-1]["memory_taken"] = manager.taken_from(e)
                 # an agent runs its tools: this idle model is unloaded last for so long yet

@@ -982,6 +982,23 @@ class BatchRunner(SliceHost):
     # - The runner owns admission (memory gate, prefix single-flight, background rows waiting for
     #   interactive ones), the stats and the delivery queues; the driver owns the GPU work.
 
+    #: requests do not draft (the measured or remembered verdict is plain decode); read when a job is made, so a
+    #: change never touches a reply that is running
+    drafting_off = False
+    #: the cancel event of the head-against-plain pass in progress
+    calibration_cancel: Any = None
+
+    def _drafting(self, allow_draft: bool, cancel_event: Any) -> bool:
+        """Whether the job being made drafts. A head-against-plain pass (spec_calibrate) gives way to any other
+        job, and only it drafts while drafting is off."""
+        measuring = self.calibration_cancel
+        own = measuring is not None and cancel_event is measuring
+        if measuring is not None and not own:
+            measuring.set()
+        return bool(
+            allow_draft and self.drafter is not None and (own or not self.drafting_off)
+        )
+
     def _new_job(
         self,
         input_ids,
@@ -1056,7 +1073,7 @@ class BatchRunner(SliceHost):
         # A row may draft when the engine built a drafter; the driver decides per row (``driver_allow_draft``
         # below, then ``RoundDriver.add``) which request kinds draft: sampled rows draw from a position-keyed
         # sampler, so accepting a draft equals what serial sampling would have produced (keyed_sampling).
-        use_draft = bool(allow_draft and self.drafter is not None)
+        use_draft = self._drafting(allow_draft, cancel_event)
         if logprobs:
             processors.append(Fp32LogitsProcessor())
         budget = None
