@@ -117,6 +117,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Console: Diagnostics shows long waits, slower paths and memory lent to outside jobs, and a row with a problem links to where it is put right; a new admin key is used with one click; a console run from source says when its build is stale; download history survives a restart.
 - The request timeline shows media preparation and the decode up to the last token.
 - `YUNSHU_REPEAT_STOP_TOKENS` (off by default) ends a reply that keeps repeating one block, with `x_yunshu.stopped_by: repeat`.
+- `/v1/images/edits` takes `mask` for Z-Image: the transparent areas are painted anew, the rest is kept.
+- Picture LoRAs in PEFT / diffusers key names and LyCORIS LoKr files are read.
 
 ### Changed
 
@@ -216,6 +218,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A picture generation stops when its client leaves, a failed image stream says so, and a picture sent over Realtime reaches a vision model.
 - Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
 - An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
+- LoRA and ControlNet files are looked for in the models directory and beside the model, not in a `models` folder under the working directory.
+- A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
 
 ### Security
 
