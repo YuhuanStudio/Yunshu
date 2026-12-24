@@ -89,6 +89,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- Qwen-Image-2.1 and -2.1-Turbo: inpainting with `mask`, image to image with `denoise_strength`, negative prompt and
+  guidance (not Turbo), ControlNet-Union, and LoRA / LoKr adapters.
 - Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
 
 - LM Studio's REST API (`/api/v0/*`, `/api/v1/models`, `/api/v1/chat`) for clients written against it.

@@ -62,8 +62,14 @@ def resolve_lora_file(name: str, dirs: list[Path]) -> Path:
     raise ValueError(f"LoRA '{name}' was not found (looked in: {_looked_in(dirs)})")
 
 
-def resolve_controlnet_file(dirs: list[Path]) -> Path:
+def resolve_controlnet_file(dirs: list[Path], family: str = "z-image") -> Path:
+    """The ControlNet weights for ``family`` (``z-image`` or ``qwen``), which the file name must say; a Z-Image
+    model also takes a file that names no family."""
     files = [p for p in _safetensors_in(dirs) if "controlnet" in p.name.lower()]
+    named = [p for p in files if family in p.name.lower().replace("_", "-")]
+    if not named and family == "z-image":
+        named = [p for p in files if "qwen" not in p.name.lower()]
+    files = named
     if not files:
         raise ValueError(
             f"no ControlNet weights (*controlnet*.safetensors) in: {_looked_in(dirs)}"
