@@ -134,43 +134,53 @@ def transcribe_live(port: int, model: str, pcm: bytes) -> dict:
 
 
 class Chat:
-    """A long streamed reply in a thread; ``marks`` are (time, characters)."""
+    """Streamed replies one after another in a thread, so the chat model keeps decoding; ``marks`` are
+    (time, characters)."""
 
-    def __init__(self, base: str, model: str):
+    def __init__(self, base: str, model: str, label: str):
         self.marks: list[tuple[float, int]] = []
         self.stop = threading.Event()
-        body = {
-            "model": model,
-            "stream": True,
-            "max_tokens": 6000,
-            "chat_template_kwargs": {"enable_thinking": False},
-            "temperature": 0,
-            "messages": [
-                {"role": "user", "content": "Write the numbers 1 to 2000 in words."}
-            ],
-        }
-        self._req = urllib.request.Request(
-            base + "/v1/chat/completions",
-            data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json"},
-        )
+        self.replies = 0
+        self._base, self._model, self._label = base, model, label
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
     def _run(self) -> None:
-        with urllib.request.urlopen(self._req, timeout=600) as r:
-            for line in r:
-                if self.stop.is_set():
-                    return
-                if not line.startswith(b"data: {"):
-                    continue
-                for c in json.loads(line[6:]).get("choices", []):
-                    d = c.get("delta", {})
-                    n = len(
-                        (d.get("content") or "") + (d.get("reasoning_content") or "")
-                    )
-                    if n:
-                        self.marks.append((time.time(), n))
+        while not self.stop.is_set():
+            self.replies += 1
+            body = {
+                "model": self._model,
+                "stream": True,
+                "max_tokens": 4000,
+                "temperature": 0,
+                "chat_template_kwargs": {"enable_thinking": False},
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": f"Tell a very long story, number {self.replies} "
+                        f"of the {self._label} set, about a journey by river.",
+                    }
+                ],
+            }
+            req = urllib.request.Request(
+                self._base + "/v1/chat/completions",
+                data=json.dumps(body).encode(),
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=600) as r:
+                for line in r:
+                    if self.stop.is_set():
+                        return
+                    if not line.startswith(b"data: {"):
+                        continue
+                    for c in json.loads(line[6:]).get("choices", []):
+                        d = c.get("delta", {})
+                        n = len(
+                            (d.get("content") or "")
+                            + (d.get("reasoning_content") or "")
+                        )
+                        if n:
+                            self.marks.append((time.time(), n))
 
     def wait_first(self) -> None:
         end = time.time() + 600
@@ -285,7 +295,7 @@ def main(argv: list[str]) -> int:
                 got.pop("window")
                 print("ALONE", name, json.dumps(got), flush=True)
             for name in (voxtral, asr, whisper):
-                reply = Chat(server.base, chat)
+                reply = Chat(server.base, chat, name)
                 try:
                     reply.wait_first()
                     t0 = time.time()
@@ -295,6 +305,7 @@ def main(argv: list[str]) -> int:
                     start, stop = got.pop("window")
                     # a reply that ended early would read as a stalled one
                     reply.wait_alive(stop)
+                    got["chat_replies"] = reply.replies
                     got["chat_chars_per_s"] = {
                         "alone": alone,
                         "during_speech": rate_between(reply.marks, start, stop),
