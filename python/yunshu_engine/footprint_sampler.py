@@ -41,21 +41,6 @@ class _RusageV2(ctypes.Structure):
     ]
 
 
-def return_freed_heap() -> int:
-    """Give the pages of freed heap memory back to macOS; the bytes returned. The allocator keeps them for the next request, and
-    until then they count for this process and against ``--max-memory``: 0.8 to 1.0 GiB after a few models came and went."""
-    try:
-        libc = ctypes.CDLL(None)
-        relief = libc.malloc_zone_pressure_relief
-        relief.restype, relief.argtypes = (
-            ctypes.c_size_t,
-            [ctypes.c_void_p, ctypes.c_size_t],
-        )
-        return int(relief(None, 0))
-    except (OSError, AttributeError):  # not macOS
-        return 0
-
-
 def self_footprint_bytes() -> int:
     """phys_footprint of this process in bytes (0 when unavailable, e.g. not macOS)."""
     try:

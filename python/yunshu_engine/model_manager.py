@@ -36,7 +36,6 @@ from typing import TYPE_CHECKING, Any
 import mlx.core as mx
 
 from .arch.formats import engine_kind
-from .footprint_sampler import return_freed_heap
 from .idle_memory import gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -84,6 +83,9 @@ LEAST_LOSS_MODELS = 10  # all sets of so many are tried
 FIRST_REQUEST_BYTES = int(1.5 * GIB)
 # The least of these: a person's load is not kept waiting for more before anybody knows what this model needs.
 FIRST_REQUEST_LEAST = GIB // 2
+# What may still be counted when an unload is over: other work of the process moves its footprint, too. The late part is a
+# fixed amount (1.5 GiB, 12-24), whatever the size of the model, so this is no share of it.
+STILL_COUNTED_BYTES = GIB // 4
 
 
 logger = logging.getLogger(__name__)
@@ -465,11 +467,13 @@ class _Evictor:
             victim = m._find_lru_victim(exclude_model_id=exclude)
             if victim is None or not await m._unload_model_locked(victim.model_id):
                 return None
+            await m._settled()
             return victim.model_id
         async with m._lock:
             victim = m._find_lru_victim(exclude_model_id=exclude)
             if victim is None or not await m._unload_model_locked(victim.model_id):
                 return None
+            await m._settled()
             return victim.model_id
 
 
@@ -663,6 +667,8 @@ class ModelManager:
     ) -> None:
         # The one memory ledger of the process: weights leases, the residency budget, the pressure / eviction policy.
         self._ledger = get_ledger()
+        # what the process holds once the models that just left are off it; None: nothing is awaited
+        self._footprint_goal: int | None = None
         self._sparing = 0.0  # when idle models were last asked to go for a request
         self.max_memory_bytes = max_memory_bytes  # None = unlimited
         self.kv_reserve_ratio = kv_reserve_ratio
@@ -923,6 +929,7 @@ class ModelManager:
             if await self._unload_model_locked(e.model_id):
                 self._eviction_stats["pressure_evictions"] += 1
                 gone.append(e.model_id)
+        await self._settled()
         if gone:
             logger.warning(
                 "Unloaded %s: the first request of '%s' needs %.2f GiB more",
@@ -1248,7 +1255,11 @@ class ModelManager:
         false "unloaded" when the unload was actually a no-op/refusal.
         """
         async with self._lock:
-            return await self._unload_model_locked(model_id, force=force)
+            left = await self._unload_model_locked(model_id, force=force)
+            if force:
+                self._footprint_goal = None  # the server stops
+            await self._settled()
+            return left
 
     async def _unload_model_locked(self, model_id: str, force: bool = False) -> bool:
         """Internal unload — caller MUST hold self._lock. Returns True if unloaded.
@@ -1305,9 +1316,46 @@ class ModelManager:
         notify_state_change()
 
         pre_unload_active = mx.get_active_memory()
-        pre_unload_footprint = process_footprint()
-        estimated_bytes = entry.estimated_bytes
+        if self._footprint_goal is None:
+            self._footprint_goal = process_footprint()
+        try:
+            settled = await self._stop_engine(entry, pre_unload_active)
+            self._footprint_goal -= max(0, pre_unload_active - mx.get_active_memory())
+        except BaseException:
+            self._footprint_goal = None  # nobody waits for it
+            raise
+        finally:
+            # also when the caller is cancelled in here: the model is gone, nobody would release its memory again
+            self._ledger.model_left()
+            HostAdmission.forget_all()  # whoever waits for this memory reads it now
+            if entry.lease is not None:
+                entry.lease.release()
+                entry.lease = None
 
+        logger.info(
+            f"Unloaded model {model_id} "
+            f"(freed: {(pre_unload_active - mx.get_active_memory()) / (1 << 30):.1f}GB, "
+            f"settled: {settled})"
+        )
+        return True
+
+    async def _settled(self) -> None:
+        """After one or more unloads: until macOS has taken their buffers off this process, by which the models' limit
+        counts. It does so a moment after MLX has let go: 1.5 GiB 0.5 s later (12-24)."""
+        until = time.monotonic() + SETTLE_S
+        try:
+            while (
+                self._footprint_goal is not None
+                and process_footprint() > self._footprint_goal + STILL_COUNTED_BYTES
+                and time.monotonic() < until
+            ):
+                await asyncio.sleep(0.05)
+        finally:
+            self._footprint_goal = None
+
+    async def _stop_engine(self, entry: ModelEntry, pre_unload_active: int) -> bool:
+        """Stop the engine of a model that leaves and wait until MLX has let its buffers go; whether it has."""
+        model_id, estimated_bytes = entry.model_id, entry.estimated_bytes
         if entry.engine is not None:
             # Release model ownership in ModelRegistry
             try:
@@ -1385,7 +1433,6 @@ class ModelManager:
                     logger.warning("restoring upstream patches failed", exc_info=True)
             mx.synchronize()
             mx.clear_cache()
-            return_freed_heap()
 
         await loop.run_in_executor(self._get_mlx_executor(), _release_gpu_state)
 
@@ -1406,28 +1453,7 @@ class ModelManager:
                 self._get_mlx_executor(),
                 lambda: (mx.synchronize(), mx.clear_cache()),
             )
-
-        # macOS takes the buffers off this process a moment later, and the models' limit counts by the process
-        freed = max(0, pre_unload_active - mx.get_active_memory())
-        until = time.monotonic() + SETTLE_S
-        while (
-            pre_unload_footprint - process_footprint() < 0.8 * freed
-            and time.monotonic() < until
-        ):
-            await asyncio.sleep(0.05)
-
-        # before the lease goes: whoever waits for this memory reads it now
-        HostAdmission.forget_all()
-        if entry.lease is not None:
-            entry.lease.release()
-            entry.lease = None
-
-        logger.info(
-            f"Unloaded model {model_id} "
-            f"(freed: {(pre_unload_active - mx.get_active_memory()) / (1 << 30):.1f}GB, "
-            f"settled: {settled})"
-        )
-        return True
+        return settled
 
     def _refuse_what_never_fits(self, entry: ModelEntry, needed: int) -> None:
         """``MemoryError`` when the load would not fit even with every other model gone that may go while the request that
@@ -1600,9 +1626,11 @@ class ModelManager:
         for n, e in enumerate(victims):
             # it refuses (and frees nothing) for an engine it cannot prove idle: a request came meanwhile
             if not await self._unload_model_locked(e.model_id):
+                await self._settled()
                 return f"'{e.model_id}' is in use again"
             kind = "budget" if n < by_budget else "slot" if n < take else "pressure"
             self._eviction_stats[f"{kind}_evictions"] += 1
+        await self._settled()
         return None
 
     def _end_if_given_up(self, entry: ModelEntry) -> None:
@@ -1921,6 +1949,7 @@ class ModelManager:
                 if await self._unload_model_locked(e.model_id):
                     gone.append(e.model_id)
                     self._eviction_stats["pressure_evictions"] += 1
+            await self._settled()
         if gone:
             logger.warning(
                 "Unloaded %s: a request needs %.1f GiB more",
@@ -1947,6 +1976,7 @@ class ModelManager:
             # can refuse). Returning victim.model_id on a refusal was a false positive.
             if not await self._unload_model_locked(victim.model_id):
                 return None
+            await self._settled()
             return victim.model_id
 
     def console_impact(self, model_id: str) -> dict:
@@ -2102,6 +2132,7 @@ class ModelManager:
                     continue
                 if await self._unload_model_locked(entry.model_id):
                     unloaded.append(entry.model_id)
+            await self._settled()
         return unloaded
 
     @property

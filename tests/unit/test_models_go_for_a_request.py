@@ -615,18 +615,6 @@ def test_what_does_not_come_back_is_waited_for_a_moment_only(
 
 
 @ways
-def test_freed_heap_is_given_back_before_a_request_is_refused(mac, way, monkeypatch):
-    """The allocator keeps freed pages until it is asked for them: waiting alone brings nothing."""
-    mac.add("mine", 6 * GB)
-    mac.add("other", 4 * GB, pinned=True)
-    mac.late = 3 * GB
-    monkeypatch.setattr(
-        memory_ledger, "return_freed_heap", lambda: setattr(mac, "late", 0)
-    )
-    assert asyncio.run(_with_manager(mac, way(mac, 5 * GB))) == 6 * GB
-
-
-@ways
 def test_mlxs_own_cache_is_no_memory_on_its_way(mac, way):
     """It is counted as free already: what does not fit beside it is refused at once."""
     mac.add("mine", 6 * GB)
@@ -638,69 +626,119 @@ def test_mlxs_own_cache_is_no_memory_on_its_way(mac, way):
     assert time.monotonic() - t < 0.6
 
 
-def test_a_load_gives_back_the_heap_its_files_left(monkeypatch):
-    """After the files are read, and before anyone reads the memory for the load's own request."""
-    seen = []
-    monkeypatch.setattr(memory_ledger, "return_freed_heap", lambda: seen.append("heap"))
-    ledger = MemoryLedger(
-        read=lambda: HostMemory(128 * GB, 64 * GB, 0, 1),
-        working_set=lambda: None,
-        active_bytes=lambda: 0,
-    )
-    with ledger.loading("model:m", GB, lambda said: None) as lease:
-        lease.read(lambda: seen.append("read"))
-    assert seen == ["read", "heap"]
+@ways
+def test_the_moment_is_counted_from_the_model_that_left_last(mac, way, monkeypatch):
+    """The request has waited longer than that for the unload itself; what is late comes after it."""
+    monkeypatch.setattr(memory_ledger, "SETTLE_S", 0.3)
+    mac.add("mine", 6 * GB)
+    mac.add("idle", 8 * GB)
+    mac.slow = 0.5
+    real = mac.manager._unload_model_locked
+
+    async def unload(model_id, force=False):
+        gone = await real(model_id)
+        mac.late = int(1.5 * GB)
+        mac.ledger.model_left()
+        asyncio.get_running_loop().call_later(0.2, lambda: setattr(mac, "late", 0))
+        return gone
+
+    monkeypatch.setattr(mac.manager, "_unload_model_locked", unload)
+    # fits once the late part is gone: 10 GiB are free then, 8.5 before
+    assert asyncio.run(_with_manager(mac, way(mac, int(8.5 * GB)))) == 10 * GB
+    assert mac.gone == ["idle"]
 
 
-def test_freed_heap_is_given_back():
-    """The call is there on this macOS, and what it says is what the process loses."""
-    import ctypes
+class _Process:
+    """A process whose models leave its footprint ``late_s`` after MLX has let them go."""
 
-    from yunshu_engine.footprint_sampler import return_freed_heap, self_footprint_bytes
-
-    return_freed_heap()
-    libc = ctypes.CDLL(None)
-    libc.malloc.restype, libc.malloc.argtypes = ctypes.c_void_p, [ctypes.c_size_t]
-    libc.free.argtypes = [ctypes.c_void_p]
-    size = 48 << 20
-    held = [libc.malloc(size) for _ in range(8)]
-    for p in held:
-        ctypes.memset(p, 1, size)
-    for p in held:
-        libc.free(p)
-    before = self_footprint_bytes()
-    given = return_freed_heap()
-    assert given >= 0 and self_footprint_bytes() <= before - given + (32 << 20)
-
-
-def test_an_unload_ends_when_its_memory_is_back(monkeypatch):
-    """The next request is judged by the process, and the buffers leave it after MLX has let go."""
-    manager = ModelManager(max_memory_bytes=None, kv_reserve_ratio=0.0)
-    manager.register_model(
-        "m", "/x/m", estimated_bytes=GB, model_type=ModelType.EMBEDDING
-    )
-    held, active = [6 * GB], [4 * GB]
-    monkeypatch.setattr(model_manager, "process_footprint", lambda: held[0])
-    monkeypatch.setattr(model_manager.mx, "get_active_memory", lambda: active[0])
-
-    class Stops(Engine):
-        async def stop(self):
-            active[0] = 0
-            asyncio.get_running_loop().call_later(
-                0.3, lambda: held.__setitem__(0, 2 * GB)
+    def __init__(self, monkeypatch, sizes, late=int(1.5 * GB), late_s=0.3):
+        self.manager = ModelManager(max_memory_bytes=None, kv_reserve_ratio=0.0)
+        self.active, self.late, self.events = sum(sizes.values()), 0, []
+        monkeypatch.setattr(model_manager, "process_footprint", self.footprint)
+        monkeypatch.setattr(model_manager.mx, "get_active_memory", lambda: self.active)
+        for name, size in sizes.items():
+            self.manager.register_model(
+                name, "/x/" + name, estimated_bytes=size, model_type=ModelType.EMBEDDING
+            )
+            entry = self.manager._entries[name]
+            entry.is_loaded, entry.engine = True, self._engine(size, late, late_s)
+            entry.lease = SimpleNamespace(
+                release=lambda name=name: self.events.append(name)
             )
 
-    heap = []
-    monkeypatch.setattr(
-        model_manager, "return_freed_heap", lambda: heap.append(active[0])
-    )
-    entry = manager._entries["m"]
-    entry.is_loaded, entry.engine = True, Stops()
-    left = []
-    lease = SimpleNamespace(release=lambda: left.append(held[0]))
-    entry.lease = lease
-    assert asyncio.run(manager.unload_model("m"))
-    assert left == [2 * GB] and heap == [0]
+    def footprint(self):
+        return 2 * GB + self.active + self.late
+
+    def _engine(self, size, late, late_s):
+        process = self
+
+        class Stops(Engine):
+            async def stop(self):
+                process.active -= size
+                process.late += late
+
+                def back():
+                    process.late -= late
+
+                asyncio.get_running_loop().call_later(late_s, back)
+
+        return Stops()
+
+
+@pytest.mark.parametrize("size", [4, 8, 36])
+def test_an_unload_ends_when_its_memory_is_back(monkeypatch, size):
+    """The next request is judged by the process, and the buffers leave it after MLX has let go: as late with a large
+    model as with a small one."""
+    process = _Process(monkeypatch, {"m": size * GB})
+    assert asyncio.run(process.manager.unload_model("m"))
+    assert process.late == 0 and process.events == ["m"]
+
+
+def test_several_unloads_wait_once(monkeypatch):
+    names = ["a", "b", "c", "d"]
+    process = _Process(monkeypatch, dict.fromkeys(names, 4 * GB), late_s=60)
+    manager = process.manager
+    for name in names:
+        manager._entries[name].last_access = 0.0
+        manager._entries[name].keep_alive_s = 1.0
+    t = time.monotonic()
+    assert sorted(asyncio.run(manager.check_ttl())) == names
+    assert 0.9 < time.monotonic() - t < 1.8
+    assert manager._footprint_goal is None
+
+
+def test_several_unloads_are_all_waited_for(monkeypatch):
+    names = ["a", "b", "c"]
+    process = _Process(monkeypatch, dict.fromkeys(names, 4 * GB), late_s=0.4)
+    for name in names:
+        process.manager._entries[name].last_access = 0.0
+        process.manager._entries[name].keep_alive_s = 1.0
+    assert sorted(asyncio.run(process.manager.check_ttl())) == names
+    assert process.late == 0
+
+
+@pytest.mark.parametrize("where", ["in the stop", "in the wait"])
+def test_a_cancelled_unload_releases_the_memory_it_promised(monkeypatch, where):
+    """Its client left: nobody comes back for the lease, and its bytes would count until a restart."""
+    process = _Process(monkeypatch, {"m": 4 * GB}, late_s=60)
+    entry = process.manager._entries["m"]
+    if where == "in the stop":
+
+        async def stop():
+            await asyncio.sleep(60)
+
+        entry.engine.stop = stop
+
+    async def main():
+        task = asyncio.create_task(process.manager.unload_model("m"))
+        await asyncio.sleep(0.2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(main())
+    assert process.events == ["m"] and entry.lease is None
+    assert process.manager._footprint_goal is None
 
 
 def test_nobody_uses_a_reading_from_before_an_unload():

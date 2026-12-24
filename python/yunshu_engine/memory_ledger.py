@@ -39,7 +39,6 @@ from typing import Any, Protocol, cast
 
 from . import settings
 from .apc.shared_budget import SharedBudget
-from .footprint_sampler import return_freed_heap
 from .idle_memory import IdleMemory, gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -157,7 +156,6 @@ class LoadLease(Lease):
         Weights it leaves lazy have no buffer yet and stay promised."""
         before = self._host.active_bytes()
         result = fn()
-        return_freed_heap()  # what reading and converting the files left, before the first request is judged
         with self._host._lock:
             brought = max(0, self._host.active_bytes() - before)
             HostAdmission.forget_all()
@@ -292,6 +290,7 @@ class MemoryLedger:
         footprint: Callable[[], int] = process_footprint,
     ) -> None:
         self._footprint = footprint
+        self._model_left_at = float("-inf")
         self._lock = threading.RLock()
         self._leases: list[Lease] = []
         self._sources: dict[str, _Source] = {}
@@ -591,15 +590,20 @@ class MemoryLedger:
                 self.refusals += 1
         return decision
 
+    def model_left(self) -> None:
+        """A model has been unloaded; macOS takes its buffers off the process a moment later."""
+        self._model_left_at = self._clock()
+
     def _settles(self, decision: Decision, waited_s: float) -> bool:
         """The limit counts what the process holds. What it holds beyond MLX's live buffers may be freed already: a shortage
-        that this could cover is not final for ``SETTLE_S``."""
-        if decision.limit_bytes is None or waited_s >= SETTLE_S:
+        that this could cover is not final for ``SETTLE_S``, counted anew when a model leaves while the request waits."""
+        since_a_model_left = self._clock() - self._model_left_at
+        if (
+            decision.limit_bytes is None
+            or min(waited_s, since_a_model_left) >= SETTLE_S
+        ):
             return False
-        # read before the heap goes back: what that call frees is what the request is asked again for
         beyond = self._footprint() - self.reclaimable_bytes() - self.active_bytes()
-        if waited_s <= 0:
-            return_freed_heap()
         return 0 < decision.short_bytes <= beyond
 
     def _until_models_go(
