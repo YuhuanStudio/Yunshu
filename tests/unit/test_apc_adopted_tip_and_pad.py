@@ -12,16 +12,26 @@ mx = pytest.importorskip("mlx.core")
 from mlx_vlm.models.cache import ArraysCache  # noqa: E402
 from mlx_vlm.models.qwen4_exp.language import QSAKVCache  # noqa: E402
 
+from tests.support import round_driver_dense_support as dense  # noqa: E402
 from tests.support.apc_manager_support import _mgr  # noqa: E402
-from tests.support.failed_step_support import no_recovery  # noqa: E402
 from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.round_driver.driver import (  # noqa: E402
     REFERENCE_HEADROOM_TOKENS,
-    RoundDriver,
     _affordable_headroom,
 )
 
 PREFIX = 32
+
+
+@pytest.fixture(scope="module")
+def model():
+    return dense.tiny_dense()
+
+
+@pytest.fixture
+def driver(model):
+    """The real driver of a tiny model, no row in it: what a release does beside the point of a test is done for real."""
+    return dense.make(model, dense_layer=False)
 
 
 def _row_caches():
@@ -51,20 +61,19 @@ class _Store:
         pass
 
 
-def _capture(row, caches):
-    driver = SimpleNamespace()
-    captured, heads, targets = RoundDriver._capture_point(driver, row, PREFIX, caches)
+def _capture(driver, row, caches):
+    captured, heads, targets = driver._capture_point(row, PREFIX, caches)
     return (PREFIX, captured, heads, targets, "end")
 
 
-def test_the_republished_tip_is_the_state_at_the_adopted_length():
+def test_the_republished_tip_is_the_state_at_the_adopted_length(driver):
     caches = _row_caches()
     rec, qsa = caches
     store = _Store()
     row = SimpleNamespace(
         apc=store, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1
     )
-    row.reference_point = _capture(row, caches)
+    row.reference_point = _capture(driver, row, caches)
     # the row runs on: states assigned into its list, rows written past the prefix, the indexer grows
     rec[0] = mx.full((1, 4, 8), 5.0) + 0
     rec[1] = mx.full((1, 2, 3), 5.0) + 0
@@ -72,7 +81,7 @@ def test_the_republished_tip_is_the_state_at_the_adopted_length():
     qsa.values[..., PREFIX : PREFIX + 4, :] = mx.full((1, 2, 4, 4), 9.0)
     qsa.offset = PREFIX + 4
     qsa.index_keys = mx.concatenate([qsa.index_keys, mx.full((1, 4, 4), 9.0)], 1)
-    RoundDriver._republish_reference(SimpleNamespace(), row, caches)
+    driver._republish_reference(row, caches)
     ids, stored = store.stored
     assert ids == tuple(range(PREFIX))
     s_rec, s_qsa = stored
@@ -82,32 +91,18 @@ def test_the_republished_tip_is_the_state_at_the_adopted_length():
 
 
 @pytest.mark.parametrize("finished", [False, True])
-def test_the_tip_goes_back_only_when_the_row_did_not_finish(finished):
+def test_the_tip_goes_back_only_when_the_row_did_not_finish(driver, finished):
     caches = _row_caches()
     republished = []
     row = SimpleNamespace(
         apc=None, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1
     )
-    row.adopted_point = _capture(row, caches)
+    row.adopted_point = _capture(driver, row, caches)
     row.reference_point, row.finished, row.cache = None, finished, caches
     row.generated, row.slot, row.ngram, row.adapter_bank = 0, None, None, None
     row.faulted = False
-    driver = SimpleNamespace(
-        head=None,
-        rows=[],
-        batch=None,
-        finish_hook=None,
-        recovery=no_recovery(),
-        copy_rows=SimpleNamespace(drop=lambda rows: None),
-        _lazy_ids={},
-        _pending_heads={},
-        dflash=None,
-        layer=SimpleNamespace(
-            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
-        ),
-        _republish_reference=lambda r, c: republished.append(r.reference_point),
-    )
-    RoundDriver._release(driver, [row])
+    driver._republish_reference = lambda r, c: republished.append(r.reference_point)
+    driver._release([row])
     assert len(republished) == (0 if finished else 1)
     assert row.adopted_point is None
     if not finished:
@@ -170,59 +165,32 @@ def test_a_refused_adoption_is_billed_again():
     ],
 )
 def test_a_reference_checkpoint_survives_a_row_that_ends_without_joining(
-    mode, finished, faulted, published
+    driver, mode, finished, faulted, published
 ):
     caches = _row_caches()
     republished = []
     row = SimpleNamespace(
         apc=None, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1
     )
-    row.reference_point = (*_capture(row, caches)[:4], mode)
+    row.reference_point = (*_capture(driver, row, caches)[:4], mode)
     row.adopted_point, row.finished, row.cache = None, finished, caches
     row.generated, row.slot, row.ngram, row.adapter_bank = 0, None, None, None
     row.faulted = faulted
-    driver = SimpleNamespace(
-        head=None,
-        rows=[],
-        batch=None,
-        finish_hook=None,
-        recovery=no_recovery(),
-        copy_rows=SimpleNamespace(drop=lambda rows: None),
-        _lazy_ids={},
-        _pending_heads={},
-        dflash=None,
-        layer=SimpleNamespace(
-            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
-        ),
-        _republish_reference=lambda r, c: republished.append(c),
-    )
-    RoundDriver._release(driver, [row])
+    driver._republish_reference = lambda r, c: republished.append(c)
+    driver._release([row])
     assert len(republished) == int(published)
     assert (row.cache is None) == published
 
 
-def test_a_row_that_leaves_takes_its_id_keyed_entries_with_it():
+def test_a_row_that_leaves_takes_its_id_keyed_entries_with_it(driver):
     row = SimpleNamespace(
         apc=None, mtp_cache=None, req=SimpleNamespace(ids=[1]), salt=1, cache=None
     )
     row.adopted_point = row.reference_point = None
     row.generated, row.slot, row.hslot = 0, None, None
     row.ngram, row.adapter_bank, row.finished, row.faulted = None, None, False, False
-    driver = SimpleNamespace(
-        head=None,
-        rows=[],
-        batch=None,
-        finish_hook=None,
-        recovery=no_recovery(),
-        copy_rows=SimpleNamespace(drop=lambda rows: None),
-        dflash=None,
-        layer=SimpleNamespace(
-            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
-        ),
-        _lazy_ids={id(row): True},
-        _pending_heads={id(row): object()},
-    )
-    RoundDriver._release(driver, [row])
+    driver._lazy_ids[id(row)], driver._pending_heads[id(row)] = True, object()
+    driver._release([row])
     assert not driver._lazy_ids and not driver._pending_heads
 
 
@@ -237,43 +205,25 @@ def _leaving(**kw):
     return row
 
 
-def _releasing(republish):
-    return SimpleNamespace(
-        head=None,
-        rows=[],
-        batch=None,
-        finish_hook=None,
-        recovery=no_recovery(),
-        copy_rows=SimpleNamespace(drop=lambda rows: None),
-        dflash=None,
-        layer=SimpleNamespace(
-            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
-        ),
-        _lazy_ids={},
-        _pending_heads={},
-        _republish_reference=republish,
-    )
-
-
-def test_a_reference_checkpoint_that_cannot_be_stored_fails_no_step():
+def test_a_reference_checkpoint_that_cannot_be_stored_fails_no_step(driver):
     def out_of_memory(row, caches):
         raise MemoryError("no room")
 
     row = _leaving(reference_point=(PREFIX, [], [], [], "end"))
-    RoundDriver._release(_releasing(out_of_memory), [row])
+    driver._republish_reference = out_of_memory
+    driver._release([row])
     assert row.cache is None and row.reference_point is None
 
 
 @pytest.mark.parametrize("finished", [True, False])
-def test_a_longer_checkpoint_goes_back_before_the_adopted_tip(finished):
+def test_a_longer_checkpoint_goes_back_before_the_adopted_tip(driver, finished):
     stored = []
     row = _leaving(
         finished=finished,
         adopted_point=(PREFIX, [], [], [], "end"),
         reference_point=(PREFIX + 16, [], [], [], "end"),
     )
-    RoundDriver._release(
-        _releasing(lambda r, c: stored.append(r.reference_point[0])), [row]
-    )
+    driver._republish_reference = lambda r, c: stored.append(r.reference_point[0])
+    driver._release([row])
     # a finished (faulted) row has the longer prompt's buffers; a cancelled one may not
     assert stored == [PREFIX + 16 if finished else PREFIX]
