@@ -30,6 +30,7 @@ def test_register_group_sums_is_bounded(mod):
 
 def test_driver_step_clears_group_sums(monkeypatch):
     from yunshu_engine.round_driver import driver
+    from yunshu_engine.round_driver.recovery import Recovery
 
     calls = []
 
@@ -37,9 +38,14 @@ def test_driver_step_clears_group_sums(monkeypatch):
         rows: list = []
         layer = SimpleNamespace(clear_verify_state=lambda: calls.append(1))
 
+        _emitted: list = []
+
         def _step_impl(self):
             raise RuntimeError("boom")
 
+    fake = Fake()
+    fake.recovery = Recovery(fake)
+
     with pytest.raises(RuntimeError):
-        driver.RoundDriver.step(Fake())
+        driver.RoundDriver.step(fake)
     assert calls == [1]

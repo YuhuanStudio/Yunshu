@@ -603,7 +603,7 @@ class FlashNextDFlash(DFlashBatch):
                 rooms.append(len(run))
                 continue
             room = max(0, r.req.max_tokens - r.generated - 1)
-            if not r.drafting or r.force or _plain_guided(r) or not room:
+            if not r.drafting or r.force or _plain_guided(r) or not room or r.replay:
                 rooms.append(0)
                 continue
             copied = self._copied(r)
@@ -690,7 +690,13 @@ class FlashNextDFlash(DFlashBatch):
                 n = int(w.shape[1])
                 row_logits = packed[at : at + n]
                 at += n
-                if b in forced or not r.drafting or r.force or _plain_guided(r):
+                if (
+                    b in forced
+                    or not r.drafting
+                    or r.force
+                    or _plain_guided(r)
+                    or r.replay
+                ):
                     it = Item("d", r, at=0, count=n, tokens=w)
                     _, targets, extra = driver._draw(
                         [it], res[0][0], target_logits=row_logits

@@ -49,6 +49,8 @@ def _row(**kw):
         penalty=None,
         generic=False,
         drafting=False,
+        replay=[],
+        failures=0,
         req=SimpleNamespace(guide=None, processors=[], budget=None, sampling=None),
     )
     base.update(kw)

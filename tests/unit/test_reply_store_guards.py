@@ -8,6 +8,7 @@ import pytest
 from yunshu_engine import batch_runner as br
 from yunshu_engine import orphan_adoption
 from yunshu_engine.request_tracker import current_actor
+from yunshu_engine.round_driver.recovery import Recovery
 
 
 def test_a_row_whose_window_could_not_be_undone_is_not_stored():
@@ -96,6 +97,7 @@ def _copying_driver(rows, **over):
     )
     driver.batch = SimpleNamespace(packed_slot_rows=True, slots=None)
     driver.head, driver.reply_room = None, None
+    driver.recovery = Recovery(driver)
     for name, value in over.items():
         setattr(driver, name, value)
     return driver
@@ -137,7 +139,11 @@ def test_a_device_failure_while_a_reply_is_copied_reaches_the_other_rows(place, 
     stop = driver._store_reply(row, False)
     device = str(error).startswith("[METAL]")
     assert stop is device
-    assert driver._ahead_failure == ((error, [other]) if device else None)
+    assert driver.recovery.late is (error if device else None)
+    if device:  # inside a step it has failed at once
+        driver.recovery.inside, row.cache = True, None
+        with pytest.raises(RuntimeError, match="METAL"):
+            driver._store_reply(row, False)
 
 
 def test_an_early_store_raises_a_device_failure_and_an_idle_one_logs_it():
@@ -159,3 +165,11 @@ def test_an_early_store_raises_a_device_failure_and_an_idle_one_logs_it():
     runner._decode_pending = pending
     with pytest.raises(RuntimeError, match="METAL"):
         runner._flush_decode_cache(stand=False)
+
+
+def test_a_failed_step_drops_the_reply_kept_for_later():
+    """Its arrays may be ones the failed step was still writing: after a timeout too, when no memory is short."""
+    runner = object.__new__(br.BatchRunner)
+    runner._decode_pending = ("group", "job", [], None)
+    assert runner._relieve(None, False, False) is False
+    assert "_decode_pending" not in runner.__dict__
