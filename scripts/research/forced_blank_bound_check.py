@@ -89,7 +89,10 @@ def replies(model, tok, grammar_module) -> list[list[int]]:
             row = guide.mask()
             if row is not None:
                 bits = np.unpackbits(row.view(np.uint8), bitorder="little")
-                allowed = mx.array(bits[: logits.shape[0]].astype(bool))
+                keep = np.zeros(logits.shape[0], dtype=bool)  # ids past the grammar: never
+                width = min(len(bits), len(keep))
+                keep[:width] = bits[:width].astype(bool)
+                allowed = mx.array(keep)
                 logits = mx.where(allowed, logits, -mx.inf)
             token = int(mx.argmax(logits).item())
             if token in grammar.eos_ids:
