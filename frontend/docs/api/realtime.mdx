@@ -120,7 +120,8 @@ Requirements and limits:
 - Install the optional extra: `pip install "yunshu[webrtc]"`. Without it the route returns `503` and suggests the WebSocket.
 - No STUN or TURN servers are configured, so peers must be directly reachable (same machine or LAN).
 - At most 16 live calls (`429` beyond that). An offer larger than 128 KiB returns `413`.
-- A call ends when the peer fails or closes, on server shutdown, one hour after it opened, or 60 seconds after the offer if the data channel never opens.
+- A session keeps the models it uses loaded. Ten minutes after its last reply or transcript they may be unloaded for others, and the next turn loads them again; `session.updated` says so in `x_yunshu_models` (`released`, `loading`, `ready`).
+- A call ends when the peer fails or closes, on server shutdown, about 30 seconds after the peer stops answering, or 60 seconds after the offer if the data channel never opens.
 - The response carries a `Location` header naming the call, but there is no route to fetch or hang up a call; close the peer connection instead.
 
 ## Examples

@@ -115,7 +115,7 @@ class _Gate:
 def _chunk(m, row=None, runner=None):
     r = runner or _runner(m, _Gate(m))
     r.yield_background = lambda: False
-    r.ledger = SimpleNamespace(RETRY_AFTER_S=1)
+    r.ledger = SimpleNamespace(RETRY_AFTER_S=1, other_models=lambda asking: (0, 0, ""))
     row = row or SimpleNamespace(
         done=0, req=SimpleNamespace(ids=[0] * N), memory_wait_until=0.0
     )

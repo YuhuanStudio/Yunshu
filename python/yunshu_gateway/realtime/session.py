@@ -52,6 +52,10 @@ logger = logging.getLogger(__name__)
 # Client events the reader task runs the moment they arrive instead of queueing them behind audio processing.
 _URGENT_EVENTS = frozenset({"response.cancel", "output_audio_buffer.clear"})
 
+# How long a session keeps its models after its last reply or transcript: a person who comes back to a call. The lead's
+# choice of 12-24, the time an agent's model is kept for (``AGENT_TURN_S``); not measured.
+MODELS_IDLE_S = 600.0
+
 
 def _image_parts(item: Any) -> list[dict]:
     """The pictures of a conversation item, as chat content parts."""
@@ -176,6 +180,10 @@ class RealtimeSession:
         )
         return pcm24, self._AUDIO_CHUNK_BYTES
 
+    _used_at = 0.0  # the last reply or transcript
+    _models_held: list[str] | tuple[()] = ()  # what the session holds
+    _models_left: list[str] | tuple[()] = ()  # what it gave free while it was idle
+
     def __init__(self, ws: WebSocket, registry: EngineRegistry, dialect: str = "beta"):
         self.ws = ws
         self.registry = registry
@@ -194,6 +202,7 @@ class RealtimeSession:
                 self.session.modalities = ["audio"]
         self.conversation = Conversation(f"conv_{uuid.uuid4().hex[:16]}")
         self._active_response: asyncio.Task | None = None
+        self._used_at = time.monotonic()
         self._cancel_event: asyncio.Event | None = None
         self._audio_buffer = bytearray()
         # Bytes that left the front of the input buffer since the session began: the buffer's first byte sits at
@@ -283,6 +292,11 @@ class RealtimeSession:
         """Session bookkeeping driven by what was just sent: rate limits, the output audio
         buffer lifecycle and the idle timeout. Never raises."""
         t = event.get("type")
+        if t == "response.done" or (
+            t == "conversation.item.input_audio_transcription.completed"
+            and (event.get("transcript") or "").strip()
+        ):
+            self._used_at = time.monotonic()
         if self._semantic is not None:
             self._semantic.observe(event)
         try:
@@ -559,13 +573,138 @@ class RealtimeSession:
             await self.send_event(event)
 
     def _voice_available(self) -> bool:
-        if response_omni._omni_realtime_active(self.registry):
-            return True
-        manager = getattr(self.registry, "model_manager", None)
-        return manager is not None and any(
-            entry.is_loaded and hasattr(entry.engine, "synthesize")
-            for entry in manager.list_entries()
+        return (
+            response_omni._omni_realtime_active(self.registry)
+            or self._speech_entry() is not None
+            or any(self._kind_of(name) == "TTS" for name in self._models_left)
         )
+
+    def _kind_of(self, name: str) -> str:
+        manager = self.registry.model_manager
+        entry = None if manager is None else manager.get_entry(name)
+        return getattr(getattr(entry, "model_type", None), "name", "")
+
+    def _speech_entry(self) -> Any:
+        """The loaded model that speaks for this session."""
+        manager = getattr(self.registry, "model_manager", None)
+        return next(
+            (
+                e
+                for e in (manager.list_entries() if manager is not None else ())
+                if e.is_loaded and hasattr(e.engine, "synthesize")
+            ),
+            None,
+        )
+
+    def _transcriber_entry(self) -> Any:
+        """The loaded model that transcribes for this session: the one ``input_audio_transcription.model`` names, else the
+        first."""
+        manager = getattr(self.registry, "model_manager", None)
+        want = (self.session.input_audio_transcription or {}).get("model")
+        entries = [
+            e
+            for e in (manager.list_entries() if manager is not None else ())
+            if e.is_loaded and hasattr(e.engine, "transcribe")
+        ]
+        named = [e for e in entries if getattr(e, "model_id", None) == want]
+        return next(iter(named or entries), None)
+
+    async def _models_notice(self, state: str, text: str) -> None:
+        """Tell the client what happens to the session's models (``x_yunshu_models``: released, loading, ready)."""
+        await self.send_event(
+            events._event(
+                RealtimeEvent.SESSION_UPDATED,
+                session=self.session.to_dict(),
+                x_yunshu_notice=text,
+                x_yunshu_models=state,
+            )
+        )
+
+    async def _leave_models_when_idle(self) -> None:
+        """``MODELS_IDLE_S`` after the last reply or transcript the session's models may go; it goes on with ``_hold_models``.
+        A microphone that is open says nothing: a forgotten tab has one."""
+        manager = getattr(self.registry, "model_manager", None)
+        if manager is None or not hasattr(manager, "hold_only"):
+            return
+        self._used_at = time.monotonic()
+        while True:
+            await asyncio.sleep(
+                max(0.01, self._used_at + MODELS_IDLE_S - time.monotonic())
+            )
+            if self._active_response is not None and not self._active_response.done():
+                self._used_at = time.monotonic()
+            idle = time.monotonic() - self._used_at >= MODELS_IDLE_S
+            if idle and not self._models_left and self._models_held:
+                self._models_left = self._models_held
+                await self._models_notice(
+                    "released",
+                    "This session was not used for a while: its models may be unloaded for others. They are loaded again when "
+                    "it goes on.",
+                )
+            if idle:
+                manager.hold_only([])  # a transcriber that heard nothing since, too
+                self._used_at = time.monotonic()
+
+    async def _load_again(self, names: list[str]) -> None:
+        """The session goes on: its models are loaded if they have been unloaded meanwhile, and held again."""
+        manager = self.registry.model_manager
+        if manager is None:
+            return
+        entries = [manager.get_entry(n) for n in names]
+        gone = [e.model_id for e in entries if e is not None and not e.is_loaded]
+        if gone:
+            await self._models_notice("loading", f"Loading {', '.join(gone)} again")
+        for name in names:
+            try:
+                await manager.get_engine(name)  # held by the session's scope
+            except Exception as exc:  # noqa: BLE001 - the reply says what it cannot do without it
+                logger.warning("a model of an idle session did not come back: %s", exc)
+                why = f": {exc}" if isinstance(exc, MemoryError) else ""
+                await self._client_error(
+                    f"Model '{name}' could not be loaded again{why}",
+                    kind="server_error",
+                    code="session_model_unavailable",
+                )
+        if gone:
+            await self._models_notice("ready", "The models of this session are loaded")
+
+    async def _hold_models(self, *, goes_on: bool = False) -> None:
+        """The session holds the models it uses while it is used (``_leave_models_when_idle``) or changes them: between two
+        turns they are idle, and any request that lacks memory could unload them. A reply that runs keeps the one it began
+        with; the next one asks again. ``goes_on``: a reply begins. Says at once if they do not leave room for a reply."""
+        manager = getattr(self.registry, "model_manager", None)
+        if manager is None or not hasattr(manager, "hold_only"):
+            return
+        if self._active_response is not None and not self._active_response.done():
+            return
+        if goes_on:
+            self._used_at = time.monotonic()
+        if self._models_left:
+            if not goes_on:
+                return
+            names, self._models_left = self._models_left, ()
+            await self._load_again(names)
+        chat = self._resolve_engine()
+        mine = [e for e in manager.list_entries() if e.engine is chat and e.is_loaded]
+        audio = "audio" in self.session.modalities
+        if audio or self.session.input_audio_transcription or not mine:
+            mine.append(self._transcriber_entry())
+        if audio:
+            mine.append(self._speech_entry())
+        mine = [e for e in mine if e is not None]
+        manager.hold_only(mine)
+        names = sorted(e.model_id for e in mine)
+        self._models_held = names
+        short = manager.session_shortfall() if chat is not None else 0
+        told = self.__dict__.get("_told_short")
+        self._told_short = names if short > 0 else None
+        if short > 0 and told != names:
+            await self._client_error(
+                f"The models of this session ({', '.join(names)}) leave no memory for a reply: {short / 2**30:.1f} GiB more "
+                "must be free. Choose smaller models, or raise the memory limit of the server.",
+                kind="server_error",
+                code="session_models_do_not_fit",
+            )
 
     async def run(self) -> None:
         """Main event loop for the WebSocket session."""
@@ -596,6 +735,8 @@ class RealtimeSession:
                     },
                 )
             )
+
+        await self._hold_models()
 
         # R8: frames are read by their own task and handled in arrival order by this one. Handling can wait on
         # the single MLX thread (Silero VAD scoring, ASR), and a response.cancel / buffer clear behind it must not
@@ -633,6 +774,7 @@ class RealtimeSession:
                 await inbox.put(exc)
 
         reader = asyncio.create_task(read_frames())
+        idle_models = asyncio.create_task(self._leave_models_when_idle())
         try:
             while True:
                 event = await inbox.get()
@@ -652,6 +794,7 @@ class RealtimeSession:
             logger.error(f"Realtime session error: {e}", exc_info=True)
         finally:
             reader.cancel()
+            idle_models.cancel()
             self._cancel_idle_timer()
             if self._draining is not None:
                 self._draining[1].cancel()
@@ -841,6 +984,7 @@ class RealtimeSession:
         if voice_unavailable:
             self.session.modalities = ["text"]
         self._leave_turn_model()
+        await self._hold_models()
         for field, reason in self.session.last_errors:
             await self._client_error(
                 f"Invalid session.{field}: {reason}",
@@ -1196,6 +1340,8 @@ class RealtimeSession:
                 )
             )
             return
+
+        await self._hold_models(goes_on=True)
 
         response_config = event.get("response", {})
         if "input" in response_config and not isinstance(
@@ -3518,23 +3664,9 @@ class RealtimeSession:
         await asyncio.sleep(0.1)  # a response.create right behind the commit
         while self._active_response is not None and not self._active_response.done():
             await asyncio.wait({self._active_response})
-        manager = self.registry.model_manager
         tr = self.session.input_audio_transcription or {}
-        entries = sorted(
-            manager.list_entries() if manager is not None else [],
-            key=lambda e: (
-                bool(tr.get("model"))
-                and getattr(e, "model_id", None) != tr.get("model")
-            ),
-        )
-        asr = next(
-            (
-                e.engine
-                for e in entries
-                if e.is_loaded and hasattr(e.engine, "transcribe")
-            ),
-            None,
-        )
+        entry = self._transcriber_entry()
+        asr = None if entry is None else entry.engine
         if asr is None or not self.conversation.has_item(item.item_id):
             return
         fd, path = tempfile.mkstemp(suffix=".wav")
@@ -3576,6 +3708,10 @@ class RealtimeSession:
         # Transcribe via ASR engine
         tmp_path = None
         _item_created = False
+        # an idle session gave its models free. To hear whether somebody speaks takes the transcriber only
+        for name in self._models_left:
+            if self._kind_of(name) == "ASR":
+                await self._load_again([name])
         try:
             import os
             import tempfile

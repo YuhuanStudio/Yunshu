@@ -32,18 +32,20 @@ import contextvars
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol, cast
 
 from . import settings
 from .apc.shared_budget import SharedBudget
+from .footprint_sampler import return_freed_heap
 from .idle_memory import IdleMemory, gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
     ESTIMATE_MARGIN,
     GIB,
+    IDLE_WAIT_S,
     Decision,
     HostAdmission,
     MemoryAdmissionError,
@@ -52,6 +54,7 @@ from .memory_admission import (
     default_reserve_bytes,
     gate_limit,
     mlx_reclaimable_bytes,
+    process_footprint,
     read_host,
     working_set_bytes,
 )
@@ -119,6 +122,11 @@ class LoadLease(Lease):
         self._host = ledger
         self._jobs = 0  # handed to a thread and not over
         self._ended = False
+        # Set by the model manager: unload idle models for so many bytes, for the load's own test request. It holds the lock
+        # an unload needs, so nobody else could. False: there is none.
+        self.more_room: Callable[[int], Awaitable[bool]] | None = None
+        self.short = 0  # what its test request lacked when it was refused
+        self.first = 0  # what its test request needs in all
         # what the load waits for (None: nothing), for the status and the log
         self.says = says
 
@@ -149,6 +157,7 @@ class LoadLease(Lease):
         Weights it leaves lazy have no buffer yet and stay promised."""
         before = self._host.active_bytes()
         result = fn()
+        return_freed_heap()  # what reading and converting the files left, before the first request is judged
         with self._host._lock:
             brought = max(0, self._host.active_bytes() - before)
             HostAdmission.forget_all()
@@ -180,6 +189,10 @@ async def run_load(executor: Any, fn: Callable[[], Any], *, on_mlx: bool = True)
     return await asyncio.wrap_future(job)
 
 
+# (the weights lease of the model a request runs on, the lease scope of the request or its session)
+Asking = tuple[str | None, Any]
+
+
 @dataclass(frozen=True)
 class _Source:
     kind: str
@@ -190,6 +203,10 @@ class _Source:
     # bytes this cache has given back that are not free yet (the SSD writer still holds them)
     coming: Callable[[], int] | None = None
 
+
+# How long a request that is short under the models' limit waits for memory that was just freed. macOS takes GPU buffers off
+# the process later than MLX does: 1.5 GiB were still counted at the end of an unload and gone 0.5 s later (12-24).
+SETTLE_S = 1.0
 
 # How long a model counts as expected back after a reply that called tools. 4,889 such replies served 12-17 to 12-23:
 # the next turn came within 541 s in 90 % of them, and 1,800 s would cover 1 % more.
@@ -272,7 +289,9 @@ class MemoryLedger:
         active_bytes: Callable[[], int] | None = None,
         working_set: Callable[[], int | None] = working_set_bytes,
         submit: Callable[[Callable[[], None]], object] | None = None,
+        footprint: Callable[[], int] = process_footprint,
     ) -> None:
+        self._footprint = footprint
         self._lock = threading.RLock()
         self._leases: list[Lease] = []
         self._sources: dict[str, _Source] = {}
@@ -301,6 +320,12 @@ class MemoryLedger:
         # when all idle models are not enough for ``missing()``. It returns at once.
         self.unload_idle_models: Callable[[Callable[[], int], int | None], None] = (
             lambda missing, least: None
+        )
+        # Set by the model manager: (bytes of the models that could be unloaded now, bytes of those that could once their
+        # requests end, their names), without pinned ones and those the asking request or its session uses. ``asking``: see
+        # ``judge``. Any thread.
+        self.other_models: Callable[[Asking | None], tuple[int, int, str]] = (
+            lambda asking: (0, 0, "")
         )
         # The residency budget the model manager loads against (None = unlimited); set by whoever hosts models.
         self.budget_bytes: int | None = None
@@ -534,14 +559,30 @@ class MemoryLedger:
         host: HostAdmission | None = None,
         repeat: bool = False,
         waited_s: float = 0.0,
+        *,
+        person: bool = False,
+        asking: Asking | None = None,
     ) -> Decision:
         """The one admission decision of the process. ``host`` is the arithmetic of a host that owns an
         estimator (the LLM runner's ``MemoryGate``); the default is the ledger's own view. Every host, LLM or
         not, is judged here, so a refusal is counted and worded in one place. ``repeat``: a re-check of a request
-        already held, which is not counted again (verdicts count requests, not polls)."""
+        already held, which is not counted again (verdicts count requests, not polls). ``person``: other models may go for
+        it (no background work, no load's own test request); ``asking``: who asks, where the request's own
+        context is not at hand (the MLX thread)."""
         decision = (host or self.admission()).decide(
             int(estimate), committed, any_active, waited_s
         )
+        if decision.refuse and self._settles(decision, waited_s):
+            decision = Decision(
+                False,
+                "memory",
+                f"{decision.detail}; freed memory is on its way back",
+                idle=True,
+                limit_bytes=decision.limit_bytes,
+                models=True,
+            )
+        elif person and decision.refuse:
+            decision = self._until_models_go(decision, waited_s, asking)
         kind = "refuse" if decision.refuse else "admit" if decision.admit else "hold"
         with self._lock:
             if not (repeat and kind == "hold"):
@@ -549,6 +590,48 @@ class MemoryLedger:
             if decision.refuse:
                 self.refusals += 1
         return decision
+
+    def _settles(self, decision: Decision, waited_s: float) -> bool:
+        """The limit counts what the process holds. What it holds beyond MLX's live buffers may be freed already: a shortage
+        that this could cover is not final for ``SETTLE_S``."""
+        if decision.limit_bytes is None or waited_s >= SETTLE_S:
+            return False
+        # read before the heap goes back: what that call frees is what the request is asked again for
+        beyond = self._footprint() - self.reclaimable_bytes() - self.active_bytes()
+        if waited_s <= 0:
+            return_freed_heap()
+        return 0 < decision.short_bytes <= beyond
+
+    def _until_models_go(
+        self, decision: Decision, waited_s: float, asking: Asking | None
+    ) -> Decision:
+        """A refusal is final only when the request would not fit without the other models either. Else it is held until they
+        are gone: the idle ones are unloaded for it (``want_idle_models``), one in use when its requests end, and after
+        ``HOLD_MAX_S`` the client is told to come back."""
+        short = decision.short_bytes
+        now, later, names = self.other_models(asking)
+        if short <= 0 or short > now + later:
+            return decision
+        why = f"{short / GIB:.2f} GiB more must be free, which other models hold ({names})"
+        if waited_s < self.HOLD_MAX_S:
+            return Decision(
+                False,
+                "memory",
+                why,
+                idle=True,
+                short_bytes=short,
+                limit_bytes=decision.limit_bytes,
+                models=True,
+            )
+        return Decision(
+            False,
+            "memory_busy",
+            f"{why} after waiting {waited_s:.0f} s; retry when they are done",
+            refuse=True,
+            idle=True,
+            busy=True,
+            short_bytes=short,
+        )
 
     def would_refuse(
         self,
@@ -576,7 +659,8 @@ class MemoryLedger:
         pressure = self.pressure()
         limit = self.working_set_bytes()
         if pressure is not None and limit:
-            pressure -= self.yieldable_bytes() / float(limit)
+            # what goes for a person's request: admission sees to it
+            pressure -= (self.yieldable_bytes() + self.other_models(None)[0]) / limit
         return pressure if pressure is not None and pressure >= threshold else None
 
     def admit(
@@ -594,6 +678,7 @@ class MemoryLedger:
             self.working(load=load),
             repeat=repeat,
             waited_s=waited_s,
+            person=load is None and not POLICY.is_background(current_priority.get()),
         )
 
     @contextlib.asynccontextmanager
@@ -627,7 +712,7 @@ class MemoryLedger:
                     idle_at = None
                 elif idle_at is None:
                     idle_at = self._clock()
-                if await self.areclaim(int(estimate)) > 0:
+                if not decision.models and await self.areclaim(int(estimate)) > 0:
                     self.admission().forget()
                     continue
                 if not held_logged:
@@ -639,7 +724,9 @@ class MemoryLedger:
                     logger.warning(
                         "Memory admission: %s held (%s)", owner, decision.detail
                     )
-                self.want_idle_models(decision, lambda: held_logged)
+                self.want_idle_models(
+                    decision, lambda: held_logged, held_s=self._clock() - held_at
+                )
                 if self._clock() - held_at >= self.HOLD_MAX_S:
                     self.busy_refusals += 1
                     busy = MemoryBusyError(
@@ -682,15 +769,24 @@ class MemoryLedger:
         *,
         gate: HostAdmission | None = None,
         background: bool = False,
+        held_s: float = 0.0,
+        asking: Asking | None = None,
     ) -> None:
-        """A request is held although nothing of ours runs: the memory is not there even with idle memory compressed.
-        Models nobody uses are unloaded for it, or it would be refused. ``waits``: whether the request still does."""
+        """A request is held. Models nobody uses are unloaded for it: at once if nothing of ours runs, else it would be
+        refused; beside running work after ``IDLE_WAIT_S``, if they are enough, for that work may take minutes. ``waits``:
+        whether the request still does."""
         if background or POLICY.is_background(current_priority.get()):
             return
-        if decision.idle and (short := decision.short_bytes) > 0:
-            # a part of the model that goes may have been counted as room already
-            sure = short + (gate or self.admission()).perhaps_ours()
-            self.unload_idle_models(lambda: sure if waits() else 0, short)
+        short = decision.short_bytes
+        if short <= 0 or not (
+            decision.idle
+            or (held_s >= IDLE_WAIT_S and self.other_models(asking)[0] >= short)
+        ):
+            return
+        # a part of the model that goes may have been counted as room already; not under the ceiling, which counts all of it
+        ours = (gate or self.admission()).perhaps_ours()
+        sure = short + (0 if decision.limit_bytes is not None else ours)
+        self.unload_idle_models(lambda: sure if waits() else 0, short)
 
     def go_for(
         self,
@@ -788,6 +884,17 @@ class MemoryLedger:
         if host is None:
             return 0
         return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
+
+    def reply_shortfall(self, nbytes: int, scope: Any) -> int:
+        """What would still be missing for a reply of ``nbytes`` with every other model gone: the models ``scope`` holds do not
+        fit together with it. Other requests' work does not count, it ends."""
+        host = self.admission()
+        host.forget()
+        free = host.available()
+        if free is None or not settings.get("YUNSHU_MEMORY_ADMISSION"):
+            return 0
+        now, later, _ = self.other_models((None, scope))
+        return max(0, nbytes - free - self.evictable_bytes() - now - later)
 
     def load_shortfall(self, nbytes: int, *, keep_ours: bool = False) -> int:
         """Bytes missing now for ``nbytes`` of weights: what is free (this Mac's memory, our freed buffers, the working
