@@ -2341,7 +2341,10 @@ class BatchRunner(SliceHost):
             and self._active_jobs() == 0
             and not job.contended
         ):
-            cost.observe(len(job.ids), st.cached_tokens, st.t_first - st.t_admit)
+            reloaded = (st.cache_reload_ms or 0.0) / 1000.0
+            cost.observe(
+                len(job.ids), st.cached_tokens, st.t_first - st.t_admit - reloaded
+            )
         if (
             observe is None
             or not st.t_first
