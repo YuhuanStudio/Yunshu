@@ -167,10 +167,10 @@ const rateSeries = () => {
 const formatNumber = (value: number) => number(value);
 const formatCount = (value: number) => number(value, 0);
 const LANES_SHOWN = 5;
-/** Room for three lanes of 4 rem (+1 px divider), as high as the chart beside them. It is always there; a fourth and
- *  fifth request are reached by scrolling, so a burst never moves the page. */
+/** Room for three lanes of 4 rem (+1 px divider) and the head of a fourth, about as high as the chart beside them. It is
+ *  always there; a fourth and fifth request show their head and are reached by scrolling, so a burst never moves the page. */
 const LANES_ROOM = 3;
-const LANE_AREA_PX = LANES_ROOM * 65;
+const LANE_AREA_PX = LANES_ROOM * 65 + 32;
 
 /**
  * The lane list in start order with room for `n`: a request joins at the end, an ended one fades in
