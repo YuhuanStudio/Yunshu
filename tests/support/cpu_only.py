@@ -32,11 +32,13 @@ def activate() -> bool:
         pytest.skip(REASON, allow_module_level=True)
 
     def on_gpu(where) -> bool:
-        device = getattr(where, "device", where)  # a Stream carries its device
-        kind = getattr(device, "type", None)
-        # a thread-local stream carries neither: its device was checked when it was made (and a DeviceType cannot be
-        # compared with None)
-        return kind is not None and kind == mx.DeviceType.gpu
+        # mx.gpu is a DeviceType; a Device has .type, a Stream carries its .device
+        if not isinstance(where, mx.DeviceType):
+            device = getattr(where, "device", where)
+            # a thread-local stream carries neither: its device was checked when it was made
+            where = getattr(device, "type", None)
+        # None cannot be compared with a DeviceType (nanobind raises)
+        return where is not None and where == mx.gpu
 
     def guarded(function):
         def call(where, *args, **kwargs):
