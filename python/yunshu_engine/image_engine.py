@@ -1913,6 +1913,7 @@ class ImageGenEngine(ModalityEngine):
         """``_zimage_lora_key_remap``, plus kohya's underscore spelling (``lora_unet_layers_0_attention_to_q``)
         looked up among the transformer's own module names."""
         names: dict[str, str] = {}
+        transformer = cast(Any, self._transformer)
 
         def remap(key: str) -> str:
             module, dot, rest = key.partition(".")
@@ -1921,7 +1922,7 @@ class ImageGenEngine(ModalityEngine):
                     if not names:
                         names.update(
                             (name.replace(".", "_"), name)
-                            for name, _ in self._transformer.named_modules()
+                            for name, _ in transformer.named_modules()
                         )
                     flat = module[len(prefix) :].replace("_to_out_0", "_to_out")
                     return names.get(flat, module) + dot + rest

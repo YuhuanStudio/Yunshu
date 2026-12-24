@@ -164,18 +164,22 @@ def _wrap(target, parts: dict, strength: float):
         rank = int(parts["down"].shape[0])
         scale = (rank if alpha is None else alpha) / rank * strength
         return DiffusionLoRALinear(target, parts["down"], parts["up"], scale)
-    rank = None
+    factor_rank: int | None = None
     factors = []
     for name in ("w1", "w2"):
         if name in parts:
             factors.append(parts[name])
         elif f"{name}_a" in parts and f"{name}_b" in parts:
-            rank = int(parts[f"{name}_a"].shape[1])
+            factor_rank = int(parts[f"{name}_a"].shape[1])
             factors.append(parts[f"{name}_a"] @ parts[f"{name}_b"])
         else:
             raise ValueError(f"an adapter module is missing its {name} factor")
     # two full LoKr matrices ignore alpha, as LyCORIS does
-    scale = strength if rank is None or alpha is None else alpha / rank * strength
+    scale = (
+        strength
+        if factor_rank is None or alpha is None
+        else alpha / factor_rank * strength
+    )
     return DiffusionLoKrLinear(target, factors[0], factors[1], scale)
 
 
