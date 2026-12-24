@@ -38,7 +38,8 @@ def test_invalid_observations_are_ignored_and_the_newest_sample_counts():
     assert cost.token_s == 12 / 32768
 
 
-def test_one_slow_restore_does_not_stop_short_prefixes_for_good():
+@pytest.mark.parametrize("quick", [0.02, 0.03, 0.05])
+def test_one_slow_restore_does_not_stop_short_prefixes_for_good(quick):
     """H99 B2: a slow repeat was the whole estimate, refused restores send no new sample, and short media chats lost
     their reuse again."""
     cost = MediaRestoreCost()
@@ -46,7 +47,7 @@ def test_one_slow_restore_does_not_stop_short_prefixes_for_good():
     cost.observe(192, 191, 1.2)  # one slow repeat
     decisions = [cost.worth(20 << 20, 160, 30) for _ in range(8)]
     assert any(decisions), "a refused restore is measured again now and then"
-    cost.observe(190, 160, 0.05)  # that restore, with a longer suffix than one token
+    cost.observe(190, 160, quick)  # that restore, with a longer suffix than one token
     assert all(cost.worth(20 << 20, 160, 30) for _ in range(20))
     cost.observe(192, 191, 1.2)  # another slow one among quick ones changes nothing
     assert all(cost.worth(20 << 20, 160, 30) for _ in range(20))

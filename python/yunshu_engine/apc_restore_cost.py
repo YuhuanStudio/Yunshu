@@ -26,8 +26,9 @@ class MediaRestoreCost:
             self.token_s = seconds / tokens
             return
         fresh = tokens - cached
-        launch = seconds if fresh <= 1 else seconds - fresh * self.token_s
-        if launch > 0 and (fresh <= 1 or self.token_s):
+        # a quick restore can take less than its suffix alone is estimated at: that is a launch of nothing, not no sample
+        launch = max(0.0, seconds if fresh <= 1 else seconds - fresh * self.token_s)
+        if fresh <= 1 or self.token_s:
             self.launches = [*self.launches[-7:], launch]
             self.revisit_s = min(self.launches)
 
