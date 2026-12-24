@@ -2791,6 +2791,8 @@ class RoundDriver:
         except Exception as exc:
             return self.recovery.recover(exc, self._emitted)
         finally:
+            # an idle server makes no next step: what only a failing step needs would keep the last requests until then
+            self._emitted, self._prefill_rows = [], []
             self.recovery.inside = False
             self.recovery.forget_late()
             self.layer.clear_verify_state()  # the layer's verify kernels' per-forward tables (no leak per step)

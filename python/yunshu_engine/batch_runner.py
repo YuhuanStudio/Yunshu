@@ -1783,7 +1783,8 @@ class BatchRunner(SliceHost):
 
     def _fail_rows(self, driver: Any) -> None:
         """Answer the rows the driver ended alone (its failed prefill step); the others keep running."""
-        for job, exc in getattr(driver, "failed", ()):
+        failed, driver.failed = getattr(driver, "failed", ()), []
+        for job, exc in failed:
             self._driver_jobs.pop(id(job), None)
             self._emit(job, exc)
 

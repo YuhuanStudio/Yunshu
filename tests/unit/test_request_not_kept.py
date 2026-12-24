@@ -123,6 +123,8 @@ def _alive_ids(ids: list[int]) -> list[str]:
 
     import numpy as np
 
+    gc.unfreeze()  # as below
+    gc.collect()
     want = np.asarray(ids, dtype=np.int64)
     found, seen, todo = [], {id(ids), id(want)}, [(o, "") for o in gc.get_objects()]
     while todo:
@@ -158,6 +160,7 @@ def _alive_ids(ids: list[int]) -> list[str]:
 def _alive_with(mark: str) -> list[str]:
     """What still holds a string or bytes with ``mark``. The collector does not list a dict that has only strings in it, so
     those are entered from what refers to them."""
+    gc.unfreeze()  # the engine freezes its long-lived objects (gc_policy): the collector does not list those
     gc.collect()
     found, seen, todo = [], set(), [(o, "") for o in gc.get_objects()]
     while todo:
