@@ -1,0 +1,519 @@
+"""The one layer between a server and mflux's models: what a request needs, put on a model from outside.
+
+mflux owns the model code and the denoise loop. Nothing here copies either: a picture is mflux's own
+``generate_image`` call, run in a greenlet and paused between its parts so that a chat model gets the GPU in between.
+
+* **slices**: the text encoding (its own, before the loop), one per denoise step (mflux's in-loop callback), the VAE
+  decode. ``steps()`` yields between them.
+* **strength**: ComfyUI's ``denoise`` expressed in mflux's own arguments (``comfy_img2img``).
+* **mask**: the kept region follows the source at every step's noise level, by wrapping the step of the scheduler the
+  call made; ``composite`` puts the source's pixels back over it afterwards.
+* **adapters**: LoRA / LoKr put on the loaded transformer with mflux's loader and taken off after the picture.
+* **ControlNet**: mflux's ControlNet class over the loaded components, the branch read from a local file.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import dataclasses
+from collections.abc import Callable, Generator, Iterator
+from pathlib import Path
+from typing import Any
+
+import mlx.core as mx
+import mlx.nn as nn
+from PIL import Image
+
+# -- the greenlet driver -------------------------------------------------------------------------------------
+
+
+def _switch_out(value: Any) -> None:
+    """Pause the model call that runs in this greenlet; outside one, do nothing."""
+    from greenlet import getcurrent
+
+    parent = getcurrent().parent
+    if parent is not None:
+        parent.switch(value)
+
+
+class _StepPause:
+    def call_in_loop(self, t: int, **_kw: Any) -> None:
+        _switch_out(t)
+
+
+def drive(call: Callable[[], Any]) -> Generator[Any, None, Any]:
+    """``call()`` as a generator: one yield wherever it pauses, its return value at the end. Closing the generator
+    before the end unwinds the call on this thread (its ``finally`` blocks run)."""
+    from greenlet import greenlet
+
+    worker = greenlet(call)
+    try:
+        out = worker.switch()
+        while not worker.dead:
+            yield out
+            out = worker.switch()
+        return out
+    finally:
+        if not worker.dead:
+            with contextlib.suppress(BaseException):  # the unwind is the point
+                worker.throw(_stop_exception()("cancelled"))
+
+
+def _stop_exception() -> type[BaseException]:
+    try:
+        from mflux.utils.exceptions import StopImageGenerationException
+    except ImportError:
+        return RuntimeError
+    return StopImageGenerationException  # type: ignore[no-any-return]
+
+
+@contextlib.contextmanager
+def _method(obj: Any, name: str, replacement: Any) -> Iterator[None]:
+    """``obj.name`` is ``replacement`` for the block, on this instance only."""
+    obj.__dict__[name] = replacement
+    try:
+        yield
+    finally:
+        obj.__dict__.pop(name, None)
+
+
+@contextlib.contextmanager
+def _callbacks(registry: Any, *callbacks: Any) -> Iterator[None]:
+    before = {
+        name: list(getattr(registry, name)) for name in ("before_loop", "in_loop")
+    }
+    for callback in callbacks:
+        registry.register(callback)
+    try:
+        yield
+    finally:
+        for name, value in before.items():
+            getattr(registry, name)[:] = value
+
+
+# -- strength ------------------------------------------------------------------------------------------------
+
+
+def comfy_img2img(steps: int, strength: float) -> tuple[int, float | None]:
+    """``(num_inference_steps, image_strength)`` for mflux so that the run is ComfyUI's ``denoise`` = ``strength``:
+    the last ``steps`` steps of a schedule of ``steps / strength``. ``None``: strength 1, the source is not used.
+    (mflux's ``image_strength`` is the share of the schedule that is skipped.)"""
+    if strength >= 1.0:
+        return steps, None
+    total = min(10_000, max(steps + 1, int(steps / strength)))
+    # half a step over, so that int(total * image_strength) is exactly total - steps
+    return total, (total - steps + 0.5) / total
+
+
+# -- mask ----------------------------------------------------------------------------------------------------
+
+
+class MaskBlend:
+    """In-loop inpainting: after every step the kept region is the source noised to that step's level.
+
+    ``source`` and ``noise`` are in the latent layout of the model, ``mask`` broadcasts over it (1 = paint anew).
+    """
+
+    def __init__(self, source: mx.array, noise: mx.array, mask: mx.array) -> None:
+        self.source, self.noise, self.mask = source, noise, mask
+
+    def call_before_loop(self, config: Any, **_kw: Any) -> None:
+        scheduler = config.scheduler
+        step, sigmas = scheduler.step, scheduler.sigmas
+
+        def blended(noise: mx.array, timestep: int, latents: mx.array, **kw: Any):
+            out = step(noise=noise, timestep=timestep, latents=latents, **kw)
+            sigma = sigmas[timestep + 1]
+            kept = (1 - sigma) * self.source + sigma * self.noise
+            return (self.mask * out + (1 - self.mask) * kept).astype(out.dtype)
+
+        scheduler.step = blended  # this call's scheduler: it goes with the call
+
+
+def composite(
+    source: Image.Image, painted: Image.Image, mask: Image.Image
+) -> Image.Image:
+    """``painted`` where ``mask`` (L, 255 = paint anew) says so, the source's own pixels elsewhere."""
+    size = painted.size
+    return Image.composite(
+        painted.convert("RGB"),
+        source.convert("RGB").resize(size, Image.Resampling.LANCZOS),
+        mask.convert("L").resize(size, Image.Resampling.BILINEAR),
+    )
+
+
+# -- adapters ------------------------------------------------------------------------------------------------
+
+
+def with_lokr(mapping: list[Any]) -> list[Any]:
+    """``mapping`` with LoKr key names for every target that has none (mflux's Z-Image mapping reads LoRA only):
+    the names its LoRA keys would have, with ``lokr_w1`` / ``lokr_w2`` in place of the matrix."""
+    out = []
+    for target in mapping:
+        if not target.possible_lokr_w1_patterns and target.up_transform is None:
+            bases = {
+                p[: p.index(".lora")]
+                for p in target.possible_up_patterns
+                if ".lora" in p
+            }
+            target = dataclasses.replace(
+                target,
+                possible_lokr_w1_patterns=sorted(f"{b}.lokr_w1" for b in bases),
+                possible_lokr_w2_patterns=sorted(f"{b}.lokr_w2" for b in bases),
+            )
+        out.append(target)
+    return out
+
+
+def restore_modules(root: Any, before: dict[str, Any]) -> None:
+    """Put back every module of ``root`` that is no longer the object ``before`` (dotted name -> module) holds."""
+    for name in sorted(before, key=lambda n: n.count(".")):
+        if not name:
+            continue
+        *parents, leaf = name.split(".")
+        obj = root
+        for part in parents:
+            obj = obj[int(part)] if isinstance(obj, list) else obj[part]
+        key: Any = int(leaf) if isinstance(obj, list) else leaf
+        if obj[key] is not before[name]:
+            obj[key] = before[name]
+
+
+def unmatched_keys(keys: list[str], mapping: list[Any]) -> list[str]:
+    """The keys of an adapter file that no target of ``mapping`` reads."""
+    from mflux.models.common.lora.mapping.lora_loader import LoRALoader
+
+    patterns = LoRALoader._build_pattern_mappings(mapping)
+    return [
+        key
+        for key in keys
+        if not any(
+            LoRALoader._match_pattern(key, p.source_pattern) is not None
+            for p in patterns
+        )
+    ]
+
+
+def apply_adapters(
+    transformer: nn.Module, mapping: list[Any], files: list[tuple[str, float]]
+) -> Callable[[], None]:
+    """Wrap ``transformer`` with each ``(path, strength)``; returns the call that undoes it. ValueError when a file
+    does not fit the model, and then nothing stays applied."""
+    from mflux.models.common.lora.mapping.lora_loader import LoRALoader
+
+    mapping = with_lokr(mapping)
+    for path, _ in files:
+        loaded: Any = mx.load(path)
+        unknown = unmatched_keys(list(loaded), mapping)
+        if unknown:
+            raise ValueError(
+                f"the adapter does not fit this model: {len(unknown)} of {len(loaded)} keys in "
+                f"{Path(path).name} name no layer (e.g. {', '.join(sorted(unknown)[:3])})"
+            )
+    before = dict(transformer.named_modules())
+
+    def restore() -> None:
+        restore_modules(transformer, before)
+
+    try:
+        LoRALoader.load_and_apply_lora(
+            mapping,
+            transformer,
+            [path for path, _ in files],
+            [strength for _, strength in files],
+            bake_lora=False,
+        )
+    except BaseException as exc:
+        restore()
+        if isinstance(exc, ValueError):
+            raise ValueError(f"the adapter does not fit this model: {exc}") from exc
+        raise
+    return restore
+
+
+# -- Z-Image -------------------------------------------------------------------------------------------------
+
+
+def zimage_controlnet(base: Any, weights_file: str | Path, config: Any = None) -> Any:
+    """mflux's Z-Image ControlNet class over the components of ``base`` (a loaded ``ZImage``), the control branch
+    read from the local ``weights_file``; nothing is loaded twice and nothing is downloaded."""
+    from mflux.models.common.weights.loading.weight_applier import WeightApplier
+    from mflux.models.common.weights.loading.weight_loader import WeightLoader
+    from mflux.models.z_image.variants.controlnet.transformer_controlnet import (
+        ZImageControlNet,
+        ZImageControlNetConfig,
+    )
+    from mflux.models.z_image.variants.controlnet.z_image_turbo_controlnet import (
+        ZImageTurboControlnet,
+    )
+    from mflux.models.z_image.weights.z_image_controlnet_weight_definition import (
+        ZImageControlnetWeightDefinition,
+    )
+
+    model = ZImageTurboControlnet.__new__(ZImageTurboControlnet)
+    nn.Module.__init__(model)
+    for key, value in base.items():
+        model[key] = value
+    model.__dict__.update(
+        {k: v for k, v in base.__dict__.items() if k not in model.__dict__}
+    )
+    file = Path(weights_file).resolve()
+    component = ZImageControlnetWeightDefinition.get_controlnet_component()
+    weights = WeightLoader.load_single(
+        component=component, repo_id=str(file.parent), file_pattern=file.name
+    )
+    config = config or dataclasses.replace(
+        ZImageControlNetConfig.defaults_union_2_1(),
+        dim=model.transformer.dim,
+        n_heads=model.transformer.n_heads,
+    )
+    branch = ZImageControlNet(config=config)
+    model.controlnet = ZImageControlNet.from_transformer(branch, model.transformer)
+    WeightApplier.apply_and_quantize_single(
+        weights=weights,
+        model=model.controlnet,
+        component=component,
+        quantize_arg=base.bits,
+        quantization_predicate=ZImageControlnetWeightDefinition.quantization_predicate,
+    )
+    return model
+
+
+def _latent_mask(mask: Image.Image, height: int, width: int) -> mx.array:
+    small = mask.convert("L").resize(
+        (width // 8, height // 8), Image.Resampling.BILINEAR
+    )
+    values = mx.array(list(small.getdata()), dtype=mx.float32) / 255.0
+    return values.reshape(1, 1, height // 8, width // 8)
+
+
+class _Encoded:
+    """Stands in for mflux's ``PromptEncoder`` in the ControlNet class, which calls it directly (it has no method to
+    hand the encoding to): this model's text encoder gets what was computed in its own slice."""
+
+    def __init__(self, real: Any, text_encoder: Any, encoded: mx.array) -> None:
+        self.real, self.text_encoder, self.encoded = real, text_encoder, encoded
+
+    def encode_prompt(self, **kw: Any) -> mx.array:
+        if kw.get("text_encoder") is self.text_encoder:
+            return self.encoded
+        return self.real.encode_prompt(**kw)  # type: ignore[no-any-return]
+
+
+def zimage_control_steps(
+    controlled: Any,
+    *,
+    prompt: str,
+    control: Image.Image,
+    scale: float,
+    seed: int,
+    width: int,
+    height: int,
+    steps: int,
+    adapters: list[tuple[str, float]] | None = None,
+) -> Generator[Any, None, Image.Image]:
+    """Text to picture steered by ``control``, a control map as it is (no preprocessing); ``controlled`` is
+    ``zimage_controlnet``'s model."""
+    from mflux.models.z_image.variants.controlnet import (
+        z_image_turbo_controlnet as module,
+    )
+    from mflux.models.z_image.variants.controlnet.control_types import ControlSpec
+    from mflux.models.z_image.weights.z_image_lora_mapping import ZImageLoRAMapping
+
+    restore = None
+    if adapters:
+        restore = apply_adapters(
+            controlled.transformer, ZImageLoRAMapping.get_mapping(), adapters
+        )
+    try:
+        real = module.PromptEncoder
+        encoded = real.encode_prompt(
+            prompt=prompt,
+            tokenizer=controlled.tokenizers["z_image"],
+            text_encoder=controlled.text_encoder,
+        )
+        mx.eval(encoded)
+        yield "encoded"
+
+        def call() -> Any:
+            # no type: mflux then takes the picture as the map itself
+            spec = ControlSpec(
+                type=None, image_path=control.convert("RGB"), strength=1.0
+            )  # type: ignore[arg-type]
+            return controlled.generate_image(
+                seed=seed,
+                prompt=prompt,
+                controls=[spec],
+                num_inference_steps=steps,
+                width=width,
+                height=height,
+                controlnet_strength=scale,
+            )
+
+        module.PromptEncoder = _Encoded(real, controlled.text_encoder, encoded)
+        try:
+            with _callbacks(controlled.callbacks, _StepPause()):
+                generated = yield from drive(call)
+        finally:
+            module.PromptEncoder = real
+    finally:
+        if restore is not None:
+            restore()
+    picture: Image.Image = generated.image
+    return picture
+
+
+def zimage_steps(
+    model: Any,
+    *,
+    prompt: str,
+    seed: int,
+    width: int,
+    height: int,
+    steps: int,
+    guidance: float | None = None,
+    negative_prompt: str | None = None,
+    source: Image.Image | None = None,
+    strength: float = 1.0,
+    mask: Image.Image | None = None,
+    adapters: list[tuple[str, float]] | None = None,
+) -> Generator[Any, None, Image.Image]:
+    """One Z-Image picture: ``source`` with ``strength`` is picture to picture, ``mask`` (255 = paint anew) with a
+    ``source`` is inpainting. Yields between the parts; returns the picture."""
+    from mflux.models.common.latent_creator.latent_creator import LatentCreator
+    from mflux.models.z_image.latent_creator.z_image_latent_creator import (
+        ZImageLatentCreator,
+    )
+    from mflux.models.z_image.weights.z_image_lora_mapping import ZImageLoRAMapping
+
+    if mask is not None and source is None:
+        raise ValueError("a mask needs a source picture")
+    if source is not None and strength <= 0:
+        return source.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
+    restore = None
+    if adapters:
+        restore = apply_adapters(
+            model.transformer, ZImageLoRAMapping.get_mapping(), adapters
+        )
+    try:
+        # the text encoder gets a slice of its own; the call is handed what it made
+        encoded = model._encode_prompts(
+            prompt=prompt,
+            negative_prompt=negative_prompt,
+            guidance=guidance or 0.0,
+        )
+        mx.eval([e for e in encoded if e is not None])
+        yield "encoded"
+
+        total, image_strength = (
+            comfy_img2img(steps, strength) if source is not None else (steps, None)
+        )
+        blend: list[Any] = []
+        if mask is not None:
+            assert source is not None
+            clean = LatentCreator.encode_image(
+                vae=model.vae,
+                image_path=source,
+                height=height,
+                width=width,
+                tiling_config=model.tiling_config,
+            )
+            clean = ZImageLatentCreator.pack_latents(clean, height, width)
+            noise = ZImageLatentCreator.create_noise(seed, height, width)
+            latent_mask = _latent_mask(mask, height, width)
+            mx.eval(clean, noise, latent_mask)
+            blend = [MaskBlend(clean, noise, latent_mask)]
+            yield "source"
+
+        decode = model._decode_latents
+
+        def decode_in_its_own_slice(**kw: Any) -> Any:
+            _switch_out("decode")
+            return decode(**kw)
+
+        def call() -> Any:
+            return model.generate_image(
+                seed=seed,
+                prompt=prompt,
+                num_inference_steps=total,
+                width=width,
+                height=height,
+                guidance=guidance,
+                negative_prompt=negative_prompt,
+                image_path=source if image_strength is not None else None,
+                image_strength=image_strength,
+            )
+
+        with (
+            _method(model, "_encode_prompts", lambda **_kw: encoded),
+            _method(model, "_decode_latents", decode_in_its_own_slice),
+            _callbacks(model.callbacks, *blend, _StepPause()),
+        ):
+            generated = yield from drive(call)
+    finally:
+        if restore is not None:
+            restore()
+    picture: Image.Image = generated.image
+    if mask is not None and source is not None:
+        picture = composite(source, picture, mask)
+    return picture
+
+
+# -- Qwen-Image-2.1 ------------------------------------------------------------------------------------------
+
+
+def qwen_steps(
+    model: Any,
+    *,
+    prompt: str,
+    seed: int,
+    width: int,
+    height: int,
+    steps: int,
+    guidance: float = 1.0,
+    negative_prompt: str | None = None,
+    source: Image.Image | None = None,
+    strength: float = 1.0,
+    adapters: list[tuple[str, float]] | None = None,
+) -> Generator[Any, None, Image.Image]:
+    """One picture of mflux's ``QwenImage21`` (text or picture to picture; edits and masks are its edit class)."""
+    from mflux.models.qwen21.weights.qwen21_lora_mapping import Qwen21LoRAMapping
+
+    if source is not None and strength <= 0:
+        return source.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
+    restore = None
+    if adapters:
+        restore = apply_adapters(
+            model.transformer, Qwen21LoRAMapping.get_mapping(), adapters
+        )
+    try:
+        # the model keeps what it encodes (``prompt_cache``): encoding here is its own slice and the call reuses it
+        encoded = [model._encode_prompt(prompt)]
+        if guidance > 1 and negative_prompt:
+            encoded.append(model._encode_prompt(negative_prompt))
+        mx.eval(encoded)
+        yield "encoded"
+        total, image_strength = (
+            comfy_img2img(steps, strength) if source is not None else (steps, None)
+        )
+
+        def call() -> Any:
+            return model.generate_image(
+                seed=seed,
+                prompt=prompt,
+                num_inference_steps=total,
+                width=width,
+                height=height,
+                guidance=guidance,
+                negative_prompt=negative_prompt,
+                image_path=source if image_strength is not None else None,
+                image_strength=image_strength,
+            )
+
+        with _callbacks(model.callbacks, _StepPause()):
+            generated = yield from drive(call)
+    finally:
+        if restore is not None:
+            restore()
+    picture: Image.Image = generated.image
+    return picture

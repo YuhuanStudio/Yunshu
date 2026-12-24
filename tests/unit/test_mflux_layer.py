@@ -1,0 +1,280 @@
+"""The layer over mflux's Z-Image on a tiny random-weight model (real transformer, VAE and text encoder classes, on the
+CPU): without extras it makes mflux's own latents, and every extra does what it says."""
+
+from __future__ import annotations
+
+import importlib.util
+from types import SimpleNamespace
+
+import mlx.core as mx
+import mlx.nn as nn
+import pytest
+from mlx.utils import tree_flatten
+from PIL import Image
+
+pytest.importorskip("greenlet")
+if importlib.util.find_spec("mflux") is None:
+    pytest.skip("mflux (the imagegen extra) is not installed", allow_module_level=True)
+
+from mflux.callbacks.callback_registry import CallbackRegistry  # noqa: E402
+from mflux.models.common.compute_precision import ComputePrecision  # noqa: E402
+from mflux.models.common.config.model_config import ModelConfig  # noqa: E402
+from mflux.models.z_image.model.z_image_text_encoder.text_encoder import (  # noqa: E402
+    TextEncoder,
+)
+from mflux.models.z_image.model.z_image_transformer.transformer import (  # noqa: E402
+    ZImageTransformer,
+)
+from mflux.models.z_image.model.z_image_vae.vae import VAE  # noqa: E402
+from mflux.models.z_image.variants.z_image import ZImage  # noqa: E402
+
+from yunshu_engine import mflux_layer as layer  # noqa: E402
+
+SIZE = 64
+
+
+class _Tokenizer:
+    max_length = 16
+
+    def tokenize(self, prompt):
+        ids = [ord(c) % 90 + 1 for c in prompt][: self.max_length]
+        pad = self.max_length - len(ids)
+        return SimpleNamespace(
+            input_ids=mx.array([ids + [0] * pad]),
+            attention_mask=mx.array([[1] * len(ids) + [0] * pad]),
+        )
+
+
+@pytest.fixture(scope="module")
+def model():
+    previous = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    mx.random.seed(0)
+    m = ZImage.__new__(ZImage)
+    nn.Module.__init__(m)
+    m.model_config = ModelConfig.z_image_turbo()
+    m.callbacks = CallbackRegistry()
+    m.tiling_config = None
+    m.vae = VAE()
+    m.transformer = ZImageTransformer(
+        dim=64,
+        n_layers=2,
+        n_refiner_layers=1,
+        n_heads=2,
+        cap_feat_dim=32,
+        axes_dims=[8, 12, 12],
+    )
+    m.text_encoder = TextEncoder(
+        vocab_size=100,
+        hidden_size=32,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        num_key_value_heads=1,
+        intermediate_size=64,
+        head_dim=16,
+    )
+    m.tokenizers = {"z_image": _Tokenizer()}
+    m.float32 = False
+    m.compute_precision = ComputePrecision(None)
+    m.bits = None
+    m.lora_paths, m.lora_scales = None, None
+    yield m
+    mx.set_default_device(previous)
+
+
+def _run(model, **kw):
+    """The layer's picture, its yields, and the latents that reached the decoder."""
+    seen = {}
+    decode = type(model)._decode_latents
+
+    def spy(self, *, latents, **rest):
+        seen["latents"] = latents
+        return decode(self, latents=latents, **rest)
+
+    type(model)._decode_latents = spy
+    try:
+        gen = layer.zimage_steps(
+            model,
+            seed=3,
+            width=SIZE,
+            height=SIZE,
+            **{"prompt": "a fox", "steps": 3, **kw},
+        )
+        yields = []
+        while True:
+            try:
+                yields.append(next(gen))
+            except StopIteration as stop:
+                return stop.value, yields, seen.get("latents")
+    finally:
+        type(model)._decode_latents = decode
+
+
+def _own(model, **kw):
+    """mflux's own call, the latents that reached its decoder."""
+    seen = {}
+
+    class _After:
+        def call_after_loop(self, latents, **_kw):
+            seen["latents"] = latents
+
+    model.callbacks.register(_After())
+    try:
+        out = model.generate_image(
+            seed=3,
+            width=SIZE,
+            height=SIZE,
+            **{"prompt": "a fox", "num_inference_steps": 3, **kw},
+        )
+    finally:
+        model.callbacks.after_loop.clear()
+    return out.image, seen["latents"]
+
+
+def test_without_extras_it_is_mflux_latent_for_latent(model):
+    picture, yields, latents = _run(model)
+    own_picture, own_latents = _own(model)
+    assert mx.array_equal(latents, own_latents)
+    assert picture.tobytes() == own_picture.tobytes()
+    assert yields == ["encoded", 0, 1, 2, "decode"]
+    assert model.callbacks.in_loop == [] and "_encode_prompts" not in model.__dict__
+
+
+def _source():
+    return Image.new("RGB", (SIZE, SIZE), (200, 30, 90))
+
+
+def test_comfy_strength_runs_the_asked_steps():
+    for steps, strength in [(8, 0.3), (8, 0.9), (4, 0.8), (20, 0.5), (8, 0.99)]:
+        total, image_strength = layer.comfy_img2img(steps, strength)
+        assert total - max(1, int(total * image_strength)) == steps
+    assert layer.comfy_img2img(8, 1.0) == (8, None)
+
+
+def test_picture_to_picture_follows_the_source_more_at_low_strength(model):
+    low = _run(model, source=_source(), strength=0.2)
+    high = _run(model, source=_source(), strength=0.9)
+    assert len(low[1]) == len(high[1]) == 5  # the asked steps both times
+    assert not mx.array_equal(low[2], high[2])
+    zero, yields, _ = _run(model, source=_source(), strength=0.0)
+    assert yields == [] and zero.tobytes() == _source().tobytes()
+
+
+def test_a_mask_keeps_the_rest_pixel_for_pixel(model):
+    mask = Image.new("L", (SIZE, SIZE), 0)
+    mask.paste(255, (32, 32, 64, 64))
+    picture, yields, latents = _run(model, source=_source(), mask=mask)
+    assert yields == ["encoded", "source", 0, 1, 2, "decode"]
+    assert picture.getpixel((2, 2)) == (200, 30, 90)
+    assert picture.getpixel((48, 48)) != (200, 30, 90)
+    # an all-white mask is plain text to picture
+    everything = _run(model, source=_source(), mask=Image.new("L", (SIZE, SIZE), 255))
+    assert mx.allclose(everything[2], _run(model)[2], atol=1e-5)
+    with pytest.raises(ValueError, match="source"):
+        _run(model, mask=mask)
+
+
+def _adapter(tmp_path, name, kind):
+    path = tmp_path / f"{name}.safetensors"
+    base = "diffusion_model.layers.0.feed_forward.w1"
+    if kind == "lora":
+        weights = {
+            f"{base}.lora_down.weight": mx.random.normal((2, 64)),
+            f"{base}.lora_up.weight": mx.random.normal((170, 2)),
+        }
+    else:
+        weights = {
+            f"{base}.lokr_w1": mx.eye(2) * 0.5,
+            f"{base}.lokr_w2": mx.random.normal((85, 32)),
+        }
+    mx.save_safetensors(str(path), weights)
+    return str(path)
+
+
+@pytest.mark.parametrize("kind", ["lora", "lokr"])
+def test_an_adapter_changes_the_picture_and_is_taken_off(model, tmp_path, kind):
+    before = _run(model)[2]
+    layer_before = model.transformer.layers[0].feed_forward.w1
+    on = _run(model, adapters=[(_adapter(tmp_path, kind, kind), 1.0)])[2]
+    assert not mx.array_equal(on, before)
+    assert model.transformer.layers[0].feed_forward.w1 is layer_before
+    assert mx.array_equal(_run(model)[2], before)
+
+
+def test_an_adapter_that_does_not_fit_is_refused(model, tmp_path):
+    path = tmp_path / "other.safetensors"
+    mx.save_safetensors(
+        str(path), {"text_encoder.thing.lora_down.weight": mx.zeros((2, 2))}
+    )
+    with pytest.raises(ValueError, match="does not fit"):
+        _run(model, adapters=[(str(path), 1.0)])
+
+
+def test_cancel_between_parts_unwinds_the_call(model):
+    gen = layer.zimage_steps(
+        model, prompt="a fox", seed=1, width=SIZE, height=SIZE, steps=3
+    )
+    next(gen)
+    next(gen)
+    gen.close()
+    assert model.callbacks.in_loop == [] and "_decode_latents" not in model.__dict__
+
+
+def test_controlnet_shares_the_model_and_reads_a_local_file(model, tmp_path):
+    from mflux.models.z_image.variants.controlnet.transformer_controlnet import (
+        ZImageControlNetConfig,
+    )
+
+    config = ZImageControlNetConfig(
+        control_layers_places=[0],
+        control_refiner_layers_places=[0],
+        control_in_dim=33,
+        add_control_noise_refiner="control_noise_refiner",
+        dim=64,
+        n_heads=2,
+        n_refiner_layers=1,
+    )
+    from mflux.models.z_image.variants.controlnet.transformer_controlnet import (
+        ZImageControlNet,
+    )
+
+    branch = ZImageControlNet(config=config)
+    weights = dict(tree_flatten(branch.parameters()))
+    path = tmp_path / "tiny-controlnet.safetensors"
+    mx.save_safetensors(
+        str(path),
+        {
+            k: mx.random.normal(v.shape) * 0.05
+            for k, v in weights.items()
+            if "rope" not in k
+        },
+    )
+    controlled = layer.zimage_controlnet(model, path, config=config)
+    assert controlled.transformer is model.transformer and controlled.vae is model.vae
+
+    lines = Image.new("RGB", (SIZE, SIZE), 0)
+    lines.paste((255, 255, 255), (8, 8, 56, 10))
+
+    def run(scale):
+        gen = layer.zimage_control_steps(
+            controlled,
+            prompt="a fox",
+            control=lines,
+            scale=scale,
+            seed=3,
+            width=SIZE,
+            height=SIZE,
+            steps=3,
+        )
+        yields = []
+        while True:
+            try:
+                yields.append(next(gen))
+            except StopIteration as stop:
+                return stop.value, yields
+
+    steered, yields = run(1.0)
+    assert yields == ["encoded", 0, 1, 2]
+    off, _ = run(0.0)
+    assert steered.tobytes() != off.tobytes()
+    assert off.tobytes() == _run(model)[0].tobytes()
