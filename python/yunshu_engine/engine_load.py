@@ -12,7 +12,7 @@ import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import (
     engagement,
@@ -497,7 +497,7 @@ class LoadMixin:
         for wf in glob.glob(str(model_path / "*.safetensors")):
             if wf.endswith("consolidated.safetensors"):
                 continue
-            part = mx.load(wf)
+            part = cast("dict[str, Any]", mx.load(wf))
             read = [
                 v
                 for k, v in part.items()
