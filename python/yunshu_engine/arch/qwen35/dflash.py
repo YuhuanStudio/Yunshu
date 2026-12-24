@@ -333,7 +333,7 @@ class DFlashBatch(DecodeSet):
                 rooms.append(len(run))
                 continue
             room = max(0, r.req.max_tokens - r.generated - 1)
-            if not r.drafting or r.force or _plain_guided(r):
+            if not r.drafting or r.force or _plain_guided(r) or r.replay:
                 rooms.append(0)
                 continue
             copied = (
@@ -435,7 +435,13 @@ class DFlashBatch(DecodeSet):
             for b, (r, w, res) in enumerate(zip(rows, windows, results, strict=True)):
                 row_logits = packed_logits[at : at + w.shape.width]
                 at += w.shape.width
-                if b in forced or not r.drafting or r.force or _plain_guided(r):
+                if (
+                    b in forced
+                    or not r.drafting
+                    or r.force
+                    or _plain_guided(r)
+                    or r.replay
+                ):
                     it = Item("d", r, at=0, count=w.shape.width, tokens=w.tokens)
                     _, targets, extra = driver._draw(
                         [it], res.hidden[0], target_logits=row_logits

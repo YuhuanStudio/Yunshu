@@ -235,6 +235,28 @@ drafts the host accepts.
 
 A lone row that is blocked logs its blockers once (`round driver: row not pipelined: ...`).
 
+## A step that fails
+
+A step whose GPU work fails (memory ran out, a timeout, a hang) ends no running answer (`round_driver/recovery.py`):
+
+1. **Nothing on the device is trusted.** After a failed evaluation an array looks evaluated whatever it holds, a K/V append is
+   written into the buffer of the good rows, and recurrent state has no position to compare. The rows that took part drop
+   their caches. What is certain is on the host: the tokens handed out, the draw index, the seeds, the grammar and processor
+   states behind the last token.
+2. **Memory is given back:** the held reply, encoded image features, freed buffers; the prefix cache only when the retry ran
+   out of memory too, because the rows start again from it.
+3. **The rows go on.** Each prefills its prompt again, from its stored checkpoint if there is one. Its reply tokens then run
+   through the decode forward again without being sent (`_Row.replay`), several a round where the layer's window rows are
+   certified equal to plain decode, else one. The next token is drawn from the state it would have had. Until it is out,
+   nothing is queued behind a step.
+4. **One request pays when memory is short.** It is paused, background work first, then the newest, and goes on when another
+   request ends. After 10 minutes it is told to come back (`503`). Its status says `queue_reason: memory` meanwhile.
+
+It ends: a row that fails alone twice without a new token gets the error, and every other failure without a new token pauses
+one row. A failure of another kind (a bug) ends the step as before. Not brought back: a speech row whose Talker has read its
+prompt rows, and a row with a logits processor that keeps its own count and cannot go back (`restart`).
+Counters: `failed_step_recovered`, `row_paused`; fallback `decode_step_failed`. The cost is the reply so far, run once more.
+
 ## Bounded prompt-span window (every family)
 
 A prompt span evaluated once at the end of the model call submits every layer's graph together, and all layers' intermediates are

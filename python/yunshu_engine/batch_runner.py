@@ -1553,6 +1553,7 @@ class BatchRunner(SliceHost):
             driver = self._background_driver
         job.driver = driver
         driver.finish_hook = self._driver_store_decode
+        driver.relief = self._relieve
         # a grammar dead end fails this row, not the driver step (``_step_driver`` reads ``fault``)
         from .tool_call_grammar import ToolCallProcessor
 
@@ -1937,6 +1938,24 @@ class BatchRunner(SliceHost):
                 "decode_tail_reasoning", tokens=len(prompt) + len(generated)
             )
         return True
+
+    def _relieve(self, oom: bool, again: bool) -> None:
+        """Round driver hook, after a step whose GPU work failed: give back what the rows can do without before they start
+        again. The prefix cache holds the checkpoints they start from, so it goes only when a retry ran out of memory too."""
+        if not oom:
+            return
+        freed = self.release_held_decode()
+        if self.feature_store is not None:
+            freed += int(self.feature_store.reclaim(1 << 62))
+        shed = getattr(self.apc_manager, "shed_ram", None)
+        if again and shed is not None:
+            freed += int(shed(1 << 62))
+        gate = getattr(self, "memory_gate", None)
+        if gate is not None:
+            gate.forget()
+        logger.warning(
+            "memory ran out in a step: %.2f GiB given back", freed / (1 << 30)
+        )
 
     def _driver_store_decode(self, row: Any) -> bool:
         """Round driver hook: the last row of a driver leaves finished, its K/V still in its own

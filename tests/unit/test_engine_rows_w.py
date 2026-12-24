@@ -18,6 +18,7 @@ from yunshu_engine.constraint_eos import GrammarDeadEndError
 from yunshu_engine.exceptions import EngineStoppedError
 from yunshu_engine.round_driver.contracts import Item
 from yunshu_engine.round_driver.driver import RoundDriver
+from yunshu_engine.round_driver.recovery import Recovery
 from yunshu_engine.text_utils import StopHoldbackBuffer
 from yunshu_engine.tool_call_grammar import BODY, ToolCallGuide
 
@@ -117,6 +118,7 @@ def _row(**kw):
         generated=0,
         pending=1,
         ngram=None,
+        replay=[],
     )
     vars(row).update(kw)
     return row
@@ -155,6 +157,7 @@ def test_remove_forgets_a_row_waiting_to_join():
     driver._drop_ahead = lambda g: None
     driver._release = lambda g: None
     driver._deferred_apcs, driver.dflash = [], None
+    driver.recovery = Recovery(driver)
     driver.remove(gone)
     assert driver._pending_join == [rows[1]]
 
@@ -189,10 +192,13 @@ def test_the_token_drawn_behind_an_accepted_dead_end_is_not_sent_as_text(tree):
             drafting=False,
             prompt_scores=None,
             finished=False,
+            replay=[],
+            failures=0,
         )
         row.req.prompt_logprobs = None
         driver = RoundDriver.__new__(RoundDriver)
         driver.stop_tokens, driver.head, driver.rows = set(), None, [row]
+        driver._emitted = []
         out: list = []
         driver._emit(row, committed, None, out)
         assert guide.fault is None  # it would fail the tokens in front as well
@@ -230,9 +236,12 @@ def _dead_end_runner(guide=None):
         drafting=False,
         prompt_scores=None,
         finished=False,
+        replay=[],
+        failures=0,
     )
     driver = RoundDriver.__new__(RoundDriver)
     driver.stop_tokens, driver.head, driver.rows = set(), None, [row]
+    driver._emitted = []
     r = BatchRunner.__new__(BatchRunner)
     job = SimpleNamespace(
         ids=[1],
