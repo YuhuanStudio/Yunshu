@@ -138,5 +138,17 @@ const settings: Shape<typeof zh> = {
   "config.reloaded": "Model reloaded",
   "config.reloadFailed": "Reload failed. Unload and load it again from Models.",
   "config.manualRestart": "Command to restart by hand",
+  "backup.title": "Back up Playground",
+  "backup.help": "Save conversations, presets and model defaults for all services in this browser. Keys and tokens are excluded.",
+  "backup.export": "Download backup",
+  "backup.choose": "Choose backup",
+  "backup.added": "Added",
+  "backup.replaced": "Replaced",
+  "backup.preview": "Will add {added} and replace {replaced} items.",
+  "backup.restore": "Restore",
+  "backup.cancel": "Cancel",
+  "backup.done": "Backup restored.",
+  "backup.failed": "Could not read or save browser data.",
+  "backup.invalid": "This is not a valid backup.",
 };
 export default settings;

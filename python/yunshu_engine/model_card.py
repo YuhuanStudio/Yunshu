@@ -242,9 +242,7 @@ def _render_switch(template: str) -> dict | None:
 
         out = {}
         for value in (None, True, False):
-            switch: dict[str, Any] = (
-                {} if value is None else {"enable_thinking": value}
-            )
+            switch: dict[str, Any] = {} if value is None else {"enable_thinking": value}
             out[value] = render_jinja_template(
                 conversations=[[{"role": "user", "content": "x"}]],
                 chat_template=template,

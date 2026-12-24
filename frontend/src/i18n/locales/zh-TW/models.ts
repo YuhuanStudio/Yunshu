@@ -1,4 +1,5 @@
 const models = {
+  "memoryTaken": "這個模型的記憶體已讓給 {by}，下一次首次回答可能較慢。",
   "state.failed": "載入失敗",
   "state.loading": "載入中",
   "state.loaded": "已載入",
@@ -143,7 +144,7 @@ const models = {
   "unload.impact.none": "目前沒有請求使用這個模型。",
   "unload.impact.some": "{n} 個進行中的請求使用這個模型，卸載時可能被中斷：",
   "unload.impact.hint":
-    "以上是這個模型上的請求。可以等它們完成，或直接中斷。",
+    "現在卸載會中斷進行中的回答。也可以等回答完成後再卸載。",
   "unload.impact.unattributed":
     "另有 {n} 個請求沒有回報所屬模型，也可能受影響。",
   "unload.impact.row": "{phase} · 已 {elapsed}",
