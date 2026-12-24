@@ -55,7 +55,10 @@ FAMILIES = {
 def test_an_engine_without_a_voice_argument_has_no_named_voices(family):
     args = [a for a in FAMILIES[family] if a != "self"]
     named = _engine(args, family, "custom_voice").has_named_voices
-    assert named is ("voice" in args and family != "fish_drama3")
+    # Drama-3 has no voice; S2 Pro takes one and drops it
+    assert named is (
+        "voice" in args and family not in ("fish_drama3", "fish_qwen3_omni")
+    )
 
 
 def test_the_speech_engines_were_found_and_the_qwen3_base_type_has_no_voice():
