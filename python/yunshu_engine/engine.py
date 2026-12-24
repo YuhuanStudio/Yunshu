@@ -1443,10 +1443,16 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             if prune > 0.0
             else {}
         )
+        # states saved with the rounded YaRN frequencies are not this model's any more (only
+        # where the correction applies, so every other namespace stays)
+        yarn = (
+            {"yarn": "untruncated"} if getattr(self, "_yarn_untruncated", False) else {}
+        )
         return checkpoint_fingerprint(
             self._model_path,
             extra={
                 **pruned,
+                **yarn,
                 **numeric_settings_key(),
                 "kv_precision": self._kv_format,
                 "apc_adapter_schema": ADAPTER_SCHEMA_VERSION,
