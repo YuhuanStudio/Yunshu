@@ -182,6 +182,7 @@ Limits:
   `/v1/audio/voices` (send `ref_text`, its transcript), then name the returned id: `"voice": "voice_..."` (or
   `{"id": "voice_..."}`) in `/v1/audio/speech` and in the Realtime session (`session.audio.output.voice`). Without
   one, a Realtime session keeps the speaker of its first spoken sentences (1 to 60 s of audio).
+- **Words while you speak.** Load a transcriber that takes audio as it arrives (Voxtral Realtime); running the whole utterance again every few seconds with another model was measured and is too slow or too costly.
 - **Audio straight to the model (opt-in).** `YUNSHU_REALTIME_AUDIO_INPUT=direct`, or `input_audio_mode: "direct"`
   in `session.update`, gives a chat model that declares audio input (the Thinker, Gemma 4 E2B, ...) the committed turn
   as audio instead of an ASR transcript. The default `auto` is `transcript` until a measurement supports hearing;
