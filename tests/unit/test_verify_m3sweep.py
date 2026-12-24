@@ -27,7 +27,7 @@ GOLDEN = {
     "wire-q25-3b": f"wire --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit",
     "wire-q35-08b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
     "wire-q35-9b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-9B-MLX-4bit",
-    "routes": f"routes --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit --multi {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --multi {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit",
+    "routes": f"routes --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --model {_vpaths.MODELS_PRIMARY}/mlx-community/Llama-3.1-8B-Instruct-4bit --multi {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --multi {_vpaths.MODELS_PRIMARY}/mlx-community/Llama-3.1-8B-Instruct-4bit",
     "omni-gemma": f"omni --mode small --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit --tts {_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --asr {_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16",
     "routes-speech": f"routes --media tts={_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --media asr={_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16 --media translate={_vpaths.MODELS_PRIMARY}/whisper-large-v3-mlx",
     "routes-ocr": f"routes --media ocr={_vpaths.MODELS_PRIMARY}/GLM-OCR-bf16",

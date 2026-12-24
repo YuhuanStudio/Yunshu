@@ -54,7 +54,7 @@ PLAN = {
     # one job, servers one after the other (the lane has three ports for them: 18994-18996)
     "routes": (
         "routes",
-        ["Qwen3.5-0.8B-MLX-bf16", "mlx-community/gemma-4-e4b-it-4bit"],
+        ["Qwen3.5-0.8B-MLX-bf16", "mlx-community/Llama-3.1-8B-Instruct-4bit"],
         16,
         45,
     ),
@@ -99,7 +99,9 @@ MEDIA = {
     # EmbeddingGemma 2: text / image / audio / video; its reference is the transformers-only recipe
     "routes-embed2": ["embed2=google/embeddinggemma-2"],
 }
-MULTI = {"routes": ["Qwen3.5-0.8B-MLX-bf16", "mlx-community/gemma-4-e4b-it-4bit"]}
+MULTI = {
+    "routes": ["Qwen3.5-0.8B-MLX-bf16", "mlx-community/Llama-3.1-8B-Instruct-4bit"]
+}
 STRICT = {
     "agent-q35-2b"
 }  # models that must follow the one-Read-per-turn protocol exactly
@@ -116,6 +118,7 @@ M3_MODELS = frozenset(
         "Qwen3-Embedding-0.6B",
         "embeddinggemma-2",
         "gemma-4-e4b-it-4bit",
+        "Llama-3.1-8B-Instruct-4bit",
         "whisper-large-v3-mlx",
     }
 )
