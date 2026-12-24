@@ -25,7 +25,10 @@ from yunshu_engine.round_driver.generic import GenericBatch  # noqa: E402
 D = 64
 WINDOW = 8
 
+DIM_POOL = 8
+
 KINDS = {
+    "sliding": lambda: [vc.RotatingKVCache(max_size=WINDOW, keep=1)],
     "q4": lambda: [QuantRowCache(4)],
     "q8": lambda: [QuantRowCache(8)],
     "int8": lambda: [DequantKVCache()],
@@ -142,3 +145,27 @@ def test_a_window_that_just_fills_the_sliding_cache_can_be_cut(prefill):
     _append(row.cache, range(prefill, prefill + T))
     GenericBatch._commit_window(None, row, handle, [prefill])
     assert int(row.cache[0].offset) == prefill + 1
+
+
+def test_a_failed_step_marks_a_row_with_pooled_state_broken():
+    """DeepSeek-V4 keeps a ring and pools in one CacheList: cut by offset, the pool's open window stayed."""
+    ring, pool = vc.RotatingKVCache(max_size=64), vc.PoolingCache(4)
+    row = SimpleNamespace(cache=[vc.CacheList(ring, pool)], n=7, broken=False)
+    x = mx.zeros((1, 7, DIM_POOL))
+    ring.update_and_fetch(mx.zeros((1, 2, 7, D)), mx.zeros((1, 2, 7, D)))
+    pool.accumulate_windows(x, x, 0)
+    handle = GenericBatch._open_window(None, row, 1)
+    ring.update_and_fetch(mx.zeros((1, 2, 1, D)), mx.zeros((1, 2, 1, D)))
+    pool.accumulate_windows(x[:, :1], x[:, :1], 7)
+    GenericBatch._abort_window(None, row, handle)
+    assert row.broken
+
+
+@pytest.mark.skipif(
+    not mx.metal.is_available(), reason="a cut ring runs a Metal kernel on the GPU"
+)
+@pytest.mark.parametrize("kind", ["list-quant-sliding", "sliding"])
+def test_a_cut_ring_reads_like_plain_decoding_on_the_gpu(kind):
+    """``commit_rotating_prefix`` is a Metal kernel: the CPU cases above never reach it."""
+    mx.set_default_device(mx.gpu)  # the autouse fixture puts the previous device back
+    assert sum(run_case(kind, seed) for seed in range(12)) > 0

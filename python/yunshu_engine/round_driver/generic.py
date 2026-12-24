@@ -914,8 +914,11 @@ class GenericBatch(DecodeSet):
                 c.trim(n - used)
 
     def _abort_window(self, row: Any, handle: tuple) -> None:
-        """The row's caches hold ``row.n`` positions again. A cache that advanced and can do neither (recurrent
-        state outside a transaction) marks the row ``broken``: it must not be stepped again."""
+        """The row's caches hold ``row.n`` positions again. A cache that advanced and can do neither (recurrent or
+        pooled state outside a transaction) marks the row ``broken``: it must not be stepped again.
+
+        Only for a forward the caller knows to have left usable buffers. Today every failed decode forward ends all its
+        rows; a driver that lets rows survive one must not trust K/V a failed Metal command never wrote."""
         txn = handle[1]
         if txn is not None:
             txn.abort()
@@ -930,7 +933,13 @@ class GenericBatch(DecodeSet):
                 pending += list(subs)
                 continue
             offset = getattr(c, "offset", None)
-            if offset is None or not c.is_trimmable():
+            # a pooling cache calls itself trimmable, but its offset counts pooled entries and trim leaves the
+            # remainder of the open window: cut by offset it would look intact and be wrong
+            if (
+                offset is None
+                or callable(getattr(c, "start_speculation", None))
+                or not c.is_trimmable()
+            ):
                 row.broken = True
                 continue
             extra = int(offset) - int(row.n)
