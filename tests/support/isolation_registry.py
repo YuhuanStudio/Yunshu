@@ -53,6 +53,7 @@ GATED: dict[str, str] = {
     "blocks/owned.py::restore": "per-instance class restore of the modules this tracker swapped",
     "blocks/owned.py::disown": "per-instance class restore on the module passed",
     "kernels/window_rows.py::mark": "per-instance mark",
+    "kernels/norm_dtype.py::keep_input_dtype": "per-instance mark on the fp32 norms of a draft head (head_loading.load_quantized_head)",
     "kernels/window_ssm.py::mark": "per-instance mark",
     "moe_optimization.py::apply_moe_top_k": "per-instance top_k, a lossy user option",
     "spec_metrics.py::install": "counters only",
@@ -177,6 +178,10 @@ COMPOSITION: dict[str, tuple[str, str]] = {
     ),
     "kernels/window_ssm.py::uninstall": (GLOBAL, "restores window_ssm"),
     "kernels/window_rows.py::mark": (INSTANCE, "per-instance mark"),
+    "kernels/norm_dtype.py::keep_input_dtype": (
+        INSTANCE,
+        "per-instance mark on a draft head's norms",
+    ),
     "kernels/window_ssm.py::mark": (INSTANCE, "per-instance mark"),
     "kernels/lane_virtual.py::install_qwen4": (GLOBAL, _QWEN4),
     "kernels/omlx_q4/gdn_prework.py::apply_qwen35_gdn_prework_patch": (
