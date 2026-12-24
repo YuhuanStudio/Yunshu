@@ -79,6 +79,10 @@ def lines(doc: dict) -> list[str]:
             f"  top-1 {x['cmp']['base']['top1']:.3f} / {x['cmp']['cand']['top1']:.3f}  t {x['judged']['t']:.1f}  {x['verdict']} {x['reason']}"
             for p, x in d.items()
         ]
+    out.append(
+        "  proven here: a prefix served from an unfinished disk write (the SPEC-67 defect FAILs). NOT proven: the takeover of a checkpoint in place; its requests"
+        " run, but the defective commit gave the same tokens as the repaired one, so a change there needs its own tests"
+    )
     return out
 
 

@@ -51,6 +51,7 @@ DECODE_CONTROL = (
     "decode",
     "long_decode",
     "spec",
+    "long_spec",
     "apc_decode",
     "apc_long_decode",
     "apc_ssd_decode",

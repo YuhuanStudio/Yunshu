@@ -550,6 +550,8 @@ def engaged(path: str, eng: dict) -> str | None:
         return f"rows shared a decode batch in only {eng.get('rows_shared_steps', 0)} steps"
     if path == "spec" and eng.get("spec_windows", 0) < 100:
         return f"only {eng.get('spec_windows', 0)} verify windows of T > 1 ran"
+    if path == "long_spec" and eng.get("rejected_windows", 0) < 40:
+        return f"only {eng.get('rejected_windows', 0)} verify windows on the long texts lost a part of their draft"
     if path.startswith("apc"):
         if "restored_arms" in eng:
             ok = any(arm and min(arm.values()) > 0 for arm in eng["restored_arms"])

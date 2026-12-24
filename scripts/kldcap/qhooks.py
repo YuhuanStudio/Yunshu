@@ -263,6 +263,7 @@ SCORED_DECODE = {
     "rows": "rows",
     "long": "long_decode",
     "spec": "spec",
+    "longspec": "long_spec",
     "apc": "apc_decode",
     "apclong": "apc_long_decode",
     "apcssd": "apc_ssd_decode",
@@ -299,13 +300,15 @@ class RowTap:
         """The next window's draft: the true continuation, or that with one wrong token (``qask.wrong_draft``)."""
         widths = self.req["spec_widths"]
         turn = self.step + (self.cut if self.wrong else 0)
+        # on the long windows every second draft is the true text: whole windows and windows that are taken back in turn
+        wrong = self.wrong or (self.path == "long_spec" and self.step % 2 == 1)
         self.step += 1
         k = min(widths[turn % len(widths)] - 1, len(self.forced) - 1 - self.i - 1)
         self.keep = None
         if k <= 0:
             return []
         out = self.forced[self.i + 1 : self.i + 1 + k]
-        if self.wrong:
+        if wrong:
             from kldcap import qask  # the server runs this file as a script
 
             out, self.keep = qask.wrong_draft(

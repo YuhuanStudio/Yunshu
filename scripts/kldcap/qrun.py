@@ -95,6 +95,7 @@ EXPECT = {  # request group -> the paths its records land in
     "chunk": ("chunk",),
     "long": ("long_prefill", "long_decode"),
     "spec": ("spec",),
+    "longspec": ("long_spec",),
     "apc": ("apc_prefill", "apc_decode"),
     "apclong": ("apc_long_prefill", "apc_long_decode"),
     "apcssd": ("apc_ssd_prefill", "apc_ssd_decode"),

@@ -914,8 +914,8 @@ minutes per arm on Qwen4-35B-A3B, the main paths 6.
 **What it decides.** `--level release` counts it. The verdict on a change is that of the main paths: what the suite refuses is printed under `SHORT SUITE, READ BY HAND`, and a capture of it
 that fails is listed there and stops nothing. What only its captures ran is no evidence that the change ran: the report names those blocks and asks for their tests.
 
-**A change of cache restore, cancel, eviction or draft rollback needs tests of its own and a second review**, whatever the verdict says. The busy cell covers cancel and eviction only:
-on 2026-12-24 it passed the commit with the SPEC-67 defect, because none of its requests took the defective ways.
+**A change of cache restore, cancel, eviction or draft rollback needs tests of its own and a second review**, whatever the verdict says. The busy cell covers cancel and eviction only,
+and the handover cell the serve from an unfinished write.
 
 **Rejected drafts.** The `spec` path drafts the true text, so every draft is accepted there. Here each reply is decoded once more with one wrong token in every draft: the
 server verifies the window, keeps the rows before that token and takes back the rest, and every later token is scored, against the reference and against the same arm's
@@ -929,6 +929,11 @@ about a way that is not in its line.
 and a request that follows at once. This cell uses the 17K and 65K windows, and its disk writes start 2 s late: two concurrent prompts behind a checkpoint that lives only in its write (0.1 GiB of cache), a next turn
 sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. The tokens are
 scored against the teacher, the base, and the arm's own cold run. `--paths hand` runs it alone.
+
+A reply is also judged on its own: more than 0.05 nats and 3 times above the same tokens of its arm's cold run is a FAIL, because foreign state ruins single replies and a mean over all of
+them cannot tell. **What is proven** (2026-12-24, Qwen4-35B-A3B): the serve from an unfinished write. The commit with the SPEC-67 defect gives 4.00 and 3.00 nats in two of eight replies, the
+repaired one at most 0.017. **What is not:** the takeover in place. Its requests run, and the defective commit gave the same tokens there as the repaired one. A change of cache restore, cancel,
+eviction or draft rollback therefore still needs tests of its own and a second review.
 
 **A busy cache.** A third server has room for a few checkpoints only; before anything is scored, texts of their own fill it until checkpoints are evicted. The three turns of a conversation arrive at once, beside a request that continues the conversation and
 whose client leaves, once after the first tokens and once while its long prompt is computed (orphan adoption is off here, so leaving is a cancel); then the three turns are asked again. Their replies are scored against the reference and

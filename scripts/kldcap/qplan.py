@@ -13,6 +13,8 @@ Paths (the categories of the gate; each must pass):
   long_prefill  16K-64K windows: cold prefill                                                (A)
   long_decode   the forced decode steps behind it (past the 16K keys where the decode attention kernel changes)  (A)
   spec          speculative verify windows of T > 1 with an ORACLE draft (the true continuation): the target verify is real, the drafter is not needed   (A)
+  long_spec     the same on the long windows, past the start of the sparse verify (2,052 tokens on Qwen4; the windows of ``spec`` are 2,048), and every second
+                draft holds a wrong token, so windows are taken back there too             (B)
   apc_prefill   the prefill of the uncached suffix after an APC restore                      (C; APC on)
   apc_decode    the decode behind it                                                         (C)
   apc_long_prefill / apc_long_decode   the same behind a RAM-tier restore of an 8K-32K-token prefix, past the 4096-token shared-prefix
@@ -35,6 +37,7 @@ STEPS = {
     "plain": 128,
     "rows": 512,
     "spec": 384,
+    "longspec": 768,
     "apc": 128,
     "long": 768,
     # the D/E decode windows: 2 long windows x 768 forced steps = 1536 scored tokens, over
@@ -65,7 +68,7 @@ SPEC_WIDTHS = (
 )  # window sizes cycled by the oracle draft: the tile verify's window is at most MAX_WINDOW = 8 (MTP blocks are <= 7)
 GROUPS = {
     "A": ("plain", "rows", "chunk"),
-    "B": ("long", "spec"),
+    "B": ("long", "spec", "longspec"),
     "C": ("apc",),
     "D": ("apclong",),
     "E": ("apcssd",),
@@ -78,6 +81,7 @@ PATHS = (
     "long_prefill",
     "long_decode",
     "spec",
+    "long_spec",
     "apc_prefill",
     "apc_decode",
     "apc_long_prefill",
@@ -93,6 +97,7 @@ SCORED = {  # (request group, kind of record) -> the path the record is scored u
     ("long", "prefill"): "long_prefill",
     ("long", "decode"): "long_decode",
     ("spec", "decode"): "spec",
+    ("longspec", "decode"): "long_spec",
     ("apc", "prefill"): "apc_prefill",
     ("apc", "decode"): "apc_decode",
     ("apclong", "prefill"): "apc_long_prefill",
@@ -163,7 +168,7 @@ def canonical(tok, text: str) -> list[int]:
 
 def windows_of(rows: list[dict], kind: str) -> list[dict]:
     """The corpus windows a path uses: ``long`` windows, or the first ``PER_DOMAIN[kind]`` of every domain (round-robin order)."""
-    if kind == "long" or kind in APC_LONG:
+    if kind in ("long", "longspec") or kind in APC_LONG:
         return [w for w in rows if w["group"] == "long"]
     per = {d: [w for w in rows if w["group"] == d] for d in DOMAINS}
     n = PER_DOMAIN[kind]
@@ -233,9 +238,9 @@ def build(tok, rows: list[dict], kind: str) -> list[Group]:
             ids[cut:],
             ids[cut - TAIL : cut],
             steps_here + 1,
-            record_prefill=kind != "rows",
+            record_prefill=kind not in ("rows", "longspec"),
         )
-        if kind == "spec":
+        if kind in ("spec", "longspec"):
             req.spec_widths = list(SPEC_WIDTHS)
         if kind in ("apc", *APC_LONG):
             seed_to = stable_cut(tok, ids, max(512, (cut // 2) // 64 * 64))

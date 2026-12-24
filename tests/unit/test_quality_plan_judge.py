@@ -74,6 +74,29 @@ def test_spec_requests_carry_the_oracle_widths_and_apc_seeds_a_shorter_prefix():
     assert main.ids[: seed.prompt_len] == seed.ids
 
 
+def test_the_long_spec_cell_passes_the_start_of_the_sparse_verify_and_takes_back_every_second_window():
+    """H93 B1: the ``spec`` windows are 2,048 tokens and Qwen4's sparse verify starts at 2,052, so no scored window ever reached it."""
+    from kldcap import qhooks
+
+    groups = qplan.build(FakeTok(), _rows(), "longspec")
+    assert [g.reqs[0].wid for g in groups] == ["long-0"]
+    r = groups[0].reqs[0]
+    assert r.spec_widths == list(qplan.SPEC_WIDTHS) and not r.record_prefill
+    assert len(r.forced) == qplan.STEPS["longspec"] + 1
+    real = [w for w in qplan.corpus()[0] if w["group"] == "long"]
+    assert len(real) == 2 and 2 * qplan.STEPS["longspec"] >= 1500
+    assert "longspec" in qplan.GROUPS["B"] and "long_spec" in qplan.PATHS
+    tap = qhooks.RowTap(r.__dict__, qhooks.SCORED_DECODE["longspec"], spec=True)
+    kinds = []
+    while tap.i < len(tap.forced) - 9:
+        draft = tap.draft()
+        true = tap.forced[tap.i + 1 : tap.i + 1 + len(draft)]
+        kinds.append(draft == true)
+        tap.i += tap.keep or len(draft) + 1
+    assert kinds[::2] == [True] * len(kinds[::2])
+    assert kinds[1::2] == [False] * len(kinds[1::2]) and len(kinds) > 100
+
+
 def test_chunk_requests_name_their_chunk_and_long_windows_are_the_long_group():
     c = qplan.build(FakeTok(), _rows(), "chunk")
     assert (
