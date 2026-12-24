@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 # part of every id: change it when the meaning of a span's ids changes
-SCHEMA = b"yunshu-media-span-1"
+SCHEMA = b"yunshu-media-span-2"
 
 
 def prompt_keys(prompt_kwargs: Any) -> list[int] | None:
@@ -143,8 +143,12 @@ def image_key_ids(
     one namespace for both; only the scope differs."""
     spans = spans_of(ids, media_ids)
     out = [int(t) for t in ids]
+    # the placeholder ids say what kind of medium a run is; the digests are listed by kind, not by place
+    kinds = [
+        np.asarray(ids[start:end], dtype=np.int64).tobytes() for start, end in spans
+    ]
     if not by_span:
-        everything = hashlib.sha256(b"\0".join((processor, *digests))).digest()
+        everything = hashlib.sha256(b"\0".join((processor, *digests, *kinds))).digest()
         for i, (start, end) in enumerate(spans):
             out[start:end] = _content_ids(everything + f":{i}".encode(), end - start)
         if out:
@@ -159,7 +163,7 @@ def image_key_ids(
             if end - start != t * h * w // (merge * merge):
                 return None
             shape = f"{t}x{h}x{w}"
-        seed = processor + b"\0" + digest + f":{shape}".encode()
+        seed = processor + b"\0" + digest + f":{shape}".encode() + kinds[k]
         out[start:end] = _content_ids(seed, end - start)
     return out
 
