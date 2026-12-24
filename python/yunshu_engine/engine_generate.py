@@ -180,7 +180,6 @@ class GenerateMixin:
     _default_enable_thinking: Callable[..., Any]
     _raw_prompt_text: Callable[..., Any]
     _request_template_extra: Callable[..., Any]
-    _track_pipeline: Callable[..., Any]
     _check_request_supported: Callable[..., Any]
     _settle_rehearsal_early: Callable[..., Any]
     _runner_kwargs: Callable[..., Any]
@@ -441,7 +440,7 @@ class GenerateMixin:
         if cancel_event is None:
             cancel_event = threading.Event()
 
-        # Extract images/audio once, reuse for both pipeline and generation.
+        # Extract images/audio once, reuse for the checks and the generation.
         # Per-request identity-based temp tracking (see generate()): avoids the
         # positional-offset race that deleted concurrent/n>1 requests' files.
         _req_temp_files: list[str] = []
@@ -463,7 +462,6 @@ class GenerateMixin:
                     constrained=constrains_initial_output(kwargs.get("json_schema")),
                 ),
             )
-            self._track_pipeline(kwargs, messages, image_paths, audio_paths)
             self._check_request_supported(image_paths, audio_paths, kwargs, videos)
             _raw_text = self._raw_prompt_text(messages, kwargs)
             await self._settle_rehearsal_early(
