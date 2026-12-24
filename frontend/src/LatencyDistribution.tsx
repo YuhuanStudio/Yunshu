@@ -211,7 +211,7 @@ export function LatencyDistribution({ rows }: { rows: readonly Row[] }) {
           </Tbody>
         </Table>
       )}
-      <p className="mt-3 text-xs leading-5 text-muted-foreground">
+      <p className="mt-3 text-xs leading-5 tabular-nums text-muted-foreground">
         {t("requests.dist.note", { min: MIN_PERCENTILE_SAMPLES })}
         {dist.unplaced > 0 &&
           ` ${t("requests.dist.unplaced", { n: number(dist.unplaced, 0) })}`}
