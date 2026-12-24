@@ -1621,24 +1621,26 @@ export function Requests({
                 </div>
               )}
               <div
-                className="min-h-[3.25rem] space-y-1 bg-muted/30 px-4 py-2.5 text-xs text-muted-foreground"
+                className="min-h-[3.25rem] space-y-1 bg-muted/30 empty:hidden px-4 py-2.5 text-xs text-muted-foreground"
                 data-testid="requests-footer"
               >
-                <p className="tabular-nums">
-                  {t("requests.footer.counts", {
-                    shown: shown.length,
-                    matched: matched.length,
-                    total: rows.length,
-                  })}
-                  {recent.supported && finished.length > 0
-                    ? ` · ${t("requests.footer.since", {
-                        time: clock(retention.since * 1000).slice(0, 5),
-                        count: number(finished.length, 0),
-                        prompt: number(promptSum, 0),
-                        cached: number(cachedSum, 0),
-                      })}`
-                    : ""}
-                </p>
+                {rows.length > 0 && (
+                  <p className="tabular-nums">
+                    {t("requests.footer.counts", {
+                      shown: shown.length,
+                      matched: matched.length,
+                      total: rows.length,
+                    })}
+                    {recent.supported && finished.length > 0
+                      ? ` · ${t("requests.footer.since", {
+                          time: clock(retention.since * 1000).slice(0, 5),
+                          count: number(finished.length, 0),
+                          prompt: number(promptSum, 0),
+                          cached: number(cachedSum, 0),
+                        })}`
+                      : ""}
+                  </p>
+                )}
                 {recent.supported === false ? (
                   <ErrorNote
                     tone="muted"
@@ -1668,7 +1670,7 @@ export function Requests({
                     })}
                   </p>
                 )}
-                {recent.supported && (
+                {recent.supported && rows.length > 0 && (
                   <Details label={t("requests.footer.about")}>
                     <p className="mt-2 mb-3 max-w-3xl">
                       {t("requests.footer.ring", {
