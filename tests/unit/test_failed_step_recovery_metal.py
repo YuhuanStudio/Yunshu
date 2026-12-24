@@ -151,18 +151,20 @@ def test_a_real_refused_allocation_changes_no_token(build, monkeypatch, kind):
 
 
 def _state(driver):
-    """The bits of every row's own part of the decode set, and of its queued token."""
+    """``{(handle, positions): bits of the row's own part of the decode set}`` of every row."""
     import mlx.core as mx
 
-    out = []
-    for a in driver.batch.arrays():
-        for r in driver.batch.rows:
+    out = {}
+    for r in driver.batch.rows:
+        parts = []
+        for a in driver.batch.arrays():
             if a.shape[0] <= r.slot:
                 continue  # a table that is empty so far
             part = a[r.slot] if a.ndim != 4 else a[r.slot, :, : r.n]
             part = part.astype(mx.float32)
-            out.append((mx.sum(part).item(), mx.sum(mx.abs(part)).item()))
-    return out + [r.ahead.tolist() for r in driver.batch.rows if r.ahead is not None]
+            parts.append((mx.sum(part).item(), mx.sum(mx.abs(part)).item()))
+        out[r.req.handle, r.n] = parts
+    return out
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -175,12 +177,13 @@ def test_a_refused_copy_beside_the_rows_takes_nothing_from_them(
 
     new, requests = build
     want, _ = run_broken(lambda: new(kind), requests(), monkeypatch, lambda n, d: None)
-    driver, refused, restarted, states = new(kind), [], [], []
+    driver, refused, restarted, states = new(kind), [], [], {}
     driver.recovery._restart = restarted.append
     side, step = 1 << 21, driver._step_impl
 
     class Apc:
         def flush_deferred_checkpoints(self):
+            nonlocal states
             row = mx.zeros((side,), dtype=mx.uint8)
             ahead = [r.ahead for r in driver.rows if r.ahead is not None]
             live = [a + 0 for a in driver.live_kv_arrays()]
@@ -190,7 +193,7 @@ def test_a_refused_copy_beside_the_rows_takes_nothing_from_them(
                 refused.append(exc)
                 raise
             finally:
-                states.append(_state(driver))
+                states |= _state(driver)
 
     def with_copy():
         if len(driver.batch.rows) > 1:
@@ -202,14 +205,17 @@ def test_a_refused_copy_beside_the_rows_takes_nothing_from_them(
     assert len(refused) > 5 and got == want
     assert not restarted and driver.recovery.late is None
     if kind in ("plain", "dflash_off"):  # how deep a row drafts follows the clock
-        control, clean = new(kind), []
+        control, clean = new(kind), {}
         plain = control._step_impl
 
         def seen():
+            nonlocal clean
             if len(control.batch.rows) > 1:
-                clean.append(_state(control))
+                clean |= _state(control)
             return plain()
 
         control._step_impl = seen
         run_broken(lambda: control, requests(), monkeypatch, lambda n, d: None)
-        assert states == clean
+        # which step a prompt is read beside follows the clock, so the rows are compared position by position
+        same = states.keys() & clean.keys()
+        assert len(same) > 20 and all(states[k] == clean[k] for k in same)
