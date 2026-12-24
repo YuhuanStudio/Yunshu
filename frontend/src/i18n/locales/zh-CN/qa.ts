@@ -5,9 +5,6 @@ const qa = {
   error: "无法读取验证结果",
   loading: "加载中…",
   seconds: "{n} 秒",
-  unsupportedTitle: "尚未配置验证结果",
-  unsupportedDescription:
-    "将 YUNSHU_VERIFY_RESULTS 设为验证结果目录后，这里会显示最近的运行与覆盖率。",
   "status.PASS": "通过",
   "status.FAIL": "失败",
   "status.INFRA": "环境问题",

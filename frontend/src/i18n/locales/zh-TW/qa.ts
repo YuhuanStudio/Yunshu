@@ -5,9 +5,6 @@ const qa = {
   error: "無法讀取驗證結果",
   loading: "載入中…",
   seconds: "{n} 秒",
-  unsupportedTitle: "尚未設定驗證結果",
-  unsupportedDescription:
-    "設定 YUNSHU_VERIFY_RESULTS 為驗證結果目錄後，這裡會顯示最近的執行與覆蓋率。",
   "status.PASS": "通過",
   "status.FAIL": "失敗",
   "status.INFRA": "環境問題",

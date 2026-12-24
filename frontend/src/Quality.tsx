@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { requestJsonAsCaller, type Connection } from "./api";
 import { has, t, tr } from "./i18n/index.ts";
-import { dateTime, number } from "./i18n/format.ts";
+import { dateTime, number, requestTime } from "./i18n/format.ts";
 import {
   listQuality,
   qualityFileErrors,
@@ -52,16 +52,15 @@ const TONES: Record<string, StatusTone> = {
 };
 function Status({ status }: { status?: string }) {
   if (!status) return <span className="text-muted-foreground">—</span>;
+  // i18n-keys: qa.eval.status.
+  const word = has(`qa.eval.status.${status}`)
+    ? tr(`qa.eval.status.${status}`)
+    : status;
   return (
-    <StatusDot
-      tone={TONES[status] ?? "failed"}
-      // i18n-keys: qa.eval.status.
-      label={
-        has(`qa.eval.status.${status}`)
-          ? tr(`qa.eval.status.${status}`)
-          : status
-      }
-    />
+    <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm">
+      <StatusDot tone={TONES[status] ?? "failed"} label={word} />
+      {word}
+    </span>
   );
 }
 const display = (value: unknown): string => {
@@ -114,7 +113,7 @@ function ItemRow({
       <Td className={ENTITY_CELL}>
         <Button
           variant="link"
-          className="h-auto w-full min-w-0 justify-start p-0 text-sm font-medium hover:bg-transparent"
+          className="h-auto w-full min-w-0 justify-start p-0 text-sm font-medium bg-none! hover:no-underline!"
           title={name}
         >
           <span className="text-left max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate">
@@ -122,16 +121,20 @@ function ItemRow({
           </span>
         </Button>
       </Td>
-      <Td className="text-center" data-state-cell="">
+      <Td>
         <Status status={status} />
       </Td>
       <Td className={`${NUM_CELL} ${wideFigure ? "max-sm:hidden" : ""}`}>
         {figure}
       </Td>
-      <Td className={`hidden md:table-cell ${NUM_CELL} text-muted-foreground`}>
-        {typeof row.created_at === "number"
-          ? dateTime(row.created_at * 1000)
-          : "—"}
+      <Td className="hidden whitespace-nowrap text-right tabular-nums text-muted-foreground md:table-cell">
+        {typeof row.created_at === "number" ? (
+          <span title={dateTime(row.created_at * 1000)}>
+            {requestTime(row.created_at * 1000)}
+          </span>
+        ) : (
+          "—"
+        )}
       </Td>
       <Td className="w-px" onClick={(e) => e.stopPropagation()}>
         <DropdownMenu>
@@ -276,7 +279,7 @@ function Part({ label, value }: { label: string; value: unknown }) {
         {long && (
           <Button
             variant="link"
-            className="h-auto p-0 text-xs text-muted-foreground hover:bg-transparent"
+            className="h-auto p-0 text-xs text-muted-foreground bg-none!"
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
           >
@@ -301,6 +304,7 @@ function Results({ run, items }: { run: Row; items: Row[] | null }) {
     >
       <SegmentedBar
         legend
+        className="[&_.yunui-legend-value]:min-w-0!"
         height={6}
         label={t("qa.eval.results")}
         formatValue={(v) => number(v, 0)}
@@ -326,10 +330,13 @@ function Results({ run, items }: { run: Row; items: Row[] | null }) {
             const sample = (i.sample ?? {}) as Record<string, unknown>,
               row = (i.datasource_item ?? {}) as Record<string, unknown>;
             return (
-              <li key={i.id} className="flex gap-3 py-4 text-sm last:pb-0">
-                <span className="leading-5">
+              <li
+                key={i.id}
+                className="gap-4 space-y-2 py-4 text-sm last:pb-0 sm:flex sm:space-y-0"
+              >
+                <div className="sm:w-20">
                   <Status status={i.status} />
-                </span>
+                </div>
                 <dl className="min-w-0 flex-1 space-y-2">
                   <Part
                     label={t("qa.eval.input")}
@@ -545,7 +552,7 @@ export default function Quality({ connection }: { connection: Connection }) {
             <Thead>
               <Tr>
                 <Th className="w-full">{t("qa.eval.name")}</Th>
-                <Th className={`${HEAD} text-center`}>
+                <Th className={HEAD}>
                   {t(selected ? "qa.eval.state" : "qa.eval.latest")}
                 </Th>
                 <Th

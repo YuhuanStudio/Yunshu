@@ -8,9 +8,6 @@ const qa: Shape<typeof zh> = {
   error: "Could not read the verification results",
   loading: "Loading…",
   seconds: "{n} s",
-  unsupportedTitle: "Verification results are not configured",
-  unsupportedDescription:
-    "Set YUNSHU_VERIFY_RESULTS to the result directory and this page shows recent runs and coverage.",
   "status.PASS": "Pass",
   "status.FAIL": "Fail",
   "status.INFRA": "Infrastructure",

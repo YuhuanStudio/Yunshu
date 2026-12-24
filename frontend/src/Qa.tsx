@@ -52,6 +52,7 @@ import { has, t, tr } from "./i18n/index.ts";
 import QaLine from "./QaLine";
 import { SectionCard } from "./ui";
 import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { Details } from "./Details";
 import { StatusDot } from "./StatusDot";
 
 const tone = (status: string | null) =>
@@ -358,14 +359,11 @@ function Receipts({ cells }: { cells: QaCell[] }) {
                 </ul>
               )}
               {c.probes != null && (
-                <details className="ml-6 text-xs">
-                  <summary className="cursor-pointer text-muted-foreground">
-                    {t("qa.receipts.probes")}
-                  </summary>
+                <Details className="ml-6" label={t("qa.receipts.probes")}>
                   <pre className="mt-1 max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-[11px]">
                     {JSON.stringify(c.probes, null, 2)}
                   </pre>
-                </details>
+                </Details>
               )}
             </li>
           ))}
@@ -492,10 +490,7 @@ function TrendChart({
             })}
             format={(v) => number(v, 3)}
           />
-          <details className="text-xs">
-            <summary className="cursor-pointer text-muted-foreground">
-              {t("qa.chart.table")}
-            </summary>
+          <Details className="" label={t("qa.chart.table")}>
             <Table
               scrollLabel={t("qa.chart.table")}
               className={`mt-2 ${TABLE_CLASS}`}
@@ -533,7 +528,7 @@ function TrendChart({
                 ))}
               </Tbody>
             </Table>
-          </details>
+          </Details>
         </div>
       )}
     </SectionCard>
@@ -608,24 +603,15 @@ function Verification({ connection }: { connection: Connection }) {
   const selected = picked || list[0]?.id || "";
   const selectedRun = list.find((r) => r.id === selected);
   const cells = useQaCells(connection, selected, list.length > 0);
-  if (runs.unsupported)
-    return (
-      <SectionCard
-        icon={ClipboardCheck}
-        title={t("qa.unsupportedTitle")}
-        description={t("qa.unsupportedDescription")}
-        bodyClassName="pb-1"
-        data-testid="qa-unsupported"
-      />
-    );
+  // Only a developer's engine keeps these results: without them (or before they are read) there is nothing to say.
   if (!runs.data)
-    return (
+    return !runs.error || runs.unsupported ? null : (
       <Card className="p-2">
         <EmptyState
           size="inline"
           icon={<ClipboardCheck size={22} />}
-          title={runs.error ? t("qa.error") : t("qa.loading")}
-          description={runs.error || undefined}
+          title={t("qa.error")}
+          description={runs.error}
         />
       </Card>
     );
