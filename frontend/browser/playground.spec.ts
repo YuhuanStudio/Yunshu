@@ -727,9 +727,13 @@ test.describe("phone", () => {
     await expect(playground.getByTestId("compare-col-d")).toContainText(
       "tok/s",
     );
-    const boxes = await Promise.all(
+    // all four in one reading: the page may still scroll while the answers settle
+    const boxes = await page.evaluate(() =>
       ["a", "b", "c", "d"].map((k) =>
-        playground.getByTestId(`compare-col-${k}`).boundingBox(),
+        document
+          .querySelector(`[data-testid="compare-col-${k}"]`)!
+          .getBoundingClientRect()
+          .toJSON(),
       ),
     );
     for (let i = 1; i < boxes.length; i += 1) {
