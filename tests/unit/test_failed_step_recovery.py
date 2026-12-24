@@ -482,12 +482,13 @@ def test_a_failed_command_reaches_the_other_driver(make, monkeypatch, where):
     else:
         one.recovery.saw(RuntimeError(TIMEOUT))
     assert two.recovery.late is not None
-    row = two.rows[0]
+    started, restart = [], two.recovery._restart
+    two.recovery._restart = lambda row: (started.append(1), restart(row))
     for _ in range(200):
         step(two)
         step(one)
     assert not one.busy() and not two.busy() and out == want[0]
-    assert row.restarts == 1  # told once: the two do not go on telling each other
+    assert len(started) == 1  # told once: the two do not go on telling each other
 
 
 def test_a_next_step_that_is_always_refused_does_not_end_the_answer(make, monkeypatch):
@@ -551,6 +552,128 @@ def test_a_copy_for_the_cache_that_always_fails_does_not_end_the_answer(
     monkeypatch.setattr(driver, "_flush_pending", flush)
     assert drive(driver, _requests(ids, extra, n=40)) == want
     assert 1 < len(flushed) <= recovery.MAX_PAUSES + 1
+
+
+def test_an_error_behind_the_last_token_is_not_the_next_requests(make, monkeypatch):
+    """The answer ended with the token that was drawn: the error of the step queued behind it goes with it (W1)."""
+    new, extra, ids = make("generic")
+    want, _ = run_broken(new, _requests(ids[:2], extra), monkeypatch, lambda n, d: None)
+    tokens = [t for t, _ in want[0][0]]
+    last = max(k for k, t in enumerate(tokens) if t not in tokens[:k])
+    driver, raised = new(), []
+    real = driver._queue_ahead
+
+    def queue(rows, draws):
+        if rows[0].req.handle == 0 and rows[0].generated == last:
+            raised.append(1)
+            raise ValueError("a bug")
+        real(rows, draws)
+
+    monkeypatch.setattr(driver, "_queue_ahead", queue)
+    first, second = _requests(ids[:2], extra)
+    driver.stop_tokens = {tokens[last]}
+    out = drive(driver, [first])[0][0]
+    assert raised and [t for t, _ in out] == tokens[: last + 1]
+    assert driver.recovery.late is None
+    driver.stop_tokens = set()
+    assert drive(driver, [second])[0][1] == want[0][1]
+
+
+def test_a_failure_while_nothing_runs_is_not_kept(make):
+    import weakref
+
+    new, extra, ids = make("generic")
+    driver, other = new(), new()
+    driver.others = lambda: [driver, other]
+
+    class Cache:
+        pass
+
+    def store():
+        cache = Cache()
+        held.append(weakref.ref(cache))
+        raise RuntimeError(TIMEOUT)
+
+    held: list = []
+    try:
+        store()
+    except RuntimeError as exc:
+        driver.recovery.saw(exc)
+    assert held[0]() is None
+    assert driver.recovery.late is None and other.recovery.late is None
+
+
+def test_ordinary_failures_keep_the_prefix_cache(make, monkeypatch):
+    """Only failed copies switch it off for the rest of a reply (W3); another driver's failures count for nothing (W4)."""
+    new, extra, ids = make("generic")
+    driver, planned = new(), []
+    monkeypatch.setattr(driver, "_plan_only", planned.append)
+    driver.add(_requests(ids[:1], extra, n=60)[0])
+    while not driver.batch.rows:
+        driver.step()
+    row = driver.batch.rows[0]
+    restored: list = []
+    monkeypatch.setattr(driver, "_restore", restored.append)
+    planned.clear()
+    for _ in range(recovery.MAX_PAUSES + 2):
+        row.failures, driver._prefill_rows = 0, [row]
+        driver.recovery.recover(RuntimeError(TIMEOUT), [])
+    assert len(restored) == recovery.MAX_PAUSES + 2 and not planned
+    before = row.restarts
+    for _ in range(recovery.MAX_RESTARTS + 2):
+        exc = RuntimeError(TIMEOUT)
+        driver._prefill_rows = [row]
+        driver.recovery.hear(exc)
+        driver.recovery.recover(exc, [])
+    assert row.restarts == before and driver.rows == [row]
+
+
+def test_a_cancel_behind_a_known_failure_stores_nothing(make):
+    new, extra, ids = make("generic")
+    driver, flushed = new(), []
+    driver.add(_requests(ids[:1], extra, n=60)[0])
+    while not driver.batch.rows:
+        driver.step()
+    row = driver.batch.rows[0]
+    row.apc = SimpleNamespace(
+        flush_deferred_checkpoints=lambda: flushed.append(1),
+        discard_deferred_checkpoints=lambda: None,
+    )
+    driver._deferred_apcs = [row.apc]
+    driver.recovery.saw(RuntimeError(TIMEOUT))
+    driver.remove(0)
+    assert not flushed and not driver.rows and driver.recovery.late is None
+
+
+def test_a_failed_flush_does_not_leave_the_others_unflushed(make):
+    new, extra, ids = make("generic")
+    driver, flushed = new(), []
+    driver.add(_requests(ids[:1], extra)[0])
+
+    def bad():
+        raise RuntimeError(TIMEOUT)
+
+    good = SimpleNamespace(flush_deferred_checkpoints=lambda: flushed.append(1))
+    driver._flush_pending([SimpleNamespace(flush_deferred_checkpoints=bad), good])
+    assert flushed == [1] and driver.recovery.late is not None
+
+
+def test_an_adopted_tip_that_cannot_be_put_back_reaches_the_rows(make, monkeypatch):
+    new, extra, ids = make("generic")
+    driver = new()
+    for r in _requests(ids[:2], extra, n=60):
+        driver.add(r)
+    while len(driver.batch.rows) < 2:
+        driver.step()
+
+    def bad(row, caches):
+        raise RuntimeError(TIMEOUT)
+
+    monkeypatch.setattr(driver, "_republish_reference", bad)
+    row = driver.batch.rows[0]
+    row.adopted_point = (8, [], [], [], "end")
+    driver.remove(row.req.handle)  # cancelled: its tip goes back
+    assert driver.recovery.late is not None
 
 
 def test_a_paused_row_can_move_to_another_driver(make, monkeypatch):

@@ -1958,7 +1958,9 @@ class BatchRunner(SliceHost):
     def _saw(self, exc: Exception) -> None:
         """A failure in a store beside the steps: a failed command concerns every row with queued work."""
         drivers = self._drivers()
-        for driver in [d for d in drivers if d.recovery.inside] or drivers:
+        # one of them, which tells the others: the one in its step, else one with rows
+        drivers.sort(key=lambda d: (not d.recovery.inside, not d.rows))
+        for driver in drivers[:1]:
             driver.recovery.saw(exc)
 
     def _room_for(self, row: Any) -> bool:

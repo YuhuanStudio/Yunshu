@@ -164,7 +164,7 @@ def test_an_early_store_raises_a_device_failure_and_an_idle_one_logs_it():
     )
     told: list = []
     runner.driver = SimpleNamespace(
-        recovery=SimpleNamespace(inside=False, saw=told.append)
+        recovery=SimpleNamespace(inside=False, saw=told.append), rows=[]
     )
     runner._background_driver = None
     runner._decode_pending = pending

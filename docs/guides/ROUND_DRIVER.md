@@ -259,7 +259,7 @@ A failure in the recovery itself is the next failed step. A failed GPU command i
 cache counts as one too; a refused allocation there does not, it touched nothing.
 The background driver's rows start again as well after a failed command, for their work waits in the same queue. If the next
 step cannot be queued twice in one reply, nothing is queued behind that row any more. An answer brought back more than
-three times reads its prompt without the prefix cache and stores nothing, in case it is that copy which fails.
+three times for a failed copy reads its prompt without the prefix cache and stores nothing.
 
 It ends: a row that fails alone twice without a new token gets the error, and every other failure without a new token pauses
 one row. A failure of another kind (a bug) ends the step as before. Not brought back: a speech row whose Talker has read its

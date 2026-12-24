@@ -8,6 +8,7 @@ that still read one of them would answer something else.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 import mlx.core as mx
 
@@ -15,6 +16,18 @@ from yunshu_engine.round_driver import driver as drv
 
 OOM = "[metal::malloc] Attempting to allocate 1 bytes which is greater than the maximum allowed buffer size"
 TIMEOUT = "[METAL] Command buffer execution failed: Caused GPU Timeout Error"
+
+
+def no_recovery():
+    """The recovery of a stand-in driver: nothing is paused, nothing has failed."""
+    return SimpleNamespace(
+        drop=lambda handle: [],
+        room=0,
+        late=None,
+        inside=False,
+        saw=lambda exc: None,
+        forget_late=lambda: None,
+    )
 
 
 def spoil(driver) -> None:
