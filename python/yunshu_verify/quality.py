@@ -35,6 +35,7 @@ from . import (
     abkld,
     diffrun,
     paths,
+    quality_hand,
     quality_short,
     quality_teacher,
     refcache,
@@ -51,7 +52,7 @@ ANNOTATIONS = (
 )  # gpuq stamps every dict of a job's JSON output with where it ran
 EXIT = {"PASS": 0, "FAIL": 1, "INCONCLUSIVE": 2, "PENDING": 3}
 RANK = {"PASS": 0, "INCONCLUSIVE": 1, "FAIL": 2}
-SERVERS = ("A", "B", "C", "D", "E", "F")
+SERVERS = ("A", "B", "C", "D", "E")
 REF_SHARDS = 5
 JOB_TIMEOUT_MIN = 20
 
@@ -77,11 +78,14 @@ NEUTRAL: tuple[tuple[Any, ...], ...] = (
     ("n-lanesk2", "n-lanesk=2", {}, ()),
     ("n-lanesk8", "n-lanesk=8", {}, ()),
     ("n-qsa-dense", "base", {"YUNSHU_QSA_SPARSE_PREFILL": "0"}, ()),
+    ("n-chunk1024", "n-chunk=1024", {}, ()),
+    ("n-hc-stock", "n-hc-stock", {}, ()),
     ("n-ulp1", "n-ulp=1", {}, ()),
     ("n-ulp2", "n-ulp=2", {}, ()),
     ("n-ulp3", "n-ulp=3", {}, ()),
     ("n-ulp4", "n-ulp=4", {}, ()),
 )
+EVERY_PATH = ("n-ragged", "n-chunk", "n-hc")  # captured on the long cache servers too
 ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-eps", "c-eps=1e-3", {}),
     ("c-layer", "c-layer=3", {}),
@@ -95,7 +99,6 @@ LONG_APC = {  # path -> (request group, server) of the long APC cells (restored 
     "apc_long_decode": ("apclong", "D"),
     "apc_ssd_prefill": ("apcssd", "E"),
     "apc_ssd_decode": ("apcssd", "E"),
-    "apc_shared_decode": ("apcshare", "F"),
 }
 LONG_KINDS = tuple(k for k, _ in dict.fromkeys(LONG_APC.values()))
 
@@ -529,7 +532,7 @@ def long_apc_engaged(path: str, eng: dict) -> str | None:
     and the concurrent cell had rows decoding together."""
     from kldcap import qplan
 
-    kind, server = LONG_APC[path]
+    kind, _ = LONG_APC[path]
     cells = {w: c for w, c in (eng.get("cells") or {}).items() if c.get("kind") == kind}
     if not cells:
         return f"no {kind} request recorded what it restored"
@@ -538,9 +541,6 @@ def long_apc_engaged(path: str, eng: dict) -> str | None:
         return f"{kind}: restored below {qplan.MIN_RESTORED} tokens: {low}"
     if kind == "apcssd" and any(c.get("tier") != "ssd" for c in cells.values()):
         return "apcssd: a request was not an SSD-tier hit"
-    srv = (eng.get("by_server") or {}).get(server) or {}
-    if kind == "apcshare" and srv.get("rows_shared_steps", 0) < qplan.MIN_SHARED_STEPS:
-        return f"apcshare: rows decoded together in only {srv.get('rows_shared_steps', 0)} steps"
     return None
 
 
@@ -553,6 +553,8 @@ def engaged(path: str, eng: dict) -> str | None:
         return f"rows shared a decode batch in only {eng.get('rows_shared_steps', 0)} steps"
     if path == "spec" and eng.get("spec_windows", 0) < 100:
         return f"only {eng.get('spec_windows', 0)} verify windows of T > 1 ran"
+    if path == "long_spec" and eng.get("rejected_windows", 0) < 40:
+        return f"only {eng.get('rejected_windows', 0)} verify windows on the long texts lost a part of their draft"
     if path.startswith("apc"):
         if "restored_arms" in eng:
             ok = any(arm and min(arm.values()) > 0 for arm in eng["restored_arms"])
@@ -696,7 +698,7 @@ def run(a) -> int:
             base_arm,
             mode,
             everywhere | env,
-            skip=skip if n.startswith("n-ragged") else (*skip, *LONG_KINDS),
+            skip=skip if n.startswith(EVERY_PATH) else (*skip, *LONG_KINDS),
         )
         for n, mode, env, skip in chosen_neutral(getattr(a, "neutral", ""))
     ]
@@ -734,6 +736,13 @@ def run(a) -> int:
         return EXIT["INCONCLUSIVE"]
     if only == ("short",) and a.calibrate:
         return quality_short.calibrate(a, ctx, base)
+    if cand and only == ("hand",):
+        if ctx.older_ref:
+            print(
+                f"INCONCLUSIVE: {ctx.older_ref}, and nothing else judges the handover cell"
+            )
+            return EXIT["INCONCLUSIVE"]
+        return quality_hand.alone(a, ctx, [base, cand])
     if cand and only == ("short",):
         return quality_short.alone(a, ctx, [base, cand])
     ref_root = (
@@ -773,7 +782,7 @@ def run(a) -> int:
         beside = (
             [
                 quality_short.teacher_root(ctx),
-                *(quality_short.beside(d) for d in dirs.values()),
+                *(p for d in dirs.values() for p in quality_short.places(d)),
             ]
             if short
             else []
@@ -831,10 +840,14 @@ def check_noise(
         )
         for n in neutral
     }
+    # n-ulp changes one unit in 1/64 of the unpacked weights: another model, a little further from this checkpoint's exact result, not other arithmetic on the
+    # same one. It is a small real loss, so whether the rule refuses it says how sensitive the rule is, not whether it is right
+    lossy = {n: per.pop(n) for n in list(per) if n.startswith("n-ulp")}
     doc = dict(
         model=ctx.model.name,
         corpus=ctx.corpus_sha,
         base=base.arm.key,
+        changed_weights=qrule.noise_check(lossy)["arms"] if lossy else {},
         plan=ctx.plan_sha,
         at=time.strftime("%Y-%m-%d %H:%M:%S"),
         **qrule.noise_check(per),
@@ -854,6 +867,14 @@ def check_noise(
     for name, arm in doc["arms"].items():
         for line in near_limits(arm["paths"], "change", qrule):
             print(f"{line} [{name}]")
+    if lossy:
+        print("SMALL REAL LOSSES: one unit changed in 1/64 of the unpacked weights (not neutral; may FAIL)")  # fmt: skip
+    for name, arm in doc["changed_weights"].items():
+        worst = max(arm["paths"].items(), key=lambda x: x[1]["t"])
+        bad = [p for p, j in arm["paths"].items() if j["verdict"] == "FAIL"]
+        print(
+            f"  {name:18} largest t {worst[1]['t']:5.2f} ({worst[0]})   {'FAIL on ' + ','.join(bad) if bad else 'no FAIL'}"
+        )
     if not doc["perturbing"]:
         print(
             "INCONCLUSIVE: no neutral arm really perturbs this model (half of the tokens on most paths): its noise is unknown"
@@ -915,9 +936,6 @@ def judge_candidate(
     per: dict = {}
     pairs: dict = {}
     for p in qjudge.PATHS:
-        if p == "apc_shared_decode":
-            # three concurrent rows with private restores: the `rows` path's arithmetic, not judged on its own
-            continue
         sb = qjudge.arm_scores(ref, dirs["base"], "id", p)
         sc = qjudge.arm_scores(ref, dirs["cand"], "id", p)
         if sb is None or sc is None:
@@ -941,8 +959,8 @@ def judge_candidate(
         )
     reasons = []
     brief: dict = {}
-    # until the short suite is calibrated its refusal is read by hand: it stops a release, not a change (lead 12-23, review H75)
     brief_per: dict = {}
+    hand: dict = {}
     by_hand: list[str] = []
     if short_ref is None:
         brief_per["short"] = dict(
@@ -966,8 +984,14 @@ def judge_candidate(
                 {n: quality_short.beside(dirs[n]) for n in ("base", "cand")},
                 a.boot,
             )
-            brief_per = brief["paths"]
-            by_hand += quality_short.reasons(brief, ctx.level)
+            hand = quality_hand.judge(ref, dirs, a.boot)
+            brief_per = brief["paths"] | hand["paths"]
+            # a FAIL of theirs counts as one of the main paths (lead, 12-24, after the calibration); what they cannot decide is read by hand
+            reasons += quality_short.reasons(brief, "change")
+            reasons += quality_hand.reasons(hand, "change")
+            if ctx.level == "release":
+                by_hand += quality_short.reasons(brief, ctx.level)
+                by_hand += quality_hand.reasons(hand, ctx.level)
         except (qjudge.RecordError, RuntimeError, OSError, ValueError) as exc:
             if ctx.level == "release":
                 raise
@@ -975,10 +999,11 @@ def judge_candidate(
             brief_per["short"] = dict(
                 verdict="INCONCLUSIVE", reason=f"it could not be judged: {exc}"
             )
+    per |= {p: r for p, r in brief_per.items() if r["verdict"] == "FAIL"}
     by_hand += [
         f"{p}: {r['verdict']} {r['reason']}"
         for p, r in brief_per.items()
-        if r["verdict"] != "PASS"
+        if r["verdict"] not in ("PASS", "FAIL")
     ]
     if ctx.level == "release":
         reasons += by_hand
@@ -1032,12 +1057,10 @@ def judge_candidate(
         )
 
     # a suite that does not decide is no evidence either: 13 paths that never entered the change are identical (H85 M1)
-    short_dir = quality_short.beside(dirs["cand"]) if short_ref else None
-    ran = evidence(
-        dirs["cand"], *([short_dir] if short_dir and ctx.level == "release" else [])
-    )
-    if short_dir and ctx.level != "release" and ran.missing:
-        still = {u.label() for u in evidence(dirs["cand"], short_dir).missing}
+    short_dirs = quality_short.places(dirs["cand"]) if short_ref else []
+    ran = evidence(dirs["cand"], *(short_dirs if ctx.level == "release" else []))
+    if short_dirs and ctx.level != "release" and ran.missing:
+        still = {u.label() for u in evidence(dirs["cand"], *short_dirs).missing}
         only_short = [u.label() for u in ran.missing if u.label() not in still]
         if only_short:
             ran.reasons.append(
@@ -1064,13 +1087,24 @@ def judge_candidate(
         )
     )
     if brief:
-        print("\n".join(quality_short.lines(brief)))
+        print("\n".join([*quality_short.lines(brief), *quality_hand.lines(hand)]))
+    neutrals = len(checked.get("perturbing", []))
+    needed = 3  # arms with other arithmetic that moved this model and passed, before a verdict on it stands alone (lead, 12-24)
+    print(
+        f"noise check: {neutrals} neutral{'s' if neutrals != 1 else ''} that move this model"
+        + (
+            ""
+            if neutrals >= needed
+            else f" ({needed} are needed): READ THIS VERDICT BY HAND"
+        )
+    )
     if by_hand and ctx.level != "release":
         print(
-            "SHORT SUITE, READ BY HAND (not part of this verdict; a change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review):"
+            "SHORT SUITE, READ BY HAND (it could not decide these; a change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review):"
         )
         print("\n".join(f"  {x}" for x in by_hand))
     print("\n".join(diffrun.lines_of(ran)))
+    print("\n".join(diffrun.ways([dirs["cand"], *short_dirs], cand.arm.path)))
     for why in reasons:
         print(f"{overall}: {why}")
     out = ROOT / "results"
