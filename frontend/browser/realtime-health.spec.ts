@@ -32,7 +32,7 @@ async function install(page: Page) {
   });
 }
 
-test("realtime health: first event measured by the browser, server rows honest", async ({
+test("realtime health: first event measured by the browser, no row without a number", async ({
   page,
 }) => {
   await install(page);
@@ -40,20 +40,14 @@ test("realtime health: first event measured by the browser, server rows honest",
     ws.send(JSON.stringify({ type: "session.created", session: {} }));
   });
   await page.goto("/console/#/diagnostics", { waitUntil: "domcontentloaded" });
-  const card = page.locator('[data-yunui="stream-health"]');
-  await expect(card).toContainText("尚未測試");
+  const card = page.getByTestId("realtime-health");
+  // before a test there is no number and no row that says so
+  await expect(card.locator("dt")).toHaveCount(0);
   await card.getByTestId("realtime-test").click();
   await expect(card).toContainText("連得上，引擎有回應");
-  await expect(card).toContainText("session.created");
-  // Nobody measured the server side: "not measured" with its reason on hover (no bare dash), never 0.
-  const latency = card
-    .locator("dt", { hasText: "伺服器延遲" })
-    .locator("xpath=following-sibling::dd[1]");
-  await expect(latency).toHaveText("未測量");
-  await expect(latency.locator("[title]").first()).toHaveAttribute(
-    "title",
-    /沒有回報/,
-  );
+  await expect(card).toContainText("第一個回應");
+  // The engine reports no latency of its own: only what this browser measured is shown.
+  await expect(card).not.toContainText("伺服器延遲");
 });
 
 test("realtime health: a refused socket is a failure, not a success", async ({
@@ -64,7 +58,7 @@ test("realtime health: a refused socket is a failure, not a success", async ({
     ws.close({ code: 1008, reason: "no" });
   });
   await page.goto("/console/#/diagnostics", { waitUntil: "domcontentloaded" });
-  const card = page.locator('[data-yunui="stream-health"]');
+  const card = page.getByTestId("realtime-health");
   await card.getByTestId("realtime-test").click();
   await expect(card).toContainText("連線失敗");
   await expect(card).not.toContainText("連得上");

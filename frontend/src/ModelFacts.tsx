@@ -19,7 +19,7 @@ import { warmupModel, type Connection } from "./api";
 import type { LocalModel } from "./admin-models-api";
 import { has, t, tr } from "./i18n/index.ts";
 import { identityOf, modalitiesOf } from "./model-directory";
-import { parseMemory, shownKind } from "./model-activity";
+import { kindLabel, parseMemory, shownKind } from "./model-activity";
 import { parseProfile } from "./model-profile";
 import { modelState } from "./model-state";
 import type { Perform } from "./ModelActions";
@@ -128,9 +128,7 @@ export function ModelFacts({
               {state.text}
             </StatusIndicator>
           </Fact>
-          <Fact label={t("models.detail.facts.type")}>
-            {has(`models.kind.${kind}`) ? tr(`models.kind.${kind}`) : kind}
-          </Fact>
+          <Fact label={t("models.detail.facts.type")}>{kindLabel(kind)}</Fact>
           {params && (
             <Fact label={t("models.detail.facts.parameters")}>
               <span className="font-mono">{params}</span>
@@ -139,14 +137,14 @@ export function ModelFacts({
           {bits != null && (
             <Fact label={t("models.detail.facts.quant")}>
               <span className="font-mono">
-                {t("models.local.quant", { bits })}
+                {t("models.detail.facts.bits", { bits })}
               </span>
             </Fact>
           )}
           {context != null && (
             <Fact label={t("models.detail.facts.context")}>
               <span className="font-mono tabular-nums">
-                {t("models.local.context", { tokens: number(context, 0) })}
+                {number(context, 0)}
               </span>
             </Fact>
           )}
@@ -172,8 +170,8 @@ export function ModelFacts({
             <Fact label={t("models.detail.facts.files")}>
               <span className={local.complete ? "" : "text-warning"}>
                 {local.complete
-                  ? t("models.local.complete")
-                  : t("models.local.incomplete")}
+                  ? t("models.detail.facts.complete")
+                  : t("models.detail.facts.incomplete")}
               </span>
             </Fact>
           )}
@@ -246,7 +244,7 @@ export function ModelFacts({
                 aria-label={t("models.detail.facts.out")}
               >
                 {outputs.map((m) => (
-                  <Badge key={`out-${m}`} variant="info">
+                  <Badge key={`out-${m}`} variant="secondary">
                     {modalityLabel(m)}
                   </Badge>
                 ))}

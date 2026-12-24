@@ -898,8 +898,9 @@ export function Requests({
         observe={engine.status?.observe === true}
         updatedAt={engine.updatedAt}
       />
+      {/* One line where it fits; else the search field has a line of its own, and takes all of it. */}
       <div className="flex flex-wrap justify-between gap-3">
-        <div className="w-full sm:w-auto sm:max-w-xs">
+        <div className="w-full sm:w-auto sm:min-w-44 sm:flex-1">
           <Input
             className="w-full"
             aria-label={t("requests.list.search")}
