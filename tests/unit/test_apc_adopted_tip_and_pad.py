@@ -220,3 +220,55 @@ def test_a_row_that_leaves_takes_its_id_keyed_entries_with_it():
     )
     RoundDriver._release(driver, [row])
     assert not driver._lazy_ids and not driver._pending_heads
+
+
+def _leaving(**kw):
+    row = SimpleNamespace(
+        apc=None, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1,
+        generated=0, slot=None, hslot=None, ngram=None, adapter_bank=None,
+        finished=True, faulted=True, cache=_row_caches(), adopted_point=None,
+        reference_point=None,
+    )  # fmt: skip
+    row.__dict__.update(kw)
+    return row
+
+
+def _releasing(republish):
+    return SimpleNamespace(
+        head=None,
+        rows=[],
+        batch=None,
+        finish_hook=None,
+        copy_rows=SimpleNamespace(drop=lambda rows: None),
+        dflash=None,
+        layer=SimpleNamespace(
+            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
+        ),
+        _lazy_ids={},
+        _pending_heads={},
+        _republish_reference=republish,
+    )
+
+
+def test_a_reference_checkpoint_that_cannot_be_stored_fails_no_step():
+    def out_of_memory(row, caches):
+        raise MemoryError("no room")
+
+    row = _leaving(reference_point=(PREFIX, [], [], [], "end"))
+    RoundDriver._release(_releasing(out_of_memory), [row])
+    assert row.cache is None and row.reference_point is None
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_a_longer_checkpoint_goes_back_before_the_adopted_tip(finished):
+    stored = []
+    row = _leaving(
+        finished=finished,
+        adopted_point=(PREFIX, [], [], [], "end"),
+        reference_point=(PREFIX + 16, [], [], [], "end"),
+    )
+    RoundDriver._release(
+        _releasing(lambda r, c: stored.append(r.reference_point[0])), [row]
+    )
+    # a finished (faulted) row has the longer prompt's buffers; a cancelled one may not
+    assert stored == [PREFIX + 16 if finished else PREFIX]
