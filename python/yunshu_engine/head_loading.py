@@ -24,3 +24,7 @@ def load_quantized_head(
             f"{what} does not match the checkpoint: missing {missing[:6]}, unexpected {extra[:6]}"
         )
     model.load_weights(list(weights.items()), strict=True)
+    # an fp32 norm would carry fp32 into the target's bf16 vocabulary head, which MLX then copies to fp32 on every call
+    from .kernels.norm_dtype import keep_input_dtype
+
+    keep_input_dtype(model)

@@ -27,6 +27,9 @@ TOKENS = 192
 PROMPT = "Write a long, detailed story about a lighthouse keeper, with many events."
 IDLE_S = 30.0  # nothing has run for this long before a pass starts
 TICK_S = 0.05
+# raised when the draft path's speed changes within a version: a verdict of an earlier revision is served until measured again
+# 2: heads with fp32 norms no longer copy the vocabulary head (12-24)
+DRAFT_PATH_REVISION = 2
 
 
 def decide(mtp_tps: float, plain_tps: float) -> str:
@@ -35,11 +38,12 @@ def decide(mtp_tps: float, plain_tps: float) -> str:
 
 
 def cache_name(model_path: str) -> str:
-    """Remembered-value name: the checkpoint's fingerprint and the engine version (the device is the cache's own key)."""
+    """Remembered-value name: the checkpoint's fingerprint, the engine version and the draft path's revision (the device is the
+    cache's own key)."""
     from .apc.fingerprint import checkpoint_fingerprint
     from .version import yunshu_version
 
-    return f"spec_choice|{checkpoint_fingerprint(model_path)}|{yunshu_version()}"
+    return f"spec_choice|{checkpoint_fingerprint(model_path)}|{yunshu_version()}+d{DRAFT_PATH_REVISION}"
 
 
 def _file():

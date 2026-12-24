@@ -1114,7 +1114,7 @@ class RoundDriver:
         chunked GDN) is part of the key, a checkpoint is not read back by a run
         without those kernels."""
         from .. import arithmetic_id
-        from ..kernels import nax_prefill
+        from ..kernels import nax_prefill, norm_dtype
 
         if self.dflash is not None and self.head is None:
             # DFlash rings are request-local proposal state, not target APC KV (a dmtp lane also keeps the head's KV)
@@ -1123,6 +1123,9 @@ class RoundDriver:
             nax_prefill.arithmetic_id() if nax_prefill.enabled() else "lane"
         )
         arith += self.layer.apc_suffix()
+        if drafting and norm_dtype.narrowed(getattr(self.head, "drafter", None)):
+            # head K/V an earlier version stored in fp32 cannot be appended to in bf16
+            arith += ":head-bf16"
         if ngram:
             # T>1 windows round differently from T=1 on stock kernels: their replies stay out of the plain namespace
             arith += ":ngram"
@@ -1257,6 +1260,9 @@ class RoundDriver:
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,
+                target_layers=len(
+                    row.cache or ()
+                ),  # the restored index is judged on these
                 safe_lookup_min=0
                 if keyed
                 else max(0, _apc.media_safe_prefix_min(ids, media) - 1),

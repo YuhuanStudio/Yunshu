@@ -70,6 +70,11 @@ const downloads: Shape<typeof zh> = {
   "fit.confirmBody": "可以下载 {repo}，但预期在这台 Mac 上无法加载。",
   "fit.keep": "不下载",
   "fit.anyway": "仍要下载",
+  "failure.access": "需要有权限的 Hugging Face 令牌才能下载。",
+  "failure.missing": "找不到这个模型库或文件。",
+  "failure.disk": "磁盘空间不足。",
+  "failure.network": "连接中断。可以从中断的地方继续。",
+  "failure.unknown": "下载失败。",
 };
 
 export default downloads;

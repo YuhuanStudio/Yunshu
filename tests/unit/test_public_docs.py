@@ -104,8 +104,8 @@ def test_unreleased_changelog_has_release_notes_structure():
     text = (ROOT / "CHANGELOG.md").read_text()
     section = text.split("## [Unreleased]\n", 1)[1].split("\n## [", 1)[0]
     required = [
-        "Highlights",
         "Upgrade notes / breaking changes",
+        "Highlights",
         "Performance",
         "Added",
         "Changed",

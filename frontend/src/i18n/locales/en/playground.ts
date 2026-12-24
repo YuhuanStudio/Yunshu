@@ -2,8 +2,7 @@ import type zh from "../zh-TW/playground.ts";
 import type { Shape } from "../../types.ts";
 
 const playground: Shape<typeof zh> = {
-  "server.local": "This browser",
-  "server.title": "Stored on the server",
+  "server.title": "Server",
   "server.scope": "An admin key sees the chats of every key.",
   "server.delete": "Delete",
   "server.confirm": "Delete this chat?",
@@ -205,7 +204,6 @@ const playground: Shape<typeof zh> = {
   "library.preset.namePlaceholder": "e.g. Code review",
   "library.preset.save": "Save current settings",
   "library.preset.apply": "Apply",
-  "library.preset.delete": "Delete preset {name}",
   "library.preset.saved": "Saved preset “{name}”.",
   "library.preset.applied": "Applied preset “{name}”.",
   "library.preset.empty":
@@ -213,19 +211,17 @@ const playground: Shape<typeof zh> = {
   "library.history.messages":
     "{count, plural, one {# message} other {# messages}}",
   "library.history.resume": "Resume",
-  "library.history.delete": "Delete conversation {title}",
   "library.history.clear": "Clear all history",
-  "library.history.empty":
-    "No history yet. Finished conversations are kept in this browser and never sent to the server.",
+  "library.history.empty": "No conversations yet",
   "library.history.untitled": "(untitled)",
   "library.storageFailed":
     "The browser refused to store this; the lists live only on this page.",
-  "library.preset.edit": "Edit preset {name}",
+  "library.preset.edit": "Edit",
   "library.preset.rename": "Preset name",
   "library.preset.renameSave": "Save name",
   "library.preset.overwrite": "Overwrite with current settings",
   "library.preset.updated": "Updated preset “{name}”",
-  "library.history.branch": "Branch from {title}",
+  "library.history.branch": "Branch",
   "library.history.branchAt": "Branch after turn {n}",
   "library.history.branchCreate": "Create branch",
   "library.history.branchTitle": "{title} (branch)",
@@ -360,14 +356,16 @@ const playground: Shape<typeof zh> = {
     "This chat was also changed elsewhere; yours is kept as a copy.",
   "library.history.search": "Search conversations",
   "library.history.noMatch": "No conversation matches.",
-  "library.history.rename": "Rename {title}",
+  "library.history.rename": "Rename",
   "library.history.renameField": "Conversation title",
-  "library.history.exportMd": "Markdown",
-  "library.history.exportJson": "JSON",
   "export.you": "You",
   "export.assistant": "Assistant",
   "error.tooManyFiles": "At most {n} files go with one prompt.",
   "composer.pendingFiles": "Files to send",
   "params.temperature": "Temperature",
+  "server.loading": "Loading…",
+  "server.empty": "No conversations stored on the server.",
+  "library.history.export": "Export {format}",
+  "library.history.emptyNote": "Finished conversations stay in this browser and are not sent to the server.",
 };
 export default playground;

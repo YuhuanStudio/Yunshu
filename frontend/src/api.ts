@@ -111,11 +111,15 @@ export interface EngineStatus {
   /** True when the engine runs in observe mode (YUNSHU_OBSERVE): every observability feature is on. */
   observe?: boolean;
   load_error: string | null;
-  /** A maintenance pause in force: inference is refused with 503. Null or absent (older engine) otherwise. */
+  /** A pause in force. Null or absent (older engine) otherwise. */
   serving_paused?: {
     reason: string;
     since: number;
     retry_after_s: number;
+    /** How long a request is held for the end of the pause; 0 or absent: it is refused with 503. */
+    wait_s?: number;
+    /** Requests held right now. */
+    waiting?: number;
   } | null;
   /** The address the engine was told to listen on; null or absent when it does not say. */
   bind_host?: string | null;

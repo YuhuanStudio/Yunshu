@@ -70,6 +70,7 @@ def _encoder():
     encoder.block_index = 0
     encoder._chunk = 8
     encoder._live_tool = None
+    encoder._toolsets = {}
     return encoder
 
 

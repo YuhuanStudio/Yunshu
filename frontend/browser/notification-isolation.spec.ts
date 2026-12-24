@@ -116,7 +116,7 @@ test("changing credentials does not inherit the previous unread list", async ({
   );
   await page.getByRole("button", { name: "暫停更新", exact: true }).click();
   uptime = 2;
-  await page.getByRole("button", { name: "更新", exact: true }).click();
+  await page.getByRole("button", { name: "重新整理", exact: true }).click();
   await expect(page.getByTestId("bell-badge")).toBeVisible();
   await page
     .locator("nav[aria-label='控制台導覽']")

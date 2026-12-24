@@ -27,7 +27,6 @@ const models: Shape<typeof zh> = {
   "drain.loadAfter": "Load when they finish",
   "drain.loadNow": "Stop them and load",
   "drain.running": "{n} request(s) are running on the models that would be unloaded.",
-  "fit.dialogEvict": "Loading this unloads other models.",
   "actions.partOnly": "Used with another model; it does not run on its own.",
   "actions.testTitleChat": "Text or vision inference test",
   "actions.testTitleApi": "Use the API to reach this model's endpoint",
@@ -153,10 +152,7 @@ const models: Shape<typeof zh> = {
   "unload.confirm": "Unload",
   "unload.confirmInterrupt": "Unload anyway",
   "unload.impact.none": "No request is using this model right now.",
-  "unload.impact.some":
-    "{n} in-flight requests use this model and may be interrupted:",
-  "unload.impact.hint":
-    "Active answers will be interrupted if you unload now. You can wait for them to finish.",
+  "unload.impact.some": "{n, plural, one {# answer is} other {# answers are}} still being written; unloading now cuts them off:",
   "unload.impact.unattributed":
     "{n} more requests did not report their model and may be affected too.",
   "unload.impact.row": "{phase} · {elapsed} in",
@@ -169,26 +165,21 @@ const models: Shape<typeof zh> = {
     "This model is pinned and cannot be unloaded; unpin it in Settings first.",
   "loading.elapsed": "{time} elapsed",
   "fit.title": "Will it fit",
-  "fit.description":
-    "A dry run of loading this model against the current memory budget. Nothing is loaded.",
+  "fit.description": "Worked out from the memory that is free now. Nothing is loaded.",
   "fit.checking": "Checking",
   "fit.error":
     "The check is unavailable right now; you can still load the model.",
-  "fit.fits": "Fits",
-  "fit.tight": "Tight",
-  "fit.wontFit": "Will not fit",
+  "fit.fits": "It fits.",
+  "fit.tight": "It fits, with little memory left.",
+  "fit.wontFit": "It does not fit. Unload another model or choose a smaller version.",
   "fit.needed": "Needed",
-  "fit.weights": "Weights",
-  "fit.kv": "KV reserve",
+  "fit.weights": "Model",
+  "fit.kv": "reserved for conversations",
   "fit.free": "Free now",
   "fit.spare": "Left after load",
-  "fit.wouldEvict": "These models would be unloaded first:",
-  "fit.estimated":
-    "≈ Estimate: derived from weight size and the KV reserve ratio, not measured.",
+  "fit.wouldEvict": "Unloaded first",
+  "fit.estimated": "estimate",
   "fit.dialogTitle": "Load {id}?",
-  "fit.dialogTight": "Memory is tight; loading may unload other models.",
-  "fit.dialogWont":
-    "This model does not fit the current budget, even after unloading everything that can be unloaded.",
   "fit.wontReason":
     "It will not fit: unload another model or pick a smaller quantization.",
   "fit.loadAnyway": "Load anyway",
@@ -237,7 +228,7 @@ const models: Shape<typeof zh> = {
     "Needs about {size} GB of disk and a few minutes; cold first tokens are 5-25% faster. Removable any time.",
   "prepare.noDisk":
     "Not enough disk space: {needed} GiB needed, {free} GiB free.",
-  "prepare.failed": "Prepare failed: {error}",
+  "prepare.failed": "The preparation failed.",
   "profile.title": "What this model does on this Mac",
   "profile.description":
     "Read from the checkpoint and the engine settings. Rows marked planned come from the checkpoint config; they show the engine's plan, not a measurement of what a running engine chose.",
@@ -509,5 +500,18 @@ const models: Shape<typeof zh> = {
   "list.compare.inPlayground": "Compare in Playground",
   "detail.caps.planShow": "Show how this model runs on this Mac",
   "detail.caps.planHide": "Hide the run plan",
+  "fit.afterUnload": "It fits once other models are unloaded.",
+  "detail.facts.bits": "{bits}-bit",
+  "detail.facts.complete": "Complete",
+  "detail.facts.incomplete": "Incomplete",
+  "failure.remoteCode": "This model needs to run its own code to load, which Yunshu does not allow by default.",
+  "failure.tokenizer": "The tokenizer files of the model are missing or cannot be read. Download it again.",
+  "failure.files": "The model files are incomplete. Download it again.",
+  "failure.memory": "Not enough memory. Unload another model first.",
+  "failure.part": "This model works together with another one and does not load on its own.",
+  "failure.architecture": "Yunshu does not support this model architecture yet.",
+  "failure.quantization": "The quantization of this model cannot be used. Choose another version.",
+  "failure.stopped": "The load was cancelled.",
+  "failure.unknown": "The model could not be loaded.",
 };
 export default models;
