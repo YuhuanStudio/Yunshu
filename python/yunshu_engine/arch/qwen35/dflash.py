@@ -187,17 +187,21 @@ class DFlashBatch(DecodeSet):
                 self.tails[id(row)] = window_store.DecodeTail(
                     hidden, row.n, self.keep, len(self.capture_ids)
                 )
-            ring = dflash_ring.Ring(self.draft, self.keep + 64, self.keep)
-            count = 0 if hidden is None else int(hidden.shape[1])
-            # Window-relative drafter positions, like the lane's ring: RoPE only needs
-            # differences, and the drafter never saw 8K+ absolute offsets in training.
-            ring.pos = mx.array([0], dtype=mx.int32)
-            if count:
-                ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
-            self.rings[id(row)] = ring
-            self._open_copy_rows()
+            self._open_ring(row, hidden)
             self._admit(row)
             tree_verify.reserve_decode(row.cache, row.req.max_tokens + 32)
+
+    def _open_ring(self, row, hidden) -> None:
+        """What the drafter keeps for a joining row, from the trailing context its prefill captured."""
+        ring = dflash_ring.Ring(self.draft, self.keep + 64, self.keep)
+        count = 0 if hidden is None else int(hidden.shape[1])
+        # Window-relative drafter positions, like the lane's ring: RoPE only needs
+        # differences, and the drafter never saw 8K+ absolute offsets in training.
+        ring.pos = mx.array([0], dtype=mx.int32)
+        if count:
+            ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
+        self.rings[id(row)] = ring
+        self._open_copy_rows()
 
     def _open_copy_rows(self) -> None:
         from yunshu_engine.arch.qwen35.mtp_lane import copy_rows_for_model
