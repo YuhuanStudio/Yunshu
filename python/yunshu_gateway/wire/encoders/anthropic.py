@@ -77,7 +77,10 @@ class AnthropicEncoder:
         model: str,
         cache_split: Callable[[int, int], tuple[int, int, int]],
         tool_arg_chunk: int = _TOOL_ARG_CHUNK,
+        toolsets: dict[str, str] | None = None,
     ):
+        # member tools of a declared toolset: their tool_use blocks name it
+        self._toolsets = toolsets or {}
         self.message_id = message_id
         self.model = model
         self._cache_split = cache_split
@@ -137,16 +140,14 @@ class AnthropicEncoder:
         self._tool_idx = self.block_index
         self.has_tool_calls = True
         tool_id = self._tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
+        block = {"type": "tool_use", "id": tool_id, "name": tool.name, "input": {}}
+        if tool.name in self._toolsets:
+            block["toolset_name"] = self._toolsets[tool.name]
         out.append(
             {
                 "type": "content_block_start",
                 "index": self.block_index,
-                "content_block": {
-                    "type": "tool_use",
-                    "id": tool_id,
-                    "name": tool.name,
-                    "input": {},
-                },
+                "content_block": block,
             }
         )
         return out
@@ -215,6 +216,7 @@ class AnthropicEncoder:
                     "output_tokens": 0,
                     "cache_creation_input_tokens": creation,
                     "cache_read_input_tokens": read,
+                    "service_tier": "standard",
                 },
             },
         }
@@ -341,11 +343,13 @@ class AnthropicEncoder:
             self.text_open = self.thinking_open = False
 
         matched = self.matched_stop
-        stop_reason = map_stop_reason(
-            self._finish_reason, matched, has_tool_calls=self.has_tool_calls
+        stop_reason = (
+            "max_tokens"
+            if st.truncated
+            else map_stop_reason(
+                self._finish_reason, matched, has_tool_calls=self.has_tool_calls
+            )
         )
-        if st.call_cut:
-            stop_reason = "max_tokens"
         # Cumulative usage, as the final message reports it: the prompt split is restated here
         # because message_start went out with whatever the first engine output knew.
         d_input, d_creation, d_read = self._cache_split(
@@ -460,5 +464,5 @@ class AnthropicBody:
             "model": model,
             "stop_reason": self.stop_reason,
             "stop_sequence": self.stop_sequence,
-            "usage": self.usage,
+            "usage": {**self.usage, "service_tier": "standard"},
         }

@@ -151,3 +151,58 @@ def test_a_transcription_connection_is_not_told_there_is_no_chat_model():
 
     assert "error" not in asyncio.run(go("transcription"))
     assert "error" in asyncio.run(go("realtime"))
+
+
+def test_the_session_holds_what_it_loaded_and_loads_it_again_after_being_idle():
+    """B-073 with the held models of a voice session: load, hold, leave when idle, come back at the next turn."""
+
+    class _Holding(_Manager):
+        def __init__(self):
+            super().__init__()
+            self.held: list[list[str]] = []
+
+        def hold_only(self, entries):
+            self.held.append([e.model_id for e in entries])
+
+        def session_shortfall(self):
+            return 0
+
+        async def get_engine(self, name):
+            await self.load(name)
+
+        async def load(self, name):
+            self.entry.is_loaded, self.entry.engine = True, _ASR()
+
+    reg = registry()
+    reg.model_manager = manager = _Holding()
+    reg.get_engine_for_model = manager.load
+    sent: list[dict] = []
+    audio = base64.b64encode(bytes(48000)).decode()
+
+    async def turn(session):
+        await session._handle_input_audio_buffer_append({"audio": audio})
+        await session._handle_input_audio_buffer_commit({})
+
+    async def go():
+        session = RealtimeSession(_Socket(sent), reg)
+        session._secret_kind = "transcription"
+        await session._handle_session_update(
+            {
+                "session": {
+                    "input_audio_transcription": {"model": "asr-model"},
+                    "turn_detection": None,
+                }
+            }
+        )
+        await turn(session)
+        first = manager.held[-1]
+        # idle: the session let its models go and another request unloaded this one
+        session._models_left, manager.entry.is_loaded = tuple(first), False
+        await turn(session)
+        return first
+
+    assert asyncio.run(go()) == ["asr-model"]
+    assert manager.entry.is_loaded
+    assert [e["transcript"] for e in _of(sent, "transcription.completed")] == [
+        "heard 1.0 s"
+    ] * 2

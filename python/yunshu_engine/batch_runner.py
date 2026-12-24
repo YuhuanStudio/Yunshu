@@ -56,7 +56,7 @@ from .memory_admission import (
     BackgroundYieldedError,
     MemoryBusyError,
 )
-from .memory_ledger import current_load
+from .memory_ledger import Asking, current_load
 from .round_driver.contracts import CHUNK_WAIT
 from .sampling_defaults import effective_temperature
 from .sampling_processors import (  # noqa: F401
@@ -67,6 +67,7 @@ from .sampling_processors import (  # noqa: F401
     TokenMaskProcessor,
 )
 from .serving.busy_time import BusyMeter
+from .serving.lease_scope import lease_scope_now
 from .serving.work_scheduler import POLICY, PRESENCE
 from .slice_host import SliceHost
 from .text_logit_processors import GeneratedTokenPenalty
@@ -982,6 +983,23 @@ class BatchRunner(SliceHost):
     # - The runner owns admission (memory gate, prefix single-flight, background rows waiting for
     #   interactive ones), the stats and the delivery queues; the driver owns the GPU work.
 
+    #: requests do not draft (the measured or remembered verdict is plain decode); read when a job is made, so a
+    #: change never touches a reply that is running
+    drafting_off = False
+    #: the cancel event of the head-against-plain pass in progress
+    calibration_cancel: Any = None
+
+    def _drafting(self, allow_draft: bool, cancel_event: Any) -> bool:
+        """Whether the job being made drafts. A head-against-plain pass (spec_calibrate) gives way to any other
+        job, and only it drafts while drafting is off."""
+        measuring = self.calibration_cancel
+        own = measuring is not None and cancel_event is measuring
+        if measuring is not None and not own:
+            measuring.set()
+        return bool(
+            allow_draft and self.drafter is not None and (own or not self.drafting_off)
+        )
+
     def _new_job(
         self,
         input_ids,
@@ -1056,7 +1074,7 @@ class BatchRunner(SliceHost):
         # A row may draft when the engine built a drafter; the driver decides per row (``driver_allow_draft``
         # below, then ``RoundDriver.add``) which request kinds draft: sampled rows draw from a position-keyed
         # sampler, so accepting a draft equals what serial sampling would have produced (keyed_sampling).
-        use_draft = bool(allow_draft and self.drafter is not None)
+        use_draft = self._drafting(allow_draft, cancel_event)
         if logprobs:
             processors.append(Fp32LogitsProcessor())
         budget = None
@@ -1120,6 +1138,7 @@ class BatchRunner(SliceHost):
             cache_salt=cache_salt or None,
             speech_tap=speech_tap,
             load=current_load.get(),
+            scope=lease_scope_now(),
         )
         job.allow_draft = driver_allow_draft(
             allow_draft,
@@ -2324,7 +2343,10 @@ class BatchRunner(SliceHost):
             and self._active_jobs() == 0
             and not job.contended
         ):
-            cost.observe(len(job.ids), st.cached_tokens, st.t_first - st.t_admit)
+            reloaded = (st.cache_reload_ms or 0.0) / 1000.0
+            cost.observe(
+                len(job.ids), st.cached_tokens, st.t_first - st.t_admit - reloaded
+            )
         if (
             observe is None
             or not st.t_first
@@ -2501,6 +2523,11 @@ class BatchRunner(SliceHost):
     # this model's own weights lease in the ledger (runner_build wires the engine's)
     weights_lease: Callable[[], Any] | None = None
 
+    def _asking(self, job: _Job) -> Asking:
+        ask = getattr(self, "weights_lease", None)
+        lease = ask() if ask else None
+        return None if lease is None else lease.owner, getattr(job, "scope", None)
+
     def _other_bytes(self) -> int:
         """Ledger bytes this model does not own: other models' weights and caches, other work."""
         lease = self.weights_lease() if self.weights_lease else None
@@ -2644,12 +2671,14 @@ class BatchRunner(SliceHost):
             return False
         if decision.refuse:
             from .memory_admission import (
-                ESTIMATE_MARGIN,
                 MemoryAdmissionError,
                 prompt_refusal,
             )
 
             logger.warning("Memory admission: request refused (%s)", decision.detail)
+            if (load := getattr(job, "load", None)) is not None:
+                load.short = getattr(decision, "short_bytes", 0)
+                load.first = int(job.mem_est * (1 + ESTIMATE_MARGIN))
             if getattr(decision, "busy", False):
                 raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
             if decision.limit_bytes is None:
@@ -2667,6 +2696,8 @@ class BatchRunner(SliceHost):
                 or BatchRunner._promised_bytes(self, running, job) > 0,
             )
         load = getattr(job, "load", None)
+        if load is not None:
+            load.first = int(job.mem_est * (1 + ESTIMATE_MARGIN))
         if decision.admit:
             if load is not None:
                 load.says(None)
@@ -2721,7 +2752,9 @@ class BatchRunner(SliceHost):
             decision,
             lambda: not job.terminal and job.stats.queue_reason is not None,
             gate=gate,
-            background=POLICY.is_background(job.priority),
+            background=POLICY.is_background(job.priority) or load is not None,
+            held_s=held_s,
+            asking=BatchRunner._asking(self, job),
         )
         if held_s >= longest and not (
             not POLICY.is_background(job.priority)
@@ -2799,12 +2832,18 @@ class BatchRunner(SliceHost):
                 busy,
                 host=gate,
                 repeat=bool(job.mem_held_at),
-                **({"waited_s": waited} if waited else {}),
+                waited_s=waited,
+                person=not POLICY.is_background(job.priority)
+                and getattr(job, "load", None) is None,
+                asking=BatchRunner._asking(self, job),
             )
 
         decision = judge()
         short = getattr(decision, "short_bytes", 0)
-        if short and not job.__dict__.get("_idle_released"):
+        ours = getattr(decision, "idle", False) and not getattr(
+            decision, "models", False
+        )
+        if short and ours and not job.__dict__.get("_idle_released"):
             # once per wait: looking again every few ms must not empty the prefix cache entry by entry
             job.__dict__["_idle_released"] = True
             freed = 0
@@ -2904,6 +2943,9 @@ class BatchRunner(SliceHost):
             # out once no background row is left: it is set anew at every question until then
             row.memory_wait_until = time.monotonic() + CHUNK_WAIT_S
             return CHUNK_WAIT
+        if self._models_go_for(row, need - (gate.available() or 0)):
+            row.memory_wait_until = time.monotonic() + CHUNK_WAIT_S
+            return CHUNK_WAIT
         detail = (
             f"memory ran short after {row.done} of {len(row.req.ids)} prompt tokens "
             f"(the next part needs {need / (1 << 30):.2f} GiB)"
@@ -2913,6 +2955,22 @@ class BatchRunner(SliceHost):
         # admission accepted this prompt, so what is missing was taken since (another model, another program): busy,
         # never "too long", which makes an agent compact for good
         return MemoryBusyError(detail, self.ledger.RETRY_AFTER_S)
+
+    def _models_go_for(self, row: Any, short: int) -> bool:
+        """A person's row lacks ``short`` bytes for its next chunk, and unloading models nobody uses gives them: ask for it.
+        True while that is worth waiting for, ``HOLD_MAX_S`` at most."""
+        now = time.monotonic()
+        asked = getattr(row, "models_asked_at", 0.0) or now
+        if (
+            (job := getattr(row.req, "handle", None)) is None
+            or now - asked >= self.ledger.HOLD_MAX_S
+            or POLICY.is_background(job.priority)
+            or self.ledger.other_models(self._asking(job))[0] < short
+        ):
+            return False
+        row.models_asked_at = asked
+        self.ledger.unload_idle_models(lambda: 0 if job.terminal else short, short)
+        return True
 
     def _judge_last_shed(self, now: float) -> None:
         """Once, at the first tick after the last shed when nothing of it is still with the SSD writer: did memory come
@@ -4014,6 +4072,9 @@ class _Job:
     cache_salt: str | None = None  # the client's own prefix-cache partition
     speech_tap: Any = None  # round_driver.speech_tap.SpeechTap of a speech (Talker) row
     load: Any = None  # the model load it is a part of (``memory_ledger.current_load``)
+    scope: Any = (
+        None  # the lease scope of its request or session (``serving/lease_scope.py``)
+    )
     out: queue.Queue = field(default_factory=queue.Queue)
     wake: Any = (
         None  # called after each queued item (an event-loop consumer, aiter_tokens)

@@ -444,20 +444,21 @@ class OmniEngine:
         first_audio: float | None = None
         audio_samples = 0
         finish_reason = "stop"
-        async for kind, data in self._iter_materialized(
-            conv, spk, tmax, cancel, cache_store, sampling
-        ):
-            now = loop.time() - start
-            if kind == "cut":
-                finish_reason = "length"
-            elif kind == "text":
-                if data:
-                    yield OmniChunk("text", data, now)
-            elif kind == "audio":
-                if first_audio is None:
-                    first_audio = now
-                audio_samples += len(data)
-                yield OmniChunk("audio", data, now)
+        async with contextlib.aclosing(
+            self._iter_materialized(conv, spk, tmax, cancel, cache_store, sampling)
+        ) as turn:
+            async for kind, data in turn:
+                now = loop.time() - start
+                if kind == "cut":
+                    finish_reason = "length"
+                elif kind == "text":
+                    if data:
+                        yield OmniChunk("text", data, now)
+                elif kind == "audio":
+                    if first_audio is None:
+                        first_audio = now
+                    audio_samples += len(data)
+                    yield OmniChunk("audio", data, now)
         yield OmniChunk(
             "done",
             {
@@ -489,10 +490,11 @@ class OmniEngine:
     ):
         """Yield (kind, cpu_data): str text, float32 numpy audio. The Thinker is a round-driver row; the Talker and
         code2wav run on the MLX thread between decode rounds."""
-        async for item in self._iter_driver(
-            conv, spk, tmax, cancel, cache_store, sampling
-        ):
-            yield item
+        async with contextlib.aclosing(
+            self._iter_driver(conv, spk, tmax, cancel, cache_store, sampling)
+        ) as turn:
+            async for item in turn:
+                yield item
 
     def _prepare_driver(self, conv: list[dict], with_tap: bool = True):
         """On the MLX thread: the Thinker row's inputs (prompt ids, prompt kwargs, speech tap) for one turn."""

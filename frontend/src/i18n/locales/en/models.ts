@@ -2,6 +2,7 @@ import type zh from "../zh-TW/models.ts";
 import type { Shape } from "../../types.ts";
 
 const models: Shape<typeof zh> = {
+  "memoryTaken": "Memory of this model was given to {by}; its next first answer may take longer.",
   "state.failed": "Failed to load",
   "state.loading": "Loading",
   "state.loaded": "Loaded",
@@ -155,7 +156,7 @@ const models: Shape<typeof zh> = {
   "unload.impact.some":
     "{n} in-flight requests use this model and may be interrupted:",
   "unload.impact.hint":
-    "These are the requests on this model. You can let them finish first, or stop them.",
+    "Active answers will be interrupted if you unload now. You can wait for them to finish.",
   "unload.impact.unattributed":
     "{n} more requests did not report their model and may be affected too.",
   "unload.impact.row": "{phase} · {elapsed} in",

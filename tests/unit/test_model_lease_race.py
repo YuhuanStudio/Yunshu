@@ -11,9 +11,9 @@ from yunshu_engine.model_manager import (
     ModelEntry,
     ModelManager,
     ModelType,
-    _lease_scope_var,
     lease_scope,
 )
+from yunshu_engine.serving.lease_scope import _lease_scope_var
 
 
 class _IdleEngine:
