@@ -21,6 +21,7 @@ import struct
 import threading
 import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -224,10 +225,33 @@ _ON_BY_DEFAULT = (
 def thinking_default_on(template: str) -> bool:
     """Whether the template thinks when the request does not say (``enable_thinking`` undefined).
 
-    "defined and ... is true" opens the thinking only on request (the 0.8B / 2B templates: off by default); a template
-    that closes it only on "defined and ... is false" thinks by default. A template that matches neither spelling is
-    reported as not thinking by default, as before."""
+    The template itself answers: it is rendered with the switch unset, on and off, and the unset
+    rendering is one of the other two, however the condition is spelled. Where it cannot be rendered
+    with a plain message, or the switch changes nothing there, the known spellings are read."""
+    rendered = _render_switch(template)
+    if rendered is not None and rendered[True] != rendered[False]:
+        return rendered[None] == rendered[True]
     return any(re.search(p, template) for p in _ON_BY_DEFAULT)
+
+
+@lru_cache(maxsize=32)
+def _render_switch(template: str) -> dict | None:
+    """The template's prompt for one user turn with ``enable_thinking`` unset, True and False."""
+    try:
+        from transformers.utils.chat_template_utils import render_jinja_template
+
+        out = {}
+        for value in (None, True, False):
+            switch = {} if value is None else {"enable_thinking": value}
+            out[value] = render_jinja_template(
+                conversations=[[{"role": "user", "content": "x"}]],
+                chat_template=template,
+                add_generation_prompt=True,
+                **switch,
+            )[0][0]
+        return out
+    except Exception:  # noqa: BLE001 - a template may need more than a plain turn
+        return None
 
 
 def _reasoning(template: str, text_cfg: dict, config: dict) -> dict:
