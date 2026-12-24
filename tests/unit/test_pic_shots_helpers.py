@@ -28,3 +28,11 @@ def test_the_mask_is_a_hole_and_a_change_outside_it_is_seen():
     assert shots.kept_unchanged(before, shots.png(inside), mask)
     assert not shots.kept_unchanged(before, shots.png(outside), mask)
     assert Image.open(io.BytesIO(shots.line_drawing(128))).getbbox()
+
+
+def test_img2img_probe_varies_seed_and_strength(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "research"))
+    import pic_img2img_probe as probe
+
+    assert {seed for _, seed, _ in probe.SHOTS} == {11, 99}
+    assert len({name for name, _, _ in probe.SHOTS}) == len(probe.SHOTS)
