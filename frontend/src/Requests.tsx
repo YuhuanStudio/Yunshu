@@ -130,6 +130,7 @@ import {
   outcomeLabel,
 } from "./recentRequests";
 import { useSignals } from "./signals";
+import { activity, waitingPart } from "./engineView";
 import { isCalm } from "./outage-view";
 // The breakdown, timeline and waterfall only open with a finished request in the inspector: their own chunk keeps
 // them out of the Requests first load (the check-bundle budget).
@@ -473,8 +474,10 @@ export function Requests({
     }
   };
   const status = engine.status,
-    activeNow = status?.requests.active ?? 0;
-  const activeSeries = engine.history.map((p) => p.status.requests.active);
+    counts = status ? activity(status).counts : null;
+  const activeSeries = engine.history.map(
+    (p) => activity(p.status).counts.active,
+  );
   const decodeSeries = engine.history.flatMap((p) => {
     const v =
       p.status.throughput.live_decode_tps ??
@@ -512,13 +515,13 @@ export function Requests({
   const tiles = [
     {
       label: t("requests.tile.activeLabel"),
-      value: status ? number(activeNow, 0) : "—",
+      value: counts ? number(counts.active, 0) : "—",
       hint: status
         ? t("requests.tile.activeHint", {
             queued: number(status.requests.queued, 0),
             prefill: number(status.requests.prefill, 0),
             decode: number(status.requests.decode, 0),
-          })
+          }) + waitingPart(status.requests.waiting)
         : engine.phase === "offline"
           ? t("requests.tile.activeAway")
           : undefined,

@@ -24,6 +24,9 @@ test("requests: a running request can wait, a waiting one is wanted again", asyn
   await expect(
     row("req_batch").getByRole("img", { name: "等其他請求先完成" }).last(),
   ).toBeVisible();
+  // it is not one of those that decode: its own number, in the card and in the footer
+  await expect(page.getByTestId("request-stats")).toContainText("排隊 0 · 預填 0 · 解碼 1 · 等待 1");
+  await expect(page.getByText("1 進行 0 排隊 1 等待").first()).toBeVisible();
   await row("req_person").getByRole("button", { name: "更多動作" }).click();
   await expect(page.getByTestId("request-can-wait")).toHaveText("設為可以等");
   await shot(page, "requests-menu");

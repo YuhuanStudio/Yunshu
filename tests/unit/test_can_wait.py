@@ -24,6 +24,7 @@ from yunshu_engine.serving.work_scheduler import Presence, WorkClass, current_cl
 from yunshu_gateway import modality_metrics, x_yunshu
 from yunshu_gateway.middleware.auth import AuthMiddleware
 from yunshu_gateway.routers.yunshu import requests as requests_router
+from yunshu_gateway.routers.yunshu import status as status_router
 from yunshu_gateway.security import key_store
 
 
@@ -404,6 +405,7 @@ def world(tmp_path, monkeypatch):
     app.state.registry = engine_registry()
     app.add_middleware(AuthMiddleware)
     app.include_router(requests_router.router, prefix="/v1")
+    app.include_router(status_router.router, prefix="/v1")
     keys = {"owner": a_key, "other": b_key, "admin": admin}
 
     def ask(who, method="PATCH", request_id="r", **body):
@@ -414,7 +416,7 @@ def world(tmp_path, monkeypatch):
                 headers={"Authorization": f"Bearer {keys[who]}"},
             ) as client:
                 if method == "GET":
-                    return await client.get("/v1/requests")
+                    return await client.get(body.get("path", "/v1/requests"))
                 return await client.patch(f"/v1/requests/{request_id}", json=body)
 
         return asyncio.run(main())
@@ -479,3 +481,39 @@ def test_unknown_requests_and_values(world):
         == 404
     )
     assert world.ask("owner", **{"class": "first"}).status_code == 422
+
+
+def test_a_request_that_stands_still_is_counted_as_waiting_and_has_no_speed(
+    world, presence
+):
+    """It was "decoding" for the console, with the speed it had before it stopped."""
+    now = x_yunshu.time.perf_counter()
+    infos = []
+    for name in ("r", "other"):
+        info = x_yunshu.RequestInfo(name, "POST", "/v1/chat/completions")
+        info.scope_state = world.state
+        stats = vbr.RunStats(generated=50)
+        stats.t_submit = stats.t_admit = stats.t_prefill_start = now - 6
+        stats.t_first, stats.t_last = now - 5, now
+        info.gen = SimpleNamespace(stats=stats, model="m", request_id=name, cancel_event=threading.Event())  # fmt: skip
+        info._gen_samples = [(now - 2, 10)]
+        x_yunshu.registry.add(info)
+        infos.append(info)
+    try:
+
+        def look():
+            r = world.ask("owner", "GET", path="/v1/yunshu/status").json()
+            return r["requests"], r["throughput"]["live_decode_tps"]
+
+        with presence.enter():
+            before, tps = look()
+            assert (before["decode"], before["waiting"], before["active"]) == (2, 0, 2)
+            infos[0].work.lower("user")
+            after, slower = look()
+        assert (after["decode"], after["waiting"], after["active"]) == (1, 1, 2)
+        assert 0.4 * tps < slower < 0.6 * tps
+        (row,) = [i for i in after["items"] if i["request_id"] == "r"]
+        assert row["queue_reason"] == "background" and "tokens_per_second" not in row
+    finally:
+        for info in infos:
+            x_yunshu.registry.remove(info)

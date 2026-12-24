@@ -602,6 +602,9 @@ def live_decode_rate(info: RequestInfo, now: float | None = None) -> float | Non
     st = info.stats
     if st is None or not st.t_first or st.generated < 1:
         return None
+    if waits_for_interactive(info.work):
+        info._gen_samples.clear()  # it stands still: no speed now, and none of the pause afterwards
+        return None
     now = time.perf_counter() if now is None else now
     samples = info._gen_samples
     if not samples or samples[-1][1] != st.generated or now - samples[-1][0] >= 0.5:

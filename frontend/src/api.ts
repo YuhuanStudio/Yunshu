@@ -130,6 +130,8 @@ export interface EngineStatus {
     queued: number;
     prefill: number;
     decode: number;
+    /** Part of `active`: requests that can wait and stand still for others now. */
+    waiting: number;
     items: RequestRow[];
   };
   last: EngineLastRequest | null;
@@ -638,6 +640,8 @@ export function parseEngineStatus(value: unknown): EngineStatus {
       queued: requiredNumber(requests.queued, "requests.queued"),
       prefill: requiredNumber(requests.prefill, "requests.prefill"),
       decode: requiredNumber(requests.decode, "requests.decode"),
+      // an engine before 0.1.10 does not count them
+      waiting: typeof requests.waiting === "number" ? requests.waiting : 0,
       items: requests.items.map(validateRequestRow),
     },
     last: parsedLast,
