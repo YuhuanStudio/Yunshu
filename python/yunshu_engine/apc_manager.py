@@ -3188,7 +3188,8 @@ class _Coordinator(APCCoordinator):
         # manager writes the slot with this same value — so _hit_len consumes the slot only for
         # the salt this coordinator's own lookup ran under (SPEC-22 item 3)
         self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
-        target = kwargs.pop("target_layers", None)
+        # set by the driver, not an argument: the upstream coordinator takes none
+        target = self.__dict__.get("target_layers")
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             find = self._lookup_canonical
