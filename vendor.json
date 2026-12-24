@@ -2980,7 +2980,7 @@
       "commit": "0fabd5f9246a0a0a834774249a06990d0c6c61d3",
       "license": "MIT",
       "local_changes": [
-        "idea only, over mlx-audio's model: the next decoder step is submitted before the last token is read; their report's dead ends (aux_ctc drafting, FP16, mxfp quantization, padded encoder length, several steps per read) are not retried"
+        "idea only, over mlx-audio's model: the next decoder step is submitted before the last token is read; their report's dead ends (aux_ctc drafting, FP16, mxfp quantization, padded encoder length, several steps per read) are not retried; the encoder is evaluated once (not compiled as theirs) when its measured time fits a slice"
       ],
       "tests": [
         "tests/unit/test_cohere_greedy_pipeline.py"

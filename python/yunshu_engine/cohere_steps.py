@@ -1,7 +1,8 @@
 # Upstream (derived): Blaizzy/mlx-audio (MIT) mlx_audio/stt/models/cohere_asr_v2/cohere_asr_v2.py (v0.6.10)
 #   Model.generate, Encoder.__call__
 # Upstream (inspired): ninehills/cohere-asr-mlx (MIT) at 0fabd5f, src/cohere_asr_opt/mlx_model.py: the next decoder step
-#   is submitted before the last token is read (B-567); no code is copied
+#   is submitted before the last token is read, and the encoder evaluated once where that fits a slice (B-567);
+#   no code is copied
 """Cohere Transcribe 2 / Transcribe 2 Nano (``cohere_asr_v2``) as a generator, so the main LLM can decode between steps.
 
 Upstream's ``Model`` already exposes ``encode`` / ``decode`` / ``make_cache`` / ``prompt_tokens`` and a frontend; only its
@@ -88,6 +89,43 @@ def detect_language(model, memory, valid, transcript_mode: str):
     probs = mx.softmax(logits[mx.array(ids)].astype(mx.float32), axis=-1)
     best = int(mx.argmax(probs).item())  # type: ignore[arg-type]
     return LANGUAGES[best], float(probs[best].item())  # type: ignore[arg-type]
+
+
+def _encode(
+    model, features, lengths, capture, pacer: Pacer
+) -> Generator[None, None, Any]:
+    """``Encoder.__call__`` and the decoder's projection: ``(memory, valid, captured states)``.
+
+    Evaluated once for the whole window when the measured time of that fits in a slice (every evaluation in between is a
+    wait for the GPU); otherwise, and until it has been measured, layer by layer with a pause when a slice is due. The
+    rate is this model's on this machine, so a slower one keeps the split by itself."""
+    import mlx.core as mx
+
+    encoder = model.model["encoder"]
+    rates = model.__dict__.setdefault("_encoder_seconds_per_frame", [])
+    frames = features.shape[1]
+    whole = bool(rates) and min(rates) * frames <= pacer.slice_s
+    spent, since = 0.0, time.perf_counter()
+    x, enc_lengths = encoder.subsampler(features, lengths)
+    valid = mx.arange(x.shape[1])[None, :] < enc_lengths[:, None]
+    states = {}
+    for i, layer in enumerate(encoder.layers):
+        x = layer(x, valid)
+        if i in capture:
+            states[i] = x
+        if not whole:
+            mx.eval(x)
+            if pacer.due():
+                spent += time.perf_counter() - since
+                yield
+                pacer.reset()
+                since = time.perf_counter()
+    memory = model.model["decoder"].proj(encoder.out_norm(x))
+    mx.eval(memory, *states.values())
+    spent += time.perf_counter() - since
+    rates.append(spent / frames)
+    del rates[:-8]
+    return memory, valid, states
 
 
 def _greedy(model, ids, memory, valid, cache, budget: int) -> Generator[int]:
@@ -177,21 +215,9 @@ def cohere_v2_steps(
         mx.eval(features, lengths)
         yield
         pacer.reset()
-        # Encoder.__call__, layer by layer
-        x, enc_lengths = encoder.subsampler(features, lengths)
-        valid = mx.arange(x.shape[1])[None, :] < enc_lengths[:, None]
-        states = {}
-        for i, layer in enumerate(encoder.layers):
-            x = layer(x, valid)
-            if i in capture:
-                states[i] = x
-            mx.eval(x)
-            if pacer.due():
-                yield
-                pacer.reset()
-        encoded = encoder.out_norm(x)
-        memory = model.model["decoder"].proj(encoded)
-        mx.eval(memory)
+        memory, valid, states = yield from _encode(
+            model, features, lengths, capture, pacer
+        )
         yield
         pacer.reset()
         if language == "auto" and detected is None:

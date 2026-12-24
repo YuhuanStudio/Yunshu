@@ -126,7 +126,7 @@ Collecting once and calling `gc.freeze()` on the startup heap after model load f
 (python/sglang/srt/utils/common.py, Apache-2.0). No code is copied; the code is written independently.
 ## cohere-asr-mlx — idea only (`python/yunshu_engine/cohere_steps.py`)
 
-Submitting the next decoder step before the last token is read follows ninehills/cohere-asr-mlx
+Submitting the next decoder step before the last token is read, and evaluating the encoder once, follow ninehills/cohere-asr-mlx
 (MIT, https://github.com/ninehills/cohere-asr-mlx, read at 0fabd5f). No code is copied.
 
 ## mlx2 telemetry
