@@ -16,7 +16,9 @@ depends on the checkpoint; the engine is chosen from the model directory (`image
 Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
 
 - **Image to image**: `/v1/images/edits` (and `/variations`) start from the source picture; `denoise_strength` sets how far
-  the result moves from it (0 keeps it).
+  the result moves from it (0 keeps it, 1 ignores it). As ComfyUI's `denoise`: the steps you ask for all run, on the tail
+  of a schedule of `steps / strength` steps. Turbo is distilled to settle style and layout in its first steps, so
+  restyling a photograph needs a strength near 1; an edit model or ControlNet keeps the layout better.
 - **Inpainting**: send `mask` to `/v1/images/edits`, a PNG the size of the image whose **transparent** areas are painted
   anew from the prompt (the OpenAI convention); the rest of the picture is kept pixel for pixel. A partly transparent
   pixel blends. A mask without transparency, or of another size, is a `400`.

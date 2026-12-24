@@ -172,19 +172,22 @@ class DenoiseRow:
         return self.step >= self.num_steps
 
 
-def denoise_start_step(num_steps: int, denoise_strength: float) -> int:
-    """The step img2img / inpaint start denoising at, ``num_steps * (1 - strength)`` with two corrections.
+def img2img_schedule(resolve, num_steps: int, denoise_strength: float):
+    """``(sigmas, start_step)`` of picture-to-picture and inpaint, as ComfyUI maps its ``denoise``: the schedule of
+    ``num_steps / strength`` steps, of which the last ``num_steps`` run. So the start noise follows the strength
+    finely (cutting the start out of a ``num_steps`` schedule makes 0.9 and 0.99 the same picture) and the request
+    gets the steps it asked for.
 
-    Strength <= 0 keeps the source: ``num_steps`` leaves the loop empty and ``sigmas[num_steps]`` is the trailing 0
-    (one step less would re-render it). Below strength 1 the start is at least 1: at the 4-step Turbo default ``int()``
-    floors 0.8 to 0, whose sigma is pure noise, so the source would be discarded.
+    Strength 1 is the text-to-picture schedule (the source is not used). Below 1 at least one step of the longer
+    schedule is left out, so the source is never thrown away. Strength 0 keeps the source: the loop is empty and
+    ``sigmas[num_steps]`` is the trailing 0.
     """
+    if denoise_strength >= 1.0:
+        return resolve(num_steps), 0
     if denoise_strength <= 0.0:
-        return num_steps
-    start = max(0, min(int(num_steps * (1.0 - denoise_strength)), num_steps - 1))
-    if denoise_strength < 1.0 and num_steps >= 2:
-        start = max(1, start)
-    return start
+        return resolve(num_steps), num_steps
+    total = min(10_000, max(num_steps + 1, int(num_steps / denoise_strength)))
+    return resolve(total)[-(num_steps + 1) :], 0
 
 
 #: MLX buffer cache kept while a picture step runs: freed work buffers past this go back to the system
@@ -1271,9 +1274,6 @@ class ImageGenEngine(ModalityEngine):
         # inline-LoRA-tag stripping handled centrally).
         cap_feats = self._encode_prompt(prompt)
 
-        # 4. Compute sigma schedule (respects YUNSHU_DIFFUSION_SCHEDULER opt-in)
-        sigmas = self._resolve_sigmas(num_steps, width, height)
-
         # 5. Add noise to source latents based on denoise_strength
         # Higher denoise_strength → start from later timestep (more noise)
         # denoise_strength=1.0: start from pure noise (timestep 0)
@@ -1285,11 +1285,13 @@ class ImageGenEngine(ModalityEngine):
             key=mx.random.key(seed),
         ).astype(mx.float16)
 
-        # Determine the starting step based on denoise_strength
-        # Start from step at index: num_steps * (1 - denoise_strength)
-        start_step = denoise_start_step(num_steps, denoise_strength)
+        sigmas, start_step = img2img_schedule(
+            lambda n: self._resolve_sigmas(n, width, height),
+            num_steps,
+            denoise_strength,
+        )
 
-        if start_step == 0 and denoise_strength >= 1.0:
+        if denoise_strength >= 1.0:
             # Full denoising from pure noise (same as text2img)
             latents = noise
         else:
@@ -1402,17 +1404,15 @@ class ImageGenEngine(ModalityEngine):
         # the sigma that MATCHES the timestep the loop starts on (flow-matching),
         # not a raw strength interpolation.
         # (respects YUNSHU_DIFFUSION_SCHEDULER opt-in)
-        sigmas = self._resolve_sigmas(num_steps, width, height)
-
-        # Apply denoise strength via a start-step, mirroring _run_img2img_pipeline.
-        # The OLD code blended the masked region by `denoise_strength` (a raw lerp)
-        # but then ran the loop from t=0 with sigma_0≈1.0 — telling the transformer
-        # the input was PURE noise when it was only strength-noised. The masked
-        # region was fed at the wrong sigma every step and over-denoised. Now we
-        # pick start_step = num_steps*(1-strength) and blend at sigmas[start_step].
-        start_step = denoise_start_step(num_steps, denoise_strength)
+        # the kept and the masked region are both noised to the start sigma, so the first step sees a latent that
+        # matches the timestep it is told
+        sigmas, start_step = img2img_schedule(
+            lambda n: self._resolve_sigmas(n, width, height),
+            num_steps,
+            denoise_strength,
+        )
         sigma_start = sigmas[start_step]
-        if start_step == 0 and denoise_strength >= 1.0:
+        if denoise_strength >= 1.0:
             masked_init = noise
         else:
             # Flow-matching interpolation: x = (1 - sigma) * source + sigma * noise

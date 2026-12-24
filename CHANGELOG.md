@@ -142,6 +142,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Picture to picture and inpaint: `denoise_strength` is no longer rounded to the step grid, and every requested step
+  runs (ComfyUI's mapping). The same request gives a different picture than before.
 - A picture no longer leaves tens of GB of MLX buffer cache in the process: the cache is bounded and emptied between
   steps, and each picture's peak memory is logged.- A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If you used 0.1.4 to 0.1.9 and the log has `APC deferred checkpoint flush failed`, `deferred decode-cache store failed` or `APC checkpoint store failed`, or if the log does not reach back to the first use of those versions, clear the cache once, the SSD part too: Clear on the console's cache page, or `curl -X POST http://127.0.0.1:8000/v1/yunshu/cache/tiers/clear -H "Authorization: Bearer <admin key>"`. Each conversation is then read once from the start.
 - An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
