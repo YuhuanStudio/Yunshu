@@ -216,7 +216,7 @@ async def _wait_out_pause(app) -> dict | None:
     """The pause that refuses this request, or None when it may go on. A pause with ``wait_s`` holds the request
     until serving is back, for that long at most; the count of held ones is what ends such a pause."""
     manager = _manager(app)
-    paused = getattr(manager, "paused", None)
+    paused: dict | None = getattr(manager, "paused", None)
     if paused is None or not paused.get("wait_s"):
         return paused
     until = time.monotonic() + paused["wait_s"]
