@@ -374,7 +374,7 @@ def _prepare(lm: Any, tokens: list, caches: list, media: list | None = None):
             transactions.append(start_speculative_cache(cache, t.shape[1]))
     except BaseException:
         for transaction in transactions:
-            transaction.abort()
+            abort_window(transaction)
         raise
     return positions, transactions
 
@@ -1125,8 +1125,30 @@ def fused_chain_forward(
         ]
     except BaseException:
         for transaction in transactions:
-            transaction.abort()
+            abort_window(transaction)
         raise
+
+
+def abort_window(transaction: Any) -> None:
+    """Undo a window. A plan that raised after recording its positions left the K/V where it was, so the
+    transaction trims nothing: the indexer is cut to the K/V here."""
+    abort_window(transaction)
+    for cache in getattr(transaction, "caches", ()):
+        if getattr(cache, "_index_offset", 0) > getattr(cache, "offset", 0):
+            cache.trim(0)
+
+
+def _count_index_drift(caches: Any) -> None:
+    """A production signal for an indexer that stops following its K/V (host integers, nothing is evaluated): after a
+    window's forward the two have the same length."""
+    for cache in caches:
+        length = getattr(cache, "_index_offset", None)
+        if length:
+            if length != cache.offset:
+                fallbacks.record(
+                    "qsa_index_drift", f"index {length} keys for {cache.offset} of K/V"
+                )
+            return
 
 
 def commit_whole_window(transaction: Any) -> bool:
@@ -1173,7 +1195,7 @@ def commit_whole_window(transaction: Any) -> bool:
 
 def _abort_all(transactions: list) -> None:
     for transaction in transactions:
-        transaction.abort()
+        abort_window(transaction)
 
 
 def _row_verify(lm: Any, t, cache, medium, capture_ids=()):
@@ -1200,7 +1222,7 @@ def _row_verify(lm: Any, t, cache, medium, capture_ids=()):
         )
         return out.hidden_states[-1], [], transaction
     except BaseException:
-        transaction.abort()
+        abort_window(transaction)
         raise
 
 
@@ -1295,7 +1317,7 @@ def forward_packs(
     except BaseException:
         for got in results:
             if got is not None:
-                got[2].abort()
+                abort_window(got[2])
         raise
     return results
 
@@ -1350,12 +1372,13 @@ class FlashNextBatch(DecodeSet):
 
     def _commit_window(self, row: Any, handle: Any, path: Any) -> None:
         """Keep the first ``len(path)`` window positions of the row (the other caches advance optimistically)."""
+        _count_index_drift(row.cache)
         if len(path) != handle.length or not commit_whole_window(handle):
             handle.commit(len(path))
         row.n += len(path)
 
     def _abort_window(self, row: Any, handle: Any) -> None:
-        handle.abort()
+        abort_window(handle)
 
 
 # ── the native MTP head ──────────────────────────────────────────────────
