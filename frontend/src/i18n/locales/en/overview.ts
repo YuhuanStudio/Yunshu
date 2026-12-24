@@ -340,7 +340,7 @@ const overview: Shape<typeof zh> = {
   "strip.prefillWorking": "Prefilling {total} tokens · {time} so far",
   "chart.collectingWhy": "A prompt is being read. The curve starts once output is produced.",
   "lane.prefilling": "prefilling",
-  "stats.noneYet": "No finished request",
+  "stats.noneYet": "No finished requests yet",
   "health.paused": "Paused",
   "health.reconnecting": "Reconnecting",
   "health.pausedDetail": "The console is paused for a measurement; health returns when it resumes.",

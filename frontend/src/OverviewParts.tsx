@@ -125,7 +125,10 @@ export function StateStrip({
       data-testid="state-strip"
     >
       {header}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {/* A pause is told by the line above: nothing is left to say here. */}
+      <div
+        className={`flex flex-wrap items-center gap-x-4 gap-y-1 ${status?.serving_paused && a?.phase === "idle" ? "hidden" : ""}`}
+      >
         <p
           className="min-h-6 min-w-0 flex-1 truncate text-sm tabular-nums max-sm:h-auto max-sm:min-h-10 max-sm:basis-full max-sm:whitespace-normal max-sm:[display:-webkit-box] max-sm:[-webkit-box-orient:vertical] max-sm:[-webkit-line-clamp:2]"
           data-testid="state-strip-detail"
@@ -140,8 +143,8 @@ export function StateStrip({
           <HeldText text={right} />
         </Slot>
         <ul
-          // the place is kept: a request that starts moves nothing
-          className={`-mr-2 flex shrink-0 items-center gap-0.5 max-sm:-ml-2 max-sm:mr-0 ${a && a.phase !== "idle" ? "" : "invisible"}`}
+          // the place is kept: a request that starts moves nothing. On a phone the sentence alone says the phase.
+          className={`-mr-2 flex shrink-0 items-center gap-0.5 max-sm:hidden ${a && a.phase !== "idle" ? "" : "invisible"}`}
           aria-label={t("overview.strip.aria")}
         >
           {order.map((id) => {
