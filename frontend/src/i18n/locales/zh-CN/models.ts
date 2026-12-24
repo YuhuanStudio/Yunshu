@@ -213,7 +213,7 @@ const models: Shape<typeof zh> = {
   "prepare.cost":
     "需要约 {size} GB 磁盘空间与数分钟；冷启动首字约快 5–25%。随时可移除。",
   "prepare.noDisk": "磁盘空间不足：需要 {needed} GiB，当前可用 {free} GiB。",
-  "prepare.failed": "准备失败：{error}",
+  "prepare.failed": "准备失败。",
   "profile.title": "这个模型在这台 Mac 上会怎么跑",
   "profile.description":
     "取自模型文件与引擎设置。标注“规划”的行来自模型配置文件，是引擎的规划，不是运行中引擎的实测结果。",
@@ -484,5 +484,17 @@ const models: Shape<typeof zh> = {
   "detail.caps.planShow": "显示这个模型在这台 Mac 上怎么跑",
   "detail.caps.planHide": "收起执行规划",
   "fit.afterUnload": "要先卸载其他模型才放得下。",
+  "detail.facts.bits": "{bits} 位",
+  "detail.facts.complete": "完整",
+  "detail.facts.incomplete": "不完整",
+  "failure.remoteCode": "这个模型要执行自带的代码才能加载，Yunshu 默认不允许。",
+  "failure.tokenizer": "模型缺少分词器文件，或文件无法读取。请重新下载。",
+  "failure.files": "模型文件不完整。请重新下载。",
+  "failure.memory": "内存不足。请先卸载其他模型。",
+  "failure.part": "这个模型要搭配其他模型使用，不能单独加载。",
+  "failure.architecture": "Yunshu 还不支持这种模型架构。",
+  "failure.quantization": "这个模型的量化方式无法使用。请换另一个版本。",
+  "failure.stopped": "加载中途被取消。",
+  "failure.unknown": "模型无法加载。",
 };
 export default models;

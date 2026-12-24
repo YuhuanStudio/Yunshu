@@ -7,9 +7,10 @@ import { ModelName } from "./ModelName";
 import { ModelModalities } from "./ModelModalities";
 import { identityOf, useModelDirectory } from "./model-directory";
 import { ModelActivityCell } from "./ModelsActivity";
-import { shownKind } from "./model-activity";
+import { kindLabel, shownKind } from "./model-activity";
 import { gbTotalText } from "./byte-format";
 import { FitHint } from "./FitHint";
+import { LoadFailure } from "./LoadFailure";
 import { fitVerdict, modelsFreeMemory } from "./memory-api";
 import { has, t, tr } from "./i18n/index.ts";
 import { unloadImpact } from "./model-impact";
@@ -293,19 +294,19 @@ export function Models({
                         <span className="text-foreground">{state.text}</span>
                       </StatusIndicator>
                       {model.loading && <LoadingElapsed id={model.id} />}
-                      <span>{shownKind(model)}</span>
+                      <span>{kindLabel(shownKind(model))}</span>
                       <span>
                         <ModelSize gb={model.size_gb} />
                       </span>
-                      <span>{retention(model)}</span>
+                      {model.loaded && <span>{retention(model)}</span>}
+                      {model.loaded && <ModelActivityCell model={model} />}
                     </div>
                     <FishAudioNotice model={model} />
                     <MemoryTakenNotice model={model} />
-                    {model.loaded && <ModelActivityCell model={model} />}
                     {model.error && (
-                      <p className="mt-1 break-words text-xs text-error">
-                        {model.error}
-                      </p>
+                      <div className="mt-1">
+                        <LoadFailure raw={model.error} />
+                      </div>
                     )}
                   </div>
                   {tools(model.id)}
@@ -383,14 +384,7 @@ export function Models({
                             <FitHint fit={fit} />
                             <FishAudioNotice model={model} />
                             <MemoryTakenNotice model={model} />
-                            {model.error && (
-                              <p
-                                className="mt-1 text-xs text-error [overflow-wrap:anywhere]"
-                                title={model.error}
-                              >
-                                {model.error}
-                              </p>
-                            )}
+                            {model.error && <LoadFailure raw={model.error} />}
                           </div>
                         </div>
                       </div>
@@ -519,7 +513,7 @@ export function Models({
             { value: "all", label: t("models.list.kindAll") },
             ...kinds.map((k) => ({
               value: k,
-              label: has(`models.kind.${k}`) ? tr(`models.kind.${k}`) : k,
+              label: kindLabel(k),
             })),
           ]}
         />

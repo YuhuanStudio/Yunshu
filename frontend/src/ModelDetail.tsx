@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { getModel, type Connection } from "./api";
 import { ModelActions, type Perform } from "./ModelActions";
+import { LoadFailure } from "./LoadFailure";
 import { FitPanel, FitVerdict, useFit } from "./FitPanel";
 import { PreparePanel } from "./PreparePanel";
 import {
@@ -312,7 +313,7 @@ export function ModelDetail({
       )}
       {model.error && (
         <Banner tone="red" role="alert" icon={<TriangleAlert size={16} />}>
-          {model.error}
+          <LoadFailure raw={model.error} />
         </Banner>
       )}
       <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_300px] lg:gap-8">

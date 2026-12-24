@@ -25,6 +25,7 @@ import {
 import { LiveNumber } from "./LiveNumber";
 import { livePrefillTps } from "./series";
 import { t, tr, useLocale } from "./i18n/index.ts";
+import { loadFailure } from "./load-failure.ts";
 import { clock, elapsed, fixed, number, Slot, useMinWidth } from "./ui";
 import { HEALTH_TARGET, type Verdict } from "./health";
 
@@ -374,7 +375,14 @@ export function HealthLine({
         ? t("overview.health.okDetail")
         : shown
             // i18n-keys: overview.health.reason.
-            .map((r) => tr(`overview.health.reason.${r.code}`, r.vars))
+            .map((r) =>
+              tr(
+                `overview.health.reason.${r.code}`,
+                r.code === "loadError"
+                  ? { error: loadFailure(String(r.vars.error)) }
+                  : r.vars,
+              ),
+            )
             .join(t("overview.health.sep")) +
           (more > 0 ? t("overview.health.more", { n: more }) : "");
   const servingPaused =

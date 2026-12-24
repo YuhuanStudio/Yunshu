@@ -210,7 +210,7 @@ const models = {
   "prepare.cost":
     "需要約 {size} GB 磁碟空間與數分鐘；冷啟動首字約快 5–25%。隨時可移除。",
   "prepare.noDisk": "磁碟空間不足：需要 {needed} GiB，目前可用 {free} GiB。",
-  "prepare.failed": "準備失敗：{error}",
+  "prepare.failed": "準備失敗。",
   "profile.title": "這個模型在這台 Mac 上會怎麼跑",
   "profile.description":
     "取自模型檔與引擎設定。標示「規劃」的列來自模型設定檔，是引擎的規劃，不是執行中引擎的實測結果。",
@@ -481,5 +481,17 @@ const models = {
   "detail.caps.planShow": "顯示這個模型在這台 Mac 上怎麼跑",
   "detail.caps.planHide": "收合執行規劃",
   "fit.afterUnload": "要先卸載其他模型才放得下。",
+  "detail.facts.bits": "{bits} 位元",
+  "detail.facts.complete": "完整",
+  "detail.facts.incomplete": "不完整",
+  "failure.remoteCode": "這個模型要執行自帶的程式碼才能載入，Yunshu 預設不允許。",
+  "failure.tokenizer": "模型缺少分詞器檔案，或檔案無法讀取。請重新下載。",
+  "failure.files": "模型檔案不完整。請重新下載。",
+  "failure.memory": "記憶體不足。請先卸載其他模型。",
+  "failure.part": "這個模型要搭配其他模型使用，不能單獨載入。",
+  "failure.architecture": "Yunshu 還不支援這種模型架構。",
+  "failure.quantization": "這個模型的量化方式無法使用。請換另一個版本。",
+  "failure.stopped": "載入中途被取消。",
+  "failure.unknown": "模型無法載入。",
 };
 export default models;

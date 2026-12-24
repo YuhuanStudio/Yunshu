@@ -61,6 +61,7 @@ import {
 import { useEngine } from "./useEngine";
 import { LivePill } from "./LivePill";
 import { tabTitle } from "./engineView";
+import { kindLabel } from "./model-activity";
 import type { Connection } from "./api";
 import { FooterStatus } from "./FooterStatus";
 
@@ -643,7 +644,7 @@ export default function App() {
     ...(engine.status?.models ?? []).map((m) => ({
       id: "model:" + m.id,
       title: modelLabel(m.id),
-      description: `${m.kind} · ${sizeGb(m.size_gb)} · ${m.loaded ? t("shell.cmd.loaded") : t("shell.cmd.notLoaded")}`,
+      description: `${kindLabel(m.kind)} · ${sizeGb(m.size_gb)} · ${m.loaded ? t("shell.cmd.loaded") : t("shell.cmd.notLoaded")}`,
       group: t("shell.cmd.models"),
       onSelect: () =>
         go(

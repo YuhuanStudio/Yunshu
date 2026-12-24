@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t, tr, useLocale } from "./i18n/index.ts";
 import { age } from "./i18n/format.ts";
+import { loadFailure } from "./load-failure.ts";
 import { isCalm } from "./outage-view";
 import { Button } from "@yuhuanowo/yunui";
 import { StatusPill } from "@yuhuanowo/yunui/patterns";
@@ -157,7 +158,7 @@ export function AlertLayer({
         role="alert"
         tone="warning"
         title={t("shell.loadError.title")}
-        phrase={loadError}
+        phrase={loadFailure(loadError).replace(/[。.]$/, "")}
         tip={loadError}
         actions={
           onLoadAnother

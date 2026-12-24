@@ -228,7 +228,7 @@ const models: Shape<typeof zh> = {
     "Needs about {size} GB of disk and a few minutes; cold first tokens are 5-25% faster. Removable any time.",
   "prepare.noDisk":
     "Not enough disk space: {needed} GiB needed, {free} GiB free.",
-  "prepare.failed": "Prepare failed: {error}",
+  "prepare.failed": "The preparation failed.",
   "profile.title": "What this model does on this Mac",
   "profile.description":
     "Read from the checkpoint and the engine settings. Rows marked planned come from the checkpoint config; they show the engine's plan, not a measurement of what a running engine chose.",
@@ -501,5 +501,17 @@ const models: Shape<typeof zh> = {
   "detail.caps.planShow": "Show how this model runs on this Mac",
   "detail.caps.planHide": "Hide the run plan",
   "fit.afterUnload": "It fits once other models are unloaded.",
+  "detail.facts.bits": "{bits}-bit",
+  "detail.facts.complete": "Complete",
+  "detail.facts.incomplete": "Incomplete",
+  "failure.remoteCode": "This model needs to run its own code to load, which Yunshu does not allow by default.",
+  "failure.tokenizer": "The tokenizer files of the model are missing or cannot be read. Download it again.",
+  "failure.files": "The model files are incomplete. Download it again.",
+  "failure.memory": "Not enough memory. Unload another model first.",
+  "failure.part": "This model works together with another one and does not load on its own.",
+  "failure.architecture": "Yunshu does not support this model architecture yet.",
+  "failure.quantization": "The quantization of this model cannot be used. Choose another version.",
+  "failure.stopped": "The load was cancelled.",
+  "failure.unknown": "The model could not be loaded.",
 };
 export default models;
