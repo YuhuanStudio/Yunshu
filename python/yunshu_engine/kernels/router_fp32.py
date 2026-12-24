@@ -11,7 +11,7 @@ reduced-precision matmul, so this holds with ``MLX_ENABLE_TF32`` on or off.
   rounds the block's output back to the hidden dtype, once, where upstream code would carry fp32 weights on into
   the residual stream;
 - a router module of its own (DeepSeek, GLM, ...) computes ``x @ weight.T`` itself: it is handed fp32 ``x`` and
-  keeps its own scoring (those modules already score in fp32, so no type changes downstream);
+  keeps its own scoring; the block rounds its output back the same way;
 - a router whose caller already casts ``x`` to fp32 (MiniMax) is left to its own call.
 
 The Qwen4 kernels that read the gate weights themselves (``omlx_decode.router_gemv``, ``experts.router``) return
@@ -96,19 +96,28 @@ class _ModuleRouter:
         import mlx.core as mx
 
         _count("module")
+        if x.dtype != mx.float32:
+            object.__setattr__(self, "_router_widened", True)
         return super().__call__(x.astype(mx.float32), *args, **kwargs)  # type: ignore[misc]
 
 
 class _RoundOnce:
-    """In front of a sparse-MoE block with a linear router: fp32 weights made its output fp32; round it back."""
+    """In front of a sparse-MoE block: the router's fp32 values made its output fp32 (and everything behind it, the K/V
+    included); round it back to the input's type, once."""
 
     def __call__(self, x: Any, *args: Any, **kwargs: Any) -> Any:
         gate = moe_rows.router_of(self)
         object.__setattr__(gate, "_router_widened", False)
         y = super().__call__(x, *args, **kwargs)  # type: ignore[misc]
-        if gate.__dict__.get("_router_widened") and y.dtype != x.dtype:
-            y = y.astype(x.dtype)
-        return y
+        if not gate.__dict__.get("_router_widened"):
+            return y
+        if isinstance(y, tuple):  # (output, router losses or counts)
+            return (_back(y[0], x.dtype), *y[1:])
+        return _back(y, x.dtype)
+
+
+def _back(y: Any, dtype: Any) -> Any:
+    return y if y.dtype == dtype else y.astype(dtype)
 
 
 def stock_class(module: Any) -> type:
@@ -148,11 +157,9 @@ def install(language_model: Any) -> int:
             continue
         n += 1
         gate = moe_rows.router_of(module)
-        if isinstance(gate, (nn.Linear, nn.QuantizedLinear)):
-            _swap(gate, _LinearRouter)
-            _swap(module, _RoundOnce)
-        else:
-            _swap(gate, _ModuleRouter)
+        linear = isinstance(gate, (nn.Linear, nn.QuantizedLinear))
+        _swap(gate, _LinearRouter if linear else _ModuleRouter)
+        _swap(module, _RoundOnce)
     if n:
         logger.info("MoE routers in fp32: %d blocks", n)
     return n
