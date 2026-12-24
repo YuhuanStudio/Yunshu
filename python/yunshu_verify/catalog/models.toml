@@ -103,7 +103,7 @@ engine = "LLM"
 family = "qwen2"
 devices = ["m3", "m5"]
 dir = "Qwen2.5-3B-Instruct-4bit"
-traits = ["chat", "text_engine", "kv_int8", "constrained"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
+traits = ["chat", "text_engine", "draft_lm_host", "kv_int8", "constrained"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
 note = "text-only mlx-lm fast path"
 
 [[model]]
@@ -214,15 +214,6 @@ engine = "VLM"
 family = "lfm2_vl"
 devices = ["m5"]
 dir = "D1/d1-3B-MLX-8bit"
-
-[[model]]
-id = "lance-3b-bf16"
-name = "Lance-3B-bf16"
-engine = "VLM"
-family = "qwen2_5_vl"
-devices = ["m5"]
-dir = "Lance-3B-bf16"
-note = "image-to-image specialist, not a chat checkpoint; load failed in the 2026-10-24 receipt"
 
 [[model]]
 id = "qwen3.8-flash-next-oq2.5e-mtp"
