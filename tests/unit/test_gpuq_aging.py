@@ -27,14 +27,20 @@ def job(jid, age_s, prio, owner, **kw):
     }
 
 
-def test_old_p1_beats_fresh_p1_stream_of_other_owner():
+def test_lines_take_turns_however_many_jobs_one_has_queued():
     now = time.time()
-    ran = job(
-        "r", 9000, 1, "b", state="done", started=now - 5, ended=now - 1, timeout_s=300.0
+    ran_b = job(
+        "rb",
+        9000,
+        1,
+        "b",
+        state="done",
+        started=now - 5,
+        ended=now - 1,
+        timeout_s=300.0,
     )
-    old = job("old", 5000, 1, "a")
-    ran2 = job(
-        "r2",
+    ran_a = job(
+        "ra",
         9000,
         1,
         "a",
@@ -43,9 +49,28 @@ def test_old_p1_beats_fresh_p1_stream_of_other_owner():
         ended=now - 1,
         timeout_s=300.0,
     )
-    fresh = [job(f"f{i}", 10, 1, "b") for i in range(3)]
-    # owner a ran most recently, so round-robin alone would keep "old" behind b's stream
-    assert gpuq._pick([ran, ran2, old, *fresh])["id"] == "old"
+    old = job("old", 5000, 1, "a")
+    stream = [job(f"f{i}", 3000, 1, "b") for i in range(3)]
+    jobs = [ran_b, ran_a, old, *stream]
+    # b was served longer ago; once one of its jobs ran it is a's turn, though b still has two waiting
+    first = gpuq._pick(jobs)
+    assert first["id"] == "f0"
+    first.update(state="done", started=now, ended=now)
+    assert gpuq._pick(jobs)["id"] == "old"
+
+
+def test_short_jobs_go_first_until_a_long_one_has_waited_long_enough():
+    short = job("short", 10, 1, "b", timeout_s=300.0)
+    long = job("long", 3600, 1, "a")
+    assert gpuq._pick([long, short])["id"] == "short"
+    long["submitted"] = time.time() - gpuq.gpuq_policy.LONG_AS_SHORT_S - 1
+    assert gpuq._pick([long, short])["id"] == "long"
+
+
+def test_a_verdict_job_goes_before_both():
+    short = job("short", 10, 1, "b", timeout_s=300.0)
+    check = job("merge", 10, 1, "a", gate=True)
+    assert gpuq._pick([short, check])["id"] == "merge"
 
 
 def test_waiting_never_lifts_a_declared_priority():
