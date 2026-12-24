@@ -1291,6 +1291,9 @@ class RoundDriver:
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,
+                target_layers=len(
+                    row.cache or ()
+                ),  # the restored index is judged on these
                 safe_lookup_min=0
                 if keyed
                 else max(0, _apc.media_safe_prefix_min(ids, media) - 1),

@@ -63,3 +63,29 @@ def test_a_lookup_drops_an_entry_that_does_not_fit(sound, monkeypatch):
     else:
         assert got is None and key not in manager._exact_cache and retracted == [32]
         assert engagement.snapshot()["apc_index_mismatch"]["count"] == 1
+
+
+def test_an_aborted_plan_leaves_the_index_as_long_as_the_kv():
+    from yunshu_engine.arch.qwen4 import flashnext
+
+    cut: list = []
+    cache = SimpleNamespace(offset=4, _index_offset=6, trim=cut.append)
+    sound = SimpleNamespace(offset=4, _index_offset=4, trim=cut.append)
+    plain = SimpleNamespace(offset=4, trim=cut.append)
+    flashnext.abort_window(
+        SimpleNamespace(abort=lambda: None, caches=(cache, sound, plain))
+    )
+    assert cut == [0]  # only the drifted one
+
+
+def test_a_drifted_index_is_counted():
+    from yunshu_engine import fallbacks
+    from yunshu_engine.arch.qwen4 import flashnext
+
+    before = fallbacks.counts().get("qsa_index_drift", {}).get("count", 0)
+    flashnext._count_index_drift(
+        [SimpleNamespace(), SimpleNamespace(offset=4, _index_offset=4)]
+    )
+    assert fallbacks.counts().get("qsa_index_drift", {}).get("count", 0) == before
+    flashnext._count_index_drift([SimpleNamespace(offset=4, _index_offset=6)])
+    assert fallbacks.counts()["qsa_index_drift"]["count"] == before + 1
