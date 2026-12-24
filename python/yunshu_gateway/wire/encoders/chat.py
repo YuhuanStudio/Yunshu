@@ -145,6 +145,7 @@ def _envelope(completion_id: str, model: str, choices: list, **extra: Any) -> di
     return {
         "id": completion_id,
         "object": "chat.completion.chunk",
+        "service_tier": "default",
         "created": int(time.time()),
         "model": model,
         "choices": choices,
@@ -302,9 +303,10 @@ class ChatEncoder:
 
     def sync(self, st: OutputState) -> None:
         """Remember the engine's running totals (called on every engine output)."""
-        self.prompt_tokens = st.prompt_tokens or self.prompt_tokens
-        self.completion_tokens = st.completion_tokens
-        self.reasoning_tokens = st.reasoning_tokens or self.reasoning_tokens
+        counts = st.counts()
+        self.prompt_tokens = counts.prompt or self.prompt_tokens
+        self.completion_tokens = counts.completion
+        self.reasoning_tokens = counts.reasoning or self.reasoning_tokens
 
     def _chunk(self, **kw: Any) -> dict:
         kw.setdefault("include_role", self.first_chunk)
@@ -436,7 +438,7 @@ class ChatEncoder:
             prompt,
             self.completion_tokens,
             self.reasoning_tokens,
-            state.cached_tokens,
+            state.counts().cached,
         )
 
     def usage(self, state: OutputState) -> dict:
@@ -544,6 +546,7 @@ def chat_body(
     return {
         "id": completion_id,
         "object": "chat.completion",
+        "service_tier": "default",
         "created": int(time.time()) if created is None else created,
         "model": model,
         "choices": [b.choice() for b in bodies],

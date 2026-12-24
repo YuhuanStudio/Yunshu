@@ -320,6 +320,8 @@ def test_a_finished_slot_row_of_a_failed_step_is_not_stored_by_the_real_release(
         dflash=None,
         head=None,
         copy_rows=SimpleNamespace(drop=lambda rows: None),
+        _lazy_ids={},
+        _pending_heads={},
         batch=SimpleNamespace(
             packed_slot_rows=True,
             cut_out=lambda r: calls.append("cut_out"),

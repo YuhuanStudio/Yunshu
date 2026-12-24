@@ -1822,9 +1822,10 @@ def apply_qwen35_gdn_prework_patch() -> bool:
     original_verify = Qwen3_5BatchInvariantForward._gated_delta
 
     def qwen4_decode(self, plan, inputs, cache):
-        """The fused B1/T1 decode on a cached plan, bit-identical to the per-call
-        path below: in-projection, one step launch (prework, recurrence and
-        norm-gate) and out-projection, each switchable back to its stock form."""
+        """The fused B1/T1 decode on a cached plan: in-projection, one step launch
+        (prework, recurrence and norm-gate) and out-projection, each switchable back to
+        its stock form. The recurrent state is bit-identical to the per-call path below;
+        the planned out-projection tile rounds differently by a few bf16 ULP."""
         (
             projections,
             fused,

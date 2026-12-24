@@ -561,7 +561,10 @@ def _admit(jobs: list[dict], gate: ServingGate, preempt=False) -> dict | None:
         )
     if not preempt and not in_window:
         winner = _hold_for_memory(jobs, blockers, winner, now)
-        winner, drained = _drain_reservation(jobs, blockers, winner, now)
+        # not beside a serving production: what is too big there waits for a window, and an empty lane frees nothing for it
+        # (12-24: a 79 GB job kept 100 small ones waiting while production was up)
+        if not gate.enabled or gate.production_off(now):
+            winner, drained = _drain_reservation(jobs, blockers, winner, now)
     for job in pending:
         if job is not winner:
             _release_quiet_hold(job, now)

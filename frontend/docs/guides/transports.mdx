@@ -141,7 +141,7 @@ Exchange events on the `oai-events` data channel, which shares the GA Realtime s
 </Step>
 </Steps>
 
-Incoming audio is resampled on CPU to mono PCM16 at 24 kHz, and outgoing PCM uses a bounded two-second buffer. Sessions close on peer failure, client channel close, server shutdown or after one hour; offers without an opened channel expire after 60 seconds; at most 16 calls stay live. Ephemeral client secrets also authenticate this endpoint. There are no public STUN or TURN servers, so loopback and LAN peers need directly reachable ICE candidates. SIP call management and a monitoring sideband WebSocket are not provided.
+Incoming audio is resampled on CPU to mono PCM16 at 24 kHz, and outgoing PCM uses a bounded two-second buffer. Sessions close on peer failure, client channel close, server shutdown or about 30 seconds after the peer stops answering; offers without an opened channel expire after 60 seconds; at most 16 calls stay live. Ephemeral client secrets also authenticate this endpoint. There are no public STUN or TURN servers, so loopback and LAN peers need directly reachable ICE candidates. SIP call management and a monitoring sideband WebSocket are not provided.
 
 ## Unix domain socket
 

@@ -145,3 +145,48 @@ def test_yarn_truncate_false_is_not_rounded():
     assert all(abs(g - w) / w < 1e-4 for g, w in zip(got, want, strict=True))
     assert not mx.allclose(before, model.layer.rope._freqs)
     assert untruncate_yarn(model, {"rope_scaling": {**scaling, "truncate": True}}) == 0
+
+
+def test_gpt_oss_released_config_gets_the_untruncated_frequencies():
+    """openai/gpt-oss-20b's own rope_scaling (yarn, truncate false) on the class that serves it."""
+    import math
+
+    module = importlib.import_module("mlx_vlm.models.gpt_oss.language")
+    config_module = importlib.import_module("mlx_vlm.models.gpt_oss.config")
+    scaling = {
+        "beta_fast": 32.0,
+        "beta_slow": 1.0,
+        "factor": 32.0,
+        "original_max_position_embeddings": 4096,
+        "rope_type": "yarn",
+        "truncate": False,
+    }
+    config = {
+        "model_type": "gpt_oss",
+        **TINY,
+        "num_local_experts": 2,
+        "num_experts_per_tok": 1,
+        "head_dim": 64,
+        "num_attention_heads": 2,
+        "num_key_value_heads": 1,
+        "rope_theta": 150000,
+        "rope_scaling": scaling,
+        "layer_types": ["sliding_attention", "full_attention"],
+    }
+    model = module.LanguageModel(config_module.ModelConfig.from_dict(config))
+    assert apply_rope_scaling(model, config) == 0  # its class reads rope_scaling
+    assert untruncate_yarn(model, config) == 2
+
+    def dim(n):
+        return 64 * math.log(4096 / (n * 2 * math.pi)) / (2 * math.log(150000))
+
+    low, high = dim(32), dim(1)
+    period = []
+    for i in range(32):
+        ramp = min(max((i - low) / (high - low), 0), 1)
+        extra = 150000 ** (2 * i / 64)
+        period.append(1 / ((1 - ramp) / extra + ramp / (32 * extra)))
+    ropes = [m.rope for _n, m in model.named_modules() if hasattr(m, "rope")]
+    for rope in ropes:
+        got = rope._freqs.tolist()
+        assert all(abs(g - w) / w < 1e-4 for g, w in zip(got, period, strict=True))

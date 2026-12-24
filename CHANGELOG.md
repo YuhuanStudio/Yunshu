@@ -24,9 +24,11 @@ beside it.
 - A maintenance pause can hold requests instead of refusing them: with `wait_s` they are answered as soon as serving is back.
 - Japanese speech with Kokoro is its own extra, `yunshu[audio-ja]` (about 250 MB installed).
 - Loading a second model that would push most of an idle one out of memory now unloads the idle one; before, macOS compressed it, and its next first token took up to 16 s. For a smaller part both stay loaded. When a model has to go, it is the smallest that makes enough room, not the one used longest ago. A request that lacks memory has idle models unloaded before it is refused. When a part of an idle model is left for macOS to move out, the log and `memory_taken` in `/v1/yunshu/status` say so.
-- A WebRTC call keeps its model loaded until it ends, as a WebSocket session does.
+- A Realtime session (WebSocket or WebRTC) keeps all models it uses loaded while it is used: chat, transcription and voice. Ten minutes after the last reply or transcript they may be unloaded for others, and they are loaded again when the session goes on (`session.updated` with `x_yunshu_models`: `released`, `loading`, `ready`). A WebRTC call no longer ends after an hour; one whose peer is gone ends after about 30 s. `session.update` moves this to the new model. If they leave no memory for a reply, the session says so at once (`session_models_do_not_fit`).
+- A background response keeps its model loaded between two tool rounds.
 - While an agent runs its tools, its model is the last idle one to be unloaded, for up to 10 minutes after the reply, and a background load does not take its place.
 - The prefix caches of all loaded models share one RAM budget: `YUNSHU_APC_MEMORY_GB` is the total now, not an amount per model. Unset, each model keeps its 1 GiB in front of the SSD cache. A cache that no conversation of yours uses gives way first, and background work takes nothing from one that is in use.
+- A request that lacks memory is refused only if it would not fit without the other models either. Before, it could get a `507` although an idle model held the memory: now that model is unloaded for it, one in use is waited for, 2 minutes at most, and the answer after that is a `503` with the reason and `Retry-After`. Background work does not push models out.
 - Loading a model no longer waits for itself: with room for the weights once but not twice (a smaller Mac, or a tight `--max-memory`), its own test request was held for 10 minutes and the load failed.
 - Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
 - Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
@@ -87,6 +89,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
+
 - LM Studio's REST API (`/api/v0/*`, `/api/v1/models`, `/api/v1/chat`) for clients written against it.
 - Fill-in-the-middle: `suffix` on `/v1/completions` for models whose tokenizer declares it.
 - Codex's remote compaction (a `compaction_trigger` item) is answered with one compaction item.
@@ -121,6 +125,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Qwen4: the expert router is computed in 32-bit floating point, which brings the output closer to the reference (mean KL divergence 23 to 41 % lower, first token about 0.5 % slower).
 - `count_tokens` counts pictures at what they cost the model.
 - A maintenance pause holds a batch instead of failing its remaining lines, and a paused server never asks a client to wait more than 60 s.
+- Loading a Qwen3.5 model no longer waits for the MTP-against-plain speed measurement. The load uses the last verdict (or the checkpoint head), and the measurement runs while the server is idle, giving way to any request. `/v1/yunshu/status` shows each model's drafting mode and whether it is measured.
 - Streamed Chatterbox Turbo now sends whole segments: its first audio comes later, and chunks from different renderings are no longer joined.
 - A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.

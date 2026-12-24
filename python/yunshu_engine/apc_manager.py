@@ -53,6 +53,7 @@ from mlx_vlm.apc_coordinator import APCCoordinator
 
 from . import apc_chunks, hit_stages, stop_budget
 from . import engagement as _engagement
+from .apc.shared_budget import Held
 from .exceptions import NonFiniteStateError
 from .prompt_ids import (
     assistant_turn_starts,
@@ -3894,6 +3895,12 @@ class _Coordinator(APCCoordinator):
         try:
             t0 = time.perf_counter()
             release = getattr(self.manager, "release_superseded", None)
+            kept_out = getattr(self.manager, "kept_out", None)
+            if kept_out is not None:
+                fork = self.manager.is_fork_point
+                pending = [p for p in pending if fork(p[0]) or not kept_out(p[1])]
+                if not pending:
+                    return
             for tokens, _, extra_hash, _, generation, _, _ in pending:
                 if release is not None:
                     release(tokens, extra_hash, _generation=generation)
@@ -4230,7 +4237,9 @@ class YunshuAPCManager(APCManager):
     # its part in the RAM budget the caches of all loaded models share (``apc/shared_budget.py``); None: on its own
     share: Any = None
     _own_max_bytes: int = 0
-    _held: tuple[int, tuple[int, ...]] = (0, ())
+    _held = Held()
+    # the checkpoints a person stored or read (the others are background work's)
+    _persons: frozenset | set = frozenset()
 
     @property
     def memory_max_bytes(self) -> int:
@@ -4249,80 +4258,127 @@ class YunshuAPCManager(APCManager):
     def own_max_bytes(self) -> int:
         return self._own_max_bytes
 
-    def held(self) -> tuple[int, tuple[int, ...]]:
+    def held(self) -> Held:
         return self._held
 
     def count_held(self) -> None:
         with self.lock:
-            self._held = self._whole_sizes_locked()
+            self._held = self._count_locked()[0]
 
-    def _whole_sizes_locked(self) -> tuple[int, tuple[int, ...]]:
-        """(resident bytes, the bytes each checkpoint owns in the order eviction takes them)."""
+    def _count_locked(self) -> tuple[Held, list]:
+        """What this cache holds, and its keys in the order they go: background work's first, then as eviction takes them."""
         from mlx_vlm.apc import _cache_nbytes
 
         table = self._exact_cache
+        self._persons = {k for k in self._persons if k in table}
         guard = getattr(table, "protect", None) or (lambda key: False)
         keys = [k for k in table if not guard(k)]
         keys += sorted(
             (k for k in table if guard(k)), key=lambda k: len(table[k].token_ids)
         )
-        own = tuple(
+        keys.sort(key=lambda k: k in self._persons)
+        own = [
             max(
                 0,
                 _cache_nbytes(table[k].prompt_cache) - self._kv_share.get(k, (0, 0))[1],
             )
             for k in keys
-        )
-        return self._resident_bytes_locked(), own
+        ]
+        n = len(keys) - len(self._persons)
+        held = Held(self._resident_bytes_locked(), tuple(own[:n]), tuple(own[n:]))
+        return held, keys
 
-    def give(self, want: int, keep: int) -> int:
-        """Drop whole checkpoints for another model's cache (``shared_budget.Cache``); they leave as in ``shed_ram``."""
+    def give(self, want: int, keep: int | None) -> int:
+        """Drop whole checkpoints (``shared_budget.Cache``); they leave as in ``shed_ram``."""
         import mlx.core as mx
 
-        from .apc.shared_budget import whole
-
+        table = self._exact_cache
         with self.lock:
-            before, sizes = self._whole_sizes_locked()
-            n, _ = whole(before, sizes, want, keep)
-            if n and n == len(sizes):
+            before, keys = self._count_locked()
+            n, _ = before.goes(want, keep)
+            if n and n == len(keys):
                 self._newest_first()
+            elif n:
+                for key in reversed(keys[:n]):
+                    table.move_to_end(key, last=False)
             try:
                 for _ in range(n):
-                    self._exact_cache.popitem(last=False)
+                    table.popitem(last=False)
                     self.stats.evictions += 1
                     self.stats.memory_evictions += 1
             finally:
-                self._exact_cache.draining = False
-            self._held = self._whole_sizes_locked()
-            freed = before - self._held[0]
+                table.draining = False
+            self._held = self._count_locked()[0]
+            freed = before.nbytes - self._held.nbytes
         if n:
             mx.clear_cache()
         return freed
 
-    def _note_shared(self, *, used: bool) -> None:
-        """After a store, a hit or a shed: what this cache holds now, and that a person used it."""
+    def _note_shared(self, key: Any = None) -> None:
+        """After a store, a hit (``key``: its checkpoint) or a shed: whose it is, and what this cache holds now."""
         if self.share is None:
             return
-        if used and not _BACKGROUND.get():
+        if key is not None and not _BACKGROUND.get():
             self.share.note_use()
+            with self.lock:
+                if key in self._exact_cache:
+                    self._persons = {*self._persons, key}
         if len(self.share.budget.shares()) > 1:
             self.count_held()
 
     def _shared_room(self, nbytes: int, required: int) -> bool:
-        """Before a checkpoint of ``nbytes`` is kept: whether the shared budget has room for it, taken from the others where
-        they leave it. ``required``: the free memory it needs besides."""
+        """Before a checkpoint of ``nbytes`` is kept: whether the budget has room for it, taken from the other models' caches
+        where they leave it. ``required``: the free memory it needs besides. Background work gets room from its own kind only."""
         if self.share is None:
             return True
-        limit = self.share.limit(background=_BACKGROUND.get())
-        if limit is None:
-            return True
-        resident = self.resident_bytes()
-        if _BACKGROUND.get() and self.share.in_use() and resident + nbytes > limit:
-            return False  # its own older entries would go, and they are a person's
+        background = _BACKGROUND.get()
+        limit, resident = self.memory_max_bytes, self.resident_bytes()
+        if background and self.share.in_use():
+            short = max(resident + nbytes - limit, required - self._memory_headroom())
+            if short > 0:
+                with self.lock:
+                    held = self._count_locked()[0]
+                if held.goes(None, None)[1] < short:
+                    return False
+                self.give(short, None)
+                resident = self.resident_bytes()
         self.share.claim(
             min(resident + nbytes, limit),
-            background=_BACKGROUND.get(),
+            background=background,
             worth=lambda given: self._memory_headroom() + resident + given >= required,
+        )
+        return True
+
+    def kept_out(self, prompt_cache: Any) -> bool:
+        """Whether a checkpoint will be neither in RAM, whatever may go for it, nor on the SSD: then the earlier one of its
+        conversation stays, which it would replace."""
+        from mlx_vlm.apc import _cache_nbytes
+
+        size = int(_cache_nbytes(prompt_cache))
+        if self.share is None or not self._tier_unreliable(size):
+            return False
+        # its own ceiling, not what the caches of the other models leave of it
+        if size > self._own_max_bytes:
+            self._raise_ram_ceiling(size)
+        left = self.memory_max_bytes
+        if _BACKGROUND.get() and self.share.in_use():
+            with self.lock:
+                left -= sum(self._count_locked()[0].persons)
+        if size <= left:
+            # the room _make_room asks for, if all this cache holds went
+            storing, self._storing = self._storing, True
+            try:
+                required = self.memory_reserve_bytes + self._prefill_reserve_bytes
+            finally:
+                self._storing = storing
+            left = self._memory_headroom() + self.resident_bytes() - required
+            if left >= 0:
+                return False
+        logger.warning(
+            "APC: a checkpoint of %.2f GiB is not kept, %.2f GiB of RAM are left to it and there is no SSD cache for it; the"
+            " earlier one of its conversation stays",
+            size / GIB,
+            max(0, left) / GIB,
         )
         return True
 
@@ -4550,7 +4606,7 @@ class YunshuAPCManager(APCManager):
                 self.stats.evictions += 1
                 self.stats.memory_evictions += 1
         if freed:
-            self._note_shared(used=False)
+            self._note_shared()
             mx.clear_cache()
         return freed
 
@@ -5539,7 +5595,7 @@ class YunshuAPCManager(APCManager):
             if not kwargs.get("_owned"):
                 with _phase("enforce"):
                     self.enforce_anchor_budget()
-            self._note_shared(used=True)
+            self._note_shared(self.__dict__.pop("_stored_key", None))
             _LOOKUP_PHASES.reset(phase_token)
             total = time.perf_counter() - t_all
             if total >= 0.05:
@@ -5604,6 +5660,9 @@ class YunshuAPCManager(APCManager):
             gen = self._generation if _generation is None else _generation
             is_head = _prefix_id(token_ids) in self._head_prefixes
         if not fork_store:
+            if self.kept_out(prompt_cache):
+                self.stats.memory_skips += 1
+                return False
             with _phase("supersede"):
                 self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
         # Retained anchors give up their own rows before the copy below is made, the way
@@ -5622,6 +5681,8 @@ class YunshuAPCManager(APCManager):
                     # and its bytes are not theirs; the budget is enforced once the copy exists
                     self.finish_anchor_sharing(enforce=False)
         key = _sequence_hash(tuple(map(int, token_ids)), extra_hash, self.block_size)
+        if not fork_store:
+            self._stored_key = key
         # recorded first: a checkpoint too big for RAM is written to the SSD inside the call
         # below, and the write hook needs its generation to tell what it supersedes
         with self._plock:
@@ -6632,7 +6693,6 @@ class YunshuAPCManager(APCManager):
         if isinstance(result, tuple) and len(result) == 2:
             served = int(result[1] or 0)
             if served > 0:
-                self._note_shared(used=True)
                 # SPEC-67 B2: a served entry is a live conversation — refresh its activity so
                 # the guard's idle bound counts from the last TURN, not the last store (SGLang's
                 # lock_ref liveness). Only an exactly-matching resident key refreshes: a
@@ -6643,6 +6703,7 @@ class YunshuAPCManager(APCManager):
                         self._extra_of(args, kwargs),
                         self.block_size,
                     )
+                    self._note_shared(key)
                     if key in self._exact_cache:
                         self._note_fresh_tip(key)
                 except Exception:
@@ -8274,7 +8335,7 @@ class YunshuAPCManager(APCManager):
                 super().clear()  # block pool + exact cache; it resets stats, restored below
                 self.stats = stats
                 collections.OrderedDict.clear(self._exact_cache)
-            self._note_shared(used=False)
+            self._note_shared()
             self._forget_adoptions()
             # never nest the two locks: other paths take them in the opposite order
             with self._plock:
