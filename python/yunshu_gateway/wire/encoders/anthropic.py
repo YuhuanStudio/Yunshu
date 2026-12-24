@@ -341,11 +341,13 @@ class AnthropicEncoder:
             self.text_open = self.thinking_open = False
 
         matched = self.matched_stop
-        stop_reason = map_stop_reason(
-            self._finish_reason, matched, has_tool_calls=self.has_tool_calls
+        stop_reason = (
+            "max_tokens"
+            if st.truncated
+            else map_stop_reason(
+                self._finish_reason, matched, has_tool_calls=self.has_tool_calls
+            )
         )
-        if st.call_cut:
-            stop_reason = "max_tokens"
         # Cumulative usage, as the final message reports it: the prompt split is restated here
         # because message_start went out with whatever the first engine output knew.
         d_input, d_creation, d_read = self._cache_split(

@@ -1,20 +1,23 @@
 """Measured choice between the checkpoint's MTP head and plain decode, once per device + checkpoint, inside the engine.
 
-Spec on == spec off is token-identical, so picking the faster of the two is lossless. At the first warm-up of a checkpoint on this
-device the engine decodes ``TOKENS`` tokens of a short greedy request with the head and the same request with the head suspended
-(the shared decode step, as it serves plain rows: no second model load, no child process), compares decode tok/s (first token
-excluded), keeps the faster (the head must beat plain by ``MARGIN``) and remembers the verdict in ``device_certs.json`` under the
-device fingerprint, the checkpoint fingerprint and the engine version (``kernels.gpu_probe``). A failed pass stores nothing and
-the per-shape table (``arch`` ``MEASURED_MTP_LOSS``) decides. ``spec_select`` reads the remembered verdict at the next load, so a
-checkpoint measured plain never loads its head.
+Spec on == spec off is token-identical, so picking the faster of the two is lossless. A load never waits for the measurement:
+it serves with the remembered verdict (one of an earlier engine version too), and without any with the checkpoint's head.
+When no verdict of this engine version is remembered, ``IdleCalibration`` measures while nothing else runs: ``TOKENS``
+tokens of a short greedy request with drafts and without (the same rows as any request, so no second model load), decode
+tok/s with the first token excluded. A pass another piece of work ran beside is stopped and taken again later; the
+finished passes are kept. The faster wins (the head must beat plain by ``MARGIN``), the new mode applies to requests that
+arrive after, and the verdict goes to ``device_certs.json`` under the device fingerprint, the checkpoint fingerprint and
+the engine version (``kernels.gpu_probe``).
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import threading
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, cast
 
 logger = logging.getLogger(__name__)
@@ -22,6 +25,8 @@ logger = logging.getLogger(__name__)
 MARGIN = 1.03  # the head must decode at least this much faster than plain to be chosen
 TOKENS = 192
 PROMPT = "Write a long, detailed story about a lighthouse keeper, with many events."
+IDLE_S = 30.0  # nothing has run for this long before a pass starts
+TICK_S = 0.05
 
 
 def decide(mtp_tps: float, plain_tps: float) -> str:
@@ -53,6 +58,21 @@ def cached_choice(model_path: str) -> str | None:
         return None
 
 
+def remembered(model_path: str) -> tuple[str | None, bool]:
+    """The verdict to serve with, and whether this engine version measured it: this version's, else the last one an
+    earlier version stored for the checkpoint on this device, else none."""
+    now = cached_choice(model_path)
+    if now is not None:
+        return now, True
+    from .kernels import gpu_probe
+
+    try:
+        older = gpu_probe.recall_like(cache_name(model_path).rsplit("|", 1)[0] + "|")
+        return cast("str", older[-1]["choice"]), False
+    except (IndexError, KeyError, TypeError, OSError, ValueError):
+        return None, False
+
+
 def store_choice(model_path: str, mtp_tps: float, plain_tps: float) -> str:
     from .kernels import gpu_probe
 
@@ -80,13 +100,75 @@ async def stream_rate(
     return (len(stamps) - 1) / (stamps[-1] - stamps[0])
 
 
+class IdleCalibration:
+    """The four passes (compile, time; with drafts, then without), each only while nothing else runs.
+
+    ``run_pass(draft, cancel)`` decodes one pass and returns its tok/s, ending early when ``cancel`` is set;
+    ``busy()`` says other work is running. A pass is taken again when anything ran beside it."""
+
+    def __init__(
+        self,
+        run_pass: Callable[[bool, threading.Event], Awaitable[float | None]],
+        busy: Callable[[], bool],
+        *,
+        idle_s: float = IDLE_S,
+        tick_s: float = TICK_S,
+    ):
+        self.run_pass, self.busy = run_pass, busy
+        self.idle_s, self.tick_s = idle_s, tick_s
+        self.given_way = 0
+
+    async def _quiet(self) -> None:
+        since: float | None = None
+        while True:
+            if self.busy():
+                since = None
+            elif since is None:
+                since = time.monotonic()
+            if since is not None and time.monotonic() - since >= self.idle_s:
+                return
+            await asyncio.sleep(self.tick_s)
+
+    async def _alone(self, draft: bool) -> float | None:
+        while True:
+            await self._quiet()
+            cancel = threading.Event()
+
+            async def watch(cancel: threading.Event = cancel) -> None:
+                while not self.busy():
+                    await asyncio.sleep(self.tick_s)
+                cancel.set()
+
+            watcher = asyncio.ensure_future(watch())
+            try:
+                rate = await self.run_pass(draft, cancel)
+            finally:
+                watcher.cancel()
+            if not cancel.is_set() and not self.busy():
+                return rate
+            self.given_way += 1
+
+    async def rates(self) -> tuple[float, float] | None:
+        """(with the head, plain) in tok/s, or None when a pass of its own failed."""
+        await self._alone(True)  # compiles the shapes the timed pass uses
+        with_head = await self._alone(True)
+        if with_head is None:
+            return None
+        await self._alone(False)
+        plain = await self._alone(False)
+        return None if plain is None else (with_head, plain)
+
+
 __all__ = [
+    "IDLE_S",
+    "IdleCalibration",
     "MARGIN",
     "TOKENS",
     "PROMPT",
     "cached_choice",
     "decide",
     "json",
+    "remembered",
     "store_choice",
     "stream_rate",
 ]

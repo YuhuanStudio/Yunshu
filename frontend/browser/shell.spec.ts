@@ -168,11 +168,19 @@ test("a page whose code never loads reloads once, then shows its error instead o
   await page.route(/\/(src\/Settings\.tsx|assets\/Settings-[^/]*\.js)(\?|$)/, (route) =>
     route.abort("connectionrefused"),
   );
-  let loads = 0;
-  page.on("load", () => loads++);
+  // documents, not load events: WebKit can reload before the first document's load event fires
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      "test.documents",
+      String(Number(sessionStorage.getItem("test.documents") ?? 0) + 1),
+    ),
+  );
   await page.goto("/console/#/settings", { waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("page-error")).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(2000);
+  const loads = await page.evaluate(() =>
+    Number(sessionStorage.getItem("test.documents")),
+  );
   expect(loads).toBe(2); // the first load and one automatic reload, no more
   await expect(page.getByTestId("page-error")).toBeVisible();
 });

@@ -226,3 +226,45 @@ def test_release_refuses_a_dirty_tree(capsys, monkeypatch):
     )
     assert cli_parser.main(["release"]) == 2
     assert "uncommitted" in capsys.readouterr().out
+
+
+def test_a_waived_job_is_not_run_the_rest_goes_on_and_it_stays_visible(tmp_path):
+    p = plan()
+    sf = release.state_path(tmp_path, p.tree)
+    skip = p.jobs[1].id
+    ran: list[str] = []
+    said: list[str] = []
+
+    def run(j):
+        ran.append(j.id)
+        return 0, "ok"
+
+    rc = release.run_plan(
+        p, sf, run, waive={skip: "disk full"}, waived_by="lead", log=said.append
+    )
+    assert rc == 0 and skip not in ran and len(ran) == len(p.jobs) - 1
+    assert any(f"WAIVED, not checked: {skip}: disk full (by lead)" == m for m in said)
+    assert release.read_state(sf)["jobs"][skip]["status"] == "waived"
+    # the next run without the waiver checks it
+    ran.clear()
+    assert release.run_plan(p, sf, run, log=said.append) == 0 and ran == [skip]
+
+
+def test_a_waiver_without_reason_signer_or_job_runs_nothing(tmp_path):
+    p = plan()
+    sf = release.state_path(tmp_path, p.tree)
+    for waive, by in (
+        ({p.jobs[0].id: ""}, "lead"),
+        ({p.jobs[0].id: "why"}, ""),
+        ({"no:such": "why"}, "lead"),
+    ):
+        ran: list[str] = []
+        rc = release.run_plan(
+            p,
+            sf,
+            lambda j, ran=ran: ran.append(j.id) or (0, ""),
+            waive=waive,
+            waived_by=by,
+            log=lambda m: None,
+        )
+        assert rc == 2 and ran == []

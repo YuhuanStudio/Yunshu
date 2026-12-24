@@ -333,14 +333,14 @@ expires = 2027-01-31
 [[exclude]]
 id = "setting:YUNSHU_SPEC_CALIBRATE=true"
 kind = "unimplemented-gap"
-reason = "asserted by tests/unit/test_spec_calibrate.py with a stub and by scripts/research/invcost_calibrate_check.py on a real model; no standing verify cell"
+reason = "asserted by tests/unit/test_spec_calibrate.py with a stub and by scripts/research/invcost_calibrate_check.py on a real model (which waits for the idle measurement); no standing verify cell"
 owner = "line-invcost-1130"
 expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_SPEC_CALIBRATE=false"
 kind = "unimplemented-gap"
-reason = "asserted by tests/unit/test_spec_calibrate.py with a stub and by scripts/research/invcost_calibrate_check.py on a real model; no standing verify cell"
+reason = "asserted by tests/unit/test_spec_calibrate.py with a stub and by scripts/research/invcost_calibrate_check.py on a real model (which waits for the idle measurement); no standing verify cell"
 owner = "line-invcost-1130"
 expires = 2027-01-31
 
