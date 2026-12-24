@@ -340,5 +340,7 @@ const overview = {
   "resume.keep": "保持暫停",
   "resume.failed": "無法恢復服務",
   "models.metalGb": "Metal 記憶體（GB）",
+  "live.quiet": "還沒有請求",
+  "live.quietNote": "有請求進來時，這裡會顯示速度與進度。",
 };
 export default overview;

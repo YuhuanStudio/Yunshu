@@ -167,8 +167,10 @@ const rateSeries = () => {
 const formatNumber = (value: number) => number(value);
 const formatCount = (value: number) => number(value, 0);
 const LANES_SHOWN = 5;
-/** Five lane rows of 4 rem each (+1 px divider). The room is always there. */
-const LANE_AREA_PX = LANES_SHOWN * 65;
+/** Room for three lanes of 4 rem (+1 px divider), as high as the chart beside them. It is always there; a fourth and
+ *  fifth request are reached by scrolling, so a burst never moves the page. */
+const LANES_ROOM = 3;
+const LANE_AREA_PX = LANES_ROOM * 65;
 
 /**
  * The lane list in start order with room for `n`: a request joins at the end, an ended one fades in
@@ -561,6 +563,12 @@ export function Dashboard({
     [recentRequests.rows],
   );
   const heroData = useMemo(() => chartRows(heroPoints), [heroPoints]);
+  /** Nothing has run and nothing runs: no lane, no finished request, no sample above zero. */
+  const quiet =
+    online &&
+    lanes.every((l) => !l) &&
+    !totals &&
+    !heroData.some((p) => p.values.decode || p.values.prefill);
   // Idle sparkline only when the last five minutes actually carried decode traffic.
   const recent = heroData.some((p) => {
     const v = p.values.decode;
@@ -795,9 +803,6 @@ export function Dashboard({
                     : t("overview.status.waiting")}
                 </span>
                 {!engine.polling && <span>{t("overview.status.paused")}</span>}
-                {status?.load_error && (
-                  <span className="text-error">{status.load_error}</span>
-                )}
               </p>
             </div>
           }
@@ -919,10 +924,24 @@ export function Dashboard({
 
       {/* Live: what the engine is doing right now. Idle collapses to one compact card. */}
       <Card
-        className={`grid min-w-0 overflow-hidden p-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] ${dim}`}
+        className={`relative grid min-w-0 overflow-hidden p-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] ${dim}`}
         data-testid="live-panel"
+        data-quiet={quiet ? "true" : undefined}
       >
-        <div className="flex min-w-0 flex-col justify-between gap-5 p-4 max-lg:order-2">
+        {/* Before the first request both halves would say "nothing": one line says it, in the room they will need. */}
+        {quiet && (
+          <div className="absolute inset-0 grid place-items-center">
+            <EmptyState
+              size="inline"
+              icon={<Zap size={22} />}
+              title={t("overview.live.quiet")}
+              description={t("overview.live.quietNote")}
+            />
+          </div>
+        )}
+        <div
+          className={`flex min-w-0 flex-col justify-between gap-5 p-4 max-lg:order-2 ${quiet ? "invisible max-lg:hidden" : ""}`}
+        >
           <div className="min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">
@@ -995,7 +1014,9 @@ export function Dashboard({
             />
           </div>
         </div>
-        <div className="flex min-w-0 flex-col gap-3 p-4 max-lg:order-1">
+        <div
+          className={`flex min-w-0 flex-col gap-3 p-4 max-lg:order-1 ${quiet ? "invisible" : ""}`}
+        >
           <div className="flex items-center justify-between gap-3">
             <h2 className="yunui-section-title text-base font-semibold">
               {t("overview.active.title")}
@@ -1024,11 +1045,11 @@ export function Dashboard({
               </Button>
             </div>
           </div>
-          {/* Five rows of reserved space: requests come and go inside it, nothing below moves. */}
-          <div
-            className="relative flex-1"
+          {/* Reserved space: requests come and go inside it, nothing below moves. */}
+          <ScrollFade
+            className="relative overflow-y-auto"
             // offline there are no lanes to reserve room for, but the empty-state line below still needs its own row
-            style={{ minHeight: online ? LANE_AREA_PX : 44 }}
+            style={{ height: online ? LANE_AREA_PX : 44 }}
           >
             <ul
               className="divide-y divide-border/60 [&>li:has(+li[aria-hidden])]:border-b-0 [&>li[aria-hidden]]:border-0"
@@ -1044,9 +1065,9 @@ export function Dashboard({
                     leaving={lane.leaving}
                     appear={lane.appear}
                   />
-                ) : (
+                ) : i < LANES_ROOM ? (
                   <li key={`slot-${i}`} className="h-16" aria-hidden />
-                ),
+                ) : null,
               )}
             </ul>
             {lanes.every((l) => !l) && (
@@ -1058,7 +1079,7 @@ export function Dashboard({
                   : t("overview.active.idleDesc")}
               </p>
             )}
-          </div>
+          </ScrollFade>
           <TotalsLine totals={totals} />
         </div>
       </Card>

@@ -341,5 +341,7 @@ const overview: Shape<typeof zh> = {
   "resume.keep": "保持暂停",
   "resume.failed": "无法恢复服务",
   "models.metalGb": "Metal 内存（GB）",
+  "live.quiet": "还没有请求",
+  "live.quietNote": "有请求进来时，这里会显示速度与进度。",
 };
 export default overview;

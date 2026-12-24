@@ -3,6 +3,7 @@ import { RestartControl } from "./Service";
 import { reloadModel } from "./admin-settings-api";
 import { pairText } from "./pair-text.ts";
 import { EngineWaits, slowerPaths } from "./EngineWaits";
+import { loadFailure } from "./load-failure.ts";
 import { pauseText } from "./pause-text.ts";
 import { LeaseRows } from "./LeaseRows";
 import { ResumeServing } from "./ResumeServing";
@@ -26,7 +27,7 @@ import { PageHead } from "./PageHead";
 import { isCalm } from "./outage-view";
 import { memoryPairText } from "./byte-format";
 import { MemoryLedger } from "./MemoryLedger";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyPart } from "./lazy-page";
 import { CodeBlock } from "./LazyCodeBlock";
 import {
@@ -195,8 +196,9 @@ export function healthChecks(
       value: paused
         ? t("diagnostics.health.engine.paused")
         : stateLabel(status.state),
+      title: status.load_error ?? undefined,
       hint:
-        status.load_error ??
+        (status.load_error ? loadFailure(status.load_error) : undefined) ??
         (paused ? pauseText(status) : undefined) ??
         t("diagnostics.health.engine.versionHint", {
           version: status.version,
@@ -453,9 +455,13 @@ export function Diagnostics({
     });
     return () => controller.abort();
   }, [connection.baseUrl, connection.token, group, refresh, systemState]);
+  /** The counters of the last read, for the tabs that do not read them. */
+  const lastCounters = useRef<unknown>(undefined);
   const system = overviewSystem,
-    engineCounters = results.find((r) => r.key === "engine")?.data,
+    engineCounters =
+      results.find((r) => r.key === "engine")?.data ?? lastCounters.current,
     request = results.find((r) => r.key === "requests")?.data;
+  lastCounters.current = engineCounters;
   // A routine restart, switch or measurement pause is waiting, never a fault.
   const waiting = !status && isCalm(engine.outage.kind);
   const calm = waiting
@@ -615,18 +621,18 @@ export function Diagnostics({
                 : unread
             }
           />
-          {engineCounters !== undefined && (
-            <StatCard
-              compact
-              icon={Server}
-              label={t("diagnostics.stat.requestsProcessed")}
-              value={number(
-                metric(at(engineCounters, "requests_processed")),
-                0,
-              )}
-              subtext={t("diagnostics.stat.engineCounter")}
-            />
-          )}
+          {/* always there: without it the row had a hole while the engine is away or another tab is open */}
+          <StatCard
+            compact
+            icon={Server}
+            label={t("diagnostics.stat.requestsProcessed")}
+            value={number(metric(at(engineCounters, "requests_processed")), 0)}
+            subtext={
+              engineCounters === undefined && !status
+                ? unread
+                : t("diagnostics.stat.engineCounter")
+            }
+          />
         </StatGrid>
       )}
       <SectionCard

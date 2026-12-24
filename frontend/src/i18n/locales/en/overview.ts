@@ -354,5 +354,7 @@ const overview: Shape<typeof zh> = {
   "resume.keep": "Stay paused",
   "resume.failed": "Could not resume",
   "models.metalGb": "Metal GB",
+  "live.quiet": "No requests yet",
+  "live.quietNote": "Speed and progress show here when a request comes in.",
 };
 export default overview;
