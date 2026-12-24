@@ -286,7 +286,7 @@ KERNEL_ALLOW: dict[str, tuple[int, str]] = {
         "OWN: kernel names omlx_qwen35_packed_*",
     ),
     "yunshu_engine/kernels/omlx/verify_linear.py": (
-        5,
+        2,
         "PATCH+OWN: speculative verifier import and the batch-invariant forward class",
     ),
     "yunshu_engine/kernels/omlx/verify_qmm.py": (

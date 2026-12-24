@@ -59,8 +59,8 @@ def count_copy_round(handle, committed: int) -> None:
 
 def observe_round(driver, r, drafted: int, used: int) -> None:
     """Driver totals and the request's spec metrics for a round that drafted ``drafted`` tokens."""
-    if not drafted:
-        return
+    if not drafted or r.replayed:
+        return  # nothing was drafted, or known tokens ran again after a failed step
     driver.drafted += drafted
     driver.accepted += max(0, used - 1)
     st = getattr(r.req.handle, "stats", None)

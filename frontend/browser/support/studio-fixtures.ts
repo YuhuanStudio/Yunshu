@@ -83,11 +83,13 @@ export interface StudioMock {
   hangImages: boolean;
   videoPolls: number;
   videoDeleted: string[];
+  /** The class each run was sent with, and every later change: `[id, class]`. */
+  classes: [string, string][];
 }
 
 /** Routes for every Studio endpoint, answering with the wire shapes the engine uses. */
 export async function installStudio(page: Page): Promise<StudioMock> {
-  const mock: StudioMock = { hangImages: false, videoPolls: 0, videoDeleted: [] };
+  const mock: StudioMock = { hangImages: false, videoPolls: 0, videoDeleted: [], classes: [] };
   await page.addInitScript(() => localStorage.setItem("yunshu.console.url", location.origin));
   await page.route("**/v1/**", async (route) => {
     const req = route.request();
@@ -102,6 +104,15 @@ export async function installStudio(page: Page): Promise<StudioMock> {
           throughput: { window_s: 60, requests: 0, prompt_tokens: 0, completion_tokens: 0, live_decode_tps: null, cold_prefill_tps: null, window_decode_tps: null },
         },
       });
+    const sent = req.headers()["x-request-id"];
+    if (method === "POST" && sent) mock.classes.push([sent, req.headers()["x-yunshu-class"] ?? "interactive"]);
+    if (path.startsWith("/v1/requests/")) {
+      const id = decodeURIComponent(path.split("/").pop() ?? "");
+      if (method === "PATCH") mock.classes.push([id, (req.postDataJSON() as { class: string }).class]);
+      const now = id === "video_abc" || mock.classes.some(([x]) => x === id) ? mock.classes.at(-1)?.[1] : undefined;
+      if (!now) return route.fulfill({ status: 404, json: { detail: "Not Found" } });
+      return route.fulfill({ json: { request_id: id, class: now, ...(now === "background" ? { queue_reason: "background" } : {}) } });
+    }
     if (path === "/v1/models") return route.fulfill({ json: { object: "list", data: [] } });
     if (path === "/v1/models/load") return route.fulfill({ json: { ok: true } });
     const png = gradientPng(256, 256).toString("base64");

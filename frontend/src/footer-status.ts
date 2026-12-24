@@ -276,16 +276,24 @@ export function footerPills(input: FooterInput): FooterPill[] {
     label: t("shell.footer.load.label"),
     // Always both numbers: a queue appearing or emptying must not add or drop a word. The band
     // (HugWidth) keeps the width while a digit count flickers.
-    value: t("shell.footer.load.both", {
-      active: a.counts.active,
-      queued: a.counts.queued,
-    }),
+    value:
+      t("shell.footer.load.both", {
+        active: a.counts.active,
+        queued: a.counts.queued,
+      }) +
+      (a.counts.waiting > 0
+        ? t("shell.footer.load.waiting", { n: a.counts.waiting })
+        : ""),
     tone: "neutral",
     dot: false,
-    help: t("shell.footer.load.help", {
-      active: a.counts.active,
-      queued: a.counts.queued,
-    }),
+    help:
+      t("shell.footer.load.help", {
+        active: a.counts.active,
+        queued: a.counts.queued,
+      }) +
+      (a.counts.waiting > 0
+        ? t("shell.footer.load.waitingHelp", { n: a.counts.waiting })
+        : ""),
   });
   const swap = input.ledger?.host.swap_used_gb;
   if (finite(swap) && swap >= 0.05)

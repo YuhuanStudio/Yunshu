@@ -1,52 +1,39 @@
-"""resolve_lora_file (reached from an UNTRUSTED image-generation prompt via the
-inline <lora:NAME:WEIGHT> tag) had a bare `if os.path.isfile(name): return name` — so any
-authenticated tenant could load an ARBITRARY .safetensors on the host (an absolute path
-or a .. escape), e.g. another tenant's private adapter, simply by putting the full path in
-the prompt. Now a direct path is honored only when it resolves INSIDE search_dir."""
+"""``<lora:NAME:WEIGHT>`` comes from an untrusted prompt: a name only matches a file listed in a models directory, so a
+path (absolute or ``..``) never reaches a file elsewhere."""
 
 from __future__ import annotations
 
-import os
-import tempfile
+import pytest
 
-from yunshu_engine.diffusion_features import resolve_lora_file
+from yunshu_engine.diffusion_adapters import resolve_lora_file
 
 
 def _mkfile(d, name):
-    p = os.path.join(d, name)
-    open(p, "w").close()
-    return p
+    d.mkdir(exist_ok=True)
+    (d / name).write_bytes(b"")
+    return d / name
 
 
-def test_absolute_path_outside_search_dir_blocked():
-    inside_dir = tempfile.mkdtemp()
-    outside_dir = tempfile.mkdtemp()
-    secret = _mkfile(outside_dir, "secret.safetensors")
-    assert resolve_lora_file(secret, inside_dir) is None
+def test_a_path_is_not_a_name(tmp_path):
+    inside, outside = tmp_path / "in", tmp_path / "out"
+    _mkfile(inside, "mine.safetensors")
+    secret = _mkfile(outside, "secret.safetensors")
+    for name in (str(secret), "../out/secret", "../out/secret.safetensors"):
+        with pytest.raises(ValueError, match="not found"):
+            resolve_lora_file(name, [inside])
 
 
-def test_parent_dir_escape_blocked():
-    inside_dir = tempfile.mkdtemp()
-    outside_dir = tempfile.mkdtemp()
-    _mkfile(outside_dir, "secret.safetensors")
-    escape = os.path.join(
-        inside_dir, "..", os.path.basename(outside_dir), "secret.safetensors"
-    )
-    assert resolve_lora_file(escape, inside_dir) is None
+def test_names_match_whole_then_part_and_url_decoded(tmp_path):
+    a = _mkfile(tmp_path, "style.safetensors")
+    _mkfile(tmp_path, "style-extra.safetensors")
+    encoded = _mkfile(tmp_path, "%E6%98%9F_soft.safetensors")
+    assert resolve_lora_file("style", [tmp_path]) == a
+    assert resolve_lora_file("style.safetensors", [tmp_path]) == a
+    assert resolve_lora_file("星_soft", [tmp_path]) == encoded
+    with pytest.raises(ValueError, match="ambiguous"):
+        resolve_lora_file("sty", [tmp_path])
 
 
-def test_path_inside_search_dir_allowed():
-    d = tempfile.mkdtemp()
-    p = _mkfile(d, "mylora.safetensors")
-    assert resolve_lora_file(p, d) == p
-
-
-def test_stem_lookup_still_works():
-    d = tempfile.mkdtemp()
-    _mkfile(d, "mylora.safetensors")
-    assert resolve_lora_file("mylora", d) == os.path.join(d, "mylora.safetensors")
-
-
-def test_nonexistent_returns_none():
-    d = tempfile.mkdtemp()
-    assert resolve_lora_file("does-not-exist", d) is None
+def test_a_missing_file_says_where_it_looked(tmp_path):
+    with pytest.raises(ValueError, match=str(tmp_path)):
+        resolve_lora_file("nothing", [tmp_path])

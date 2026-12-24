@@ -5,10 +5,31 @@ depends on the checkpoint; the engine is chosen from the model directory (`image
 
 | Model | Weights | Routes | Steps (default) | Licence |
 |---|---|---|---|---|
-| Z-Image-Turbo (MLX 4-bit) | `Z-Image-Turbo-MLX-4bit` | generations, stream, edits / variations (img2img), inpaint, ControlNet, LoRA | 4 | Apache-2.0 |
+| Z-Image-Turbo (MLX 4-bit) | `Z-Image-Turbo-MLX-4bit` | generations, stream, edits / variations (img2img), inpaint (`mask`), ControlNet, LoRA / LoKr | 4 | Apache-2.0 |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` (diffusers layout, 31 GB bf16) | generations, edits (up to 10 reference images), RGBA | 40 | Qwen Research License |
 
 `num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1.
+
+## Z-Image-Turbo
+
+Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
+
+- **Image to image**: `/v1/images/edits` (and `/variations`) start from the source picture; `denoise_strength` sets how far
+  the result moves from it (0 keeps it).
+- **Inpainting**: send `mask` to `/v1/images/edits`, a PNG the size of the image whose **transparent** areas are painted
+  anew from the prompt (the OpenAI convention); the rest of the picture is kept pixel for pixel. A partly transparent
+  pixel blends. A mask without transparency, or of another size, is a `400`.
+- **ControlNet**: put a `*controlnet*.safetensors` file (Z-Image-Turbo-Fun-Controlnet-Union) in the models directory (or
+  its `controlnet/` subfolder) and send `control_image` to `/v1/images/generations`. The image is used as it is: draw or
+  preprocess the control map (edges, depth, pose) yourself. `control_scale` defaults to 0.8.
+- **LoRA and LoKr**: put the `.safetensors` in the models directory or its `loras/` subfolder and name it in the prompt,
+  `<lora:NAME:0.8>`, several times to stack. kohya / ComfyUI, PEFT / diffusers and LyCORIS LoKr key names are read.
+  A name that matches no file, or a file that does not fit this model (every module has to match; text-encoder weights,
+  LoHa and DoRA are not served), is a `400`: no picture is made without it.
+- **Prompt weights**: `(word:1.2)`.
+
+Files are looked for in the configured models directory (`YUNSHU_MODELS_DIR`, else `~/.yunshu/models`) and beside the
+served model; symlinks are followed. The working directory is not searched.
 
 ## Qwen-Image-2.1
 

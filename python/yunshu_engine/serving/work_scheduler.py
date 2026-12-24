@@ -9,14 +9,18 @@ delivery before FIFO protection resumes; new arrivals cannot repeat the bypass.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import threading
 import time
 import weakref
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
 AGING_S = 10.0
+TURN_POLL_S = 0.05  # how soon paused work that is no row looks again
 MAX_PREFILL_SKIPS = 1
 # Decode-first (vLLM chunked prefill, SGLang mixed batches): every running row
 # advances alongside each prefill chunk. Separate generators cannot share a
@@ -114,6 +118,7 @@ class Policy:
     background, batch lines, evals, a client's title request). Background rows get GPU time only while no
     interactive request is present in the process."""
 
+    INTERACTIVE_PRIORITY = 0
     BACKGROUND_PRIORITY = -1
     CLASSES = ("interactive", "background")
     # opencode launches its title request before the agent turn it belongs to: this long a gateway-side wait
@@ -201,6 +206,104 @@ class _Held:
 
     def __exit__(self, *exc: object) -> None:
         self.leave()
+
+
+def event_priority(cancel_event: object, otherwise: int = 0) -> int:
+    """The priority now of the request behind a cancel event (``RequestTracker.register`` puts its class there)."""
+    work = getattr(cancel_event, "work", None)
+    return work.priority if isinstance(work, WorkClass) else otherwise
+
+
+def event_background(cancel_event: object) -> bool:
+    return Policy.is_background(event_priority(cancel_event))
+
+
+class _Place(Protocol):
+    def wanted(self) -> bool: ...
+
+
+class WorkClass:
+    """Whether one request is interactive or background, now. Whatever serves the request holds this one object (its
+    record, its cancel events, its context), so a change by the user is seen by all of them at once."""
+
+    def __init__(self, priority: int = 0, reason: str | None = None) -> None:
+        self._lock = threading.Lock()
+        self.priority = priority
+        # why it is background ("key", "header", "user", or the recognized client request); None: interactive
+        self.reason = reason
+        self._served = 0
+        self._present: _Held | None = None
+        self.places: list[_Place] = []  # what it holds that others may wait for
+        self.waits = False  # paused, or not started, for an interactive request
+
+    @property
+    def background(self) -> bool:
+        return Policy.is_background(self.priority)
+
+    @property
+    def name(self) -> str:
+        return Policy.class_of(self.priority)
+
+    def change(self, priority: int, reason: str | None = None) -> None:
+        with self._lock:
+            self.priority = priority
+            self.reason = reason if self.background else None
+            self._count()
+
+    def lower(self, reason: str) -> None:
+        self.change(Policy.BACKGROUND_PRIORITY, reason)
+
+    @contextlib.contextmanager
+    def served(self) -> Iterator[None]:
+        """The request is being served: while it is interactive, background work waits for it."""
+        with self._lock:
+            self._served += 1
+            self._count()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._served -= 1
+                self._count()
+
+    def _count(self) -> None:
+        present = self._served > 0 and not self.background
+        if present and self._present is None:
+            self._present = PRESENCE.enter()
+        elif not present and self._present is not None:
+            self._present.leave()
+            self._present = None
+
+    def must_wait(self) -> bool:
+        """It is background and an interactive request is served. Not while one waits for what only the end of this
+        request gives back: a place it holds, or memory."""
+        return (
+            self.background
+            and PRESENCE.interactive_present()
+            and not any(place.wanted() for place in self.places)
+            and not PRESENCE.memory_wanted()
+        )
+
+    async def turn(self, gone: Callable[[], bool] = lambda: False) -> None:
+        """For work that is no row of a runner: before it starts and between two of its steps."""
+        try:
+            while self.must_wait() and not gone():
+                self.waits = True
+                await asyncio.sleep(TURN_POLL_S)
+        finally:
+            self.waits = False
+
+
+# The class of the request the running code serves; None: nobody's request, interactive. Set by the gateway's class layer.
+current_class: ContextVar[WorkClass | None] = ContextVar(
+    "yunshu_current_class", default=None
+)
+
+
+def background_now() -> bool:
+    """Whether the running code serves a background request."""
+    work = current_class.get()
+    return work is not None and work.background
 
 
 class Presence:

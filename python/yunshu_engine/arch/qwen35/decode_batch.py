@@ -37,6 +37,7 @@ class DecodeBatch(DecodeSet):
     """The decoding rows of one target model (see the module docstring)."""
 
     packed_slot_rows = True
+    shared_buffers = True
 
     def __init__(
         self, language_model: Any, kv_format: str = "bf16", verifier: Any = None
@@ -108,6 +109,12 @@ class DecodeBatch(DecodeSet):
         )  # copies, not views of the batch lists
         row.cache = cache
 
+    def take(self, row: Any) -> None:
+        self.join([row])
+
+    def moving_bytes(self, row: Any) -> int:
+        return self._slot_moving_bytes(row)
+
     def leave(self, gone: list) -> None:
         """Drop rows (finished or cancelled) from the batch."""
         self.close_windows(gone)
@@ -138,6 +145,13 @@ class DecodeBatch(DecodeSet):
             if lin:
                 self.state[i] = [self.state[i][b] for b in keep]
                 self.conv[i] = [self.conv[i][b] for b in keep]
+
+    def reset(self) -> None:
+        self.leave(list(self.rows))
+        # a join that failed has taken slots and put states of some layers in front of the next row's
+        self.state = [[] for _ in self.linear]
+        self.conv = [[] for _ in self.linear]
+        self.slots = Slots(len(self.linear), self.slots.kv_format)
 
     def arrays(self) -> list[mx.array]:
         """Everything the batch keeps between steps (evaluated each step so no

@@ -42,7 +42,7 @@ def test_orphan_grace_and_count(monkeypatch):
 
     seen = []
 
-    async def run(key, start, cancel, grace, limit, parts=None):
+    async def run(key, start, cancel, grace, limit, parts=None, history=None):
         seen.append((grace, limit))
         return
         yield
