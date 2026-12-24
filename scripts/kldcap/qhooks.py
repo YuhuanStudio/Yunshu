@@ -479,8 +479,9 @@ def install_chunk(rec: Recorder) -> None:
             default.update(chunk=self.chunk, idle=self.idle_budget)
         req = rec.plan.recording()
         chunk = (req or {}).get("chunk")
-        self.chunk = int(chunk) if chunk else default["chunk"]
-        self.idle_budget = int(chunk) if chunk else default["idle"]
+        usual = getattr(rec, "chunk", None)  # the arm ``n-chunk``: every other prompt
+        self.chunk = int(chunk or usual or default["chunk"])
+        self.idle_budget = int(chunk or usual or default["idle"])
         return original(self, *a, **kw)
 
     rd.RoundDriver._prefill_step = step
@@ -674,6 +675,13 @@ def apply_mode(mode: str, rec: Recorder) -> None:
         from yunshu_engine.kernels import ragged_attention as ra
 
         ra.CHUNK = int(arg or name[len("n-ragged") :] or 128)
+    elif name == "n-chunk":
+        rec.chunk = int(arg)  # read by ``install_chunk``
+    elif name == "n-hc-stock":
+        # upstream's hyper-connection loop in the place of the three-dispatch one (the hook asks ``install`` when the model is loaded)
+        from yunshu_engine.arch.qwen4.kernels import hc_prefill
+
+        hc_prefill.install = lambda: False
     elif name == "n-lanesk":
         from yunshu_engine.blocks import linear as lin
 

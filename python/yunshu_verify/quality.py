@@ -78,11 +78,14 @@ NEUTRAL: tuple[tuple[Any, ...], ...] = (
     ("n-lanesk2", "n-lanesk=2", {}, ()),
     ("n-lanesk8", "n-lanesk=8", {}, ()),
     ("n-qsa-dense", "base", {"YUNSHU_QSA_SPARSE_PREFILL": "0"}, ()),
+    ("n-chunk1024", "n-chunk=1024", {}, ()),
+    ("n-hc-stock", "n-hc-stock", {}, ()),
     ("n-ulp1", "n-ulp=1", {}, ()),
     ("n-ulp2", "n-ulp=2", {}, ()),
     ("n-ulp3", "n-ulp=3", {}, ()),
     ("n-ulp4", "n-ulp=4", {}, ()),
 )
+EVERY_PATH = ("n-ragged", "n-chunk", "n-hc")  # captured on the long cache servers too
 ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-eps", "c-eps=1e-3", {}),
     ("c-layer", "c-layer=3", {}),
@@ -695,7 +698,7 @@ def run(a) -> int:
             base_arm,
             mode,
             everywhere | env,
-            skip=skip if n.startswith("n-ragged") else (*skip, *LONG_KINDS),
+            skip=skip if n.startswith(EVERY_PATH) else (*skip, *LONG_KINDS),
         )
         for n, mode, env, skip in chosen_neutral(getattr(a, "neutral", ""))
     ]
@@ -956,7 +959,6 @@ def judge_candidate(
         )
     reasons = []
     brief: dict = {}
-    # until the short suite is calibrated its refusal is read by hand: it stops a release, not a change (lead 12-23, review H75)
     brief_per: dict = {}
     hand: dict = {}
     by_hand: list[str] = []
@@ -984,8 +986,12 @@ def judge_candidate(
             )
             hand = quality_hand.judge(ref, dirs, a.boot)
             brief_per = brief["paths"] | hand["paths"]
-            by_hand += quality_short.reasons(brief, ctx.level)
-            by_hand += quality_hand.reasons(hand, ctx.level)
+            # a FAIL of theirs counts as one of the main paths (lead, 12-24, after the calibration); what they cannot decide is read by hand
+            reasons += quality_short.reasons(brief, "change")
+            reasons += quality_hand.reasons(hand, "change")
+            if ctx.level == "release":
+                by_hand += quality_short.reasons(brief, ctx.level)
+                by_hand += quality_hand.reasons(hand, ctx.level)
         except (qjudge.RecordError, RuntimeError, OSError, ValueError) as exc:
             if ctx.level == "release":
                 raise
@@ -993,10 +999,11 @@ def judge_candidate(
             brief_per["short"] = dict(
                 verdict="INCONCLUSIVE", reason=f"it could not be judged: {exc}"
             )
+    per |= {p: r for p, r in brief_per.items() if r["verdict"] == "FAIL"}
     by_hand += [
         f"{p}: {r['verdict']} {r['reason']}"
         for p, r in brief_per.items()
-        if r["verdict"] != "PASS"
+        if r["verdict"] not in ("PASS", "FAIL")
     ]
     if ctx.level == "release":
         reasons += by_hand
@@ -1081,9 +1088,19 @@ def judge_candidate(
     )
     if brief:
         print("\n".join([*quality_short.lines(brief), *quality_hand.lines(hand)]))
+    neutrals = len(checked.get("perturbing", []))
+    needed = 3  # arms with other arithmetic that moved this model and passed, before a verdict on it stands alone (lead, 12-24)
+    print(
+        f"noise check: {neutrals} neutral{'s' if neutrals != 1 else ''} that move this model"
+        + (
+            ""
+            if neutrals >= needed
+            else f" ({needed} are needed): READ THIS VERDICT BY HAND"
+        )
+    )
     if by_hand and ctx.level != "release":
         print(
-            "SHORT SUITE, READ BY HAND (not part of this verdict; a change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review):"
+            "SHORT SUITE, READ BY HAND (it could not decide these; a change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review):"
         )
         print("\n".join(f"  {x}" for x in by_hand))
     print("\n".join(diffrun.lines_of(ran)))

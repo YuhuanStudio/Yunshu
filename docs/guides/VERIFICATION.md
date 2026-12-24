@@ -891,6 +891,25 @@ the teacher the same captures are 23 to 41 % closer on every path, and the way b
 A checkpoint whose teacher would need more than 96 GB (Flash-Next) keeps the older arm. The report says so in its second line, and a FAIL there is read
 by hand. The short prompts are left out. The noise check is kept per reference.
 
+### What a neutral arm is
+
+A neutral arm computes the same weights in another way: another order, width or kernel. The rule must not FAIL it. An arm with other weights is another model.
+
+**`n-ulp` was wrongly counted as neutral until 2026-12-24.** It changes one unit in 1/64 of the unpacked weights. Against the older reference it passed; against the exact teacher `n-ulp1` is 10 % and
+`n-ulp2` 6 % worse on `long_prefill`, and both FAIL there. That is what a small real loss looks like, and the rule was right to see it. But this was understood **after** the arms had failed, and it
+left one neutral arm that moves the model (`n-qsa-dense`). One is too few for the tool to decide alone. A verdict therefore says how many there are, and with fewer than three it ends in `READ THIS VERDICT
+BY HAND`.
+
+**Two more, written down before their first capture** (2026-12-24, Qwen4-35B-A3B, base `5ea63a255`):
+
+| arm | what changes | why it is the same model |
+| --- | --- | --- |
+| `n-chunk1024` | prompts are computed in pieces of 1,024 tokens instead of 2,048 (the path `chunk` keeps its 512) | the same operations, cut at other places |
+| `n-hc-stock` | the hyper-connections of a prompt run in upstream's loop instead of our three-dispatch kernels | the same formula and weights; our kernels are admitted within 2 % of it, not bit for bit |
+
+Both are captured on every path, the long cache paths too. Each must PASS on every path at the limits as they were on that day, and must move at least half of the tokens on most paths, or it proves
+nothing. If one fails, no limit is moved. On Qwen3.8-27B the second arm is `n-prefill-lanemm` (the row-invariant matmul instead of MLX's), since that model has no hyper-connections.
+
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
 
@@ -911,8 +930,8 @@ once cold and once through a prefix cache set up as in production: each turn, th
 **When this suite runs.** For a release, and for a change of cache restore, cancel, eviction or draft rollback. Every other change uses `--skip-short`: the suite takes about 17 GPU
 minutes per arm on Qwen4-35B-A3B, the main paths 6.
 
-**What it decides.** `--level release` counts it. The verdict on a change is that of the main paths: what the suite refuses is printed under `SHORT SUITE, READ BY HAND`, and a capture of it
-that fails is listed there and stops nothing. What only its captures ran is no evidence that the change ran: the report names those blocks and asks for their tests.
+**What it decides.** A FAIL of one of its paths, or one reply of the handover cell with foreign state, fails the change like a main path. What it could not decide is printed under `SHORT SUITE, READ BY
+HAND`; `--level release` refuses that too. A capture of it that fails is listed there and stops nothing. What only its captures ran is no evidence that the change ran: the report names those blocks and asks for their tests.
 
 **A change of cache restore, cancel, eviction or draft rollback needs tests of its own and a second review**, whatever the verdict says. The busy cell covers cancel and eviction only,
 and the handover cell the serve from an unfinished write.

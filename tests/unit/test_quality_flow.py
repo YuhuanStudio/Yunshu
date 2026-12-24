@@ -444,31 +444,58 @@ def test_the_report_says_what_a_pass_could_not_have_seen(tmp_path, monkeypatch, 
     assert "A PASS is not 'no loss'" in out
 
 
-def test_what_the_short_suite_refuses_is_read_by_hand_and_stops_only_a_release(
+def test_a_fail_of_the_short_suite_fails_a_change_and_what_it_cannot_decide_is_read_by_hand(
     tmp_path, monkeypatch, capsys
 ):
-    """Lead, 12-23 (H75): a PASS of the main paths counts for a merge."""
+    """Lead, 12-24, after the calibration."""
     real = quality.judge_candidate
-    refusal = ["a restored short prompt answers worse"]
 
-    def judge(level):
+    def row(verdict):
+        judged = dict(t=0.0, cell="", upper=(0.0, 0.0), detects=(0.0, 0.0), verdict=verdict)  # fmt: skip
+        cmp = dict(identical=False, tokens=9, base=dict(kld=0.1, top1=1.0), cand=dict(kld=0.1, top1=1.0))  # fmt: skip
+        return dict(verdict=verdict, reason="foreign state", cmp=cmp, judged=judged)
+
+    def judge(name, level="change", hand=None, refusal=()):
+        doc = dict(paths={"hand_serve": row(hand)} if hand else {}, self={"base": {}, "cand": {}})  # fmt: skip
+
         def run(a, ctx, *rest, **k):
             ctx.level = level
-            monkeypatch.setattr(quality.quality_short, "reasons", lambda *a: refusal)
+            monkeypatch.setattr(quality.quality_hand, "judge", lambda *a: doc)
+            monkeypatch.setattr(quality.quality_short, "reasons", lambda *a: list(refusal))  # fmt: skip
             return real(a, ctx, *rest, **k)
 
         monkeypatch.setattr(quality, "judge_candidate", run)
-        (tmp_path / level).mkdir()
-        return _verdict(tmp_path / level, monkeypatch, capsys, entered=True)
+        (tmp_path / name).mkdir()
+        code, out, result = _verdict(tmp_path / name, monkeypatch, capsys, entered=True)
+        return code, out, _stored(result)
 
-    code, out, result = judge("change")
+    code, out, doc = judge("fail", hand="FAIL")
+    assert code == quality.EXIT["FAIL"], out
+    code, out, doc = judge("undecided", hand="INCONCLUSIVE")
     assert code == quality.EXIT["PASS"], out
-    assert "READ BY HAND" in out and refusal[0] in out
-    doc = _stored(result)
-    assert doc["overall"] == "PASS" and doc["read_by_hand"] == refusal
-    code, out, result = judge("release")
+    assert "READ BY HAND" in out and doc["read_by_hand"] == ["hand_serve: INCONCLUSIVE foreign state"]  # fmt: skip
+    # worse than its own cold run, and the base is not
+    assert judge("own", refusal=["worse than in one span"])[0] == quality.EXIT["INCONCLUSIVE"]  # fmt: skip
+    code, out, doc = judge("release", level="release", hand="INCONCLUSIVE")
     assert code == quality.EXIT["INCONCLUSIVE"]
-    assert refusal[0] in _stored(result)["reasons"]
+    assert any("hand_serve" in r for r in doc["reasons"])
+
+
+def test_a_verdict_says_how_many_neutral_arms_stand_behind_it(tmp_path, monkeypatch, capsys):  # fmt: skip
+    def checked(n):
+        def write(ctx, ok=True):
+            f = quality.noise_file(ctx)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(dict(ok=True, failed=[], perturbing=["x"] * n)))
+
+        return write
+
+    for n, by_hand in ((1, True), (3, False)):
+        monkeypatch.setitem(globals(), "_noise_ok", checked(n))
+        (tmp_path / str(n)).mkdir()
+        _, out, _ = _verdict(tmp_path / str(n), monkeypatch, capsys, entered=True)
+        assert f"noise check: {n} neutral" in out
+        assert ("READ THIS VERDICT BY HAND" in out) is by_hand
 
 
 def test_the_short_prompts_can_be_left_out_of_a_change_but_not_of_a_release(

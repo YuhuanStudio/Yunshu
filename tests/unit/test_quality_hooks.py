@@ -262,3 +262,33 @@ def test_a_write_of_the_handover_cell_starts_late_and_no_other_does(
     write("apc", "apc-disk-0")
     write("handserve", "other")
     assert rec.engage["slow_writes"] == 1 and len(done) == 3
+
+
+def test_the_two_neutral_arms_change_the_cut_and_the_kernel_and_nothing_else(tmp_path, monkeypatch):  # fmt: skip
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen4.kernels import hc_prefill
+    from yunshu_engine.round_driver import driver as rd
+
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    monkeypatch.setattr(hc_prefill, "install", lambda: True)
+    qhooks.apply_mode("n-hc-stock", rec)
+    assert hc_prefill.install() is False  # upstream's loop stays
+
+    seen = []
+    monkeypatch.setattr(rd.RoundDriver, "_prefill_step", lambda self: seen.append(self.chunk))  # fmt: skip
+    qhooks.install_chunk(rec)
+    driver = SimpleNamespace(chunk=2048, idle_budget=2048)
+    step = rd.RoundDriver._prefill_step
+
+    def plan(chunk):
+        req = dict(wid="w", record_prefill=True, tail=[], ids=[], prompt_len=0, chunk=chunk)  # fmt: skip
+        (tmp_path / "_plan.json").write_text(json.dumps(dict(group="plain", reqs=[req])) + " " * len(seen))  # fmt: skip
+
+    plan(None)
+    step(driver)
+    qhooks.apply_mode("n-chunk=1024", rec)
+    step(driver)
+    plan(512)  # the path that has a width of its own keeps it
+    step(driver)
+    assert seen == [2048, 1024, 512]
