@@ -131,7 +131,7 @@ for (const width of [1100, 1440])
   });
 
 for (const width of [390, 1440])
-  test(`requests that come and go move nothing at ${width} px`, async ({
+  test(`under load, requests that come and go move nothing at ${width} px`, async ({
     page,
     browserName,
   }) => {
@@ -159,12 +159,13 @@ for (const width of [390, 1440])
         }
       }).observe({ type: "layout-shift", buffered: true });
     });
-    const state = { running: 0, done: 5 };
+    // a request runs already: from then on the list has its full room, however many come
+    const state = { running: 1, done: 5 };
     await open(page, state);
     await page.getByRole("tab", { name: "進行中", exact: true }).click();
-    await expect(page.getByTestId("recent-finished")).toBeVisible();
+    await expect(page.locator("tr[data-request-id]")).toHaveCount(1);
     await page.waitForTimeout(1500);
-    for (const running of [1, 3, 0]) {
+    for (const running of [6, 2, 9, 0]) {
       await page.evaluate(() => {
         (window as unknown as { __cls: number; __moved: string[] }).__cls = 0;
       });

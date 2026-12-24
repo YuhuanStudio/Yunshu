@@ -26,7 +26,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
   useSyncExternalStore,
 } from "react";
@@ -405,8 +404,9 @@ export function Requests({
     else if (filterChoice == null && recent.rows.length > 0)
       setFilterChoice("complete");
   }, [filterChoice, engine.status, recent.rows.length]);
-  // Under load the list keeps the most room it needed (see `room`), so the footer and the panels below do not move
-  // back and forth as requests come and go; it relaxes 20 s after the last one.
+  // A page under load does not move: as soon as something runs the list has room for a full burst (11 concurrent
+  // requests in the real-load replay), whatever the number of rows, so the footer and the panels below stay where
+  // they are; it relaxes 20 s after the last one. Only a quiet page has a short list.
   const busyNow = (engine.status?.requests.active ?? 0) > 0;
   const [reserveUntil, setReserveUntil] = useState(0);
   useEffect(() => {
@@ -484,18 +484,6 @@ export function Requests({
   // arrivals must not shove every row down once per request. Another filter or sort shows at once.
   const paced = useCoalescedRows(shown, laneScope);
   const displayed = filter === "active" ? lanes.current : paced;
-  // Room for a few rows more than there are, in steps: a request that arrives finds its place free, and a short list
-  // is a short card. A long list needs none.
-  const step = filter === "active" ? 3 : 4;
-  const need =
-    displayed.length > 16
-      ? 0
-      : Math.max(1, Math.ceil(displayed.length / step)) * step;
-  const held = useRef({ scope: laneScope, rows: need });
-  if (!reserved || held.current.scope !== laneScope || need === 0)
-    held.current = { scope: laneScope, rows: need };
-  else held.current.rows = Math.max(held.current.rows, need);
-  const room = held.current.rows;
   const dated = displayed.some((r) => {
     const at = r && rowMs(r);
     return at != null && requestTime(at).includes("/");
@@ -633,10 +621,10 @@ export function Requests({
       ),
     [finished],
   );
-  // While requests run it stays the one it was: it neither changes with every request that ends nor empties, which
-  // moved everything under the list.
+  // While requests run, and in the short gaps between them, it stays the one it was: it neither changes with every
+  // request that ends nor empties, which moved what is around it.
   const resting = useRef<Row | null>(null);
-  if (!busyNow || !resting.current) resting.current = newestFinished;
+  if (!reserved || !resting.current) resting.current = newestFinished;
   const sample =
     (detail &&
       finished.find(
@@ -1064,8 +1052,7 @@ export function Requests({
           <div className="space-y-5">
             <Card className="overflow-hidden">
               <div
-                className={`relative min-h-[calc(2.25rem+var(--room)*4.875rem)] ${filter === "active" ? "md:min-h-[calc(2.25rem+var(--room)*2.75rem)]" : "md:min-h-[calc(2.25rem+var(--room)*2.3125rem)]"}`}
-                style={{ "--room": room } as CSSProperties}
+                className={`relative ${reserved ? "min-h-[42rem]" : "min-h-[11.5rem]"}`}
                 data-live-list=""
                 ref={listRef}
               >
@@ -1588,7 +1575,7 @@ export function Requests({
                   </TableState>
                 )}
               </div>
-              {filter === "active" && recentDone.length > 0 && (
+              {filter === "active" && !reserved && recentDone.length > 0 && (
                 <div
                   className="border-t px-4 py-3"
                   data-testid="recent-finished"
