@@ -3195,9 +3195,7 @@ class _Coordinator(APCCoordinator):
         else:
             find = functools.partial(self._lookup_planned, policy)
         hit = self._lookup_choosing(token_ids, find, **kwargs)
-        if hit is not None and not _index_fits(
-            (hit.get("warm_cache") or ())[:target]
-        ):
+        if hit is not None and not _index_fits((hit.get("warm_cache") or ())[:target]):
             self._drop_misindexed(token_ids, hit)
             return None
         return hit
