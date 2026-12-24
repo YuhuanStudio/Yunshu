@@ -912,6 +912,10 @@ nothing. If one fails, no limit is moved. Qwen3.8-27B has neither hyper-connecti
 the sparse attention of `n-qsa-dense`. Its three arms, chosen on the same day and before any capture of them against the teacher: `n-chunk1024`, `n-prefill-lanemm` (the row-invariant matmul instead of MLX's) and
 `n-prefill-stock` (MLX's attention instead of our tile kernel).
 
+**Result** (2026-12-24). Both arms moved 99.8 % of the tokens. `n-chunk1024` passed every path (largest t 2.12). **`n-hc-stock` FAILed `long_prefill`** (t 3.71 at a limit of 3.5, KLD 4.4 % higher) and
+could not be decided on `long_decode` and `long_spec`; it passed the other eleven. The error estimate is not the reason: blocks of 128 to 8,192 tokens give t 3.5 to 4.1. So the noise check does not hold on this
+model, no verdict on it is a PASS, and no limit was moved. Open: whether upstream's loop is really a little less exact on long cold prompts, or whether two correct kernels can lie this far apart.
+
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
 
