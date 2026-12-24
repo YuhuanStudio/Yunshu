@@ -56,3 +56,18 @@ def test_the_real_template_carries_the_text(name):
     transformers = pytest.importorskip("transformers")
     tokenizer = transformers.AutoTokenizer.from_pretrained(str(path))
     assert "what is this" in _render(tokenizer, "what is this")
+
+
+def test_a_string_form_behind_the_templates_own_indentation_is_handed_over_as_parts():
+    class Indented:
+        chat_template = "{% if chunk['type'] == 'text' %}"
+
+        def apply_chat_template(self, messages, **kw):
+            return "".join(
+                f"<u>{m['content'][0]['text']}</u>"
+                if isinstance(m["content"], list)
+                else f"<u>\n        {m['content']}</u>"
+                for m in messages
+            )
+
+    assert _render(Indented(), "what is this") == "<u>what is this</u>"
