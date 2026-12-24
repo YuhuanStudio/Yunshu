@@ -88,7 +88,7 @@ const requests: Shape<typeof zh> = {
   "detail.closeSheet": "Close request details",
   "detail.emptyTitle": "No request selected",
   "detail.emptyBody":
-    "Choose Details in the list to see its stages and token breakdown here.",
+    "Click a row in the list: its stages and token breakdown show here.",
   "detail.idMismatch": "The server returned a different request ID",
   "detail.ended":
     "This request has finished or left the active list; the latest sample is kept below.",
