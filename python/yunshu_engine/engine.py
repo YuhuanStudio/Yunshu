@@ -53,6 +53,7 @@ from .engine_stats import StatsMixin
 from .exceptions import EngineStoppedError
 from .memory_admission import (
     APC_FLUSH_KV_FACTOR,
+    MemoryAdmissionError,
     MemoryBusyError,
 )
 from .reasoning_parser import get_reasoning_parser
@@ -472,6 +473,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if self._tokenizer is None or getattr(self, "_batch_runner", None) is None:
             return
         from . import batch_runner, engagement, fallbacks
+        from .memory_ledger import current_load
         from .mlx_executor import sync_and_clear_cache
 
         t0 = time.monotonic()
@@ -505,7 +507,18 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     prompt_cache_plan={"writes": []},
                     **params,
                 )
-                await call()
+                while True:
+                    try:
+                        await call()
+                        break
+                    except MemoryAdmissionError:
+                        load = current_load.get()
+                        # refused for lack of room (a wait that ran out sets nothing): the weights stay, others go
+                        if load is None or not load.short or load.more_room is None:
+                            raise
+                        short, load.short = load.short, 0
+                        if not await load.more_room(short):
+                            raise
         except Exception as exc:
             logger.error("load probe failed for %s", self._model_path, exc_info=True)
             with contextlib.suppress(Exception):
@@ -515,6 +528,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 raise MemoryBusyError(
                     f"Loading '{self.model_name}': its test request {exc}",
                     exc.retry_after_s,
+                ) from exc
+            if isinstance(exc, MemoryAdmissionError):
+                raise MemoryAdmissionError(
+                    f"'{self.model_name}' leaves no memory for a request: {exc}"
                 ) from exc
             raise RuntimeError(
                 f"{self.model_name}: load probe: {type(exc).__name__}: {exc}"
