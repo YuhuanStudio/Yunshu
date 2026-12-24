@@ -217,7 +217,7 @@ def cmd_session(a) -> int:
 
     def emit(ev: dict) -> None:
         if ev["t"] == "cell":
-            statuses.append(ev.get("status"))
+            statuses.append(str(ev.get("status")))
         if ev["t"] == "cell" and ev.get("status") in not_green:
             not_green[ev["status"]].append(ev["cell_id"])
         if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
