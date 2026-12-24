@@ -413,8 +413,6 @@ def format_responses_incomplete(*args, **kwargs) -> str:
 
 # an engine-side stop the client did not ask for is a failure (a client cancel is the ``_cancelled`` branch);
 # ``incomplete`` carries only the spec reasons (``max_output_tokens``, ``content_filter``)
-_INTERRUPTED = {"content_filter": "content_filter"}
-_ENGINE_STOPPED = ("cancel", "cancelled", "abort", "aborted", "error")
 
 
 def _ascii_only(event: dict) -> bool:
@@ -926,7 +924,7 @@ class ResponsesEncoder:
             reasoning_tokens=self.reasoning_tokens,
             cached_tokens=self.cached_tokens,
         )
-        if not self._cancelled() and last_finish in _ENGINE_STOPPED:
+        if not self._cancelled() and st.ending == "engine_stopped":
             self.terminal_status = "failed"
             out.append(
                 responses_failed_event(
@@ -944,10 +942,10 @@ class ResponsesEncoder:
             return out
         if self._cancelled():
             reason = "cancelled"
-        elif st.truncated:
+        elif st.truncated:  # a cancel's partial call is cut too
             reason = "max_output_tokens"
-        elif last_finish in _INTERRUPTED:
-            reason = _INTERRUPTED[last_finish]
+        elif st.ending == "content_filter":
+            reason = "content_filter"
         else:
             reason = ""
         if reason:

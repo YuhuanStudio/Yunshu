@@ -20,3 +20,17 @@ from yunshu_gateway.wire.events import OutputState
 )
 def test_truncated(state, cut):
     assert OutputState(**state).truncated is cut
+
+
+@pytest.mark.parametrize(
+    "state,ending",
+    [
+        ({"finish_reason": "stop"}, "complete"),
+        ({"finish_reason": "stop", "matched_stop": "END"}, "stop_string"),
+        ({"finish_reason": "length"}, "truncated"),
+        ({"finish_reason": "cancel", "call_cut": True}, "engine_stopped"),
+        ({"finish_reason": "content_filter"}, "content_filter"),
+    ],
+)
+def test_ending(state, ending):
+    assert OutputState(**state).ending == ending
