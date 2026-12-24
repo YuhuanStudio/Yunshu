@@ -38,6 +38,7 @@ from . import (
     quality_hand,
     quality_short,
     quality_teacher,
+    quality_texts,
     refcache,
 )
 from .abrun import Arm, resolve_arm
@@ -745,6 +746,13 @@ def run(a) -> int:
         return quality_hand.alone(a, ctx, [base, cand])
     if cand and only == ("short",):
         return quality_short.alone(a, ctx, [base, cand])
+    if only == ("texts",):
+        if ctx.older_ref or not a.calibrate:
+            print(
+                "INCONCLUSIVE: the long texts are used with --calibrate on a checkpoint that has an exact teacher"
+            )
+            return EXIT["INCONCLUSIVE"]
+        return quality_texts.calibrate(a, ctx, base, neutral)
     ref_root = (
         ensure_ref(ctx, base_arm, everywhere)
         if ctx.older_ref

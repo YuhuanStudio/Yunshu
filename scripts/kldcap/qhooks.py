@@ -257,6 +257,7 @@ SCORED_PREFILL = {
     "handcold": "hand_cold",
     "handadopt": "hand_adopt_prefill",
     "handdisk": "hand_disk_prefill",
+    "longtexts": "long_texts",
 }
 SCORED_DECODE = {
     "plain": "decode",
