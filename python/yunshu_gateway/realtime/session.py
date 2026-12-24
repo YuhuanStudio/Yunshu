@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import inspect
 import json
 import logging
@@ -20,6 +21,9 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import HTTPException, WebSocket, WebSocketDisconnect
 
 from yunshu_engine import settings
+from yunshu_engine.exceptions import MemoryError as EngineMemoryError
+from yunshu_engine.memory_admission import MemoryBusyError
+from yunshu_engine.model_manager import ModelType
 from yunshu_engine.tool_format import TRUNCATED_REASONS, output_was_cut
 
 from ..error_envelope import EngineStreamError
@@ -41,6 +45,7 @@ from . import (
 from . import voice as voices
 from .conversation import Conversation, ConversationItem
 from .events import RealtimeEvent, _ResponseCancel
+from .live_transcript import LiveTurn
 from .session_config import SessionConfig
 from .speech_stream import SentenceFeed, heard, speakable
 
@@ -55,6 +60,29 @@ _URGENT_EVENTS = frozenset({"response.cancel", "output_audio_buffer.clear"})
 # How long a session keeps its models after its last reply or transcript: a person who comes back to a call. The lead's
 # choice of 12-24, the time an agent's model is kept for (``AGENT_TURN_S``); not measured.
 MODELS_IDLE_S = 600.0
+
+
+def _asr_call(transcribe, path: str, kwargs: dict):
+    """``call(on_text)`` for ``_transcribe_with_deltas``; a transcriber that takes no ``on_text`` gives one piece."""
+    try:
+        streams = "on_text" in inspect.signature(transcribe).parameters
+    except (TypeError, ValueError):
+        streams = False
+
+    def call(on_text):
+        return transcribe(path, **kwargs, **({"on_text": on_text} if streams else {}))
+
+    return call
+
+
+def _wav_seconds(path: str) -> float:
+    import wave
+
+    try:
+        with wave.open(path, "rb") as w:
+            return w.getnframes() / w.getframerate()
+    except Exception:  # noqa: BLE001 - usage is informative only
+        return 0.0
 
 
 def _image_parts(item: Any) -> list[dict]:
@@ -601,6 +629,9 @@ class RealtimeSession:
         first."""
         manager = getattr(self.registry, "model_manager", None)
         want = (self.session.input_audio_transcription or {}).get("model")
+        resolve = getattr(manager, "resolve_model_id", None)
+        if want and callable(resolve):
+            want = resolve(want) or want
         entries = [
             e
             for e in (manager.list_entries() if manager is not None else ())
@@ -684,9 +715,14 @@ class RealtimeSession:
                 return
             names, self._models_left = self._models_left, ()
             await self._load_again(names)
-        chat = self._resolve_engine()
-        mine = [e for e in manager.list_entries() if e.engine is chat and e.is_loaded]
-        audio = "audio" in self.session.modalities
+        answers = self._secret_kind != "transcription"
+        chat = self._resolve_engine() if answers else None
+        mine = [
+            e
+            for e in manager.list_entries()
+            if chat is not None and e.engine is chat and e.is_loaded
+        ]
+        audio = answers and "audio" in self.session.modalities
         if audio or self.session.input_audio_transcription or not mine:
             mine.append(self._transcriber_entry())
         if audio:
@@ -725,7 +761,8 @@ class RealtimeSession:
         )
 
         # Warn if no engine is available — prevents silent failures on response.create
-        if self._resolve_engine() is None:
+        # (a transcription session needs none: it loads the transcriber it names)
+        if self._secret_kind != "transcription" and self._resolve_engine() is None:
             await self.send_event(
                 events._event(
                     RealtimeEvent.ERROR,
@@ -984,6 +1021,10 @@ class RealtimeSession:
         if voice_unavailable:
             self.session.modalities = ["text"]
         self._leave_turn_model()
+        notices = [await self._start_asr_load(updated_type)]
+        if voice_unavailable:
+            notices.append("Audio output unavailable: no speech model is loaded.")
+        notice = " ".join(n for n in notices if n)
         await self._hold_models()
         for field, reason in self.session.last_errors:
             await self._client_error(
@@ -995,13 +1036,7 @@ class RealtimeSession:
             events._event(
                 updated_type,
                 session=self.session.to_dict(),
-                **(
-                    {
-                        "x_yunshu_notice": "Audio output unavailable: no speech model is loaded."
-                    }
-                    if voice_unavailable
-                    else {}
-                ),
+                **({"x_yunshu_notice": notice} if notice else {}),
             )
         )
         return not self.session.last_errors
@@ -1113,30 +1148,273 @@ class RealtimeSession:
             )
         )
 
-    async def _send_transcription(self, item_id: str, text: str) -> None:
-        """A finished input transcription: one ``.delta`` with the whole text (the ASR models here
-        transcribe a committed buffer in one pass, like OpenAI's whisper-1), then ``.completed``."""
-        if self._key_id:
-            from ..security import key_store
-            from ..x_yunshu import approx_tokens
-
-            key_store.get_store().account(self._key_id, completion=approx_tokens(text))
+    async def _send_delta(self, item_id: str, delta: str) -> None:
         await self.send_event(
             events._event(
                 "conversation.item.input_audio_transcription.delta",
                 item_id=item_id,
                 content_index=0,
-                delta=text,
+                delta=delta,
             )
         )
+
+    async def _transcribe_with_deltas(
+        self, item_id: str, call, wav_seconds: float, first=None
+    ) -> str:
+        """``call(on_text)`` (or ``call()`` for a transcriber without ``on_text``) with every piece it decodes sent
+        as a ``.delta`` at once; then the rest and ``.completed``. ``first`` runs before the first delta (to announce
+        the item). Returns the transcript ("" sends nothing). A turn that was transcribed while it was spoken
+        (``_feed_live``) only has to finish."""
+        live = self.__dict__.get("_live_turns", {}).pop(item_id, None)
+        if live is not None:
+            text: str = await live.finish()
+            if text is None:  # make it from the whole audio; .completed carries it
+                text = await call(None)
+                text = (
+                    text.get("text", "") if isinstance(text, dict) else str(text or "")
+                )
+            if text:
+                if first is not None:
+                    await first()
+                await self._finish_transcription(item_id, text, live.sent, wav_seconds)
+            return text
+        loop = asyncio.get_running_loop()
+        pieces: asyncio.Queue[str] = asyncio.Queue()
+        task = asyncio.ensure_future(
+            call(lambda p: loop.call_soon_threadsafe(pieces.put_nowait, p))
+        )
+        sent = ""
+        try:
+            while not (task.done() and pieces.empty()):
+                getter = asyncio.ensure_future(pieces.get())
+                await asyncio.wait({getter, task}, return_when=asyncio.FIRST_COMPLETED)
+                if not getter.done():
+                    getter.cancel()
+                    continue
+                piece = getter.result() if sent else getter.result().lstrip()
+                if not piece:
+                    continue
+                if not sent and first is not None:
+                    await first()
+                await self._send_delta(item_id, piece)
+                sent += piece
+        finally:
+            if not task.done():
+                task.cancel()
+        out = await task
+        text = out.get("text", "") if isinstance(out, dict) else str(out or "")
+        if not text:
+            return ""
+        if not sent and first is not None:
+            await first()
+        await self._finish_transcription(item_id, text, sent, wav_seconds)
+        return text
+
+    async def _finish_transcription(
+        self, item_id: str, text: str, sent: str, seconds: float
+    ) -> None:
+        """The text no delta carried, then ``.completed`` (the authoritative transcript) with its usage."""
+        if self._key_id:
+            from ..security import key_store
+            from ..x_yunshu import approx_tokens
+
+            key_store.get_store().account(self._key_id, completion=approx_tokens(text))
+        said = sent.rstrip()
+        if not said:
+            await self._send_delta(item_id, text)
+        elif text.lstrip().startswith(said) and text.lstrip()[len(said) :]:
+            await self._send_delta(item_id, text.lstrip()[len(said) :])
         await self.send_event(
             events._event(
                 RealtimeEvent.CONVERSATION_ITEM_INPUT_AUDIO_TRANSCRIPTION_COMPLETED,
                 item_id=item_id,
                 content_index=0,
                 transcript=text,
+                usage={"type": "duration", "seconds": round(seconds, 2)},
             )
         )
+
+    def _live_transcriber(self):
+        """The session's transcriber when it decodes while the person speaks, else None."""
+        tr = getattr(self.session, "input_audio_transcription", None)
+        # never another model in the named one's place
+        if tr is None or self._asr_load() is not None:
+            return None
+        entry = self._transcriber_entry()
+        asr = None if entry is None else entry.engine
+        return asr if getattr(asr, "can_stream_live", False) else None
+
+    def _asr_named(self) -> tuple[str, Any]:
+        """The transcription model the session names, and its registry entry (None: no such transcriber)."""
+        tr = getattr(self.session, "input_audio_transcription", None)
+        name = str(tr.get("model") or "") if isinstance(tr, dict) else ""
+        manager = getattr(self.registry, "model_manager", None)
+        if not name or manager is None:
+            return name, None
+        resolve = getattr(manager, "resolve_model_id", None)
+        found = resolve(name) if callable(resolve) else name
+        entry_of = getattr(manager, "get_entry", None)
+        entry = entry_of(found) if found and callable(entry_of) else None
+        if entry is not None and entry.model_type is not ModelType.ASR:
+            entry = None
+        return name, entry
+
+    def _asr_load(self, *, retry: bool = False) -> asyncio.Task | None:
+        """The load of the transcriber the session names: a registered model that a request names is loaded on
+        demand, through the load every route uses. None when there is nothing to load."""
+        entry = self._asr_named()[1]
+        if entry is None or entry.is_loaded:
+            return None
+        have = self.__dict__.get("_asr_loading")
+        if have is not None and have[0] == entry.model_id:
+            running: asyncio.Task = have[1]
+            failed = running.done() and (
+                running.cancelled() or running.exception() is not None
+            )
+            if not running.done() or (failed and not retry):
+                return running
+        task = asyncio.create_task(self.registry.get_engine_for_model(entry.model_id))
+        task.add_done_callback(lambda t: t.cancelled() or t.exception())
+        self._asr_loading = (entry.model_id, task)
+        return task
+
+    async def _asr_ready(self) -> dict | None:
+        """Wait for the named transcriber, and hold it. The error to report when it could not be loaded."""
+        task = self._asr_load(retry=True)
+        if task is None:
+            return None
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - reported to the client
+            return self._asr_load_error(e)
+        await self._hold_models()
+        return None
+
+    def _asr_load_error(self, exc: Exception) -> dict:
+        name = self._asr_named()[0]
+        logger.warning("transcription model %s could not be loaded: %s", name, exc)
+        if isinstance(exc, (MemoryError, EngineMemoryError, MemoryBusyError)):
+            return {
+                "type": "server_error",
+                "code": "insufficient_memory",
+                "message": f"Not enough memory to load '{name}': {exc}",
+                "param": "session.input_audio_transcription.model",
+            }
+        return {
+            "type": "server_error",
+            "code": "model_load_failed",
+            "message": f"Model '{name}' failed to load; see the server log",
+            "param": "session.input_audio_transcription.model",
+        }
+
+    async def _start_asr_load(self, updated_type: str) -> str | None:
+        """At session.update: load the named transcriber while the audio keeps arriving. Returns the notice for
+        session.updated."""
+        name, entry = self._asr_named()
+        manager = getattr(self.registry, "model_manager", None)
+        if not name or manager is None:
+            return None
+        if entry is None:
+            if self._transcriber_entry() is None:
+                await self._client_error(
+                    f"Transcription model '{name}' not found",
+                    code="model_not_found",
+                    param="session.input_audio_transcription.model",
+                )
+            return None
+        task = self._asr_load(retry=True)
+        if task is None:
+            return None
+        if self.__dict__.get("_asr_told") is not task:
+            self._asr_told = task
+            watch = asyncio.create_task(self._after_asr_load(task, updated_type))
+            tasks = self.__dict__.setdefault("_lane_tasks", set())
+            tasks.add(watch)
+            watch.add_done_callback(tasks.discard)
+        return f"Loading transcription model {entry.model_id}; audio sent meanwhile is kept."
+
+    async def _after_asr_load(self, task: asyncio.Task, updated_type: str) -> None:
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:  # noqa: BLE001 - reported to the client
+            await self.send_event(
+                events._event(RealtimeEvent.ERROR, error=self._asr_load_error(e))
+            )
+            return
+        await self._hold_models()
+        await self.send_event(
+            events._event(
+                updated_type,
+                session=self.session.to_dict(),
+                x_yunshu_notice=f"Transcription model {self._asr_named()[0]} is loaded.",
+            )
+        )
+        await self._feed_live()  # a turn spoken during the load is caught up
+
+    async def _feed_live(self) -> None:
+        """Give the turn being spoken to a transcriber that takes audio as it arrives. With server VAD a turn starts
+        at speech_started (with its pre-roll); without it, at the first audio of the buffer."""
+        turns = self.__dict__.setdefault("_live_turns", {})
+        current = self._pending_user_item_id
+        for item_id, turn in list(turns.items()):  # a turn that will not be committed
+            if item_id != current and not turn.audio.closed:
+                turns.pop(item_id).cancel()
+        turn_detection = self.session.turn_detection
+        vad = semantic_turn.is_vad_type(turn_detection)
+        if not self._audio_buffer or (vad and not self._vad_speaking):
+            return
+        turn = turns.get(current) if current else None
+        if turn is None:
+            asr = self._live_transcriber()
+            if asr is None or not await self._check_key():
+                return
+            if current is None:
+                current = self._pending_user_item_id = f"item_{uuid.uuid4().hex[:8]}"
+            rate = (
+                8000
+                if "g711" in str(self.session.input_audio_format).lower()
+                else 24000
+            )
+            start = self._audio_origin
+            if vad:
+                pad = int(turn_detection.get("prefix_padding_ms", 300))
+                start += max(
+                    0,
+                    getattr(self, "_vad_speech_start_offset", 0)
+                    - int(pad / 1000 * rate) * 2,
+                )
+            turn = turns[current] = LiveTurn(
+                asr, rate, start, functools.partial(self._send_delta, current)
+            )
+            tasks = self.__dict__.setdefault("_lane_tasks", set())
+            tasks.add(turn.task)
+            turn.task.add_done_callback(tasks.discard)
+        turn.feed(self._audio_buffer, self._audio_origin)
+
+    def _end_live(self, item_id: str) -> None:
+        """The commit takes the buffer now: the turn being spoken gets its last audio and is over."""
+        turn = self.__dict__.get("_live_turns", {}).get(item_id)
+        if turn is not None:
+            turn.feed(self._audio_buffer, self._audio_origin)
+            turn.audio.close()
+
+    async def _transcription_failed(self, item_id: str, error: dict) -> None:
+        await self.send_event(
+            events._event(
+                "conversation.item.input_audio_transcription.failed",
+                item_id=item_id,
+                content_index=0,
+                error=error,
+            )
+        )
+
+    async def _send_transcription(self, item_id: str, text: str) -> None:
+        """A transcription that arrived in one piece."""
+        await self._finish_transcription(item_id, text, "", 0.0)
 
     async def _handle_conversation_item_retrieve(self, event: dict) -> None:
         """conversation.item.retrieve: the stored item as ``conversation.item.retrieved``."""
@@ -3244,6 +3522,7 @@ class RealtimeSession:
             # drop the rest instead of letting it fill the cap (overflow error ~3.5 min).
             if not self._vad_speaking:
                 self._trim_idle_audio(turn_detection)
+        await self._feed_live()
 
     def _drop_audio(self, count: int | None = None) -> None:
         """Remove the first ``count`` bytes (all when None) of the input buffer, keeping the timeline origin."""
@@ -3526,6 +3805,7 @@ class RealtimeSession:
 
         # The user item this audio becomes: the id the VAD events already announced (or a
         # fresh one for a manual commit); the item created after the ASR reuses it.
+        self._end_live(self._pending_user_item_id or "")
         _user_item_id = self._pending_user_item_id or f"item_{uuid.uuid4().hex[:8]}"
         self._pending_user_item_id = None
         return audio_data, _user_item_id
@@ -3662,9 +3942,18 @@ class RealtimeSession:
         import tempfile
 
         await asyncio.sleep(0.1)  # a response.create right behind the commit
-        while self._active_response is not None and not self._active_response.done():
+        live = item.item_id in self.__dict__.get("_live_turns", {})  # already decoded
+        while (
+            not live
+            and self._active_response is not None
+            and not self._active_response.done()
+        ):
             await asyncio.wait({self._active_response})
         tr = self.session.input_audio_transcription or {}
+        problem = await self._asr_ready()
+        if problem is not None:
+            await self._transcription_failed(item.item_id, problem)
+            return
         entry = self._transcriber_entry()
         asr = None if entry is None else entry.engine
         if asr is None or not self.conversation.has_item(item.item_id):
@@ -3676,11 +3965,11 @@ class RealtimeSession:
             kw = {}
             if tr.get("language") and executor.accepts_language(asr.transcribe):
                 kw["language"] = tr["language"]
-            out = await asr.transcribe(path, **kw)
-            text = out.get("text", "") if isinstance(out, dict) else str(out)
+            text = await self._transcribe_with_deltas(
+                item.item_id, _asr_call(asr.transcribe, path, kw), _wav_seconds(path)
+            )
             if text:
                 item.content[0]["transcript"] = text
-                await self._send_transcription(item.item_id, text)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - a failed transcript must not end the session
@@ -3737,11 +4026,17 @@ class RealtimeSession:
 
             manager = self.registry.model_manager
             asr_found = False
-            if manager is not None:
+            problem = await self._asr_ready()
+            if problem is not None:
+                await self._transcription_failed(_user_item_id, problem)
+            if manager is not None and problem is None:
                 # input_audio_transcription.model picks the loaded ASR model (else the
                 # first one); .language goes to engines that take a language hint.
                 _tr = self.session.input_audio_transcription or {}
                 _want = _tr.get("model")
+                _resolve = getattr(manager, "resolve_model_id", None)
+                if _want and callable(_resolve):
+                    _want = _resolve(_want) or _want
                 _entries = sorted(
                     manager.list_entries(),
                     key=lambda e: bool(_want) and getattr(e, "model_id", None) != _want,
@@ -3754,30 +4049,39 @@ class RealtimeSession:
                             entry.engine.transcribe
                         ):
                             _kw["language"] = _tr["language"]
-                        transcript = await entry.engine.transcribe(tmp_path, **_kw)
-                        text = (
-                            transcript.get("text", "")
-                            if isinstance(transcript, dict)
-                            else str(transcript)
+                        item = ConversationItem(
+                            item_id=_user_item_id,
+                            item_type="message",
+                            role="user",
+                            content=[{"type": "text", "text": ""}],
                         )
-                        if text:
-                            item = ConversationItem(
-                                item_id=_user_item_id,
-                                item_type="message",
-                                role="user",
-                                content=[{"type": "text", "text": text}],
-                            )
+
+                        async def _announce(item=item):
+                            nonlocal _item_created
                             self.conversation.add_item(item)
                             _item_created = True
                             await self.send_event(
                                 events._event(
-                                    "conversation.item.created",
-                                    item=item.to_dict(),
+                                    "conversation.item.created", item=item.to_dict()
                                 )
                             )
-                            await self._send_transcription(item.item_id, text)
+
+                        text = await self._transcribe_with_deltas(
+                            _user_item_id,
+                            _asr_call(entry.engine.transcribe, tmp_path, _kw),
+                            _wav_seconds(tmp_path),
+                            first=_announce,
+                        )
+                        if text:
+                            item.content[0]["text"] = text
                         break
-            if not asr_found and not response_omni._omni_realtime_active(self.registry):
+            if problem is not None and not response_omni._omni_realtime_active(
+                self.registry
+            ):
+                pass  # already reported
+            elif not asr_found and not response_omni._omni_realtime_active(
+                self.registry
+            ):
                 # No transcribe-capable engine loaded — emit an error event so
                 # the client knows the audio buffer was committed but cannot be
                 # transcribed.
@@ -3852,13 +4156,16 @@ class RealtimeSession:
             from ..routers.omni import _get_omni_engine
 
             path = audio_codec._write_pcm16_wav(pcm, rate)
-            text = await _get_omni_engine(self.registry).transcribe(path)
+            text = await self._transcribe_with_deltas(
+                item.item_id,
+                _asr_call(_get_omni_engine(self.registry).transcribe, path, {}),
+                _wav_seconds(path),
+            )
             if not text:
                 return
             for part in item.content:
                 if isinstance(part, dict) and part.get("type") == "input_audio":
                     part["transcript"] = text
-            await self._send_transcription(item.item_id, text)
         except asyncio.CancelledError:
             raise
         except Exception as e:  # noqa: BLE001 - a failed transcript must not end the session
@@ -3914,6 +4221,7 @@ class RealtimeSession:
         self._reset_silero()
         if self._semantic is not None:
             self._semantic.reset()
+        await self._feed_live()  # drops the turn that was being spoken
         await self.send_event(events._event("input_audio_buffer.cleared"))
 
     async def _auto_commit_and_respond(

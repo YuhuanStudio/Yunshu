@@ -562,6 +562,7 @@ class OmniEngine:
         audio_path: str,
         max_new_tokens: int = 256,
         cancel: threading.Event | None = None,
+        on_text: Any = None,
     ) -> str:
         """The words spoken in ``audio_path``, from the Thinker that already hears audio (a driver row, no speech tap, no Talker)."""
         import mlx.core as mx
@@ -603,6 +604,8 @@ class OmniEngine:
             logits_processors=self._thinker_processors(),
         ):
             out.append(text.feed(int(t)))
+            if on_text is not None and out[-1]:
+                on_text(out[-1])
         out.append(text.finish())
         return "".join(out).strip()
 

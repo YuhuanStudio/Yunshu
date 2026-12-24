@@ -17,6 +17,7 @@ PAGE = """<!doctype html><meta charset=utf-8><title>webrtc</title><script>
 async function call() {
   const pc = new RTCPeerConnection({iceServers: []});
   const channel = pc.createDataChannel("oai-events");
+  console.log("page runs");
   const audio = new AudioContext(), tone = audio.createOscillator(), out = audio.createMediaStreamDestination();
   tone.connect(out); tone.start(); await audio.resume();
   pc.addTrack(out.stream.getAudioTracks()[0], out.stream);
@@ -32,9 +33,12 @@ async function call() {
       if (event.type === "session.updated") resolve();
     };
   });
+  console.log("audio ready " + audio.state);
   await pc.setLocalDescription(await pc.createOffer());
+  console.log("offer set, gathering " + pc.iceGatheringState);
   await new Promise((r) => pc.iceGatheringState === "complete" ? r()
     : pc.onicegatheringstatechange = () => pc.iceGatheringState === "complete" && r());
+  console.log("gathered");
   const form = new FormData();
   form.set("sdp", pc.localDescription.sdp);
   form.set("session", JSON.stringify({type: "realtime", model: "local", output_modalities: ["text"],
@@ -42,7 +46,9 @@ async function call() {
   const reply = await fetch("/v1/realtime/calls", {method: "POST", body: form});
   const sdp = await reply.text();
   if (!reply.ok) throw new Error(reply.status + " " + sdp);
+  console.log("answered " + reply.status);
   await pc.setRemoteDescription({type: "answer", sdp});
+  console.log("answer set");
   await done;
   await new Promise((r) => setTimeout(r, 1500));  // let the tone reach the server
   const offered = pc.localDescription.sdp.split("\\r\\n").filter((l) => l.startsWith("a=candidate")).map((l) => l.split(" ")[4]);
@@ -95,12 +101,22 @@ def main(argv: list[str]) -> int:
                 break
             asyncio.run(asyncio.sleep(0.1))
         with sync_playwright() as p:
+            # the full build: chromium-headless-shell 159 never returns from setLocalDescription here
             browser = p.chromium.launch(
-                args=["--autoplay-policy=no-user-gesture-required"]
+                channel="chromium",
+                args=[
+                    "--autoplay-policy=no-user-gesture-required",
+                ],
             )
+            print("browser up", flush=True)
             tab = browser.new_page()
+            # each step of the call, so a hang says where
+            tab.on("console", lambda m: print(f"page: {m.text}", flush=True))
             tab.goto(f"http://{address}:{port}/")
-            result = tab.evaluate("call()")
+            result = tab.evaluate(
+                "Promise.race([call(), new Promise((_, no) => setTimeout("
+                "() => no(new Error('the call did not finish in 40 s')), 40000))])"
+            )
             received = tab.evaluate("fetch('/heard').then(r => r.json())")["bytes"]
             browser.close()
         ok = (
