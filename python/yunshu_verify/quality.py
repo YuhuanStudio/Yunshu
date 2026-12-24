@@ -837,10 +837,14 @@ def check_noise(
         )
         for n in neutral
     }
+    # n-ulp changes one unit in 1/64 of the unpacked weights: another model, a little further from this checkpoint's exact result, not other arithmetic on the
+    # same one. It is a small real loss, so whether the rule refuses it says how sensitive the rule is, not whether it is right
+    lossy = {n: per.pop(n) for n in list(per) if n.startswith("n-ulp")}
     doc = dict(
         model=ctx.model.name,
         corpus=ctx.corpus_sha,
         base=base.arm.key,
+        changed_weights=qrule.noise_check(lossy)["arms"] if lossy else {},
         plan=ctx.plan_sha,
         at=time.strftime("%Y-%m-%d %H:%M:%S"),
         **qrule.noise_check(per),
@@ -860,6 +864,14 @@ def check_noise(
     for name, arm in doc["arms"].items():
         for line in near_limits(arm["paths"], "change", qrule):
             print(f"{line} [{name}]")
+    if lossy:
+        print("SMALL REAL LOSSES: one unit changed in 1/64 of the unpacked weights (not neutral; may FAIL)")  # fmt: skip
+    for name, arm in doc["changed_weights"].items():
+        worst = max(arm["paths"].items(), key=lambda x: x[1]["t"])
+        bad = [p for p, j in arm["paths"].items() if j["verdict"] == "FAIL"]
+        print(
+            f"  {name:18} largest t {worst[1]['t']:5.2f} ({worst[0]})   {'FAIL on ' + ','.join(bad) if bad else 'no FAIL'}"
+        )
     if not doc["perturbing"]:
         print(
             "INCONCLUSIVE: no neutral arm really perturbs this model (half of the tokens on most paths): its noise is unknown"

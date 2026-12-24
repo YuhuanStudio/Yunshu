@@ -2,6 +2,7 @@
 critical value -> verdict."""
 
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -116,6 +117,39 @@ def test_noise_check_and_controls_flow(tmp_path, capsys, monkeypatch):
         ref, dirs, "base", "base", "id", "base", "id", {}, qjudge, 60
     )
     assert all(c["identical"] for c in cmp.values())
+
+
+def test_an_arm_with_changed_weights_is_a_small_loss_and_not_noise(
+    tmp_path, capsys, monkeypatch
+):
+    """12-24: against the exact teacher n-ulp1 FAILed long_prefill by 10 %. It has other weights, so it is not neutral; other arithmetic still must not FAIL."""
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    kw = dict(variants=("id", "scale0985"), shifts={"scale0985": 0.06})
+    dirs = {"base": _arm(tmp_path, "base", ref, 0.01, 1, **kw)}
+    hurt = dirs["base"] / "A" / "scale0985"
+    monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
+    base = quality.ArmSpec("base", SimpleNamespace(key="base"), "base", {})
+    args = SimpleNamespace(boot=200, controls=False)
+
+    def check(name):
+        """``name`` has the damaged records, n-qsa-dense sound ones."""
+        for n in ("n-ulp1", "n-qsa-dense"):
+            dirs[n] = _arm(tmp_path / name, n, ref, 0.01, 12)
+        shutil.rmtree(dirs[name] / "A" / "id")
+        shutil.copytree(hurt, dirs[name] / "A" / "id")
+        arms = [quality.ArmSpec(n, SimpleNamespace(key="k"), "base", {}) for n in ("n-ulp1", "n-qsa-dense")]  # fmt: skip
+        code = quality.check_noise(args, ctx, ref, dirs, base, arms, [], qjudge, qrule)
+        return code, json.loads(quality.noise_file(ctx).read_text())
+
+    code, doc = check("n-ulp1")
+    out = capsys.readouterr().out
+    assert code == 0 and doc["ok"], out
+    assert "n-ulp1" in doc["changed_weights"] and "n-ulp1" not in doc["arms"]
+    assert "SMALL REAL LOSSES" in out and "FAIL on" in out.split("SMALL REAL LOSSES")[1]
+    code, doc = check("n-qsa-dense")
+    assert code == quality.EXIT["INCONCLUSIVE"] and not doc["ok"]
 
 
 def test_arms_that_do_not_differ_say_nothing_about_noise(tmp_path, capsys, monkeypatch):
