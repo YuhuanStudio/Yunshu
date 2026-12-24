@@ -103,7 +103,6 @@ class RequestTracker:
         work = getattr(info, "work", None) or current_class.get() or WorkClass()
         gen.cancel_event.work = work  # type: ignore[attr-defined]
         gen.cancel_event.subagent = getattr(info, "subagent", False)  # type: ignore[attr-defined]
-        gen.cancel_event.whole_reply = whole_reply.get()  # type: ignore[attr-defined]
         if info is not None:
             try:
                 # X-Yunshu-Cache-Store: off. The engines read it from the cancel event they

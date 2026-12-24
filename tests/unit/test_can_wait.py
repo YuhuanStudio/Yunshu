@@ -34,6 +34,7 @@ def presence(monkeypatch):
     for module in (work_scheduler, vbr, x_yunshu):
         monkeypatch.setattr(module, "PRESENCE", fresh)
     monkeypatch.setattr(work_scheduler, "TURN_POLL_S", 0.005)
+    monkeypatch.setattr(vbr, "MOVE_EVERY_S", 0.0)
     return fresh
 
 
@@ -152,6 +153,78 @@ def test_without_room_for_the_copy_the_row_runs_on_and_moves_later(runner, monke
     long.cancel_event.work.change(0)
     drive(runner)
     assert (long.stats.generated, chat.stats.generated) == (3, 5)
+
+
+def test_the_queued_tokens_of_all_are_out_before_a_row_is_moved(runner, monkeypatch):
+    """The move may fail; a token read for it and not handed out is missing in the middle of somebody's reply."""
+    from yunshu_engine.round_driver.driver import Event
+
+    long, chat = job(runner, 5), job(runner, 5)
+    drive(runner)
+    runner.driver.queued = [Event(chat, 77, None, None)]
+    out = []
+
+    def broken(self, handle, to):
+        out.extend(x[0] for x in list(chat.out.queue))
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(FakeDriver, "hand_over", broken)
+    long.cancel_event.work.lower("user")
+    drive(runner)
+    assert out == [101, 77]
+
+
+def test_a_device_failure_in_a_move_ends_nobody(runner, monkeypatch):
+    long, chat = job(runner, 5), job(runner, 5)
+    drive(runner)
+
+    def broken(self, handle, to):
+        rows = [r for r in self.rows if r[0].handle is handle]
+        self.rows = [r for r in self.rows if r not in rows]
+        to.recovery.paused += [SimpleNamespace(req=r[0], row=r) for r in rows]
+        raise RuntimeError("[METAL] Command buffer execution failed: Caused GPU Timeout Error")  # fmt: skip
+
+    monkeypatch.setattr(FakeDriver, "hand_over", broken)
+    long.cancel_event.work.lower("user")
+    drive(runner, 9)
+    assert len(runner.driver.recovery.seen) == 1  # the rows beside it are brought back
+    assert long.stats.generated == chat.stats.generated == 5
+
+
+def test_a_client_that_changes_it_at_every_step_moves_it_once_a_second(
+    runner, monkeypatch
+):
+    monkeypatch.setattr(vbr, "MOVE_EVERY_S", 60.0)
+    moves = []
+    real = FakeDriver.hand_over
+    monkeypatch.setattr(FakeDriver, "hand_over", lambda self, h, to: moves.append(1) or real(self, h, to))  # fmt: skip
+    long, chat = job(runner, 30), job(runner, 12)
+    drive(runner)
+    for i in range(10):
+        long.cancel_event.work.change(-1 if i % 2 == 0 else 0)
+        drive(runner)
+    assert len(moves) == 1
+    drive(runner, 40)
+    assert long.stats.generated == 30 and chat.stats.generated == 12
+
+
+def test_the_time_it_stood_still_is_no_speed_of_its_own(runner, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(vbr.time, "perf_counter", lambda: now[0])
+    long, chat = job(runner, 4), job(runner, 3)
+
+    def tick(n):
+        for _ in range(n):
+            drive(runner)
+            now[0] += 1.0
+
+    tick(2)
+    long.cancel_event.work.lower("user")
+    tick(4)
+    st = long.stats
+    assert st.generated == 4 and chat.stats.generated == 3
+    assert st.itl_max == 1.0 and st.stood_s == 1.0
+    assert st.decode_s == 3.0 and st.t_last - st.t_first == 4.0
 
 
 def test_a_failed_move_fails_that_request_alone(runner, monkeypatch):
@@ -385,7 +458,9 @@ def test_its_owner_and_the_admin_change_it_and_nobody_else(world, live, presence
     assert world.ask("owner", **{"class": "interactive"}).status_code == 200
     assert not live.background
     assert world.ask("admin", **{"class": "background"}).status_code == 200
-    assert live.background
+    assert live.background and live.reason == "admin"
+    assert world.ask("owner", **{"class": "interactive"}).status_code == 403
+    assert live.background, "what the admin asked is not its client's to lift"
 
 
 def test_what_a_key_made_background_only_an_admin_lifts(world, live):

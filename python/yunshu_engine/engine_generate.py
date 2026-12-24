@@ -20,13 +20,11 @@ import mlx.core as mx
 
 from . import (
     answer_now,
-    engagement,
     next_turn,
 )
 from .engine_media import _request_temp_files
 from .exceptions import EngineStoppedError
 from .memory_admission import (
-    BackgroundYieldedError,
     MemoryAdmissionError,
     memory_limit_error,
     metal_oom_refusal,
@@ -352,30 +350,7 @@ class GenerateMixin:
             if orphan_key is _UNSET
             else orphan_key
         )
-        if getattr(cancel_event, "whole_reply", False):
-            return self._whole_reply(msgs, cancel_event, key, kwargs)
         return self._adoptable_stream(msgs, cancel_event, key, kwargs)
-
-    async def _whole_reply(
-        self, msgs, cancel_event, key, kwargs: dict
-    ) -> AsyncIterator[RequestOutput]:
-        """A reply its client gets in one piece: nothing leaves before it is complete, so a background run (it may have
-        become one meanwhile) that gave its memory to an interactive request starts again and the client (and its token
-        account) sees one reply."""
-        while True:
-            outs: list[RequestOutput] = []
-            async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
-                self._adoptable_stream(msgs, cancel_event, key, kwargs)
-            ) as stream:
-                async for out in stream:
-                    outs.append(out)
-            failure = memory_limit_error(str(outs[-1].error or "")) if outs else None
-            if not isinstance(failure, BackgroundYieldedError):
-                break
-            engagement.count("background_reply_restarted")
-            self._num_requests_processed -= 1  # still the same request
-        for out in outs:
-            yield out
 
     async def _adoptable_stream(
         self, msgs, cancel_event, key, kwargs: dict

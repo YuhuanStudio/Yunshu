@@ -611,7 +611,7 @@ def live_decode_rate(info: RequestInfo, now: float | None = None) -> float | Non
     t0, g0 = samples[0]
     if now - t0 < 0.5:
         if st.t_last > st.t_first:
-            return float((st.generated - 1) / (st.t_last - st.t_first))
+            return float((st.generated - 1) / max(st.decode_s, 1e-6))
         return None
     return float(max(st.generated - g0, 0) / (now - t0))
 
@@ -775,7 +775,12 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         else None
     )
     t_last = st.t_last if st is not None and st.t_last else end
-    decode_s = (t_last - t_first) if t_first is not None else None
+    # (the time it stood still for other requests is no speed of its own)
+    decode_s = (
+        max(0.0, t_last - t_first - getattr(st, "stood_s", 0.0))
+        if t_first is not None
+        else None
+    )
     # An adopted orphan replays tokens decoded before this request arrived; they are no speed.
     live_tokens = (completion_tokens or 0) - int(getattr(st, "replayed", 0) or 0)
     decode_tps = (

@@ -2118,35 +2118,74 @@ class RoundDriver:
             int(self.batch.moving_bytes(r)) for r in self.rows if r.req.handle is handle
         )
 
-    def hand_over(self, handle: Any, to: RoundDriver) -> list[Event]:
-        """A row goes on in ``to``, another driver of the same model, exactly where it is: in its prompt or in its reply.
-        Returns the tokens of steps that were queued on the device and had to be read first (of any row)."""
-        events: list[Event] = []
-        for driver in (self, to):
-            if any(r.ahead is not None for r in driver.rows):
-                events += driver._settle_ahead()
-            driver._finish_join()
-        row = next((r for r in self.rows if r.req.handle is handle), None)
-        if row is None:
-            return events  # it ended with the queued step
+    def settle(self) -> list[Event]:
+        """Between two steps: read out what is queued on the device, so that a row may leave or come. Hand the tokens out before
+        anything else is done with the rows. A failure in it is a failed step."""
+
+        def work() -> list[Event]:
+            events = (
+                self._settle_ahead()
+                if any(r.ahead is not None for r in self.rows)
+                else []
+            )
+            self._finish_join()
+            return events
+
+        return self._guarded(work)
+
+    def hand_over(self, handle: Any, to: RoundDriver) -> bool:
+        """A row goes on in ``to``, another driver of the same model, exactly where it is: in its prompt or in its reply. Both
+        drivers have been settled. False: not now, a failure noted meanwhile comes first. A move that fails leaves the row
+        paused in ``to``, without device state, and raises."""
+        if self.recovery.move(handle, to.recovery):
+            return True
+        row = next(r for r in self.rows if r.req.handle is handle)
         if row.apc is not None:
             self.flush_checkpoints([row.apc])
-        if row.hslot is not None and self.head is not None:
-            self.head.hand_over(row, to.head)
-            if row.hslot is None:
-                # the head lagged behind the reply: the row goes on without drafts
-                row.drafting, row.draft_dev, row.nd = False, None, 0
-                fallbacks.record("hand_over_without_head", "head state incomplete")
-        self.batch.hand_over(row, to.batch)
+        if self.recovery.late is not None or to.recovery.late is not None:
+            return False
+        try:
+            if row.hslot is not None and self.head is not None:
+                self.head.hand_over(row, to.head)
+                if row.hslot is None:
+                    # the head lagged behind the reply: the row goes on without drafts
+                    row.drafting, row.draft_dev, row.nd = False, None, 0
+                    fallbacks.record("hand_over_without_head", "head state incomplete")
+            self.batch.hand_over(row, to.batch)
+            self._part_with(row, to)
+            mx.eval(*to.live_kv_arrays())
+        except Exception:
+            for driver in (self, to):
+                driver._drop_state(row)
+            to.recovery.take_in(row)
+            raise
+        engagement.count("row_hand_over")
+        return True
+
+    def _part_with(self, row: _Row, to: RoundDriver) -> None:
         if self.copy_rows is not None:
             self.copy_rows.drop([row])  # read anew from the row's own tokens
         self.rows = [r for r in self.rows if r is not row]
         to.rows.append(row)
         if (lazy := self._lazy_ids.pop(id(row), None)) is not None:
             to._lazy_ids[id(row)] = lazy
-        mx.eval(*to.live_kv_arrays())
-        engagement.count("row_hand_over")
-        return events
+        if self.recovery.trying is row:
+            self.recovery.trying = None
+
+    def _drop_state(self, row: _Row) -> None:
+        """Everything this driver keeps for ``row``, wherever a move that failed has left it."""
+        self.rows = [r for r in self.rows if r is not row]
+        self._lazy_ids.pop(id(row), None)
+        if any(r is row for r in self.batch.rows):
+            self.batch.leave([row])
+        if self.head is not None and any(r is row for r in self.head.rows):
+            self.head.leave([row])
+        if self.dflash is not None:
+            self.dflash.leave([row])
+        if self.copy_rows is not None:
+            self.copy_rows.drop([row])
+        if self.recovery.trying is row:
+            self.recovery.trying = None
 
     def _release(self, gone: list[_Row]) -> None:
         """Drop rows' slots in the decode batch and the head's."""
@@ -2665,6 +2704,16 @@ class RoundDriver:
 
     def step(self) -> list[Event]:
         stall_reporter.beat()
+
+        def work() -> list[Event]:
+            self.recovery.resume()
+            return self._step_impl()
+
+        return self._guarded(work)
+
+    def _guarded(self, work: Callable[[], list[Event]]) -> list[Event]:
+        """Run ``work`` as a step: a device failure in it, or one noted since the last step, brings the rows back
+        (``recovery.py``)."""
         self.failed, self._emitted, self._prefill_rows = [], [], []
         for row in [r for r in self.rows if r.broken]:
             # a failed window could not be undone (the decode set's mark): it must not be stepped again
@@ -2678,8 +2727,7 @@ class RoundDriver:
         try:
             self.recovery.inside = True
             self.recovery.raise_late()  # of work since the last step
-            self.recovery.resume()
-            return self._step_impl()
+            return work()
         except Exception as exc:
             return self.recovery.recover(exc, self._emitted)
         finally:

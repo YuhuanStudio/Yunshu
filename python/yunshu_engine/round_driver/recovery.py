@@ -253,10 +253,15 @@ class Recovery:
             d._flush_pending([row.apc])  # it goes on from as far as it got
         self._pause(row, why)
 
-    def give_way(self) -> bool:
-        """Between two steps: pause one row, for a request of another driver that goes first. False: there is none."""
+    def give_way(self, handle: Any = None) -> bool:
+        """Between two steps: pause one row (that of ``handle``), for a request of another driver that goes first. False:
+        there is none."""
         d = self.driver
-        rows = [r for r in d.rows if not r.finished]
+        rows = [
+            r
+            for r in d.rows
+            if not r.finished and (handle is None or r.req.handle is handle)
+        ]
         if not rows:
             return False
         row = self._victim(rows, True)
@@ -267,10 +272,20 @@ class Recovery:
             d.head.leave([row])
         if d.copy_rows is not None:
             d.copy_rows.drop([row])
-        self._pause(row, "a request that goes first needs its memory")
+        self._pause(row, "a request that goes first needs its memory", failed=False)
         return True
 
-    def _pause(self, row: _Row, why: str) -> None:
+    def take_in(self, row: _Row) -> None:
+        """``row`` lost its device state on the way here from another driver: it starts again in the place it has left."""
+        self._forget(row)
+        row.paused, row.paused_at = True, time.monotonic()
+        row.waiting_since = row.waiting_since or row.paused_at
+        self.paused.append(row)
+        self.room += 1
+        self._waits(row, "starts again: it could not be moved")
+
+    def _pause(self, row: _Row, why: str, *, failed: bool = True) -> None:
+        """``failed``: a step did; such a pause counts against the row (``_must_end``)."""
         logger.warning(
             "a request is paused after %d tokens, %d go on: %s",
             row.generated,
@@ -281,7 +296,7 @@ class Recovery:
         if self.driver.dflash is not None:
             self.driver.dflash.leave([row])
         self._forget(row)
-        row.pauses += 1
+        row.pauses += failed
         row.paused_at = time.monotonic()
         row.waiting_since = row.waiting_since or row.paused_at
         row.paused = True
@@ -381,7 +396,8 @@ class Recovery:
                 self._waits(row, None)
                 self._restart(row)
                 self.unsettled = []
-            elif now - row.waiting_since > PAUSED_MAX_S:
+            elif d.yields_to is None and now - row.waiting_since > PAUSED_MAX_S:
+                # (work that waits for others does so without a limit)
                 self.paused.remove(row)
                 d._release([row])
                 late = MemoryBusyError(

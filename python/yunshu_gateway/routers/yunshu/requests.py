@@ -96,12 +96,14 @@ async def change_request(
     work, _ = found
     if body.work != work.name:
         if body.work == "background":
-            work.lower("user")
+            # what an admin asks of somebody else's request is not for its client to lift
+            mine = found[1] is None or found[1] == resolve_actor(request)
+            work.lower("user" if mine else "admin")
         elif work.reason != "user" and not is_admin(request):
-            # a client can only lower itself: what its key or its header said is not for it to lift
+            # a client can only lower itself: what its key, its header or an admin said is not for it to lift
             raise HTTPException(
                 status_code=403,
-                detail="only an admin can make this request interactive: its API key or its header made it background",
+                detail="only an admin can make this request interactive: its API key, its header or an admin made it background",
             )
         else:
             work.change(POLICY.INTERACTIVE_PRIORITY)

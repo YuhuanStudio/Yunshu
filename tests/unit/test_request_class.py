@@ -353,80 +353,7 @@ def test_video_job_counts_as_interactive_only_when_it_is(
     assert not PRESENCE.interactive_present()
 
 
-# ── replies nobody has seen yet ─────────────────────────────────────────
-
-
-def _engine_that_yields(times):
-    """GenerateMixin over scripted runs: the first ``times`` give their memory up after one token."""
-    from yunshu_engine.engine_generate import GenerateMixin
-    from yunshu_engine.memory_admission import BackgroundYieldedError, refusal_text
-    from yunshu_engine.request import RequestOutput
-
-    class Engine(GenerateMixin):
-        model_name = "m"
-        _num_requests_processed = 0
-        _total_reasoning_tokens = 0
-        runs = 0
-
-        async def _generate_stream_impl(self, messages, cancel_event, **kw):
-            self.runs += 1
-            yield RequestOutput(
-                request_id="r", new_text=f"run{self.runs} ", completion_tokens=1
-            )
-            if self.runs <= times:
-                yield RequestOutput(
-                    request_id="r",
-                    finished=True,
-                    finish_reason="error",
-                    error=refusal_text(BackgroundYieldedError("needed", 30)),
-                )
-                return
-            yield RequestOutput(
-                request_id="r",
-                new_text="end",
-                finished=True,
-                finish_reason="stop",
-                completion_tokens=2,
-            )
-
-    return Engine()
-
-
-@pytest.mark.parametrize("grace", ["0", "120"])
-def test_a_whole_background_reply_starts_again_unseen(monkeypatch, grace):
-    """The client, and the token account that reads the same stream, see one reply."""
-    import threading
-
-    monkeypatch.setenv("YUNSHU_ORPHAN_GRACE_SECONDS", grace)
-    engine = _engine_that_yields(2)
-    event = threading.Event()
-    event.work, event.whole_reply = WorkClass(-1), True
-
-    async def main():
-        return [o async for o in engine.generate_stream(prompt="x", cancel_event=event)]
-
-    outs = asyncio.run(main())
-    assert "".join(o.new_text for o in outs) == "run3 end"
-    assert [o.completion_tokens for o in outs] == [1, 2]
-    assert engine.runs == 3 and engine._num_requests_processed == 1
-
-
-def test_a_streamed_background_reply_ends_with_the_retryable_error():
-    import threading
-
-    from yunshu_engine.memory_admission import MemoryBusyError, memory_limit_error
-
-    engine = _engine_that_yields(1)
-    event = threading.Event()
-    event.work, event.whole_reply = WorkClass(-1), False
-
-    async def main():
-        return [o async for o in engine.generate_stream(prompt="x", cancel_event=event)]
-
-    outs = asyncio.run(main())
-    error = memory_limit_error(outs[-1].error)
-    assert isinstance(error, MemoryBusyError) and error.retry_after_s == 30
-    assert engine.runs == 1
+# ── replies whose client has left ───────────────────────────────────────
 
 
 def test_an_interactive_retry_does_not_adopt_a_background_generation(monkeypatch):
@@ -434,7 +361,12 @@ def test_an_interactive_retry_does_not_adopt_a_background_generation(monkeypatch
     import threading
 
     monkeypatch.setenv("YUNSHU_ORPHAN_GRACE_SECONDS", "120")
-    engine = _engine_that_yields(0)
+    from yunshu_engine.engine_generate import GenerateMixin
+
+    class Engine(GenerateMixin):
+        model_name = "m"
+
+    engine = Engine()
     chat, background = threading.Event(), threading.Event()
     background.work = WorkClass(-1)
     params = {"temperature": 0.0}
