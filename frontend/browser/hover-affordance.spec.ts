@@ -117,7 +117,8 @@ const ring = (i: number) => ({
   t: T - i * 7,
   path: "/v1/chat/completions",
   model: "org/qwen-mlx",
-  status: i % 5 === 0 ? 500 : 200,
+  // two errors: more within a minute raise an alert that comes and goes during the audit
+  status: i === 5 || i === 10 ? 500 : 200,
   finish_reason: "stop",
   stream: true,
   t0_wall: T - 10 - i * 7,
