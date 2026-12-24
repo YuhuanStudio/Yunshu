@@ -254,22 +254,29 @@ SCORED_PREFILL = {
     "shortcold": "short_cold",
     "shortturn": "short_turn",
     "shortagain": "short_restore",
+    "handcold": "hand_cold",
+    "handadopt": "hand_adopt_prefill",
+    "handdisk": "hand_disk_prefill",
 }
 SCORED_DECODE = {
     "plain": "decode",
     "rows": "rows",
     "long": "long_decode",
     "spec": "spec",
+    "longspec": "long_spec",
     "apc": "apc_decode",
     "apclong": "apc_long_decode",
     "apcssd": "apc_ssd_decode",
-    "apcshare": "apc_shared_decode",
     "shortcold": "short_cold_decode",
     "shortturn": "short_turn_decode",
     "shortagain": "short_restore_decode",
     "shortreject": "short_reject_decode",
     "shortbusy": "short_busy_decode",
     "shortafter": "short_after_decode",
+    "handseed": "hand_seed",
+    "handserve": "hand_serve",
+    "handadopt": "hand_adopt",
+    "handdisk": "hand_disk",
 }
 
 
@@ -293,13 +300,15 @@ class RowTap:
         """The next window's draft: the true continuation, or that with one wrong token (``qask.wrong_draft``)."""
         widths = self.req["spec_widths"]
         turn = self.step + (self.cut if self.wrong else 0)
+        # on the long windows every second draft is the true text: whole windows and windows that are taken back in turn
+        wrong = self.wrong or (self.path == "long_spec" and self.step % 2 == 1)
         self.step += 1
         k = min(widths[turn % len(widths)] - 1, len(self.forced) - 1 - self.i - 1)
         self.keep = None
         if k <= 0:
             return []
         out = self.forced[self.i + 1 : self.i + 1 + k]
-        if self.wrong:
+        if wrong:
             from kldcap import qask  # the server runs this file as a script
 
             out, self.keep = qask.wrong_draft(
@@ -334,6 +343,8 @@ def install(
     install_chunk(rec)
     install_no_replay(rec)
     install_eviction_count(rec)
+    install_removal_count(rec)
+    install_slow_writes(rec)
     apply_mode(mode, rec)
     return rec
 
@@ -398,7 +409,7 @@ def install_no_replay(rec: Recorder) -> None:
     original = replay.lookup
 
     def lookup(*args, **kwargs):
-        if rec.plan.group().startswith("short"):
+        if rec.plan.group().startswith(("short", "hand")):
             rec.note("replays_refused")
             return None
         return original(*args, **kwargs)
@@ -407,20 +418,53 @@ def install_no_replay(rec: Recorder) -> None:
 
 
 def install_eviction_count(rec: Recorder) -> None:
-    """How many checkpoints the cache dropped from memory (``ram_evictions``): the busy server's proof that its budget was too small."""
-    from yunshu_engine import apc_manager
+    """How many checkpoints the cache dropped from memory (``ram_evictions``): the busy server's proof that its budget was too small. The table is the
+    one the manager builds (``_exact_cache``): the first version wrapped a class of ``apc_manager`` nothing uses any more and read 0 (1223-140225)."""
+    from yunshu_engine.cache_observation import ObservedCache
 
-    table = getattr(apc_manager, "_SpillingDict", None)
-    if table is None:
-        return  # an older tree: the busy server's check then fails its capture
-    original = table.popitem
+    original = ObservedCache.popitem
 
     def popitem(self, *args, **kwargs):
         out = original(self, *args, **kwargs)
         rec.note("ram_evictions")
         return out
 
-    table.popitem = popitem
+    ObservedCache.popitem = popitem
+
+
+def install_removal_count(rec: Recorder) -> None:
+    """Rows taken out of the batch before their reply ended, and how far they were (``removed_in_prompt``, ``removed_in_reply``). The engine's own ``cancel``
+    counter also counts requests that never got a row."""
+    from yunshu_engine.round_driver import driver as rd
+
+    original = rd.RoundDriver.remove
+
+    def remove(self, handle, *args, **kwargs):
+        for row in self.rows:
+            if row.req.handle is handle and not row.finished:
+                rec.note("removed_in_reply" if row.generated else "removed_in_prompt")
+        return original(self, handle, *args, **kwargs)
+
+    rd.RoundDriver.remove = remove
+
+
+def install_slow_writes(rec: Recorder) -> None:
+    """The handover cell: a checkpoint's disk write starts ``qhand.SLOW_WRITE`` seconds late, so the next request always meets it unfinished."""
+    import time
+
+    from yunshu_engine.apc_manager import SpillDiskStore
+
+    original = SpillDiskStore._write_payload
+
+    def write(self, *args, **kwargs):
+        if rec.plan.group().startswith("hand") and threading.current_thread().name.startswith("apc-disk-"):  # fmt: skip
+            from kldcap import qhand
+
+            rec.note("slow_writes")
+            time.sleep(qhand.SLOW_WRITE)
+        return original(self, *args, **kwargs)
+
+    SpillDiskStore._write_payload = write
 
 
 def install_chunk(rec: Recorder) -> None:
@@ -435,8 +479,9 @@ def install_chunk(rec: Recorder) -> None:
             default.update(chunk=self.chunk, idle=self.idle_budget)
         req = rec.plan.recording()
         chunk = (req or {}).get("chunk")
-        self.chunk = int(chunk) if chunk else default["chunk"]
-        self.idle_budget = int(chunk) if chunk else default["idle"]
+        usual = getattr(rec, "chunk", None)  # the arm ``n-chunk``: every other prompt
+        self.chunk = int(chunk or usual or default["chunk"])
+        self.idle_budget = int(chunk or usual or default["idle"])
         return original(self, *a, **kw)
 
     rd.RoundDriver._prefill_step = step
@@ -597,6 +642,44 @@ def flip_ulps(x, seed: int, share: float = 1 / 64):
     return mx.bitwise_xor(x.view(mx.uint16), hit.astype(mx.uint16)).view(x.dtype)
 
 
+def _dump_hyper_connections(
+    rec: Recorder, layers: tuple[int, ...], spans: int = 4
+) -> None:
+    """The first ``spans`` prompt spans of 2,048 rows, as they are served: ``hc-<layer>-<module>-<span>.npz`` (bf16 as uint16)."""
+    import mlx.core as mx
+
+    names: dict[int, str] = {}
+    seen: dict[str, int] = {}
+
+    def index(lm):
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+
+        for i in layers:
+            for n in ("attn_hyper_connection", "mlp_hyper_connection"):
+                names[id(getattr(lm.model.layers[i], n))] = f"{i}-{n}"
+        cls = qwen4_first_module("language").Qwen4ExpGatedResidual
+        original = cls.__call__
+
+        def called(self, hyper_input):
+            out = original(self, hyper_input)
+            name = names.get(id(self))
+            k = seen.get(name, 0) if name else spans
+            if hyper_input.shape[1] == 2048 and k < spans and rec.plan.group() == "long":  # fmt: skip
+                seen[name] = k + 1
+                got = dict(input=hyper_input, mixed=out[0], injection=out[2])
+                mx.eval(got)
+                np.savez(
+                    rec.outdir / f"hc-{name}-{k}.npz",
+                    **{a: np.array(b.view(mx.uint16)) for a, b in got.items()},
+                )
+                rec.note("hyper_connections_dumped")
+            return out
+
+        cls.__call__ = called
+
+    _lm_of_first_prefill(index)
+
+
 def _lm_of_first_prefill(fn):
     """Run ``fn(language_model)`` once, at the first prompt segment (the model is loaded and converted by then)."""
     from yunshu_engine.arch.qwen35 import forward as fwd
@@ -630,6 +713,17 @@ def apply_mode(mode: str, rec: Recorder) -> None:
         from yunshu_engine.kernels import ragged_attention as ra
 
         ra.CHUNK = int(arg or name[len("n-ragged") :] or 128)
+    elif name == "n-chunk":
+        rec.chunk = int(arg)  # read by ``install_chunk``
+    elif name == "n-hc-stock":
+        # upstream's hyper-connection loop in the place of the three-dispatch one (the hook asks ``install`` when the model is loaded)
+        from yunshu_engine.arch.qwen4.kernels import hc_prefill
+
+        hc_prefill.install = lambda: False
+    elif name == "x-hc-dump":
+        # ``n-hc-stock`` that also writes what upstream's hyper-connections were given and returned (scripts/research/hc_exactness.py)
+        apply_mode("n-hc-stock", rec)
+        _dump_hyper_connections(rec, tuple(int(x) for x in arg.split(",")))
     elif name == "n-lanesk":
         from yunshu_engine.blocks import linear as lin
 
