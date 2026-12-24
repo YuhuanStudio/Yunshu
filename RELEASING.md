@@ -141,10 +141,10 @@ Keep the next draft under `[Unreleased]` until a maintainer cuts the release.
 Use this order (including headings with no changes):
 
 1. One paragraph explaining what users gain and which package contains it.
-2. `### Highlights`: 3–6 short bullets, user benefit first; link every measured
-   number to a dated benchmark and identify its workload.
-3. `### Upgrade notes / breaking changes`: commands or configuration users must
+2. `### Upgrade notes / breaking changes`: commands or configuration users must
    change, changed defaults, errors, cache invalidation and removed settings.
+3. `### Highlights`: 3–6 short bullets, user benefit first; link every measured
+   number to a dated benchmark and identify its workload.
 4. `### Performance`: machine, checkpoint, metric/workload, before → after,
    source link. Separate cold, repeated and follow-up TTFT from decode speed.
 5. `### Added`, `### Changed`, `### Fixed`, `### Security`: one or two lines per
