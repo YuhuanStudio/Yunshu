@@ -78,8 +78,9 @@ def save_state(path: Path, cache, length: int) -> None:
     import mlx.core as mx
     import numpy as np
 
-    got = {}
+    got, kinds = {}, set()
     for name, a in arrays_of(cache).items():
+        kinds.add(f"{name.split('.', 1)[1]} {a.dtype}")
         if (
             a.ndim >= 3
             and name.split(".")[2] in ("keys", "values")
@@ -88,6 +89,7 @@ def save_state(path: Path, cache, length: int) -> None:
             a = a[:, :, :length]
         got[name] = a.astype(mx.float32) if mx.issubdtype(a.dtype, mx.floating) else a
     mx.eval(got)
+    print(f"stored as {sorted(kinds)}", flush=True)
     np.savez(path, **{k: np.array(v) for k, v in got.items()})
 
 
@@ -298,6 +300,12 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
     def recurrent(cache, dtype):
         m.cast([c for c in cache if not hasattr(c, "keys")], dtype)
 
+    def convolution(cache, dtype):
+        """Only the last inputs of the GDN's convolution: the engine keeps the recurrence itself in fp32."""
+        for c in cache:
+            if not hasattr(c, "keys") and c.cache[0] is not None:
+                c.cache = [m.to(c.cache[0], dtype), *c.cache[1:]]
+
     def fp32(store=(), plain=True):
         """The prompt in fp32; the state a checkpoint keeps goes through bf16 where ``store`` says so."""
 
@@ -309,6 +317,8 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
                     kv(cache, bf)
                 if "recurrent" in store:
                     recurrent(cache, bf)
+                if "convolution" in store:
+                    convolution(cache, bf)
                 m.cast(cache, fp)
 
             return m.prompt(q, cuts, turn)
@@ -347,6 +357,7 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
         "the same, K/V stored in bf16": fp32(("kv",)),
         "the same, GDN state stored in bf16": fp32(("recurrent",)),
         "the same, both stored in bf16": fp32(("kv", "recurrent")),
+        "the same, K/V and convolution in bf16": fp32(("kv", "convolution")),
         "bf16, last 32 in fp32": tail(32),
         "bf16, last 64 in fp32": tail(64),
         "bf16, last 256 in fp32": tail(256),
@@ -368,12 +379,20 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
             ("experts", "ple", "attention"),
         ]
     }
+    # the cheap alternative: bf16 but these
+    for some in (
+        ("gdn", "hyper"),
+        ("gdn", "hyper", "residual"),
+        ("gdn", "hyper", "residual", "ple"),
+        ("hyper", "residual"),
+    ):
+        but[f"bf16 but {' + '.join(some)}"] = tuple(sorted(ALL - set(some)))
 
     def without(classes):
         """fp32 with these classes left in bf16: what need not be rewritten, and what the class costs."""
 
         def go(q, cuts):
-            m.set(classes, plain=("gdn",))
+            m.set(classes, plain=("gdn",) if "gdn" not in classes else ())
 
             def turn(cache, k, of):
                 kv(cache, bf)
@@ -381,7 +400,7 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
                 if "attention" in classes:
                     kv(cache, bf)
                 if "gdn" in classes:
-                    recurrent(cache, bf)
+                    convolution(cache, bf)
 
             return m.prompt(q, cuts, turn)
 
@@ -423,7 +442,7 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
     text = (text * (33000 // len(text) + 1))[:33000]
     ways = {"bf16": (ALL, ()), "fp32": ((), ("gdn",))}
     if parts:
-        ways = {k: (b, ("gdn",)) for k, b in but.items()}
+        ways = {k: (b, ("gdn",) if "gdn" not in b else ()) for k, b in but.items()}
     if not tf32:
         ways["fp32, exact GDN"] = ((), ())
     cost: dict = {}
@@ -461,6 +480,124 @@ def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
     (out / f"whole-cost-{label}.json").write_text(json.dumps(cost, indent=1))
     print(f"peak {m.mx.get_peak_memory() / 1e9:.1f} GB", flush=True)
     print("DONE", flush=True)
+    return 0
+
+
+def handover(model: str, out: Path, tf32: bool) -> int:
+    """What the hand-over from an fp32 prompt to a bf16 decode loses, over the next ``STEPS`` tokens, and what an fp32 GDN costs in the decode.
+
+    40 tool prompts; the tokens are the exact greedy answer, given one by one. The run without ``tf32`` writes the exact answer first."""
+    import time
+
+    import numpy as np
+    from mixed_precision import ALL, Mixed
+    from tool_prompts import prompts
+
+    steps, kept = 24, 1024
+    m = Mixed(model, tf32=tf32)
+    mx = m.mx
+    bf, fp = mx.bfloat16, mx.float32
+    suite = [
+        (p["id"], m.ids(p["tools"], p["question"]))
+        for p in [*prompts()[:80:4], *prompts()[80::4]]
+    ]
+    gdn = ALL - {"gdn"}
+    first = {
+        "exact prompt": lambda: m.set(),
+        "TF32 prompt": lambda: m.set((), plain=("gdn",)),
+        "bf16 prompt": lambda: m.set(ALL),
+    }
+    # (classes in bf16 while decoding, GDN in fp32, arrays of the GDN state that go through bf16)
+    then = {
+        "decode in bf16, state all bf16": (ALL, (), (0, 1)),
+        "decode in bf16, recurrence fp32 (the engine today)": (ALL, (), (0,)),
+        "decode in bf16 but the GDN": (gdn, ("gdn",), ()),
+    }
+
+    def hand(cache, low, narrow):
+        for c in cache:
+            if hasattr(c, "keys"):
+                m.cast([c], bf if low else fp)
+            else:
+                c.cache = [
+                    m.to(v, bf if low and i in narrow else fp)
+                    if i < 2 and v is not None
+                    else v
+                    for i, v in enumerate(c.cache)
+                ]
+
+    def follow(last, cache, tokens):
+        """Log-probs before each of ``tokens`` [len, V]; the greedy answer is made when ``tokens`` is None."""
+        rows, made = [last[0]], []
+        for i in range(steps):
+            t = (
+                int(tokens[i])
+                if tokens is not None
+                else int(mx.argmax(rows[-1]).item())
+            )
+            made.append(t)
+            if i + 1 < steps:
+                rows.append(m.logprobs(m.lm(mx.array([[t]]), cache=cache))[0, -1])
+                mx.eval(rows[-1])
+        return mx.stack(rows), made
+
+    keep = out / "handover-exact.npz"
+    truth = dict(np.load(keep)) if tf32 else {}
+    if not tf32:
+        for pid, q in suite:
+            m.set()
+            lp, made = follow(*m.prompt(q), None)
+            ids = mx.argpartition(-lp, kept, axis=-1)[:, :kept]
+            truth[f"{pid}/ids"], truth[f"{pid}/tokens"] = np.array(ids), np.array(made)
+            truth[f"{pid}/lp"] = np.array(mx.take_along_axis(lp, ids, axis=-1))
+        np.savez(keep, **truth)
+    table = {}
+    for a, start_with in first.items():
+        if a == ("exact prompt" if tf32 else "TF32 prompt"):
+            continue
+        for b, (low, plain, narrow) in then.items():
+            per = {}
+            for pid, q in suite:
+                start_with()
+                last, cache = m.prompt(q)
+                m.set(low, plain=plain)
+                hand(cache, low, narrow)
+                lp, _ = follow(last, cache, truth[f"{pid}/tokens"])
+                got = np.array(
+                    mx.take_along_axis(lp, mx.array(truth[f"{pid}/ids"]), axis=-1)
+                )
+                want = truth[f"{pid}/lp"]
+                p = np.exp(want)
+                rest, other = 1 - p.sum(-1), np.maximum(1 - np.exp(got).sum(-1), 1e-12)
+                tail = np.where(
+                    rest > 1e-7, rest * np.log(np.maximum(rest, 1e-12) / other), 0
+                )
+                per[pid] = ((p * (want - got)).sum(-1) + tail).tolist()
+            table[f"{a}, {b}"] = per
+            v = np.array(list(per.values()))
+            state = next(c for c in cache if not hasattr(c, "keys")).cache
+            print(
+                f"{a}, {b:52} KL first token {v[:, 0].mean():.4f} | second {v[:, 1].mean():.4f} | tokens 2 to {steps} mean {v[:, 1:].mean():.4f} median {np.median(v[:, 1:]):.5f} | state at the end {state[0].dtype} {state[1].dtype}",
+                flush=True,
+            )
+            (out / f"handover-{'tf32' if tf32 else 'fp32'}.json").write_text(
+                json.dumps(table)
+            )
+    text = (suite[-1][1] * 8)[:1024]
+    for b, (low, plain, narrow) in then.items():
+        times = []
+        for _ in range(3):
+            m.set(ALL)
+            _, cache = m.prompt(text)
+            m.set(low, plain=plain)
+            hand(cache, low, narrow)
+            token = mx.array([[text[0]]])
+            t0 = time.perf_counter()
+            for _ in range(64):
+                mx.eval(m.lm(token, cache=cache).logits)
+            times.append((time.perf_counter() - t0) / 64 * 1e3)
+        print(f"{b}: {min(times):.2f} ms a token (stock kernels, one row)", flush=True)
+    print(f"peak {mx.get_peak_memory() / 1e9:.1f} GB\nDONE", flush=True)
     return 0
 
 
@@ -824,6 +961,8 @@ def served(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
     rows = [r for r in rows if r["tree"] != label]
     answers: dict = {}
     for case, before in CASES.items():
+        if os.environ.get("FT_ONLY", case) != case:
+            continue
         srv, home = start(model, tree, out, f"{label}-{case}")
         try:
             here = dict(tree=label, case=case)
@@ -971,6 +1110,8 @@ def main() -> int:
             "whole",
             "whole-tf32",
             "parts",
+            "handover",
+            "handover-tf32",
             "sample",
             "suite",
             "served",
@@ -989,6 +1130,8 @@ def main() -> int:
         return read(a.out)
     if a.what == "ways":
         return ways(a.model, a.out)
+    if a.what in ("handover", "handover-tf32"):
+        return handover(a.model, a.out, a.what == "handover-tf32")
     if a.what in ("whole", "whole-tf32", "parts"):
         return whole(a.model, a.out, a.what != "whole", a.what == "parts")
     if a.what in ("sample", "suite"):
