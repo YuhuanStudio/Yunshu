@@ -1,10 +1,14 @@
-"""Keep stray English words out of Chinese prose (a user option, off by default).
+"""Keep stray English words and Simplified characters out of Chinese answers (a user option, off by default).
 
 Qwen4 writes an ordinary English word into Chinese answers on its own (the stock implementation and an 8-bit
 checkpoint do too, SPEC-93). When the last visible character of the answer is Chinese and the answer is in plain
 prose, a lower-case Latin word token that the prompt never used gets ``penalty`` subtracted from its logit. Names
 (capitalised), units after digits, code, math, tool calls, thinking and words the prompt uses are untouched; a
 request with a schema or grammar does not get the processor.
+
+The same model also writes Simplified characters into Traditional Chinese answers. For a prompt written in
+Traditional Chinese, tokens holding a Simplified-only character (in neither Big5) lose the same amount anywhere in
+the answer text, except characters the prompt itself has.
 
 The processor reads only the row's token context, so it applies to every row of a speculative window exactly as to
 the serial step, and drafting stays on.
@@ -27,6 +31,38 @@ _TAGS = {
     "<tool_call>": ("tool", True),
     "</tool_call>": ("tool", False),
 }
+
+
+def _encodes(ch: str, codec: str) -> bool:
+    try:
+        ch.encode(codec)
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def simplified_only(ch: str) -> bool:
+    """In the mainland character set and in neither Big5: a form Traditional Chinese does not write."""
+    return (
+        "\u4e00" <= ch <= "\u9fff"
+        and _encodes(ch, "gb2312")
+        and not _encodes(ch, "cp950")
+        and not _encodes(ch, "big5hkscs")
+    )
+
+
+def traditional_only(ch: str) -> bool:
+    return (
+        "\u4e00" <= ch <= "\u9fff"
+        and _encodes(ch, "cp950")
+        and not _encodes(ch, "gb2312")
+    )
+
+
+def writes_traditional(text: str) -> bool:
+    """The prompt is written in Traditional Chinese (a few such characters, and more of them than Simplified ones)."""
+    trad = sum(map(traditional_only, text))
+    return trad >= 3 and trad > sum(map(simplified_only, text))
 
 
 class Region:
@@ -90,8 +126,9 @@ class Region:
                 # a token may hold part of a multi-byte character; those are Chinese far more often than not
                 self.cjk = ch == "�" or _CJK.match(ch) is not None
 
-    def prose(self) -> bool:
-        return self.cjk and not (
+    def text_of_answer(self) -> bool:
+        """Plain answer text: outside code, math, tool calls and thinking."""
+        return not (
             self.tick
             or self.fence
             or self.inline
@@ -101,6 +138,10 @@ class Region:
             or self.tool
         )
 
+    def prose(self) -> bool:
+        """Answer text whose last visible character is Chinese."""
+        return self.cjk and self.text_of_answer()
+
 
 class _Vocabulary:
     """Per tokenizer: the text of each token and the tokens that start an English word."""
@@ -109,10 +150,15 @@ class _Vocabulary:
         self._decode = tokenizer.decode
         self._text: dict[int, str] = {}
         self.words: dict[int, str] = {}
+        self.simplified: dict[
+            int, frozenset[str]
+        ] = {}  # tokens holding a Simplified-only character
         for i in sorted(tokenizer.get_vocab().values()):
             piece = self.text(i)
             if _WORD.match(piece):
                 self.words[i] = piece.lstrip(" ")
+            elif found := frozenset(filter(simplified_only, piece)):
+                self.simplified[i] = found
 
     def text(self, token: int) -> str:
         got = self._text.get(token)
@@ -141,11 +187,19 @@ class ChineseEnglishGuard:
         self.vocab = vocabulary(tokenizer)
         prompt = [int(t) for t in prompt_ids]
         self.start = len(prompt)
+        text = tokenizer.decode(prompt)
         used: set[str] = set()
-        for word in _WORDS.findall(tokenizer.decode(prompt).lower()):
+        for word in _WORDS.findall(text.lower()):
             used.update(word[:n] for n in range(3, len(word) + 1))
         self.banned = [i for i, w in self.vocab.words.items() if w not in used]
-        self._index: Any = None
+        # Simplified characters are lowered for a Traditional Chinese request, except those the prompt itself has
+        quoted = set(text)
+        self.foreign = (
+            [i for i, chars in self.vocab.simplified.items() if not chars <= quoted]
+            if writes_traditional(text)
+            else []
+        )
+        self._index: dict[str, Any] = {}
         self._seen = self.start
         self.region = Region()
         # a prompt that ends inside <think> (the generation prompt opened it) starts the answer in thinking
@@ -169,16 +223,25 @@ class ChineseEnglishGuard:
         return out
 
     def follow_context(self, context: list[int], logits: Any, extra: Any = ()) -> Any:
-        if not self.state(context, extra).prose() or not self.banned:
-            return logits
-        import mlx.core as mx
+        region = self.state(context, extra)
+        groups = []
+        if region.prose():
+            groups.append(("banned", self.banned))
+        if self.foreign and region.text_of_answer():
+            groups.append(("foreign", self.foreign))
+        for name, ids in groups:
+            if not ids:
+                continue
+            index = self._index.get(name)
+            if index is None:
+                import mlx.core as mx
 
-        if self._index is None:
-            vocab = int(logits.shape[-1])
-            self._index = mx.array(
-                [i for i in self.banned if i < vocab], dtype=mx.uint32
-            )
-        return logits.at[..., self._index].add(-self.penalty)
+                vocab = int(logits.shape[-1])
+                index = self._index[name] = mx.array(
+                    [i for i in ids if i < vocab], dtype=mx.uint32
+                )
+            logits = logits.at[..., index].add(-self.penalty)
+        return logits
 
     def __call__(self, tokens: Any, logits: Any) -> Any:
         return self.follow_context([int(t) for t in tokens.tolist()], logits)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Stray English words in Chinese answers with the guard off and on: rate, harm on code, speed (B-505).
+"""Stray English words and Simplified characters in Traditional Chinese answers with the guard off and on: rate,
+harm on code, speed (B-505).
 
 One ``yunshu serve`` of this tree (HOME outside the output folder, loopback). The prompts are the SPEC-93 set plus
 code requests written here; every arm is one request field. With the guard off, the logprobs tell how far below the
@@ -76,6 +77,25 @@ def stray_words(text: str) -> list[str]:
     return [a or b for a, b in STRAY.findall(masked)]
 
 
+def _encodes(ch: str, codec: str) -> bool:
+    try:
+        ch.encode(codec)
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def simplified(text: str) -> int:
+    """Characters of the mainland set that neither Big5 has (the guard's own rule, so the count is checkable)."""
+    return sum(
+        "\u4e00" <= c <= "\u9fff"
+        and _encodes(c, "gb2312")
+        and not _encodes(c, "cp950")
+        and not _encodes(c, "big5hkscs")
+        for c in text
+    )
+
+
 def gaps(logprobs: list[dict]) -> list[float]:
     """At each English word token taken right after Chinese text: best Chinese alternative minus the word, in nats."""
     out, previous = [], ""
@@ -104,7 +124,8 @@ def summary(rows: list[dict]) -> str:
             speeds = [r["tps"] for r in cell if r["tps"]]
             lines.append(
                 f"penalty {arm:>4} {kind:5s} answers {len(cell)}  with a stray word {sum(bool(r['stray']) for r in cell)}"
-                f"  words {sum(len(r['stray']) for r in cell)}  tok/s {statistics.median(speeds) if speeds else 0:.1f}"
+                f"  words {sum(len(r['stray']) for r in cell)}  with a simplified character {sum(bool(r['simplified']) for r in cell)}"
+                f"  characters {sum(r['simplified'] for r in cell)}  tok/s {statistics.median(speeds) if speeds else 0:.1f}"
                 f"  drafted {sum(r['drafted'] or 0 for r in cell)} accepted {sum(r['accepted'] or 0 for r in cell)}"
             )
     base = {
@@ -210,6 +231,7 @@ def main() -> int:
                         "index": index,
                         "answer": answer,
                         "stray": stray_words(answer),
+                        "simplified": simplified(answer),
                         "gaps": gaps(
                             (choice.get("logprobs") or {}).get("content") or []
                         ),

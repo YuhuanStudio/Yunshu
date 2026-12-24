@@ -137,3 +137,27 @@ def test_the_guard_is_off_unless_asked(monkeypatch):
     assert settings.get("YUNSHU_CHINESE_ENGLISH_PENALTY") == 0.0
     monkeypatch.setenv("YUNSHU_CHINESE_ENGLISH_PENALTY", "8")
     assert settings.get("YUNSHU_CHINESE_ENGLISH_PENALTY") == 8.0
+
+
+def test_simplified_and_traditional_characters_are_told_apart():
+    assert all(map(zh_guard.simplified_only, "这对传说简压数频")) and not any(
+        map(zh_guard.simplified_only, "這於處對傳機說于机台中文")
+    )
+    assert zh_guard.writes_traditional("請說明這個電路的運作")
+    assert not zh_guard.writes_traditional("请说明这个电路的运作")
+    assert not zh_guard.writes_traditional("Explain the circuit.")
+
+
+def test_simplified_tokens_are_lowered_only_for_a_traditional_prompt():
+    class Han(Tokens):
+        PIECES = [*Tokens.PIECES, "請說明這個", "这", "请说明这个"]
+
+    tok = Han()
+    traditional = zh_guard.ChineseEnglishGuard(tok, [tok.id("請說明這個")], 5.0)
+    assert [tok.PIECES[i] for i in traditional.foreign] == ["这", "请说明这个"]
+    quoting = zh_guard.ChineseEnglishGuard(
+        tok, [tok.id("請說明這個"), tok.id("这")], 5.0
+    )
+    assert [tok.PIECES[i] for i in quoting.foreign] == ["请说明这个"]
+    simple = zh_guard.ChineseEnglishGuard(tok, [tok.id("请说明这个")], 5.0)
+    assert simple.foreign == []

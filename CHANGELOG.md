@@ -81,7 +81,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
-- Chinese answers without stray English words (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
+- Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
 
 - A guided first run: with no model on disk, `yunshu setup` offers the tested starter models that fit this Mac by number, the recommended one as the default; `yunshu model starters` marks it and judges by the engine's memory plan, and `GET /v1/yunshu/starters` serves the console.
 

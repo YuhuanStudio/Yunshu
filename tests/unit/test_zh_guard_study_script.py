@@ -33,3 +33,7 @@ def test_gap_is_read_only_at_a_word_taken_after_chinese():
         },
     ]
     assert mod.gaps(entries) == [1.5]
+
+
+def test_simplified_characters_are_counted():
+    assert mod.simplified("这是繁體，對於處理。") == 1
