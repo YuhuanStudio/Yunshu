@@ -39,18 +39,18 @@ class Engine:
 @pytest.fixture
 def mac(monkeypatch):
     """16 GiB for models and requests (``--max-memory``); the Mac itself has plenty unless ``host`` says less."""
-    state = SimpleNamespace(used=0, late=0, host=100 * GB, slow=0.0, gone=[])
+    state = SimpleNamespace(used=0, late=0, cached=0, host=100 * GB, slow=0.0, gone=[])
     ledger = MemoryLedger(
         read=lambda: HostMemory(128 * GB, state.host, 0, 1),
         working_set=lambda: None,
         active_bytes=lambda: state.used,
-        footprint=lambda: state.used + state.late,
+        footprint=lambda: state.used + state.late + state.cached,
         submit=lambda fn: fn(),
     )
     monkeypatch.setattr(
         ledger, "ceiling_free", lambda: CEILING - state.used - state.late
     )
-    monkeypatch.setattr(ledger, "reclaimable_bytes", lambda: 0)
+    monkeypatch.setattr(ledger, "reclaimable_bytes", lambda: state.cached)
     ledger.admission()._ceiling_free = ledger.ceiling_free
     ledger.admission().reserve = GB
     monkeypatch.setattr(MemoryLedger, "HOLD_MAX_S", 1.0)
@@ -614,6 +614,44 @@ def test_what_does_not_come_back_is_waited_for_a_moment_only(
     assert 0.25 < time.monotonic() - t < 1.5
 
 
+@ways
+def test_freed_heap_is_given_back_before_a_request_is_refused(mac, way, monkeypatch):
+    """The allocator keeps freed pages until it is asked for them: waiting alone brings nothing."""
+    mac.add("mine", 6 * GB)
+    mac.add("other", 4 * GB, pinned=True)
+    mac.late = 3 * GB
+    monkeypatch.setattr(
+        memory_ledger, "return_freed_heap", lambda: setattr(mac, "late", 0)
+    )
+    assert asyncio.run(_with_manager(mac, way(mac, 5 * GB))) == 6 * GB
+
+
+@ways
+def test_mlxs_own_cache_is_no_memory_on_its_way(mac, way):
+    """It is counted as free already: what does not fit beside it is refused at once."""
+    mac.add("mine", 6 * GB)
+    mac.add("other", 7 * GB, pinned=True)
+    mac.cached = 3 * GB
+    t = time.monotonic()
+    with pytest.raises(MemoryAdmissionError):
+        asyncio.run(_with_manager(mac, way(mac, 5 * GB)))
+    assert time.monotonic() - t < 0.6
+
+
+def test_a_load_gives_back_the_heap_its_files_left(monkeypatch):
+    """After the files are read, and before anyone reads the memory for the load's own request."""
+    seen = []
+    monkeypatch.setattr(memory_ledger, "return_freed_heap", lambda: seen.append("heap"))
+    ledger = MemoryLedger(
+        read=lambda: HostMemory(128 * GB, 64 * GB, 0, 1),
+        working_set=lambda: None,
+        active_bytes=lambda: 0,
+    )
+    with ledger.loading("model:m", GB, lambda said: None) as lease:
+        lease.read(lambda: seen.append("read"))
+    assert seen == ["read", "heap"]
+
+
 def test_freed_heap_is_given_back():
     """The call is there on this macOS, and what it says is what the process loses."""
     import ctypes
@@ -652,13 +690,17 @@ def test_an_unload_ends_when_its_memory_is_back(monkeypatch):
                 0.3, lambda: held.__setitem__(0, 2 * GB)
             )
 
+    heap = []
+    monkeypatch.setattr(
+        model_manager, "return_freed_heap", lambda: heap.append(active[0])
+    )
     entry = manager._entries["m"]
     entry.is_loaded, entry.engine = True, Stops()
     left = []
     lease = SimpleNamespace(release=lambda: left.append(held[0]))
     entry.lease = lease
     assert asyncio.run(manager.unload_model("m"))
-    assert left == [2 * GB]
+    assert left == [2 * GB] and heap == [0]
 
 
 def test_nobody_uses_a_reading_from_before_an_unload():

@@ -596,9 +596,10 @@ class MemoryLedger:
         that this could cover is not final for ``SETTLE_S``."""
         if decision.limit_bytes is None or waited_s >= SETTLE_S:
             return False
+        # read before the heap goes back: what that call frees is what the request is asked again for
+        beyond = self._footprint() - self.reclaimable_bytes() - self.active_bytes()
         if waited_s <= 0:
             return_freed_heap()
-        beyond = self._footprint() - self.reclaimable_bytes() - self.active_bytes()
         return 0 < decision.short_bytes <= beyond
 
     def _until_models_go(
