@@ -20,7 +20,7 @@ sys.path.insert(0, str(HERE))
 
 LONG = " ".join(
     f"This is sentence number {i}, and it goes on long enough to take a while to say."
-    for i in range(1, 9)
+    for i in range(1, 25)
 )
 
 
@@ -86,7 +86,7 @@ def measure(httpx, connect, url, token, args, tts) -> dict:
                 client.post(url + path, json=body, timeout=stop_after_s)
             except httpx.TimeoutException:
                 return 0.0
-            raise RuntimeError("the whole-file request ended before it could be left")
+            return -1.0  # over before it could be left
         first = 0.0
         with client.stream("POST", url + path, json=body) as reply:
             reply.raise_for_status()
@@ -123,16 +123,17 @@ def measure(httpx, connect, url, token, args, tts) -> dict:
     idle_chat = [chat() for _ in range(args.reps + 2)]
     row: dict = {"idle_speech_ms": round(1000 * statistics.median(idle_speech))}
 
-    for name, stream, after_s in (
-        ("speech_stream", True, 1.0),
-        ("speech_file", False, 1.0),
-    ):
-        after = []
+    for name, stream in (("speech_stream", True), ("speech_file", False)):
+        after, over = [], 0
         for _ in range(args.reps):
-            speech(LONG, stop_after_s=after_s, stream=stream)
+            if speech(LONG, stop_after_s=0.5, stream=stream) < 0:
+                over += 1  # a fast model finished first: nothing to interrupt
+                continue
             after.append(speech("Hello there."))
             time.sleep(1)
-        row[name] = {"gpu_busy_after_ms": excess(after, idle_speech)}
+        row[name] = {"ended_before_the_interrupt": over}
+        if after:
+            row[name]["gpu_busy_after_ms"] = excess(after, idle_speech)
 
     for name, modality, trigger in (
         ("realtime_voice", ["audio"], "response.output_audio.delta"),
