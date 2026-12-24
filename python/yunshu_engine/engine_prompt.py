@@ -668,6 +668,32 @@ class PromptMixin:
         """Public form of ``_template_messages`` (routers must not read the private one)."""
         return self._template_messages(messages)
 
+    _parts_by_template: tuple[Any, bool] | None = None
+
+    def _template_wants_parts(self, apply: Callable[..., Any]) -> bool:
+        """Whether the chat template writes a message's text only when its content is a list of parts. Such a template
+        (Idefics3 / SmolVLM) renders a string content as nothing: the model was asked nothing at all."""
+        owner = getattr(apply, "__self__", apply)
+        # only a template that tells a part's type can want parts; a processor keeps its template on its tokenizer
+        source = getattr(owner, "chat_template", None) or getattr(
+            getattr(owner, "tokenizer", None), "chat_template", None
+        )
+        if not isinstance(source, str) or "type" not in source:
+            return False
+        if self._parts_by_template is not None and self._parts_by_template[0] is owner:
+            return self._parts_by_template[1]
+        mark = "yunshu-template-probe"
+        wants = False
+        try:
+            options = {"tokenize": False, "add_generation_prompt": True}
+            if mark not in apply([{"role": "user", "content": mark}], **options):
+                content = [{"type": "text", "text": mark}]
+                wants = mark in apply([{"role": "user", "content": content}], **options)
+        except Exception:  # noqa: BLE001 - a template that needs more than this renders as before
+            logger.debug("chat template probe failed", exc_info=True)
+        self._parts_by_template = (owner, wants)
+        return wants
+
     def _render_chat(
         self,
         apply: Callable[..., Any],
@@ -689,6 +715,13 @@ class PromptMixin:
             and isinstance(_last.get("content"), str)
             and _last["content"] != ""
         )
+        if self._template_wants_parts(apply):
+            clean = [
+                {**m, "content": [{"type": "text", "text": m["content"]}]}
+                if isinstance(m.get("content"), str)
+                else m
+                for m in clean
+            ]
         tpl_kwargs: dict = {"tokenize": False}
         if _is_prefill:
             tpl_kwargs["continue_final_message"] = True
