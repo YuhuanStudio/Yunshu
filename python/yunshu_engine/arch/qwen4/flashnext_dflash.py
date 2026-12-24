@@ -291,6 +291,8 @@ class FlashNextDFlash(DFlashBatch):
             )  # drop the forward's graph: the stash must not pin the step's cache buffers
             self._defer_ring(row, feats)
 
+    ROW_STATE: tuple[str, ...] = (*DFlashBatch.ROW_STATE, "_stash", "_pending")
+
     def __init__(self, model, draft, kv_format: str = "bf16"):
         if draft is None:
             raise ValueError(
@@ -506,15 +508,17 @@ class FlashNextDFlash(DFlashBatch):
             if count:
                 ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
             self.rings[id(row)] = ring
-            if self.copy_rows is None and (
-                depth := setting_depth(flashnext.COPY_DEPTH)
-            ):
-                # YUNSHU_SPEC_COPY_ROWS; the cap is the widest chain the verify is certified bit-equal to plain decode for
-                self.copy_rows = CopyRows(
-                    depth, sampled=True, label="Flash-Next DFlash"
-                )
-            row.slot = id(row)
-            self.rows.append(row)
+            self._open_copy_rows()
+            self._admit(row)
+
+    def _open_copy_rows(self) -> None:
+        if self.copy_rows is None and (depth := setting_depth(flashnext.COPY_DEPTH)):
+            # YUNSHU_SPEC_COPY_ROWS; the cap is the widest chain the verify is certified bit-equal to plain decode for
+            self.copy_rows = CopyRows(depth, sampled=True, label="Flash-Next DFlash")
+
+    def take(self, row) -> None:
+        self._lane_prev = None  # as at a join
+        super().take(row)
 
     # ── one step ─────────────────────────────────────────────────────────
     def step(self, driver) -> list[Event]:

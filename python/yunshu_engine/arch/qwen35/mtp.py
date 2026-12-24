@@ -158,6 +158,13 @@ class MTPHead:
             c.offset = int(row.n)
         return caches
 
+    def hand_over(self, row: Any, to: Any) -> None:
+        """The row's head state goes on in ``to``, the head of another driver of this model."""
+        row.mtp_cache = self.restore(row)
+        self.leave([row])
+        if row.mtp_cache is not None:
+            to.join([row])
+
     def leave(self, gone: list) -> None:
         ids = {id(r) for r in gone}
         for r in self.rows:

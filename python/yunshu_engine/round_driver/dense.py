@@ -372,6 +372,12 @@ class DenseBatch(DecodeSet):
             c.offset = int(row.n)
         row.cache = cache
 
+    def take(self, row: Any) -> None:
+        self.join([row])
+
+    def moving_bytes(self, row: Any) -> int:
+        return self._slot_moving_bytes(row)
+
     def leave(self, gone: list) -> None:
         self.close_windows(gone)
         ids = {id(r) for r in gone}

@@ -68,7 +68,7 @@ from .sampling_processors import (  # noqa: F401
 )
 from .serving.busy_time import BusyMeter
 from .serving.lease_scope import lease_scope_now
-from .serving.work_scheduler import POLICY, PRESENCE
+from .serving.work_scheduler import POLICY, PRESENCE, event_priority
 from .slice_host import SliceHost
 from .text_logit_processors import GeneratedTokenPenalty
 
@@ -1125,7 +1125,7 @@ class BatchRunner(SliceHost):
             seed=seed,
             cancel_event=cancel_event,
             stats=stats,
-            priority=getattr(cancel_event, "scheduling_priority", 0),
+            priority=event_priority(cancel_event),
             subagent=getattr(cancel_event, "subagent", False),
             cache_plan=prompt_cache_plan,
             cache_store=bool(getattr(cancel_event, "cache_store", True)),
@@ -1546,11 +1546,7 @@ class BatchRunner(SliceHost):
     def _admit_driver(self, job: _Job, use_apc: bool) -> None:
         from .round_driver.driver import Request
 
-        driver = self.driver
-        if POLICY.is_background(job.priority):
-            if self._background_driver is None:
-                self._background_driver = self._build_background_driver()
-            driver = self._background_driver
+        driver = self._driver_of(POLICY.is_background(job.priority))
         job.driver = driver
         driver.finish_hook = self._driver_store_decode
         # a grammar dead end fails this row, not the driver step (``_step_driver`` reads ``fault``)
@@ -1685,6 +1681,62 @@ class BatchRunner(SliceHost):
             job.contended = True
         self._driver_jobs[id(job)] = job
 
+    def _driver_of(self, background: bool) -> Any:
+        """The driver a new row of this class joins."""
+        if not background:
+            return self.driver
+        if self._background_driver is None:
+            self._background_driver = self._build_background_driver()
+        return self._background_driver
+
+    def _follow_classes(self) -> None:
+        """The user changed the class of a request (``WorkClass``): it counts from this slice on. A row moves to the other
+        driver as it is, so a reply that can wait stops at its last token and goes on from there. Where the copy of
+        its K/V has no room yet the row runs on in its driver and is asked again at the next slice."""
+        for job in self._pending:
+            job.priority = _priority_now(job)
+        for job in list(self._driver_jobs.values()):
+            job.priority = _priority_now(job)
+            source = job.driver
+            target = self._driver_of(POLICY.is_background(job.priority))
+            if source is target or not self._room_to_move(job):
+                continue
+            try:
+                events = source.hand_over(job, target)
+            except Exception as exc:
+                logger.exception("a request could not change its class")
+                fallbacks.record("row_hand_over_failed", repr(exc))
+                for driver in (source, target):
+                    driver.remove(job, failed=True)
+                self._driver_jobs.pop(id(job), None)
+                self._emit(job, exc)
+                continue
+            job.driver, target.finish_hook = target, self._driver_store_decode
+            self._vocab_owner = None  # the draft vocabulary follows the rows
+            logger.info(
+                "Request %s is %s now, after %d tokens",
+                job.stats.request_id,
+                POLICY.class_of(job.priority),
+                len(job.generated),
+            )
+            self._deliver(events)
+
+    def _room_to_move(self, job: _Job) -> bool:
+        need = job.driver.moving_bytes(job)
+        gate = self.__dict__.get("memory_gate")
+        if not need or gate is None or (free := gate.available()) is None:
+            return True
+        if need <= free:
+            return True
+        if not job.__dict__.get("_move_waits"):
+            job.__dict__["_move_waits"] = True
+            logger.info(
+                "Request %s changes its class when %.2f GiB are free",
+                job.stats.request_id,
+                need / (1 << 30),
+            )
+        return False
+
     def _fail_rows(self, driver: Any) -> None:
         """Answer the rows the driver ended alone (its failed prefill step); the others keep running."""
         for job, exc in getattr(driver, "failed", ()):
@@ -1710,7 +1762,7 @@ class BatchRunner(SliceHost):
             return
         events = []
         for driver in (self.driver, self._background_driver):
-            if driver is None or (primary and driver is self._background_driver):
+            if driver is None or (primary and not self._may_step(driver)):
                 continue
             vocab = getattr(self.drafter, "_draft_vocab", None)
             if (
@@ -1730,6 +1782,17 @@ class BatchRunner(SliceHost):
                 events.extend(driver.step())
             self._fail_rows(driver)
             self._note_driver_prefill(driver)
+        self._deliver(events)
+
+    def _may_step(self, driver: Any) -> bool:
+        """While interactive work is served, only a driver with an interactive row runs."""
+        return any(
+            j.driver is driver and not POLICY.is_background(j.priority)
+            for j in self._driver_jobs.values()
+        )
+
+    def _deliver(self, events: list) -> None:
+        """Hand the tokens of a driver's step to their requests."""
         faulted: set[int] = set()
         for event in events:
             job = event.handle
@@ -3639,6 +3702,7 @@ class BatchRunner(SliceHost):
         waiting: list[_Job] = []
         cancelled_pending: list[_Job] = []
         try:
+            self._follow_classes()
             with self._lock:
                 cancelled_pending = [j for j in self._pending if self._stopped(j)]
                 self._pending = [j for j in self._pending if not self._stopped(j)]
@@ -3659,7 +3723,10 @@ class BatchRunner(SliceHost):
                 selected_ids = {id(j) for j in pending}
                 self._pending = [j for j in self._pending if id(j) not in selected_ids]
                 for j in pending:
-                    if POLICY.is_background(j.priority):
+                    if (
+                        POLICY.is_background(j.priority)
+                        or j.stats.queue_reason == "background"
+                    ):
                         j.stats.queue_reason = j.stats.queue_detail = None
                 for j in self._pending:
                     if (behind := j.__dict__.get("_wait")) is not None:
@@ -4034,6 +4101,10 @@ def _stage_standing(group: Any, job: Any, caches: list, *, copy: bool = False) -
     offer((list(_keys(job)) + list(job.generated))[:n], rows, extra_hash=salt)
     logger.info("decode cache standing after its store: %d tokens", n)
     return True
+
+
+def _priority_now(job: _Job) -> int:
+    return event_priority(job.cancel_event, job.priority)
 
 
 @dataclass

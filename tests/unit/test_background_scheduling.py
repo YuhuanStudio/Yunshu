@@ -12,7 +12,7 @@ from tests.support.vlm_runner_batching_support import runner as _runner  # noqa:
 from yunshu_engine import batch_runner as vbr
 from yunshu_engine import memory_ledger
 from yunshu_engine.memory_admission import BackgroundYieldedError, MemoryBusyError
-from yunshu_engine.serving.work_scheduler import Presence
+from yunshu_engine.serving.work_scheduler import Presence, WorkClass
 from yunshu_gateway import admission
 
 
@@ -175,12 +175,11 @@ def test_tracker_transfers_priority_to_worker_event():
     from yunshu_engine.request_tracker import RequestTracker, current_request_info
     from yunshu_gateway.x_yunshu import RequestInfo
 
-    info = RequestInfo("i8", "POST", "/v1/chat/completions", scheduling_priority=-1)
+    info = RequestInfo("i8", "POST", "/v1/chat/completions", work=WorkClass(-1))
     token = current_request_info.set(info)
     try:
         generation = RequestTracker().register("i8-generation", "m")
-        assert generation.priority == -1
-        assert generation.cancel_event.scheduling_priority == -1
+        assert generation.cancel_event.work.background
     finally:
         current_request_info.reset(token)
 
@@ -218,7 +217,7 @@ def test_queue_position_does_not_put_agent_behind_title(monkeypatch):
     from yunshu_gateway.x_yunshu import RequestInfo, queue_snapshot, registry
 
     bg = RequestInfo(
-        "bg", "POST", "/v1/chat/completions", arrived=1, scheduling_priority=-1
+        "bg", "POST", "/v1/chat/completions", arrived=1, work=WorkClass(-1)
     )
     older = RequestInfo("older", "POST", "/v1/chat/completions", arrived=0)
     newer = RequestInfo("newer", "POST", "/v1/chat/completions", arrived=2)

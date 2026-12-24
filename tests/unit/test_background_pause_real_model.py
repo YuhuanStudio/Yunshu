@@ -19,6 +19,7 @@ mx = pytest.importorskip("mlx.core")
 
 from tests.support.dflash_dir import write_dflash_drafter
 from yunshu_engine import batch_runner as br
+from yunshu_engine.serving.work_scheduler import WorkClass
 from yunshu_verify import paths
 
 QWEN35, QWEN4 = "Qwen3.5-0.8B-MLX-bf16", "tiny/qwen4_moe"
@@ -35,7 +36,7 @@ def _checkpoint(name: str) -> Path | None:
 
 def _job(runner, ids, priority, **kw):
     event = threading.Event()
-    event.scheduling_priority = priority
+    event.work = WorkClass(priority)
     job = runner._new_job(ids, max_tokens=TOKENS, cancel_event=event, **kw)
     runner._submit(job)
     return job

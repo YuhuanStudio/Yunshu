@@ -33,7 +33,7 @@ from .memory_admission import (
     refusal_text,
 )
 from .request import RequestOutput
-from .serving.work_scheduler import POLICY
+from .serving.work_scheduler import event_background
 
 logger = logging.getLogger("yunshu_engine.engine")
 
@@ -327,7 +327,7 @@ class GenerateMixin:
 
         if settings.get("YUNSHU_ORPHAN_GRACE_SECONDS") <= 0:
             return None
-        if POLICY.is_background(getattr(cancel_event, "scheduling_priority", 0)):
+        if event_background(cancel_event):
             # an interactive retry must not wait for a row that pauses for it
             params = {**params, "class": "background"}
         return orphan_adoption.request_key(self.model_name, messages, params)
@@ -351,17 +351,16 @@ class GenerateMixin:
             if orphan_key is _UNSET
             else orphan_key
         )
-        if getattr(cancel_event, "whole_reply", False) and POLICY.is_background(
-            getattr(cancel_event, "scheduling_priority", 0)
-        ):
-            return self._whole_background_reply(msgs, cancel_event, key, kwargs)
+        if getattr(cancel_event, "whole_reply", False):
+            return self._whole_reply(msgs, cancel_event, key, kwargs)
         return self._adoptable_stream(msgs, cancel_event, key, kwargs)
 
-    async def _whole_background_reply(
+    async def _whole_reply(
         self, msgs, cancel_event, key, kwargs: dict
     ) -> AsyncIterator[RequestOutput]:
-        """A background reply its client gets in one piece: nothing leaves before it is complete, so a run that gave its
-        memory to an interactive request starts again and the client (and its token account) sees one reply."""
+        """A reply its client gets in one piece: nothing leaves before it is complete, so a background run (it may have
+        become one meanwhile) that gave its memory to an interactive request starts again and the client (and its token
+        account) sees one reply."""
         while True:
             outs: list[RequestOutput] = []
             async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime

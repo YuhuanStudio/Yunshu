@@ -108,6 +108,12 @@ class DecodeBatch(DecodeSet):
         )  # copies, not views of the batch lists
         row.cache = cache
 
+    def take(self, row: Any) -> None:
+        self.join([row])
+
+    def moving_bytes(self, row: Any) -> int:
+        return self._slot_moving_bytes(row)
+
     def leave(self, gone: list) -> None:
         """Drop rows (finished or cancelled) from the batch."""
         self.close_windows(gone)

@@ -29,6 +29,14 @@ class FakeDriver:
         self.removed.append(handle)
         self.rows = [r for r in self.rows if r[0].handle is not handle]
 
+    def moving_bytes(self, handle):
+        return 0
+
+    def hand_over(self, handle, to):
+        to.rows += [r for r in self.rows if r[0].handle is handle]
+        self.rows = [r for r in self.rows if r[0].handle is not handle]
+        return []
+
     def busy(self):
         return bool(self.rows)
 

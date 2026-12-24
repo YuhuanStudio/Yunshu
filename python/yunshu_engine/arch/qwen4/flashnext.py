@@ -1646,6 +1646,13 @@ class FlashNextHead:
             row.mtp_cache = None
         self.rows.extend(rows)
 
+    def hand_over(self, row: Any, to: Any) -> None:
+        """The row's head state goes on in ``to``, the head of another driver of this model."""
+        absorbed, row.mtp_cache = row.hn, self.caches[id(row)]
+        self.leave([row])
+        to.join([row])
+        row.hn = absorbed  # the cache may hold more: drafted positions the next step overwrites
+
     def leave(self, gone: list) -> None:
         ids = {id(r) for r in gone}
         for r in gone:

@@ -2068,6 +2068,42 @@ class RoundDriver:
         if self.dflash is not None:
             self.dflash.leave(gone)
 
+    def moving_bytes(self, handle: Any) -> int:
+        """The memory :meth:`hand_over` needs for this row beside what it holds."""
+        return sum(
+            int(self.batch.moving_bytes(r)) for r in self.rows if r.req.handle is handle
+        )
+
+    def hand_over(self, handle: Any, to: RoundDriver) -> list[Event]:
+        """A row goes on in ``to``, another driver of the same model, exactly where it is: in its prompt or in its reply.
+        Returns the tokens of steps that were queued on the device and had to be read first (of any row)."""
+        events: list[Event] = []
+        for driver in (self, to):
+            if any(r.ahead is not None for r in driver.rows):
+                events += driver._settle_ahead()
+            driver._finish_join()
+        row = next((r for r in self.rows if r.req.handle is handle), None)
+        if row is None:
+            return events  # it ended with the queued step
+        if row.apc is not None:
+            self.flush_checkpoints([row.apc])
+        if row.hslot is not None and self.head is not None:
+            self.head.hand_over(row, to.head)
+            if row.hslot is None:
+                # the head lagged behind the reply: the row goes on without drafts
+                row.drafting, row.draft_dev, row.nd = False, None, 0
+                fallbacks.record("hand_over_without_head", "head state incomplete")
+        self.batch.hand_over(row, to.batch)
+        if self.copy_rows is not None:
+            self.copy_rows.drop([row])  # read anew from the row's own tokens
+        self.rows = [r for r in self.rows if r is not row]
+        to.rows.append(row)
+        if (lazy := self._lazy_ids.pop(id(row), None)) is not None:
+            to._lazy_ids[id(row)] = lazy
+        mx.eval(*to.live_kv_arrays())
+        engagement.count("row_hand_over")
+        return events
+
     def _release(self, gone: list[_Row]) -> None:
         """Drop rows' slots in the decode batch and the head's."""
         if gone:

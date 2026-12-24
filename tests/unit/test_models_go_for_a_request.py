@@ -21,8 +21,7 @@ from yunshu_engine.memory_admission import (
 )
 from yunshu_engine.memory_ledger import Kind, MemoryLedger
 from yunshu_engine.model_manager import ModelManager, ModelType, lease_scope
-from yunshu_engine.request_tracker import current_priority
-from yunshu_engine.serving.work_scheduler import Presence
+from yunshu_engine.serving.work_scheduler import Presence, WorkClass, current_class
 
 GB = 1 << 30
 CEILING = 16 * GB
@@ -132,7 +131,7 @@ def _chat(mac, need, priority=0):
 
     async def work():
         event = threading.Event()
-        event.scheduling_priority = priority
+        event.work = WorkClass(priority)
         job = runner._new_job([1, 2, 3], max_tokens=2, cancel_event=event)
         # on the MLX thread there is no request context
         while await asyncio.to_thread(
@@ -215,11 +214,11 @@ def test_background_work_takes_no_model(mac, way):
     work = _chat(mac, need, priority=-1) if way == "chat" else _media(mac, need)
 
     async def main():
-        token = current_priority.set(-1)
+        token = current_class.set(WorkClass(-1))
         try:
             return await _with_manager(mac, work)
         finally:
-            current_priority.reset(token)
+            current_class.reset(token)
 
     t = time.monotonic()
     with pytest.raises(MemoryAdmissionError) as e:
@@ -459,11 +458,11 @@ def test_a_batch_does_not_read_a_model_there_is_no_room_for(mac, monkeypatch, wh
     reads, _ = _loads(mac, monkeypatch)
 
     async def main():
-        token = current_priority.set(-1)
+        token = current_class.set(WorkClass(-1))
         try:
             return await asyncio.wait_for(mac.manager.get_engine("new"), 1.6)
         finally:
-            current_priority.reset(token)
+            current_class.reset(token)
 
     if who == "idle":  # as a load of background work always did
         asyncio.run(main())
@@ -485,11 +484,11 @@ def test_a_batchs_load_takes_no_model_an_agent_is_expected_back_at(mac, monkeypa
     reads, _ = _loads(mac, monkeypatch, needs=4 * GB)
 
     async def main():
-        token = current_priority.set(-1)
+        token = current_class.set(WorkClass(-1))
         try:
             await mac.manager.get_engine("new")
         finally:
-            current_priority.reset(token)
+            current_class.reset(token)
 
     with pytest.raises(MemoryBusyError, match="'agents'"):
         asyncio.run(main())
@@ -549,13 +548,13 @@ def test_a_model_only_background_work_holds_gives_way_or_is_not_waited_for(
         )
 
     async def line():
-        token = current_priority.set(-1)
+        token = current_class.set(WorkClass(-1))
         try:
             with lease_scope():
                 mac.manager.hold_loaded(batch)
                 await ended.wait()
         finally:
-            current_priority.reset(token)
+            current_class.reset(token)
 
     async def main():
         task = asyncio.create_task(line())

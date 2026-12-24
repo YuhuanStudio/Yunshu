@@ -58,6 +58,16 @@ def _plain_guided(r) -> bool:
 
 
 class DFlashBatch(DecodeSet):
+    ROW_STATE: tuple[str, ...] = (
+        "stats",
+        "hidden",
+        "tails",
+        "walk_rows",
+        "rings",
+        "prebuilt",
+        "budgets",
+    )
+
     def __init__(self, model, draft, kv_format: str = "bf16"):
         self.kv_format = kv_format
         self._diag = dict(rounds=0, rows=0, s=0.0, nodes=0, used=0)
@@ -185,25 +195,33 @@ class DFlashBatch(DecodeSet):
             if count:
                 ring.append(self.draft, hidden, mx.array([count], dtype=mx.int32))
             self.rings[id(row)] = ring
-            from yunshu_engine.arch.qwen35.mtp_lane import copy_rows_for_model
-
-            copy_rows = copy_rows_for_model(self.lm)
-            if copy_rows >= DRIVER_MAX_ROWS:
-                # a lone row's copy round runs to the fast tree's width (the lane's
-                # rule); a pack clamps each step to DRIVER_MAX_ROWS (_step_rows_inner)
-                copy_rows = tree_verify.FAST_MAX_ROWS
-            # no gate on the 16-row lane flag (spec_install copy_wide_lane): copy stays on at 8-row geometries (lead 2026-11-28)
-            if copy_rows >= 3 and self.copy_rows is None:
-                # sampled and guided rows copy too: the tree verify compares through the keyed sampler / guide mask
-                self.copy_rows = CopyRows(
-                    copy_rows - 1,
-                    sampled=True,
-                    guided=True,
-                    tentative=15,
-                    label="DFlash",
-                )
+            self._open_copy_rows()
             self._admit(row)
             tree_verify.reserve_decode(row.cache, row.req.max_tokens + 32)
+
+    def _open_copy_rows(self) -> None:
+        from yunshu_engine.arch.qwen35.mtp_lane import copy_rows_for_model
+
+        copy_rows = copy_rows_for_model(self.lm)
+        if copy_rows >= DRIVER_MAX_ROWS:
+            # a lone row's copy round runs to the fast tree's width (the lane's
+            # rule); a pack clamps each step to DRIVER_MAX_ROWS (_step_rows_inner)
+            copy_rows = tree_verify.FAST_MAX_ROWS
+        # no gate on the 16-row lane flag (spec_install copy_wide_lane): copy stays on at 8-row geometries (lead 2026-11-28)
+        if copy_rows >= 3 and self.copy_rows is None:
+            # sampled and guided rows copy too: the tree verify compares through the keyed sampler / guide mask
+            self.copy_rows = CopyRows(
+                copy_rows - 1,
+                sampled=True,
+                guided=True,
+                tentative=15,
+                label="DFlash",
+            )
+
+    def take(self, row) -> None:
+        if self.can_draft:
+            self._open_copy_rows()
+        self._admit(row)
 
     # -- WindowTransaction (blocks/speculative.py): the verify forward's result is the open window --------
     # -- the open window of a row (DecodeSet): (tree verify result, prepared replay outputs or None) ---------

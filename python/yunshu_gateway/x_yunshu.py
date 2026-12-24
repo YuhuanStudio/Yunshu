@@ -53,7 +53,12 @@ from typing import TYPE_CHECKING, Any, cast
 from yunshu_engine import settings
 from yunshu_engine.engine_clock import busy_sink
 from yunshu_engine.request_tracker import current_request_id, current_request_info
-from yunshu_engine.serving.work_scheduler import POLICY
+from yunshu_engine.serving.work_scheduler import (
+    POLICY,
+    PRESENCE,
+    WorkClass,
+    current_class,
+)
 
 from . import modality_metrics
 from .draft_watch import watch as draft_watch
@@ -227,14 +232,9 @@ class RequestInfo:
     # None when nothing was.
     context_policy: dict | None = None
     # Generations in flight (this one included) when it was admitted; serve log only.
-    scheduling_priority: int = 0
-    # why it is background ("key", "header" or the recognized client request); None: interactive
-    background_reason: str | None = None
+    work: WorkClass = field(default_factory=WorkClass)
     # a client's subagent sent it: admitted after other waiting interactive requests (``Policy.admission_order``)
     subagent: bool = False
-    presence: Any = field(
-        default=None, repr=False
-    )  # counts as interactive work until released
     concurrency_start: int = 0
     # The token budget when the prompt left less room than max_tokens asked for
     # (``token_budget.TokenBudget.report``); None when the request fit.
@@ -285,12 +285,6 @@ class RequestInfo:
     def actor(self) -> str | None:
         """Who made the request (``owner`` or ``key:<id>``); None until the auth layer has run."""
         return (self.scope_state or {}).get("actor")
-
-    def lower_to_background(self, reason: str) -> None:
-        self.scheduling_priority = POLICY.BACKGROUND_PRIORITY
-        self.background_reason = reason
-        if self.presence is not None:
-            self.presence.leave()
 
 
 # Identifies this process: a reader that follows the finished-request ring by sequence number
@@ -455,6 +449,29 @@ def cancel_by_id(request_id: str) -> str | None:
     return "cancelling"
 
 
+def work_of(request_id: str) -> tuple[WorkClass, str | None] | None:
+    """The class object and the actor of a live request of any kind, by its ``X-Request-Id`` (or the engine's id)."""
+    from yunshu_engine.request_tracker import get_request_tracker
+
+    if (info := registry.get(request_id)) is not None:
+        return info.work, info.actor
+    if (call := modality_metrics.ledger.get(request_id)) is not None:
+        return call.work, call.actor
+    if (gen := get_request_tracker().get(request_id)) is not None:
+        return gen.cancel_event.work, gen.owner  # type: ignore[attr-defined]
+    return None
+
+
+def waits_for_interactive(work: WorkClass) -> dict[str, str]:
+    """Why a background request stands still now, whatever it was doing; empty when it does not."""
+    if not work.background or not PRESENCE.interactive_present():
+        return {}
+    return {
+        "queue_reason": "background",
+        "queue_detail": "waits until no interactive request is served",
+    }
+
+
 # ── queue / progress ────────────────────────────────────────────────────
 
 
@@ -497,7 +514,7 @@ def queue_snapshot(info: RequestInfo) -> tuple[int, float]:
         if i is not info
         and (i.stats is None or not i.stats.t_first)  # a decoding request is not ahead
         and POLICY.is_ahead(
-            info.scheduling_priority, info.arrived, i.scheduling_priority, i.arrived
+            info.work.priority, info.arrived, i.work.priority, i.arrived
         )
     ]
     wait = sum(_remaining_prefill_s(i.stats) for i in ahead)
@@ -515,12 +532,16 @@ def recent_rates(window_s: float = 300.0) -> dict[str, float | None]:
 
 
 def progress_payload(info: RequestInfo) -> dict:
-    """Live state of one request: queued / prefill (with tokens, %, ETA) / decode."""
+    """Live state of one request: queued / prefill (with tokens, %, ETA) / decode, and why it stands still if it does."""
+    return {**_progress(info), **waits_for_interactive(info.work)}
+
+
+def _progress(info: RequestInfo) -> dict:
     now = time.perf_counter()
     st = info.stats
     out: dict[str, Any] = {
         "request_id": info.request_id,
-        "class": POLICY.class_of(info.scheduling_priority),
+        "class": info.work.name,
         "elapsed_s": round(now - info.arrived, 2),
     }
     if st is None:
@@ -793,7 +814,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         "model": served_model(
             info.registry, getattr(info.gen, "model", None) or info.model
         ),
-        "class": POLICY.class_of(info.scheduling_priority),
+        "class": info.work.name,
         "reasons": {
             "cache": getattr(st, "cache_reason", None),
             "spec": _spec_reason(st),
@@ -1067,7 +1088,7 @@ def _note_reply(info: RequestInfo, stats: dict) -> None:
         manager is None
         or model is None
         or stats.get("cancelled")
-        or POLICY.is_background(info.scheduling_priority)
+        or info.work.background
     ):
         return
     manager.note_reply(
@@ -1345,11 +1366,14 @@ class YunshuExtensionsMiddleware:
                 return
         tokens = [
             (current_request_id, current_request_id.set(request_id)),
+            (current_class, current_class.set(info.work)),
             (_scope_state, _scope_state.set(info.scope_state)),
         ]
         call = None
         if modality is not None:
-            call = modality_metrics.Call(request_id, modality, path)
+            call = modality_metrics.Call(
+                request_id, modality, path, work=info.work, scope_state=info.scope_state
+            )
             modality_metrics.ledger.begin(call)
             tokens.append(
                 (modality_metrics.current_call, modality_metrics.current_call.set(call))
@@ -1443,11 +1467,7 @@ class YunshuExtensionsMiddleware:
         # the queue limit holds for each class on its own (a key's class is not known before auth)
         background = says_background(raw_headers)
         ahead, wait_ms = queue_snapshot(info)
-        peers = [
-            i
-            for i in registry.active()
-            if POLICY.is_background(i.scheduling_priority) == background
-        ]
+        peers = [i for i in registry.active() if i.work.background == background]
         refusal = admit(len(peers), wait_ms, background=background)
         if refusal is None:
             return None

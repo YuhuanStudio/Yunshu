@@ -12,6 +12,8 @@ import time
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from .serving.work_scheduler import WorkClass, current_class
+
 logger = logging.getLogger(__name__)
 
 # set by the auth middleware per request; register() uses it as the default
@@ -31,9 +33,6 @@ current_request_info: ContextVar[object | None] = ContextVar(
 )
 
 
-# The scheduling class of work no request record follows (a detached Responses run): set by the gateway's class layer.
-current_priority: ContextVar[int] = ContextVar("yunshu_current_priority", default=0)
-
 # True when the client gets its reply in one piece: until then a generation may start over unseen.
 whole_reply: ContextVar[bool] = ContextVar("yunshu_whole_reply", default=False)
 
@@ -48,7 +47,6 @@ class ActiveGeneration:
     cancel_event: threading.Event
     owner: str | None = None  # actor/key that started it (for per-request cancel auth)
     client_request_id: str | None = None  # X-Request-Id of the HTTP request
-    priority: int = 0
     # Set when someone asked for the cancel (the cancel endpoints, a deadline); a disconnect or
     # the end of a stream also sets ``cancel_event`` but is not this. The gateway reports it as
     # ``x_yunshu.cancelled`` so a truncated answer is never mistaken for a finished one.
@@ -101,8 +99,9 @@ class RequestTracker:
             if gen.client_request_id and gen.client_request_id != request_id:
                 self._aliases[gen.client_request_id] = request_id
         info = current_request_info.get()
-        gen.priority = getattr(info, "scheduling_priority", current_priority.get())
-        gen.cancel_event.scheduling_priority = gen.priority  # type: ignore[attr-defined]
+        # the live object, not its value: the user may change the class while the request runs
+        work = getattr(info, "work", None) or current_class.get() or WorkClass()
+        gen.cancel_event.work = work  # type: ignore[attr-defined]
         gen.cancel_event.subagent = getattr(info, "subagent", False)  # type: ignore[attr-defined]
         gen.cancel_event.whole_reply = whole_reply.get()  # type: ignore[attr-defined]
         if info is not None:

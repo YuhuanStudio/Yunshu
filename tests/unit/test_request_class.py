@@ -12,10 +12,9 @@ import pytest
 from yunshu_common.keys import KeyRecord
 from yunshu_engine.request_tracker import (
     RequestTracker,
-    current_priority,
     current_request_info,
 )
-from yunshu_engine.serving.work_scheduler import PRESENCE
+from yunshu_engine.serving.work_scheduler import PRESENCE, WorkClass, current_class
 from yunshu_gateway import admission, request_class
 from yunshu_gateway.request_class import RequestClassMiddleware, post_background
 from yunshu_gateway.security.key_store import KeyStore
@@ -32,12 +31,14 @@ def call(path, *, key_background=False, header=None, hint=None, during=None):
     info = RequestInfo("r", "POST", path)
 
     async def app(scope, receive, send):
-        seen["priority"] = info.scheduling_priority
-        seen["reason"] = info.background_reason
+        seen["priority"] = info.work.priority
+        seen["reason"] = info.work.reason
         seen["subagent"] = info.subagent
-        seen["detached"] = current_priority.get()
+        seen["detached"] = current_class.get().priority
         seen["present"] = PRESENCE.interactive_present()
-        seen["generation"] = RequestTracker().register("g", "m").priority
+        seen["generation"] = (
+            RequestTracker().register("g", "m").cancel_event.work.priority
+        )
 
     async def send(message):
         sent.append(message)
@@ -135,12 +136,12 @@ def test_background_image_request_waits_for_interactive_work():
 
 def test_detached_generation_keeps_the_class_without_a_request_record():
     """``background: true`` Responses runs clear the request record before they generate."""
-    token = current_priority.set(-1)
+    token = current_class.set(WorkClass(-1))
     try:
         gen = RequestTracker().register("g", "m")
     finally:
-        current_priority.reset(token)
-    assert gen.priority == -1 and gen.cancel_event.scheduling_priority == -1
+        current_class.reset(token)
+    assert gen.cancel_event.work.background
 
 
 @pytest.fixture
@@ -163,12 +164,12 @@ async def test_title_request_stops_counting_as_interactive(title, monkeypatch):
     info = RequestInfo("t", "POST", CHAT)
     token = current_request_info.set(info)
     try:
-        with PRESENCE.enter() as info.presence:
+        with info.work.served():
             await admission.lower_title_request({"messages": []})
-            assert info.scheduling_priority == 0 and slept == []
+            assert not info.work.background and slept == []
             await admission.lower_title_request(title)
-            assert info.scheduling_priority == -1
-            assert info.background_reason == "opencode_title"
+            assert info.work.background
+            assert info.work.reason == "opencode_title"
             assert slept == [0.5]
             assert not PRESENCE.interactive_present()
     finally:
@@ -179,7 +180,7 @@ def test_queue_limit_holds_for_each_class_on_its_own(monkeypatch):
     """Background work must not take an interactive request's place, nor pile up without bound."""
     monkeypatch.setenv("YUNSHU_QUEUE_LIMIT", "2")
     background = [
-        RequestInfo(str(i), "POST", CHAT, scheduling_priority=-1) for i in range(5)
+        RequestInfo(str(i), "POST", CHAT, work=WorkClass(-1)) for i in range(5)
     ]
     chat = [RequestInfo(f"c{i}", "POST", CHAT) for i in range(2)]
     refuse = YunshuExtensionsMiddleware._refuse
@@ -324,6 +325,7 @@ def test_video_job_counts_as_interactive_only_when_it_is(
 ):
     from types import SimpleNamespace
 
+    from yunshu_engine.serving.one_at_a_time import OneAtATime
     from yunshu_gateway.routers import videos
 
     seen = []
@@ -334,18 +336,19 @@ def test_video_job_counts_as_interactive_only_when_it_is(
             raise ValueError("stop here")
 
     async def main():
-        store = SimpleNamespace(lock=asyncio.Lock(), root=lambda: "/nowhere")
+        store = SimpleNamespace(lock=OneAtATime(), root=lambda: "/nowhere")
+        cancel = RequestTracker().register("v", "m").cancel_event
         job = videos.VideoJob(
             id="v", model="m", prompt="p", seconds=1, size="8x8", seed=1, steps=1,
-            turbo=False,
+            turbo=False, cancel_event=cancel,
         )  # fmt: skip
         await videos._run(job, Engine(), store, 8, 8)
 
-    token = current_priority.set(priority)
+    token = current_class.set(WorkClass(priority))
     try:
         asyncio.run(main())
     finally:
-        current_priority.reset(token)
+        current_class.reset(token)
     assert seen == [counted]
     assert not PRESENCE.interactive_present()
 
@@ -397,7 +400,7 @@ def test_a_whole_background_reply_starts_again_unseen(monkeypatch, grace):
     monkeypatch.setenv("YUNSHU_ORPHAN_GRACE_SECONDS", grace)
     engine = _engine_that_yields(2)
     event = threading.Event()
-    event.scheduling_priority, event.whole_reply = -1, True
+    event.work, event.whole_reply = WorkClass(-1), True
 
     async def main():
         return [o async for o in engine.generate_stream(prompt="x", cancel_event=event)]
@@ -408,15 +411,14 @@ def test_a_whole_background_reply_starts_again_unseen(monkeypatch, grace):
     assert engine.runs == 3 and engine._num_requests_processed == 1
 
 
-@pytest.mark.parametrize("priority,whole", [(-1, False), (0, True)])
-def test_a_streamed_background_reply_ends_with_the_retryable_error(priority, whole):
+def test_a_streamed_background_reply_ends_with_the_retryable_error():
     import threading
 
     from yunshu_engine.memory_admission import MemoryBusyError, memory_limit_error
 
     engine = _engine_that_yields(1)
     event = threading.Event()
-    event.scheduling_priority, event.whole_reply = priority, whole
+    event.work, event.whole_reply = WorkClass(-1), False
 
     async def main():
         return [o async for o in engine.generate_stream(prompt="x", cancel_event=event)]
@@ -434,7 +436,7 @@ def test_an_interactive_retry_does_not_adopt_a_background_generation(monkeypatch
     monkeypatch.setenv("YUNSHU_ORPHAN_GRACE_SECONDS", "120")
     engine = _engine_that_yields(0)
     chat, background = threading.Event(), threading.Event()
-    background.scheduling_priority = -1
+    background.work = WorkClass(-1)
     params = {"temperature": 0.0}
     assert engine._orphan_key([], params, chat) == engine._orphan_key([], params, None)
     assert engine._orphan_key([], params, chat) != engine._orphan_key(
