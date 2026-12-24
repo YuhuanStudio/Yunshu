@@ -24,6 +24,7 @@ from yunshu_engine.arch.qwen4.kernels import (  # noqa: E402
     qsa_decode_strided,
     qsa_fused_select,
     qsa_index_capacity,
+    qwen4_attn_epilogue,
 )
 
 HIDDEN, HEADS, KV_HEADS, HEAD_DIM = 2048, 16, 2, 256
@@ -44,9 +45,12 @@ STEPS = [
 ]
 
 
-@pytest.fixture(scope="module")
-def served():
+@pytest.fixture(scope="module", params=["selection", "selection and epilogue"])
+def served(request):
+    """The served set has the epilogue, whose dense window records index keys itself (B-571: a second time in a plan)."""
     modules = (qsa_decode_strided, qsa_fused_select, qsa_index_capacity)
+    if "epilogue" in request.param:
+        modules += (qwen4_attn_epilogue,)
     for module in modules:
         module.install()
     config = language.TextConfig(
@@ -113,7 +117,9 @@ def _state(cache):
     return out
 
 
-def _same(a, b):
+def _same(a, b, field=""):
+    if field == "index_block_keys" and (a is None or b is None):
+        return True  # pooled from the index keys when first needed: a dense window alone has not needed them yet
     if isinstance(a, mx.array) or isinstance(b, mx.array):
         return a.shape == b.shape and a.dtype == b.dtype and bool(mx.array_equal(a, b))
     return a == b
@@ -171,10 +177,14 @@ def test_batched_steps_equal_the_rows_on_their_own(served):
                 ).item()
                 differences.append(f"step {step} row {r}: output differs by {gap}")
             mine, theirs = _state(packed[r]), _state(alone[r])
+            if mine["index_offset"] != mine["offset"]:
+                differences.append(
+                    f"step {step} row {r}: {mine['index_offset']} index keys for {mine['offset']} positions"
+                )
             differences += [
                 f"step {step} row {r}: cache {field} differs"
                 for field in mine
-                if not _same(mine[field], theirs[field])
+                if not _same(mine[field], theirs[field], field)
             ]
     assert not differences, "\n".join(differences)
     gained = {name: engagement.value(name) - n for name, n in before.items()}
