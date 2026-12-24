@@ -331,7 +331,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         runner = self._batch_runner
         if runner is None:
             return False
-        return runner.ledger.working(exclude=getattr(runner, "_committed_owner", None))
+        return bool(
+            runner.ledger.working(exclude=getattr(runner, "_committed_owner", None))
+        )
 
     async def _calibrate_spec(self) -> None:
         """Head vs plain, measured while idle; the faster mode applies to requests made after. A failed pass stores
