@@ -364,11 +364,18 @@ def run_plan(
         and j.id not in failed
         and j.id not in waived
     ]
-    st["overall"] = "PASS" if not failed and not unfinished else "FAIL"
-    write_state(state_file, st)
     passed = len(plan.jobs) - len(failed) - len(unfinished) - len(waived)
+    if failed or unfinished:
+        st["overall"] = "FAIL"
+    else:
+        st["overall"] = "PASS" if passed else runner.NOTHING
+    st["counts"] = {
+        "ran": passed + len(failed),
+        "skipped": len(waived) + len(unfinished),
+    }
+    write_state(state_file, st)
     log(
-        f"release {st['overall']}: {passed}/{len(plan.jobs)} passed"
+        f"release {st['overall']}: {passed}/{len(plan.jobs)} passed, {len(waived)} waived, {len(unfinished)} unfinished"
         + (f"; failed {failed}" if failed else "")
     )
     for jid in waived:

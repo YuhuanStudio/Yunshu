@@ -151,3 +151,61 @@ def test_union_parameter_compiles(tok):
     g = tcg.compile_tool_grammar(bad, tok, len(tok), tool_choice="required")
     assert g is not None and "|" in g.lark  # both alternatives, no longer a 400
     assert np  # numpy is the mask carrier
+
+
+# B-578: ordinary agent tool schemas leave a type out, allow several, or share a definition; a forced choice was refused
+OPEN = {
+    "type": "object",
+    "properties": {
+        "any": {"description": "no type"},
+        "both": {"type": ["string", "integer"]},
+        "free": {"type": "object"},
+        "list": {"type": "array"},
+        "pick": {"enum": [1, "two"]},
+        "ref": {"$ref": "#/$defs/P"},
+        "tree": {"$ref": "#/$defs/N"},
+    },
+    "$defs": {
+        "P": {
+            "type": "object",
+            "properties": {"a": {"type": "string"}},
+            "required": ["a"],
+        },
+        "N": {
+            "type": "object",
+            "properties": {"next": {"$ref": "#/$defs/N"}, "v": {"type": "integer"}},
+        },
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"any": "x"},
+        {"any": {"k": [1, True, "s"], "m": {}}},
+        {"both": 3},
+        {"both": "three"},
+        {"free": {"a b": "c", "n": 1.5}},
+        {"list": [["x"], 2]},
+        {"pick": "two", "ref": {"a": "b"}},
+        {"tree": {"next": {"next": {"v": 2}, "v": 1}}},
+    ],
+)
+def test_a_schema_that_names_no_single_type_still_takes_a_forced_call(tok, args):
+    tools = [{"type": "function", "function": {"name": "f", "parameters": OPEN}}]
+    g = tcg.compile_tool_grammar(
+        tools, tok, len(tok), tool_choice="required", parallel=False
+    )
+    assert g is not None
+    text = render(tok, "f", args)
+    assert accepted(g, tok.encode(text, add_special_tokens=False)) is None, text
+
+
+def test_an_open_schema_still_holds_what_it_does_name(tok):
+    tools = [{"type": "function", "function": {"name": "f", "parameters": OPEN}}]
+    g = tcg.compile_tool_grammar(
+        tools, tok, len(tok), tool_choice="required", parallel=False
+    )
+    wrong = render(tok, "f", {"ref": {"a": "b"}}).replace("a:", "z:")
+    assert accepted(g, tok.encode(wrong, add_special_tokens=False)) is not None
