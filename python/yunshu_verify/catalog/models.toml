@@ -216,15 +216,6 @@ devices = ["m5"]
 dir = "D1/d1-3B-MLX-8bit"
 
 [[model]]
-id = "lance-3b-bf16"
-name = "Lance-3B-bf16"
-engine = "VLM"
-family = "qwen2_5_vl"
-devices = ["m5"]
-dir = "Lance-3B-bf16"
-note = "image-to-image specialist, not a chat checkpoint; load failed in the 2026-10-24 receipt"
-
-[[model]]
 id = "qwen3.8-flash-next-oq2.5e-mtp"
 nightly_days = ["tue"]
 name = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"

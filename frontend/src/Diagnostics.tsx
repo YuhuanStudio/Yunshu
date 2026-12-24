@@ -1,3 +1,4 @@
+import { activity, waitingPart } from "./engineView";
 import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { RestartControl } from "./Service";
 import { reloadModel } from "./admin-settings-api";
@@ -265,10 +266,11 @@ export function healthChecks(
       key: "queue",
       name: t("diagnostics.health.queue.name"),
       status: status.requests.queued > 0 ? "away" : "online",
-      value: t("diagnostics.health.queue.value", {
-        active: number(status.requests.active, 0),
-        queued: number(status.requests.queued, 0),
-      }),
+      value:
+        t("diagnostics.health.queue.value", {
+          active: number(activity(status).counts.active, 0),
+          queued: number(status.requests.queued, 0),
+        }) + waitingPart(status.requests.waiting),
       hint:
         status.requests.queued > 0
           ? t("diagnostics.health.queue.hintQueued")

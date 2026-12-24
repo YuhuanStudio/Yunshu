@@ -32,6 +32,7 @@ from yunshu_engine.round_driver.batch import KVPlan, Slots, attend
 class MTPHead:
     """Upstream ``Qwen3_5MTPDraftModel`` weights, driven per row."""
 
+    shared_buffers = True  # see ``DecodeSet.shared_buffers``
     republishes_slots = True  # joining the decode batch copies the head's rows into its slots and drops the row's own
 
     def __init__(self, drafter: Any, language_model: Any, logits_fn):
@@ -158,6 +159,13 @@ class MTPHead:
             c.offset = int(row.n)
         return caches
 
+    def hand_over(self, row: Any, to: Any) -> None:
+        """The row's head state goes on in ``to``, the head of another driver of this model."""
+        row.mtp_cache = self.restore(row)
+        self.leave([row])
+        if row.mtp_cache is not None:
+            to.join([row])
+
     def leave(self, gone: list) -> None:
         ids = {id(r) for r in gone}
         for r in self.rows:
@@ -167,6 +175,11 @@ class MTPHead:
         self.rows = [r for r in self.rows if id(r) not in ids]
         if not self.rows:
             self.slots = Slots(len(self.drafter.layers))
+
+    def reset(self) -> None:
+        """Every row out and nothing kept, also of rows whose join failed half way."""
+        self.leave(list(self.rows))
+        self.slots = Slots(len(self.drafter.layers))
 
     def _run(self, rows: list, T: int, emb: mx.array, hid: mx.array) -> mx.array:
         """Head forward over the rows' ``T`` padded tokens (``emb`` / ``hid``

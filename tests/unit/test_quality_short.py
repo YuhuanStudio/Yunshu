@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kldcap import metrics, qask, qhooks, qjudge, qlevel, qplan, qrule, qshort  # noqa: E402
+from kldcap import metrics, qask, qbusy, qhooks, qjudge, qlevel, qplan, qrule, qshort  # noqa: E402
 
 from yunshu_verify import quality_short  # noqa: E402
 
@@ -254,13 +254,14 @@ def _arm(
                 ("short_busy_decode", lg[at] + rng.normal(0, NOISE, after.shape)),
                 ("short_after_decode", busy),
             ):
-                d = root / "X" / "id" / path
+                at_home = path == "short_reject_decode"
+                d = (root if at_home else qbusy.beside(root)) / "X" / "id" / path
                 d.mkdir(parents=True, exist_ok=True)
                 np.savez(d / f"{wid}@{letter}.npz", **_record(rows, nxt[at], at))
     (root / "H").mkdir(parents=True, exist_ok=True)
-    (root / "I").mkdir(parents=True, exist_ok=True)
-    (root / "I" / "_engage.json").write_text(
-        json.dumps(dict(ram_evictions=30, yunshu_counters=dict(cancel=25), device="m5"))
+    (qbusy.beside(root) / "I").mkdir(parents=True, exist_ok=True)
+    (qbusy.beside(root) / "I" / "_engage.json").write_text(
+        json.dumps(dict(ram_evictions=30, removed_in_reply=25, device="m5"))
     )
     (root / "H" / "_cells.json").write_text(
         json.dumps({"a": dict(cached=64), "b": dict(cached=192), "device": "m5"})
@@ -337,7 +338,14 @@ def test_what_changes_a_capture_changes_its_directory(tmp_path, monkeypatch):
             m.setattr(module, "__file__", str(changed))
             assert qask.sha() != before
     assert qask.sha() == before
-    assert {"I", "H", "G"} <= set(qask.SETTINGS) and qask.CUT and qplan.SPEC_WIDTHS
+    assert {"H", "G"} <= set(qask.SETTINGS) and qbusy.CUT and qplan.SPEC_WIDTHS
+    # a change of the busy server repeats neither the other servers nor the teacher
+    changed = tmp_path / "qbusy.py"
+    changed.write_text(Path(qbusy.__file__).read_text() + "\n# another method\n")
+    busy = qbusy.sha()
+    with monkeypatch.context() as m:
+        m.setattr(qbusy, "__file__", str(changed))
+        assert qbusy.sha() != busy and qask.sha() == before
     from kldcap import qrun
 
     source = Path(qrun.__file__).read_text()
@@ -370,6 +378,7 @@ def test_prompts_the_model_does_not_fix_judge_nobody(tmp_path):
     arm = tmp_path / "arm"
     shutil.copytree(good, arm)
     shutil.copytree(bad, arm, dirs_exist_ok=True)
+    shutil.copytree(qbusy.beside(good), qbusy.beside(arm))
     got = qshort.against(ref, good, arm, 200, skip)["short_restore:answer"]
     assert got[1].verdict == "PASS" and got[0]["left_out"] == 60
     assert got[0]["tokens"] == 228
@@ -423,30 +432,34 @@ def test_a_cache_that_a_cancelled_or_evicted_owner_changed_fails(tmp_path):
 
 def test_the_busy_server_asks_all_turns_at_once_beside_a_client_that_leaves():
     rows = qask.corpus()[0][:2]
-    groups = qask.build(Bytes(), rows, "I")
+    groups = qbusy.build(Bytes(), rows)
     assert [g.name for g in groups] == ["shortbusy", "shortafter"] * 2
     for g in groups:
         assert g.concurrent and len(g.reqs) == 3
         assert not any(r.seed or r.record_prefill for r in g.reqs)
-        text, when = qask.given_up(g)
+        text, when = qbusy.given_up(g)
         assert text.startswith(g.reqs[-1].text) and text != g.reqs[-1].text
-        assert when == qask.CUT[g.name]
-    assert qask.given_up(qask.build(Bytes(), rows, "G")[0]) is None
+        assert when == qbusy.CUT[g.name]
+        assert len(text) > len(g.reqs[-1].text) + qbusy.LEAVER
+    assert qbusy.given_up(qask.build(Bytes(), rows, "G")[0]) is None
+    # texts of their own fill the cache first, and no two requests that leave are the same
+    assert len({t[-qbusy.LEAVER :] for t in qbusy.fills()}) == qbusy.FILLS
+    assert len({qbusy.given_up(g)[0][-qbusy.LEAVER :] for g in groups}) == len(groups)
 
 
 def test_a_busy_server_that_was_not_busy_fails_the_capture():
     cells = {f"{i}:shortafter": dict(cached=64) for i in range(4)}
-    good = dict(given_up=48, ram_evictions=48, yunshu_counters=dict(cancel=40))
-    qask.busy_check(good, cells)
+    good = dict(removed_in_reply=48, removed_in_prompt=48, ram_evictions=48)
+    qbusy.busy_check(good, cells)
     for engaged, got in (
-        ({**good, "given_up": 0}, cells),
+        ({**good, "removed_in_reply": 0}, cells),
         ({**good, "ram_evictions": 3}, cells),
-        ({**good, "yunshu_counters": dict(cancel=2)}, cells),
+        ({**good, "removed_in_prompt": 2}, cells),
         (good, {k: dict(cached=0) for k in cells}),
         (good, {}),
     ):
         with pytest.raises(RuntimeError, match="busy"):
-            qask.busy_check(engaged, got)
+            qbusy.busy_check(engaged, got)
 
 
 def test_a_defect_both_arms_have_is_printed_and_stops_only_a_release(tmp_path):

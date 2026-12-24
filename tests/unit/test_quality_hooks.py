@@ -192,3 +192,103 @@ def test_the_teacher_is_float32_everywhere_and_scores_like_one_forward(monkeypat
             t.check()
     finally:
         mx.set_default_device(before)
+
+
+def test_evictions_are_counted_on_the_table_the_cache_manager_uses(
+    tmp_path, monkeypatch
+):
+    """1223-140225: the hook wrapped a class nothing uses, and a server that evicted read 0."""
+    from types import SimpleNamespace
+
+    from yunshu_engine import apc_manager, cache_observation
+
+    monkeypatch.setattr(cache_observation.ObservedCache, "popitem", cache_observation.ObservedCache.popitem)  # fmt: skip
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    qhooks.install_eviction_count(rec)
+    manager = apc_manager.YunshuAPCManager(num_blocks=8, block_size=16)
+    seen = SimpleNamespace(event=lambda *a: None, reason="lru")
+    table = manager._exact_cache  # the real one
+    table.observation, table.spill, table.protect = seen, None, None
+    table["a"] = table["b"] = SimpleNamespace(token_ids=(1, 2))
+    table.popitem(last=False)
+    assert rec.engage["ram_evictions"] == 1
+
+
+def test_rows_dropped_in_the_middle_are_counted_by_where_they_were(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from yunshu_engine.round_driver import driver as rd
+
+    monkeypatch.setattr(rd.RoundDriver, "remove", lambda self, handle, **kw: None)
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    qhooks.install_removal_count(rec)
+
+    def row(handle, generated, finished=False):
+        return SimpleNamespace(req=SimpleNamespace(handle=handle), generated=generated, finished=finished)  # fmt: skip
+
+    handles = [object() for _ in range(4)]
+    driver = SimpleNamespace(rows=[row(handles[0], 0), row(handles[1], 5), row(handles[2], 9, True)])  # fmt: skip
+    for h in handles:  # the last never got a row
+        rd.RoundDriver.remove(driver, h)
+    assert rec.engage == {"removed_in_prompt": 1, "removed_in_reply": 1}
+
+
+def test_a_write_of_the_handover_cell_starts_late_and_no_other_does(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    from kldcap import qhand
+
+    from yunshu_engine.apc_manager import SpillDiskStore
+
+    done = []
+    monkeypatch.setattr(SpillDiskStore, "_write_payload", lambda self, *a: done.append(a))  # fmt: skip
+    monkeypatch.setattr(qhand, "SLOW_WRITE", 0.01)
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    qhooks.install_slow_writes(rec)
+    store = object.__new__(SpillDiskStore)
+
+    def write(group, name):
+        (tmp_path / "_plan.json").write_text(json.dumps(dict(group=group, reqs=[])) + " " * len(done))  # fmt: skip
+        t = threading.Thread(target=store._write_payload, args=(group,), name=name)
+        t.start()
+        t.join()
+
+    write("handserve", "apc-disk-0")
+    assert rec.engage["slow_writes"] == 1
+    write("apc", "apc-disk-0")
+    write("handserve", "other")
+    assert rec.engage["slow_writes"] == 1 and len(done) == 3
+
+
+def test_the_two_neutral_arms_change_the_cut_and_the_kernel_and_nothing_else(tmp_path, monkeypatch):  # fmt: skip
+    from types import SimpleNamespace
+
+    from yunshu_engine.arch.qwen4.kernels import hc_prefill
+    from yunshu_engine.round_driver import driver as rd
+
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    monkeypatch.setattr(hc_prefill, "install", lambda: True)
+    qhooks.apply_mode("n-hc-stock", rec)
+    assert hc_prefill.install() is False  # upstream's loop stays
+
+    seen = []
+    monkeypatch.setattr(rd.RoundDriver, "_prefill_step", lambda self: seen.append(self.chunk))  # fmt: skip
+    qhooks.install_chunk(rec)
+    driver = SimpleNamespace(chunk=2048, idle_budget=2048)
+    step = rd.RoundDriver._prefill_step
+
+    def plan(chunk):
+        req = dict(wid="w", record_prefill=True, tail=[], ids=[], prompt_len=0, chunk=chunk)  # fmt: skip
+        (tmp_path / "_plan.json").write_text(json.dumps(dict(group="plain", reqs=[req])) + " " * len(seen))  # fmt: skip
+
+    plan(None)
+    step(driver)
+    qhooks.apply_mode("n-chunk=1024", rec)
+    step(driver)
+    plan(512)  # the path that has a width of its own keeps it
+    step(driver)
+    assert seen == [2048, 1024, 512]
