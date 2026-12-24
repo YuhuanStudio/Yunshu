@@ -303,6 +303,7 @@ def test_kokoro_voice_aliases_and_unknown_voice(tmp_path):
         (voices / f"{n}.safetensors").write_bytes(b"")
     eng = TTSEngine.__new__(TTSEngine)
     eng._model_path = str(tmp_path)
+    eng._model = None  # not loaded: no named speakers, so the voice packs decide
     assert eng._resolve_voice("alloy") == "af_alloy"
     assert eng._resolve_voice("af_heart") == "af_heart"
     assert eng._resolve_voice(None) is None
