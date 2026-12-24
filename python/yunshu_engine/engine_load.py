@@ -767,7 +767,8 @@ class LoadMixin:
         from .rope_scaling import apply_rope_scaling, untruncate_yarn
 
         apply_rope_scaling(model, config)
-        untruncate_yarn(model, config)
+        # (its states are keyed apart: `_apc_disk_namespace`)
+        self._yarn_untruncated = bool(untruncate_yarn(model, config))
         refuse_without_language_model(model, config)
         weights = _transform_quantized_weights(weights, config)
         weights = hooks.prepare_weights(
