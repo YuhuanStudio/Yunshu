@@ -15,6 +15,10 @@ The step shape every family follows (what ``yield`` marks):
 4. ``window``  a yield between windows, and before any per-window post-processing (word timestamps);
 5. return the upstream result object (``STTOutput``), so the engine's result handling does not change.
 
+A step may also yield a ``str``: transcript text that is now final, in order, so a caller can show it before the
+call ends (``on_text``). The pieces are a prefix of the returned text up to white space; a family that cannot tell yet
+yields none.
+
 ``Pacer`` is the only timing primitive: a loop calls ``pacer.due()`` once per token (or layer), yields when it is true and
 calls ``pacer.reset()`` after resuming, so a slice is a time budget of the task's own work, not a token count. A family's generator must compute exactly what ``generate``
 computes (the transcript is identical sliced or not), which is checked per family against a deterministic decode.
@@ -56,6 +60,41 @@ class Pacer:
         return time.perf_counter() - self._last >= self.slice_s
 
 
+class TextPieces:
+    """The new text of a growing token list, decoded over a short window so a long transcript costs no more per token."""
+
+    def __init__(self, decode: Callable[[list[int]], str]) -> None:
+        self._decode = decode
+        self._start = 0  # window of tokens decoded for context
+        self._read = 0  # tokens whose text has been given out
+
+    def new(self, tokens: list[int]) -> str:
+        if len(tokens) <= self._read:
+            return ""
+        before = self._decode(tokens[self._start : self._read])
+        full = self._decode(tokens[self._start :])
+        if len(full) <= len(before) or full.endswith("\ufffd"):  # half a character
+            return ""
+        self._start, self._read = self._read, len(tokens)
+        return full[len(before) :]
+
+
+def tee_text(
+    steps: Generator[Any, None, Any], on_text: Callable[[str], None] | None
+) -> Generator[None, None, Any]:
+    """``steps`` with its text pieces handed to ``on_text``; only its pauses are yielded on."""
+    while True:
+        try:
+            item = next(steps)
+        except StopIteration as stop:
+            return stop.value
+        if isinstance(item, str):
+            if item and on_text is not None:
+                on_text(item)
+        else:
+            yield
+
+
 @dataclass(frozen=True)
 class Family:
     """One model family's stepped call.
@@ -71,7 +110,7 @@ class Family:
     name: str
     matches: Callable[[Any], bool]
     supported: Callable[[Any, Any, dict], bool]
-    steps: Callable[[Any, Any, float, dict], Generator[None, None, Any]]
+    steps: Callable[[Any, Any, float, dict], Generator[Any, None, Any]]
     always: bool = False
     model_types: tuple[
         str, ...
@@ -108,7 +147,7 @@ def card_extras(config: dict) -> dict:
 
 def plan(
     model: Any, audio: Any, kwargs: dict, slice_s: float
-) -> Generator[None, None, Any] | None:
+) -> Generator[Any, None, Any] | None:
     """The stepped generator for this call, or None when no family reproduces it."""
     fam = find(model)
     if fam is None or not fam.supported(model, audio, kwargs):

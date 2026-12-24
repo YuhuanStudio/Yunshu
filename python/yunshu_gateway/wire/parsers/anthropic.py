@@ -155,6 +155,7 @@ def parse(
         extra={
             "logits_processors": req.logits_processors,
             "lora_adapter": lora_adapter,
+            "chinese_english_penalty": req.chinese_english_penalty,
             "cache_salt": req.cache_salt or None,
             **cache_kwargs(
                 engine, prompt_cache_plan=getattr(req, "_prompt_cache_plan", None)
@@ -278,6 +279,10 @@ class AnthropicMessagesRequest(RequestCommon):
             check_effort(str(self.output_config["effort"]))
         if not self.messages:
             raise ValueError("messages: field is required and cannot be empty")
+        if self.tools:
+            from ...anthropic_client_tools import expand_toolsets
+
+            object.__setattr__(self, "tools", expand_toolsets(self.tools))
         if self.stop_sequences and len(self.stop_sequences) > 16:
             raise ValueError("stop_sequences: maximum 16 stop sequences")
         if self.stop_sequences and any(not s for s in self.stop_sequences):

@@ -27,6 +27,7 @@ def serving_ok(job: dict) -> bool:
     need = max(float(job.get("mem_gb") or 0), float(job.get("mem_requested_gb") or 0))
     return bool(job.get("serving_ok")) and need <= SERVING_OK_MAX_GB
 
+
 # Short-job lane: a job declaring --timeout <= SHORT_MIN minutes may run between the cells of a
 # long suite (see _interleave_choice). Env: GPUQ_SHORT_MIN, GPUQ_SHORT_WAIT_S, GPUQ_SHORT_SHARE.
 SHORT_MIN = float(os.environ.get("GPUQ_SHORT_MIN", 10))
@@ -58,6 +59,33 @@ def _cap_priority(job: dict, caps: dict[str, int]) -> dict:
 _JOBS_CACHE: dict = {"dir": None, "key": None, "t": 0.0, "t_full": 0.0, "files": {}}
 
 JOBS_RESCAN_S = 30.0
+
+
+# What a finished record carries that no list reader looks at: the CPU samples alone were 56 KB of each record, and the
+# daemon held 3.2 GB for 2,800 live and 8,000 archived records (B-539). The file on disk keeps everything.
+_HEAVY = (
+    "cpu_samples",
+    "cpu_name_sum_pct",
+    "cpu_name_max_pct",
+    "cpu_admission_sample",
+    "memory_processes",
+)
+_KEPT_ENV = (
+    "GPUQ_OWNER",
+    "YV_LINE",
+    "GPUQ_PARENT_JOB",
+)  # who a finished job belonged to
+
+
+def _slim(data: dict) -> dict:
+    """A finished record as the lists need it (an unfinished one is returned whole: it is written back)."""
+    if data.get("state") not in FINAL:
+        return data
+    env = data.get("env")
+    out = {k: v for k, v in data.items() if k not in _HEAVY}
+    if isinstance(env, dict):
+        out["env"] = {k: env[k] for k in _KEPT_ENV if k in env}
+    return out
 
 
 def _job_protos() -> tuple[int, list]:
@@ -96,13 +124,20 @@ def _job_protos() -> tuple[int, list]:
                     data.setdefault("id", e.name[:-5])
                     data.setdefault("submitted", st.st_mtime)
                     data.setdefault("state", "lost")
+                    data = _slim(data)
                     raw = None if data.get("state") in FINAL else json.dumps(data)
                     fresh[e.name] = (sig, data, raw)
         if c["dir"] != str(paths.jobs) or {k: v[0] for k, v in fresh.items()} != {
             k: v[0] for k, v in files.items()
         }:
             c["version"] = c.get("version", 0) + 1
-        c.update(dir=str(paths.jobs), key=key, t=now, t_full=now if full else c["t_full"], files=fresh)
+        c.update(
+            dir=str(paths.jobs),
+            key=key,
+            t=now,
+            t_full=now if full else c["t_full"],
+            files=fresh,
+        )
     return c.get("version", 0), [(d, raw) for _, d, raw in c["files"].values()]
 
 
@@ -134,8 +169,12 @@ def _jobs() -> list[dict]:
     return out
 
 
-ARCHIVE_DAYS = float(os.environ.get("GPUQ_ARCHIVE_DAYS", 7))  # finished jobs older than this move to jobs/archive/
-HISTORY_DAYS = float(os.environ.get("GPUQ_HISTORY_DAYS", 30))  # the archive is read back this far by history readers
+ARCHIVE_DAYS = float(
+    os.environ.get("GPUQ_ARCHIVE_DAYS", 7)
+)  # finished jobs older than this move to jobs/archive/
+HISTORY_DAYS = float(
+    os.environ.get("GPUQ_HISTORY_DAYS", 30)
+)  # the archive is read back this far by history readers
 _ARCHIVE_EVERY_S = 3600.0
 _ARCHIVED: dict = {"dir": None, "key": None, "t": 0.0, "files": {}, "rows": []}
 
@@ -163,7 +202,9 @@ def archive_old(now: float | None = None, days: float | None = None) -> int:
         shutil.rmtree(paths.tmps / name[:-5], ignore_errors=True)
         moved += 1
     if moved:
-        _JOBS_CACHE["t"] = _JOBS_CACHE["t_full"] = 0.0  # rescan: the directory changed under the cache
+        _JOBS_CACHE["t"] = _JOBS_CACHE["t_full"] = (
+            0.0  # rescan: the directory changed under the cache
+        )
     return moved
 
 
@@ -175,7 +216,11 @@ def _archived(now: float | None = None) -> list[dict]:
     except OSError:
         return []
     c = _ARCHIVED
-    if c["dir"] != str(paths.archive) or c["key"] != key or time.monotonic() - c["t"] > _ARCHIVE_EVERY_S:
+    if (
+        c["dir"] != str(paths.archive)
+        or c["key"] != key
+        or time.monotonic() - c["t"] > _ARCHIVE_EVERY_S
+    ):
         old = {} if c["dir"] != str(paths.archive) else c["files"]
         floor = now - HISTORY_DAYS * 86400
         fresh = {}
@@ -187,14 +232,22 @@ def _archived(now: float | None = None) -> list[dict]:
                     fresh[e.name] = old[e.name]
                     continue
                 try:
-                    if e.stat().st_mtime < floor:  # a record is last written when the job ends
+                    if (
+                        e.stat().st_mtime < floor
+                    ):  # a record is last written when the job ends
                         continue
                 except OSError:
                     continue
                 if data := _read(paths.archive / e.name):
-                    fresh[e.name] = data
-        rows = [d for d in fresh.values() if (d.get("ended") or d.get("started") or now) >= floor]
-        c.update(dir=str(paths.archive), key=key, t=time.monotonic(), files=fresh, rows=rows)
+                    fresh[e.name] = _slim(data)
+        rows = [
+            d
+            for d in fresh.values()
+            if (d.get("ended") or d.get("started") or now) >= floor
+        ]
+        c.update(
+            dir=str(paths.archive), key=key, t=time.monotonic(), files=fresh, rows=rows
+        )
     return c["rows"]
 
 
@@ -210,7 +263,11 @@ def _archived_recent(days: float, now: float | None = None) -> list[dict]:
     except OSError:
         return []
     c = _ARCHIVED_RECENT
-    if (c["dir"], c["key"], c["days"]) != (str(paths.archive), key, days) or time.monotonic() - c["t"] > _ARCHIVE_EVERY_S:
+    if (c["dir"], c["key"], c["days"]) != (
+        str(paths.archive),
+        key,
+        days,
+    ) or time.monotonic() - c["t"] > _ARCHIVE_EVERY_S:
         floor = now - days * 86400
         rows = []
         with os.scandir(paths.archive) as it:
@@ -223,8 +280,10 @@ def _archived_recent(days: float, now: float | None = None) -> list[dict]:
                 except OSError:
                     continue
                 if data := _read(paths.archive / e.name):
-                    rows.append(data)
-        c.update(dir=str(paths.archive), key=key, days=days, t=time.monotonic(), rows=rows)
+                    rows.append(_slim(data))
+        c.update(
+            dir=str(paths.archive), key=key, days=days, t=time.monotonic(), rows=rows
+        )
     return c["rows"]
 
 

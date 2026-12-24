@@ -440,7 +440,7 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
         "client": getattr(info, "client", None),
         "stream": getattr(info, "stream", False),
         "model": getattr(gen, "model", None),
-        "finish_reason": finish_of(st),
+        "finish_reason": finish_of(st, getattr(info, "ending", None)),
         "concurrency_start": getattr(info, "concurrency_start", None),
         "concurrency_end": concurrency_end,
         "arm": current_arm(),

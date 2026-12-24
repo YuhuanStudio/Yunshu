@@ -242,3 +242,80 @@ for (const route of ["overview", "requests", "models", "diagnostics"]) {
     }
   });
 }
+
+for (const [width, height] of [
+  [390, 844],
+  [1440, 900],
+  [1440, 1300],
+] as const) {
+  test(`overview ${width}x${height}: the first request, and five at once, move nothing`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "layout-shift is Chromium's");
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(() => {
+      const w = window as unknown as { __cls: number };
+      w.__cls = 0;
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries())
+          w.__cls += (e as unknown as { value: number }).value;
+      }).observe({ type: "layout-shift", buffered: true });
+    });
+    let running = 0;
+    await page.route("**/v1/**", (route) => {
+      if (new URL(route.request().url()).pathname !== "/v1/yunshu/status")
+        return route.fulfill({ status: 404, json: { detail: "fixture" } });
+      const base = frame(0);
+      return route.fulfill({
+        json: {
+          ...base,
+          last: null,
+          throughput: {
+            ...base.throughput,
+            requests: 0,
+            live_decode_tps: null,
+            window_decode_tps: null,
+            cold_prefill_tps: null,
+          },
+          requests: {
+            ...base.requests,
+            active: running,
+            decode: running,
+            items: Array.from({ length: running }, (_, k) => ({
+              request_id: `req_${k}aaaaaaaa`,
+              phase: "decode",
+              model: "Qwen3.8-27B",
+              elapsed_s: 4,
+              completion_tokens: 80,
+              tokens_per_second: 40,
+            })),
+          },
+        },
+      });
+    });
+    await page.goto("/console/#/overview");
+    const panel = page.getByTestId("live-panel");
+    await expect(panel).toHaveAttribute("data-quiet", "true");
+    await expect(panel).toContainText("還沒有請求");
+    await page.waitForTimeout(1500);
+    for (const n of [1, 5]) {
+      await page.evaluate(() => {
+        (window as unknown as { __cls: number }).__cls = 0;
+      });
+      running = n;
+      await expect(page.locator("[data-live-list] > li")).toHaveCount(
+        Math.max(n, 3),
+        { timeout: 15_000 },
+      );
+      await expect(panel).not.toHaveAttribute("data-quiet", "true");
+      await page.waitForTimeout(1500);
+      expect(
+        await page.evaluate(
+          () => (window as unknown as { __cls: number }).__cls,
+        ),
+        `${n} running`,
+      ).toBeLessThan(0.005);
+    }
+  });
+}

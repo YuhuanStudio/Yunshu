@@ -63,14 +63,31 @@ function wrap<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+/** What is on disk: a private Safari window cannot store a Blob, there the media is kept as bytes. */
+type StoredEntry = StudioEntry & { bytes?: ArrayBuffer; type?: string };
+const restored = ({ bytes, type, ...e }: StoredEntry): StudioEntry =>
+  bytes ? { ...e, blob: new Blob([bytes], { type }) } : e;
+
 export function indexedDbBackend(idb: IDBFactory): HistoryBackend {
   const db = open(idb);
   const store = async (mode: IDBTransactionMode) =>
     (await db).transaction(STORE, mode).objectStore(STORE);
   return {
-    put: async (e) => void (await wrap((await store("readwrite")).put(e))),
+    put: async (e) => {
+      const write = async (row: StoredEntry) =>
+        void (await wrap((await store("readwrite")).put(row)));
+      try {
+        await write(e);
+      } catch (error) {
+        if (!e.blob) throw error;
+        const { blob, ...rest } = e;
+        await write({ ...rest, bytes: await blob.arrayBuffer(), type: blob.type });
+      }
+    },
     all: async () =>
-      (await wrap((await store("readonly")).getAll())) as StudioEntry[],
+      (
+        (await wrap((await store("readonly")).getAll())) as StoredEntry[]
+      ).map(restored),
     remove: async (id) =>
       void (await wrap((await store("readwrite")).delete(id))),
     clear: async (kind) => {

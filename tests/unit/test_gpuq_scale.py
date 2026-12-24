@@ -1,6 +1,7 @@
 """Operation-count scaling guards for the gpuq daemon scans (n / 4n / 16n must grow ~linearly, not quadratically)."""
 
 import importlib
+import json
 import sys
 from pathlib import Path
 
@@ -448,3 +449,25 @@ def test_submit_blocks_on_warm_cache_without_lock_scan(q, monkeypatch):
     q.paths.logs.mkdir(parents=True, exist_ok=True)
     with pytest.raises(ValueError, match="duplicate"):
         q.submit(["true"], "dup-label", 1, 0, mem_gb=1.0)
+
+
+def test_a_finished_record_is_held_without_its_samples(q):
+    """B-539: the CPU samples alone were 56 KB a record; the file on disk keeps them."""
+    heavy = {
+        "cpu_samples": [{"x": 1}],
+        "memory_processes": {"1": {}},
+        "env": {"GPUQ_OWNER": "o", "PATH": "p"},
+    }
+    q.paths.jobs.mkdir(parents=True, exist_ok=True)
+    for jid, state in (("done-1", "done"), ("run-1", "running")):
+        (q.paths.jobs / f"{jid}.json").write_text(
+            json.dumps({"id": jid, "state": state, "submitted": 1.0, **heavy})
+        )
+    q.gpuq_jobs._JOBS_CACHE.update(dir=None, key=None, t=0.0, files={})
+    got = {j["id"]: j for j in q.gpuq_jobs._jobs()}
+    assert (
+        "cpu_samples" not in got["done-1"] and "memory_processes" not in got["done-1"]
+    )
+    assert got["done-1"]["env"] == {"GPUQ_OWNER": "o"}
+    assert got["run-1"]["cpu_samples"] and got["run-1"]["env"]["PATH"] == "p"
+    assert "cpu_samples" in (q.paths.jobs / "done-1.json").read_text()

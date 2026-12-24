@@ -267,6 +267,18 @@ def recall(name: str, *, version: str = "1") -> Any:
     return value
 
 
+def recall_like(prefix: str) -> list[Any]:
+    """Every value ``remember`` stored on this device under a name starting with ``prefix``, oldest first."""
+    import json
+
+    try:
+        stored = json.loads(_cert_file().read_text())
+    except (OSError, ValueError):
+        return []
+    head = f"{caps().fingerprint()}|{prefix}"
+    return [v for k, v in stored.items() if k.startswith(head) and v is not True]
+
+
 def remember(name: str, value: Any, *, version: str = "1") -> None:
     """Keep a measured value (any JSON) beside the self-test passes, per device + OS + MLX (``DeviceCaps.fingerprint``): the
     pattern of ``certified`` for answers that are not a pass / fail (a spec choice per checkpoint)."""

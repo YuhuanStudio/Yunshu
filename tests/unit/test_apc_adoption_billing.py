@@ -259,7 +259,7 @@ def _fake_runner(probe_result):
         def would_refuse(self, est, committed, running, host=None):
             return False
 
-        def judge(self, est, committed, running, host=None, repeat=False):
+        def judge(self, est, committed, running, host=None, repeat=False, **k):
             return SimpleNamespace(refuse=False, admit=True, reason=None, detail=None)
 
     class ApC:
@@ -373,3 +373,12 @@ def test_the_adoption_state_changes_with_the_cache():
     assert stored != before
     m._unpersisted[key] = None
     assert m.adoption_state() != stored
+
+
+def test_the_tokens_a_reply_has_generated_no_longer_count_as_still_to_grow():
+    gate = SimpleNamespace(kv_per_token=1)
+    job = SimpleNamespace(
+        mem_est=100,
+        stats=SimpleNamespace(cached_tokens=0, prefill_done=10, generated=25),
+    )
+    assert BatchRunner._committed_bytes(SimpleNamespace(memory_gate=gate), [job]) == 65

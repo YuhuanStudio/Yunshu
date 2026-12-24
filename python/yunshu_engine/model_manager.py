@@ -19,7 +19,7 @@ Model type detection uses dynamic library probing instead of static lists:
 import asyncio
 import collections
 import contextlib
-import contextvars
+import functools
 import gc
 import importlib
 import itertools
@@ -27,12 +27,13 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import anyio
 import mlx.core as mx
 
 from .arch.formats import engine_kind
@@ -41,19 +42,25 @@ from .memory_admission import (
     COMPRESS_FREELY_BYTES,
     GIB,
     IDLE_WAIT_S,
+    HostAdmission,
+    MemoryAdmissionError,
     MemoryBusyError,
+    process_footprint,
 )
-from .memory_ledger import Kind, Lease, get_ledger, plan_fit
+from .memory_ledger import SETTLE_S, Kind, Lease, get_ledger, plan_fit
 from .request_tracker import current_priority, current_request_info
+from .serving.lease_scope import (
+    LeaseScope as LeaseScope,
+)
+from .serving.lease_scope import (
+    lease_scope as lease_scope,
+)
+from .serving.lease_scope import lease_scope_now
 from .serving.work_scheduler import POLICY, PRESENCE
 from .types import EngineConfig
 
 if TYPE_CHECKING:
     from .engine_protocols import ResidentModel
-
-_lease_scope_var: contextvars.ContextVar[LeaseScope | None] = contextvars.ContextVar(
-    "yunshu_lease_scope", default=None
-)
 
 
 # how often a load that waits for room looks again (Ollama's convergence loop, server/sched.go)
@@ -72,58 +79,14 @@ WAIT_LOG_S = 30.0
 UNLOAD_SHARE = 0.7
 TAKEN_SHOWN_S = 60.0  # how long after its next use the status says why a model was slow
 LEAST_LOSS_MODELS = 10  # all sets of so many are tried
-
-
-class LeaseScope:
-    """Leases taken during one request/connection, released when it ends.
-
-    ``ModelManager.get_engine`` attaches a lease for every engine it hands out
-    while a scope is active (the gateway opens one per HTTP request / WebSocket
-    in ``ModelLeaseMiddleware``), so unload / TTL / LRU eviction can never take
-    a model away from a request between engine acquisition and the end of its
-    response, errors and client disconnects included.
-    """
-
-    def __init__(self, gone: Callable[[], bool] = lambda: False) -> None:
-        self._entries: list[ModelEntry] = []
-        self.closed = False
-        self.gone = gone  # whether the client has left
-        self._info: Any = None
-        self._priority = 0
-
-    def background(self) -> bool:
-        """The class of the request now (a recognized title request is lowered after it began)."""
-        return POLICY.is_background(
-            getattr(self._info, "scheduling_priority", self._priority)
-        )
-
-    def add(self, entry: ModelEntry) -> bool:
-        if self.closed:
-            return False
-        self._info = current_request_info.get()
-        self._priority = current_priority.get()
-        entry.leases += 1
-        entry.holders.append(self)
-        self._entries.append(entry)
-        return True
-
-    def release(self) -> None:
-        self.closed = True
-        entries, self._entries = self._entries, []
-        for entry in entries:
-            entry.leases = max(0, entry.leases - 1)
-            entry.holders.remove(self)
-
-
-@contextlib.contextmanager
-def lease_scope(gone: Callable[[], bool] = lambda: False):
-    scope = LeaseScope(gone)
-    token = _lease_scope_var.set(scope)
-    try:
-        yield scope
-    finally:
-        _lease_scope_var.reset(token)
-        scope.release()
+# What a model that writes text needs beside its weights for a first short request. Measured for the load's own test request:
+# 0.59 GiB (Qwen3.5-0.8B), 1.17 (2B), about 1.3 (9B, from its workspace probe).
+FIRST_REQUEST_BYTES = int(1.5 * GIB)
+# The least of these: a person's load is not kept waiting for more before anybody knows what this model needs.
+FIRST_REQUEST_LEAST = GIB // 2
+# What may still be counted when an unload is over: other work of the process moves its footprint, too. The late part is a
+# fixed amount (1.5 GiB, 12-24), whatever the size of the model, so this is no share of it.
+STILL_COUNTED_BYTES = GIB // 4
 
 
 logger = logging.getLogger(__name__)
@@ -428,8 +391,9 @@ class ModelEntry:
     is_pinned: bool = False
     is_loaded: bool = False
     load_error: str | None = None
-    load_busy: MemoryBusyError | None = (
-        None  # the last load failed for lack of memory now
+    load_refusal: MemoryError | None = None  # the last load failed for memory
+    first_bytes: int = (
+        0  # what its first request needed, known since a load of it (0: not yet)
     )
     load_time: float = (
         0.0  # monotonic timestamp when model was loaded (for /models endpoint)
@@ -450,8 +414,11 @@ class ModelEntry:
 
     def raise_load_error(self) -> None:
         """For a request that waited for somebody else's load of this model."""
-        if self.load_error and self.load_busy is not None:
-            raise MemoryBusyError(str(self.load_busy), self.load_busy.retry_after_s)
+        refusal = self.load_refusal if self.load_error else None
+        if isinstance(refusal, MemoryBusyError):
+            raise MemoryBusyError(str(refusal), refusal.retry_after_s)
+        if refusal is not None:
+            raise MemoryAdmissionError(str(refusal))
         if self.load_error:
             raise RuntimeError(f"Model {self.model_id} load failed: {self.load_error}")
 
@@ -484,6 +451,28 @@ class _RoomWait:
     hold: Any = None  # PRESENCE.hold while an interactive request waits for memory
 
 
+async def _to_the_end(work: Coroutine[Any, Any, None]) -> None:
+    """Await ``work`` whole: a caller that is cancelled meanwhile (its client left) is cancelled when it is over. Its lock is
+    held until then, so nobody sees a model that is half gone."""
+    task = asyncio.ensure_future(work)
+    cancel: asyncio.CancelledError | None = None
+    # anyio (Starlette) cancels again in every turn of the loop until its task ends; behind the shield it waits instead
+    with anyio.CancelScope(shield=True):
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError as exc:
+                if not task.cancelled():
+                    cancel = cancel or exc
+            except Exception:
+                break  # the task's own; raised below
+    if cancel is not None:
+        if not task.cancelled() and (failure := task.exception()) is not None:
+            logger.warning("an unload whose caller was gone failed", exc_info=failure)
+        raise cancel  # the caller's own: who sent it knows it by its message
+    task.result()
+
+
 class _Evictor:
     """The mechanism the ledger's eviction policy drives: unload the least-recently-used idle model. ``locked``:
     the caller already holds the manager lock (the post-load check); a poll takes it for the unload."""
@@ -501,11 +490,13 @@ class _Evictor:
             victim = m._find_lru_victim(exclude_model_id=exclude)
             if victim is None or not await m._unload_model_locked(victim.model_id):
                 return None
+            await m._settled()
             return victim.model_id
         async with m._lock:
             victim = m._find_lru_victim(exclude_model_id=exclude)
             if victim is None or not await m._unload_model_locked(victim.model_id):
                 return None
+            await m._settled()
             return victim.model_id
 
 
@@ -699,6 +690,8 @@ class ModelManager:
     ) -> None:
         # The one memory ledger of the process: weights leases, the residency budget, the pressure / eviction policy.
         self._ledger = get_ledger()
+        # what the process holds once the models that just left are off it; None: nothing is awaited
+        self._footprint_goal: int | None = None
         self._sparing = 0.0  # when idle models were last asked to go for a request
         self.max_memory_bytes = max_memory_bytes  # None = unlimited
         self.kv_reserve_ratio = kv_reserve_ratio
@@ -723,6 +716,8 @@ class ModelManager:
         self._shutting_down = False
         # Maintenance pause: {"reason", "since", "retry_after_s", "reload"} while set (pause_serving / resume_serving)
         self._paused: dict | None = None
+        #: inference requests the gateway holds until the pause ends (``pause_serving(wait_s=)``)
+        self.waiting_requests = 0
         # where the pause is kept across restarts (None: it lives in this process only)
         self._pause_file: Path | None = None
 
@@ -882,7 +877,7 @@ class ModelManager:
         engine = await self._get_engine(model_id, engine_config)
         if marks is not None:
             marks["model_lease"] = time.perf_counter()
-        scope = _lease_scope_var.get()
+        scope = lease_scope_now()
         entry = self._entries.get(model_id)
         if scope is not None and entry is not None:
             scope.add(entry)  # no await between load completion and the lease
@@ -891,8 +886,23 @@ class ModelManager:
     def hold_loaded(self, entry: ModelEntry) -> bool:
         """The request (or the session of a socket or a call) uses a model it found loaded: it holds it like one it asked
         for, so it cannot be unloaded between two turns. False: nothing holds it, no request is open here."""
-        scope = _lease_scope_var.get()
+        scope = lease_scope_now()
         return scope is not None and (scope in entry.holders or scope.add(entry))
+
+    def hold_only(self, entries: list[ModelEntry]) -> None:
+        """A session holds these models from now on, and none of those it held before besides."""
+        scope = lease_scope_now()
+        if scope is None:
+            return
+        for entry in entries:
+            self.hold_loaded(entry)
+        for entry in scope.entries():
+            if entry not in entries:
+                scope.drop(entry)
+
+    def session_shortfall(self) -> int:
+        """Bytes missing for a short reply beside the models this session holds, with all others gone; 0: they fit."""
+        return self._ledger.reply_shortfall(FIRST_REQUEST_BYTES, lease_scope_now())
 
     def cancel_load(self, model_id: str) -> bool:
         """End a load: one that waits for room at its next look, an executing one by safe disposal (its MLX executor
@@ -930,6 +940,69 @@ class ModelManager:
                     del self._room_waiters[model_id]
                     if model_id not in self._loading_events:
                         self._cancelled_loads.discard(model_id)
+
+    async def _more_room(self, entry: ModelEntry, short: int) -> bool:
+        """``LoadLease.more_room`` for a load of ``entry``, whose caller holds ``self._lock``: its weights are in memory and its
+        test request lacks ``short`` bytes. Background work: no model an agent is expected back at. ``MemoryBusyError`` when
+        the others stay for now, False when all of them would not be enough."""
+        self._end_if_given_up(entry)
+        order = self._eviction_order(exclude_model_id=entry.model_id)
+        if POLICY.is_background(current_priority.get()):
+            order = [e for e in order if not self.expected_back_s(e)]
+        gone = []
+        for e in self._spare(order, max(1, short), must=True):
+            if await self._unload_model_locked(e.model_id):
+                self._eviction_stats["pressure_evictions"] += 1
+                gone.append(e.model_id)
+        await self._settled()
+        if gone:
+            logger.warning(
+                "Unloaded %s: the first request of '%s' needs %.2f GiB more",
+                ", ".join(gone),
+                entry.model_id,
+                short / GIB,
+            )
+            return True
+        now, later, names = self._other_models((f"model:{entry.model_id}", None))
+        if now + later >= short:  # else it never fits, and "again later" would be wrong
+            raise MemoryBusyError(
+                f"'{entry.model_id}' leaves no memory for a request, {short / GIB:.2f} GiB more must be free; other models "
+                f"hold it ({names})",
+                self._ledger.RETRY_AFTER_S,
+            )
+        return False
+
+    def _other_models(
+        self, asking: tuple[str | None, Any] | None
+    ) -> tuple[int, int, str]:
+        """``MemoryLedger.other_models``."""
+        owner, scope = asking or (None, None)
+        scope = scope or lease_scope_now()
+        now = later = 0
+        names = []
+        for e in list(self._entries.values()):
+            leaving = not e.is_loaded and e.lease is not None  # its memory comes back
+            if not leaving and (
+                not e.is_loaded
+                or f"model:{e.model_id}" == owner
+                or not self._may_leave(e, scope)
+            ):
+                continue
+            idle = leaving or idle_state(e.engine) == "idle"
+            if not leaving and self._only_background(e):
+                # background rows stand still while a person waits: ended for the request, or in its way for good
+                if callable(getattr(e.engine, "end_background", None)):
+                    idle = True
+                elif idle:
+                    continue
+            elif self._held(e):
+                idle = False
+            names.append(f"'{e.model_id}'")
+            if idle:
+                now += e.estimated_bytes
+            else:
+                later += e.estimated_bytes
+        return now, later, ", ".join(names)
 
     async def _get_engine_once(
         self,
@@ -1032,10 +1105,16 @@ class ModelManager:
                 with (
                     self._ledger.loading(
                         f"load:{model_id}", entry.estimated_bytes, entry.waits
-                    ),
+                    ) as load,
                     gpu_work(),
                 ):
-                    engine = await self._create_and_load_engine(entry, engine_config)
+                    load.more_room = functools.partial(self._more_room, entry)
+                    try:
+                        engine = await self._create_and_load_engine(
+                            entry, engine_config
+                        )
+                    finally:
+                        entry.first_bytes = load.first or entry.first_bytes
 
                 if model_id in self._cancelled_loads:
                     await engine.stop()
@@ -1104,7 +1183,7 @@ class ModelManager:
                 entry.is_loaded = False
                 entry.engine = None
                 entry.load_error = str(e) or type(e).__name__
-                entry.load_busy = e if isinstance(e, MemoryBusyError) else None
+                entry.load_refusal = e if isinstance(e, MemoryError) else None
                 notify_state_change()
                 logger.error(f"Failed to load model {model_id}: {e!r}")
                 await self._dispose_failed_load(
@@ -1201,7 +1280,11 @@ class ModelManager:
         false "unloaded" when the unload was actually a no-op/refusal.
         """
         async with self._lock:
-            return await self._unload_model_locked(model_id, force=force)
+            left = await self._unload_model_locked(model_id, force=force)
+            if force:
+                self._footprint_goal = None  # the server stops
+            await self._settled()
+            return left
 
     async def _unload_model_locked(self, model_id: str, force: bool = False) -> bool:
         """Internal unload — caller MUST hold self._lock. Returns True if unloaded.
@@ -1247,19 +1330,64 @@ class ModelManager:
                 )
                 return False
 
+        # before the task below has its first turn: a request that comes in between must not be handed this engine
+        entry.is_loaded = False
+        try:
+            await _to_the_end(self._leave(entry))
+        except asyncio.CancelledError:
+            self._footprint_goal = None  # nobody waits for it
+            raise
+        return True
+
+    async def _leave(self, entry: ModelEntry) -> None:
+        """The part of an unload that must not stop halfway: the engine, its weights and its lease go."""
+        model_id = entry.model_id
         # Clean up any pending loading event
         load_event = self._loading_events.pop(model_id, None)
         if load_event is not None:
             load_event.set()
 
-        # Mark as not loaded early to prevent concurrent get_engine() from
-        # seeing an inconsistent state (loading=False, is_loaded=True, engine=None)
-        entry.is_loaded = False
         notify_state_change()
 
         pre_unload_active = mx.get_active_memory()
-        estimated_bytes = entry.estimated_bytes
+        if self._footprint_goal is None:
+            self._footprint_goal = process_footprint()
+        try:
+            settled = await self._stop_engine(entry, pre_unload_active)
+            self._footprint_goal -= max(0, pre_unload_active - mx.get_active_memory())
+        except BaseException:
+            self._footprint_goal = None  # nobody waits for it
+            raise
+        finally:
+            self._ledger.model_left()
+            HostAdmission.forget_all()  # whoever waits for this memory reads it now
+            if entry.lease is not None:
+                entry.lease.release()
+                entry.lease = None
 
+        logger.info(
+            f"Unloaded model {model_id} "
+            f"(freed: {(pre_unload_active - mx.get_active_memory()) / (1 << 30):.1f}GB, "
+            f"settled: {settled})"
+        )
+
+    async def _settled(self) -> None:
+        """After one or more unloads: until macOS has taken their buffers off this process, by which the models' limit
+        counts. It does so a moment after MLX has let go: 1.5 GiB 0.5 s later (12-24)."""
+        until = time.monotonic() + SETTLE_S
+        try:
+            while (
+                self._footprint_goal is not None
+                and process_footprint() > self._footprint_goal + STILL_COUNTED_BYTES
+                and time.monotonic() < until
+            ):
+                await asyncio.sleep(0.05)
+        finally:
+            self._footprint_goal = None
+
+    async def _stop_engine(self, entry: ModelEntry, pre_unload_active: int) -> bool:
+        """Stop the engine of a model that leaves and wait until MLX has let its buffers go; whether it has."""
+        model_id, estimated_bytes = entry.model_id, entry.estimated_bytes
         if entry.engine is not None:
             # Release model ownership in ModelRegistry
             try:
@@ -1357,17 +1485,7 @@ class ModelManager:
                 self._get_mlx_executor(),
                 lambda: (mx.synchronize(), mx.clear_cache()),
             )
-
-        if entry.lease is not None:
-            entry.lease.release()
-            entry.lease = None
-
-        logger.info(
-            f"Unloaded model {model_id} "
-            f"(freed: {(pre_unload_active - mx.get_active_memory()) / (1 << 30):.1f}GB, "
-            f"settled: {settled})"
-        )
-        return True
+        return settled
 
     def _refuse_what_never_fits(self, entry: ModelEntry, needed: int) -> None:
         """``MemoryError`` when the load would not fit even with every other model gone that may go while the request that
@@ -1390,16 +1508,27 @@ class ModelManager:
         return [e for e in self._entries.values() if e.is_loaded]
 
     @staticmethod
-    def _may_leave(entry: ModelEntry) -> bool:
-        """Evictable now or once other requests end: not pinned, not used by the request that asks (it would wait for
-        itself), and an engine that can say when it is idle."""
+    def _may_leave(entry: ModelEntry, scope: LeaseScope | None = None) -> bool:
+        """Evictable now or once other requests end: not pinned, not used by the request that asks or its session (it would
+        wait for itself), and an engine that can say when it is idle."""
         return (
             not entry.is_pinned
-            and _lease_scope_var.get() not in entry.holders
+            and (scope or lease_scope_now()) not in entry.holders
             and idle_state(entry.engine) != "unknown"
         )
 
-    def _held_by_background(self, exclude_model_id: str) -> list[ModelEntry]:
+    def _only_background(self, e: ModelEntry) -> bool:
+        """Only requests of the background class hold ``e`` or run on it."""
+        working = getattr(e.engine, "interactive_work", None)
+        return (
+            (self._held(e) or idle_state(e.engine) == "active")
+            and e.leases == len(e.holders)
+            and bool(e.holders)
+            and all(h.background() for h in e.holders)
+            and not (callable(working) and working())
+        )
+
+    def _held_by_background(self, exclude_model_id: str | None) -> list[ModelEntry]:
         """The models only background requests use, least recently used first. Their rows are paused while the user's
         request waits, so they would never end by themselves; the engine can end them (``end_background``)."""
 
@@ -1503,6 +1632,23 @@ class ModelManager:
                 entry.model_id,
                 short / GIB,
             )
+        lacks = self._first_request_lacks(entry, background, victims)
+        if lacks > 0:
+            rest = [e for e in kept if e not in victims]
+            if background:
+                if some := self._spare(rest, lacks, must=True):
+                    victims += some
+                elif self._other_models(None)[1]:
+                    return "other models hold the memory its first request needs"
+                elif self._agent_away(entry.model_id):
+                    return "an agent's next turn needs the memory"
+            elif (idle := sum(e.estimated_bytes for e in rest)) < lacks:
+                # no file is read for a model that could not be used. (Idle ones go inside the load, for what is really missing.)
+                _, later, names = self._other_models(None)
+                if lacks <= idle + later:
+                    wait.ours = wait.memory = True
+                    return f"its first request needs {lacks / GIB:.2f} GiB more, which other models hold ({names})"
+                self._refuse_if_never(entry, idle + later)
         ending = [e for e in victims if e in paused]
         if ending:
             for e in ending:
@@ -1512,14 +1658,16 @@ class ModelManager:
         for n, e in enumerate(victims):
             # it refuses (and frees nothing) for an engine it cannot prove idle: a request came meanwhile
             if not await self._unload_model_locked(e.model_id):
+                await self._settled()
                 return f"'{e.model_id}' is in use again"
             kind = "budget" if n < by_budget else "slot" if n < take else "pressure"
             self._eviction_stats[f"{kind}_evictions"] += 1
+        await self._settled()
         return None
 
     def _end_if_given_up(self, entry: ModelEntry) -> None:
         """``RuntimeError`` when nobody waits for this load any more."""
-        info, scope = current_request_info.get(), _lease_scope_var.get()
+        info, scope = current_request_info.get(), lease_scope_now()
         if (
             getattr(info, "cancel_requested", False)
             or entry.model_id in self._cancelled_loads
@@ -1538,6 +1686,32 @@ class ModelManager:
                 await asyncio.wait_for(
                     self._loading_events[others[0]].wait(), ROOM_POLL_S
                 )
+
+    def _first_request_lacks(
+        self, entry: ModelEntry, background: bool, victims: list[ModelEntry]
+    ) -> int:
+        """Bytes missing for the first request of ``entry`` beside its weights once ``victims`` are gone. Unknown before its
+        first load: background work then asks for what most models need, a person's load for the least any needs."""
+        if not entry.model_type.needs_kv:
+            return 0
+        guess = FIRST_REQUEST_BYTES if background else FIRST_REQUEST_LEAST
+        freed = sum(e.estimated_bytes for e in victims)
+        need = entry.estimated_bytes + (entry.first_bytes or guess) - freed
+        return self._ledger.load_shortfall(need)
+
+    def _refuse_if_never(self, entry: ModelEntry, others: int) -> None:
+        """``MemoryAdmissionError`` when the models' limit has no room for ``entry`` and its first request, even without the
+        ``others``. What other programs hold is not judged here, they may give it back."""
+        limit = self._ledger.ceiling_free()
+        if limit is None or not entry.first_bytes:
+            return
+        room = limit + others + self._ledger.evictable_bytes()
+        need = entry.estimated_bytes + entry.first_bytes
+        if need > room:
+            raise MemoryAdmissionError(
+                f"'{entry.model_id}' needs {need / GIB:.1f} GiB with its first request, and the memory limit leaves "
+                f"{room / GIB:.1f} GiB for it even without the other models"
+            )
 
     async def _wait_for_room(
         self, entry: ModelEntry, wait: _RoomWait, why: str
@@ -1690,6 +1864,7 @@ class ModelManager:
                 )
 
         self._ledger.unload_idle_models = spare
+        self._ledger.other_models = self._other_models
         while True:
             try:
                 if self.max_memory_bytes:
@@ -1794,14 +1969,20 @@ class ModelManager:
             some = self._spare(order, short, must=least is not None)
             if least is not None:
                 some = some or self._spare(order, least, must=True)
+                if not some:
+                    # with those only background requests hold: they end now, and the next look finds their models idle
+                    paused = self._held_by_background(None)
+                    for e in self._spare(order + paused, least, must=True):
+                        if e in paused:
+                            e.engine.end_background()
             elif not some:
                 self._left_to_macos(short, "a request")
             for e in some:
                 if await self._unload_model_locked(e.model_id):
                     gone.append(e.model_id)
                     self._eviction_stats["pressure_evictions"] += 1
+            await self._settled()
         if gone:
-            self._ledger.admission().forget()
             logger.warning(
                 "Unloaded %s: a request needs %.1f GiB more",
                 ", ".join(gone),
@@ -1827,6 +2008,7 @@ class ModelManager:
             # can refuse). Returning victim.model_id on a refusal was a false positive.
             if not await self._unload_model_locked(victim.model_id):
                 return None
+            await self._settled()
             return victim.model_id
 
     def console_impact(self, model_id: str) -> dict:
@@ -1982,6 +2164,7 @@ class ModelManager:
                     continue
                 if await self._unload_model_locked(entry.model_id):
                     unloaded.append(entry.model_id)
+            await self._settled()
         return unloaded
 
     @property
@@ -2156,7 +2339,7 @@ class ModelManager:
         """The maintenance pause in force (a copy), or None while serving."""
         if self._paused is None or time.time() >= self._paused["until"]:
             return None
-        return dict(self._paused)
+        return {**self._paused, "waiting": self.waiting_requests}
 
     async def pause_serving(
         self,
@@ -2164,11 +2347,15 @@ class ModelManager:
         drain_timeout_s: float = 120.0,
         retry_after_s: int = 60,
         max_s: float = 4 * 3600.0,
+        wait_s: float = 0.0,
     ) -> dict:
         """Pause serving without stopping the process: refuse every new load, let in-flight requests
         finish (up to ``drain_timeout_s``, then force), and unload every model so its memory goes back
         to the machine. The gateway stays up: /v1/models, /health, /metrics and the console keep
         answering, inference gets 503 + Retry-After. ``resume_serving`` reloads what was loaded.
+
+        With ``wait_s`` a request that comes in is held for up to that long and answered once serving is back:
+        whoever paused reads ``paused["waiting"]`` and ends the pause.
 
         The pause ends by itself after ``max_s``, so a caller that dies cannot leave serving off; calling
         again while paused renews it."""
@@ -2196,6 +2383,7 @@ class ModelManager:
             "since": time.time(),
             "until": time.time() + max_s,
             "retry_after_s": int(retry_after_s),
+            "wait_s": float(wait_s),
             "reload": reload,
         }
         self._save_pause()

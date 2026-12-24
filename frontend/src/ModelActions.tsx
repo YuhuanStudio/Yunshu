@@ -2,6 +2,7 @@ import { t } from "./i18n/index.ts";
 import { useState } from "react";
 import { Pin, PinOff, Play, Power, Square, Zap } from "lucide-react";
 import {
+  Alert,
   Button,
   DropdownMenuItem,
   Dialog,
@@ -13,12 +14,13 @@ import { fetchStatus, loadModel, warmupModel, type Connection } from "./api";
 import { runningOn } from "./drain.ts";
 import { DrainChoice } from "./DrainChoice";
 import { getFit, UNSUPPORTED, type FitResult } from "./admin-models-api";
-import { FitPanel } from "./FitPanel";
+import { FitPanel, FitVerdict } from "./FitPanel";
 import { Reasoned } from "./Reasoned";
 import { markLoading } from "./loading-clock";
 import { ModelManagement } from "./ModelManagement";
 import { runsAlone, supportsChat, type Model } from "./ui";
 import { fitVerdict } from "./memory-api";
+import { FitHint } from "./FitHint";
 
 export type Perform = (
   key: string,
@@ -98,21 +100,26 @@ export function ModelActions({
         <DialogTitle>
           {t("models.fit.dialogTitle", { id: model.id })}
         </DialogTitle>
-        <DialogDescription>
-          {review?.verdict === "wont_fit"
-            ? t("models.fit.dialogWont")
-            : review?.verdict === "tight"
-              ? t("models.fit.dialogTight")
-              : t("models.fit.dialogEvict")}
+        <DialogDescription asChild>
+          <div>{review && <FitVerdict fit={review} />}</div>
         </DialogDescription>
-        {review && <FitPanel fit={review} />}
-        {running > 0 && (
-          <p className="text-sm text-warning" data-testid="load-running">
-            {t("models.drain.running", { n: running })}
-          </p>
+        {review && (
+          <div className="mt-4 space-y-4">
+            <FitPanel fit={review} />
+            {running > 0 && (
+              <Alert variant="warning" data-testid="load-running">
+                {t("models.drain.running", { n: running })}
+              </Alert>
+            )}
+          </div>
         )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="secondary" onClick={() => setReview(null)}>
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-[34px]"
+            onClick={() => setReview(null)}
+          >
             {t("models.fit.cancel")}
           </Button>
           {running > 0 && review && review.verdict !== "wont_fit" ? (
@@ -136,13 +143,18 @@ export function ModelActions({
               }
             >
               <Button
+                size="sm"
                 disabled={review?.verdict === "wont_fit"}
                 onClick={() => {
                   setReview(null);
                   load();
                 }}
               >
-                {t("models.fit.loadAnyway")}
+                {t(
+                  review?.verdict === "fits"
+                    ? "models.actions.load"
+                    : "models.fit.loadAnyway",
+                )}
               </Button>
             </Reasoned>
           )}
@@ -394,16 +406,7 @@ export function ModelActions({
           triggerClassName="rounded-[11px]"
         />
       </div>
-      {/* The hint line keeps its slot whether or not there is a verdict, so polled free memory never moves the row. */}
-      {fit && (
-        <span
-          data-testid={fit.verdict !== "unknown" ? "fit-hint" : undefined}
-          data-verdict={fit.verdict !== "unknown" ? fit.verdict : undefined}
-          className={`min-h-4 basis-full text-xs ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
-        >
-          {fit.verdict !== "unknown" ? fit.text : ""}
-        </span>
-      )}
+      <FitHint fit={fit} className="basis-full" />
       {dialog}
     </div>
   );

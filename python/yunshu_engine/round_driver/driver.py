@@ -280,7 +280,7 @@ def windowable(processors) -> bool:
     over the last tokens (repetition penalty)."""
     penalties = 0
     for p in processors or ():
-        if hasattr(p, "pure_at"):
+        if hasattr(p, "pure_at") or getattr(p, "windowed_history", False):
             continue
         if hasattr(p, "window_row"):
             penalties += 1
@@ -1027,21 +1027,6 @@ class RoundDriver:
 
         return APCCoordinator(manager, self.lm)
 
-    @contextlib.contextmanager
-    def head_suspended(self):
-        """The MTP head out of the step while the body runs (no row of the driver may be live): the rows served inside decode plain
-        through the shared step, as a checkpoint without a head does. The engine's warm-up measures head vs plain with it
-        (``spec_calibrate``). Not the pipeline gate: a row that cannot draft simply has no head to wait for."""
-        saved, self.head = self.head, None
-        try:
-            yield
-        finally:
-            self.head = saved
-
-    def drop_head(self) -> None:
-        """Serve plain decode from now on (the measured verdict of ``spec_calibrate``)."""
-        self.head = None
-
     @property
     def can_draft(self) -> bool:
         return self.head is not None or (
@@ -1133,7 +1118,7 @@ class RoundDriver:
         chunked GDN) is part of the key, a checkpoint is not read back by a run
         without those kernels."""
         from .. import arithmetic_id
-        from ..kernels import nax_prefill
+        from ..kernels import nax_prefill, norm_dtype
 
         if self.dflash is not None and self.head is None:
             # DFlash rings are request-local proposal state, not target APC KV (a dmtp lane also keeps the head's KV)
@@ -1142,6 +1127,9 @@ class RoundDriver:
             nax_prefill.arithmetic_id() if nax_prefill.enabled() else "lane"
         )
         arith += self.layer.apc_suffix()
+        if drafting and norm_dtype.narrowed(getattr(self.head, "drafter", None)):
+            # head K/V an earlier version stored in fp32 cannot be appended to in bf16
+            arith += ":head-bf16"
         if ngram:
             # T>1 windows round differently from T=1 on stock kernels: their replies stay out of the plain namespace
             arith += ":ngram"
@@ -2116,6 +2104,10 @@ class RoundDriver:
                 [round(x, 2) for x in gone[0].rates[: self.max_draft]],
             )
         for r in gone:
+            # keyed by ``id(row)``: a later row may get the same id
+            self._lazy_ids.pop(id(r), None)
+            self._pending_heads.pop(id(r), None)
+        for r in gone:
             bank = getattr(r, "adapter_bank", None)
             if bank is not None:
                 bank.release_adapter(r.req.adapter)
@@ -2136,7 +2128,11 @@ class RoundDriver:
             if getattr(r, "adopted_point", None) is not None:
                 if (r.faulted or not r.finished) and r.cache:
                     # cancelled or failed: the tip this row took over goes back at its own length
-                    r.reference_point = r.adopted_point
+                    longer = getattr(r, "reference_point", None)
+                    if not (r.finished and longer and longer[0] > r.adopted_point[0]):
+                        r.reference_point = (
+                            r.adopted_point
+                        )  # no longer checkpoint to keep
                     r.adopted_point = None
                     try:  # putting a tip back must never stop the release of the row's slots
                         self._republish_reference(r, list(r.cache))
@@ -2148,15 +2144,20 @@ class RoundDriver:
                     r.cache = r.reference_point = None
                     continue
                 r.adopted_point = None
-            if (
-                getattr(r, "reference_point", None) is not None
-                and r.reference_point[4] == "end"
-            ):
-                # the row decoded in its own caches and has finished: they move into the checkpoint (the reply cache is not stored
-                # for this row: it would hold the same buffers a second time)
-                if r.finished and not r.faulted and r.cache:
-                    self._republish_reference(r, list(r.cache))
-                    r.cache = None
+            if getattr(r, "reference_point", None) is not None:
+                # the row has finished and its own buffers are still its own ("end": it decoded in them; "join": it left before
+                # it joined, at its first token): they move into the checkpoint (the reply cache is not stored for this row: it
+                # would hold the same buffers a second time). A grammar dead end too: the checkpoint is the prompt alone.
+                if r.finished and r.cache:
+                    try:  # a checkpoint that cannot be stored must not fail the other rows' step
+                        self._republish_reference(r, list(r.cache))
+                    except Exception as exc:
+                        logger.warning(
+                            "APC: the reference checkpoint could not be stored",
+                            exc_info=True,
+                        )
+                        fallbacks.record("apc_reference_unstored", repr(exc))
+                    r.cache = r.reference_point = None
                 else:
                     r.reference_point = None
         alone = len(gone) == 1 and not self.rows

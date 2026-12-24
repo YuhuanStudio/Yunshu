@@ -645,7 +645,7 @@ DECLINES: dict[str, set[str]] = {
     "deferred_store_over_budget": INT8,
     "adoption": NO_ROOM,
     "adoption_retracted": NO_ROOM,
-    "reference_snapshot": _only(*REFERENCE, *SPLIT, *INT8),
+    "reference_snapshot": _only(*REFERENCE, *INT8),
     "reference_end": _only(*REFERENCE),
     "reference_join": _only(*REFERENCE),
     "reference_quantized": _only(*PLAIN),
@@ -668,13 +668,7 @@ RAM_ONLY = INT8
 # Known defects, each with its finding. Strict: the fix must delete the kinds it repairs.
 M1 = "SPEC-67 M1: a row served from an in-flight write shares state lists and array objects with the writer and the next row"
 M2 = "SPEC-67 M2: the SSD writer reads the very cells an adopted tip's row steps"
-KNOWN_DEFECTS: list[tuple[str, set[str], str]] = [
-    (
-        "reference_snapshot",
-        SPLIT,
-        "apc_reference.snapshot aliases the QSA tail buffer, which the row rewrites after a merge (no engine caller)",
-    ),
-]
+KNOWN_DEFECTS: list[tuple[str, set[str], str]] = []
 KNOWN = {(h, k): why for h, kinds, why in KNOWN_DEFECTS for k in kinds}
 
 
@@ -735,7 +729,6 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager._drain_unpersisted_locked": "ram_lookup",
     "apc_manager:YunshuAPCManager._drop_anchor": DROPS,
     "apc_manager:YunshuAPCManager._hand_off": "queued_write",
-    "apc_manager:YunshuAPCManager._persist_behind": "ram_lookup",
     "apc_manager:YunshuAPCManager._queue_before_adoption": "adoption",
     "apc_manager:SpillDiskStore._serve_capture": "inflight_serve",
     "apc_manager:_owned_cells": "queued_write",
@@ -752,7 +745,7 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager._try_adopt_exact_entry": "adoption",
     "apc_manager:YunshuAPCManager.admission_diagnostic": READS,
     "apc_manager:YunshuAPCManager.adoptable_protected_prefix": READS,
-    "apc_manager:YunshuAPCManager._whole_sizes_locked": READS,
+    "apc_manager:YunshuAPCManager._count_locked": READS,
     "apc_manager:YunshuAPCManager.anchor_bytes": READS,
     "apc_manager:YunshuAPCManager.cache_overview": READS,
     "apc_manager:YunshuAPCManager.console_snapshot": READS,

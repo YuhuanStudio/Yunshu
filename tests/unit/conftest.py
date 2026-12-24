@@ -26,6 +26,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
+# before anything that builds a stream or asks for Metal: a CPU-only run (scripts/dev/cputest) puts MLX on the CPU here
+from tests.support import cpu_only  # noqa: E402
+
+cpu_only.activate()
+
 # helper modules (tests/support: fullcmp stubs, bench_guard, m5_gpu_gate ...) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(

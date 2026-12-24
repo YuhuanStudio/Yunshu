@@ -186,6 +186,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
     )  # the packed slot layer: no generic cut-out arm
     drv.batch = SimpleNamespace(packed_slot_rows=False)  # not the packed slot set
     drv.rows, drv.head, drv.dflash = [], None, None
+    drv._lazy_ids, drv._pending_heads = {}, {}
     drv.finish_hook = runner._driver_store_decode
     drv._release([row])
     assert runner._decode_pending_job() is row.req.handle  # held, not stored yet

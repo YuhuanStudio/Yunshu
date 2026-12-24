@@ -333,14 +333,14 @@ expires = 2027-01-31
 [[exclude]]
 id = "setting:YUNSHU_SPEC_CALIBRATE=true"
 kind = "unimplemented-gap"
-reason = "asserted by tests/unit/test_spec_calibrate.py with a stub and by scripts/research/invcost_calibrate_check.py on a real model; no standing verify cell"
+reason = "asserted by tests/unit/test_spec_calibrate.py with a stub and by scripts/research/invcost_calibrate_check.py on a real model (which waits for the idle measurement); no standing verify cell"
 owner = "line-invcost-1130"
 expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_SPEC_CALIBRATE=false"
 kind = "unimplemented-gap"
-reason = "asserted by tests/unit/test_spec_calibrate.py with a stub and by scripts/research/invcost_calibrate_check.py on a real model; no standing verify cell"
+reason = "asserted by tests/unit/test_spec_calibrate.py with a stub and by scripts/research/invcost_calibrate_check.py on a real model (which waits for the idle measurement); no standing verify cell"
 owner = "line-invcost-1130"
 expires = 2027-01-31
 
@@ -1729,6 +1729,14 @@ reason = "family scope: each family reads its own switches, a forward outside th
 owner = "line-modv2"
 expires = 2027-01-31
 tests = ["tests/unit/test_family_scope.py::test_a_saved_read_outside_the_scope_fails_when_several_families_are_loaded", "tests/unit/test_forward_entries_scoped.py::test_run_in_executor_targets_are_scoped_or_model_free"]
+
+[[exclude]]
+id = "kernel:norm_dtype"
+kind = "unit-tested"
+reason = "only a draft head whose checkpoint stores fp32 norms (Qwen3.5 0.8B / 2B / 9B 4-bit) is marked: its output keeps bf16 at the shared head loader, its stored K/V has its own cache key; the served memory is held by test_engine_release_memory (Metal)"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_norm_dtype.py::test_a_draft_head_with_fp32_norms_hands_bf16_to_the_vocabulary_head", "tests/unit/test_apc_salt_variants.py::test_only_a_head_whose_fp32_norms_were_narrowed_leaves_its_old_namespace"]
 
 [[exclude]]
 id = "kernel:buffer_cache"
@@ -3233,22 +3241,25 @@ tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 
 [[exclude]]
 id = "apicell:service_tier/responses/background"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: service_tier_echo matches any [a-z_]+ service_tier string; the request sends auto but the echoed value is never compared to it, so a wrong echo passes"
+kind = "unit-tested"
+reason = "the response names the tier that served it (default / standard), not the requested one; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:service_tier/responses/nonstream"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: service_tier_echo matches any [a-z_]+ service_tier string; the request sends auto but the echoed value is never compared to it, so a wrong echo passes"
+kind = "unit-tested"
+reason = "the response names the tier that served it (default / standard), not the requested one; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:service_tier/responses/stream"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: service_tier_echo matches any [a-z_]+ service_tier string; the request sends auto but the echoed value is never compared to it, so a wrong echo passes"
+kind = "unit-tested"
+reason = "the response names the tier that served it (default / standard), not the requested one; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4104,43 +4115,49 @@ expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:service_tier/chat/nonstream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe service_tier_echo: service_tier is accepted but not echoed in the completion (OpenAI returns the tier used)"
+kind = "unit-tested"
+reason = "the response names the tier that served it (default / standard), not the requested one; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:service_tier/chat/stream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe service_tier_echo: service_tier is accepted but not echoed in the completion (OpenAI returns the tier used)"
+kind = "unit-tested"
+reason = "the response names the tier that served it (default / standard), not the requested one; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:service_tier/messages/nonstream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe service_tier_echo: service_tier is accepted but usage.service_tier is not returned"
+kind = "unit-tested"
+reason = "the response names the tier that served it (default / standard), not the requested one; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:service_tier/messages/stream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe service_tier_echo: service_tier is accepted but usage.service_tier is not returned"
+kind = "unit-tested"
+reason = "the response names the tier that served it (default / standard), not the requested one; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:x_yunshu_stats/messages/nonstream"
-kind = "unimplemented-gap"
-reason = "matrix divergent gap, pinned by the wire probe x_yunshu: non-stream bodies carry X-Yunshu-* headers but no x_yunshu object (chat and completions have it)"
+kind = "unit-tested"
+reason = "Messages and Responses carry x_yunshu inside usage, as their streams do; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:x_yunshu_stats/responses/nonstream"
-kind = "unimplemented-gap"
-reason = "matrix divergent gap, pinned by the wire probe x_yunshu: non-stream bodies carry X-Yunshu-* headers but no x_yunshu object (chat and completions have it)"
+kind = "unit-tested"
+reason = "Messages and Responses carry x_yunshu inside usage, as their streams do; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4538,15 +4555,17 @@ tests = ["tests/unit/test_input_tokens_exact.py::test_function_tools_count_nativ
 
 [[exclude]]
 id = "apicell:x_yunshu_stats/responses/background"
-kind = "unimplemented-gap"
-reason = "matrix gap: stored background responses carry no x_yunshu object (checked: absent on the polled response)"
+kind = "unit-tested"
+reason = "Messages and Responses carry x_yunshu inside usage, as their streams do; the wire probe checks it"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:conversation_object/responses/background"
-kind = "unimplemented-gap"
-reason = "a background response with conversation set is not appended to the conversation items (only the user input is stored), found by the wire check of VERIFY2 C1c"
+kind = "unit-tested"
+reason = "the reply of a background response is appended once, and a failed or cancelled one is not"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe", "tests/unit/test_background_conversation.py::test_a_completed_reply_is_in_the_conversation_once"]
 owner = "line-verify2"
 expires = 2027-01-31
 

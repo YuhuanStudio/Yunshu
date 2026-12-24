@@ -301,8 +301,9 @@ def test_kokoro_voice_aliases_and_unknown_voice(tmp_path):
     voices.mkdir()
     for n in ("af_alloy", "af_heart"):
         (voices / f"{n}.safetensors").write_bytes(b"")
-    eng = TTSEngine.__new__(TTSEngine)
-    eng._model_path = str(tmp_path)
+    eng = TTSEngine(
+        str(tmp_path)
+    )  # not loaded: no named speakers, the local packs decide
     assert eng._resolve_voice("alloy") == "af_alloy"
     assert eng._resolve_voice("af_heart") == "af_heart"
     assert eng._resolve_voice(None) is None

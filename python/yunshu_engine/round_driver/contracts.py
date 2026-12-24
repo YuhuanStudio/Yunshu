@@ -150,6 +150,8 @@ def window_processed(
                 row = p.pure_at(generated + depth, row)
             elif hasattr(p, "window_row"):
                 row = p.window_row(path, row)
+            elif getattr(p, "windowed_history", False):
+                row = p.follow_context(context, row, path[1:])
             else:
                 history = [*context[-PENALTY_CONTEXT:], *path[1:]][-PENALTY_CONTEXT:]
                 row = p(mx.array(history, dtype=mx.int32), row)

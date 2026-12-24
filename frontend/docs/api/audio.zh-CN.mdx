@@ -137,6 +137,7 @@ description: OpenAI 风格的语音转文本、翻译与文本转语音端点，
 1. `POST /v1/audio/voice_consents` 创建同意记录。
 2. `POST /v1/audio/voices` 创建引用该同意记录的语音。
 3. 在语音合成请求中使用 `"voice": {"id": "voice_..."}`。
+4. `DELETE /v1/audio/voices/{id}` 删除已保存的语音及其录音。`DELETE /v1/audio/voice_consents/{id}` 撤回一项授权：用它创建的语音不能再使用。
 
 `POST /v1/audio/voice_consents` 使用 `multipart/form-data`：
 
