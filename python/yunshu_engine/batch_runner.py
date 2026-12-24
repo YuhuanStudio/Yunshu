@@ -21,6 +21,8 @@ from __future__ import annotations
 import asyncio
 import bisect
 import contextlib
+import functools
+import gc
 import hashlib
 import logging
 import os
@@ -1553,6 +1555,11 @@ class BatchRunner(SliceHost):
             driver = self._background_driver
         job.driver = driver
         driver.finish_hook = self._driver_store_decode
+        driver.relief = functools.partial(self._relieve, driver)
+        driver.room_for = self._room_for
+        driver.others = self._drivers
+        if driver is self._background_driver:
+            driver.yields_to = lambda: self.driver.busy()
         driver.reply_room = self._reply_room
         # a grammar dead end fails this row, not the driver step (``_step_driver`` reads ``fault``)
         from .tool_call_grammar import ToolCallProcessor
@@ -1709,7 +1716,8 @@ class BatchRunner(SliceHost):
                 self._emit(job, _DONE)
         if not self._driver_jobs:
             return
-        events = []
+        events: list = []
+        stepped: list = []
         for driver in (self.driver, self._background_driver):
             if driver is None or (primary and driver is self._background_driver):
                 continue
@@ -1729,7 +1737,7 @@ class BatchRunner(SliceHost):
                 background_row(driver is self._background_driver),
             ):
                 events.extend(driver.step())
-            self._fail_rows(driver)
+            stepped.append(driver)
             self._note_driver_prefill(driver)
         faulted: set[int] = set()
         for event in events:
@@ -1784,6 +1792,8 @@ class BatchRunner(SliceHost):
                     job, "observe_prefill", lambda job=job: self._observe_prefill(job)
                 )
                 self._emit(job, _DONE)
+        for driver in stepped:
+            self._fail_rows(driver)  # behind the tokens the same step had sent
         if events:
             # the first tokens are out: evaluate the captured APC checkpoints now
             for driver in (self.driver, self._background_driver):
@@ -1941,6 +1951,53 @@ class BatchRunner(SliceHost):
                 "decode_tail_reasoning", tokens=len(prompt) + len(generated)
             )
         return True
+
+    def _drivers(self) -> list:
+        return [d for d in (self.driver, self._background_driver) if d is not None]
+
+    def _saw(self, exc: Exception) -> None:
+        """A failure in a store beside the steps: a failed command concerns every row with queued work."""
+        drivers = self._drivers()
+        # one of them, which tells the others: the one in its step, else one with rows
+        drivers.sort(key=lambda d: (not d.recovery.inside, not d.rows))
+        for driver in drivers[:1]:
+            driver.recovery.saw(exc)
+
+    def _room_for(self, row: Any) -> bool:
+        """Round driver hook: the host has the memory a paused row was admitted with."""
+        gate = getattr(self, "memory_gate", None)
+        room = None if gate is None else gate.available()
+        need = int(getattr(row.req.handle, "mem_est", 0) or 0)
+        return room is not None and need > 0 and need * (1 + ESTIMATE_MARGIN) < room
+
+    def _relieve(self, driver: Any, oom: bool, again: bool) -> bool:
+        """Round driver hook, after a step whose GPU work failed: give back what the rows can do without before they start
+        again. The prefix cache holds the checkpoints they start from, so it goes only when a retry ran out of memory too.
+        True: a background row was paused for them."""
+        # a reply kept for later may hold arrays the failed step was still writing (a row that keeps its own caches hands
+        # them over unevaluated): never stored, never pooled
+        freed = self.held_decode_bytes()
+        held = self.__dict__.pop("_decode_pending", None) is not None
+        if not oom:
+            return False
+        if held:
+            gc.collect()  # a cache held by a reference cycle is freed only by the cyclic collector
+        if self.feature_store is not None:
+            freed += int(self.feature_store.reclaim(1 << 62))
+        shed = getattr(self.apc_manager, "shed_ram", None)
+        if again and shed is not None:
+            freed += int(shed(1 << 62))
+        gate = getattr(self, "memory_gate", None)
+        if gate is not None:
+            gate.forget()
+        logger.warning(
+            "memory ran out in a step: %.2f GiB given back", freed / (1 << 30)
+        )
+        background = self._background_driver
+        if background is None or background is driver:
+            return False
+        with background_row():
+            return bool(background.recovery.give_way())
 
     def _reply_room(self, row: Any, nbytes: int) -> bool:
         """Whether to copy a finished row's K/V out while other rows wait on the step: the store would take the reply,
@@ -2309,10 +2366,11 @@ class BatchRunner(SliceHost):
             logger.warning("deferred decode-cache store failed", exc_info=True)
             if not stand:
                 # an early store runs inside a step, beside rows whose next step is queued: their driver hears of it
-                from .round_driver.driver import _device_error
+                from .memory_admission import device_failure
 
-                if _device_error(exc):
+                if device_failure(exc):
                     raise
+            self._saw(exc)
         finally:
             self._decode_store_bytes = 0
             from .kernels.buffer_cache import offer_restore_buffers
@@ -2351,6 +2409,7 @@ class BatchRunner(SliceHost):
             if take is not None:
                 with contextlib.suppress(Exception):
                     take()
+            self._saw(exc)
         self._decode_pending = pending
         return False
 

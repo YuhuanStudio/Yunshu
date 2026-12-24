@@ -78,6 +78,10 @@ class DecodeSet:
         self.close_windows(gone)
         self._drop(gone)
 
+    def reset(self) -> None:
+        """Every row out and nothing kept, also of rows whose join failed half way (they are not in ``rows`` yet)."""
+        self.leave(list(self.rows))
+
     # -- open windows (blocks/speculative.WindowTransaction) ----------------------------------------------------
 
     @property

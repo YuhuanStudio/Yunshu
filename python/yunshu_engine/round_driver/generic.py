@@ -917,8 +917,8 @@ class GenericBatch(DecodeSet):
         """The row's caches hold ``row.n`` positions again. A cache that advanced and can do neither (recurrent or
         pooled state outside a transaction) marks the row ``broken``: it must not be stepped again.
 
-        Only for a forward the caller knows to have left usable buffers. Today every failed decode forward ends all its
-        rows; a driver that lets rows survive one must not trust K/V a failed Metal command never wrote."""
+        Only for a forward the caller knows to have left usable buffers: after a failed evaluation the rows drop their
+        caches and start again (``recovery.py``), for K/V a failed Metal command never wrote cannot be told from good."""
         txn = handle[1]
         if txn is not None:
             txn.abort()

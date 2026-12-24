@@ -150,6 +150,21 @@ def test_a_refused_adoption_puts_the_entry_back():
     assert got2 is not None and got2["prefix_len"] == 256
 
 
+def test_a_restart_takes_the_numbers_back_and_leaves_the_entry_with_its_row():
+    """A row that starts again after a failed step was counted before. The row uses the adopted buffers: the entry must not
+    come back beside it, and the hit stays the one its checkpoint plan reads."""
+    manager = _mgr(prefill_alignment=64)
+    c, first, second, key = _conversation(manager)
+    _publish(c, first[:256], _capacity_cell(256, len(second) + 500))
+    before = manager.stats.matched_tokens
+    got = _lookup(c, second)
+    assert got is not None and key not in manager._exact_cache
+    hit = manager._last_hit
+    manager.retract_lookup(got["prefix_len"], served=True)
+    assert manager.stats.matched_tokens == before
+    assert key not in manager._exact_cache and manager._last_hit is hit
+
+
 def test_a_capacity_short_entry_falls_through_to_the_clone():
     """No capacity for the prompt: the adoption declines and the unchanged clone path serves
     the same boundary — the entry is NOT retired."""

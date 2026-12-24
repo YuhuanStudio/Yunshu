@@ -29,6 +29,7 @@ def test_snapshot_store_failure_is_recorded():
         salt=b"",
     )
     me = SimpleNamespace(
+        recovery=SimpleNamespace(saw=lambda exc: None),
         _store_window=lambda r, e: None,
         layer=SimpleNamespace(apc_view=lambda c: c),
         _deferred_apcs=[],

@@ -1676,6 +1676,11 @@ class FlashNextHead:
             r.hslot = None
         self.rows = [r for r in self.rows if id(r) not in ids]
 
+    def reset(self) -> None:
+        """Every row out and nothing kept, also of rows whose join failed half way."""
+        self.rows = []
+        self.caches.clear()
+
     def absorb_window(
         self, rows: list, tokens: mx.array, hidden: mx.array
     ) -> tuple[mx.array, mx.array]:
