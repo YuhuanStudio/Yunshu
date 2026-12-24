@@ -18,6 +18,13 @@ const finished = (n: number) =>
     completion_tokens: 20,
     ttft_ms: 31.5,
     total_ms: 900,
+    offsets_ms: {
+      admit: 5,
+      prefill_start: 10,
+      first_token: 31.5,
+      last_token: 890,
+      done: 900,
+    },
   }));
 
 async function open(page: Page, state: { running: number; done: number }) {
@@ -97,6 +104,30 @@ for (const width of [390, 1440])
     const id = page.locator(`p[title="${ID}"]`);
     await expect(id).toHaveText(ID);
     expect((await id.boundingBox())!.height).toBeLessThan(22);
+  });
+
+for (const width of [1100, 1440])
+  test(`a request of an earlier day: its date, its model and its whole timeline fit at ${width} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 1200 });
+    await open(page, { running: 0, done: 2 });
+    const row = page.locator("tr[data-request-id]").first();
+    const time = row.locator("td").nth(1).locator("span").first();
+    await expect(time).toContainText("/");
+    const at = (await time.boundingBox())!;
+    const next = (await row.locator("td").nth(2).boundingBox())!;
+    expect(at.x + at.width).toBeLessThan(next.x);
+    const name = row.locator("[data-entity-name]");
+    expect(
+      await name.evaluate((e) => e.scrollWidth - e.clientWidth),
+    ).toBeLessThanOrEqual(1);
+    await page.getByRole("button", { name: "詳情" }).first().click();
+    const axis = page.locator(".request-trace .overflow-x-auto").first();
+    await expect(axis).toBeVisible();
+    expect(
+      await axis.evaluate((e) => e.scrollWidth - e.clientWidth),
+    ).toBeLessThanOrEqual(1);
   });
 
 for (const width of [390, 1440])

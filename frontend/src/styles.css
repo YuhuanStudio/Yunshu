@@ -378,6 +378,21 @@ body {
   min-height: 2lh;
 }
 
+/* YunUI's timeline is at least 32 rem wide; in the detail column (20 rem) its second half was out of sight. The whole axis fits here, and a
+   very short span is as wide as its time, not as its padding, so it does not lie on the next one. */
+.request-trace .overflow-x-auto > div {
+  min-width: 0;
+}
+.request-trace .w-24 {
+  width: 3.5rem;
+}
+.request-trace [data-trace-span] {
+  padding-inline: 0;
+}
+.request-trace [data-trace-span] > span {
+  padding-inline: 0.25rem;
+}
+
 /* Fixed live lanes: a completion frees its lane without moving surviving requests. */
 /* A lane keeps one height whether it holds a request or is vacant, or the rows below it move when a request ends. Below 768 px a
    row's own height is 76.5-77 px (two lines in the request cell, padding, border): the slot must be at least that, or the lane

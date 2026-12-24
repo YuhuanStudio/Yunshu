@@ -172,7 +172,7 @@ import { copyText } from "./secure-context.ts";
 const PAGE = 50;
 /** Long ids keep both ends so ids that differ only at the tail stay distinguishable. */
 const shortId = (id: string) =>
-  id.length > 32 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
+  id.length > 24 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
 /** The state of a request, the same dot and word in the list and in the detail. */
 function rowState(row: Row): { tone: StatusTone; label: string } {
   if (row.phase === "complete")
@@ -496,6 +496,10 @@ export function Requests({
     held.current = { scope: laneScope, rows: need };
   else held.current.rows = Math.max(held.current.rows, need);
   const room = held.current.rows;
+  const dated = displayed.some((r) => {
+    const at = r && rowMs(r);
+    return at != null && requestTime(at).includes("/");
+  });
   const listRef = useRef<HTMLDivElement>(null);
   useFlip(listRef);
   const fresh = useFreshIds(paced.map((r) => r.id));
@@ -605,7 +609,9 @@ export function Requests({
   const inline = useMinWidth(1440);
   // Beside the detail there is room for the model's name or the id, not both, below 1600 px; the detail has the full id.
   const wide = useMinWidth(1600);
-  const showId = !inline || wide;
+  // The date of an earlier day takes the same room on a tablet.
+  const tablet = useMinWidth(768);
+  const showId = inline ? wide : !(dated && tablet && !xl);
   // The inspector column is not a dialog, so it handles Escape itself and gives
   // focus back to the button that opened it.
   useEffect(() => {
@@ -1085,7 +1091,8 @@ export function Requests({
                           k="time"
                           sort={sort}
                           setSort={setSort}
-                          className="w-20 whitespace-nowrap max-sm:hidden"
+                          // a request of an earlier day has its date before the time
+                          className={`${dated ? "w-27" : "w-20"} whitespace-nowrap max-sm:hidden`}
                         >
                           {t("requests.list.colTime")}
                         </SortTh>
