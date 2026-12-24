@@ -259,10 +259,11 @@ def why_not(lm: Any) -> str | None:
 
 
 class DenseBatch(DecodeSet):
-    shared_buffers = True
     """The decoding rows of a dense target, one forward for all of them (see the module docstring).
 
     Same interface as ``GenericBatch``; ``forward`` returns logits ``[N, V]`` (the generic layer's identity head)."""
+
+    shared_buffers = True
 
     def __init__(
         self, language_model: Any, kv_format: str = "bf16", kernel: bool | None = None
