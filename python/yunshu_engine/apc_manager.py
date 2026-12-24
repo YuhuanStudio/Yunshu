@@ -2523,7 +2523,11 @@ def release_freed_buffers(freed_bytes: int) -> None:
 
 
 def _index_fits(caches) -> bool:
-    """Whether the block indexer of a restored state records its positions as the K/V holds them. Every indexed
+    """``caches`` are the target's layers only, and only the first indexed one is read. Do not widen it: a draft
+    head's index keeps two-axis positions that stand still inside a picture, which is right for the head and an alarm
+    here (7 of 11 sound head cells would be dropped, review H107).
+
+    Whether the block indexer of a restored state records its positions as the K/V holds them. Every indexed
     layer records the same windows, so the first one answers. A trim cuts the index to the K/V length, so a
     doubled window leaves the length right and shows in the positions: a text row's run one by one, a picture
     row's time axis never goes back."""
@@ -3184,13 +3188,14 @@ class _Coordinator(APCCoordinator):
         # manager writes the slot with this same value — so _hit_len consumes the slot only for
         # the salt this coordinator's own lookup ran under (SPEC-22 item 3)
         self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
+        target = kwargs.pop("target_layers", None)
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             find = self._lookup_canonical
         else:
             find = functools.partial(self._lookup_planned, policy)
         hit = self._lookup_choosing(token_ids, find, **kwargs)
-        if hit is not None and not _index_fits(hit.get("warm_cache") or ()):
+        if hit is not None and not _index_fits((hit.get("warm_cache") or ())[:target]):
             self._drop_misindexed(token_ids, hit)
             return None
         return hit
