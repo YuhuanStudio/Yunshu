@@ -602,7 +602,9 @@ def _trimmable(cache: Any, extra: int) -> bool:
         return True
     off = getattr(cache, "offset", 0)
     off = int(off.max().item()) if hasattr(off, "max") else int(off)
-    return off + extra <= int(size)
+    # strictly below: ``is_trimmable`` of a rotating cache is ``offset < max_size``, so a window that ends exactly on the
+    # size cannot be cut afterwards
+    return off + extra < int(size)
 
 
 def rolls_back(cache: Any, extra: int) -> bool:
@@ -918,8 +920,16 @@ class GenericBatch(DecodeSet):
         if txn is not None:
             txn.abort()
             return
-        for c in row.cache or ():
-            offset = getattr(c, "offset", None)  # a CacheList has none
+        pending = list(row.cache or ())
+        while pending:
+            c = pending.pop()
+            subs = getattr(c, "caches", None)
+            if (
+                subs is not None
+            ):  # a CacheList has no offset of its own: its parts are cut
+                pending += list(subs)
+                continue
+            offset = getattr(c, "offset", None)
             if offset is None or not c.is_trimmable():
                 row.broken = True
                 continue
