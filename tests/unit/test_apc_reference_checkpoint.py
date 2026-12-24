@@ -68,7 +68,7 @@ def test_a_reference_store_asks_the_host_for_no_new_allocation(monkeypatch):
     assert seen == [True]
     assert am._NO_ALLOCATION.get() is False  # restored after the store
     # an ordinary deferred checkpoint is stored with the allocation counted, as before
-    coordinator.store_checkpoint(list(range(40)), [kv], extra_hash=5)
     seen.clear()
+    coordinator.store_checkpoint(list(range(40)), [kv], extra_hash=5)
     coordinator.flush_deferred_checkpoints()
-    assert all(v is False for v in seen)
+    assert seen and all(v is False for v in seen), seen

@@ -332,7 +332,7 @@ export default function Quality({ connection }: { connection: Connection }) {
             const rs = summaries[e.id] ?? [];
             return (
               <li key={e.id} className="flex items-center gap-2 py-3">
-                <button
+                <Button
                   className="min-w-0 flex-1 text-left"
                   onClick={() => {
                     setSelected(e.id);
@@ -347,7 +347,7 @@ export default function Quality({ connection }: { connection: Connection }) {
                     {t("diagnostics.quality.runCount", { count: rs.length })} ·{" "}
                     {statusLabel(rs[0]?.status)}
                   </span>
-                </button>
+                </Button>
                 <Menu
                   onDelete={() =>
                     setConfirm({
@@ -369,12 +369,13 @@ export default function Quality({ connection }: { connection: Connection }) {
           </h3>
           <p className="break-all text-xs text-muted-foreground">
             {selected}{" "}
-            <button
-              className="underline"
+            <Button
+              variant="link"
+              className="h-auto p-0 text-xs font-normal underline"
               onClick={() => void navigator.clipboard.writeText(selected)}
             >
               {t("diagnostics.quality.copy")}
-            </button>
+            </Button>
           </p>
           <Upload
             connection={connection}
@@ -385,12 +386,13 @@ export default function Quality({ connection }: { connection: Connection }) {
           <ul className="divide-y divide-[var(--border-hairline)]">
             {runs.map((r) => (
               <li key={r.id} className="flex items-center gap-2 py-3">
-                <button
-                  className="min-w-0 flex-1 text-left text-sm"
+                <Button
+                  variant="ghost"
+                  className="h-auto min-w-0 flex-1 justify-start whitespace-normal px-0 text-left text-sm font-normal"
                   onClick={() => setRun(r.id)}
                 >
                   {r.name || date(r.created_at)}
-                </button>
+                </Button>
                 <Badge>{statusLabel(r.status)}</Badge>
                 <Menu
                   onDelete={() =>

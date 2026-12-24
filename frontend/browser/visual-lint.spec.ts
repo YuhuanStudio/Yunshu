@@ -143,8 +143,9 @@ async function lint(page: Page): Promise<string[]> {
         );
     }
     // 5. standard frame and title
-    const h1 = document.querySelector("h1");
-    if (!h1 || !vis(h1)) out.push("page has no visible h1");
+    // any of them: the Playground stays mounted, hidden, under the page shown
+    const h1 = [...document.querySelectorAll("h1")].find(vis);
+    if (!h1) out.push("page has no visible h1");
     else if (!h1.closest(".max-w-7xl"))
       out.push("h1 is outside the max-w-7xl frame");
     return out;
@@ -314,7 +315,8 @@ test("phone top bar is the hamburger, the title and the status pill; search and 
     await expect(page.getByRole("button", { name: "搜尋" })).toBeVisible();
     await expect(page.getByTestId("bell-badge")).toBeAttached();
     await expect(sheet).toBeVisible();
-    await page.reload({ waitUntil: "domcontentloaded" });
+    // leave the app: a reload still in flight interrupted the next width's navigation in WebKit
+    await page.goto("about:blank");
   }
 });
 
@@ -445,16 +447,19 @@ test("phone lint: every page at 402px has no hairlines in cards and no stray rul
     // (its h1 stays in the DOM at 0 x 0) and shows PageFallback, whose only heading is the hidden "Loading ..." one (data-loading). "Some h1 exists" is true then, and
     // the lint ran in that gap (3 of 6 runs at background priority). Wait for the NEW page's visible h1.
     await page.goto(`/console/#/${p}`, { waitUntil: "domcontentloaded" });
-    await page.waitForFunction((old) => {
-      const h = document.querySelector("main h1:not([data-loading])");
-      const r = h?.getBoundingClientRect();
-      return !!h && !!r && r.width > 0 && r.height > 0 && h.textContent !== old;
-    }, previous);
-    previous =
-      (await page
-        .locator("main h1:not([data-loading])")
-        .first()
-        .textContent()) ?? "";
+    // The Playground stays mounted once opened, hidden: the first h1 in the document can be its own.
+    previous = await (
+      await page.waitForFunction((old) => {
+        for (const h of document.querySelectorAll(
+          "main h1:not([data-loading])",
+        )) {
+          const r = h.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0 && h.textContent !== old)
+            return h.textContent ?? "";
+        }
+        return null;
+      }, previous)
+    ).jsonValue();
     await page.waitForTimeout(600);
     expect(await lint(page), p).toEqual([]);
   }

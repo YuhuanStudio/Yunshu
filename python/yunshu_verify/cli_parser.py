@@ -767,6 +767,14 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="rerun jobs that failed on this tree (default: they stay failed, passed ones are skipped)",
     )
+    rl.add_argument(
+        "--waive",
+        action="append",
+        default=[],
+        metavar="JOB=REASON",
+        help="do not run this job of the plan for this commit and go on (repeatable; needs --waived-by; listed with the verdict)",
+    )
+    rl.add_argument("--waived-by", default="", help="who grants the --waive")
     rl.add_argument("--priority", type=int, default=0)
     rl.add_argument("--label", default="rel", help="gpuq job label prefix")
     rl.add_argument("--models-dir")

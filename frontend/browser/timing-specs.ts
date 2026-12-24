@@ -5,6 +5,7 @@
 // or a time budget; a mixed spec stays out (split the spec, do not list it). tests/timing-specs.test.ts checks the list against the files.
 export const TIMING_SPECS: string[] = [
   "band-strip.spec.ts",
+  "burst-cls.spec.ts",
   "pacing-guard.spec.ts",
   "chat-layout.spec.ts",
   "layout-stability.spec.ts",

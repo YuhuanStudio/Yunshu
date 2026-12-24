@@ -34,6 +34,57 @@ const fallbackLabels: Record<
   apc_store_failed: "apcStoreFailed",
 };
 
+const reasonKeys: Record<string, string> = {
+  "paused while requests are served": "paused",
+  "stopped while requests are served": "stopped",
+  "waits until no interactive request is served": "interactive",
+  "waiting behind an earlier request that is held for memory": "memoryRequest",
+  "an interactive request was served in the last moments": "recent",
+  "waits for a quiet server": "quiet",
+  "a timing measurement is running": "timing",
+  "memory is being given back": "memoryReturn",
+  waiting: "waiting",
+  "host memory pressure is critical": "pressure",
+};
+
+function reasonText(reason: string): string {
+  const key = reasonKeys[reason];
+  if (key) return tr(`diagnostics.waits.reason.${key}`);
+  let match = /^waits for (.+)$/.exec(reason);
+  if (match) return t("diagnostics.waits.reason.job", { job: match[1] });
+  match = /^swap grew ([\d.]+) GiB$/.exec(reason);
+  if (match) return t("diagnostics.waits.reason.swap", { size: match[1] });
+  match = /^needs ([\d.]+) GiB, ([\d.]+) GiB is free for background work$/.exec(
+    reason,
+  );
+  if (match)
+    return t("diagnostics.waits.reason.backgroundMemory", {
+      need: match[1],
+      free: match[2],
+    });
+  match =
+    /^needs ([\d.]+) GiB, headroom ([\d.]+) GiB \(keeping ([\d.]+) GiB free\)$/.exec(
+      reason,
+    );
+  if (match)
+    return t("diagnostics.waits.reason.headroom", {
+      need: match[1],
+      free: match[2],
+      reserve: match[3],
+    });
+  match =
+    /^needs ([\d.]+) GiB, ([\d.]+) GiB free; waiting up to ([\d.]+) s for other programs$/.exec(
+      reason,
+    );
+  if (match)
+    return t("diagnostics.waits.reason.otherPrograms", {
+      need: match[1],
+      free: match[2],
+      seconds: match[3],
+    });
+  return reason;
+}
+
 export function EngineWaits({ status }: { status: Engine["status"] }) {
   const raw = status as unknown as {
     long_waits?: Wait[];
@@ -55,9 +106,12 @@ export function EngineWaits({ status }: { status: Engine["status"] }) {
                   what: w.label ?? w.id,
                   time: elapsed(w.waited_s),
                 })}
-                <span className="text-xs text-muted-foreground">
+                <span
+                  className="text-xs text-muted-foreground"
+                  title={w.reason}
+                >
                   {" · "}
-                  {w.reason}
+                  {reasonText(w.reason)}
                 </span>
               </li>
             ))}

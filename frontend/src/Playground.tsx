@@ -298,6 +298,7 @@ function ReplyStats({ run, now }: { run: Run; now: number }) {
       : undefined;
   return (
     <GenerationStats
+      className="max-sm:min-h-8 max-sm:basis-full"
       variant="inline"
       live={live}
       tokens={s.tokens}

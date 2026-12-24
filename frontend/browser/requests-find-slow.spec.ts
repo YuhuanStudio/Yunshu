@@ -213,7 +213,7 @@ test.describe("requests: identity stays readable at every width", () => {
 });
 
 test.describe("requests: find the slow one", () => {
-  test("opens on 已結束 when nothing runs, with clock time per row", async ({
+  test("opens on 已結束 when nothing runs, with date and time for an earlier day", async ({
     page,
   }) => {
     const { requests } = await open(page);
@@ -223,7 +223,7 @@ test.describe("requests: find the slow one", () => {
     const row = requests
       .getByRole("row")
       .filter({ hasText: id("cold").slice(0, 9) });
-    await expect(row).toContainText(/\d{2}:\d{2}:\d{2}/);
+    await expect(row).toContainText(/\d{1,2}\/\d{1,2} \d{2}:\d{2}/);
   });
 
   test("keeps 進行中 as the first tab while something runs", async ({

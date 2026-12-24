@@ -270,10 +270,11 @@ class CompletionsEncoder:
         return self._echo_wants_lp
 
     def sync(self, st: OutputState) -> None:
-        self.prompt_tokens = st.prompt_tokens or self.prompt_tokens
-        self.completion_tokens = st.completion_tokens
-        self.reasoning_tokens = max(self.reasoning_tokens, st.reasoning_tokens)
-        self.cached_tokens = max(self.cached_tokens, st.cached_tokens)
+        counts = st.counts()
+        self.prompt_tokens = counts.prompt or self.prompt_tokens
+        self.completion_tokens = counts.completion
+        self.reasoning_tokens = max(self.reasoning_tokens, counts.reasoning)
+        self.cached_tokens = max(self.cached_tokens, counts.cached)
 
     def _chunk(self, text: str, **kw: Any) -> dict:
         return text_chunk(

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 
 from fastapi.responses import JSONResponse
 
@@ -203,10 +204,35 @@ def paused_response(path: str, reason: str, retry_after_s: int) -> JSONResponse:
     )
 
 
-def _paused(app) -> dict | None:
+def _manager(app):
     registry = getattr(app.state, "registry", None)
-    manager = getattr(registry, "model_manager", None) if registry is not None else None
-    return getattr(manager, "paused", None) if manager is not None else None
+    return getattr(registry, "model_manager", None) if registry is not None else None
+
+
+PAUSE_POLL_S = 0.05  # how soon a held request goes on after the pause has ended
+
+
+async def _wait_out_pause(app) -> dict | None:
+    """The pause that refuses this request, or None when it may go on. A pause with ``wait_s`` holds the request
+    until serving is back, for that long at most; the count of held ones is what ends such a pause."""
+    manager = _manager(app)
+    paused: dict | None = getattr(manager, "paused", None)
+    if paused is None or not paused.get("wait_s"):
+        return paused
+    until = time.monotonic() + paused["wait_s"]
+    manager.waiting_requests += 1
+    try:
+        while paused is not None and time.monotonic() < until:
+            if (
+                getattr(app.state, "server_state", ServerState.RUNNING)
+                != ServerState.RUNNING
+            ):
+                return None  # the shutdown guard answers
+            await asyncio.sleep(PAUSE_POLL_S)
+            paused = manager.paused
+        return paused
+    finally:
+        manager.waiting_requests -= 1
 
 
 class GatewayGuardsMiddleware:
@@ -286,7 +312,7 @@ class GatewayGuardsMiddleware:
 
     async def _gated(self, scope, receive, send, path):
         if is_inference_path(path):
-            paused = _paused(scope["app"])
+            paused = await _wait_out_pause(scope["app"])
             if paused is not None:
                 await paused_response(path, paused["reason"], paused["retry_after_s"])(
                     scope, receive, send

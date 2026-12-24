@@ -11,20 +11,17 @@ Changes on main after 0.1.9; not part of a published package yet. Long agent con
 their previous turn, restore from SSD without freezing other requests, and a long prefill no longer silences the streams
 beside it.
 
-### Highlights
-
-- Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
-- Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
-- Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
-- Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
-- Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
-- Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
-
 ### Upgrade notes / breaking changes
 
+- Each API key sees, lists and changes only its own batches, stored chat completions and videos, as it already did for files and conversations. The server token, admin keys and installs without keys see everything, and records written before this stay open.
+- A tool call cut off by the token limit, a timeout, the memory limit, a cancel or a stop string is dropped instead of being completed by guesswork, and the reply says `length` / `max_tokens` / `incomplete`. Complete calls are still delivered.
+- `YUNSHU_TRUST_REMOTE_CODE` off now holds on every load path (tokenizers, processors, speech and vision loaders), so a checkpoint that needs its own code is refused everywhere.
+- PDFs are processed in a separate process with limits: a document past the text limit is a `413` instead of being cut without notice, and a busy server answers `503` with `Retry-After`.
+- Usage of a Responses request that ran server tools is the context held at the end, not the sum of its rounds; the sums are in `x_yunshu.server_tools`. The API key is charged for every round's prompt.
 - New: `DELETE /v1/audio/voices/{id}` and `DELETE /v1/audio/voice_consents/{id}` remove a saved voice or consent and its recording.
 - Speech: `top_k`, `top_p`, `repetition_penalty` and `max_tokens` are no longer filled in by the server (the model's own values apply); one a model does not have, or a transcription `prompt` a model cannot take, is a `400` that says so.
 - `/v1/audio/speech` answers MP3 when no `response_format` is given (it was WAV), as the OpenAI API does. A format that cannot be produced is a `503` with the reason instead of WAV.
+- A maintenance pause can hold requests instead of refusing them: with `wait_s` they are answered as soon as serving is back.
 - Japanese speech with Kokoro is its own extra, `yunshu[audio-ja]` (about 250 MB installed).
 - Loading a second model that would push most of an idle one out of memory now unloads the idle one; before, macOS compressed it, and its next first token took up to 16 s. For a smaller part both stay loaded. When a model has to go, it is the smallest that makes enough room, not the one used longest ago. A request that lacks memory has idle models unloaded before it is refused. When a part of an idle model is left for macOS to move out, the log and `memory_taken` in `/v1/yunshu/status` say so.
 - A WebRTC call keeps its model loaded until it ends, as a WebSocket session does.
@@ -65,6 +62,15 @@ beside it.
 - Web search: the engine no longer steers or forces a search. The model decides; `tool_choice`, `max_uses` and `max_tool_calls` from the client are honoured.
 - Host telemetry names say what is measured: `watts.package` is now `watts.reported_domains_sum`, `gpu.active_ratio` is now `gpu.active_residency_ratio`, and the Prometheus gauges are `yunshu_reported_domains_watts` and `yunshu_gpu_active_residency_ratio`. The sampler also reopens a sensor that fails instead of staying unknown until a restart.
 
+### Highlights
+
+- Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
+- Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
+- Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
+- Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
+- Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
+- Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
+
 ### Performance
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
@@ -83,6 +89,12 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 - Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
 
+- LM Studio's REST API (`/api/v0/*`, `/api/v1/models`, `/api/v1/chat`) for clients written against it.
+- Fill-in-the-middle: `suffix` on `/v1/completions` for models whose tokenizer declares it.
+- Codex's remote compaction (a `compaction_trigger` item) is answered with one compaction item.
+- Downloads can be paused, resumed and moved to the front, in the console and through the API.
+- The Playground takes sampling parameters, and the console works on a phone-sized screen.
+- Cancel a request from the console's overview.
 - A guided first run: with no model on disk, `yunshu setup` offers the tested starter models that fit this Mac by number, the recommended one as the default; `yunshu model starters` marks it and judges by the engine's memory plan, and `GET /v1/yunshu/starters` serves the console.
 
 - Whether a model fits is said before it is downloaded: `yunshu pull` prints the size, the free disk and the verdict of the engine's own memory plan, and stops for a model that cannot run (`--force` downloads it anyway). `yunshu doctor -m <repo>` does the same for a model that is not on disk, and `GET /v1/yunshu/downloads/fit?repo=` serves it to the console.
@@ -106,6 +118,12 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Changed
 
+- A compaction, a tool run or a queue wait no longer leaves a server-tool stream silent: `response.in_progress` (Responses) or `ping` events (Messages) are sent while it waits.
+- Requests with `temperature` above 0 also draft from text that repeats in the prompt: +17.5 % decode speed on edits of existing text, with the same output distribution.
+- Qwen4: the expert router is computed in 32-bit floating point, which brings the output closer to the reference (mean KL divergence 23 to 41 % lower, first token about 0.5 % slower).
+- `count_tokens` counts pictures at what they cost the model.
+- A maintenance pause holds a batch instead of failing its remaining lines, and a paused server never asks a client to wait more than 60 s.
+- Loading a Qwen3.5 model no longer waits for the MTP-against-plain speed measurement. The load uses the last verdict (or the checkpoint head), and the measurement runs while the server is idle, giving way to any request. `/v1/yunshu/status` shows each model's drafting mode and whether it is measured.
 - Streamed Chatterbox Turbo now sends whole segments: its first audio comes later, and chunks from different renderings are no longer joined.
 - A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.
@@ -118,6 +136,17 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A long conversation no longer keeps a copy of its cache for every turn (20 turns to 171K tokens: 82 GB before, 43 GB after).
+- Two long conversations taking turns no longer lose each other's only SSD checkpoint.
+- Under memory pressure the same memory is no longer freed again and again while it is still being written to disk.
+- A structured-output reply that runs into a dead end of its grammar sends the text accepted so far and ends that request only; one request's failure no longer ends the others.
+- The MLX int8 setting (`YUNSHU_MLX_INT8_QMM`) is honoured when a speech or embedding model is loaded first.
+- A voice sample sent as base64 is read as audio (cloning from an uploaded sample failed), and an interrupted voice reply stops at once.
+- A crashed stdio MCP server is started again by the next call, and agent processes no longer keep running after the console stops.
+- A chat template that never finishes rendering is stopped after 30 s.
+- A voice turn is checked against the API key before it is transcribed.
+- `yunshu` commands fail when a streamed answer ends without its end marker.
+- Granite vision keeps its image features across prefill chunks.
 - `yunshu service install --force`, `stop` and `uninstall` wait until launchd has let the old job go. An upgrade over a busy service could end with no service, because the new job was loaded while the old one was still draining.
 - `speed` now works on Qwen3-TTS (the audio is resampled).
 - Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
