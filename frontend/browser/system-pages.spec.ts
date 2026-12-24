@@ -85,8 +85,9 @@ test("diagnostics lists health checks, readouts and copies the bundle", async ({
   await page.goto("/console/#/diagnostics", { waitUntil: "domcontentloaded" });
   const health = page.getByTestId("health-checks");
   await expect(health.getByText("引擎狀態")).toBeVisible();
-  await expect(health.getByText("診斷介面")).toBeVisible();
-  await expect(health.getByText("可用", { exact: true })).toBeVisible();
+  // what is fine and stands in the tiles has no row of its own
+  await expect(health.getByText("詳細診斷")).toHaveCount(0);
+  await expect(health.getByText("主機 CPU")).toHaveCount(0);
   await expect(page.getByTestId("resource-readouts")).toContainText("16");
   await page.getByRole("button", { name: "複製診斷資料" }).click();
   await expect(page.getByRole("button", { name: "已複製" })).toBeVisible();

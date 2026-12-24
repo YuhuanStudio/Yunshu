@@ -130,7 +130,7 @@ test("support bundle preview lists included, redacted and excluded for both expo
   await install(page);
   await page.goto("/console/#/diagnostics", { waitUntil: "domcontentloaded" });
   const preview = page.getByTestId("bundle-preview");
-  await preview.getByRole("button", { name: "支援包內容預覽" }).click();
+  await preview.getByRole("button", { name: "內容明細" }).click();
   const engine = preview.locator('[data-bundle="engine"]');
   await expect(engine).toContainText("提示詞、回覆內容、請求本文、模型權重");
   await expect(engine).toContainText("[OMITTED]");

@@ -12,6 +12,7 @@ import { ChatHeader } from "@yuhuanowo/yunui/chat";
 import { Bot } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import { lazyPart } from "./lazy-page";
+import { Details } from "./Details";
 import { t, useLocale } from "./i18n/index.ts";
 import {
   answerApproval,
@@ -326,15 +327,24 @@ export function Agent({ connection }: { connection: Connection }) {
         </p>
       )}
       {!live && current && !current.installed && (
-        <p
-          className="mb-2 text-xs text-muted-foreground"
+        <div
+          className="mb-2 space-y-1 text-xs text-muted-foreground"
           data-testid="agent-install"
         >
-          {t("agent.searchedPath", { path: current.searched_path })} {t("agent.installHint", {
-            name: current.label,
-            command: current.install ?? "",
-          })}
-        </p>
+          <p>
+            {t("agent.installHint", {
+              name: current.label,
+              command: current.install ?? "",
+            })}
+          </p>
+          {current.searched_path && (
+            <Details label={t("agent.searchedPath")}>
+              <p className="mt-1 break-all font-mono">
+                {current.searched_path}
+              </p>
+            </Details>
+          )}
+        </div>
       )}
       {!live && projects.length === 0 && (
         <p className="mb-2 text-xs text-muted-foreground">
