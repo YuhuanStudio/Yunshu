@@ -514,10 +514,11 @@ class ResponsesEncoder:
         )
 
     def sync(self, st) -> None:
-        self.prompt_tokens = st.prompt_tokens or self.prompt_tokens
-        self.completion_tokens = st.completion_tokens
-        self.reasoning_tokens = st.reasoning_tokens or self.reasoning_tokens
-        self.cached_tokens = st.cached_tokens
+        counts = st.counts()
+        self.prompt_tokens = counts.prompt or self.prompt_tokens
+        self.completion_tokens = counts.completion
+        self.reasoning_tokens = counts.reasoning or self.reasoning_tokens
+        self.cached_tokens = counts.cached
         self.text = st.text
         self.thinking = st.thinking
 

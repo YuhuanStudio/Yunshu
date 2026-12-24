@@ -6,7 +6,7 @@ See ``pipeline.py`` for the processing and docs/research/arch/OUTPUT_MODULE.md f
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 from yunshu_engine.tool_format import TRUNCATED_REASONS
 
@@ -30,6 +30,13 @@ class Event:
     output: Any = None
 
 
+class Counts(NamedTuple):
+    prompt: int
+    completion: int
+    reasoning: int
+    cached: int
+
+
 @dataclass
 class OutputState:
     prompt_tokens: int = 0
@@ -50,6 +57,16 @@ class OutputState:
     matched_stop: str | None = None
     # an unfinished tool call was dropped from a cut output: the response did not end normally
     call_cut: bool = False
+
+    def counts(self) -> Counts:
+        """The reply's usage numbers as chat, completions and Responses report them (Messages
+        reports the tokens its stream showed: ``stream_tokens``)."""
+        return Counts(
+            self.prompt_tokens,
+            self.completion_tokens,
+            self.reasoning_tokens,
+            self.cached_tokens,
+        )
 
     @property
     def truncated(self) -> bool:

@@ -34,3 +34,10 @@ def test_truncated(state, cut):
 )
 def test_ending(state, ending):
     assert OutputState(**state).ending == ending
+
+
+def test_counts_are_the_state_s_numbers():
+    state = OutputState(
+        prompt_tokens=7, completion_tokens=5, reasoning_tokens=2, cached_tokens=3
+    )
+    assert tuple(state.counts()) == (7, 5, 2, 3)
