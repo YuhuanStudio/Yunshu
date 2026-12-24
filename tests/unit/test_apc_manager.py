@@ -645,6 +645,7 @@ def test_anchors_are_re_pointed_before_the_new_copy_is_evaluated():
     assert changed
     assert all(k in m._kv_share for k in changed)
     mx.eval(views)
+    m.anchors_proved()
     m.finish_anchor_sharing()
     for k in changed:
         e = m._exact_cache[k]
@@ -1430,6 +1431,7 @@ def test_flush_does_not_drop_anchors_while_the_new_checkpoints_are_half_stored()
     views = share_prefix_rows(pending)
     views += m.share_anchor_rows_lazy(pending[1][0], pending[1][1], 0)
     mx.eval(views)
+    m.anchors_proved()
     anchors = {k for k in m._anchors if k in m._exact_cache}
     assert anchors
     state_only = sum(

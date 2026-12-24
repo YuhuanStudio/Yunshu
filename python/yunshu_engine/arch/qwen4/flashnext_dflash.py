@@ -276,7 +276,7 @@ class FlashNextDFlash(DFlashBatch):
 
     def _abort_window(self, row, handle: tuple) -> None:
         """The window's speculative cache transaction is aborted."""
-        handle[0][2].abort()
+        flashnext.abort_window(handle[0][2])
 
     def _commit_window(self, row, handle: tuple, path) -> None:
         """Keep the first ``len(path)`` positions: the window's speculative cache transaction commits them."""

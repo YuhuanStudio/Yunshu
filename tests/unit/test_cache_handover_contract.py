@@ -729,7 +729,6 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager._drain_unpersisted_locked": "ram_lookup",
     "apc_manager:YunshuAPCManager._drop_anchor": DROPS,
     "apc_manager:YunshuAPCManager._hand_off": "queued_write",
-    "apc_manager:YunshuAPCManager._persist_behind": "ram_lookup",
     "apc_manager:YunshuAPCManager._queue_before_adoption": "adoption",
     "apc_manager:SpillDiskStore._serve_capture": "inflight_serve",
     "apc_manager:_owned_cells": "queued_write",
