@@ -137,6 +137,7 @@ Custom voices are local. A recording is stored in the bounded Files store, so Fi
 1. `POST /v1/audio/voice_consents` creates a consent record.
 2. `POST /v1/audio/voices` creates a voice that references the consent.
 3. Use `"voice": {"id": "voice_..."}` in a speech request.
+4. `DELETE /v1/audio/voices/{id}` removes a saved voice and its recording. `DELETE /v1/audio/voice_consents/{id}` withdraws a consent: voices created with it can no longer be used.
 
 `POST /v1/audio/voice_consents` takes `multipart/form-data`:
 

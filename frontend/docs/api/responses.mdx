@@ -293,7 +293,7 @@ The prompt is built like generation (instructions, items, conversation, compacti
 
 ### Compact
 
-`POST /v1/responses/compact` compresses a conversation. It takes `model`, and `input` (string or items) and/or `previous_response_id`, plus optional `instructions` and `tools`. All user and developer messages are kept verbatim; the rest is replaced by one opaque `compaction` item that wraps a model-written summary (up to `YUNSHU_COMPACT_MAX_TOKENS` tokens, default 2048). Long histories are summarized in several passes when they do not fit the context window.
+`POST /v1/responses/compact` compresses a conversation. It takes `model`, and `input` (string or items) and/or `previous_response_id`, plus optional `instructions` and `tools`. All user and developer messages are kept verbatim; the rest is replaced by one opaque `compaction` item that wraps a model-written summary (up to `YUNSHU_COMPACT_MAX_TOKENS` tokens, default 2048). Long histories are summarized in several passes when they do not fit the context window. A client can also ask for the same inside an ordinary request: with a `compaction_trigger` item in `input`, `POST /v1/responses` answers with one `compaction` item and writes no reply. This is what Codex sends for remote compaction.
 
 ```json
 {

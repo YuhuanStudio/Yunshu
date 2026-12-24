@@ -293,7 +293,7 @@ for ev in client.responses.retrieve(job_id, stream=True, starting_after=12):
 
 ### 壓縮
 
-`POST /v1/responses/compact` 壓縮一段對話。它接受 `model`，以及 `input`（字串或項目）和（或）`previous_response_id`，另有選用的 `instructions` 與 `tools`。所有使用者與開發者訊息都原文保留；其餘部分由一個不透明的 `compaction` 項目取代，裡面包著模型寫的摘要（最多 `YUNSHU_COMPACT_MAX_TOKENS` 個 token，預設 2048）。歷史太長、放不進上下文視窗時，會分多次摘要。
+`POST /v1/responses/compact` 壓縮一段對話。它接受 `model`，以及 `input`（字串或項目）和（或）`previous_response_id`，另有選用的 `instructions` 與 `tools`。所有使用者與開發者訊息都原文保留；其餘部分由一個不透明的 `compaction` 項目取代，裡面包著模型寫的摘要（最多 `YUNSHU_COMPACT_MAX_TOKENS` 個 token，預設 2048）。歷史太長、放不進上下文視窗時，會分多次摘要。 用戶端也可以在一般請求裡要求同樣的事：當 `input` 裡帶有 `compaction_trigger` 項目時，`POST /v1/responses` 只回一個 `compaction` 項目，不產生回覆。Codex 的遠端壓縮送的就是這個。
 
 ```json
 {

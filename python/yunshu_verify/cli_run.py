@@ -486,6 +486,8 @@ def cmd_release(a) -> int:
             release.state_path(root, tree),
             release.subprocess_runner(root / "release" / f"rel-{tree[:12]}" / "logs"),
             retry_failed=a.retry_failed,
+            waive=dict(w.partition("=")[::2] for w in a.waive),
+            waived_by=a.waived_by,
             log=lambda m: print(f"[release] {m}", flush=True),
         )
     except InfraError as exc:
