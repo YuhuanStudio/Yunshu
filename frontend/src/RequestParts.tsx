@@ -91,7 +91,7 @@ export function ModelFilter({
         onChange={onChange}
         compact
         // the toolbar's 32 px row: the trigger is as tall as the controls around it, so the filter arriving moves nothing
-        className="w-full sm:w-72 [&_[data-yunui=model-multi-select-trigger]]:min-h-8 [&_[data-yunui=model-multi-select-trigger]]:py-0.5"
+        className="w-full sm:w-60 [&_[data-yunui=model-multi-select-trigger]]:min-h-8 [&_[data-yunui=model-multi-select-trigger]]:py-0.5"
       />
     </div>
   );

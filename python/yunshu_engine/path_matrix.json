@@ -2895,6 +2895,7 @@
   },
   "settings": {
     "YUNSHU_REPEAT_STOP_TOKENS": "thinking_budget",
+    "YUNSHU_CHINESE_ENGLISH_PENALTY": "penalties_in_spec",
     "YUNSHU_MTP": "draft_family_coverage",
     "YUNSHU_DRAFT": "draft_family_coverage",
     "YUNSHU_SPEC_CALIBRATE": "draft_family_coverage",

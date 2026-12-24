@@ -57,6 +57,7 @@ class _Manager:
 def test_unload_model_propagates_false():
     mgr = MM.ModelManager.__new__(MM.ModelManager)
     mgr._lock = asyncio.Lock()
+    mgr._footprint_goal = None
 
     async def _locked(model_id, force=False):
         return False  # refused (active) / already unloaded

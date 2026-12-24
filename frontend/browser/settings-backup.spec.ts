@@ -99,11 +99,14 @@ test("backup previews additions and replacements and restores without keys", asy
     buffer: Buffer.from(JSON.stringify(backup)),
   });
   await expect(page.getByText("將新增 1 項，取代 1 項。")).toBeVisible();
-  await expect(page.getByText(/取代: .*Replacement/)).toBeVisible();
+  // each item stands in a row with what happens to it
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Replacement" }),
+  ).toContainText("取代");
   await page.getByRole("button", { name: "還原", exact: true }).click();
   await expect(page.getByText("已還原備份。")).toBeVisible();
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "下載備份" }).click();
+  await page.getByRole("button", { name: "下載", exact: true }).click();
   const file = await download;
   const stream = await file.createReadStream();
   const chunks: Buffer[] = [];

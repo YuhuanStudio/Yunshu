@@ -20,6 +20,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Alert,
   Badge,
   StatusIndicator,
   Switch,
@@ -70,6 +71,7 @@ import {
   type Drafts,
 } from "./config-view";
 import { has, t, tr } from "./i18n/index.ts";
+import { Details } from "./Details";
 import { ErrorNote } from "./error-note";
 import { RestartControl } from "./Service";
 import { CopyField, SectionCard } from "./ui";
@@ -81,6 +83,45 @@ const describe = (row: { name: string; description: string }) =>
   has(`settingdesc.${row.name}`)
     ? tr(`settingdesc.${row.name}`)
     : row.description;
+
+/** `name` in a description is set as code, not printed with its backticks. */
+const withCode = (text: string) =>
+  text.split("`").map((part, i) =>
+    i % 2 ? (
+      <code key={i} className="font-mono text-foreground">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
+  );
+
+/**
+ * A warning of the engine in the page's language. `GET /v1/yunshu/config` sends finished English sentences only; the
+ * one about an unknown name is taken apart here, any other stands as it came, under a line that says what it is.
+ */
+function ConfigWarning({ text }: { text: string }) {
+  const m =
+    /^(\w+) is not a Yunshu setting and is ignored(?: \(did you mean (.+)\?\))?$/.exec(
+      text,
+    );
+  if (!m)
+    return (
+      <div>
+        {t("settings.config.invalidFile")}
+        <Details label={t("common.details")}>
+          <p className="mt-1 whitespace-pre-wrap break-words">{text}</p>
+        </Details>
+      </div>
+    );
+  return (
+    <p className="break-words">
+      {m[2]
+        ? t("settings.config.unknownNameHint", { name: m[1], names: m[2] })
+        : t("settings.config.unknownName", { name: m[1] })}
+    </p>
+  );
+}
 
 export function ConfigView({
   connection,
@@ -270,22 +311,71 @@ export function ConfigView({
               />
               {t("diagnostics.config.includeAll")}
             </span>
-            <span className="text-xs text-muted-foreground">
-              {t("diagnostics.config.experimental", {
-                count: data.experimentalCount,
-                max: data.experimentalMax,
-              })}
-            </span>
+            {all && (
+              <span className="text-xs text-muted-foreground">
+                {t("diagnostics.config.experimental", {
+                  count: data.experimentalCount,
+                  max: data.experimentalMax,
+                })}
+              </span>
+            )}
+            {/* what there is to do with a change appears with the first one, in the same row */}
+            {dirty.length > 0 && (
+              <div
+                className="flex flex-wrap items-center gap-2 sm:ml-auto"
+                data-testid="config-actions"
+              >
+                <span className="mr-1 text-xs text-muted-foreground tabular-nums">
+                  {t("settings.config.pending", { count: dirty.length })}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="min-h-[34px]"
+                  disabled={busy !== ""}
+                  onClick={() => {
+                    setDrafts({});
+                    setErrors({});
+                    setSaveFailure(null);
+                  }}
+                >
+                  {t("settings.config.discard")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={invalid.length > 0 || busy !== ""}
+                  title={
+                    invalid.length ? t("settings.config.fixFirst") : undefined
+                  }
+                  onClick={() => void submit(true)}
+                >
+                  {busy === "preview"
+                    ? t("settings.config.previewing")
+                    : t("settings.config.preview")}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={invalid.length > 0 || busy !== ""}
+                  title={
+                    invalid.length ? t("settings.config.fixFirst") : undefined
+                  }
+                  onClick={() => void submit(false)}
+                >
+                  {busy === "save"
+                    ? t("settings.config.saving")
+                    : t("settings.config.save")}
+                </Button>
+              </div>
+            )}
           </div>
           {data.warnings.length > 0 && (
             <div className="px-5 pb-3">
-              <ErrorNote
-                tone="warning"
-                message={t("diagnostics.config.warnings", {
-                  count: data.warnings.length,
-                })}
-                detail={data.warnings.join("\n")}
-              />
+              <Alert variant="warning">
+                {data.warnings.map((w) => (
+                  <ConfigWarning key={w} text={w} />
+                ))}
+              </Alert>
             </div>
           )}
           {result && (
@@ -316,54 +406,11 @@ export function ConfigView({
               />
             </div>
           )}
-          <div
-            className="flex min-h-12 flex-wrap items-center gap-3 px-5 py-2"
-            data-testid="config-actions"
-          >
-            <span className="mr-auto text-sm text-muted-foreground tabular-nums">
-              {dirty.length
-                ? t("settings.config.pending", { count: dirty.length })
-                : t("settings.config.noChanges")}
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!dirty.length || busy !== ""}
-              title={dirty.length ? undefined : t("settings.config.noChanges")}
-              onClick={() => {
-                setDrafts({});
-                setErrors({});
-                setSaveFailure(null);
-              }}
-            >
-              {t("settings.config.discard")}
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={!dirty.length || invalid.length > 0 || busy !== ""}
-              title={invalid.length ? t("settings.config.fixFirst") : undefined}
-              onClick={() => void submit(true)}
-            >
-              {busy === "preview"
-                ? t("settings.config.previewing")
-                : t("settings.config.preview")}
-            </Button>
-            <Button
-              size="sm"
-              disabled={!dirty.length || invalid.length > 0 || busy !== ""}
-              title={invalid.length ? t("settings.config.fixFirst") : undefined}
-              onClick={() => void submit(false)}
-            >
-              {busy === "save"
-                ? t("settings.config.saving")
-                : t("settings.config.save")}
-            </Button>
-          </div>
           <ScrollFade className="max-h-[40rem] overflow-auto max-md:px-3">
             <Table
               scrollLabel={t("diagnostics.config.table.aria")}
-              className={TABLE_CLASS}
+              // stacked on a phone it is a list: as a table it took the width of its widest field and was cut
+              className={`max-md:block max-md:[&>tbody]:block ${TABLE_CLASS}`}
               responsive
             >
               <Thead>
@@ -499,7 +546,10 @@ function ConfigRowView({
       // stacked on a phone, every card is outlined (the table drops the last row's line)
       className={`max-md:border! ${edited ? "bg-muted/60" : ""}`}
     >
-      <Td label={t("diagnostics.config.table.name")} className={`${ENTITY_CELL} max-md:max-w-none`}>
+      <Td
+        label={t("diagnostics.config.table.name")}
+        className={`${ENTITY_CELL} max-md:max-w-none`}
+      >
         <div
           className="min-w-0"
           title={`${row.name} · ${t("diagnostics.config.table.default")} ${formatConfigValue(row.default)}`}
@@ -519,11 +569,16 @@ function ConfigRowView({
             )}
           </div>
           <ClampedText
-            text={`${t("diagnostics.config.table.default")} ${formatConfigValue(row.default)}${describe(row) ? ` · ${describe(row)}` : ""}`}
+            text={`${t("diagnostics.config.table.default")} ${formatConfigValue(row.default)}${describe(row) ? ` · ${describe(row).replaceAll("`", "")}` : ""}`}
           >
             {t("diagnostics.config.table.default")}{" "}
             <span className="font-mono">{formatConfigValue(row.default)}</span>
-            {describe(row) && ` · ${describe(row)}`}
+            {describe(row) && (
+              <>
+                {" · "}
+                {withCode(describe(row))}
+              </>
+            )}
           </ClampedText>
         </div>
       </Td>
@@ -571,18 +626,12 @@ function ConfigRowView({
         className="text-center max-md:text-left"
       >
         {applies && (
-          <StatusIndicator
-            className="justify-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground max-md:justify-start"
-            status={
-              row.applies === "live"
-                ? "online"
-                : row.applies === "reload"
-                  ? "away"
-                  : "busy"
-            }
+          <span
+            // when a change counts is a fact, not a state; it asks for attention only once there is such a change
+            className={`whitespace-nowrap text-xs ${edited && row.applies === "restart" ? "text-warning" : "text-muted-foreground"}`}
           >
             {applies}
-          </StatusIndicator>
+          </span>
         )}
       </Td>
       <Td

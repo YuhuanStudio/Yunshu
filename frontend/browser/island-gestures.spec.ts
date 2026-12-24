@@ -115,13 +115,13 @@ test("the page scroller keeps its position and the body is pinned while the pane
   await expect(page.getByTestId("overview-stats")).toBeVisible();
   await expect
     .poll(() => scroller.evaluate((e) => e.scrollHeight - e.clientHeight))
-    .toBeGreaterThan(300);
+    .toBeGreaterThan(200);
   await afterMountFrame(page);
   await scroller.evaluate((e) => {
-    e.scrollTop = 300;
+    e.scrollTop = 200;
   });
   const before = await scroller.evaluate((e) => e.scrollTop);
-  expect(before).toBe(300);
+  expect(before).toBe(200);
   await page.getByTestId("footer-compact").click();
   await expect(page.getByRole("dialog", { name: "引擎狀態" })).toBeVisible();
   expect(await page.evaluate(() => document.body.style.position)).toBe("fixed");

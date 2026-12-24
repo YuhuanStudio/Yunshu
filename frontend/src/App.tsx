@@ -61,6 +61,7 @@ import {
 import { useEngine } from "./useEngine";
 import { LivePill } from "./LivePill";
 import { tabTitle } from "./engineView";
+import { kindLabel } from "./model-activity";
 import type { Connection } from "./api";
 import { FooterStatus } from "./FooterStatus";
 
@@ -643,7 +644,7 @@ export default function App() {
     ...(engine.status?.models ?? []).map((m) => ({
       id: "model:" + m.id,
       title: modelLabel(m.id),
-      description: `${m.kind} · ${sizeGb(m.size_gb)} · ${m.loaded ? t("shell.cmd.loaded") : t("shell.cmd.notLoaded")}`,
+      description: `${kindLabel(m.kind)} · ${sizeGb(m.size_gb)} · ${m.loaded ? t("shell.cmd.loaded") : t("shell.cmd.notLoaded")}`,
       group: t("shell.cmd.models"),
       onSelect: () =>
         go(
@@ -882,19 +883,6 @@ export default function App() {
         <SignalsProvider value={signals}>
           <Toaster position="bottom-center" offset={56} />
           <AdminKeyPrompt />
-          {engine.staleConsoleBuild && (
-            <div role="status" className="text-center text-xs text-warning">
-              {t("shell.staleBuild")}
-            </div>
-          )}
-          {engine.newConsoleBuild && (
-            <div
-              role="status"
-              className="text-center text-xs text-muted-foreground"
-            >
-              {t("shell.newVersion")}
-            </div>
-          )}
           <div className="relative h-dvh overflow-hidden bg-(--bg-window)">
             <a href="#main-content" className="skip-link" onClick={skipToMain}>
               {t("shell.nav.skip")}

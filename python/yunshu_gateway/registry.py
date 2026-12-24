@@ -121,8 +121,11 @@ class EngineRegistry:
         manager = self.model_manager
         if manager is None or manager.resolve_model_id(model_id) is None:
             return HTTPException(404, f"Model '{model_id}' not found")
-        why = f": {exc}" if isinstance(exc, MemoryError) else "; see the server log"
-        return HTTPException(503, f"Model '{model_id}' failed to load{why}")
+        if isinstance(exc, MemoryError):  # it never fits: no "try again"
+            return HTTPException(507, f"Model '{model_id}' cannot be served: {exc}")
+        return HTTPException(
+            503, f"Model '{model_id}' failed to load; see the server log"
+        )
 
     async def get_engine_for_model(self, model_id: str) -> Engine:
         """Acquire/start a model and record the lease boundary for both serving modes."""

@@ -47,8 +47,9 @@ test("quality lists results and confirms destructive actions", async ({
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/console/#/qa");
   await page.getByRole("button", { name: "Example" }).click();
-  await page.getByRole("button", { name: "Run" }).click();
-  await expect(page.getByTestId("quality-page")).toContainText("失敗：1");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  // the counts are the legend of the result bar
+  await expect(page.getByTestId("quality-results")).toContainText("失敗1");
   await expect(page.getByTestId("quality-page")).toContainText("實際");
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
@@ -60,9 +61,13 @@ test("quality lists results and confirms destructive actions", async ({
     });
   }
   await page.getByRole("button", { name: "更多動作" }).last().click();
-  await page.getByText("取消執行", { exact: true }).click();
+  await page.getByRole("menuitem", { name: "取消執行" }).click();
   expect(actions).toEqual([]);
-  await page.getByRole("button", { name: "確認", exact: true }).click();
+  // the button of the question names the act instead of a bare "confirm"
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "取消執行" })
+    .click();
   await expect.poll(() => actions.length).toBe(1);
   expect(actions[0]).toBe("POST /v1/evals/e1/runs/r1/cancel");
 });
@@ -103,10 +108,9 @@ test("evaluation upload checks fields before sending", async ({ page }) => {
     return route.fulfill({ json: { data: [], has_more: false } });
   });
   await page.goto("/console/#/qa");
-  const picker = page
-    .getByTestId("quality-page")
-    .locator("input[type=file]")
-    .first();
+  // the file is chosen in a dialog: the page itself keeps the list
+  await page.getByRole("button", { name: "新增評估" }).click();
+  const picker = page.getByTestId("eval-upload").locator("input[type=file]");
   await picker.setInputFiles({
     name: "invalid.json",
     mimeType: "application/json",
@@ -146,5 +150,7 @@ test("quality shows a refusal without an empty-list claim", async ({
   await expect(
     page.getByTestId("quality-page").getByRole("alert"),
   ).toContainText("沒有執行此操作的權限");
-  await expect(page.getByTestId("quality-page")).not.toContainText("尚無評估");
+  await expect(page.getByTestId("quality-page")).not.toContainText(
+    "還沒有評估",
+  );
 });

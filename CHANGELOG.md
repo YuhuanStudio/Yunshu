@@ -24,9 +24,11 @@ beside it.
 - A maintenance pause can hold requests instead of refusing them: with `wait_s` they are answered as soon as serving is back.
 - Japanese speech with Kokoro is its own extra, `yunshu[audio-ja]` (about 250 MB installed).
 - Loading a second model that would push most of an idle one out of memory now unloads the idle one; before, macOS compressed it, and its next first token took up to 16 s. For a smaller part both stay loaded. When a model has to go, it is the smallest that makes enough room, not the one used longest ago. A request that lacks memory has idle models unloaded before it is refused. When a part of an idle model is left for macOS to move out, the log and `memory_taken` in `/v1/yunshu/status` say so.
-- A WebRTC call keeps its model loaded until it ends, as a WebSocket session does.
+- A Realtime session (WebSocket or WebRTC) keeps all models it uses loaded while it is used: chat, transcription and voice. Ten minutes after the last reply or transcript they may be unloaded for others, and they are loaded again when the session goes on (`session.updated` with `x_yunshu_models`: `released`, `loading`, `ready`). A WebRTC call no longer ends after an hour; one whose peer is gone ends after about 30 s. `session.update` moves this to the new model. If they leave no memory for a reply, the session says so at once (`session_models_do_not_fit`).
+- A background response keeps its model loaded between two tool rounds.
 - While an agent runs its tools, its model is the last idle one to be unloaded, for up to 10 minutes after the reply, and a background load does not take its place.
 - The prefix caches of all loaded models share one RAM budget: `YUNSHU_APC_MEMORY_GB` is the total now, not an amount per model. Unset, each model keeps its 1 GiB in front of the SSD cache. A cache that no conversation of yours uses gives way first, and background work takes nothing from one that is in use.
+- A request that lacks memory is refused only if it would not fit without the other models either. Before, it could get a `507` although an idle model held the memory: now that model is unloaded for it, one in use is waited for, 2 minutes at most, and the answer after that is a `503` with the reason and `Retry-After`. Background work does not push models out.
 - Loading a model no longer waits for itself: with room for the weights once but not twice (a smaller Mac, or a tight `--max-memory`), its own test request was held for 10 minutes and the load failed.
 - Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
 - Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
@@ -67,7 +69,7 @@ beside it.
 - Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
 - Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
 - Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
-- Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
+- Realtime: transcripts arrive in deltas as they are decoded (word by word while the person speaks with a Voxtral Realtime model), and a spoken reply starts with its first sentence instead of after the whole text.
 - Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
 - Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
 
@@ -135,7 +137,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
+- An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 
+- Small Qwen3.5 checkpoints whose draft head stores fp32 norms (0.8B, 2B, 9B 4-bit) no longer copy the whole output layer for every drafted token: one short request on the 2B took 15.4 GiB extra and could run a 36 GB Mac out of memory, now 0.1 GiB. Stored conversations of these models are read once more after the update.
 - A long conversation no longer keeps a copy of its cache for every turn (20 turns to 171K tokens: 82 GB before, 43 GB after).
 - Two long conversations taking turns no longer lose each other's only SSD checkpoint.
 - Under memory pressure the same memory is no longer freed again and again while it is still being written to disk.

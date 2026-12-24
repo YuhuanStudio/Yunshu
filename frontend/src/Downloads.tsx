@@ -2,6 +2,8 @@ import { isEmptyValue, pairText } from "./pair-text.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import { PageHead } from "./PageHead";
 import { useRouteAction } from "./useRouteAction";
+import { Details } from "./Details";
+import { downloadFailure } from "./load-failure.ts";
 import { t } from "./i18n/index.ts";
 import {
   Badge,
@@ -151,7 +153,8 @@ function JobRow({
     resumable = job.state === "cancelled" || job.state === "failed";
   // Everything that is not the row's own figures sits behind one info popover, so no row grows a second line.
   const notes = [
-    job.error && { tone: "error", text: job.error },
+    job.error && { tone: "error", text: downloadFailure(job.error) },
+    job.error && { tone: "mono", text: job.error },
     job.alreadyPresent && {
       tone: "muted",
       text: t("downloads.alreadyPresent"),
@@ -592,14 +595,11 @@ export default function Downloads({
             <div role="alert" className="text-sm text-error">
               <p>{error.message}</p>
               {detailText(error) && (
-                <details className="text-xs text-muted-foreground">
-                  <summary className="cursor-pointer">
-                    {t("downloads.details")}
-                  </summary>
+                <Details label={t("downloads.details")}>
                   <p className="mt-1 whitespace-pre-wrap break-words">
                     {detailText(error)}
                   </p>
-                </details>
+                </Details>
               )}
             </div>
           )}
