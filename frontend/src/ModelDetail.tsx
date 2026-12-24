@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 import { getModel, type Connection } from "./api";
 import { ModelActions, type Perform } from "./ModelActions";
-import { FitPanel, useFit } from "./FitPanel";
+import { FitPanel, FitVerdict, useFit } from "./FitPanel";
 import { PreparePanel } from "./PreparePanel";
 import {
   EngineOptionsCard,
@@ -364,7 +364,10 @@ export function ModelDetail({
                   data-testid="fit-card"
                 >
                   {fitState.fit ? (
-                    <FitPanel fit={fitState.fit} />
+                    <div className="space-y-3">
+                      <FitVerdict fit={fitState.fit} />
+                      <FitPanel fit={fitState.fit} />
+                    </div>
                   ) : (
                     <p role="status" className="text-sm text-muted-foreground">
                       {fitState.error

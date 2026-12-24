@@ -2,6 +2,7 @@ import { isEmptyValue, pairText } from "./pair-text.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import { PageHead } from "./PageHead";
 import { useRouteAction } from "./useRouteAction";
+import { Details } from "./Details";
 import { t } from "./i18n/index.ts";
 import {
   Badge,
@@ -592,14 +593,11 @@ export default function Downloads({
             <div role="alert" className="text-sm text-error">
               <p>{error.message}</p>
               {detailText(error) && (
-                <details className="text-xs text-muted-foreground">
-                  <summary className="cursor-pointer">
-                    {t("downloads.details")}
-                  </summary>
+                <Details label={t("downloads.details")}>
                   <p className="mt-1 whitespace-pre-wrap break-words">
                     {detailText(error)}
                   </p>
-                </details>
+                </Details>
               )}
             </div>
           )}
