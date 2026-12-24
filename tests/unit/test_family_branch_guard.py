@@ -60,6 +60,14 @@ FAMILY_OWNED: dict[str, str] = {
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
+    "yunshu_engine/image_engine.py": (
+        5,
+        "the Z-Image engine: one diffusion model family over mflux's classes",
+    ),
+    "yunshu_engine/mflux_layer.py": (
+        11,
+        "the per-model functions over mflux's classes (Z-Image, Qwen-Image)",
+    ),
     "yunshu_gateway/starters.py": (
         4,
         "the list of starter models: repository names a first-time user can download, no code path depends on them",

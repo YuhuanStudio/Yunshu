@@ -13,6 +13,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Z-Image runs on mflux's model code: it needs the `imagegen` extra, and the old `Z-Image-Turbo-MLX-4bit` folder is no longer read (pull `filipstrand/Z-Image-Turbo-mflux-4bit` or `Tongyi-MAI/Z-Image-Turbo`). `YUNSHU_DIFFUSION_SCHEDULER` is removed. The same seed gives a different picture than before, and `denoise_strength` follows ComfyUI's `denoise`.
 - Each API key sees, lists and changes only its own batches, stored chat completions and videos, as it already did for files and conversations. The server token, admin keys and installs without keys see everything, and records written before this stay open.
 - A tool call cut off by the token limit, a timeout, the memory limit, a cancel or a stop string is dropped instead of being completed by guesswork, and the reply says `length` / `max_tokens` / `incomplete`. Complete calls are still delivered.
 - `YUNSHU_TRUST_REMOTE_CODE` off now holds on every load path (tokenizers, processors, speech and vision loaders), so a checkpoint that needs its own code is refused everywhere.

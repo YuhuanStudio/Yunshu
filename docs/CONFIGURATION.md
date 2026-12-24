@@ -270,12 +270,6 @@ still wins at runtime (reported as `overridden`).
 | `YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES` | int | 10485760 (10 MiB) | design: bounds the audio one session can make the server hold; chosen, not measured | live | Realtime: largest buffered input audio, in bytes. |
 | `YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS` | int | 1000 | design: bounds one voice session; chosen, not measured | live | Realtime: conversation items kept per session. |
 
-### image-video
-
-| Setting | Type | Default | Default source | Applies | Description |
-|---|---|---|---|---|---|
-| `YUNSHU_DIFFUSION_SCHEDULER` | `''` \| `euler` | unset | card: unset = the image pipeline's own flow-matching schedule | reload | Image sigma schedule. '' = the pipeline's resolution-shifted flow-matching schedule. 'euler' = Karras-spaced sigmas mapped onto the flow-matching range by SNR, same Euler update. DDIM / DPM++ / ancestral / LMS samplers are not implemented, so those values are refused at startup instead of being accepted and ignored. |
-
 ### embeddings
 
 | Setting | Type | Default | Default source | Applies | Description |

@@ -37,11 +37,16 @@ def _switch_out(value: Any) -> None:
 
 
 class _StepPause:
+    def __init__(self, on_step: Callable[[int, Any], None] | None = None) -> None:
+        self.on_step = on_step
+
     def call_in_loop(self, t: int, latents: Any = None, **_kw: Any) -> None:
         # compute the step before pausing: mflux evaluates after its callbacks, so the step would otherwise run
         # in the next slice, together with that slice's own work
         if latents is not None:
             mx.eval(latents)
+        if self.on_step is not None:
+            self.on_step(t, latents)  # previews and progress, in the step's own slice
         _switch_out(t)
 
 
@@ -419,6 +424,7 @@ def zimage_control_steps(
     height: int,
     steps: int,
     adapters: list[tuple[str, float]] | None = None,
+    on_step: Callable[[int, Any], None] | None = None,
 ) -> Generator[Any, None, Image.Image]:
     """Text to picture steered by ``control``, a control map as it is (no preprocessing); ``controlled`` is
     ``zimage_controlnet``'s model."""
@@ -491,7 +497,7 @@ def zimage_control_steps(
         try:
             with (
                 _method(controlled, "controlnet", _Branch()),
-                _callbacks(controlled.callbacks, _StepPause()),
+                _callbacks(controlled.callbacks, _StepPause(on_step)),
             ):
                 generated = yield from drive(call)
         finally:
@@ -521,6 +527,7 @@ def zimage_steps(
     strength: float = 1.0,
     mask: Image.Image | None = None,
     adapters: list[tuple[str, float]] | None = None,
+    on_step: Callable[[int, Any], None] | None = None,
 ) -> Generator[Any, None, Image.Image]:
     """One Z-Image picture: ``source`` with ``strength`` is picture to picture, ``mask`` (255 = paint anew) with a
     ``source`` is inpainting. Yields between the parts; returns the picture."""
@@ -599,7 +606,7 @@ def zimage_steps(
             _method(model, "_encode_prompts", lambda **_kw: encoded),
             _method(model, "_predict", _in_model_precision(model._predict)),
             _method(model, "_decode_latents", decode_in_its_own_slice),
-            _callbacks(model.callbacks, *blend, _StepPause()),
+            _callbacks(model.callbacks, *blend, _StepPause(on_step)),
         ):
             try:
                 generated = yield from drive(call)

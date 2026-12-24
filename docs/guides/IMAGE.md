@@ -5,12 +5,17 @@ depends on the checkpoint; the engine is chosen from the model directory (`image
 
 | Model | Weights | Routes | Steps (default) | Licence |
 |---|---|---|---|---|
-| Z-Image-Turbo (MLX 4-bit) | `Z-Image-Turbo-MLX-4bit` | generations, stream, edits / variations (img2img), inpaint (`mask`), ControlNet, LoRA / LoKr | 4 | Apache-2.0 |
+| Z-Image-Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit` or `Tongyi-MAI/Z-Image-Turbo` | generations, stream, edits / variations (img2img), inpaint (`mask`), ControlNet, LoRA / LoKr | 4 | Apache-2.0 |
 | Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` (diffusers layout, 31 GB bf16) | generations, edits (up to 10 reference images), RGBA | 40 | Qwen Research License |
 
 `num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1.
 
 ## Z-Image-Turbo
+
+The model code is mflux's (`uv sync --extra imagegen`); Yunshu puts the server around it: one engine task per part of a
+picture (text encoding, each denoise step, the VAE) so that a chat model keeps answering, cancellation between parts,
+files found in the models directory, and a bounded buffer cache. A checkpoint in the former `Z-Image-Turbo-MLX-4bit`
+packing is refused at load with the name to pull instead.
 
 Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
 

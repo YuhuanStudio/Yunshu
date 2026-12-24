@@ -318,9 +318,6 @@ _add("YUNSHU_REALTIME_VAD_MODEL", "str", "mlx-community/silero-vad", "Silero VAD
 _add("YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES", "int", 10 * 1024 * 1024, "Realtime: largest buffered input audio, in bytes.", "voice", minimum=1, default_source="design: bounds the audio one session can make the server hold; chosen, not measured")
 _add("YUNSHU_REALTIME_MAX_CONVERSATION_ITEMS", "int", 1000, "Realtime: conversation items kept per session.", "voice", minimum=1, default_source="design: bounds one voice session; chosen, not measured")
 
-# ── image ──────────────────────────────────────────────────────
-_add("YUNSHU_DIFFUSION_SCHEDULER", "enum", "", "Image sigma schedule. '' = the pipeline's resolution-shifted flow-matching schedule. 'euler' = Karras-spaced sigmas mapped onto the flow-matching range by SNR, same Euler update. DDIM / DPM++ / ancestral / LMS samplers are not implemented, so those values are refused at startup instead of being accepted and ignored.", "image-video", choices=("", "euler"), default_source="card: unset = the image pipeline's own flow-matching schedule")
-
 # ── embeddings ─────────────────────────────────────────────────────────
 _add("YUNSHU_AUX_PLACEMENT", "str", "", "Where each non-LLM engine runs, as modality=device pairs (modalities: ocr, asr, tts, embedding, rerank, image; devices: gpu, ane, cpu), for example 'ocr=ane,rerank=ane'. gpu is the shared MLX thread. ane and cpu each get one dedicated worker thread that never queues on the MLX thread, and only an engine with a backend that is not MLX honours them: rerank=ane and embedding=ane run bge-reranker, Qwen3-Reranker, BERT / XLM-R encoders and Qwen3-Embedding on the native Neural Engine programs (fp16, lossy; no Core ML), ocr=ane / ocr=cpu run Apple Vision instead of the GLM-OCR checkpoint (plain text only). Any other request is logged as aux_placement ... unavailable=<reason> and the engine stays on gpu. Unset: everything on gpu.", "embeddings", default_source="off: unset = every engine on the shared MLX thread; the ane and cpu backends are lossy options measured in rsi/results/s31 (never a default)")
 _add("YUNSHU_VISION_CACHE_GB", "float", None, "RAM for encoded image features kept by content, so a turn of a conversation with images encodes only its new ones (Qwen3.5 / Qwen4 towers). Unset: room for 64 screenshots of the loaded model (4608 tokens x its vision output width x 2 bytes: 1.1 GiB for Qwen4-35B), at most 2% of physical RAM. Least recently used first out; listed in the memory ledger and given back first under pressure. 0 = encode every image of every request.", "engine", minimum=0.0, default_source="measured: production screenshot turns grew the prompt by about 4700 tokens each and one agent conversation held 35 images (serve_log 12-22); the bytes follow the model's out_hidden_size")
@@ -609,7 +606,6 @@ _RELOAD = frozenset(
         "YUNSHU_APC_REFERENCE_MIN_GB",
         "YUNSHU_DRAFT_MODEL",
         "YUNSHU_OMNI_THINKER_MAX",
-        "YUNSHU_DIFFUSION_SCHEDULER",
     }
 )
 _RESTART = frozenset(

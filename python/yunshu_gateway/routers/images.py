@@ -58,7 +58,7 @@ def _select_image_engine(registry: EngineRegistry, manager, model):
     (b) `model` was given but unmatched AND exactly one image engine is loaded.
 
     case (b) restores single-model deployments. req.model defaults to a hardcoded
-    "Z-Image-Turbo-MLX-4bit" on every image route, so an operator who loaded their image
+    "Z-Image-Turbo-mflux-4bit" on every image route, so an operator who loaded their image
     model under any other id (a custom alias, or a different model) and a client that omits
     `model` would 404 under the strict match even though exactly one image model is
     loaded and unambiguous. The wrong-model protection only matters when ≥2 are loaded
@@ -133,7 +133,7 @@ def _unregister_image_cancel(tracker, _id) -> None:
 
 class ImageGenerateRequest(BaseModel):
     prompt: str
-    model: str = "Z-Image-Turbo-MLX-4bit"
+    model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
@@ -510,7 +510,7 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
 
 class ImageVariationsRequest(BaseModel):
     image: str  # base64 encoded image
-    model: str = "Z-Image-Turbo-MLX-4bit"
+    model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
@@ -742,7 +742,7 @@ async def create_image_variation(request: Request) -> JSONResponse:
 class ImageEditsRequest(BaseModel):
     image: str  # base64 encoded source image
     prompt: str  # edit instruction
-    model: str = "Z-Image-Turbo-MLX-4bit"
+    model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"

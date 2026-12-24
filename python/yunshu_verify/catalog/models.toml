@@ -346,7 +346,7 @@ dir = "embeddinggemma-2-4bit"
 traits = ["embedding", "multimodal_embedding"]
 
 [[model]]
-id = "z-image-turbo-mlx-4bit"
+id = "z-image-turbo-mflux-4bit"
 nightly = true
 nightly_days = ["fri"]
 name = "Z-Image-Turbo-MLX-4bit"
