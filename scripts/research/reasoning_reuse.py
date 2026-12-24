@@ -43,7 +43,13 @@ def chat(model, tag, control):
         {"role": "system", "content": system(tag)},
         {"role": "user", "content": ASK},
     ]
-    body = {"model": model, "tools": tools, "max_tokens": 900, "enable_thinking": True}
+    body = {
+        "model": model,
+        "tools": tools,
+        "max_tokens": 900,
+        "enable_thinking": True,
+        "tool_choice": "required",
+    }
     first = post("/v1/chat/completions", {**body, "messages": messages})
     reply = first["choices"][0]["message"]
     calls = reply["tool_calls"]
@@ -68,6 +74,7 @@ def messages_api(model, tag, control):
         "tools": [{"name": "ls", "input_schema": SCHEMA}],
         "max_tokens": 2048,
         "thinking": {"type": "enabled", "budget_tokens": 1024},
+        "tool_choice": {"type": "any"},
     }
     history = [{"role": "user", "content": ASK}]
     reply = post("/v1/messages", {**body, "messages": history})["content"]
@@ -95,6 +102,7 @@ def responses(model, tag, control):
         "max_output_tokens": 900,
         "store": False,
         "enable_thinking": True,
+        "tool_choice": "required",
     }
     history = [{"role": "user", "content": ASK}]
     out = post("/v1/responses", {**body, "input": history})["output"]
