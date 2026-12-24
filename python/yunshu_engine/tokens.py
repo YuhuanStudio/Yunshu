@@ -10,6 +10,8 @@ from collections.abc import Callable
 from threading import Lock
 from typing import Any
 
+from .request_tracker import may_keep
+
 logger = logging.getLogger(__name__)
 
 # Approximate chars-per-token ratio (conservative)
@@ -79,7 +81,7 @@ class TokenCountCache:
             logger.debug("tokenizer.encode() failed", exc_info=True)
             return count_tokens(text)
         size = len(text) * 4
-        if size <= self._max_text_bytes:
+        if size <= self._max_text_bytes and may_keep():
             with self._lock:
                 if self._tokenizer is tokenizer and self._generation == generation:
                     if text not in self._counts:

@@ -3139,7 +3139,7 @@ class RoundDriver:
                     it, start=at, at=it.at + (at - it.start), count=it.end - at
                 )
             key = self._replay_key(it)
-            if key is None or it.seg is None:
+            if key is None or it.seg is None or not it.row.req.cache_store:
                 continue
             assert it.row.cache is not None
             try:

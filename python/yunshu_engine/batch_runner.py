@@ -575,11 +575,18 @@ class BatchRunner(SliceHost):
         return fp
 
     def _stored_feature_steps(
-        self, vt, pixel_values, grid_thw, digests: list | None, slice_s: float
+        self,
+        vt,
+        pixel_values,
+        grid_thw,
+        digests: list | None,
+        slice_s: float,
+        keep: bool = True,
     ):
         """The features of every image of the prompt, in order: stored ones as they are, the rest encoded one image
         at a time and stored. ``digests``: of the image files the pixels were read from; None (a file that cannot be
-        read or changed while it was): encode every image, store none."""
+        read or changed while it was): encode every image, store none. ``keep`` false (a request that is not to be
+        stored): the images already held are used, no new one is stored."""
         from .vision_steps import image_tower_steps
 
         store = self.feature_store
@@ -598,7 +605,7 @@ class BatchRunner(SliceHost):
                     grid_thw[i : i + 1],
                     slice_s=slice_s,
                 )
-                if key is not None:
+                if key is not None and keep:
                     store.put(key, found)
                 yield  # a decode round between images, however small each is
             features.append(found)
@@ -946,7 +953,9 @@ class BatchRunner(SliceHost):
         length = ids.shape[1]
         return media_probe.compare_head(a, b, length, length)
 
-    def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
+    def vision_feature_steps(
+        self, prompt: str, image_paths: list[str], slice_s: float, keep: bool = True
+    ):
         """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
         ``(raw, image_features, digests)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``,
         or one with a feature store (then only the images not stored are encoded). ``digests``: of the image files,
@@ -969,7 +978,7 @@ class BatchRunner(SliceHost):
         pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
         if self.feature_store is not None:
             features = yield from self._stored_feature_steps(
-                vt, pixel_values, raw["image_grid_thw"], digests, slice_s
+                vt, pixel_values, raw["image_grid_thw"], digests, slice_s, keep
             )
             return raw, features, digests
         features = yield from glm_ocr_vision_steps(

@@ -185,6 +185,36 @@ def test_exact_repeat_replays_the_final_block(tiny, draft):
     replay.clear()
 
 
+def test_a_request_that_is_not_to_be_stored_leaves_no_prompt_end(tiny):
+    """``X-Yunshu-Cache-Store: off``: its final block is not kept, an earlier one stays and is still used."""
+    from yunshu_engine.round_driver import replay
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    lm, _ = tiny
+    apc = _manager()
+
+    def ask(prompt, store):
+        d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
+        d.add(Request(prompt, N, handle=0, cache_store=store))
+        out = []
+        while d.busy():
+            out += [e.token for e in d.step()]
+        return out
+
+    replay.clear()
+    secret = [(7 * i + 3) % 500 for i in range(len(DOC))]
+    ask(secret, False)
+    ask(secret, False)
+    assert not replay._STORE and replay.stats()["stored"] == 0
+    first = ask(DOC, True)
+    kept = dict(replay._STORE)
+    assert len(kept) == 1
+    ask(secret, False)
+    assert ask(DOC, False) == first and replay.stats()["replayed"] == 1
+    assert dict(replay._STORE) == kept
+    replay.clear()
+
+
 def test_lone_row_checkpoints_are_deferred_then_flushed(tiny):
     """A lone row's checkpoint stores are captured (not copied) inside its prefill step and
     published by flush_checkpoints; a request added afterwards hits them and matches a cold run;
