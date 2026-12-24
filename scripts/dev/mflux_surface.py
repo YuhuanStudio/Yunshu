@@ -137,6 +137,7 @@ REFUSED_COMMANDS = {
 REFUSED_METHODS = {"save_model": "conversion tooling"}
 
 _IMAGE_TESTS = "tests/unit/test_images_multipart.py, READY-108-shots/1-text"
+_QWEN_PARITY = "READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call"
 _QWEN_TEXT = "picture READY-108-shots/qwen-turbo-first/1-text"
 
 #: family -> capability -> (where Yunshu offers it, proof). ``HTTP:`` names a request field, checked by the test. A
@@ -168,6 +169,12 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
         ),
     },
     "qwen21": {
+        "negative_prompt": ("HTTP:negative_prompt (not Turbo)", _QWEN_PARITY),
+        "guidance": ("HTTP:guidance_scale (not Turbo)", _QWEN_PARITY),
+        "mask": ("HTTP:mask", _QWEN_PARITY),
+        "control": ("HTTP:control_image, HTTP:control_scale", _QWEN_PARITY),
+        "control_weights": ("Qwen*ControlNet*.safetensors in the models directory", _QWEN_PARITY),
+        "lora": ("<lora:name:scale> in the prompt, found in the models directory", _QWEN_PARITY),
         "prompt": ("HTTP:prompt", _QWEN_TEXT),
         "seed": ("HTTP:seed", _QWEN_TEXT),
         "size": ("HTTP:size", _QWEN_TEXT),
@@ -184,7 +191,7 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
 #: family -> capabilities that are wired but whose picture has not been accepted
 PENDING: dict[str, tuple[str, ...]] = {
     "z_image": ("strength",),
-    "qwen21": (
+    "qwen21": ("strength",),
         "negative_prompt",
         "guidance",
         "strength",
