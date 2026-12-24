@@ -254,6 +254,8 @@ class RequestInfo:
     tool_calls_not_delivered: list[str] | None = None
     # how the gateway ended the reply (OutputState.ending); None for a route without the pipeline
     ending: str | None = None
+    # milliseconds this request waited for its model to load; None when it was already loaded
+    load_ms: float | None = None
     # The engines of the app serving it (None for a record built outside the middleware).
     registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
@@ -820,6 +822,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         # this request's inter-token gaps as the engine handed tokens out (max exact, p95 bucketed)
         "itl_ms": _itl_ms(st),
         "queue_wait_ms": _ms(queue_wait),
+        **({"load_ms": round(info.load_ms, 1)} if info.load_ms is not None else {}),
         "ttft_ms": _ms(ttft),
         "prompt_tokens": prompt_tokens,
         "cached_tokens": cached,
