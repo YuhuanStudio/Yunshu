@@ -354,6 +354,7 @@ differ between speculation on and off (logprob deltas 0.064 and 0.006); the same
 
 ### Fixed
 
+- Two requests at the same time both failed with a 500 on Falcon-H1, HunYuan and InternLM3 (one alone worked; also in 0.1.8 and 0.1.9).
 - **Image requests to GLM-OCR loaded as a chat model ran without the image.** The processor resolved to a tokenizer
   only. The family's processor is now registered before loading, and a request whose images the processor drops fails
   instead of being answered blind.

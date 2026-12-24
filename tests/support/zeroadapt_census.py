@@ -138,6 +138,8 @@ def _sanity(cfg: dict) -> None:
 # per-architecture values the name-based shrink cannot give (constraints between fields the config class checks); "text" is merged into the
 # nested text config, everything else into the top level
 _VLM_OVERRIDES: dict[str, dict[str, Any]] = {
+    # the mixer splits mamba_d_ssm into mamba_n_heads heads of mamba_d_head
+    "falcon_h1": {"mamba_n_heads": 4, "mamba_d_head": 16, "mamba_d_ssm": 64},
     "exaone4": {
         "sliding_window_pattern": "LG",
         "sliding_window": 64,
