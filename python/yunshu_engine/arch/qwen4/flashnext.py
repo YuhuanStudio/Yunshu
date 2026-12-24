@@ -1132,7 +1132,7 @@ def fused_chain_forward(
 def abort_window(transaction: Any) -> None:
     """Undo a window. A plan that raised after recording its positions left the K/V where it was, so the
     transaction trims nothing: the indexer is cut to the K/V here."""
-    abort_window(transaction)
+    transaction.abort()
     for cache in getattr(transaction, "caches", ()):
         if getattr(cache, "_index_offset", 0) > getattr(cache, "offset", 0):
             cache.trim(0)
