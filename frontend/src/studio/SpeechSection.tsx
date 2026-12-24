@@ -31,6 +31,7 @@ import {
   useStudioHistory,
   useStudioModels,
 } from "./studio-parts";
+import { CanWaitSwitch, useCanWait } from "./can-wait";
 import { StreamPlayer, Waveform, blobPeaks } from "./studio-audio";
 import { floatToWav, parseVoices, pcm16ToFloat, peaks, voiceLabel } from "./studio-lib";
 import { getJson, postBlob, postStream } from "./studio-net";
@@ -58,6 +59,7 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
   const audio = useRef<HTMLAudioElement | null>(null);
   const player = useRef<StreamPlayer | null>(null);
   const run = useRun();
+  const wait = useCanWait(connection, run.busy);
   const history = useStudioHistory("speech");
   const urls = useBlobUrls(history.entries);
   const resultRef = useRef(result);
@@ -132,6 +134,7 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
               }
             },
             signal,
+            wait.headers(),
           );
         } finally {
           // let what is queued finish unless the user cancelled
@@ -149,7 +152,7 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
         }
         return;
       }
-      const blob = await postBlob(connection, "/audio/speech", { json: { ...body(text), response_format: format } }, signal);
+      const blob = await postBlob(connection, "/audio/speech", { json: { ...body(text), response_format: format }, headers: wait.headers() }, signal);
       await show(blob, text);
     }, t("studio.speech.failed"));
 
@@ -230,6 +233,7 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
           <SegmentedTray aria-label={t("studio.speech.format")} value={format} onChange={setFormat} options={[{ value: "wav", label: "WAV" }, { value: "mp3", label: "MP3" }]} />
         </Field>
       )}
+      <CanWaitSwitch wait={wait} />
       <Button className="w-full" disabled={!model || !text.trim() || run.busy} onClick={() => void go()} data-testid="speech-go">
         {t("studio.speech.run")}
       </Button>
@@ -250,7 +254,7 @@ export function SpeechSection({ connection, engine }: { connection: Connection; 
         }}
         error={run.error}
         cancelled={run.cancelled}
-        status={stream ? t("studio.speech.streaming") : t("studio.working")}
+        status={wait.paused ? t("studio.canWaitPaused") : stream ? t("studio.speech.streaming") : t("studio.working")}
       >
         {bars.length || result ? (
           <div className="space-y-3">

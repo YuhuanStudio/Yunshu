@@ -38,6 +38,8 @@ does everything:
 ```
 curl -H 'X-Request-Id: job-7' .../v1/chat/completions ...        # start
 curl .../v1/requests/job-7                                        # where is it?
+curl -X PATCH .../v1/requests/job-7 -H 'Content-Type: application/json' \
+     -d '{"class": "background"}'                                 # it can wait; "interactive": wanted now again
 curl -X DELETE .../v1/requests/job-7                              # cancel (POST /v1/cancel {"request_id":"job-7"} works too)
 ```
 

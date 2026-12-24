@@ -89,7 +89,13 @@ import {
   ScrollText,
   Search,
 } from "lucide-react";
-import { ApiError, cancelRequest, requestJson, type Connection } from "./api";
+import {
+  ApiError,
+  cancelRequest,
+  requestJson,
+  setRequestClass,
+  type Connection,
+} from "./api";
 import {
   causeOf,
   StageRail,
@@ -247,16 +253,16 @@ function SortTh({
 
 const hasTrend = (data: number[]) => data.length >= 5 && new Set(data).size > 1;
 
-/** "Background", and why a queued request is not running yet. */
+/** "Can wait", and why a request is not running now. */
 const waitLabel = (row: Row) =>
   [
     row.class === "background" ? t("requests.list.classBackground") : null,
-    row.phase !== "queued"
+    row.phase === "complete"
       ? null
-      : row.queue_reason === "memory"
-        ? t("requests.list.waitMemory")
-        : row.queue_reason === "background"
-          ? t("requests.list.waitPerson")
+      : row.queue_reason === "background"
+        ? t("requests.list.waitPerson")
+        : row.phase === "queued" && row.queue_reason === "memory"
+          ? t("requests.list.waitMemory")
           : null,
   ]
     .filter(Boolean)
@@ -1465,6 +1471,22 @@ export function Requests({
                                     >
                                       <RequestRowMenu
                                         disabled={!isOnline(engine) || !!busy}
+                                        waits={
+                                          row.class
+                                            ? row.class === "background"
+                                            : undefined
+                                        }
+                                        onWaits={(waits) =>
+                                          void perform(`class:${row.id}`, () =>
+                                            setRequestClass(
+                                              connection,
+                                              row.id,
+                                              waits
+                                                ? "background"
+                                                : "interactive",
+                                            ),
+                                          )
+                                        }
                                         onCancel={() => setCancel(row)}
                                       />
                                     </Suspense>

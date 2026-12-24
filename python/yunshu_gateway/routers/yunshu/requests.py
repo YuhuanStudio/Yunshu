@@ -48,10 +48,18 @@ async def list_requests(request: Request) -> dict:
 
 @router.get("/requests/{request_id}")
 async def get_request(request_id: str, request: Request) -> dict:
-    """State of one request by its ``X-Request-Id``: queued, prefill (tokens, %, ETA) or decode."""
+    """State of one request by its ``X-Request-Id``: queued, prefill (tokens, %, ETA) or decode; for a picture, speech
+    or a clip its row of the list."""
     engine_registry = request.app.state.registry
     _check_permission(request, "can_infer")
     info = registry.get(request_id)
+    if info is None:
+        tracker = get_request_tracker()
+        for row in _requests(engine_registry):
+            if row["request_id"] == request_id and _may_see(
+                request, _row_owner(row, tracker)
+            ):
+                return {"object": "yunshu.request", **row}
     if info is None or not _may_see(request, info.actor):
         raise HTTPException(
             status_code=404,

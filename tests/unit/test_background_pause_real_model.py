@@ -1,7 +1,8 @@
 """A paused background row goes on exactly where it stopped, on real checkpoints.
 
 Each case runs one background request alone, then again with an interactive request arriving at a chosen point: in the
-middle of its prefill, or in its decode with a verify window (or a queued step) behind it. The background row must stand
+middle of its prefill, or in its decode with a verify window (or a queued step) behind it. "change": it began as an
+interactive request and is told to wait at that point, and is wanted again a few steps later. The background row must stand
 still while the other one runs, and its tokens must be those of the undisturbed run. Needs the tiny Qwen4 with its MTP
 head and Qwen3.5-0.8B (MTP head, or a small random DFlash2 drafter built here); each is skipped where absent.
 """
@@ -55,7 +56,7 @@ def _tokens(job) -> list[int]:
 
 
 def _row(runner, job):
-    driver = runner._background_driver
+    driver = job.driver
     rows = driver.rows if driver is not None else []
     return next((r for r in rows if r.req.handle is job), None)
 
@@ -66,7 +67,7 @@ def _reached(runner, job, point: str) -> bool:
         return False
     if point == "prefill":
         return not job.stats.t_first and 0 < row.done < len(job.ids)
-    driver = runner._background_driver
+    driver = job.driver
     windows = driver.drafted > 0 or driver._open
     return bool(job.stats.generated >= 8 and windows)
 
@@ -106,7 +107,7 @@ def _prompts(tokenizer, length: int) -> tuple[list[int], list[int]]:
 
 def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[int]]:
     _forget_everything(runner)
-    background = _job(runner, ids, -1, **sampling)
+    background = _job(runner, ids, 0 if how == "change" else -1, **sampling)
     chat = None
     if point is not None:
         for _ in range(5000):
@@ -120,6 +121,11 @@ def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[i
             with br.PRESENCE.hold():
                 runner._drive_slice(resubmit=False)
             assert _row(runner, background) is None and not background.terminal
+        if how == "change":
+            background.cancel_event.work.lower("user")
+            chat = _job(runner, chat_ids, 0)
+            runner._drive_slice(resubmit=False)  # it moves, and does nothing else
+            assert background.driver is runner._background_driver
         driver = runner._background_driver
         before = (background.stats.generated, driver.steps)
         at = _row(runner, background)
@@ -127,9 +133,15 @@ def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[i
             f"{how} in {point}: {at.done if at else 0} of {len(ids)} prompt tokens, {before[0]} generated, "
             f"{driver.drafted} drafted, step queued: {driver._open}"
         )
-        chat = _job(runner, chat_ids, 0)
+        chat = chat or _job(runner, chat_ids, 0)
         _drive(runner, chat)
         assert (background.stats.generated, driver.steps) == before, "it was not paused"
+        if how == "change":
+            for _ in range(3):
+                runner._drive_slice(resubmit=False)
+            background.cancel_event.work.change(0)
+            runner._drive_slice(resubmit=False)
+            assert background.terminal or background.driver is runner.driver
     _drive(runner, background)
     return _tokens(background), _tokens(chat) if chat is not None else []
 
@@ -179,11 +191,13 @@ def test_a_paused_row_continues_with_the_same_tokens(
                     ("prefill", "pause"),
                     ("decode", "pause"),
                     ("prefill", "requeue"),
+                    ("prefill", "change"),
+                    ("decode", "change"),
                 ):
                     got, reply = _run(runner, ids, chat_ids, point, how, sampling)
                     assert got == alone, (point, how, sampling)
                     replies.append(reply)
-                assert replies[0] == replies[1] == replies[2]
+                assert all(reply == replies[0] for reply in replies)
         finally:
             runner._executor = executor
 

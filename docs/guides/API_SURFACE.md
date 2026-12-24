@@ -207,6 +207,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | POST | `/v1/realtime/transcription_sessions` | OpenAI | spec | Ephemeral keys (`ek_...`) |
 | GET | `/v1/requests` | Yunshu | extension | Request ids, cancel, queue visibility (API_EXTENSIONS.md); access: infer |
 | DELETE | `/v1/requests/{request_id}` | Yunshu | extension | Request ids, cancel, queue visibility (API_EXTENSIONS.md); access: infer |
+| PATCH | `/v1/requests/{request_id}` | Yunshu | extension | Let a live request wait, or not ([Request classes](REQUEST_CLASSES.md)); access: infer |
 | GET | `/v1/requests/{request_id}` | Yunshu | extension | Request ids, cancel, queue visibility (API_EXTENSIONS.md); access: infer |
 | POST | `/v1/rerank` | vLLM / llama.cpp | compat | Cohere-style rerank |
 | POST | `/v1/responses` | OpenAI | gaps | `include: [message.output_text.logprobs]` does not enable logprobs (extension `logprobs: true` does); see Known divergences |
