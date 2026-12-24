@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import functools
 import json
 import logging
@@ -382,32 +383,35 @@ async def omni_speech_stream(
 
     async def sse():
         try:
-            async for ch in eng.stream(
-                req.text,
-                image_path=image_path,
-                audio_path=audio_path,
-                video_path=video_path,
-                speaker=req.speaker,
-                thinker_max_new_tokens=req.thinker_max_new_tokens,
-                history=[t.model_dump() for t in req.history or ()],
-                sampling=req.sampling(),
-                cancel=cancel,
-                cache_store=not cache_store_off(
-                    request.headers.get(CACHE_STORE_HEADER)
-                ),
-            ):
-                if ch.kind == "text":
-                    yield _sse({"type": "text", "delta": ch.data})
-                elif ch.kind == "audio":
-                    yield _sse(
-                        {
-                            "type": "audio",
-                            "delta": _pcm16_b64(ch.data),
-                            "sr": eng.sample_rate,
-                        }
-                    )
-                elif ch.kind == "done":
-                    yield _sse({"type": "done", **ch.data})
+            async with contextlib.aclosing(
+                eng.stream(
+                    req.text,
+                    image_path=image_path,
+                    audio_path=audio_path,
+                    video_path=video_path,
+                    speaker=req.speaker,
+                    thinker_max_new_tokens=req.thinker_max_new_tokens,
+                    history=[t.model_dump() for t in req.history or ()],
+                    sampling=req.sampling(),
+                    cancel=cancel,
+                    cache_store=not cache_store_off(
+                        request.headers.get(CACHE_STORE_HEADER)
+                    ),
+                )
+            ) as turn:
+                async for ch in turn:
+                    if ch.kind == "text":
+                        yield _sse({"type": "text", "delta": ch.data})
+                    elif ch.kind == "audio":
+                        yield _sse(
+                            {
+                                "type": "audio",
+                                "delta": _pcm16_b64(ch.data),
+                                "sr": eng.sample_rate,
+                            }
+                        )
+                    elif ch.kind == "done":
+                        yield _sse({"type": "done", **ch.data})
             yield b"data: [DONE]\n\n"
         except Exception as e:  # noqa: BLE001
             logger.exception("omni speech stream failed")
