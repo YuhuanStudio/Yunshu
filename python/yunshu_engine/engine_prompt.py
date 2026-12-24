@@ -671,8 +671,9 @@ class PromptMixin:
     _parts_by_template: tuple[Any, bool] | None = None
 
     def _template_wants_parts(self, apply: Callable[..., Any]) -> bool:
-        """Whether the chat template writes a message's text only when its content is a list of parts. Such a template
-        (Idefics3 / SmolVLM) renders a string content as nothing: the model was asked nothing at all."""
+        """Whether the chat template writes a message's text properly only when its content is a list of parts, the
+        form the processors hand it. A string content is printed as nothing by some (Idefics3 / SmolVLM: the model was
+        asked nothing at all) and behind the template's own indentation by others (Granite vision)."""
         owner = getattr(apply, "__self__", apply)
         # only a template that tells a part's type can want parts; a processor keeps its template on its tokenizer
         source = getattr(owner, "chat_template", None) or getattr(
@@ -686,9 +687,17 @@ class PromptMixin:
         wants = False
         try:
             options = {"tokenize": False, "add_generation_prompt": True}
-            if mark not in apply([{"role": "user", "content": mark}], **options):
-                content = [{"type": "text", "text": mark}]
-                wants = mark in apply([{"role": "user", "content": content}], **options)
+            plain = apply([{"role": "user", "content": mark}], **options)
+            content = [{"type": "text", "text": mark}]
+            listed = apply([{"role": "user", "content": content}], **options)
+            wants = mark in listed and (
+                mark not in plain
+                # the same prompt but for white space the string form adds
+                or (
+                    len(listed) < len(plain)
+                    and "".join(listed.split()) == "".join(plain.split())
+                )
+            )
         except Exception:  # noqa: BLE001 - a template that needs more than this renders as before
             logger.debug("chat template probe failed", exc_info=True)
         self._parts_by_template = (owner, wants)
