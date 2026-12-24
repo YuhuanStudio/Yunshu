@@ -61,12 +61,12 @@ def everything(*drivers) -> dict[int, tuple[Any, dict]]:
     return {id(r): (r, of_row(d, r)) for d in drivers for r in d.rows}
 
 
-def differences(before: dict, after: dict) -> dict[Any, list[str]]:
-    """Per request handle the places that are not as they were."""
-    out = {}
+def differences(before: dict, after: dict) -> list[tuple[Any, list[str]]]:
+    """The request handles whose rows are not as they were, each with the places."""
+    out = []
     for key, (row, was) in before.items():
         now = after[key][1]
         bad = sorted(p for p in was.keys() | now.keys() if was.get(p) != now.get(p))
         if bad:
-            out[row.req.handle] = bad
+            out.append((row.req.handle, bad))
     return out

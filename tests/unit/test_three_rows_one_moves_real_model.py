@@ -61,7 +61,7 @@ def watched(self, handle, to):
                     if isinstance(v, tuple)
                 }
             ),
-            "differ": {h.name: bad[:8] for h, bad in differ.items()},
+            "differ": {h.name: bad[:8] for h, bad in differ},
             "at": {h.name: len(h.generated) for h, _ in was},
         }
     )
@@ -155,7 +155,11 @@ def work(runner, tokenizer, found):
             }
             for h in NAMES:
                 at = next(
-                    (i for i, (x, y) in enumerate(zip(got[h], alone[h])) if x != y),
+                    (
+                        i
+                        for i, (x, y) in enumerate(zip(got[h], alone[h], strict=False))
+                        if x != y
+                    ),
                     None,
                 )
                 if at is None:
@@ -176,7 +180,7 @@ def work(runner, tokenizer, found):
         spoil[0] = True
         run(runner, prompts, (40,))
         spoil[0] = False
-        found["a_changed_array_is_seen"] = any(m["differ"] for m in moves)
+        found["a_changed_array_is_seen"] = any(m["differ"].get("Anna") for m in moves)
         done = [m for r in found["runs"] for m in r["moves"]]
         found["hand_overs"] = len(done)
         found["exact"] = len(done) >= 16 and all(
