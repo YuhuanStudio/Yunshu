@@ -262,7 +262,7 @@ def ways(model: str, out: Path) -> int:
 # ---- the price of the whole prompt in fp32 ---------------------------------------------------------------------------------------------
 
 
-def whole(model: str, out: Path, tf32: bool) -> int:
+def whole(model: str, out: Path, tf32: bool, parts: bool = False) -> int:
     """The prompt in fp32 over the quantized weights: which state may be stored in bf16, whether the end alone is enough, and the time.
 
     ``tf32``: float32 matmuls on the tensor units in their reduced precision (MLX's default). Every arm is compared with exact float32 (written by
@@ -357,8 +357,39 @@ def whole(model: str, out: Path, tf32: bool) -> int:
         arms = {
             k: v
             for k, v in arms.items()
-            if k in ("bf16", "fp32, MLX's own GDN", "the same, K/V stored in bf16")
+            if k == "bf16" or k.startswith(("fp32, MLX", "the same"))
         }
+    kinds = ("gdn", "attention", "hyper", "ple", "router", "experts", "residual")
+    but = {
+        f"fp32 but {' + '.join(b)}": b
+        for b in [
+            *((k,) for k in kinds),
+            ("experts", "ple"),
+            ("experts", "ple", "attention"),
+        ]
+    }
+
+    def without(classes):
+        """fp32 with these classes left in bf16: what need not be rewritten, and what the class costs."""
+
+        def go(q, cuts):
+            m.set(classes, plain=("gdn",))
+
+            def turn(cache, k, of):
+                kv(cache, bf)
+                m.cast(cache, fp)
+                if "attention" in classes:
+                    kv(cache, bf)
+                if "gdn" in classes:
+                    recurrent(cache, bf)
+
+            return m.prompt(q, cuts, turn)
+
+        return go
+
+    if parts:
+        arms = {k: without(b) for k, b in but.items()}
+    label = "parts" if parts else "tf32" if tf32 else "fp32"
     keep = out / "whole-exact.npz"
     truth = dict(np.load(keep)) if tf32 else {}
     table = {}
@@ -384,13 +415,15 @@ def whole(model: str, out: Path, tf32: bool) -> int:
             f"{name:38} mass {np.mean(mass):.3f} ({min(mass):.3f} to {max(mass):.3f})  | KL of the first token: 40 short mean {np.mean(s):.4f} median {np.median(s):.5f}, 40 long mean {np.mean(big):.4f} median {np.median(big):.5f}  ({time.time() - t0:.0f} s)",
             flush=True,
         )
-        (out / f"whole-{'tf32' if tf32 else 'fp32'}.json").write_text(json.dumps(table))
+        (out / f"whole-{label}.json").write_text(json.dumps(table))
     if not tf32:
         np.savez(keep, **truth)
     # time: whole prompts in spans of 2,048, then the short turn after a restore
     text = [t for _, q in suite for t in q]
     text = (text * (33000 // len(text) + 1))[:33000]
     ways = {"bf16": (ALL, ()), "fp32": ((), ("gdn",))}
+    if parts:
+        ways = {k: (b, ("gdn",)) for k, b in but.items()}
     if not tf32:
         ways["fp32, exact GDN"] = ((), ())
     cost: dict = {}
@@ -425,9 +458,7 @@ def whole(model: str, out: Path, tf32: bool) -> int:
                 row[f"{tail_n} more tokens, ms"] = round(min(last) * 1e3, 1)
             cost[f"{name}, {n}"] = row
             print(f"{name}, {n} tokens: {row}", flush=True)
-    (out / f"whole-cost-{'tf32' if tf32 else 'fp32'}.json").write_text(
-        json.dumps(cost, indent=1)
-    )
+    (out / f"whole-cost-{label}.json").write_text(json.dumps(cost, indent=1))
     print(f"peak {m.mx.get_peak_memory() / 1e9:.1f} GB", flush=True)
     print("DONE", flush=True)
     return 0
@@ -939,6 +970,7 @@ def main() -> int:
             "ways",
             "whole",
             "whole-tf32",
+            "parts",
             "sample",
             "suite",
             "served",
@@ -957,8 +989,8 @@ def main() -> int:
         return read(a.out)
     if a.what == "ways":
         return ways(a.model, a.out)
-    if a.what in ("whole", "whole-tf32"):
-        return whole(a.model, a.out, a.what == "whole-tf32")
+    if a.what in ("whole", "whole-tf32", "parts"):
+        return whole(a.model, a.out, a.what != "whole", a.what == "parts")
     if a.what in ("sample", "suite"):
         return (sample if a.what == "sample" else suite)(
             a.model, a.out, a.answers, a.tokens
