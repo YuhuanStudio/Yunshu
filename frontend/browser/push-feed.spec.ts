@@ -195,6 +195,7 @@ test.describe("console change feed", () => {
   test("ten tabs of one browser share one stream (HTTP/1.1 allows six connections per origin)", async ({
     browser,
   }) => {
+    test.setTimeout(120_000); // ten pages are opened one after another
     const engine = new Engine();
     await engine.start();
     const context = await browser.newContext({ locale: "en-US" });

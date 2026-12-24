@@ -1248,7 +1248,7 @@ test("hover and focus affordance: interactive things respond, static things do n
   context,
   browser,
 }, testInfo) => {
-  test.setTimeout(150_000);
+  test.setTimeout(400_000); // about 60 s on an idle machine, several times that beside other work
   await install(context);
   const out = new Map<string, Violation>();
   const stats: Record<string, number> = {};

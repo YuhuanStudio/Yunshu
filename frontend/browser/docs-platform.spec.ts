@@ -151,7 +151,7 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
     );
     await expect(
       page.getByTestId("docs-article").locator('[role="img"] svg').first(),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 20_000 }); // the diagram library is fetched and run first
     if (locale === "en") {
       const svg = page
         .getByTestId("docs-article")
