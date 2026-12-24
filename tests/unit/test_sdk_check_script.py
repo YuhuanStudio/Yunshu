@@ -27,3 +27,11 @@ def test_the_inputs_and_the_check_list():
         "embeddings",
         "chat refused",
     ]
+    for name, first in (
+        ("Kokoro-82M", "speech default"),
+        ("Qwen3-ASR", "transcription"),
+        ("Z-Image", "image generation"),
+        ("GLM-OCR", "chat refused"),
+        ("Qwen3.5", "chat"),
+    ):
+        assert mod.checks_for(None, None, name)[0][0] == first
