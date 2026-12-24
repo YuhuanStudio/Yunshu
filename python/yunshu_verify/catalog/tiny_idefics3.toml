@@ -1,0 +1,11 @@
+# Tiny random-weight checkpoint of Idefics3 (SmolVLM) (T1), built by `python -m yunshu_verify.tinyckpt build idefics3`.
+[[model]]
+id = "tiny-idefics3"
+name = "tiny Idefics3 (SmolVLM) (random weights)"
+engine = "VLM"
+family = "idefics3"
+devices = ["m3", "m5"]
+dir = "tiny/idefics3"
+traits = ["chat", "tiny", "layer_generic", "generic_layer"]
+mem_gb = 2
+note = "T1: the real classes and tensor layout (tinyckpt.py); structural identity checks, never quality or speed"

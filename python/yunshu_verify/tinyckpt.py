@@ -148,6 +148,37 @@ PROFILES: dict[str, dict] = {
             "dspark_target_layer_ids": [5, 6, 7],
         },
     },
+    # Qwen3.5 MoE (routed experts + shared expert) on the packed Qwen3.5 layer, 4-bit; the checkpoint carries no MTP head
+    "qwen35_moe": {
+        "source": str(paths.MODELS_SECONDARY) + "/Qwen3.5-35B-A3B-4bit",
+        "hf_repo": "mlx-community/Qwen3.5-35B-A3B-4bit",
+        "revision": "1e20fd8d42",
+        "vision": {"depth": 2},
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "final_norm_key": "language_model.model.norm.weight",
+        "text": {"num_hidden_layers": 8, "num_experts": 16},
+    },
+    # Gemma 3 text (mlx-lm): sliding-window layers with a full one every sixth, so twelve keep two full layers
+    "gemma3": {
+        "source": str(paths.MODELS_SECONDARY) + "/gemma-3-1b-it-4bit",
+        "hf_repo": "mlx-community/gemma-3-1b-it-4bit",
+        "revision": "2d44e83dc9",
+        "builder": "text",
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "final_norm_key": "model.norm.weight",
+        "text": {"num_hidden_layers": 12},
+    },
+    # Idefics3 (SmolVLM): a bf16 vision-language model on the generic layer
+    "idefics3": {
+        "source": str(paths.MODELS_PRIMARY)
+        + "/mlx-community/SmolVLM-256M-Instruct-bf16",
+        "hf_repo": "mlx-community/SmolVLM-256M-Instruct-bf16",
+        "revision": "cfe1793337",
+        "vision": {"num_hidden_layers": 2},
+        "text": {"num_hidden_layers": 4},
+    },
     "clef": {
         "source": str(paths.MODELS_PRIMARY) + "/Clef-MLX/Clef-MLX-4bit",
         "hf_repo": "mlx-community/clef-4bit",
