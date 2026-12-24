@@ -41,7 +41,7 @@ def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
 
 def judge(ref: dict, dirs: dict[str, Path], boot: int) -> dict:
     """``dirs``: the arms' main directories. ``paths``: candidate against base; ``self``: each arm against its own cold run."""
-    from kldcap import qhand
+    from kldcap import qhandover
 
     where = {n: beside(d) for n, d in dirs.items()}
 
@@ -52,8 +52,8 @@ def judge(ref: dict, dirs: dict[str, Path], boot: int) -> dict:
         }
 
     return dict(
-        paths=rows(qhand.against(ref, where["base"], where["cand"], boot)),
-        self={n: rows(qhand.alone(ref, d, boot)) for n, d in where.items()},
+        paths=rows(qhandover.against(ref, where["base"], where["cand"], boot)),
+        self={n: rows(qhandover.alone(ref, d, boot)) for n, d in where.items()},
     )
 
 

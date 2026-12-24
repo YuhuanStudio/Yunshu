@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kldcap import metrics, qhand, qplan  # noqa: E402
+from kldcap import metrics, qhand, qhandover, qplan  # noqa: E402
 
 from yunshu_verify import diffrun, quality_hand  # noqa: E402
 
@@ -154,15 +154,41 @@ def test_state_another_owner_changed_fails_that_path_against_the_base_and_the_co
     good = _arm(tmp_path / "good", rng, truth)
     also = _arm(tmp_path / "also", rng, truth)
     bad = _arm(tmp_path / "bad", rng, truth, wrong=("hand_serve", "hand_disk_prefill"))
-    assert {j.verdict for _, j in qhand.against(ref, good, also, 200).values()} == {
+    assert {j.verdict for _, j in qhandover.against(ref, good, also, 200).values()} == {
         "PASS"
     }
-    assert {j.verdict for _, j in qhand.alone(ref, good, 200).values()} == {"PASS"}
-    got = {p: j.verdict for p, (_, j) in qhand.against(ref, good, bad, 200).items()}
+    assert {j.verdict for _, j in qhandover.alone(ref, good, 200).values()} == {"PASS"}
+    got = {p: j.verdict for p, (_, j) in qhandover.against(ref, good, bad, 200).items()}
     assert got["hand_serve"] == got["hand_disk_prefill"] == "FAIL"
     assert got["hand_adopt"] == "PASS"
-    self = {p: j.verdict for p, (_, j) in qhand.alone(ref, bad, 200).items()}
+    self = {p: j.verdict for p, (_, j) in qhandover.alone(ref, bad, 200).items()}
     assert self["hand_serve:cold"] == self["hand_disk_prefill:cold"] == "FAIL"
+
+
+def test_two_ruined_replies_of_eight_are_a_fail_and_not_a_wide_error(tmp_path):
+    """12-24, 63075909e: 4.00 and 3.00 nats in two replies, and the rule of the other paths said INCONCLUSIVE."""
+    rng = np.random.default_rng(3)
+    truth, ref = {}, {}
+    for w in ("long-0", "long-1"):
+        lg = rng.normal(size=(2400, 200)) * 2.0
+        lg[np.arange(2400), rng.integers(0, 200, 2400)] += 7
+        truth[w] = (lg, rng.integers(0, 200, 2400))
+        r = _records(rng, *truth[w], np.arange(2400), 0.0)
+        ref[w] = metrics.Window(r["ids"], r["lp"], r["next_lp"], r["tokens"])
+    good, bad = (_arm(tmp_path / n, rng, truth) for n in ("good", "bad"))
+    for name in ("long-1@x0", "long-1@x2"):
+        f = bad / "J" / "id" / "hand_serve" / f"{name}.npz"
+        rec = dict(np.load(f))
+        rec["lp"] = rec["lp"][:, ::-1]
+        np.savez(f, **rec)
+    cmp, judged = qhandover.against(ref, good, bad, 200)["hand_serve"]
+    assert judged.verdict == "FAIL" and "long-1@x0" in judged.reason
+    assert set(qhandover.broken(ref, bad, "hand_serve")) == {"long-1@x0", "long-1@x2"}
+    assert qhandover.broken(ref, good, "hand_serve") == {}
+    # the base has it too: not the candidate's fault there, and visible against its own cold run
+    both = qhandover.against(ref, bad, bad, 200)["hand_serve"][1]
+    assert both.verdict == "PASS"
+    assert qhandover.alone(ref, bad, 200)["hand_serve:cold"][1].verdict == "FAIL"
 
 
 def test_a_change_of_the_cell_takes_new_captures_and_a_plan_of_the_other_paths_does_not(

@@ -233,3 +233,32 @@ def test_rows_dropped_in_the_middle_are_counted_by_where_they_were(
     for h in handles:  # the last never got a row
         rd.RoundDriver.remove(driver, h)
     assert rec.engage == {"removed_in_prompt": 1, "removed_in_reply": 1}
+
+
+def test_a_write_of_the_handover_cell_starts_late_and_no_other_does(
+    tmp_path, monkeypatch
+):
+    import threading
+
+    from kldcap import qhand
+
+    from yunshu_engine.apc_manager import SpillDiskStore
+
+    done = []
+    monkeypatch.setattr(SpillDiskStore, "_write_payload", lambda self, *a: done.append(a))  # fmt: skip
+    monkeypatch.setattr(qhand, "SLOW_WRITE", 0.01)
+    rec = qhooks.Recorder(tmp_path, ("id",))
+    qhooks.install_slow_writes(rec)
+    store = object.__new__(SpillDiskStore)
+
+    def write(group, name):
+        (tmp_path / "_plan.json").write_text(json.dumps(dict(group=group, reqs=[])) + " " * len(done))  # fmt: skip
+        t = threading.Thread(target=store._write_payload, args=(group,), name=name)
+        t.start()
+        t.join()
+
+    write("handserve", "apc-disk-0")
+    assert rec.engage["slow_writes"] == 1
+    write("apc", "apc-disk-0")
+    write("handserve", "other")
+    assert rec.engage["slow_writes"] == 1 and len(done) == 3

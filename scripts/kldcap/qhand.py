@@ -2,17 +2,17 @@
 
 SPEC-67 let a request take a prefix out of a disk write that was not finished, and let the next turn take over the last turn's checkpoint in place. Both shared mutable
 state between owners, and every verdict was a PASS, because no scored request ever took either way: a short checkpoint is written in 0.15 s and stays in memory.
-Here the prefixes are long and the next request follows at once.
+Here the prefixes are long, a disk write starts 2 s late (``SLOW_WRITE``), and the next request follows at once.
 
 Server ``J`` runs four phases, each a server of its own, over the two long windows of the main corpus (17K and 65K tokens), whose teacher records exist:
 
 * ``cold``: no cache, each window in one prefill (``hand_cold``). The arm's own yardstick.
-* ``serve``: 0.25 GiB of cache, so a long checkpoint lives only in its disk write. A prompt, then two longer ones at once that start with it (``hand_serve``).
+* ``serve``: 0.1 GiB of cache, so a long checkpoint lives only in its disk write. A prompt, then two longer ones at once that start with it (``hand_serve``).
 * ``adopt``: 8 GiB. A turn, then at once the next one, which takes over its checkpoint while it is still being written (``hand_adopt_prefill``, ``hand_adopt``). Then the
   server is killed, so the files are those of the first turns.
 * ``disk``: the same home again. What was written during the handover is restored and continued (``hand_disk_prefill``, ``hand_disk``).
 
-``entered`` fails the capture when a way the arm's code has was not taken (its engagement counter is 0)."""
+How it is judged is ``qhandover.py``, which can change without new captures. ``entered`` fails the capture when a way the arm's code has was not taken (its engagement counter is 0)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import inspect
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import qjudge, qplan, qrule, qstats
+from . import qplan
 
 HOOKS = 1  # raise it when ``qhooks.py`` or ``qrun.py`` ask or count for this server in another way
 SERVER = "J"
@@ -45,7 +45,8 @@ WAYS = {
     "apc_lookup_adopted": "handadopt",
 }  # counter -> the group it must move in
 CUTS = (0.55, 0.88)  # where the shared prefixes end, as shares of a window
-REPLY = 64  # forced tokens of a first turn
+REPLY = 4  # forced tokens of a first turn: the next request must come while its checkpoint is being written
+SLOW_WRITE = 2.0  # seconds a disk write waits before it starts, in the hooks: as behind a busy disk. A short prompt is written in 0.15 s
 STEPS = 352  # forced tokens of a scored request
 SIBLINGS = (300, 700)  # tokens the two concurrent prompts add to the shared prefix
 NEXT_TURN = 400  # tokens the next turn adds to the last reply
@@ -59,12 +60,8 @@ _COMMON = {
     "YUNSHU_APC_REFERENCE_MIN_GB": "0.05",
 }
 _OFF = {**_COMMON, "YUNSHU_APC_MEMORY_GB": "0", "YUNSHU_APC_DISK": "0"}
-_SMALL = {**_COMMON, "YUNSHU_APC_MEMORY_GB": "0.25", "YUNSHU_APC_DISK": "1"}
+_SMALL = {**_COMMON, "YUNSHU_APC_MEMORY_GB": "0.1", "YUNSHU_APC_DISK": "1"}
 _LARGE = {**_COMMON, "YUNSHU_APC_MEMORY_GB": "8", "YUNSHU_APC_DISK": "1"}
-SE_SCALE = {
-    "hand_serve": 1.6
-}  # concurrent rows, as ``qrule.SE_SCALE`` has it for ``rows``
-MARGIN = {"prefill": (0.10, 0.010), "decode": (0.25, 0.020)}
 
 
 @dataclass
@@ -177,7 +174,7 @@ def phases(tok, rows: list[dict]) -> list[Phase]:
     return [
         Phase(_OFF, cold, name="cold"),
         Phase(_SMALL, serve, name="serve"),
-        Phase(_LARGE, adopt, settle=5.0, name="adopt"),
+        Phase(_LARGE, adopt, settle=30.0, name="adopt"),
         Phase(_LARGE, disk, fresh=False, name="disk"),
     ]
 
@@ -213,53 +210,3 @@ def entered(tree: Path, ran: dict, cells: dict) -> None:
             raise RuntimeError(
                 f"handover: only {sum(full)} of {len(full)} requests of {group} got their prefix from the cache"
             )
-
-
-# ---- judging -----------------------------------------------------------------------------------------------------------------------
-
-
-def _within(cmp: dict, path: str) -> qrule.Judged:
-    scale = SE_SCALE.get(path, 1.0)
-    for x in cmp["cells"].values():
-        x["se"] = max(x["se"] * scale, qstats.SE_FLOOR)
-        x["t"] = x["diff"] / x["se"]
-    if cmp["cells"]:
-        cmp["tmax"] = max(x["t"] for x in cmp["cells"].values())
-    return qrule.judge(
-        cmp,
-        "handover",
-        margin=MARGIN["prefill" if path.endswith("prefill") else "decode"],
-    )
-
-
-def against(
-    ref, base: Path, cand: Path, boot: int = qstats.BOOT
-) -> dict[str, tuple[dict, qrule.Judged]]:
-    """The candidate against the base; both arguments are ``beside`` directories."""
-    out = {}
-    for path in PATHS:
-        x, y = (
-            qjudge.scores(ref, qjudge.load_path(d, "id", path)) for d in (base, cand)
-        )
-        cmp = qjudge.compare_scores(x, y, boot=boot)
-        out[path] = (cmp, _within(cmp, path))
-    return out
-
-
-def alone(
-    ref, arm: Path, boot: int = qstats.BOOT
-) -> dict[str, tuple[dict, qrule.Judged]]:
-    """One arm against itself: the tokens behind a handover against the same tokens in one cold prefill."""
-    cold = qjudge.load_path(arm, "id", "hand_cold")
-    out = {}
-    for path in PATHS:
-        recs = qjudge.load_path(arm, "id", path)
-        same = {}
-        for wid, rec in recs.items():
-            whole = cold[qplan.ref_wid(wid)]
-            at = rec["pos"] - whole["pos"][0]
-            same[wid] = {k: v[at] for k, v in whole.items()}
-        x, y = qjudge.scores(ref, same), qjudge.scores(ref, recs)
-        cmp = qjudge.compare_scores(*qjudge.common(x, y), boot=boot)
-        out[f"{path}:cold"] = (cmp, _within(cmp, path))
-    return out

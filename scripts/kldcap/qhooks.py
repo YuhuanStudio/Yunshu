@@ -341,6 +341,7 @@ def install(
     install_no_replay(rec)
     install_eviction_count(rec)
     install_removal_count(rec)
+    install_slow_writes(rec)
     apply_mode(mode, rec)
     return rec
 
@@ -442,6 +443,25 @@ def install_removal_count(rec: Recorder) -> None:
         return original(self, handle, *args, **kwargs)
 
     rd.RoundDriver.remove = remove
+
+
+def install_slow_writes(rec: Recorder) -> None:
+    """The handover cell: a checkpoint's disk write starts ``qhand.SLOW_WRITE`` seconds late, so the next request always meets it unfinished."""
+    import time
+
+    from yunshu_engine.apc_manager import SpillDiskStore
+
+    original = SpillDiskStore._write_payload
+
+    def write(self, *args, **kwargs):
+        if rec.plan.group().startswith("hand") and threading.current_thread().name.startswith("apc-disk-"):  # fmt: skip
+            from kldcap import qhand
+
+            rec.note("slow_writes")
+            time.sleep(qhand.SLOW_WRITE)
+        return original(self, *args, **kwargs)
+
+    SpillDiskStore._write_payload = write
 
 
 def install_chunk(rec: Recorder) -> None:

@@ -926,7 +926,7 @@ fewer than 200 such windows fails. The drafts come from the text, not from the M
 about a way that is not in its line.
 
 **A handover** (`scripts/kldcap/qhand.py`). SPEC-67 took a prefix out of an unfinished disk write, and let the next turn take over the last turn's checkpoint in place. Both need long prefixes
-and a request that follows at once. This cell uses the 17K and 65K windows: two concurrent prompts behind a checkpoint that lives only in its write (0.25 GiB of cache), a next turn
+and a request that follows at once. This cell uses the 17K and 65K windows, and its disk writes start 2 s late: two concurrent prompts behind a checkpoint that lives only in its write (0.1 GiB of cache), a next turn
 sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. The tokens are
 scored against the teacher, the base, and the arm's own cold run. `--paths hand` runs it alone.
 
