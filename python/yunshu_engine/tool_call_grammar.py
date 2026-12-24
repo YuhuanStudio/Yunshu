@@ -63,6 +63,17 @@ _JSON_TYPES = {"array", "object"}
 # mask removes EOS until a call has closed, so an unbounded whitespace rule let one sampled "\n"
 # snowball into 1500 tokens of blanks and no call (M3 sweep, Qwen2.5-3B, chat stream).
 _WS_RULE = "WS: /[ \\n]{1,2}/"
+# The same trap inside a forced call's JSON: llguidance allows any run of blanks between JSON tokens, so a model that
+# emits "\n" there never finishes and the call is lost at max_tokens. 32 per gap is past any indentation a model
+# writes (four spaces at eight levels); only forced calls are bounded.
+_JSON_BLANKS = {
+    "whitespace_flexible": True,
+    "whitespace_pattern": "[ \\t\\n\\r]{0,32}",
+}
+
+
+def _bounded(schema: dict) -> dict:
+    return {**schema, "x-guidance": _JSON_BLANKS}
 
 
 # ── grammar text ────────────────────────────────────────────────────────────
@@ -119,7 +130,8 @@ def normalize_tools(tools: Any) -> list[ToolSpec]:
 
 
 class _GrammarBuilder:
-    def __init__(self, validate_json, text_specials: list[int]):
+    def __init__(self, validate_json, text_specials: list[int], forced: bool = False):
+        self.forced = forced
         self.validate_json = validate_json
         self.text_specials = text_specials
         self.rules: list[str] = []
@@ -151,6 +163,8 @@ class _GrammarBuilder:
             if defs:
                 schema.setdefault("$defs", defs)
             if self.validate_json(schema):
+                if self.forced:
+                    schema = _bounded(schema)
                 return f"(%json {json.dumps(schema, ensure_ascii=False)}{null}) {close}"
             self.fallbacks += 1
         return "text"
@@ -203,7 +217,7 @@ def build_xml_grammar(
     Auto mode (``forced`` false) covers the body after the start marker; forced
     mode covers the whole reply: ``<tool_call>`` then the body, repeated.
     """
-    b = _GrammarBuilder(validate_json, text_specials)
+    b = _GrammarBuilder(validate_json, text_specials, forced)
     chosen = [t for t in tools if only is None or t.name == only]
     if not chosen:
         raise ValueError("no tool matches the forced tool_choice")
@@ -337,6 +351,8 @@ def build_json_grammar(
     if not branches:
         raise ValueError("no tool matches the forced tool_choice")
     schema = branches[0] if len(branches) == 1 else {"anyOf": branches}
+    if forced:
+        schema = _bounded(schema)
     call = f'"\\n"? %json {json.dumps(schema, ensure_ascii=False)} "\\n"? <[{end_id}]>'
     if forced:
         return "\n".join(
