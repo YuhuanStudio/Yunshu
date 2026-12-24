@@ -139,6 +139,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 ### Fixed
 - An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 
+- Small Qwen3.5 checkpoints whose draft head stores fp32 norms (0.8B, 2B, 9B 4-bit) no longer copy the whole output layer for every drafted token: one short request on the 2B took 15.4 GiB extra and could run a 36 GB Mac out of memory, now 0.1 GiB. Stored conversations of these models are read once more after the update.
 - A long conversation no longer keeps a copy of its cache for every turn (20 turns to 171K tokens: 82 GB before, 43 GB after).
 - Two long conversations taking turns no longer lose each other's only SSD checkpoint.
 - Under memory pressure the same memory is no longer freed again and again while it is still being written to disk.

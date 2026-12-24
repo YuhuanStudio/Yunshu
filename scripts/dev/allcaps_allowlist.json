@@ -408,6 +408,7 @@
   "yunshu_engine/serving/work_scheduler.py:PRIMARY_HANDOFF_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/serving/work_scheduler.py:SPEC_ROUND_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_engine/serving/work_scheduler.py:SPEC_SLICE_STEPS": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_engine/spec_calibrate.py:DRAFT_PATH_REVISION": "raised by hand when the draft path's speed changes: earlier verdicts are measured again",
   "yunshu_engine/spec_calibrate.py:IDLE_S": "how long nothing has run before a calibration pass starts; a pass gives way to any request, so it only spaces the attempts",
   "yunshu_engine/spec_calibrate.py:TICK_S": "how often the calibration looks for other work",
   "yunshu_engine/spec_calibrate.py:MARGIN": "the head must beat plain by 3% to be chosen: a tolerance of the one-time calibration, not a serving tunable",
