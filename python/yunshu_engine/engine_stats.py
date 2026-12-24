@@ -22,7 +22,6 @@ class StatsMixin:
     _model_path: str
     _num_requests_processed: int
     _total_reasoning_tokens: int
-    _pipeline: Any
     _running: bool
     _start_time: float
     _text_prompt_cache: Any
@@ -144,8 +143,4 @@ class StatsMixin:
             from . import expert_stream
 
             stats["expert_streaming"] = expert_stream.stats(arenas)
-        try:
-            stats["pipeline"] = self._pipeline.get_stats()
-        except Exception:
-            logger.debug("operation failed", exc_info=True)
         return stats
