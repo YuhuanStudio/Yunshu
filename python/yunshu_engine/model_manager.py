@@ -37,6 +37,7 @@ import anyio
 import mlx.core as mx
 
 from .arch.formats import engine_kind
+from .footprint_sampler import return_freed_heap
 from .idle_memory import gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -1159,7 +1160,7 @@ class ModelManager:
                 loop = asyncio.get_running_loop()
                 await loop.run_in_executor(
                     self._get_mlx_executor(),
-                    lambda: (mx.synchronize(), mx.clear_cache()),
+                    lambda: (mx.synchronize(), mx.clear_cache(), return_freed_heap()),
                 )
 
                 # Post-load memory pressure check:
@@ -1465,6 +1466,7 @@ class ModelManager:
                     logger.warning("restoring upstream patches failed", exc_info=True)
             mx.synchronize()
             mx.clear_cache()
+            return_freed_heap()
 
         await loop.run_in_executor(self._get_mlx_executor(), _release_gpu_state)
 

@@ -23,7 +23,7 @@ A server that "did not OOM" is not good enough for a machine people also use for
 When the batch runner has no work left it calls `IdleMemory.drained()`; a new request calls `activity()` and cancels whatever is pending.
 
 - After `COLLECT_AFTER_S` = 2 s one `gc.collect()` runs. Arrays held only by reference cycles (the finished request's generator, closures, caches) would otherwise wait for Python's cyclic collector, which may not run for a long time on an idle server. The delay keeps back-to-back requests from paying for it.
-- After `IDLE_TRIM_S` = 30 s without a request the trim runs: restore buffers are cleared, MLX's allocator pool is released, and on macOS `malloc_zone_pressure_relief` returns free malloc pages. Live objects stay allocated.
+- After `IDLE_TRIM_S` = 30 s without a request the trim runs: restore buffers are cleared, MLX's allocator pool is released, and on macOS the large heap blocks that were freed go back to the system. The same is done after a model loads or unloads: macOS keeps the last 64 such blocks for the process and counts them as its memory. Live objects stay allocated.
 - Between those, a **keep-warm heartbeat** every `HEARTBEAT_S` = 1 s holds the Metal wired-memory limit at the device's recommended working set and runs a tiny matmul that touches no model array. Without it Metal stops keeping the weights resident after about 2 s and the next request re-pins them. The source records about 200 ms for the 27B (measured 2026-10-22: idle follow-up TTFT 0.23 s within 2 s, 0.44-0.66 s from 4 s on). The trim restores the previous wired limit.
 
 The timer thread only submits work. Every MLX call runs on the serialized MLX executor, and each stage re-checks that the runner is still idle.
