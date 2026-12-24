@@ -5,6 +5,8 @@
    others. One extra run alters an array of a row that does not move, to show that the comparison sees it.
 2. Rows side by side are not promised the bits of a row alone. Where a reply leaves the one alone, the two tokens must be
    nearly level: read afresh, the token taken is at most ``LEVEL`` below the best.
+3. Every reply is read afresh with its own tokens. Regret is how far a token is below the best one there. No reply beside a move
+   has a mean regret above twice the worst of the replies without one (+0.002), nor a token above their worst + 0.5.
 
 The tiny Qwen4 by default; ``M3_MODELS`` may name a directory with another one in its place."""
 
@@ -134,6 +136,22 @@ def level(runner, ids, own, other):
     }
 
 
+def regret(runner, prompt, reply):
+    forget(runner)
+    job = submit(runner, "score", prompt + reply, 1, prompt_logprobs=1)
+    while not job.terminal:
+        runner._drive_slice(resubmit=False)
+    entries = job.stats.prompt_logprobs[len(prompt) :]
+    assert [e["token_id"] for e in entries] == reply
+    each = [e["top_logprobs"][0]["logprob"] - e["logprob"] for e in entries]
+    worst = max(range(len(each)), key=each.__getitem__)
+    return {
+        "mean": round(sum(each) / len(each), 5),
+        "worst": round(each[worst], 4),
+        "at": worst,
+    }
+
+
 def work(runner, tokenizer, found):
     executor, runner._executor = runner._executor, None
     try:
@@ -143,6 +161,7 @@ def work(runner, tokenizer, found):
             h: run(runner, {h: prompts[h]})[0][h] == alone[h] for h in NAMES
         }
         found["different_tokens"] = {h: len(set(t)) for h, t in alone.items()}
+        found["regret_alone"] = {h: regret(runner, prompts[h], alone[h]) for h in NAMES}
         found["runs"] = []
         for plan in ((), (40, 120), (), (30, 90), (60, 150), (45, 100)):
             moves.clear()
@@ -152,6 +171,7 @@ def work(runner, tokenizer, found):
                 "moves": list(moves),
                 "events": events,
                 "replies": {},
+                "regret": {h: regret(runner, prompts[h], got[h]) for h in NAMES},
             }
             for h in NAMES:
                 at = next(
@@ -240,4 +260,21 @@ def test_a_move_beside_two_others_changes_no_state_and_costs_no_token_its_place(
                 one["moves_at"],
                 name,
                 reply,
+            )
+    still = [*found["regret_alone"].values()]
+    still += [
+        r for one in found["runs"] if not one["moves"] for r in one["regret"].values()
+    ]
+    mean, worst = (
+        2 * max(r["mean"] for r in still) + 0.002,
+        max(r["worst"] for r in still) + 0.5,
+    )
+    for one in found["runs"]:
+        for name, r in one["regret"].items():
+            assert r["mean"] <= mean and r["worst"] <= worst, (
+                one["moves_at"],
+                name,
+                r,
+                mean,
+                worst,
             )
