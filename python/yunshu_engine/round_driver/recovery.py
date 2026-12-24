@@ -457,9 +457,8 @@ class Recovery:
         rows = [r for r in self.paused if r.req.handle is handle]
         self.paused = [r for r in self.paused if r.req.handle is not handle]
         for r in rows:
-            r.waiting_since = (
-                time.monotonic()
-            )  # it waited for others until now, not for memory
+            # it waited for others until now, not for memory
+            r.waiting_since = time.monotonic()
         to.paused += rows
         return bool(rows)
 

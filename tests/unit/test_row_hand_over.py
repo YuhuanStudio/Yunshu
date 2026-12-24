@@ -419,3 +419,27 @@ def test_a_paused_row_of_waiting_work_has_no_time_limit(kinds, monkeypatch):
     d.yields_to = None  # a person's driver: told to come back later
     d.step()
     assert [h for h, _ in d.failed] == ["moves"]
+
+
+def test_a_row_is_not_moved_on_a_failure_its_last_checkpoint_found(kinds, monkeypatch):
+    """Its state may be what failed: it stays, the next step brings it back, and it is asked again."""
+    a, b, row = _at(kinds("generic"), 5)
+    monkeypatch.setattr(row, "apc", object())
+    monkeypatch.setattr(a, "flush_checkpoints", lambda apcs: a.recovery.saw(RuntimeError(TIMEOUT)))  # fmt: skip
+    assert a.hand_over("moves", b) is False
+    assert row in a.rows and row not in b.rows and not b.recovery.paused
+
+
+def test_a_paused_row_that_changes_sides_waits_from_now_on(kinds):
+    a, b, row = _at(kinds("generic"), 5)
+    assert a.recovery.give_way("moves")
+    row.waiting_since = -1e9  # hours behind other work
+    a.hand_over("moves", b)
+    assert row.waiting_since > 0
+
+
+def test_a_row_that_cannot_be_read_again_does_not_give_way(kinds, monkeypatch):
+    a, _, row = _at(kinds("generic"), 5)
+    monkeypatch.setattr(row, "speech_tap", object())
+    assert a.recovery.give_way("moves") is False
+    assert row in a.rows and not a.recovery.paused
