@@ -229,37 +229,42 @@ export function SpeedPair({ status }: { status: EngineStatus }) {
         }
         subtext={
           <>
-            {/* one line each, cut rather than wrapped: the card keeps its height while the words change */}
-            <span
-              className="block truncate"
+            {/* one text node and two lines held for it: nothing is cut, and the card keeps its
+                height and its boxes while the words change. keep-all breaks CJK only between terms */}
+            <div
+              className="min-h-8 break-keep [overflow-wrap:anywhere]"
               data-testid={testId + "-label"}
               title={headline.note || undefined}
             >
-              {headline.label}
-              {headline.kind === "last" && status.last
-                ? ` · ${t("overview.stats.ageShort", { age: elapsed(Math.max(0, Date.now() / 1000 - status.last.t)) })}`
-                : ""}
-              {headline.note &&
-              !(
-                testId === "speed-prefill" &&
-                headline.value == null &&
-                headline.short
-              ) &&
-              headline.kind !== "live" &&
-              (headline.kind !== "last" || status.requests.active > 0)
-                ? ` · ${headline.short ?? headline.note}`
-                : ""}
-            </span>
+              {[
+                headline.label,
+                headline.kind === "last" && status.last
+                  ? t("overview.stats.ageShort", {
+                      age: elapsed(
+                        Math.max(0, Date.now() / 1000 - status.last.t),
+                      ),
+                    })
+                  : null,
+                headline.note &&
+                !(
+                  testId === "speed-prefill" &&
+                  headline.value == null &&
+                  headline.short
+                ) &&
+                headline.kind !== "live" &&
+                (headline.kind !== "last" || status.requests.active > 0)
+                  ? (headline.short ?? headline.note)
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
             {testId === "speed-decode" && (
-              <>
-                <span className="block truncate">
-                  {windowMean == null
-                    ? t("overview.speed.windowNone", {
-                        s: Math.round(f.windowS),
-                      })
-                    : `${windowText} ${fixed(windowMean)}`}
-                </span>
-              </>
+              <div className="break-keep [overflow-wrap:anywhere]">
+                {windowMean == null
+                  ? t("overview.speed.windowNone", { s: Math.round(f.windowS) })
+                  : `${windowText} ${fixed(windowMean)}`}
+              </div>
             )}
           </>
         }

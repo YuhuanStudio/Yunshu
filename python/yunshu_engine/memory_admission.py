@@ -561,7 +561,12 @@ class Decision:
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
     idle: bool = False  # held with nothing of ours running: the bounded wait counts
     busy: bool = False  # a refusal because other programs hold the memory: retry (503), never "prompt too long"
-    short_bytes: int = 0  # held with nothing of ours running: bytes short (release idle caches, then re-judge)
+    short_bytes: int = (
+        0  # what is missing (the reserve included while something of ours runs)
+    )
+    models: bool = (
+        False  # held until other models are unloaded: our caches would not help
+    )
 
 
 # How long a request with nothing else of ours running waits for memory another program holds before it is refused as
@@ -723,6 +728,7 @@ class HostAdmission:
                 "or max_tokens",
                 refuse=True,
                 limit_bytes=hard,
+                short_bytes=estimate - hard,
             )
         if avail is None:
             self.last = {"available": avail, "estimate": estimate, "unread": True}
@@ -752,7 +758,8 @@ class HostAdmission:
         if why is None:
             return Decision(True)
         self.hold_checks += 1
-        return Decision(False, "memory", why)
+        short = max(0, estimate + self.reserve - live)
+        return Decision(False, "memory", why, short_bytes=short)
 
     def _idle_short(self, estimate: int, live: int, waited_s: float) -> Decision:
         """A request that does not fit what is free while nothing of ours runs: release what we keep (``short_bytes``),

@@ -5,6 +5,8 @@ whole service, which took /v1/models, /health and the console down with it."""
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -214,3 +216,48 @@ async def test_pause_snapshot_survives_concurrent_resume(monkeypatch):
     monkeypatch.setattr(ModelManager, "paused", property(paused_then_resumed))
     with pytest.raises(ServingPausedError, match="maintenance"):
         await mgr._get_engine("m")
+
+
+def _held_app(paused):
+    c = _app(paused)
+    manager = c.app.state.registry.model_manager
+    manager.waiting_requests = 0
+    return c, manager
+
+
+def test_a_held_request_is_counted_and_answered_when_the_pause_ends():
+    c, manager = _held_app({"reason": "w", "retry_after_s": 5, "wait_s": 30})
+    seen = []
+
+    def whoever_paused():
+        for _ in range(400):
+            if manager.waiting_requests:
+                seen.append(manager.waiting_requests)
+                manager.paused = None
+                return
+            time.sleep(0.01)
+
+    t = threading.Thread(target=whoever_paused)
+    t.start()
+    r = c.post("/v1/chat/completions", json={"a": 1})
+    t.join()
+    assert r.status_code == 200 and seen == [1]
+    assert manager.waiting_requests == 0
+
+
+def test_a_held_request_is_refused_when_the_pause_does_not_end():
+    c, manager = _held_app({"reason": "w", "retry_after_s": 5, "wait_s": 0.2})
+    r = c.post("/v1/chat/completions", json={})
+    assert r.status_code == 503 and r.json()["error"]["code"] == "serving_paused"
+    assert manager.waiting_requests == 0
+    assert c.get("/v1/models").status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_the_state_of_a_pause_says_how_many_wait():
+    mgr, _ = _mgr()
+    await mgr.pause_serving("w", drain_timeout_s=1, wait_s=60)
+    mgr.waiting_requests += 2
+    assert mgr.paused["wait_s"] == 60 and mgr.paused["waiting"] == 2
+    await mgr.pause_serving("w", max_s=10)  # a renewal keeps how requests are treated
+    assert mgr.paused["wait_s"] == 60

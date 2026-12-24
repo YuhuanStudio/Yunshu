@@ -865,7 +865,7 @@ def test_media_cost_rejects_before_clone_and_leaves_text_lookup_unchanged(monkey
     ids = list(range(108))
     m.store_exact_cache(ids[:107], _cache(107), extra_hash=123)
     m.media_restore_cost.observe(108, 0, 0.06)
-    m.media_restore_cost.observe(108, 107, 0.015)
+    m.media_restore_cost.observe(108, 107, 0.5)  # a slow restore
     calls = []
     original = APCManager.lookup_exact_cache
 
@@ -900,7 +900,7 @@ def test_media_cost_accounts_for_trimmed_dense_followup():
     # not itself a prefix of the follow-up (the trailing template changed).
     assert m.lookup_exact_cache(follow, extra_hash=123)[1] == 96
     m.media_restore_cost.observe(109, 0, 0.06)
-    m.media_restore_cost.observe(109, 108, 0.015)
+    m.media_restore_cost.observe(109, 108, 0.5)  # a slow restore
     args = dict(
         safe_lookup_min=0,
         suffix_is_text_only=lambda n: True,

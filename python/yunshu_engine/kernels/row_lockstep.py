@@ -460,7 +460,12 @@ class _Lockstep:
         finally:
             for g in self.glets:
                 if not g.dead:
-                    g.throw()
+                    try:
+                        g.throw()
+                    except Exception:  # noqa: BLE001 - every row must unwind now, inside this step
+                        logger.warning(
+                            "row lockstep: a row failed while unwinding", exc_info=True
+                        )
         return self.results
 
 

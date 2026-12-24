@@ -79,3 +79,18 @@ max_tokens_exact = true  # an exact output-token count is asserted: never scaled
 step = [
   {method = "POST", path = "/v1/completions", json = {model = "${model}", prompt = "no no no no no no no no no no no no", max_tokens = 64, temperature = 0}, expect = [{status = 200}, {json = "choices.0.finish_reason", eq = "length"}, {json = "usage.completion_tokens", lte = 40}]},
 ]
+
+# python/yunshu_engine/zh_guard.py: with the penalty on, a Chinese answer is served (the processor runs on every round of
+# the drafting row); tests/unit/test_zh_guard.py pins where it acts.
+[cell.setting_yunshu_chinese_english_penalty]
+covers = ["setting:YUNSHU_CHINESE_ENGLISH_PENALTY=*"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["settings_host"]
+tiers = ["release"]
+est_s = 8
+env = {YUNSHU_CHINESE_ENGLISH_PENALTY = "8"}
+step = [
+  {method = "POST", path = "/v1/chat/completions", json = {model = "${model}", messages = [{role = "user", content = "請用一句中文打招呼。"}], max_tokens = 32, enable_thinking = false, temperature = 0}, expect = [{status = 200}, {json = "choices.0.message.content", nonempty = true}]},
+]

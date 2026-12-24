@@ -288,12 +288,22 @@ def run_plan(
     run_job: Callable[[Job], tuple[int, str]],
     *,
     retry_failed: bool = False,
+    waive: dict[str, str] | None = None,
+    waived_by: str = "",
     log: Callable[[str], None] = print,
 ) -> int:
     """Run the pending jobs in order, persisting after each; 0 when every job passed, 1 when one failed, 2 on a plan problem. A failed job
     stops nothing that is independent: the rest still run (their evidence is wanted), but the exit code stays 1."""
     if plan.problems:
         log("plan has problems; nothing was run")
+        return 2
+    waive = dict(waive or {})
+    unknown = sorted(set(waive) - {j.id for j in plan.jobs})
+    if unknown:
+        log(f"cannot waive a job that is not in the plan: {unknown}; nothing was run")
+        return 2
+    if waive and (not waived_by.strip() or not all(v.strip() for v in waive.values())):
+        log("a waiver needs a reason and who grants it; nothing was run")
         return 2
     st = read_state(state_file)
     digest = plan_digest(plan)
@@ -311,7 +321,15 @@ def run_plan(
         if rec.get("status") == "running":
             rec["status"] = "pending"
             st["jobs"][j.id] = rec
-    todo = pending(plan, st, retry_failed)
+    # a waiver holds for the run that states it: without --waive the job is run again
+    for jid, rec in list(st["jobs"].items()):
+        if rec.get("status") == "waived" and jid not in waive:
+            del st["jobs"][jid]
+    for jid, reason in waive.items():
+        if (st["jobs"].get(jid) or {}).get("status") != "passed":
+            st["jobs"][jid] = {"status": "waived", "reason": reason, "by": waived_by}
+    write_state(state_file, st)
+    todo = [j for j in pending(plan, st, retry_failed) if j.id not in waive]
     skipped = [j.id for j in plan.jobs if j not in todo]
     for jid in skipped:
         log(f"{jid}: {st['jobs'].get(jid, {}).get('status')} on this tree, skipped")
@@ -336,17 +354,26 @@ def run_plan(
     failed = [
         j.id for j in plan.jobs if st["jobs"].get(j.id, {}).get("status") == "failed"
     ]
+    waived = [
+        j.id for j in plan.jobs if st["jobs"].get(j.id, {}).get("status") == "waived"
+    ]
     unfinished = [
         j.id
         for j in plan.jobs
-        if st["jobs"].get(j.id, {}).get("status") != "passed" and j.id not in failed
+        if st["jobs"].get(j.id, {}).get("status") != "passed"
+        and j.id not in failed
+        and j.id not in waived
     ]
     st["overall"] = "PASS" if not failed and not unfinished else "FAIL"
     write_state(state_file, st)
+    passed = len(plan.jobs) - len(failed) - len(unfinished) - len(waived)
     log(
-        f"release {st['overall']}: {len(plan.jobs) - len(failed) - len(unfinished)}/{len(plan.jobs)} passed"
+        f"release {st['overall']}: {passed}/{len(plan.jobs)} passed"
         + (f"; failed {failed}" if failed else "")
     )
+    for jid in waived:
+        rec = st["jobs"][jid]
+        log(f"WAIVED, not checked: {jid}: {rec['reason']} (by {rec['by']})")
     return 0 if st["overall"] == "PASS" else 1
 
 

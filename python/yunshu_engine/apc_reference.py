@@ -79,6 +79,10 @@ def snapshot(cache: Any, n: int) -> Any | None:
     buffers alive but does not slice them, so appends to the live cache still update them in place until ``seal``."""
     if not support_of(cache).ready:
         return None
+    split = getattr(cache, "split_view", None)
+    if split is not None and split() is not None:
+        # rows still in the decode tail: the row rewrites that buffer after it merges them, so an alias would change
+        return None
     cls: Any = type(cache)
     out = cls.__new__(cls)
     out.__dict__.update(

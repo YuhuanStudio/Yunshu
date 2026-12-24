@@ -155,6 +155,7 @@ def parse(
         extra={
             "logits_processors": req.logits_processors,
             "lora_adapter": lora_adapter,
+            "chinese_english_penalty": req.chinese_english_penalty,
             "cache_salt": req.cache_salt or None,
             **cache_kwargs(
                 engine, prompt_cache_plan=getattr(req, "_prompt_cache_plan", None)

@@ -120,7 +120,8 @@ server VAD 的預設值為 `threshold` 0.5、`prefix_padding_ms` 300、`silence_
 - 需安裝選用的 extra：`pip install "yunshu[webrtc]"`。沒有安裝時，此路由回傳 `503`，並建議改用 WebSocket。
 - 沒有設定 STUN 或 TURN 伺服器，所以對等端必須能直接連線（同一台機器或區域網路）。
 - 同時最多 16 通有效通話（超過回傳 `429`）。大於 128 KiB 的 offer 回傳 `413`。
-- 通話會在對等端失敗或關閉、伺服器關閉、開啟後滿一小時，或 offer 之後 60 秒內 data channel 都沒有開啟時結束。
+- session 會讓所用的模型保持載入。最後一次回覆或轉錄的十分鐘後，這些模型可能會為其他請求卸載，下一輪會重新載入；`session.updated` 的 `x_yunshu_models`（`released`、`loading`、`ready`）會說明狀態。
+- 通話會在對等端失敗或關閉、伺服器關閉、對等端停止回應約 30 秒後，或 offer 之後 60 秒內 data channel 都沒有開啟時結束。
 - 回應帶有一個指出通話的 `Location` 標頭，但沒有可查詢或掛斷通話的路由，請直接關閉 peer connection。
 
 ## 範例

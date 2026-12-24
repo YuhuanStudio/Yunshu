@@ -531,3 +531,21 @@ def test_xml_call_with_many_parameters_keeps_required_once_in_declared_order(xml
     assert rejects_after(xml_tok, grammar, k2, "<parameter=k2>")
     assert rejects_after(xml_tok, grammar, k2, "<parameter=k1>")  # declared order
     assert not rejects_after(xml_tok, grammar, k2, "<parameter=k5>")
+
+
+def test_blanks_inside_a_forced_call_end(json_tok):
+    grammar = tcg.compile_tool_grammar(
+        TOOLS, json_tok, len(json_tok) + 10, tool_choice="required"
+    )
+    guide = tcg.ToolCallGuide(grammar)
+    opening = "<tool_call>\n{"
+    assert run_tokens(guide, json_tok.encode(opening, add_special_tokens=False)) is None
+    newline = json_tok.encode("\n", add_special_tokens=False)[0]
+    allowed = 0
+    while allowed < 100:
+        row = guide.mask().view(np.uint32)
+        if not row[newline >> 5] >> (newline & 31) & 1:
+            break
+        guide.feed(newline)
+        allowed += 1
+    assert allowed == 32

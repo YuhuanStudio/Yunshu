@@ -26,7 +26,7 @@ Yunshu 针对 Qwen3.8-27B、Qwen3.8-Flash-Next 和 Qwen4-35B-A3B 做过调优，
 - 在支持的 Qwen 模型上使用推测解码（MTP 头或 DFlash2 草稿模型），解码更快。
 - 前缀缓存同时放在内存和 SSD 中，长提示词、后续轮次和 agent 循环可以接着上次的进度继续，不用从头计算。
 - 并发请求共用同一个解码批次，不会互相排队。
-- 一个服务同时提供 OpenAI（Chat、Responses、Embeddings）、Anthropic Messages、Gemini 和 Ollama API。
+- 一个服务同时提供 OpenAI（Chat、Responses、Embeddings）、Anthropic Messages、Gemini、Ollama 和 LM Studio API。
 - 支持工具调用、JSON schema、stop 字符串、logprobs、推理输出和取消请求。
 - 用 `yunshu launch` 即可直接使用 Claude Code、Codex 和 opencode。
 - 支持图像、音频和视频输入；语音转文字、文字转语音、OCR、图像生成和 embeddings 可另外安装扩展包。

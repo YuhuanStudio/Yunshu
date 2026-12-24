@@ -405,3 +405,46 @@ def test_realtime_cancel_ends_response_cancelled(monkeypatch):
         msgs = _drain(ws, lambda m: m.get("type") == "response.done")
     assert msgs[-1]["response"]["status"] == "cancelled"
     assert _wait(lambda: eng.stopped_early + eng.cancelled >= 1)
+
+
+@pytest.mark.parametrize("api", ["completions", "messages", "responses"])
+def test_stream_ws_cancel_has_one_shape_for_every_api(monkeypatch, api):
+    """(B-287) One ``done`` with reason cancelled, and nothing that claims a finished reply."""
+    c, eng = install(
+        monkeypatch, Script(pieces=[f"t{i}" for i in range(400)], delay=0.01)
+    )
+    body = {
+        "completions": {"model": "m", "prompt": "hi"},
+        "messages": {"model": "m", "max_tokens": 900, "messages": USER},
+        "responses": {"model": "m", "input": "hi"},
+    }[api]
+    with c.websocket_connect("/v1/stream") as ws:
+        ws.receive_text()
+        ws.send_text(
+            json.dumps({"type": "request", "id": "a", "api": api, "body": body})
+        )
+        events = 0
+        while events < 4:
+            events += json.loads(ws.receive_text()).get("type") == "event"
+        ws.send_text(json.dumps({"type": "cancel", "id": "a"}))
+        msgs = _drain(ws, lambda m: m.get("type") == "done")
+    assert msgs[-1]["reason"] == "cancelled" and msgs[-1]["id"] == "a"
+    kinds = [m.get("event") for m in msgs]
+    assert "response.completed" not in kinds and "message_stop" not in kinds
+    assert _wait(lambda: eng.stopped_early >= 1)
+
+
+def test_a_compressing_client_gets_the_same_error_stream(monkeypatch):
+    """(B-287) The gateway compresses nothing: an SSE error is readable as it is."""
+    seen = []
+    for accept in ("identity", "gzip, br"):
+        c, _ = install(monkeypatch, _script())
+        r = c.post(
+            "/v1/chat/completions",
+            json={"model": "m", "messages": USER, "stream": True},
+            headers={"Accept-Encoding": accept},
+        )
+        assert "content-encoding" not in r.headers
+        last = [ln for ln in r.text.splitlines() if ln.startswith("data:")][-2:]
+        seen.append([json.loads(x[5:]).get("error") for x in last if "{" in x])
+    assert seen[0] == seen[1] and seen[0]
