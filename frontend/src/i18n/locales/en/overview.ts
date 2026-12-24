@@ -351,7 +351,9 @@ const overview: Shape<typeof zh> = {
   "health.pausedDetail": "The console is paused for a measurement; health returns when it resumes.",
   "health.reconnectingDetail": "The engine is not answering; health returns once it is back.",
   "speed.prefillNone": "No prefill yet",
-  "health.reason.servingPaused": "Inference requests are refused ({reason})",
+  "health.reason.servingPaused": "Under maintenance: requests are refused until it ends",
+  "health.reason.servingLent":
+    "{n, plural, =0 {This Mac is lent to a test for now; a request brings the service back and is answered} one {Bringing the service back, # request waits} other {Bringing the service back, # requests wait}}",
   "resume.action": "Resume",
   "resume.title": "Resume serving?",
   "resume.description": "Someone paused it, usually for a measurement or an upgrade. Resuming ends that and reloads the models that were loaded.",

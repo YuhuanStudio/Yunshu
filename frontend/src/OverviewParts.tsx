@@ -386,8 +386,13 @@ export function HealthLine({
             .map((r) => tr(`overview.health.reason.${r.code}`, r.vars))
             .join(t("overview.health.sep")) +
           (more > 0 ? t("overview.health.more", { n: more }) : "");
-  const servingPaused =
-    !away && !checking && reasons.some((r) => r.code === "servingPaused");
+  const lent = reasons[0]?.code === "servingLent",
+    servingPaused =
+      !away &&
+      !checking &&
+      reasons.some(
+        (r) => r.code === "servingPaused" || r.code === "servingLent",
+      );
   const target = reasons[0] ? HEALTH_TARGET[reasons[0].code] : null;
   return (
     <div
@@ -405,7 +410,9 @@ export function HealthLine({
                 ? "neutral"
                 : "online"
               : level === "watch"
-                ? "away"
+                ? lent
+                  ? "neutral"
+                  : "away"
                 : "offline"
         }
       />

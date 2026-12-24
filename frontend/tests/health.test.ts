@@ -189,6 +189,20 @@ test("a paused engine is never reported healthy", () => {
   assert.deepEqual(verdict.reasons[0], {
     code: "servingPaused",
     level: "watch",
-    vars: { reason: "window" },
+    vars: {},
+  });
+  // held, not refused: another sentence, with the number of requests that wait
+  const lent = healthVerdict({
+    phase: "online",
+    status: {
+      ...status,
+      serving_paused: { ...status.serving_paused, wait_s: 300, waiting: 2 },
+    },
+    now: NOW,
+  });
+  assert.deepEqual(lent.reasons[0], {
+    code: "servingLent",
+    level: "watch",
+    vars: { n: 2 },
   });
 });

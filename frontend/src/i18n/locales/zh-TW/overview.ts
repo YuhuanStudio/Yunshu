@@ -337,7 +337,9 @@ const overview = {
   "health.pausedDetail": "主控台因量測暫停；恢復後會重新判斷健康狀態。",
   "health.reconnectingDetail": "引擎沒有回應；恢復連線後會重新判斷健康狀態。",
   "speed.prefillNone": "尚無預填",
-  "health.reason.servingPaused": "推論請求一律拒絕（{reason}）",
+  "health.reason.servingPaused": "維護中，請求會先被拒絕，結束後恢復",
+  "health.reason.servingLent":
+    "{n, plural, =0 {這台 Mac 暫時借給一項測試，有請求進來就會恢復服務並回答} other {正在恢復服務，# 個請求在等}}",
   "resume.action": "恢復服務",
   "resume.title": "要恢復服務嗎？",
   "resume.description": "這是有人刻意暫停的，通常是為了量測或升級。恢復後會中斷該工作，並重新載入暫停前的模型。",
