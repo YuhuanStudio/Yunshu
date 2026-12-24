@@ -175,6 +175,11 @@ class MTPHead:
         if not self.rows:
             self.slots = Slots(len(self.drafter.layers))
 
+    def reset(self) -> None:
+        """Every row out and nothing kept, also of rows whose join failed half way."""
+        self.leave(list(self.rows))
+        self.slots = Slots(len(self.drafter.layers))
+
     def _run(self, rows: list, T: int, emb: mx.array, hid: mx.array) -> mx.array:
         """Head forward over the rows' ``T`` padded tokens (``emb`` / ``hid``
         [B * T, D]); keys go to positions ``hn .. hn + T - 1``. [B, T, D]."""
