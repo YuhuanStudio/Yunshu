@@ -1,6 +1,9 @@
 """B-575: one short tool prompt whose first answer token swings with the way the prompt was computed. What is right, and which operation moves it?
 
-    first_token_exact.py exact  --model DIR --out DIR     exact float32, and every class of operation in bf16 alone (stock mlx-vlm kernels)
+    first_token_exact.py ways   --model DIR --out DIR     exact float32 against bf16, by class of operation, alone and in pairs, and what it costs (stock kernels)
+    first_token_exact.py sample --model DIR --out DIR     sampled answers from the exact and from the bf16 states
+    first_token_exact.py suite  --model DIR --out DIR     160 tool prompts (tool_prompts.py), exact and stock bf16
+    first_token_exact.py served-suite --model DIR --tree DIR --out DIR     the same prompts on a real server of TREE, cold and restored
     first_token_exact.py served --model DIR --tree DIR --out DIR     a real server of TREE: cold, restored at 128 from its own and from other requests' checkpoints
     first_token_exact.py read   --out DIR                 the tables (numpy only)
 
@@ -9,7 +12,6 @@
 from __future__ import annotations
 
 import argparse
-import copy
 import json
 import math
 import os
@@ -22,7 +24,11 @@ ROOT = Path(__file__).resolve().parents[2]
 if (
     "serve-with-dumps" not in sys.argv[1:2]
 ):  # that process runs the engine of the tree it was given (PYTHONPATH)
-    sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "python")]
+    sys.path[:0] = [
+        str(ROOT / "scripts"),
+        str(ROOT / "python"),
+        str(Path(__file__).parent),
+    ]
 
 QUESTION = "台北現在天氣如何？"
 TOOLS = [
@@ -40,15 +46,6 @@ TOOLS = [
     }
 ]
 CUT = 128
-LAST = 40
-CLASSES = {  # class of operation -> the attribute of a decoder layer (or of its mlp) that does it
-    "gdn": "linear_attn",
-    "attention": "self_attn",
-    "hyper": ("attn_hyper_connection", "mlp_hyper_connection"),
-    "ple": "ple",
-    "router": "mlp.gate",
-    "experts": "mlp.switch_mlp",
-}
 
 
 def arrays_of(cache) -> dict:
@@ -93,232 +90,317 @@ def save_state(path: Path, cache, length: int) -> None:
     np.savez(path, **{k: np.array(v) for k, v in got.items()})
 
 
-# ---- exact, and one class at a time --------------------------------------------------------------------------------------------------
+# ---- exact float32 against bf16, by class of operation -------------------------------------------------------------------------------
+
+GOOD = (
+    "I",
+    "<tool_call>",
+    "Let",
+    "让我",
+)  # first tokens said to lead to a call; ``sample`` tests that
+PATTERNS = (  # every way is one draw of the rounding: exact float32 gives the same for all of them
+    (),
+    (128,),
+    (64,),
+    (64, 128),
+    (32,),
+    (96,),
+    (160,),
+    (32, 64, 96, 128, 160),
+)
 
 
-def exact(model: str, out: Path) -> int:
-    os.environ["MLX_ENABLE_TF32"] = "0"
-    import mlx.core as mx
-    import mlx.nn as nn
-    import numpy as np
-    from kldcap import capture, exactgdn, teacher
-    from mlx_vlm import load
-    from transformers import AutoTokenizer
+def arms() -> dict:
+    """name -> (classes in bf16, first exact layer, exact for the last span only)."""
+    import itertools
 
-    from yunshu_engine.arch.qwen4 import qwen4_chat
+    from mixed_precision import ALL, CLASSES
 
-    tok = AutoTokenizer.from_pretrained(capture.tokenizer_dir(model))
-    text = qwen4_chat.render(
-        [{"role": "user", "content": QUESTION}],
-        tools=TOOLS,
-        add_generation_prompt=True,
-        enable_thinking=False,
+    out = {"exact": (frozenset(), None, False), "all bf16": (ALL, None, False)}
+    for k in CLASSES:
+        out[f"exact: {k}"] = (ALL - {k}, None, False)
+    for a, b in itertools.combinations(CLASSES, 2):
+        out[f"exact: {a} + {b}"] = (ALL - {a, b}, None, False)
+    for k in CLASSES:
+        out[f"bf16: {k}"] = (frozenset({k}), None, False)
+    for n in (10, 20, 30):
+        out[f"exact: layers from {n}"] = (ALL, n, False)
+    out["exact: the last span"] = (ALL, None, True)
+    out["exact: experts + attention, the last span"] = (
+        ALL - {"experts", "attention"},
+        None,
+        True,
     )
-    ids = [int(t) for t in tok.encode(text, add_special_tokens=False)]
-    call = int(tok.encode("<tool_call>", add_special_tokens=False)[0])
-    print(f"{len(ids)} tokens, <tool_call> is {call}", flush=True)
-    net, _ = load(model)
-    lm = net.language_model
+    return out
 
-    def clone(m):
-        """The module with containers of its own over the same arrays."""
-        new = copy.copy(m)
-        for k, v in m.items():
-            if isinstance(v, nn.Module):
-                new[k] = clone(v)
-            elif isinstance(v, list) and v and isinstance(v[0], nn.Module):
-                new[k] = [clone(x) for x in v]
-        return new
 
-    low = [clone(layer) for layer in lm.model.layers]
-    low_head = {k: clone(getattr(lm, k)) for k in ("lm_head",) if k in lm}
-    # the exact attention and recurrence are patches of shared functions: switch them off while a bf16 module is called
-    stock_sdpa = mx.fast.scaled_dot_product_attention
-    capture.upcast_attention([0])
-    exact_sdpa = mx.fast.scaled_dot_product_attention
-    gdn = list(exactgdn.find_modules())
-    before = [dict(vars(m)) for m in gdn]
-    fast_before = getattr(mx.fast, "gated_delta_update", None)
-    capture.exact_gdn(capture.detect_arch(model, decode=True))
-    after = [dict(vars(m)) for m in gdn]
-    fast_after = getattr(mx.fast, "gated_delta_update", None)
-    teacher.widen(lm)
+def run_arm(m, arm, ids, cuts):
+    low, exact_from, last_only = arm
+    bf, fp = m.mx.bfloat16, m.mx.float32
+    if not last_only:
+        m.set(low, exact_from)
+        return m.prompt(ids, cuts)
 
-    def arithmetic(kind: str) -> None:
-        mx.fast.scaled_dot_product_attention = (
-            exact_sdpa if kind == "exact" else stock_sdpa
-        )
-        if fast_before is not None:
-            mx.fast.gated_delta_update = fast_after if kind == "exact" else fast_before
-        for m, state in zip(gdn, after if kind == "exact" else before, strict=True):
-            for k, v in state.items():
-                if vars(m).get(k) is not v:
-                    setattr(m, k, v)
+    from mixed_precision import ALL
 
-    bf, fp = mx.bfloat16, mx.float32
+    def turn(k, of):
+        last = k + 1 == of
+        m.set(low if last and low != ALL else () if last else ALL)
+        return fp if last else bf
 
-    def to(x, dtype):
-        if isinstance(x, mx.array):
-            return x.astype(dtype) if mx.issubdtype(x.dtype, mx.floating) else x
-        if isinstance(x, (list, tuple)):
-            return type(x)(to(y, dtype) for y in x)
-        return x
+    return m.prompt(ids, cuts, turn)
 
-    class Low(nn.Module):
-        """A bf16 module in an exact model: inputs rounded, stock kernels, outputs widened. Its cache is its own."""
 
-        def __init__(self, inner):
-            super().__init__()
-            object.__setattr__(self, "inner", inner)
+def one_cut(ids) -> tuple:
+    return (128,) if len(ids) > 136 else (64,)
 
-        def __call__(self, *args, **kw):
-            arithmetic("stock")
-            try:
-                got = self.inner(
-                    *to(args, bf),
-                    **{k: v if k == "cache" else to(v, bf) for k, v in kw.items()},
-                )
-            finally:
-                arithmetic("exact")
-            return to(got, fp)
 
-        def __getattr__(self, name):
-            return getattr(object.__getattribute__(self, "inner"), name)
+def ways(model: str, out: Path) -> int:
+    """How far every arm is from exact: on the prompt of B-575 (8 ways) and on 40 short tool prompts (2 ways); then what the arms cost."""
+    import time
 
-    def places(cls):
-        for i, layer in enumerate(lm.model.layers):
-            for path in (
-                (CLASSES[cls],) if isinstance(CLASSES[cls], str) else CLASSES[cls]
-            ):
-                holder, source = layer, low[i]
-                *up, name = path.split(".")
-                for u in up:
-                    holder, source = getattr(holder, u, None), getattr(source, u, None)
-                if holder is not None and name in holder:
-                    yield holder, source, name
+    import numpy as np
+    from mixed_precision import Mixed
+    from tool_prompts import prompts
 
-    routed: list = []
-
-    def watch_router(on: bool) -> None:
-        """Which experts every layer picks (sorted ids per position)."""
-        original = getattr(mx, "_first_token_argpartition", None) or mx.argpartition
-        mx._first_token_argpartition = original
-
-        def picked(a, *args, **kw):
-            got = original(a, *args, **kw)
-            kth = kw.get("kth", args[0] if args else None)
-            if a.shape[-1] == 256 and kth is not None:
-                k = -kth if kth < 0 else kth + 1
-                sel = got[..., -k:] if kth < 0 else got[..., :k]
-                routed.append(np.sort(np.array(sel).reshape(-1, k), axis=-1))
-            return got
-
-        mx.argpartition = picked if on else original
-
-    def run(cuts=(), nudge=False, head_low=False):
-        routed.clear()
-        watch_router(True)
-        cache = lm.make_cache()
-        edges = [0, *cuts, len(ids)]
-        rows = []
-        for a, b in zip(edges, edges[1:], strict=False):
-            tokens = mx.array([ids[a:b]])
-            extra = {}
-            if nudge:
-                emb = lm.model.embed_tokens(tokens)
-                extra["inputs_embeds"] = (emb.view(mx.uint32) + 1).view(fp)
-            got = lm(tokens, cache=cache, **extra)
-            lg = (got.logits if hasattr(got, "logits") else got)[0].astype(fp)
-            rows.append(lg - mx.logsumexp(lg, axis=-1, keepdims=True))
-            mx.eval(rows[-1])
-        watch_router(False)
-        lp = np.array(mx.concatenate(rows))[-LAST:]
-        layers = len(lm.model.layers)
-        picks = (
-            [np.concatenate(routed[i::layers]) for i in range(layers)]
-            if len(routed) == layers * (len(edges) - 1)
-            else []
-        )
-        return lp, picks, cache
-
-    base, base_picks, _ = run()
-    table = []
-
-    def note(name, got):
-        lp, picks, _ = got
-        p = np.exp(lp[-1])
-        kl = (np.exp(base) * (base - lp)).sum(-1)
-        top = np.argsort(-lp[-1])[:5]
-        flips = (
-            [
-                int((a != b).any(-1).sum())
-                for a, b in zip(base_picks, picks, strict=False)
-            ]
-            if len(picks) == len(base_picks)
-            else []
-        )
-        last = (
-            [
-                i
-                for i, (a, b) in enumerate(zip(base_picks, picks, strict=False))
-                if (a[-1] != b[-1]).any()
-            ]
-            if flips
-            else []
-        )
+    m = Mixed(model)
+    mx = m.mx
+    ids = m.ids(TOOLS, QUESTION)
+    good = [int(m.tok.encode(t, add_special_tokens=False)[0]) for t in GOOD]
+    call = good[1]
+    suite = [
+        m.ids(p["tools"], p["question"]) for p in prompts() if p["size"] == "short"
+    ]
+    suite = suite[::2]
+    table: list = []
+    truth: list = []
+    for name, arm in arms().items():
+        t0 = time.time()
+        mass, p_call, kl, tops = [], [], [], []
+        for cuts in PATTERNS:
+            if arm[2] and not cuts:
+                continue
+            lp = np.array(run_arm(m, arm, ids, cuts)[0])[0]
+            if name == "exact" and not cuts:
+                base = lp
+            p = np.exp(lp)
+            mass.append(float(p[good].sum()))
+            p_call.append(float(p[call]))
+            kl.append(float((np.exp(base) * (base - lp)).sum()))
+            tops.append(
+                [
+                    (m.tok.decode([int(t)]), round(float(p[t]), 3))
+                    for t in np.argsort(-lp)[:5]
+                ]
+            )
+        far = []
+        for i, q in enumerate(suite):
+            for cuts in ((), one_cut(q)):
+                if arm[2] and not cuts:
+                    continue
+                lp = np.array(run_arm(m, arm, q, cuts)[0])[0]
+                if name == "exact" and not cuts:
+                    truth.append(lp)
+                far.append(float((np.exp(truth[i]) * (truth[i] - lp)).sum()))
         row = dict(
             name=name,
-            p_call=float(p[call]),
-            kl_last=float(kl[-1]),
-            kl_mean40=float(kl.mean()),
-            kl_max40=float(kl.max()),
-            top=[(tok.decode([int(t)]), round(float(p[t]), 3)) for t in top],
-            flips=sum(flips),
-            flips_last=last,
+            mass=mass,
+            p_call=p_call,
+            kl=kl,
+            suite_kl=far,
+            top=tops,
+            seconds=round(time.time() - t0, 1),
         )
         table.append(row)
-        print(json.dumps(row, ensure_ascii=False), flush=True)
-        (out / "exact.json").write_text(json.dumps(table, ensure_ascii=False, indent=1))
+        print(
+            f"{name:44} mass {np.mean(mass):.3f} ({min(mass):.3f} to {max(mass):.3f})  call {np.mean(p_call):.3f}  KL {np.mean(kl):.3f}  | 40 prompts: KL mean {np.mean(far):.4f} median {np.median(far):.4f}",
+            flush=True,
+        )
+        (out / "ways.json").write_text(json.dumps(table, ensure_ascii=False))
+    # cost in this harness (stock kernels, one row): an estimate of the order of size, not of the engine
+    long = (suite[0] * 12)[:1024]
+    cost = {}
+    for name, arm in arms().items():
+        if "+" in name or name.startswith("bf16:") or arm[2]:
+            continue
+        times = []
+        for _ in range(3):
+            t0 = time.time()
+            _, cache = run_arm(m, arm, long, ())
+            times.append(time.time() - t0)
+        token = mx.array([[call]])
+        t0 = time.time()
+        for _ in range(32):
+            mx.eval(m.logprobs(m.lm(token, cache=cache)))
+        cost[name] = dict(
+            prefill_1024_s=round(min(times), 3),
+            step_ms=round((time.time() - t0) / 32 * 1e3, 1),
+        )
+        print(name, cost[name], flush=True)
+    from mlx.utils import tree_flatten
 
-    note("exact, one span", (base, base_picks, None))
-    np.savez(out / "exact_last40.npz", lp=base.astype(np.float32))
-    note("exact, cut at 128", run((CUT,)))
-    note("exact, cut at 64 and 128", run((64, CUT)))
-    note("exact, input moved by one unit", run(nudge=True))
-    for cls in CLASSES:
-        changed = [(h, s, n, getattr(h, n)) for h, s, n in places(cls)]
-        for h, s, n, _ in changed:
-            h[n] = Low(getattr(s, n))
-        note(f"only {cls} in bf16, one span ({len(changed)} modules)", run())
-        note(f"only {cls} in bf16, cut at 128", run((CUT,)))
-        for h, _, n, old in changed:
-            h[n] = old
-    # everything as mlx-vlm serves it, and one class exact
-    whole = {k: list(places(k)) for k in CLASSES}
-    kept = [(h, n, getattr(h, n)) for k in CLASSES for h, _, n in whole[k]]
-    for k in CLASSES:
-        for h, s, n in whole[k]:
-            h[n] = Low(getattr(s, n))
-    note("all classes in bf16 (residual sum exact), one span", run())
-    note("all classes in bf16 (residual sum exact), cut at 128", run((CUT,)))
-    exact_of = {(id(h), n): old for h, n, old in kept}
-    for k in CLASSES:
-        for h, _, n in whole[k]:
-            h[n] = exact_of[id(h), n]
-        note(f"all but {k} in bf16, one span", run())
-        note(f"all but {k} in bf16, cut at 128", run((CUT,)))
-        for h, s, n in whole[k]:
-            h[n] = Low(getattr(s, n))
-    for h, n, old in kept:
-        h[n] = old
-    # the state at 128, exact: what a stored checkpoint should hold
-    cache = lm.make_cache()
-    got = lm(mx.array([ids[:CUT]]), cache=cache)
-    mx.eval(got.logits if hasattr(got, "logits") else got)
-    save_state(out / "state-exact.npz", cache, CUT)
-    assert low_head is not None
+    for (cls, _), spots in m.places.items():
+        for _, _, exact, low in spots:
+            a = sum(v.nbytes for _, v in tree_flatten(exact.parameters()))
+            b = sum(
+                v.nbytes
+                for _, v in tree_flatten(
+                    object.__getattribute__(low, "inner").parameters()
+                )
+            )
+            here = cost.setdefault(f"bytes {cls}", [0, 0])
+            here[0] += b
+            here[1] += a
+    print({k: v for k, v in cost.items() if k.startswith("bytes")}, flush=True)
+    (out / "ways_cost.json").write_text(json.dumps(cost, indent=1))
     print("DONE", flush=True)
     return 0
+
+
+# ---- the end result: sampled answers ---------------------------------------------------------------------------------------------------
+
+
+def scored(tok, tokens: list[int], tools) -> dict:
+    from tool_prompts import calls_in, well_formed
+
+    text = tok.decode(tokens)
+    return dict(
+        first=tok.decode(tokens[:1]),
+        n=len(tokens),
+        call=well_formed(calls_in(text), tools),
+        call60=well_formed(calls_in(tok.decode(tokens[:60])), tools),
+        text=text,
+    )
+
+
+def check_batch(m, ids) -> float:
+    """Largest KL between the batched single-token steps and the whole prompt at once, both exact: must be about 0."""
+    import numpy as np
+
+    m.set()
+    whole = np.array(m.prompt(ids)[0])[0]
+    _, cache = m.prompt(ids[:-5])
+    m.spread(cache, 4)
+    for t in ids[-5:]:
+        got = m.lm(m.mx.array([[t]] * 4), cache=cache)
+    lp = np.array(m.logprobs(got)[:, -1])
+    return float((np.exp(whole) * (whole - lp)).sum(-1).max())
+
+
+def show(name, rows) -> None:
+    n = len(rows)
+    c, c60 = (sum(r[k] is not None for r in rows) for k in ("call", "call60"))
+    by: dict = {}
+    for r in rows:
+        by.setdefault(r["first"], [0, 0])
+        by[r["first"]][0] += 1
+        by[r["first"]][1] += r["call"] is not None
+    print(
+        f"{name:44} {n} answers: a well-formed call in {c} ({c / n:.2f}); within 60 tokens {c60}; by first token (answers, with call) {dict(sorted(by.items(), key=lambda kv: -kv[1][0]))}",
+        flush=True,
+    )
+
+
+def sample(model: str, out: Path, n: int, tokens: int) -> int:
+    """The prompt of B-575: ``n`` answers from every state, and what each kind of beginning leads to."""
+    from mixed_precision import ALL, Mixed
+
+    m = Mixed(model)
+    bf, fp = m.mx.bfloat16, m.mx.float32
+    ids = m.ids(TOOLS, QUESTION)
+    worst = check_batch(m, ids)
+    print(f"batched steps against the whole prompt, exact: KL {worst:.2e}", flush=True)
+    if worst > 1e-3:
+        return 1
+    got = {}
+    for name, first, cuts, then in (
+        ("exact, exact", (), (), ()),
+        ("exact, then bf16", (), (), ALL),
+        ("bf16 one span, then bf16", ALL, (), ALL),
+        ("bf16 one span, then exact", ALL, (), ()),
+        ("bf16 cut at 128, then bf16", ALL, (128,), ALL),
+        ("bf16 cut at 128, then exact", ALL, (128,), ()),
+        ("bf16 cut at 64 and 128, then bf16", ALL, (64, 128), ALL),
+    ):
+        m.set(first)
+        last, cache = m.prompt(ids, cuts)
+        m.set(then)
+        m.cast(cache, bf if then else fp)
+        rows = [scored(m.tok, r, TOOLS) for r in m.sample(last, cache, n, tokens, 1)]
+        got[name] = rows
+        show(name, rows)
+        (out / "sample.json").write_text(json.dumps(got, ensure_ascii=False, indent=1))
+    # what every beginning leads to, exact: the token is given, the rest is sampled
+    m.set()
+    for word in (*GOOD, '{"', "[{", "[System", "我无法", "我不能", "目前", "The"):
+        first = [int(t) for t in m.tok.encode(word, add_special_tokens=False)][:1]
+        last, cache = m.prompt(ids + first)
+        rows = [
+            scored(m.tok, first + r, TOOLS)
+            for r in m.sample(last, cache, 32, tokens, 2)
+        ]
+        got[f"given {word}"] = rows
+        show(f"given {word}, exact", rows)
+        (out / "sample.json").write_text(json.dumps(got, ensure_ascii=False, indent=1))
+    print("DONE", flush=True)
+    return 0
+
+
+def suite(model: str, out: Path, n: int, tokens: int) -> int:
+    """All 160 tool prompts, ``n`` answers each: exact, and everything in bf16 with the stock kernels."""
+    import numpy as np
+    from mixed_precision import ALL, Mixed
+    from tool_prompts import prompts
+
+    m = Mixed(model)
+    if (worst := check_batch(m, m.ids(TOOLS, QUESTION))) > 1e-3:
+        print(f"batched steps differ from the whole prompt: {worst}")
+        return 1
+    call = int(m.tok.encode("<tool_call>", add_special_tokens=False)[0])
+    for label, low in (("exact", ()), ("stock-bf16", ALL)):
+        m.set(low)
+        rows = []
+        for i, p in enumerate(prompts()):
+            ids = m.ids(p["tools"], p["question"])
+            last, cache = m.prompt(ids)
+            lp = np.array(last)[0]
+            best = np.argsort(-lp)[:40]
+            answers = [
+                scored(m.tok, r, p["tools"])
+                for r in m.sample(last, cache, n, tokens, i)
+            ]
+            rows.append(
+                dict(
+                    id=p["id"],
+                    expect=p["expect"],
+                    tokens=len(ids),
+                    p_call=float(np.exp(lp[call])),
+                    top=[(m.tok.decode([int(t)]), float(lp[t])) for t in best],
+                    answers=answers,
+                )
+            )
+            (out / f"suite-{label}.json").write_text(
+                json.dumps(rows, ensure_ascii=False)
+            )
+        print(label, verdict(rows), flush=True)
+    print("DONE", flush=True)
+    return 0
+
+
+def verdict(rows) -> dict:
+    """Share of answers that do the right thing: the right tool where one is needed, no call where none is."""
+    out = {}
+    for size in ("short", "long"):
+        for kind in ("call", "plain"):
+            pick = [
+                r
+                for r in rows
+                if r["id"].startswith(size)
+                and (r["expect"] is not None) == (kind == "call")
+            ]
+            good = [a["call"] == r["expect"] for r in pick for a in r["answers"]]
+            out[f"{size} {kind}"] = f"{sum(good)}/{len(good)}"
+    return out
 
 
 # ---- a real server -------------------------------------------------------------------------------------------------------------------
@@ -349,7 +431,15 @@ def serve_with_dumps(args: list[str]) -> int:
 
 
 def ask(
-    url: str, model: str, question: str, *, thinking=False, headers=None, tokens=1
+    url: str,
+    model: str,
+    question: str,
+    *,
+    thinking=False,
+    headers=None,
+    tokens=1,
+    tools=TOOLS,
+    seed=None,
 ) -> dict:
     body = dict(
         model=model,
@@ -358,9 +448,11 @@ def ask(
         logprobs=True,
         top_logprobs=20,
         chat_template_kwargs={"enable_thinking": thinking},
-        tools=TOOLS,
+        tools=tools,
         messages=[{"role": "user", "content": question}],
     )
+    if seed is not None:
+        body |= dict(temperature=1, top_p=0.95, top_k=20, seed=seed)
     req = urllib.request.Request(
         url + "/v1/chat/completions",
         json.dumps(body).encode(),
@@ -377,7 +469,21 @@ def ask(
     ) or []
     p = {t["token"]: math.exp(t["logprob"]) for t in top}
     usage = reply["usage"]
+    message = reply["choices"][0]["message"]
+    calls = [
+        (c["function"]["name"], json.loads(c["function"]["arguments"] or "{}"))
+        for c in message.get("tool_calls") or []
+    ]
+    from tool_prompts import well_formed
+
     return dict(
+        n=usage["completion_tokens"],
+        first=((reply["choices"][0].get("logprobs") or {}).get("content") or [{}])[
+            0
+        ].get("token"),
+        call=well_formed(calls, tools),
+        raw_calls=len(calls),
+        text=message.get("content"),
         tokens=usage["prompt_tokens"],
         cached=(usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0,
         p_call=round(p.get("<tool_call>", 0.0), 4),
@@ -393,13 +499,112 @@ CASES = {  # the requests before the question that fill the cache; each case has
     "longer": [FILLER + QUESTION],
     "long600": [FILLER * 14 + QUESTION],
     "long3000": [FILLER * 70 + QUESTION],
+    # requests of 129 to 191 tokens: their last checkpoint is the one the question can use, computed in a span of another length
+    "hi": ["Hi"],
+    "mid1": ["請問台北和高雄哪一個比較熱？"],
+    "mid2": ["What should I wear in Taipei today, and do I need an umbrella?"],
+    "mid3": ["現在天気如何？台南、台中、高雄、新竹、花蓮、台東，都幫我看一下。"],
     "rounds8": [f"第{i}輪：{FILLER * i}{QUESTION}" for i in range(1, 9)],
 }
 
 
-def served(model: str, tree: Path, out: Path) -> int:
+def start(model: str, tree: Path, out: Path, name: str):
+    """A server of ``tree`` with a home of its own."""
     from yunshu_verify.target import Server
 
+    env = {
+        "PYTHONPATH": f"{tree / 'python'}:{tree}",
+        "FT_OUT": str(out),
+        "FT_CASE": name,
+    }
+    argv = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "serve-with-dumps",
+        "serve",
+        "-m",
+        model,
+        "--host",
+        "127.0.0.1",
+    ]
+    for kv in (
+        "YUNSHU_CONSOLE=0",
+        "YUNSHU_AUTH_DISABLED=1",
+        "YUNSHU_APC_DISK=0",
+        "YUNSHU_APC_MEMORY_GB=4",
+    ):
+        argv += ["--set", kv]
+    home = out / f"home-{name}"
+    home.mkdir(parents=True, exist_ok=True)
+    srv = Server(
+        Path(model),
+        {},
+        out / f"server-{name}.log",
+        argv=[*argv, "--port"],
+        proc_env=env,
+        home=str(home),
+    )
+    srv.wait_ready()
+    return srv, home
+
+
+def served_suite(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
+    """The 160 tool prompts on a real server: cold, and with the checkpoint a short greeting with the same tools left."""
+    from tool_prompts import prompts
+
+    label = tree.name
+    srv, home = start(model, tree, out, f"{label}-suite")
+    cold = {"X-Yunshu-Cache": "off", "X-Yunshu-Cache-Store": "off"}
+    try:
+        for state in ("cold", "restored"):
+            rows, seen = [], set()
+            for i, p in enumerate(prompts()):
+                key = json.dumps(p["tools"])
+                if state == "restored" and key not in seen:
+                    seen.add(key)
+                    for hello in ("你好", "Hello, how are you today?"):
+                        ask(srv.url, srv.model_id, hello, tokens=48, tools=p["tools"])
+                headers = cold if state == "cold" else {"X-Yunshu-Cache-Store": "off"}
+                answers = [
+                    ask(
+                        srv.url,
+                        srv.model_id,
+                        p["question"],
+                        tokens=tokens,
+                        tools=p["tools"],
+                        seed=1000 * i + k,
+                        headers=headers,
+                    )
+                    for k in range(n)
+                ]
+                rows.append(
+                    dict(
+                        id=p["id"],
+                        expect=p["expect"],
+                        tokens=answers[0]["tokens"],
+                        cached=answers[0]["cached"],
+                        p_call=answers[0]["p_call"],
+                        top=answers[0]["top"],
+                        answers=answers,
+                    )
+                )
+                (out / f"suite-{label}-{state}.json").write_text(
+                    json.dumps(rows, ensure_ascii=False)
+                )
+            print(
+                label,
+                state,
+                verdict(rows),
+                f"{sum(r['cached'] > 0 for r in rows)} of {len(rows)} prompts from a checkpoint",
+                flush=True,
+            )
+    finally:
+        srv.stop(graceful=False)
+    subprocess.run(["rm", "-rf", str(home)], check=False)
+    return 0
+
+
+def served(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
     rows = (
         json.loads((out / "served.json").read_text())
         if (out / "served.json").is_file()
@@ -407,40 +612,9 @@ def served(model: str, tree: Path, out: Path) -> int:
     )
     label = tree.name
     rows = [r for r in rows if r["tree"] != label]
+    answers: dict = {}
     for case, before in CASES.items():
-        env = {
-            "PYTHONPATH": f"{tree / 'python'}:{tree}",
-            "FT_OUT": str(out),
-            "FT_CASE": f"{label}-{case}",
-        }
-        argv = [
-            sys.executable,
-            str(Path(__file__).resolve()),
-            "serve-with-dumps",
-            "serve",
-            "-m",
-            model,
-            "--host",
-            "127.0.0.1",
-        ]
-        for kv in (
-            "YUNSHU_CONSOLE=0",
-            "YUNSHU_AUTH_DISABLED=1",
-            "YUNSHU_APC_DISK=0",
-            "YUNSHU_APC_MEMORY_GB=4",
-        ):
-            argv += ["--set", kv]
-        home = out / f"home-{label}-{case}"
-        home.mkdir(parents=True, exist_ok=True)
-        srv = Server(
-            Path(model),
-            {},
-            out / f"server-{label}-{case}.log",
-            argv=[*argv, "--port"],
-            proc_env=env,
-            home=str(home),
-        )
-        srv.wait_ready()
+        srv, home = start(model, tree, out, f"{label}-{case}")
         try:
             here = dict(tree=label, case=case)
             off = {"X-Yunshu-Cache": "off", "X-Yunshu-Cache-Store": "off"}
@@ -473,6 +647,33 @@ def served(model: str, tree: Path, out: Path) -> int:
                         step=f"question {i + 1}",
                         **ask(srv.url, srv.model_id, QUESTION),
                     )
+                )
+            # sampled answers; nothing of theirs is stored, so all of them start from the state the question had
+            state = "restored" if rows[-1]["cached"] else "cold"
+            if case == "own" or state == "restored":
+                keep = {"X-Yunshu-Cache-Store": "off"}
+                for name, h in (
+                    (("cold", off), (state, keep))
+                    if case == "own"
+                    else ((state, keep),)
+                ):
+                    got = [
+                        ask(
+                            srv.url,
+                            srv.model_id,
+                            QUESTION,
+                            tokens=tokens,
+                            seed=i + 1,
+                            headers=h,
+                        )
+                        for i in range(n)
+                    ]
+                    for g in got:
+                        g["call60"] = g["call"] if g["n"] <= 60 else None
+                    show(f"{label} {case} {name} (cached {got[0]['cached']})", got)
+                    answers[f"{label} {case} {name}"] = got
+                (out / f"served-sample-{label}.json").write_text(
+                    json.dumps(answers, ensure_ascii=False, indent=1)
                 )
         finally:
             srv.stop(graceful=False)
@@ -553,19 +754,26 @@ def main() -> int:
     if sys.argv[1:2] == ["serve-with-dumps"]:
         return serve_with_dumps(sys.argv[2:])
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("what", choices=("exact", "served", "read"))
+    p.add_argument(
+        "what", choices=("ways", "sample", "suite", "served", "served-suite", "read")
+    )
     p.add_argument("--model")
     p.add_argument("--tree", type=Path)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--answers", type=int, default=64)
+    p.add_argument("--tokens", type=int, default=96)
     a = p.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
     if a.what == "read":
         return read(a.out)
-    return (
-        exact(a.model, a.out)
-        if a.what == "exact"
-        else served(a.model, a.tree.resolve(), a.out)
-    )
+    if a.what == "ways":
+        return ways(a.model, a.out)
+    if a.what in ("sample", "suite"):
+        return (sample if a.what == "sample" else suite)(
+            a.model, a.out, a.answers, a.tokens
+        )
+    run = served if a.what == "served" else served_suite
+    return run(a.model, a.tree.resolve(), a.out, a.answers, a.tokens)
 
 
 if __name__ == "__main__":
