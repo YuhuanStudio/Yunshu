@@ -119,6 +119,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Console: Diagnostics shows long waits, slower paths and memory lent to outside jobs, and a row with a problem links to where it is put right; a new admin key is used with one click; a console run from source says when its build is stale; download history survives a restart.
 - The request timeline shows media preparation and the decode up to the last token.
 - `YUNSHU_REPEAT_STOP_TOKENS` (off by default) ends a reply that keeps repeating one block, with `x_yunshu.stopped_by: repeat`.
+- `/v1/images/edits` takes `mask` for Z-Image: the transparent areas are painted anew, the rest is kept.
+- Picture LoRAs in PEFT / diffusers key names and LyCORIS LoKr files are read.
 
 ### Changed
 
@@ -141,6 +143,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 ### Fixed
 - Qwen3.5 and Qwen3.8-27B (0.1.1 to 0.1.9): when the GPU failed, or the engine hit an error, just as a request that had read its prompt began to decode, the next request could be answered from the failed one's state, wrongly and without an error. The engine now clears that state. Rare: it needs a failure in the few milliseconds of that move.
 - A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If you used 0.1.4 to 0.1.9 and the log has `APC deferred checkpoint flush failed`, `deferred decode-cache store failed` or `APC checkpoint store failed`, or if the log does not reach back to the first use of those versions, clear the cache once, the SSD part too: Clear on the console's cache page, or `curl -X POST http://127.0.0.1:8000/v1/yunshu/cache/tiers/clear -H "Authorization: Bearer <admin key>"`. Each conversation is then read once from the start.
+
+- A picture no longer leaves tens of GB of MLX buffer cache in the process: the cache is bounded and emptied between
+  steps, and each picture's peak memory is logged.- A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If you used 0.1.4 to 0.1.9 and the log has `APC deferred checkpoint flush failed`, `deferred decode-cache store failed` or `APC checkpoint store failed`, or if the log does not reach back to the first use of those versions, clear the cache once, the SSD part too: Clear on the console's cache page, or `curl -X POST http://127.0.0.1:8000/v1/yunshu/cache/tiers/clear -H "Authorization: Bearer <admin key>"`. Each conversation is then read once from the start.
 - An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 
 - Small Qwen3.5 checkpoints whose draft head stores fp32 norms (0.8B, 2B, 9B 4-bit) no longer copy the whole output layer for every drafted token: one short request on the 2B took 15.4 GiB extra and could run a 36 GB Mac out of memory, now 0.1 GiB. Stored conversations of these models are read once more after the update.
@@ -219,6 +224,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A picture generation stops when its client leaves, a failed image stream says so, and a picture sent over Realtime reaches a vision model.
 - Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
 - An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
+- LoRA and ControlNet files are looked for in the models directory and beside the model, not in a `models` folder under the working directory.
+- A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
 
 ### Security
 

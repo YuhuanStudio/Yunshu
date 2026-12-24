@@ -6,9 +6,11 @@ use the official SDK)."""
 from __future__ import annotations
 
 import base64
+import io
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from yunshu_gateway.main import create_app
 from yunshu_gateway.routers import images as I  # noqa: E741,N812
@@ -60,24 +62,78 @@ def test_edit_multipart_array_field(env):
     assert eng.calls[0]["image"] == PNG
 
 
-@pytest.mark.parametrize("how", ["multipart", "json"])
-def test_an_edit_with_a_mask_is_refused_not_applied_to_the_whole_image(env, how):
-    client, eng = env
+def _png(size=(8, 8), alpha=None) -> bytes:
+    im = Image.new("RGBA" if alpha is not None else "RGB", size, (1, 2, 3))
+    if alpha is not None:
+        im.putalpha(alpha)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _edit(client, how, image, mask, **data):
     if how == "multipart":
-        r = client.post(
+        files = [
+            ("image", ("a.png", image, "image/png")),
+            ("mask", ("m.png", mask, "image/png")),
+        ]
+        return client.post(
             "/v1/images/edits",
-            data={"prompt": "p", "size": "256x256"},
-            files=[
-                ("image", ("a.png", PNG, "image/png")),
-                ("mask", ("m.png", PNG, "image/png")),
-            ],
+            data={"prompt": "p", "size": "256x256", **data},
+            files=files,
         )
-    else:
-        b64 = base64.b64encode(PNG).decode()
-        r = client.post(
-            "/v1/images/edits", json={"prompt": "p", "image": b64, "mask": b64}
-        )
-    assert r.status_code == 400 and "mask" in r.text, r.text
+    b64 = lambda raw: base64.b64encode(raw).decode()
+    body = {
+        "prompt": "p",
+        "size": "256x256",
+        "image": b64(image),
+        "mask": b64(mask),
+        **data,
+    }
+    return client.post("/v1/images/edits", json=body)
+
+
+@pytest.mark.parametrize("how", ["multipart", "json"])
+def test_an_edit_with_a_mask_reaches_an_engine_that_inpaints(env, how):
+    client, eng = env
+    eng.supports_mask = True
+    image, mask = _png(), _png(alpha=0)
+    r = _edit(client, how, image, mask)
+    assert r.status_code == 200, r.text
+    assert eng.calls[0]["mask"] == mask
+    assert eng.calls[0]["denoise_strength"] == 1.0  # the masked area is painted anew
+
+
+@pytest.mark.parametrize("how", ["multipart", "json"])
+def test_a_mask_is_refused_not_applied_to_the_whole_image(env, how):
+    client, eng = env
+    cases = [
+        (False, _png(alpha=0), "not supported"),
+        (True, _png(), "transparency"),
+        (True, _png((4, 4), alpha=0), "must match"),
+        (True, b"not a picture", "Invalid mask"),
+    ]
+    for supports, mask, why in cases:
+        eng.supports_mask = supports
+        r = _edit(client, how, _png(), mask)
+        assert r.status_code == 400 and why in r.text, (why, r.text)
+    assert eng.calls == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("negative_prompt", "blurry"), ("guidance_scale", 4.0)]
+)
+def test_a_parameter_a_model_without_guidance_would_ignore_is_refused(
+    env, field, value
+):
+    client, eng = env
+    for path, body in (
+        ("/v1/images/generations", {"prompt": "p"}),
+        ("/v1/images/edits", {"prompt": "p", "image": base64.b64encode(PNG).decode()}),
+        ("/v1/images/variations", {"image": base64.b64encode(PNG).decode()}),
+    ):
+        r = client.post(path, json={**body, field: value})
+        assert r.status_code == 400 and field in r.text, (path, r.text)
     assert eng.calls == []
 
 
