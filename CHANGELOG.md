@@ -137,6 +137,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
+- A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If the log of 0.1.4 to 0.1.9 has `APC deferred checkpoint flush failed`, clear the cache once, the SSD part too (Clear on the console's cache page, or `POST /v1/yunshu/cache/tiers/clear`).
 - An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 
 - Small Qwen3.5 checkpoints whose draft head stores fp32 norms (0.8B, 2B, 9B 4-bit) no longer copy the whole output layer for every drafted token: one short request on the 2B took 15.4 GiB extra and could run a 36 GB Mac out of memory, now 0.1 GiB. Stored conversations of these models are read once more after the update.
