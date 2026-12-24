@@ -389,9 +389,9 @@ class GenerateMixin:
 
         # a side call (title, suggestion: background, or kept out of the prefix cache) is not the conversation's
         # next turn: it ends nobody's parked reply
-        side = POLICY.is_background(
-            getattr(cancel_event, "scheduling_priority", 0)
-        ) or not getattr(cancel_event, "cache_store", True)
+        side = event_background(cancel_event) or not getattr(
+            cancel_event, "cache_store", True
+        )
 
         # whose conversation this is, read now: an orphan is detached after the request's context is gone
         owner = (
