@@ -9,14 +9,20 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location(
+    "qsa_rows_decline_served", Path(__file__).with_name("qsa_rows_decline_served.py")
+)
+served = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(served)
 
 
 def start(
@@ -53,16 +59,11 @@ def start(
         start_new_session=True,
     )
     try:
-        for _ in range(1800):
-            try:
-                urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=2)
-                break
-            except Exception:  # noqa: BLE001
-                if proc.poll() is not None:
-                    raise RuntimeError("server exited") from None
-                time.sleep(1)
-        else:
-            raise RuntimeError("server not ready")
+        served.wait_up(
+            proc, port, 1800
+        )  # no request before the port is this server's own
+        name = served.model_name(port)
+        served.stream(port, name, [{"role": "user", "content": "Say hello."}], 8)
         ready = time.monotonic() - t0
         while wait_for and wait_for not in log.read_text(errors="replace"):
             if proc.poll() is not None or time.monotonic() - t0 > ready + 600:
@@ -111,8 +112,8 @@ def main() -> int:
     out.write_text(
         json.dumps(
             {
-                "first_s": t1,
-                "second_s": t2,
+                "first_answer_s": t1,
+                "second_answer_s": t2,
                 "first": pick,
                 "second": again,
                 "stored": json.loads(stored),
