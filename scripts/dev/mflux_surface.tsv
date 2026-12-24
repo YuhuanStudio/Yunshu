@@ -967,31 +967,31 @@ qwen21	mflux-generate-qwen-2.1	low_ram	memory	refused	the engine's memory ledger
 qwen21	mflux-generate-qwen-2.1	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
 qwen21	mflux-generate-qwen-2.1	vae_tiling	vae_tiling	todo	to do	
 qwen21	mflux-generate-qwen-2.1	vae_tile_size	vae_tiling	todo	to do	
-qwen21	mflux-generate-qwen-2.1	model	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	base_model	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1	model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	base_model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	quantize	quantize	todo	to do	
-qwen21	mflux-generate-qwen-2.1	path	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	compute_precision	precision	todo	to do	
 qwen21	mflux-generate-qwen-2.1	small_text_encoder	small_parts	todo	to do	
-qwen21	mflux-generate-qwen-2.1	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1	lora_style	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	lora	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	lora_paths	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	lora_scales	lora	todo	wired; its picture is not accepted yet	
 qwen21	mflux-generate-qwen-2.1	bake_lora	lora_bake	todo	to do	
-qwen21	mflux-generate-qwen-2.1	prompt	prompt	offered	HTTP:prompt	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
-qwen21	mflux-generate-qwen-2.1	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	seed	seed	offered	HTTP:seed	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
 qwen21	mflux-generate-qwen-2.1	scheduler	scheduler	todo	to do	
-qwen21	mflux-generate-qwen-2.1	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	height	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	width	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	config_from_metadata	metadata	todo	to do	
-qwen21	mflux-generate-qwen-2.1	image	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1	image_strength	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1	image	strength	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	image_path	strength	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	image_strength	strength	todo	wired; its picture is not accepted yet	
 qwen21	mflux-generate-qwen-2.1	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 qwen21	mflux-generate-qwen-2.1	no_metadata	metadata	todo	to do	
 qwen21	mflux-generate-qwen-2.1	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
@@ -1002,33 +1002,33 @@ qwen21	mflux-generate-qwen-2.1-controlnet	low_ram	memory	refused	the engine's me
 qwen21	mflux-generate-qwen-2.1-controlnet	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
 qwen21	mflux-generate-qwen-2.1-controlnet	vae_tiling	vae_tiling	todo	to do	
 qwen21	mflux-generate-qwen-2.1-controlnet	vae_tile_size	vae_tiling	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	model	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	base_model	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-controlnet	model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	base_model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	quantize	quantize	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	path	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-controlnet	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	compute_precision	precision	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_style	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	lora	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_paths	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_scales	lora	todo	wired; its picture is not accepted yet	
 qwen21	mflux-generate-qwen-2.1-controlnet	bake_lora	lora_bake	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	prompt	prompt	offered	HTTP:prompt	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-controlnet	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
-qwen21	mflux-generate-qwen-2.1-controlnet	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	seed	seed	offered	HTTP:seed	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-controlnet	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
 qwen21	mflux-generate-qwen-2.1-controlnet	scheduler	scheduler	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	height	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	width	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-controlnet	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	config_from_metadata	metadata	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_image_path	control	offered	HTTP:control_image, HTTP:control_scale	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_image_path	control	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_strength	control	todo	wired; its picture is not accepted yet	
 qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_save_canny	control_output	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	mask_image	mask	offered	HTTP:mask	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-controlnet	output_resolution	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-controlnet	image_path	strength	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	mask_image	mask	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 qwen21	mflux-generate-qwen-2.1-controlnet	no_metadata	metadata	todo	to do	
 qwen21	mflux-generate-qwen-2.1-controlnet	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
@@ -1038,38 +1038,38 @@ qwen21	mflux-generate-qwen-2.1-edit	low_ram	memory	refused	the engine's memory l
 qwen21	mflux-generate-qwen-2.1-edit	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
 qwen21	mflux-generate-qwen-2.1-edit	vae_tiling	vae_tiling	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	vae_tile_size	vae_tiling	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	model	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-edit	base_model	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	base_model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	quantize	quantize	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	path	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	compute_precision	precision	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	small_text_encoder	small_parts	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-edit	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-edit	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-edit	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	lora_style	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	lora	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	lora_paths	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	lora_scales	lora	todo	wired; its picture is not accepted yet	
 qwen21	mflux-generate-qwen-2.1-edit	bake_lora	lora_bake	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	prompt	prompt	offered	HTTP:prompt	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
-qwen21	mflux-generate-qwen-2.1-edit	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-edit	seed	seed	offered	HTTP:seed	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
 qwen21	mflux-generate-qwen-2.1-edit	scheduler	scheduler	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-edit	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-edit	height	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	mflux-generate-qwen-2.1-edit	width	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	config_from_metadata	metadata	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	image_paths	references	offered	HTTP:image, HTTP:images	tests/unit/test_images_route_qwen21.py
 qwen21	mflux-generate-qwen-2.1-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 qwen21	mflux-generate-qwen-2.1-edit	no_metadata	metadata	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
 qwen21	mflux-generate-qwen-2.1-edit	stepwise_image_output_dir	preview	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	output_resolution	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	use_kv_cache	kv_cache	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	mask_image	mask	offered	HTTP:mask	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	mask_image	mask	todo	wired; its picture is not accepted yet	
 qwen21	mflux-generate-qwen-2.1-edit	auto_mask	auto_mask	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	strength	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	mflux-generate-qwen-2.1-edit	strength	strength	todo	wired; its picture is not accepted yet	
 qwen21	mflux-generate-qwen-2.1-edit	use_step_cache	step_cache	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	step_cache_threshold	step_cache	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	enhance_prompt	prompt_enhance	todo	to do	
@@ -1141,30 +1141,30 @@ z_image	mflux-generate-z-image	low_ram	memory	refused	the engine's memory ledger
 z_image	mflux-generate-z-image	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
 z_image	mflux-generate-z-image	vae_tiling	vae_tiling	todo	to do	
 z_image	mflux-generate-z-image	vae_tile_size	vae_tiling	todo	to do	
-z_image	mflux-generate-z-image	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	mflux-generate-z-image	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	mflux-generate-z-image	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image	quantize	quantize	todo	to do	
-z_image	mflux-generate-z-image	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image	compute_precision	precision	todo	to do	
-z_image	mflux-generate-z-image	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
 z_image	mflux-generate-z-image	bake_lora	lora_bake	todo	to do	
-z_image	mflux-generate-z-image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
 z_image	mflux-generate-z-image	negative_prompt	negative_prompt	todo	to do	
-z_image	mflux-generate-z-image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_multipart.py
 z_image	mflux-generate-z-image	scheduler	scheduler	offered	setting YUNSHU_DIFFUSION_SCHEDULER (server-wide)	tests/unit/test_images_multipart.py
-z_image	mflux-generate-z-image	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image	guidance	guidance	todo	to do	
-z_image	mflux-generate-z-image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	mflux-generate-z-image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	mflux-generate-z-image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image	config_from_metadata	metadata	todo	to do	
-z_image	mflux-generate-z-image	image	strength	offered	HTTP:denoise_strength	READY-108-shots/2-img2img
-z_image	mflux-generate-z-image	image_path	strength	offered	HTTP:denoise_strength	READY-108-shots/2-img2img
-z_image	mflux-generate-z-image	image_strength	strength	offered	HTTP:denoise_strength	READY-108-shots/2-img2img
+z_image	mflux-generate-z-image	image	strength	todo	wired; its picture is not accepted yet	
+z_image	mflux-generate-z-image	image_path	strength	todo	wired; its picture is not accepted yet	
+z_image	mflux-generate-z-image	image_strength	strength	todo	wired; its picture is not accepted yet	
 z_image	mflux-generate-z-image	pid_decode	pixel_decode	todo	to do	
 z_image	mflux-generate-z-image	pid_degrade_sigma	pixel_decode	todo	to do	
 z_image	mflux-generate-z-image	float32	precision	todo	to do	
@@ -1178,28 +1178,28 @@ z_image	mflux-generate-z-image-controlnet	low_ram	memory	refused	the engine's me
 z_image	mflux-generate-z-image-controlnet	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
 z_image	mflux-generate-z-image-controlnet	vae_tiling	vae_tiling	todo	to do	
 z_image	mflux-generate-z-image-controlnet	vae_tile_size	vae_tiling	todo	to do	
-z_image	mflux-generate-z-image-controlnet	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	mflux-generate-z-image-controlnet	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-controlnet	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	mflux-generate-z-image-controlnet	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-controlnet	quantize	quantize	todo	to do	
-z_image	mflux-generate-z-image-controlnet	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	mflux-generate-z-image-controlnet	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image-controlnet	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image-controlnet	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image-controlnet	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image-controlnet	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	mflux-generate-z-image-controlnet	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image-controlnet	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image-controlnet	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image-controlnet	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
 z_image	mflux-generate-z-image-controlnet	bake_lora	lora_bake	todo	to do	
-z_image	mflux-generate-z-image-controlnet	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-controlnet	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-controlnet	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
 z_image	mflux-generate-z-image-controlnet	negative_prompt	negative_prompt	todo	to do	
-z_image	mflux-generate-z-image-controlnet	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-controlnet	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-controlnet	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_multipart.py
 z_image	mflux-generate-z-image-controlnet	scheduler	scheduler	offered	setting YUNSHU_DIFFUSION_SCHEDULER (server-wide)	tests/unit/test_images_multipart.py
-z_image	mflux-generate-z-image-controlnet	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-controlnet	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-controlnet	guidance	guidance	todo	to do	
-z_image	mflux-generate-z-image-controlnet	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	mflux-generate-z-image-controlnet	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-controlnet	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	mflux-generate-z-image-controlnet	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-controlnet	config_from_metadata	metadata	todo	to do	
-z_image	mflux-generate-z-image-controlnet	control	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/4-controlnet
-z_image	mflux-generate-z-image-controlnet	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/4-controlnet
+z_image	mflux-generate-z-image-controlnet	control	control	offered	HTTP:control_image, HTTP:control_scale	picture READY-108-shots/4-controlnet
+z_image	mflux-generate-z-image-controlnet	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	picture READY-108-shots/4-controlnet
 z_image	mflux-generate-z-image-controlnet	float32	precision	todo	to do	
 z_image	mflux-generate-z-image-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 z_image	mflux-generate-z-image-controlnet	no_metadata	metadata	todo	to do	
@@ -1211,30 +1211,30 @@ z_image	mflux-generate-z-image-turbo	low_ram	memory	refused	the engine's memory 
 z_image	mflux-generate-z-image-turbo	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
 z_image	mflux-generate-z-image-turbo	vae_tiling	vae_tiling	todo	to do	
 z_image	mflux-generate-z-image-turbo	vae_tile_size	vae_tiling	todo	to do	
-z_image	mflux-generate-z-image-turbo	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	mflux-generate-z-image-turbo	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-turbo	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	mflux-generate-z-image-turbo	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-turbo	quantize	quantize	todo	to do	
-z_image	mflux-generate-z-image-turbo	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-turbo	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-turbo	compute_precision	precision	todo	to do	
-z_image	mflux-generate-z-image-turbo	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image-turbo	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image-turbo	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	mflux-generate-z-image-turbo	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image-turbo	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image-turbo	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image-turbo	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	mflux-generate-z-image-turbo	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
 z_image	mflux-generate-z-image-turbo	bake_lora	lora_bake	todo	to do	
-z_image	mflux-generate-z-image-turbo	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-turbo	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-turbo	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
 z_image	mflux-generate-z-image-turbo	negative_prompt	negative_prompt	todo	to do	
-z_image	mflux-generate-z-image-turbo	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-turbo	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-turbo	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_multipart.py
 z_image	mflux-generate-z-image-turbo	scheduler	scheduler	offered	setting YUNSHU_DIFFUSION_SCHEDULER (server-wide)	tests/unit/test_images_multipart.py
-z_image	mflux-generate-z-image-turbo	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-turbo	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-turbo	guidance	guidance	todo	to do	
-z_image	mflux-generate-z-image-turbo	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	mflux-generate-z-image-turbo	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	mflux-generate-z-image-turbo	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	mflux-generate-z-image-turbo	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	mflux-generate-z-image-turbo	config_from_metadata	metadata	todo	to do	
-z_image	mflux-generate-z-image-turbo	image	strength	offered	HTTP:denoise_strength	READY-108-shots/2-img2img
-z_image	mflux-generate-z-image-turbo	image_path	strength	offered	HTTP:denoise_strength	READY-108-shots/2-img2img
-z_image	mflux-generate-z-image-turbo	image_strength	strength	offered	HTTP:denoise_strength	READY-108-shots/2-img2img
+z_image	mflux-generate-z-image-turbo	image	strength	todo	wired; its picture is not accepted yet	
+z_image	mflux-generate-z-image-turbo	image_path	strength	todo	wired; its picture is not accepted yet	
+z_image	mflux-generate-z-image-turbo	image_strength	strength	todo	wired; its picture is not accepted yet	
 z_image	mflux-generate-z-image-turbo	pid_decode	pixel_decode	todo	to do	
 z_image	mflux-generate-z-image-turbo	pid_degrade_sigma	pixel_decode	todo	to do	
 z_image	mflux-generate-z-image-turbo	float32	precision	todo	to do	
@@ -1797,47 +1797,47 @@ qwen	QwenImage.generate_image	pid_decode	pixel_decode	todo	to do (family not ser
 qwen	QwenImage.generate_image	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
 qwen	QwenImage.save_model	base_path	model	refused	conversion tooling	
 qwen21	QwenImage21Controlnet.__init__	quantize	quantize	todo	to do	
-qwen21	QwenImage21Controlnet.__init__	model_path	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.__init__	model_config	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.__init__	controlnet_path	control_weights	offered	Qwen*ControlNet*.safetensors in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21Controlnet.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.__init__	controlnet_path	control_weights	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.__init__	lora_paths	lora	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.__init__	lora_scales	lora	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21Controlnet.__init__	bake_lora	lora_bake	todo	to do	
 qwen21	QwenImage21Controlnet.__init__	compute_precision	precision	todo	to do	
-qwen21	QwenImage21Controlnet.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	controlnet_image_path	control	offered	HTTP:control_image, HTTP:control_scale	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	height	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	width	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	output_resolution	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Controlnet.generate_image	mask_image	mask	offered	HTTP:mask	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21Controlnet.generate_image	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	controlnet_image_path	control	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.generate_image	controlnet_strength	control	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.generate_image	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.generate_image	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	image_path	strength	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.generate_image	mask_image	mask	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21Controlnet.save_model	base_path	model	refused	conversion tooling	
 qwen21	QwenImage21Edit.__init__	quantize	quantize	todo	to do	
-qwen21	QwenImage21Edit.__init__	model_path	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.__init__	model_config	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21Edit.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.__init__	lora_paths	lora	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Edit.__init__	lora_scales	lora	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21Edit.__init__	bake_lora	lora_bake	todo	to do	
 qwen21	QwenImage21Edit.__init__	compute_precision	precision	todo	to do	
 qwen21	QwenImage21Edit.__init__	small_text_encoder	small_parts	todo	to do	
-qwen21	QwenImage21Edit.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.generate_image	height	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.generate_image	width	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21Edit.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21Edit.generate_image	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Edit.generate_image	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21Edit.generate_image	image_paths	references	offered	HTTP:image, HTTP:images	tests/unit/test_images_route_qwen21.py
-qwen21	QwenImage21Edit.generate_image	output_resolution	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21Edit.generate_image	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Edit.generate_image	use_kv_cache	kv_cache	todo	to do	
-qwen21	QwenImage21Edit.generate_image	mask_image	mask	offered	HTTP:mask	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21Edit.generate_image	mask_image	mask	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21Edit.generate_image	auto_mask	auto_mask	todo	to do	
-qwen21	QwenImage21Edit.generate_image	strength	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21Edit.generate_image	strength	strength	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21Edit.generate_image	use_step_cache	step_cache	todo	to do	
 qwen21	QwenImage21Edit.generate_image	step_cache_threshold	step_cache	todo	to do	
 qwen21	QwenImage21Edit.generate_image	enhance_prompt	prompt_enhance	todo	to do	
@@ -1845,26 +1845,26 @@ qwen21	QwenImage21Edit.generate_image	verify	verify	todo	to do
 qwen21	QwenImage21Edit.generate_image	verify_retries	verify	todo	to do	
 qwen21	QwenImage21Edit.generate_image	scheduler	scheduler	todo	to do	
 qwen21	QwenImage21Edit.save_model	base_path	model	refused	conversion tooling	
-qwen21	QwenImage21Edit.rewrite_prompt	prompt	prompt	offered	HTTP:prompt	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21Edit.rewrite_prompt	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Edit.rewrite_prompt	images	references	offered	HTTP:image, HTTP:images	tests/unit/test_images_route_qwen21.py
 qwen21	QwenImage21.__init__	quantize	quantize	todo	to do	
-qwen21	QwenImage21.__init__	model_path	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.__init__	model_config	model	offered	HTTP:model	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.__init__	lora_paths	lora	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21.__init__	lora_scales	lora	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21.__init__	bake_lora	lora_bake	todo	to do	
 qwen21	QwenImage21.__init__	compute_precision	precision	todo	to do	
 qwen21	QwenImage21.__init__	small_text_encoder	small_parts	todo	to do	
-qwen21	QwenImage21.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.generate_image	height	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.generate_image	width	size	offered	HTTP:size	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.generate_image	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
-qwen21	QwenImage21.generate_image	image_strength	strength	offered	HTTP:denoise_strength	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21.generate_image	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21.generate_image	image_path	strength	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21.generate_image	image_strength	strength	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21.generate_image	scheduler	scheduler	todo	to do	
-qwen21	QwenImage21.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	tests/unit/test_qwen21_features.py (pictures pending)
+qwen21	QwenImage21.generate_image	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21.generate_image	step_cache_ratio	step_cache	todo	to do	
 qwen21	QwenImage21.generate_image	teacache_ratio	step_cache	todo	to do	
 qwen21	QwenImage21.save_model	base_path	model	refused	conversion tooling	
@@ -1877,36 +1877,36 @@ seedvr2	SeedVR2.generate_image	resolution	size	todo	to do (family not served yet
 seedvr2	SeedVR2.generate_image	softness	outpaint	todo	to do (family not served yet)	
 seedvr2	SeedVR2.save_model	base_path	model	refused	conversion tooling	
 z_image	ZImageTurboControlnet.__init__	quantize	quantize	todo	to do	
-z_image	ZImageTurboControlnet.__init__	model_path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImageTurboControlnet.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	ZImageTurboControlnet.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	ZImageTurboControlnet.__init__	model_config	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	ZImageTurboControlnet.__init__	model_path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImageTurboControlnet.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	ZImageTurboControlnet.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	ZImageTurboControlnet.__init__	model_config	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	ZImageTurboControlnet.__init__	float32	precision	todo	to do	
-z_image	ZImageTurboControlnet.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImageTurboControlnet.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImageTurboControlnet.generate_image	controls	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/4-controlnet
-z_image	ZImageTurboControlnet.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImageTurboControlnet.generate_image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImageTurboControlnet.generate_image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImageTurboControlnet.generate_image	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/4-controlnet
+z_image	ZImageTurboControlnet.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImageTurboControlnet.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImageTurboControlnet.generate_image	controls	control	offered	HTTP:control_image, HTTP:control_scale	picture READY-108-shots/4-controlnet
+z_image	ZImageTurboControlnet.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImageTurboControlnet.generate_image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImageTurboControlnet.generate_image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImageTurboControlnet.generate_image	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	picture READY-108-shots/4-controlnet
 z_image	ZImageTurboControlnet.generate_image	scheduler	scheduler	offered	setting YUNSHU_DIFFUSION_SCHEDULER (server-wide)	tests/unit/test_images_multipart.py
 z_image	ZImageTurboControlnet.save_model	base_path	model	refused	conversion tooling	
 z_image	ZImage.__init__	quantize	quantize	todo	to do	
-z_image	ZImage.__init__	model_path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImage.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
-z_image	ZImage.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/5-lora-on
+z_image	ZImage.__init__	model_path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImage.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
+z_image	ZImage.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/5-lora-on
 z_image	ZImage.__init__	bake_lora	lora_bake	todo	to do	
-z_image	ZImage.__init__	model_config	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	ZImage.__init__	model_config	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	ZImage.__init__	float32	precision	todo	to do	
 z_image	ZImage.__init__	compute_precision	precision	todo	to do	
-z_image	ZImage.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImage.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImage.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImage.generate_image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
-z_image	ZImage.generate_image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots
+z_image	ZImage.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImage.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImage.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImage.generate_image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
+z_image	ZImage.generate_image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/1-text
 z_image	ZImage.generate_image	guidance	guidance	todo	to do	
-z_image	ZImage.generate_image	image_path	strength	offered	HTTP:denoise_strength	READY-108-shots/2-img2img
-z_image	ZImage.generate_image	image_strength	strength	offered	HTTP:denoise_strength	READY-108-shots/2-img2img
+z_image	ZImage.generate_image	image_path	strength	todo	wired; its picture is not accepted yet	
+z_image	ZImage.generate_image	image_strength	strength	todo	wired; its picture is not accepted yet	
 z_image	ZImage.generate_image	scheduler	scheduler	offered	setting YUNSHU_DIFFUSION_SCHEDULER (server-wide)	tests/unit/test_images_multipart.py
 z_image	ZImage.generate_image	negative_prompt	negative_prompt	todo	to do	
 z_image	ZImage.generate_image	pid_decode	pixel_decode	todo	to do	

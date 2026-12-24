@@ -136,10 +136,11 @@ REFUSED_COMMANDS = {
 }
 REFUSED_METHODS = {"save_model": "conversion tooling"}
 
-_IMAGE_TESTS = "tests/unit/test_images_multipart.py, READY-108-shots"
-_QWEN_TESTS = "tests/unit/test_qwen21_features.py (pictures pending)"
+_IMAGE_TESTS = "tests/unit/test_images_multipart.py, READY-108-shots/1-text"
+_QWEN_TEXT = "picture READY-108-shots/qwen-turbo-first/1-text"
 
-#: family -> capability -> (where Yunshu offers it, proof). ``HTTP:`` names a request field, checked by the test.
+#: family -> capability -> (where Yunshu offers it, proof). ``HTTP:`` names a request field, checked by the test. A
+#: cell is here only with a test or a picture that was looked at and accepted; built but not yet seen is in ``PENDING``.
 OFFERED: dict[str, dict[str, tuple[str, str]]] = {
     "z_image": {
         "prompt": ("HTTP:prompt", _IMAGE_TESTS),
@@ -148,19 +149,18 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
         "steps": ("HTTP:num_inference_steps", _IMAGE_TESTS),
         "count": ("HTTP:n", "tests/unit/test_images_multipart.py"),
         "model": ("HTTP:model", _IMAGE_TESTS),
-        "strength": ("HTTP:denoise_strength", "READY-108-shots/2-img2img"),
-        "mask": ("HTTP:mask", "READY-108-shots/3-mask"),
+        "mask": ("HTTP:mask", "picture READY-108-shots/3-mask"),
         "control": (
             "HTTP:control_image, HTTP:control_scale",
-            "READY-108-shots/4-controlnet",
+            "picture READY-108-shots/4-controlnet",
         ),
         "control_weights": (
             "*controlnet*.safetensors in the models directory",
-            "tests/unit/test_image_adapters.py",
+            "picture READY-108-shots/4-controlnet",
         ),
         "lora": (
             "<lora:name:scale> in the prompt, found in the models directory",
-            "READY-108-shots/5-lora-on",
+            "picture READY-108-shots/5-lora-on",
         ),
         "scheduler": (
             "setting YUNSHU_DIFFUSION_SCHEDULER (server-wide)",
@@ -168,31 +168,31 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
         ),
     },
     "qwen21": {
-        "prompt": ("HTTP:prompt", _QWEN_TESTS),
-        "negative_prompt": ("HTTP:negative_prompt (not Turbo)", _QWEN_TESTS),
-        "guidance": ("HTTP:guidance_scale (not Turbo)", _QWEN_TESTS),
-        "seed": ("HTTP:seed", _QWEN_TESTS),
-        "size": ("HTTP:size", _QWEN_TESTS),
-        "steps": ("HTTP:num_inference_steps", _QWEN_TESTS),
+        "prompt": ("HTTP:prompt", _QWEN_TEXT),
+        "seed": ("HTTP:seed", _QWEN_TEXT),
+        "size": ("HTTP:size", _QWEN_TEXT),
+        "steps": ("HTTP:num_inference_steps", _QWEN_TEXT),
+        "model": ("HTTP:model", _QWEN_TEXT),
         "count": ("HTTP:n", "tests/unit/test_images_route_qwen21.py"),
-        "model": ("HTTP:model", _QWEN_TESTS),
-        "strength": ("HTTP:denoise_strength", _QWEN_TESTS),
         "references": (
             "HTTP:image, HTTP:images",
             "tests/unit/test_images_route_qwen21.py",
         ),
-        "mask": ("HTTP:mask", _QWEN_TESTS),
-        "control": ("HTTP:control_image, HTTP:control_scale", _QWEN_TESTS),
-        "control_weights": (
-            "Qwen*ControlNet*.safetensors in the models directory",
-            _QWEN_TESTS,
-        ),
-        "lora": (
-            "<lora:name:scale> in the prompt, found in the models directory",
-            _QWEN_TESTS,
-        ),
         "alpha": ("HTTP:background", "tests/unit/test_qwen21_image_engine.py"),
     },
+}
+#: family -> capabilities that are wired but whose picture has not been accepted
+PENDING: dict[str, tuple[str, ...]] = {
+    "z_image": ("strength",),
+    "qwen21": (
+        "negative_prompt",
+        "guidance",
+        "strength",
+        "mask",
+        "control",
+        "control_weights",
+        "lora",
+    ),
 }
 
 
@@ -307,6 +307,8 @@ def classify(family: str, interface: str, name: str) -> tuple[str, str, str, str
         return capability, "refused", reason, ""
     if offered := OFFERED.get(family, {}).get(capability):
         return capability, "offered", *offered
+    if capability in PENDING.get(family, ()):
+        return capability, "todo", "wired; its picture is not accepted yet", ""
     served = "" if family in OFFERED else " (family not served yet)"
     return capability, "todo", f"to do{served}", ""
 
