@@ -142,5 +142,8 @@ const settings = {
   "backup.restoreHelp": "先顯示會改變什麼，確認後才寫入。",
   "backup.confirmTitle": "還原這份備份？",
   "backup.untitled": "（無標題）",
+  "config.unknownName": "{name} 不是 Yunshu 的設定，已忽略。",
+  "config.unknownNameHint": "{name} 不是 Yunshu 的設定，已忽略。你是不是要找 {names}？",
+  "config.invalidFile": "有設定的值無效。",
 };
 export default settings;

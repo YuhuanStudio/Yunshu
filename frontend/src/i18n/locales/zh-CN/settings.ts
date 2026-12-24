@@ -146,5 +146,8 @@ const settings: Shape<typeof zh> = {
   "backup.restoreHelp": "先显示会改变什么，确认后才写入。",
   "backup.confirmTitle": "恢复这份备份？",
   "backup.untitled": "（无标题）",
+  "config.unknownName": "{name} 不是 Yunshu 的设置，已忽略。",
+  "config.unknownNameHint": "{name} 不是 Yunshu 的设置，已忽略。你是不是要找 {names}？",
+  "config.invalidFile": "有设置的值无效。",
 };
 export default settings;

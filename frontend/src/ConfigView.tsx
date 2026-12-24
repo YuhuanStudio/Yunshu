@@ -71,6 +71,7 @@ import {
   type Drafts,
 } from "./config-view";
 import { has, t, tr } from "./i18n/index.ts";
+import { Details } from "./Details";
 import { ErrorNote } from "./error-note";
 import { RestartControl } from "./Service";
 import { CopyField, SectionCard } from "./ui";
@@ -94,6 +95,33 @@ const withCode = (text: string) =>
       part
     ),
   );
+
+/**
+ * A warning of the engine in the page's language. `GET /v1/yunshu/config` sends finished English sentences only; the
+ * one about an unknown name is taken apart here, any other stands as it came, under a line that says what it is.
+ */
+function ConfigWarning({ text }: { text: string }) {
+  const m =
+    /^(\w+) is not a Yunshu setting and is ignored(?: \(did you mean (.+)\?\))?$/.exec(
+      text,
+    );
+  if (!m)
+    return (
+      <div>
+        {t("settings.config.invalidFile")}
+        <Details label={t("common.details")}>
+          <p className="mt-1 whitespace-pre-wrap break-words">{text}</p>
+        </Details>
+      </div>
+    );
+  return (
+    <p className="break-words">
+      {m[2]
+        ? t("settings.config.unknownNameHint", { name: m[1], names: m[2] })
+        : t("settings.config.unknownName", { name: m[1] })}
+    </p>
+  );
+}
 
 export function ConfigView({
   connection,
@@ -345,9 +373,7 @@ export function ConfigView({
             <div className="px-5 pb-3">
               <Alert variant="warning">
                 {data.warnings.map((w) => (
-                  <p key={w} className="break-words">
-                    {w}
-                  </p>
+                  <ConfigWarning key={w} text={w} />
                 ))}
               </Alert>
             </div>
@@ -600,18 +626,12 @@ function ConfigRowView({
         className="text-center max-md:text-left"
       >
         {applies && (
-          <StatusIndicator
-            className="justify-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground max-md:justify-start"
-            status={
-              row.applies === "live"
-                ? "online"
-                : row.applies === "reload"
-                  ? "away"
-                  : "busy"
-            }
+          <span
+            // when a change counts is a fact, not a state; it asks for attention only once there is such a change
+            className={`whitespace-nowrap text-xs ${edited && row.applies === "restart" ? "text-warning" : "text-muted-foreground"}`}
           >
             {applies}
-          </StatusIndicator>
+          </span>
         )}
       </Td>
       <Td

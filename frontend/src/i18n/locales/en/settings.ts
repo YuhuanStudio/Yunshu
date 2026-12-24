@@ -155,5 +155,8 @@ const settings: Shape<typeof zh> = {
   "backup.restoreHelp": "Shows what will change first; nothing is written before you confirm.",
   "backup.confirmTitle": "Restore this backup?",
   "backup.untitled": "(untitled)",
+  "config.unknownName": "{name} is not a Yunshu setting and is ignored.",
+  "config.unknownNameHint": "{name} is not a Yunshu setting and is ignored. Did you mean {names}?",
+  "config.invalidFile": "A setting has an invalid value.",
 };
 export default settings;
