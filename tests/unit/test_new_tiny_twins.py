@@ -111,7 +111,7 @@ def test_the_full_checkpoint_names_the_same_layer(name, full, monkeypatch):
                 await engine.generate(messages=long, max_tokens=8, temperature=0.0)
                 for _ in range(2)
             ]
-            assert (asked[1]["cached_tokens"] > 0) == (name != "idefics3")
+            assert asked[1]["cached_tokens"] > 0
         finally:
             await engine.stop()
 
