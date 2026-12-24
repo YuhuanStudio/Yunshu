@@ -42,7 +42,6 @@ const diagnostics = {
   "config.title": "有效設定",
   "config.value.empty": "（空字串）",
   "config.value.unset": "未設定",
-  "config.warnings": "有 {count} 則設定警告。",
   "group.census": "配置明細",
   "group.engine": "引擎計數",
   "group.guard": "記憶體保護",

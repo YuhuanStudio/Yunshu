@@ -45,7 +45,6 @@ const diagnostics: Shape<typeof zh> = {
   "config.title": "有效设置",
   "config.value.empty": "（空字符串）",
   "config.value.unset": "未设置",
-  "config.warnings": "有 {count} 条设置警告。",
   "group.census": "分配明细",
   "group.engine": "引擎计数",
   "group.guard": "内存保护",

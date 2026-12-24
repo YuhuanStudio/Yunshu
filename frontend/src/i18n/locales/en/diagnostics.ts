@@ -45,8 +45,6 @@ const diagnostics: Shape<typeof zh> = {
   "config.title": "Effective settings",
   "config.value.empty": "(empty string)",
   "config.value.unset": "Not set",
-  "config.warnings":
-    "{count, plural, one {# settings warning} other {# settings warnings}}.",
   "group.census": "Allocation breakdown",
   "group.engine": "Engine counters",
   "group.guard": "Memory guard",
