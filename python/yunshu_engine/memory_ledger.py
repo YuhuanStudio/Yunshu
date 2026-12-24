@@ -39,6 +39,7 @@ from typing import Any, Protocol, cast
 
 from . import settings
 from .apc.shared_budget import SharedBudget
+from .footprint_sampler import return_freed_heap
 from .idle_memory import IdleMemory, gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -53,6 +54,7 @@ from .memory_admission import (
     default_reserve_bytes,
     gate_limit,
     mlx_reclaimable_bytes,
+    process_footprint,
     read_host,
     working_set_bytes,
 )
@@ -155,6 +157,7 @@ class LoadLease(Lease):
         Weights it leaves lazy have no buffer yet and stay promised."""
         before = self._host.active_bytes()
         result = fn()
+        return_freed_heap()  # what reading and converting the files left, before the first request is judged
         with self._host._lock:
             brought = max(0, self._host.active_bytes() - before)
             HostAdmission.forget_all()
@@ -200,6 +203,10 @@ class _Source:
     # bytes this cache has given back that are not free yet (the SSD writer still holds them)
     coming: Callable[[], int] | None = None
 
+
+# How long a request that is short under the models' limit waits for memory that was just freed. macOS takes GPU buffers off
+# the process later than MLX does: 1.5 GiB were still counted at the end of an unload and gone 0.5 s later (12-24).
+SETTLE_S = 1.0
 
 # How long a model counts as expected back after a reply that called tools. 4,889 such replies served 12-17 to 12-23:
 # the next turn came within 541 s in 90 % of them, and 1,800 s would cover 1 % more.
@@ -282,7 +289,9 @@ class MemoryLedger:
         active_bytes: Callable[[], int] | None = None,
         working_set: Callable[[], int | None] = working_set_bytes,
         submit: Callable[[Callable[[], None]], object] | None = None,
+        footprint: Callable[[], int] = process_footprint,
     ) -> None:
+        self._footprint = footprint
         self._lock = threading.RLock()
         self._leases: list[Lease] = []
         self._sources: dict[str, _Source] = {}
@@ -563,7 +572,16 @@ class MemoryLedger:
         decision = (host or self.admission()).decide(
             int(estimate), committed, any_active, waited_s
         )
-        if person and decision.refuse:
+        if decision.refuse and self._settles(decision, waited_s):
+            decision = Decision(
+                False,
+                "memory",
+                f"{decision.detail}; freed memory is on its way back",
+                idle=True,
+                limit_bytes=decision.limit_bytes,
+                models=True,
+            )
+        elif person and decision.refuse:
             decision = self._until_models_go(decision, waited_s, asking)
         kind = "refuse" if decision.refuse else "admit" if decision.admit else "hold"
         with self._lock:
@@ -572,6 +590,16 @@ class MemoryLedger:
             if decision.refuse:
                 self.refusals += 1
         return decision
+
+    def _settles(self, decision: Decision, waited_s: float) -> bool:
+        """The limit counts what the process holds. What it holds beyond MLX's live buffers may be freed already: a shortage
+        that this could cover is not final for ``SETTLE_S``."""
+        if decision.limit_bytes is None or waited_s >= SETTLE_S:
+            return False
+        if waited_s <= 0:
+            return_freed_heap()
+        beyond = self._footprint() - self.reclaimable_bytes() - self.active_bytes()
+        return 0 < decision.short_bytes <= beyond
 
     def _until_models_go(
         self, decision: Decision, waited_s: float, asking: Asking | None

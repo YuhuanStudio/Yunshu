@@ -39,14 +39,17 @@ class Engine:
 @pytest.fixture
 def mac(monkeypatch):
     """16 GiB for models and requests (``--max-memory``); the Mac itself has plenty unless ``host`` says less."""
-    state = SimpleNamespace(used=0, host=100 * GB, slow=0.0, gone=[])
+    state = SimpleNamespace(used=0, late=0, host=100 * GB, slow=0.0, gone=[])
     ledger = MemoryLedger(
         read=lambda: HostMemory(128 * GB, state.host, 0, 1),
         working_set=lambda: None,
         active_bytes=lambda: state.used,
+        footprint=lambda: state.used + state.late,
         submit=lambda fn: fn(),
     )
-    monkeypatch.setattr(ledger, "ceiling_free", lambda: CEILING - state.used)
+    monkeypatch.setattr(
+        ledger, "ceiling_free", lambda: CEILING - state.used - state.late
+    )
     monkeypatch.setattr(ledger, "reclaimable_bytes", lambda: 0)
     ledger.admission()._ceiling_free = ledger.ceiling_free
     ledger.admission().reserve = GB
@@ -570,6 +573,92 @@ def test_a_model_only_background_work_holds_gives_way_or_is_not_waited_for(
             asyncio.run(main())
         assert not isinstance(e.value, MemoryBusyError) and mac.gone == []
     assert time.monotonic() - t < 0.8
+
+
+@ways
+def test_memory_that_is_on_its_way_back_is_waited_for(mac, way):
+    """1.5 GiB of freed buffers still counted for the process, and gone half a second later: a final 507 (gpuq
+    1224-092053). No idle model goes for it either."""
+    mac.add("mine", 6 * GB)
+    mac.add("idle", 4 * GB)
+    mac.late = 3 * GB
+
+    async def main():
+        work = asyncio.create_task(_with_manager(mac, way(mac, 5 * GB)))
+        await asyncio.sleep(0.2)
+        assert not work.done() and mac.gone == []
+        mac.late = 0
+        return await work
+
+    asyncio.run(main())
+    assert mac.gone == []
+
+
+@ways
+@pytest.mark.parametrize("idle", [True, False])
+def test_what_does_not_come_back_is_waited_for_a_moment_only(
+    mac, way, idle, monkeypatch
+):
+    monkeypatch.setattr(memory_ledger, "SETTLE_S", 0.3)
+    mac.add("mine", 6 * GB)
+    mac.add("other", 4 * GB, pinned=not idle)
+    mac.late = 3 * GB
+    t = time.monotonic()
+    if idle:
+        asyncio.run(_with_manager(mac, way(mac, 5 * GB)))
+        assert mac.gone == ["other"]
+    else:
+        with pytest.raises(MemoryAdmissionError) as e:
+            asyncio.run(_with_manager(mac, way(mac, 5 * GB)))
+        assert not isinstance(e.value, MemoryBusyError)
+    assert 0.25 < time.monotonic() - t < 1.5
+
+
+def test_freed_heap_is_given_back():
+    """The call is there on this macOS, and what it says is what the process loses."""
+    import ctypes
+
+    from yunshu_engine.footprint_sampler import return_freed_heap, self_footprint_bytes
+
+    return_freed_heap()
+    libc = ctypes.CDLL(None)
+    libc.malloc.restype, libc.malloc.argtypes = ctypes.c_void_p, [ctypes.c_size_t]
+    libc.free.argtypes = [ctypes.c_void_p]
+    size = 48 << 20
+    held = [libc.malloc(size) for _ in range(8)]
+    for p in held:
+        ctypes.memset(p, 1, size)
+    for p in held:
+        libc.free(p)
+    before = self_footprint_bytes()
+    given = return_freed_heap()
+    assert given >= 0 and self_footprint_bytes() <= before - given + (32 << 20)
+
+
+def test_an_unload_ends_when_its_memory_is_back(monkeypatch):
+    """The next request is judged by the process, and the buffers leave it after MLX has let go."""
+    manager = ModelManager(max_memory_bytes=None, kv_reserve_ratio=0.0)
+    manager.register_model(
+        "m", "/x/m", estimated_bytes=GB, model_type=ModelType.EMBEDDING
+    )
+    held, active = [6 * GB], [4 * GB]
+    monkeypatch.setattr(model_manager, "process_footprint", lambda: held[0])
+    monkeypatch.setattr(model_manager.mx, "get_active_memory", lambda: active[0])
+
+    class Stops(Engine):
+        async def stop(self):
+            active[0] = 0
+            asyncio.get_running_loop().call_later(
+                0.3, lambda: held.__setitem__(0, 2 * GB)
+            )
+
+    entry = manager._entries["m"]
+    entry.is_loaded, entry.engine = True, Stops()
+    left = []
+    lease = SimpleNamespace(release=lambda: left.append(held[0]))
+    entry.lease = lease
+    assert asyncio.run(manager.unload_model("m"))
+    assert left == [2 * GB]
 
 
 def test_nobody_uses_a_reading_from_before_an_unload():

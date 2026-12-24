@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 import mlx.core as mx
 
 from .arch.formats import engine_kind
+from .footprint_sampler import return_freed_heap
 from .idle_memory import gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -44,8 +45,9 @@ from .memory_admission import (
     HostAdmission,
     MemoryAdmissionError,
     MemoryBusyError,
+    process_footprint,
 )
-from .memory_ledger import Kind, Lease, get_ledger, plan_fit
+from .memory_ledger import SETTLE_S, Kind, Lease, get_ledger, plan_fit
 from .request_tracker import current_priority, current_request_info
 from .serving.lease_scope import (
     LeaseScope as LeaseScope,
@@ -1303,6 +1305,7 @@ class ModelManager:
         notify_state_change()
 
         pre_unload_active = mx.get_active_memory()
+        pre_unload_footprint = process_footprint()
         estimated_bytes = entry.estimated_bytes
 
         if entry.engine is not None:
@@ -1382,6 +1385,7 @@ class ModelManager:
                     logger.warning("restoring upstream patches failed", exc_info=True)
             mx.synchronize()
             mx.clear_cache()
+            return_freed_heap()
 
         await loop.run_in_executor(self._get_mlx_executor(), _release_gpu_state)
 
@@ -1402,6 +1406,15 @@ class ModelManager:
                 self._get_mlx_executor(),
                 lambda: (mx.synchronize(), mx.clear_cache()),
             )
+
+        # macOS takes the buffers off this process a moment later, and the models' limit counts by the process
+        freed = max(0, pre_unload_active - mx.get_active_memory())
+        until = time.monotonic() + SETTLE_S
+        while (
+            pre_unload_footprint - process_footprint() < 0.8 * freed
+            and time.monotonic() < until
+        ):
+            await asyncio.sleep(0.05)
 
         # before the lease goes: whoever waits for this memory reads it now
         HostAdmission.forget_all()
