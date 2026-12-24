@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Card,
-  EmptyState,
   Presence,
   Switch,
   Table,
@@ -101,6 +100,8 @@ export function ObservePanel({
     () => rows.filter((r) => r.phase !== "complete"),
     [rows],
   );
+  // Nothing to compare: the header says so and the card is that one line.
+  const quiet = open && !error && live.length === 0;
   const byId = useMemo(
     () => new Map((debug ?? []).map((d) => [d.request_id, d])),
     [debug],
@@ -120,7 +121,7 @@ export function ObservePanel({
   return (
     <Card data-testid="observe-panel" className="space-y-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Bug size={16} aria-hidden />
           <h2 className="text-base font-semibold">
             {t("requests.debug.title")}
@@ -131,6 +132,11 @@ export function ObservePanel({
               className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
             >
               {t("requests.debug.observe")}
+            </span>
+          )}
+          {quiet && (
+            <span className="text-xs text-muted-foreground max-sm:sr-only">
+              {t("requests.debug.emptyTitle")}
             </span>
           )}
         </div>
@@ -144,7 +150,7 @@ export function ObservePanel({
           {t("requests.debug.toggle")}
         </label>
       </div>
-      <Presence show={open}>
+      <Presence show={open && !quiet}>
         <p className="mb-2 text-xs text-muted-foreground">
           {t("requests.debug.help")}
         </p>
@@ -152,12 +158,6 @@ export function ObservePanel({
           <p role="status" className="text-sm text-warning">
             {error}
           </p>
-        ) : live.length === 0 ? (
-          <EmptyState
-            size="inline"
-            title={t("requests.debug.emptyTitle")}
-            description={t("requests.debug.emptyBody")}
-          />
         ) : (
           <Table
             scrollLabel={t("requests.debug.title")}

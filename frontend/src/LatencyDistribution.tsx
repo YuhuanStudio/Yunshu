@@ -86,7 +86,21 @@ export function LatencyDistribution({ rows }: { rows: readonly Row[] }) {
     return [...on(all?.p50, "P50"), ...on(all?.p90, "P90")]; // i18n-ignore
   }, [all, bins]);
   const ms = (v: number | null) => (v == null ? "—" : formatMs(v));
-  if (total === 0) return null;
+  // Below the number of samples a percentile needs, a chart would be a handful of single requests; one bar is no
+  // distribution, and a table without a percentile only repeats the count.
+  const chart =
+      total >= MIN_PERCENTILE_SAMPLES &&
+      bins.filter((b) => b.count > 0).length > 1,
+    table = dist.groups.some((g) => g.p50 != null);
+  // The card is there while either measure has enough samples, so the switch between them is always in reach.
+  const any = useMemo(
+    () =>
+      (["ttft", "queue"] as const).some(
+        (m) => distribution(rows, "all", m).groups[0]?.p50 != null,
+      ),
+    [rows],
+  );
+  if (!any) return null;
   return (
     <ChartCard
       data-testid="latency-distribution"
@@ -125,70 +139,78 @@ export function LatencyDistribution({ rows }: { rows: readonly Row[] }) {
         </div>
       }
     >
-      <Columns
-        data={bins.map((b) => ({
-          id: `b${b.min}`,
-          label: binLabel(b.min, b.max),
-          title: binTitle(b.min, b.max),
-          value: b.count,
-        }))}
-        height={160}
-        ariaLabel={t("requests.dist.aria")}
-        formatValue={(v) => number(v, 0)}
-        unit={t("requests.dist.unit")}
-        markers={marks}
-      />
-      <Table
-        scrollLabel={t("requests.dist.tableAria")}
-        className={`mt-4 ${TABLE_CLASS}`}
-      >
-        <Thead>
-          <Tr>
-            <Th className="w-full">{t("requests.dist.col.group")}</Th>
-            <Th className="w-[1%] whitespace-nowrap" align="right">
-              {t("requests.dist.col.n")}
-            </Th>
-            <Th className="w-[1%] whitespace-nowrap" align="right">
-              P50
-            </Th>
-            <Th className="w-[1%] whitespace-nowrap" align="right">
-              P90
-            </Th>
-          </Tr>
-        </Thead>
-        <Tbody>
-          {dist.groups.map((g) => (
-            <Tr key={g.id} data-group={g.id}>
-              <Td className={ENTITY_CELL} title={groupLabel(g.id)}>
-                <span className="block truncate font-medium">
-                  {groupLabel(g.id)}
-                </span>
-              </Td>
-              <Td className={NUM_CELL}>{number(g.n, 0)}</Td>
-              <Td
-                className={NUM_CELL}
-                title={
-                  g.p50 == null
-                    ? t("requests.dist.tooFew", { min: MIN_PERCENTILE_SAMPLES })
-                    : undefined
-                }
-              >
-                {ms(g.p50)}
-              </Td>
-              <Td
-                className={NUM_CELL}
-                title={
-                  g.p90 == null
-                    ? t("requests.dist.tooFew", { min: MIN_PERCENTILE_SAMPLES })
-                    : undefined
-                }
-              >
-                {ms(g.p90)}
-              </Td>
+      {chart && (
+        <Columns
+          data={bins.map((b) => ({
+            id: `b${b.min}`,
+            label: binLabel(b.min, b.max),
+            title: binTitle(b.min, b.max),
+            value: b.count,
+          }))}
+          height={160}
+          ariaLabel={t("requests.dist.aria")}
+          formatValue={(v) => number(v, 0)}
+          unit={t("requests.dist.unit")}
+          markers={marks}
+        />
+      )}
+      {table && (
+        <Table
+          scrollLabel={t("requests.dist.tableAria")}
+          className={chart ? `mt-4 ${TABLE_CLASS}` : TABLE_CLASS}
+        >
+          <Thead>
+            <Tr>
+              <Th className="w-full">{t("requests.dist.col.group")}</Th>
+              <Th className="w-[1%] whitespace-nowrap" align="right">
+                {t("requests.dist.col.n")}
+              </Th>
+              <Th className="w-[1%] whitespace-nowrap" align="right">
+                P50
+              </Th>
+              <Th className="w-[1%] whitespace-nowrap" align="right">
+                P90
+              </Th>
             </Tr>
-          ))}
-        </Tbody>
-      </Table>
+          </Thead>
+          <Tbody>
+            {dist.groups.map((g) => (
+              <Tr key={g.id} data-group={g.id}>
+                <Td className={ENTITY_CELL} title={groupLabel(g.id)}>
+                  <span className="block truncate font-medium">
+                    {groupLabel(g.id)}
+                  </span>
+                </Td>
+                <Td className={NUM_CELL}>{number(g.n, 0)}</Td>
+                <Td
+                  className={NUM_CELL}
+                  title={
+                    g.p50 == null
+                      ? t("requests.dist.tooFew", {
+                          min: MIN_PERCENTILE_SAMPLES,
+                        })
+                      : undefined
+                  }
+                >
+                  {ms(g.p50)}
+                </Td>
+                <Td
+                  className={NUM_CELL}
+                  title={
+                    g.p90 == null
+                      ? t("requests.dist.tooFew", {
+                          min: MIN_PERCENTILE_SAMPLES,
+                        })
+                      : undefined
+                  }
+                >
+                  {ms(g.p90)}
+                </Td>
+              </Tr>
+            ))}
+          </Tbody>
+        </Table>
+      )}
       <p className="mt-3 text-xs leading-5 text-muted-foreground">
         {t("requests.dist.note", { min: MIN_PERCENTILE_SAMPLES })}
         {dist.unplaced > 0 &&

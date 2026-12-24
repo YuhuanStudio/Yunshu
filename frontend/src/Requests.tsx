@@ -14,6 +14,7 @@ import { pageOwnsEscape } from "./escape-guard.ts";
 import { liveSlots } from "./live-slots";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
 import { ErrorNote } from "./error-note";
+import { Details } from "./Details";
 import { SparkTip } from "./SparkTip";
 import { ObservePanel } from "./ObservePanel";
 import { useRequestArchive } from "./useRequestArchive";
@@ -25,6 +26,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
   useSyncExternalStore,
 } from "react";
@@ -171,9 +173,27 @@ const PAGE = 50;
 /** Long ids keep both ends so ids that differ only at the tail stay distinguishable. */
 const shortId = (id: string) =>
   id.length > 32 ? `${id.slice(0, 12)}…${id.slice(-8)}` : id;
-/** Error is the only red dot; a cancel is the user's own choice, so it stays neutral (amber means in progress). */
-const outcomeDot = (o?: string): "busy" | "neutral" =>
-  o === "error" ? "busy" : "neutral";
+/** The state of a request, the same dot and word in the list and in the detail. */
+function rowState(row: Row): { tone: StatusTone; label: string } {
+  if (row.phase === "complete")
+    return {
+      tone:
+        row.outcome === "error"
+          ? "failed"
+          : row.outcome === "cancelled"
+            ? "cancelled"
+            : "done",
+      label: outcomeLabel(row.outcome ?? "completed"),
+    };
+  // it keeps its phase but nothing happens in it: no phase colour, and the dot says why
+  if (row.queue_reason === "background")
+    return { tone: "queued", label: t("requests.list.waitPerson") };
+  return {
+    tone:
+      row.phase === "prefill" || row.phase === "decode" ? row.phase : "queued",
+    label: phaseLabel(row.phase),
+  };
+}
 function csv(rows: Row[]) {
   const keys: (keyof Row)[] = [
     "id",
@@ -385,8 +405,8 @@ export function Requests({
     else if (filterChoice == null && recent.rows.length > 0)
       setFilterChoice("complete");
   }, [filterChoice, engine.status, recent.rows.length]);
-  // Under load the list keeps room for a full burst (11 concurrent requests in the real-load replay) so the
-  // footer and the panels below never move as requests come and go; it relaxes 20 s after the last one.
+  // Under load the list keeps the most room it needed (see `room`), so the footer and the panels below do not move
+  // back and forth as requests come and go; it relaxes 20 s after the last one.
   const busyNow = (engine.status?.requests.active ?? 0) > 0;
   const [reserveUntil, setReserveUntil] = useState(0);
   useEffect(() => {
@@ -464,6 +484,18 @@ export function Requests({
   // arrivals must not shove every row down once per request. Another filter or sort shows at once.
   const paced = useCoalescedRows(shown, laneScope);
   const displayed = filter === "active" ? lanes.current : paced;
+  // Room for a few rows more than there are, in steps: a request that arrives finds its place free, and a short list
+  // is a short card. A long list needs none.
+  const step = filter === "active" ? 3 : 4;
+  const need =
+    displayed.length > 16
+      ? 0
+      : Math.max(1, Math.ceil(displayed.length / step)) * step;
+  const held = useRef({ scope: laneScope, rows: need });
+  if (!reserved || held.current.scope !== laneScope || need === 0)
+    held.current = { scope: laneScope, rows: need };
+  else held.current.rows = Math.max(held.current.rows, need);
+  const room = held.current.rows;
   const listRef = useRef<HTMLDivElement>(null);
   useFlip(listRef);
   const fresh = useFreshIds(paced.map((r) => r.id));
@@ -595,6 +627,10 @@ export function Requests({
       ),
     [finished],
   );
+  // While requests run it stays the one it was: it neither changes with every request that ends nor empties, which
+  // moved everything under the list.
+  const resting = useRef<Row | null>(null);
+  if (!busyNow || !resting.current) resting.current = newestFinished;
   const sample =
     (detail &&
       finished.find(
@@ -606,7 +642,7 @@ export function Requests({
       )) ||
     detail ||
     // Nothing chosen on a wide screen: the details column shows the newest finished request, not a blank card.
-    (inline && !busyNow ? newestFinished : null);
+    (inline ? resting.current : null);
   const gone = sample && sample.phase !== "complete" && over.get(sample.id);
   const view = sample && gone ? { ...sample, phase: gone } : sample;
   const done = view?.phase === "complete";
@@ -619,37 +655,30 @@ export function Requests({
   const detailBody = view ? (
     <div className="space-y-6">
       <div className="space-y-2">
+        <p
+          className="flex items-center gap-2 text-sm font-medium"
+          data-testid="request-state"
+        >
+          <StatusDot {...rowState(view)} />
+          {!done
+            ? phaseLabel(view.phase)
+            : view.outcome === "completed" && view.finish_reason
+              ? finishLabel(view.finish_reason)
+              : [
+                  outcomeLabel(view.outcome ?? "completed"),
+                  view.finish_reason && finishLabel(view.finish_reason),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+        </p>
         <div className="flex items-center gap-2">
-          <StatusIndicator status={phaseDot(view.phase)}>
-            <span className="text-sm font-medium">
-              {phaseLabel(view.phase)}
-            </span>
-          </StatusIndicator>
-        </div>
-        {done && view.outcome && (
-          <div className="flex min-h-6 flex-wrap items-center gap-2">
-            <StatusIndicator
-              className="gap-1.5 text-xs text-muted-foreground"
-              status={outcomeDot(view.outcome)}
-            >
-              {view.outcome === "completed" && view.finish_reason
-                ? finishLabel(view.finish_reason)
-                : outcomeLabel(view.outcome)}
-            </StatusIndicator>
-            {view.finish_reason && view.outcome !== "completed" && (
-              <span
-                className="text-xs text-muted-foreground"
-                title={view.finish_reason}
-              >
-                {"· "}
-                {finishLabel(view.finish_reason)}
-              </span>
-            )}
-          </div>
-        )}
-        <div className="flex items-start gap-2">
-          <p className="min-w-0 flex-1 break-all font-mono text-xs">
-            {view.id}
+          {/* one line: both ends stay when it is too long, the button copies all of it */}
+          <p
+            className="flex min-w-0 flex-1 font-mono text-[11px]"
+            title={view.id}
+          >
+            <span className="truncate">{view.id.slice(0, -6)}</span>
+            <span className="shrink-0">{view.id.slice(-6)}</span>
           </p>
           <Button
             size="sm"
@@ -896,14 +925,6 @@ export function Requests({
           );
         })}
       </StatGrid>
-      <ObservePanel
-        rows={(engine.status?.requests.items ?? []).map(
-          (row) => ({ ...row, id: row.request_id }) as Row,
-        )}
-        connection={connection}
-        observe={engine.status?.observe === true}
-        updatedAt={engine.updatedAt}
-      />
       {/* One line where it fits; else the search field has a line of its own, and takes all of it. */}
       <div className="flex flex-wrap justify-between gap-3">
         <div className="w-full sm:w-auto sm:min-w-44 sm:flex-1">
@@ -1037,7 +1058,8 @@ export function Requests({
           <div className="space-y-5">
             <Card className="overflow-hidden">
               <div
-                className={`relative ${reserved ? "min-h-[42rem]" : filter === "active" ? "min-h-[9rem]" : "min-h-[14rem]"}`}
+                className={`relative min-h-[calc(2.25rem+var(--room)*4.875rem)] ${filter === "active" ? "md:min-h-[calc(2.25rem+var(--room)*2.75rem)]" : "md:min-h-[calc(2.25rem+var(--room)*2.3125rem)]"}`}
+                style={{ "--room": room } as CSSProperties}
                 data-live-list=""
                 ref={listRef}
               >
@@ -1149,34 +1171,9 @@ export function Requests({
                             row.phase === "complete"
                               ? slowParts(row, rule)
                               : { ttft: false, total: false };
-                        // it keeps its phase but nothing happens in it: no phase colour, and the dot says why
-                        const held =
-                          row.phase !== "complete" &&
-                          row.queue_reason === "background";
-                        const statusTone: StatusTone = held
-                          ? "queued"
-                          : row.phase === "complete"
-                            ? row.outcome === "error"
-                              ? "failed"
-                              : row.outcome === "cancelled"
-                                ? "cancelled"
-                                : "done"
-                            : row.phase === "prefill"
-                              ? "prefill"
-                              : row.phase === "decode"
-                                ? "decode"
-                                : "queued";
+                        const { tone, label } = rowState(row);
                         const statusNode = (
-                          <StatusDot
-                            tone={statusTone}
-                            label={
-                              held
-                                ? t("requests.list.waitPerson")
-                                : row.phase !== "complete"
-                                  ? phaseLabel(row.phase)
-                                  : outcomeLabel(row.outcome ?? "completed")
-                            }
-                          />
+                          <StatusDot tone={tone} label={label} />
                         );
                         const when = rowMs(row),
                           now = engine.updatedAt ?? Date.now();
@@ -1584,7 +1581,7 @@ export function Requests({
                   </TableState>
                 )}
               </div>
-              {filter === "active" && !reserved && recentDone.length > 0 && (
+              {filter === "active" && recentDone.length > 0 && (
                 <div
                   className="border-t px-4 py-3"
                   data-testid="recent-finished"
@@ -1656,13 +1653,7 @@ export function Requests({
                     detail={t("requests.footer.unsupportedDetail")}
                   />
                 ) : (
-                  <p className="min-w-0 max-w-3xl">
-                    {recent.supported
-                      ? t("requests.footer.ring", {
-                          capacity: number(recent.capacity, 0),
-                        })
-                      : t("requests.footer.loading")}
-                  </p>
+                  !recent.supported && <p>{t("requests.footer.loading")}</p>
                 )}
                 {recent.missed > 0 && (
                   <p data-testid="missed-requests">
@@ -1684,12 +1675,18 @@ export function Requests({
                   </p>
                 )}
                 {recent.supported && (
-                  <ArchiveControls
-                    archive={archive}
-                    capacity={recent.capacity}
-                    shown={matched}
-                    baseUrl={connection.baseUrl}
-                  />
+                  <Details label={t("requests.footer.about")}>
+                    <p className="mt-2 mb-3 max-w-3xl">
+                      {t("requests.footer.ring", {
+                        capacity: number(recent.capacity, 0),
+                      })}
+                    </p>
+                    <ArchiveControls
+                      archive={archive}
+                      shown={matched}
+                      baseUrl={connection.baseUrl}
+                    />
+                  </Details>
                 )}
                 {speed !== "all" && (
                   <p data-testid="slow-rule">
@@ -1750,13 +1747,22 @@ export function Requests({
           ) : null
         }
       />
-      {/* Under the list: these panels appear and grow as requests finish, and nothing above them moves. */}
+      {/* Under the list: these panels appear and grow as requests come and finish, and nothing above them moves. */}
       <Suspense fallback={null}>
         {recent.supported && <LatencyDistribution rows={finished} />}
         {recent.supported && (
           <SpeculationPanel rows={finished} connection={connection} />
         )}
       </Suspense>
+      {/* Last: it opens and closes with the running requests. */}
+      <ObservePanel
+        rows={(engine.status?.requests.items ?? []).map(
+          (row) => ({ ...row, id: row.request_id }) as Row,
+        )}
+        connection={connection}
+        observe={engine.status?.observe === true}
+        updatedAt={engine.updatedAt}
+      />
       {!inline && (
         <Sheet
           open={!!detail}
