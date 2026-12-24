@@ -186,7 +186,8 @@ Limits:
   in `session.update`, gives a chat model that declares audio input (the Thinker, Gemma 4 E2B, ...) the committed turn
   as audio instead of an ASR transcript. The default `auto` is `transcript` until a measurement supports hearing;
   text-only models keep the ASR cascade either way. With
-  `input_audio_transcription` set and an ASR model loaded, the transcript events follow after the reply. A session
+  `input_audio_transcription` set and an ASR model loaded, the transcript events follow after the reply (with a
+  transcriber that takes audio as it arrives, such as Voxtral Realtime, they arrive while the person speaks). A session
   keeps about 20 minutes of audio (six `YUNSHU_REALTIME_MAX_INPUT_AUDIO_BYTES`); older turns fall back to their
   transcript. Earlier clips are reused from the prefix cache where the model passes the load-time audio probe.
 - **Turn model capacity.** No limit by default. With `YUNSHU_REALTIME_TURN_SESSIONS` set, the sessions beyond it

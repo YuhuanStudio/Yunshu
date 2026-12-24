@@ -21,7 +21,7 @@ import time
 from collections.abc import Generator
 from typing import Any
 
-from .stt_steps import Family, Pacer
+from .stt_steps import Family, Pacer, TextPieces
 
 logger = logging.getLogger(__name__)
 _ENCODER: dict[str, Any] = {}
@@ -137,7 +137,7 @@ def _stream_steps(
     system_prompt,
     slice_s,
     out: list,
-) -> Generator[None]:
+) -> Generator[Any]:
     """``stream_generate`` of one chunk, yielding after the encoder, the embeddings and each ``slice_s`` of tokens.
     Appends ``(token_ids, prompt_tokens)`` to ``out``."""
     import mlx.core as mx
@@ -172,6 +172,9 @@ def _stream_steps(
     mx.clear_cache()
     yield
     tokens: list[int] = []
+    pieces = TextPieces(lambda t: model._tokenizer.decode(t, skip_special_tokens=True))
+    # without a language the reply opens with "language X<asr_text>": nothing is given out before that is past
+    held = "" if language is None else None
     pacer.reset()
     for token, _ in generate_step(
         prompt=prompt,
@@ -186,9 +189,21 @@ def _stream_steps(
         if int(token) in eos:
             break
         tokens.append(int(token))
+        piece = pieces.new(tokens)
+        if held is not None:
+            held += piece
+            piece = ""
+            if "<asr_text>" in held:
+                piece, held = held.split("<asr_text>", 1)[1], None
+            elif len(held) > 64:  # no tag at all
+                piece, held = held, None
+        if piece:
+            yield piece
         if pacer.due():
             yield
             pacer.reset()
+    if held:  # a short reply without a tag
+        yield held
     out.append((tokens, int(input_ids.shape[1])))
 
 
@@ -211,7 +226,7 @@ def qwen3_asr_steps(
     min_chunk_duration: float = 1.0,
     system_prompt: str | None = None,
     hotwords: list[str] | None = None,
-) -> Generator[None, None, Any]:
+) -> Generator[Any, None, Any]:
     """``model.generate(audio, ...)`` of ``Qwen3ASRModel`` as a generator (returns the ``STTOutput``)."""
     import mlx.core as mx
     import numpy as np

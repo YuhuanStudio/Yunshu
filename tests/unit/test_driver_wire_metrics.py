@@ -38,6 +38,7 @@ def _runner(tokens):
         stats=RunStats(prefill_total=3, cached_tokens=0),
         start=time.perf_counter(),
         abandoned=False,
+        priority=0,
         cancel_event=None,
         processors=[],
         guide=None,

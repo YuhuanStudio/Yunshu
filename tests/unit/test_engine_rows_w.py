@@ -239,6 +239,7 @@ def _dead_end_runner(guide=None):
         stats=RunStats(),
         start=0.0,
         abandoned=False,
+        priority=0,
         cancel_event=None,
         processors=[],
         guide=guide,
