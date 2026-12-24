@@ -198,6 +198,8 @@ test.describe("console change feed", () => {
     test.setTimeout(120_000); // ten pages are opened one after another
     const engine = new Engine();
     await engine.start();
+    // the real engine repeats every topic each 10 s (event_hub.py); a stream silent for 13 s is rightly polled around
+    const beat = setInterval(() => engine.push(engine.status), 5000);
     const context = await browser.newContext({ locale: "en-US" });
     try {
       await context.addInitScript((url) => {
@@ -223,6 +225,7 @@ test.describe("console change feed", () => {
       await page0Wait(pages[0]);
       expect(engine.statusGets - polls).toBeLessThanOrEqual(2);
     } finally {
+      clearInterval(beat);
       await context.close();
       await engine.stop();
     }
