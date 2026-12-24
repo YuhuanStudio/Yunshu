@@ -187,6 +187,36 @@ def denoise_start_step(num_steps: int, denoise_strength: float) -> int:
     return start
 
 
+#: MLX buffer cache kept while a picture step runs: freed work buffers past this go back to the system
+PICTURE_CACHE_LIMIT = 2 << 30
+
+
+def picture_steps(steps):
+    """The shared layer every picture runs through (all models, all routes): ``steps`` with a bounded MLX buffer cache,
+    the cache emptied between two steps, and the picture's peak written to the log. Without it what a step frees
+    (text encoder and VAE work buffers above all) stays in the process: 72 GB held for 26 GB in use."""
+    mx.reset_peak_memory()
+    try:
+        while True:
+            previous = mx.set_cache_limit(PICTURE_CACHE_LIMIT)
+            try:
+                value = next(steps)
+            except StopIteration as stop:
+                return stop.value
+            finally:
+                mx.set_cache_limit(previous)
+            mx.clear_cache()
+            yield value
+    finally:
+        steps.close()
+        logger.info(
+            "picture: MLX peak %.1f GB, %.1f GB in use after it (whole process)",
+            mx.get_peak_memory() / 1e9,
+            mx.get_active_memory() / 1e9,
+        )
+        mx.clear_cache()
+
+
 class ImageGenEngine(ModalityEngine):
     """MLX-native image generation engine.
 
@@ -474,7 +504,9 @@ class ImageGenEngine(ModalityEngine):
             # one engine task per denoise step (YUNSHU_AUX_SLICE_MS > 0): a decode round of the main LLM runs between steps
             async with self._picture_lock:
                 png_bytes = await run_stepped(
-                    self, _generate_steps, cancel_event=kwargs.get("cancel_event")
+                    self,
+                    lambda: picture_steps(_generate_steps()),
+                    cancel_event=kwargs.get("cancel_event"),
                 )
         except MemoryError as e:
             # Clean up GPU memory before re-raising
@@ -524,7 +556,9 @@ class ImageGenEngine(ModalityEngine):
         try:
             async with self._picture_lock:
                 return await run_stepped(
-                    self, lambda: make_steps(flag), cancel_event=cancel_event
+                    self,
+                    lambda: picture_steps(make_steps(flag)),
+                    cancel_event=cancel_event,
                 )
         except asyncio.CancelledError:
             flag.set()
@@ -699,7 +733,9 @@ class ImageGenEngine(ModalityEngine):
             # one engine task per denoise step (YUNSHU_AUX_SLICE_MS > 0)
             async with self._picture_lock:
                 png_bytes = await run_stepped(
-                    self, _variation_steps, cancel_event=cancel_event
+                    self,
+                    lambda: picture_steps(_variation_steps()),
+                    cancel_event=cancel_event,
                 )
         finally:
             if _watcher is not None:
@@ -864,7 +900,9 @@ class ImageGenEngine(ModalityEngine):
                 # one engine task per denoise step, as generate_image: the chat's decode rounds run between steps
                 async with self._picture_lock:
                     png = await run_stepped(
-                        self, _stream_steps, cancel_event=cancel_event
+                        self,
+                        lambda: picture_steps(_stream_steps()),
+                        cancel_event=cancel_event,
                     )
             except asyncio.CancelledError:
                 logger.info("Image stream cancelled")
