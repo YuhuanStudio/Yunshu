@@ -467,9 +467,9 @@ body {
     }
   }
 
-  /* YunUI's table row highlights on hover. No row in the console is clickable (actions are the buttons
-     inside it), so a highlighted row would promise a click that does nothing. */
-  tr:not([data-state="selected"]):hover {
+  /* YunUI's table row highlights on hover. Only a row that opens something (`data-opens`, the request list) keeps
+     that: elsewhere the actions are the buttons inside, and a highlight would promise a click that does nothing. */
+  tr:not([data-state="selected"], [data-opens]):hover {
     background-color: transparent;
   }
 

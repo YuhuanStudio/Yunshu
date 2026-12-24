@@ -559,9 +559,12 @@ export function Requests({
     },
   ];
   const xl = useMinWidth(1280);
-  // The inspector is inline (beside the list from 1600 px, under it from 1024 px) and a Sheet below 1024 px.
-  const inline = useMinWidth(1024);
-  const beside = useMinWidth(1600);
+  // The inspector stands beside the list from 1440 px; on a narrower window it slides in as a Sheet. Never under the
+  // list: there it is out of sight when a row is opened.
+  const inline = useMinWidth(1440);
+  // Beside the detail there is room for the model's name or the id, not both, below 1600 px; the detail has the full id.
+  const wide = useMinWidth(1600);
+  const showId = !inline || wide;
   // The inspector column is not a dialog, so it handles Escape itself and gives
   // focus back to the button that opened it.
   useEffect(() => {
@@ -1018,10 +1021,8 @@ export function Requests({
         )}
       </div>
       <WorkspaceLayout
-        className={
-          beside ? undefined : "xl:flex-col! xl:[&>[data-slot=detail]]:w-full!"
-        }
-        stackDetail={inline && !beside}
+        // YunUI reserves the detail column from 1280 px
+        className={inline ? undefined : "xl:[&>[data-slot=detail]]:hidden!"}
         detailLabel={t("requests.detail.title")}
         list={
           <div className="space-y-5">
@@ -1035,11 +1036,20 @@ export function Requests({
                   <Table
                     // table-fixed with a width per figure column: live digits cannot resize the table (live-jump / live-stability); the request column takes the rest.
                     // py-2: an entity row (name + id chip) must stay inside the fixed live lane height (styles.css .live-request-slot).
-                    className="w-full! table-fixed [&_th]:px-3! [&_td]:px-3! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1!"
+                    className="w-full! table-fixed [&_th]:px-3! [&_td]:px-3! [&_td]:py-1! [&_td:last-child]:px-1! [&_th:last-child]:px-1! [&_[data-state-cell]]:pr-0! [&_[data-state-cell]]:pl-4!"
                     scrollLabel={t("requests.list.tableLabel")}
                   >
                     <Thead>
                       <Tr>
+                        {/* The state is a dot at the head of the row: read down the edge, no column of its own to pay for. */}
+                        <Th
+                          className="hidden w-7 md:table-cell"
+                          data-state-cell=""
+                        >
+                          <span className="sr-only">
+                            {t("requests.list.colStatus")}
+                          </span>
+                        </Th>
                         <SortTh
                           k="time"
                           sort={sort}
@@ -1050,9 +1060,6 @@ export function Requests({
                         </SortTh>
                         <Th className="w-auto">
                           {t("requests.list.colRequest")}
-                        </Th>
-                        <Th className="hidden w-[5.5rem] text-center md:table-cell">
-                          {t("requests.list.colStatus")}
                         </Th>
                         <Th
                           align="right"
@@ -1106,9 +1113,12 @@ export function Requests({
                               aria-hidden="true"
                               className="live-request-slot invisible"
                             >
+                              <Td
+                                className="hidden md:table-cell"
+                                data-state-cell=""
+                              />
                               <Td className="max-sm:hidden" />
                               <Td />
-                              <Td className="hidden md:table-cell" />
                               <Td className="hidden min-[1040px]:table-cell" />
                               <Td className="hidden md:table-cell" />
                               <Td className="hidden md:table-cell" />
@@ -1181,6 +1191,10 @@ export function Requests({
                                 {/* The same cells as a row, not one colSpan={8} cell: a fixed table makes
                                     a column for every spanned slot, and with a breakpoint-hidden column
                                     the extra one was a blank strip at the right of every row. */}
+                                <Td
+                                  className="hidden py-1 md:table-cell"
+                                  data-state-cell=""
+                                />
                                 <Td className="py-1 max-sm:hidden" />
                                 <Td className="whitespace-nowrap py-1 text-xs text-muted-foreground">
                                   {t(
@@ -1192,7 +1206,6 @@ export function Requests({
                                     { time: clock(boundary.at) },
                                   )}
                                 </Td>
-                                <Td className="hidden py-1 md:table-cell" />
                                 <Td className="hidden py-1 min-[1040px]:table-cell" />
                                 <Td className="hidden py-1 md:table-cell" />
                                 <Td className="hidden py-1 md:table-cell" />
@@ -1203,6 +1216,10 @@ export function Requests({
                             )}
                             <Tr
                               data-request-id={row.id}
+                              data-opens=""
+                              data-state={
+                                view?.id === row.id ? "selected" : undefined
+                              }
                               data-live-request={
                                 filter === "active" ? "" : undefined
                               }
@@ -1214,15 +1231,38 @@ export function Requests({
                                   filter === "active"
                                     ? "live-request-slot"
                                     : "",
-                                  detail?.id === row.id
-                                    ? "bg-accent-subtle"
-                                    : "",
+                                  "cursor-pointer",
                                   fresh(row.id) ? FRESH_ROW : "",
                                 ]
                                   .filter(Boolean)
                                   .join(" ") || undefined
                               }
+                              // The whole row opens the detail; the button at its end stays the keyboard's way.
+                              onClick={(e) => {
+                                const hit = e.target as HTMLElement;
+                                if (
+                                  // a menu's portal bubbles here too
+                                  !e.currentTarget.contains(hit) ||
+                                  hit.closest(
+                                    "button, a, input, [role=menuitem]",
+                                  ) ||
+                                  window.getSelection()?.toString()
+                                )
+                                  return;
+                                detailOpener.current =
+                                  e.currentTarget.querySelector<HTMLButtonElement>(
+                                    "[data-open-detail]",
+                                  );
+                                setDetail(row);
+                              }}
                             >
+                              <Td
+                                label={t("requests.list.colStatus")}
+                                className="hidden md:table-cell"
+                                data-state-cell=""
+                              >
+                                <div className="flex">{statusNode}</div>
+                              </Td>
                               <Td className="whitespace-nowrap tabular-nums max-sm:hidden">
                                 {when == null ? (
                                   "—"
@@ -1277,10 +1317,16 @@ export function Requests({
                                       </>
                                     }
                                     id={
-                                      <span className="flex w-[calc(10ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
-                                        {/* The chip shows at least 10 characters; a click still copies the full id. */}
-                                        <IDBadge text={row.id} truncate />
-                                      </span>
+                                      showId ? (
+                                        <span className="flex w-[calc(10ch+0.75rem+2px)] shrink-0 font-mono text-[11px]">
+                                          {/* The chip shows at least 10 characters; a click still copies the full id. */}
+                                          <IDBadge text={row.id} truncate />
+                                        </span>
+                                      ) : (
+                                        <span className="sr-only">
+                                          {row.id}
+                                        </span>
+                                      )
                                     }
                                   />
                                   {/* its own line: beside the name it pushed the name out of the column */}
@@ -1323,16 +1369,6 @@ export function Requests({
                                       })}
                                     </p>
                                   )}
-                                </div>
-                              </Td>
-                              <Td
-                                label={t("requests.list.colStatus")}
-                                className="hidden whitespace-nowrap text-center md:table-cell"
-                                data-state-cell=""
-                              >
-                                {/* a table cell ignores min-width: the box keeps the status column as wide as its usual word + percent, so a phase change does not resize the table */}
-                                <div className="flex justify-center">
-                                  {statusNode}
                                 </div>
                               </Td>
                               <Td
@@ -1474,6 +1510,7 @@ export function Requests({
                                     variant="ghost"
                                     size="icon"
                                     className="h-7 w-7"
+                                    data-open-detail=""
                                     aria-label={t("requests.list.details")}
                                     title={t("requests.list.details")}
                                     onClick={(e) => {
@@ -1652,7 +1689,7 @@ export function Requests({
           inline ? (
             <Card className="sticky top-0 max-h-[calc(100dvh-8rem)] overflow-y-auto p-4">
               <GroupLabel
-                className="px-0"
+                className="items-center! px-0"
                 title={t("requests.detail.title")}
                 action={
                   detail ? (
