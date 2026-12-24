@@ -177,7 +177,6 @@ def test_blocks_kv_uninstall_restores_attention_call():
 
 
 _OMLX = "yunshu_engine.kernels.omlx"
-_VERIFIER_SPEC = "mlx_vlm.models.qwen3_5.speculative_verifier"
 _VERIFIER = "mlx_vlm.models.qwen3_5.speculative_verifier:Qwen3_5BatchInvariantForward"
 
 
@@ -202,8 +201,8 @@ _VERIFIER = "mlx_vlm.models.qwen3_5.speculative_verifier:Qwen3_5BatchInvariantFo
             f"{_OMLX}.verify_linear",
             "apply",
             "uninstall",
-            _VERIFIER_SPEC,
-            ("_target_verify_linears", "_target_verify_linear"),
+            _VERIFIER,
+            ("_linear", "_linears", "quantized_linear"),
         ),
         (
             f"{_OMLX}.verify_sdpa_split",
