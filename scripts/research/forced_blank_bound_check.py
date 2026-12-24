@@ -100,8 +100,9 @@ def replies(model, tok, grammar_module) -> list[list[int]]:
             reply.append(token)
             guide.feed(token)
             x = mx.array([[token]])
-        print(repr(hf.decode(reply)), flush=True)
-        out.append(reply if guide.calls else [])
+        text = hf.decode(reply)
+        print(repr(text), flush=True)
+        out.append(reply if "</tool_call>" in text else [])  # a cut call counts as none
     return out
 
 
