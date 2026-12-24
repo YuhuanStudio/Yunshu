@@ -561,7 +561,12 @@ class Decision:
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
     idle: bool = False  # held with nothing of ours running: the bounded wait counts
     busy: bool = False  # a refusal because other programs hold the memory: retry (503), never "prompt too long"
-    short_bytes: int = 0  # held with nothing of ours running: bytes short (release idle caches, then re-judge)
+    short_bytes: int = (
+        0  # what is missing (the reserve included while something of ours runs)
+    )
+    models: bool = (
+        False  # held until other models are unloaded: our caches would not help
+    )
 
 
 # How long a request with nothing else of ours running waits for memory another program holds before it is refused as
@@ -587,6 +592,8 @@ class HostAdmission:
     # bytes jobs outside the server were granted and have not taken yet: off this Mac's free memory, not off this
     # process's own working set (set by the gateway's lease loop)
     external_promise: Callable[[], int] = staticmethod(lambda: 0)
+    # raised when a promise ends whose memory an older reading does not show yet (``forget_all``)
+    _generation = 0
 
     def __init__(
         self,
@@ -611,6 +618,7 @@ class HostAdmission:
         self._lock = threading.Lock()
         self._cached: HostMemory | None = None
         self._cached_at = -1e9
+        self._cached_generation = 0
         self._swap_floor: int | None = None
         self._swap_seen: deque[tuple[float, int]] = deque()
         self.holds = 0  # distinct requests held at least once
@@ -622,7 +630,12 @@ class HostAdmission:
     def host(self) -> HostMemory | None:
         now = self._clock()
         with self._lock:
-            if now - self._cached_at >= self._ttl:
+            generation = HostAdmission._generation
+            if (
+                now - self._cached_at >= self._ttl
+                or generation != self._cached_generation
+            ):
+                self._cached_generation = generation
                 self._cached = self._read()
                 self._cached_at = now
                 if self._cached is not None:
@@ -662,6 +675,11 @@ class HostAdmission:
         """Read the host again at the next look: something was just allocated or released."""
         with self._lock:
             self._cached_at = -1e9
+
+    @staticmethod
+    def forget_all() -> None:
+        """``forget`` for every host of the process."""
+        HostAdmission._generation += 1
 
     def available(self) -> int | None:
         """Bytes a request or a load may still take: the host's room for what a person waits for and our freed buffers,
@@ -710,6 +728,7 @@ class HostAdmission:
                 "or max_tokens",
                 refuse=True,
                 limit_bytes=hard,
+                short_bytes=estimate - hard,
             )
         if avail is None:
             self.last = {"available": avail, "estimate": estimate, "unread": True}
@@ -739,7 +758,8 @@ class HostAdmission:
         if why is None:
             return Decision(True)
         self.hold_checks += 1
-        return Decision(False, "memory", why)
+        short = max(0, estimate + self.reserve - live)
+        return Decision(False, "memory", why, short_bytes=short)
 
     def _idle_short(self, estimate: int, live: int, waited_s: float) -> Decision:
         """A request that does not fit what is free while nothing of ours runs: release what we keep (``short_bytes``),

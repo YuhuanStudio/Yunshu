@@ -38,6 +38,8 @@ from yunshu_engine.blocks.speculative import DRIVER_MAX_ROWS, check_rows, window
 from yunshu_engine.round_driver import contracts
 from yunshu_engine.round_driver.decode_set import DecodeSet
 
+# rows one selection plan takes: the score kernel's named banks (kernels/qsa_score_slots.MAX_SLOTS; test_audit_b480)
+_MAX_PLANNED_ROWS = 12
 _C_QSA_PLANNED_ALL_DENSE = engagement.cheap("select.decline.qsa.planned.all dense")
 # packed steps whose rows' windows differed in width: groups of two or more rows run as one batch each, and
 # rows alone at their width
@@ -372,7 +374,7 @@ def _prepare(lm: Any, tokens: list, caches: list, media: list | None = None):
             transactions.append(start_speculative_cache(cache, t.shape[1]))
     except BaseException:
         for transaction in transactions:
-            transaction.abort()
+            abort_window(transaction)
         raise
     return positions, transactions
 
@@ -583,23 +585,40 @@ def _all_split_into_pairs(attention: Any, caches: list, width: int) -> bool:
     )
 
 
-def _qsa_rows_by_width(
+def _row_batches(widths: list, positions: list) -> list[list[int]]:
+    """The rows of a step as the batches ``qsa_rows`` can serve whole: one window width, one form of positions (a
+    picture row's three axes would keep its whole batch off the plans), and at the planned widths no more rows
+    than the score kernel has banks, split evenly past that."""
+    groups: dict[tuple, list[int]] = {}
+    for b, (width, pos) in enumerate(zip(widths, positions, strict=True)):
+        groups.setdefault((width, getattr(pos, "ndim", 2) == 2), []).append(b)
+    batches = []
+    for (width, _), rows in groups.items():
+        parts = -(-len(rows) // _MAX_PLANNED_ROWS) if width <= 2 else 1
+        batches += [
+            rows[len(rows) * i // parts : len(rows) * (i + 1) // parts]
+            for i in range(parts)
+        ]
+    return batches
+
+
+def _qsa_rows_by_batch(
     fwd: Any,
     attention: Any,
+    batches: list,
     windows: list,
     caches: list,
     positions: list,
     masks: list,
 ) -> list:
-    """``qsa_rows`` once per window width, the outputs back in row order. The rows' caches are separate, so
-    the order they are served in does not matter; a width only one row has takes the per-row call."""
-    groups: dict[int, list[int]] = {}
-    for b, window in enumerate(windows):
-        groups.setdefault(window.shape[1], []).append(b)
-    for rows in groups.values():
-        (_C_QSA_WIDTH_GROUPS if len(rows) > 1 else _C_QSA_LONE_ROWS)[0] += 1
+    """``qsa_rows`` once per batch of ``_row_batches``, the outputs back in row order. The rows' caches are
+    separate, so the order they are served in does not matter; a batch of one row takes the per-row call."""
+    if len({w.shape[1] for w in windows}) > 1:
+        for rows in batches:
+            (_C_QSA_WIDTH_GROUPS if len(rows) > 1 else _C_QSA_LONE_ROWS)[0] += 1
     out: list = [None] * len(windows)
-    for width, rows in groups.items():
+    for rows in batches:
+        width = windows[rows[0]].shape[1]
         parts = qsa_rows(
             fwd,
             attention,
@@ -630,7 +649,8 @@ def qsa_rows(
     keeps the solo call's per-window arithmetic (same window width, the batch only offsets the
     rows), so each row's slice holds its solo bits, and each row's call takes its slice instead of
     projecting its window again; attention and the output projection stay per row. Rows of mixed
-    widths run as one such batch per width. A narrower slice the verifier projects itself (an
+    widths, picture rows and rows past the score kernel's banks run as several such batches
+    (``_row_batches``). A narrower slice the verifier projects itself (an
     ordered-pair split) keeps the per-row projection, so windows wider than two that every row
     splits that way share none.
 
@@ -652,8 +672,11 @@ def qsa_rows(
     per-row dispatch on the collected artifacts."""
     windows = [mixed[:, s:e] for s, e in spans]
     widths = {e - s for s, e in spans}
-    if len(widths) > 1:
-        return _qsa_rows_by_width(fwd, attention, windows, caches, positions, masks)
+    batches = _row_batches([e - s for s, e in spans], positions)
+    if len(batches) > 1:
+        return _qsa_rows_by_batch(
+            fwd, attention, batches, windows, caches, positions, masks
+        )
     if len(spans) < 2 or (
         min(widths) > 2 and _all_split_into_pairs(attention, caches, max(widths))
     ):
@@ -1102,8 +1125,30 @@ def fused_chain_forward(
         ]
     except BaseException:
         for transaction in transactions:
-            transaction.abort()
+            abort_window(transaction)
         raise
+
+
+def abort_window(transaction: Any) -> None:
+    """Undo a window. A plan that raised after recording its positions left the K/V where it was, so the
+    transaction trims nothing: the indexer is cut to the K/V here."""
+    transaction.abort()
+    for cache in getattr(transaction, "caches", ()):
+        if getattr(cache, "_index_offset", 0) > getattr(cache, "offset", 0):
+            cache.trim(0)
+
+
+def _count_index_drift(caches: Any) -> None:
+    """A production signal for an indexer that stops following its K/V (host integers, nothing is evaluated): after a
+    window's forward the two have the same length."""
+    for cache in caches:
+        length = getattr(cache, "_index_offset", None)
+        if length:
+            if length != cache.offset:
+                fallbacks.record(
+                    "qsa_index_drift", f"index {length} keys for {cache.offset} of K/V"
+                )
+            return
 
 
 def commit_whole_window(transaction: Any) -> bool:
@@ -1150,7 +1195,7 @@ def commit_whole_window(transaction: Any) -> bool:
 
 def _abort_all(transactions: list) -> None:
     for transaction in transactions:
-        transaction.abort()
+        abort_window(transaction)
 
 
 def _row_verify(lm: Any, t, cache, medium, capture_ids=()):
@@ -1177,7 +1222,7 @@ def _row_verify(lm: Any, t, cache, medium, capture_ids=()):
         )
         return out.hidden_states[-1], [], transaction
     except BaseException:
-        transaction.abort()
+        abort_window(transaction)
         raise
 
 
@@ -1272,7 +1317,7 @@ def forward_packs(
     except BaseException:
         for got in results:
             if got is not None:
-                got[2].abort()
+                abort_window(got[2])
         raise
     return results
 
@@ -1327,12 +1372,13 @@ class FlashNextBatch(DecodeSet):
 
     def _commit_window(self, row: Any, handle: Any, path: Any) -> None:
         """Keep the first ``len(path)`` window positions of the row (the other caches advance optimistically)."""
+        _count_index_drift(row.cache)
         if len(path) != handle.length or not commit_whole_window(handle):
             handle.commit(len(path))
         row.n += len(path)
 
     def _abort_window(self, row: Any, handle: Any) -> None:
-        handle.abort()
+        abort_window(handle)
 
 
 # ── the native MTP head ──────────────────────────────────────────────────

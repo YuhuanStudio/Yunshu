@@ -26,10 +26,12 @@ Yunshu 針對 Qwen3.8-27B、Qwen3.8-Flash-Next 與 Qwen4-35B-A3B 做過調校，
 - 在支援的 Qwen 模型上使用推測解碼（MTP 頭或 DFlash2 草稿模型），解碼更快。
 - 前綴快取同時放在記憶體與 SSD，長提示詞、後續回合與 agent 迴圈可以接續上次的進度，不必從頭算。
 - 並行請求共用同一個解碼批次，不會互相排隊。
-- 一個伺服器同時提供 OpenAI（Chat、Responses、Embeddings）、Anthropic Messages、Gemini 與 Ollama API。
+- 一個伺服器同時提供 OpenAI（Chat、Responses、Embeddings）、Anthropic Messages、Gemini、Ollama 與 LM Studio API。
 - 支援工具呼叫、JSON schema、stop 字串、logprobs、推理輸出與取消請求。
 - 用 `yunshu launch` 就能直接使用 Claude Code、Codex 與 opencode。
 - 支援影像、音訊與影片輸入；語音轉文字、文字轉語音、OCR、圖像生成與 embeddings 可另外安裝擴充套件。
+- 透過 WebSocket 或 WebRTC 的即時語音，以及用 MiniMax-H3 生成影片。
+- 伺服器端的網路搜尋與抓取、程式碼執行與 MCP 工具。批次與評估排在互動請求之後執行。
 - 本機網頁 Console，可查看即時請求、模型、快取、記錄與 API 金鑰，並有聊天 Playground，以及在你的專案裡執行程式代理的 Agent 頁面。
 - 會管理記憶體：記憶體不足時請求會等待，或是附上原因直接拒絕，不會把 Mac 推進 swap。
 - 預設保護隱私：不蒐集使用分析，診斷資訊也不會包含提示詞。

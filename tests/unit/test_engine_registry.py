@@ -41,7 +41,11 @@ class FakeManager:
     def __init__(self, engines):
         self.entries = {
             mid: SimpleNamespace(
-                model_id=mid, model_path=f"/m/{mid}", engine=e, load_time=1.0
+                model_id=mid,
+                model_path=f"/m/{mid}",
+                engine=e,
+                load_time=1.0,
+                is_loaded=True,  # an entry that holds an engine
             )
             for mid, e in engines.items()
         }

@@ -43,6 +43,7 @@ def _entry(model_id: str, model_type: ModelType, nbytes: int):
         estimated_bytes=nbytes * 2,
         last_access=time.monotonic(),
         load_error=None,
+        waits_for=None,
     )
 
 
@@ -63,6 +64,7 @@ def _clean(monkeypatch):
         list_entries=lambda: ENTRIES,
         effective_keep_alive=lambda e: None,
         taken_from=lambda e: None,
+        expected_back_s=lambda e: 0.0,
         expires_in=lambda e: None,
     )
     monkeypatch.setattr(registry(), "model_manager", manager)

@@ -26,6 +26,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
+# before anything that builds a stream or asks for Metal: a CPU-only run (scripts/dev/cputest) puts MLX on the CPU here
+from tests.support import cpu_only  # noqa: E402
+
+cpu_only.activate()
+
 # helper modules (tests/support: fullcmp stubs, bench_guard, m5_gpu_gate ...) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(
@@ -37,6 +42,7 @@ _sys.path.insert(
 from bench_guard import CENSUS, bench_missing  # noqa: E402
 from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
+from tests.support import slow_dump  # noqa: E402
 from tests.support.gateway_registry import gateway_registry  # noqa: E402,F401
 from tests.support.leftovers import Watch  # noqa: E402
 
@@ -48,6 +54,16 @@ def pytest_runtest_setup(item):
     """Baseline before the test's first fixture (modules imported since the last test are added, unjudged)."""
     _UPSTREAM_WATCH.check(None)
     return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """A test past 45 s writes where it waits (before the 60 s faulthandler of the long runs, which cuts the main thread)."""
+    timer = slow_dump.arm(item.nodeid, 45)
+    try:
+        return (yield)
+    finally:
+        timer.cancel()
 
 
 def pytest_terminal_summary(terminalreporter):

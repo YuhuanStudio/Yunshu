@@ -66,6 +66,7 @@ def test_the_namespace_takes_exactly_these_inputs():
         "estream_prune_mode",
         "estream_prune_criterion",
         "kv_precision",
+        "yarn",  # a checkpoint whose YaRN window is untruncated computes other values
         "apc_adapter_schema",
         "apc_layout",
         "prefill_kernel",

@@ -27,3 +27,10 @@ def keep_input_dtype(model: Any) -> int:
             module.__class__ = _KeepsDtype
             found += 1
     return found
+
+
+def narrowed(model: Any) -> bool:
+    """Whether ``keep_input_dtype`` marked a norm of ``model`` (its K/V then has another dtype than without the mark)."""
+    return isinstance(model, nn.Module) and any(
+        isinstance(m, _KeepsDtype) for m in model.modules()
+    )

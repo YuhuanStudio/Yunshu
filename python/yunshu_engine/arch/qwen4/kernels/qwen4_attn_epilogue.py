@@ -84,6 +84,11 @@ def dense_window(
     if not standard_causal or cache is None:
         return False
     idx = attention.indexer
+    # rows of one step: the batched plan (``qsa_fused_select.plan_rows_selection``) has recorded every row's index keys
+    # already and answers from its table; recording them here again put the index ahead of the K/V (B-571)
+    planned = vars(idx).get("select_from_projected")
+    if planned is not None:
+        return planned(projected, cache, position_ids) is None
     past = getattr(cache, "index_offset", getattr(cache, "offset", 0))
     if isinstance(past, mx.array):
         return False

@@ -1,7 +1,10 @@
+import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { RestartControl } from "./Service";
 import { reloadModel } from "./admin-settings-api";
 import { pairText } from "./pair-text.ts";
-import { EngineWaits } from "./EngineWaits";
+import { EngineWaits, slowerPaths } from "./EngineWaits";
+import { loadFailure } from "./load-failure.ts";
+import { pauseText } from "./pause-text.ts";
 import { LeaseRows } from "./LeaseRows";
 import { ResumeServing } from "./ResumeServing";
 import { ScrollTabs } from "./ScrollTabs";
@@ -24,7 +27,7 @@ import { PageHead } from "./PageHead";
 import { isCalm } from "./outage-view";
 import { memoryPairText } from "./byte-format";
 import { MemoryLedger } from "./MemoryLedger";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyPart } from "./lazy-page";
 import { CodeBlock } from "./LazyCodeBlock";
 import {
@@ -37,10 +40,7 @@ import {
 } from "@yuhuanowo/yunui/patterns";
 import {
   Activity,
-  Check,
-  Download,
   ScrollText,
-  Copy,
   Cpu,
   Database,
   HeartPulse,
@@ -53,13 +53,12 @@ import {
 } from "lucide-react";
 import { ApiError, type Connection, type EngineStatus } from "./api";
 import { requestServerJson } from "./management-api";
-import { downloadBundle } from "./admin-logs-api";
 import { detailText } from "./errors.ts";
 import { ErrorNote } from "./error-note";
 import { ByteValue } from "./ByteValue";
 import { Entity, ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { RealtimeHealth } from "./RealtimeHealth";
-import { SupportBundlePreview } from "./SupportBundlePreview";
+import { SupportBundle } from "./SupportBundle";
 import { has, t, tr } from "./i18n/index.ts";
 import { list } from "./i18n/format.ts";
 import {
@@ -72,7 +71,6 @@ import {
   number,
   type Engine,
 } from "./ui";
-import { copyText } from "./secure-context.ts";
 const groups = {
   system: [
     { key: "system", path: "/debug/system" },
@@ -123,6 +121,8 @@ type Health = {
   status: "online" | "offline" | "away" | "neutral";
   value: string;
   hint: string;
+  /** The engine's own words behind the hint. */
+  title?: string;
   /** Real proportion behind the row (loaded / registered, active / total, CPU %), when there is one. */
   bar?: {
     value: number;
@@ -171,15 +171,13 @@ export function healthChecks(
     });
     // The rows the page has once the engine answers are here already, empty: the list does not grow (and move everything under it)
     // the moment the engine comes back.
-    for (const key of ["models", "memory", "queue", "throughput"] as const)
+    for (const key of ["models", "queue", "throughput", "slower"] as const)
       rows.push({
         key,
         name: t(`diagnostics.health.${key}.name`),
         status: "neutral",
         value: "—",
         hint: t("diagnostics.health.waiting.hint"),
-        bar:
-          key === "memory" ? { value: 0, total: 1, tone: "accent" } : undefined,
       });
   } else {
     const paused = status.serving_paused;
@@ -187,16 +185,21 @@ export function healthChecks(
     rows.push({
       key: "engine",
       name: t("diagnostics.health.engine.name"),
-      status: status.load_error ? "offline" : running ? "online" : "away",
+      status: status.load_error
+        ? "offline"
+        : running
+          ? "online"
+          : paused
+            ? "neutral"
+            : "away",
       paused: !!paused,
       value: paused
         ? t("diagnostics.health.engine.paused")
         : stateLabel(status.state),
+      title: status.load_error ?? undefined,
       hint:
-        status.load_error ??
-        (paused
-          ? t("diagnostics.health.engine.pausedHint", { reason: paused.reason })
-          : undefined) ??
+        (status.load_error ? loadFailure(status.load_error) : undefined) ??
+        (paused ? pauseText(status) : undefined) ??
         t("diagnostics.health.engine.versionHint", {
           version: status.version,
           uptime: elapsed(status.uptime_s),
@@ -226,34 +229,38 @@ export function healthChecks(
     const active = status.memory.active_gb,
       total = status.memory.total_gb;
     const ratio = active != null && total ? active / total : undefined;
-    rows.push({
-      key: "memory",
-      name: t("diagnostics.health.memory.name"),
-      status: ratio == null ? "neutral" : ratio > 0.9 ? "away" : "online",
-      bar:
-        ratio == null || !total
-          ? undefined
-          : {
-              value: active ?? 0,
-              total,
-              tone: ratio > 0.9 ? "warning" : "accent",
-            },
-      value: active != null && total ? memoryPairText(active, total) : "—",
-      hint:
-        ratio != null && ratio > 0.9
-          ? t("diagnostics.health.memory.hintHigh")
-          : t("diagnostics.health.memory.hintOk"),
-      links:
-        ratio != null && ratio > 0.9
-          ? [
-              { href: "#/models", label: t("diagnostics.fix.models") },
-              {
-                href: "#/cache?action=clear",
-                label: t("diagnostics.fix.cache"),
+    // The tiles show memory and CPU: a row only where something is wrong with them, or where there are no tiles.
+    if ((ratio ?? 0) > 0.9 || systemState === "disabled")
+      rows.push({
+        key: "memory",
+        name: t("diagnostics.health.memory.name"),
+        status: ratio == null ? "neutral" : ratio > 0.9 ? "away" : "online",
+        bar:
+          ratio == null || !total
+            ? undefined
+            : {
+                value: active ?? 0,
+                total,
+                tone: ratio > 0.9 ? "warning" : "accent",
               },
-            ]
-          : undefined,
-    });
+        value: active != null && total ? memoryPairText(active, total) : "—",
+        hint:
+          ratio != null && ratio > 0.9
+            ? t("diagnostics.health.memory.hintHigh")
+            : t("diagnostics.stat.metalPeak", {
+                value: number(status.memory.peak_gb),
+              }),
+        links:
+          ratio != null && ratio > 0.9
+            ? [
+                { href: "#/models", label: t("diagnostics.fix.models") },
+                {
+                  href: "#/cache?action=clear",
+                  label: t("diagnostics.fix.cache"),
+                },
+              ]
+            : undefined,
+      });
     rows.push({
       key: "queue",
       name: t("diagnostics.health.queue.name"),
@@ -283,56 +290,35 @@ export function healthChecks(
         count: status.throughput.requests,
       }),
     });
+    const slower = slowerPaths(status);
+    rows.push({
+      key: "slower",
+      name: t("diagnostics.health.slower.name"),
+      status: "neutral",
+      value: slower ? number(slower.count, 0) : "—",
+      hint: slower
+        ? slower.areas || t("diagnostics.health.slower.none")
+        : t("diagnostics.health.slower.unknown"),
+      title: slower?.kinds,
+    });
   }
-  // A /debug that is switched off is a setting, not a fault: its own card explains it, so no row and no verdict.
-  if (systemState !== "disabled")
+  // Readable is what the tiles above already show; switched off is a setting with its own card. Only a failed read is a row.
+  if (status && systemState === "error")
     rows.push({
       key: "debug",
       name: t("diagnostics.health.debug.name"),
-      status: systemState === "ok" ? "online" : "neutral",
-      value:
-        systemState === "ok"
-          ? t("diagnostics.health.debug.ok")
-          : systemState === "pending"
-            ? t("diagnostics.health.debug.pending")
-            : calm
-              ? t(`diagnostics.calm.${calm}.value`)
-              : t("diagnostics.health.debug.failed"),
-      hint:
-        systemState === "error" && calm
-          ? t(`diagnostics.calm.${calm}.hint`)
-          : systemState === "error" && denied(systemReason)
-            ? `${t("diagnostics.health.debug.hintDenied")} (${systemReason})`
-            : systemState === "error"
-              ? t("diagnostics.health.debug.hintError") +
-                (systemReason ? ` (${systemReason})` : "")
-              : t("diagnostics.health.debug.hintOk"),
+      status: "neutral",
+      value: t("diagnostics.health.debug.failed"),
+      hint: `${t(denied(systemReason) ? "diagnostics.health.debug.hintDenied" : "diagnostics.health.debug.hintError")}${systemReason ? ` (${systemReason})` : ""}`,
     });
   const cpu = metric(at(system, "cpu", "percent"));
-  // The CPU row arrives with /debug/system, after the page is already on screen: its place is held until then (and when the read fails)
-  // so the checks do not grow by a row (and push everything under them down) on every first load.
-  if (cpu == null && systemState !== "disabled")
+  if (cpu != null && cpu > 90)
     rows.push({
       key: "cpu",
       name: t("diagnostics.health.cpu.name"),
-      status: "neutral",
-      value: "—",
-      hint: t("diagnostics.health.waiting.hint"),
-      bar: { value: 0, total: 1, tone: "accent" },
-    });
-  if (cpu != null)
-    rows.push({
-      key: "cpu",
-      name: t("diagnostics.health.cpu.name"),
-      status: cpu > 90 ? "away" : "online",
+      status: "away",
       value: `${number(cpu)}%`,
-      bar: { value: cpu, total: 100, tone: cpu > 90 ? "warning" : "accent" },
-      hint:
-        metric(at(system, "cpu", "logical_cores")) == null
-          ? ""
-          : t("diagnostics.health.cpu.hint", {
-              n: metric(at(system, "cpu", "logical_cores"))!,
-            }),
+      hint: t("diagnostics.health.cpu.hintHigh"),
     });
   return rows;
 }
@@ -395,14 +381,12 @@ export function Diagnostics({
       "ok" | "disabled" | "error" | "pending"
     >("pending"),
     [systemReason, setSystemReason] = useState<string | null>(null),
-    [copied, setCopied] = useState<"idle" | "done" | "failed">("idle"),
-    [bundle, setBundle] = useState<{
-      state: "idle" | "busy" | "done" | "missing" | "denied" | "failed";
-      name?: string;
-    }>({ state: "idle" });
+    /** The engine answered while the last read of /debug/system ran: only then does its failure say anything. */
+    [readUp, setReadUp] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setSystemState("pending");
+    setReadUp(!!status);
     void requestServerJson(connection, "/debug/system", {
       signal: controller.signal,
     })
@@ -420,7 +404,12 @@ export function Diagnostics({
         );
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, refresh]);
+  }, [connection.baseUrl, connection.token, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  const outdated = systemState === "error" && !readUp && !!status;
+  useEffect(() => {
+    // the read failed while the engine was away: read again now that it is back
+    if (outdated) setRefresh((n) => n + 1);
+  }, [outdated]);
   useEffect(() => {
     if (systemState === "pending") return;
     if (systemState === "disabled") {
@@ -466,9 +455,13 @@ export function Diagnostics({
     });
     return () => controller.abort();
   }, [connection.baseUrl, connection.token, group, refresh, systemState]);
+  /** The counters of the last read, for the tabs that do not read them. */
+  const lastCounters = useRef<unknown>(undefined);
   const system = overviewSystem,
-    engineCounters = results.find((r) => r.key === "engine")?.data,
+    engineCounters =
+      results.find((r) => r.key === "engine")?.data ?? lastCounters.current,
     request = results.find((r) => r.key === "requests")?.data;
+  lastCounters.current = engineCounters;
   // A routine restart, switch or measurement pause is waiting, never a fault.
   const waiting = !status && isCalm(engine.outage.kind);
   const calm = waiting
@@ -476,34 +469,26 @@ export function Diagnostics({
       ? "paused"
       : "waiting"
     : null;
-  const checks = healthChecks(status, system, systemState, systemReason, calm);
-  const verdict: Verdict = waiting
-    ? { level: "waiting", reasons: [] }
-    : healthVerdict(checks, systemState);
+  const checks = healthChecks(
+    status,
+    system,
+    outdated ? "pending" : systemState,
+    systemReason,
+    calm,
+  );
+  // Paused on purpose: neither healthy nor a complaint.
+  const paused = !!status?.serving_paused;
+  const verdict: Verdict =
+    waiting || paused
+      ? { level: "waiting", reasons: [] }
+      : healthVerdict(checks, systemState);
   const shownChecks = waiting
     ? checks.map((c) =>
         c.status === "offline" ? { ...c, status: "away" as const } : c,
       )
     : checks;
-  async function saveBundle() {
-    setBundle({ state: "busy" });
-    try {
-      const name = await downloadBundle(connection);
-      setBundle({ state: "done", name });
-    } catch (e) {
-      const code = e instanceof ApiError ? e.status : undefined;
-      setBundle({
-        state:
-          code === 404 || code === 405
-            ? "missing"
-            : code === 401 || code === 403
-              ? "denied"
-              : "failed",
-      });
-    }
-  }
-  async function copyBundle() {
-    const bundle = JSON.stringify(
+  const pageData = () =>
+    JSON.stringify(
       {
         generated_at: new Date().toISOString(),
         service: connection.baseUrl,
@@ -521,14 +506,6 @@ export function Diagnostics({
       null,
       2,
     );
-    try {
-      await copyText(bundle);
-      setCopied("done");
-    } catch {
-      setCopied("failed");
-    }
-    setTimeout(() => setCopied("idle"), 2500);
-  }
   const debugOff = systemState === "disabled";
   // The resource tiles hold their place while /debug/system is still being read (and when the read fails): they arrived with the data
   // before and pushed the health checks 178 px down on every first load. Only a /debug that is switched off has no tiles.
@@ -548,30 +525,8 @@ export function Diagnostics({
         description={t("diagnostics.page.description")}
         actions={[
           {
-            key: "copy",
-            primary: true,
-            icon: copied === "done" ? <Check size={13} /> : <Copy size={13} />,
-            label:
-              copied === "done"
-                ? t("diagnostics.action.copied")
-                : copied === "failed"
-                  ? t("diagnostics.action.copyFailed")
-                  : t("diagnostics.action.copy"),
-            disabled: loading,
-            onSelect: () => void copyBundle(),
-          },
-          {
-            key: "bundle",
-            icon: <Download size={13} />,
-            label:
-              bundle.state === "busy"
-                ? t("diagnostics.action.bundling")
-                : t("diagnostics.action.bundle"),
-            disabled: bundle.state === "busy",
-            onSelect: () => void saveBundle(),
-          },
-          {
             key: "refresh",
+            primary: true,
             icon: <RefreshCw size={13} />,
             label: loading
               ? t("diagnostics.action.refreshing")
@@ -594,25 +549,6 @@ export function Diagnostics({
         onConfirm={() => void repair()}
         onClose={() => setRepairModel(null)}
       />
-      <RealtimeHealth connection={connection} />
-      <EngineWaits status={status} />
-      <LeaseRows connection={connection} />
-      <SupportBundlePreview endpoints={results.map((r) => r.path)} />
-      {bundle.state !== "idle" && bundle.state !== "busy" && (
-        <p
-          role="status"
-          data-testid="bundle-note"
-          className={`text-xs ${bundle.state === "done" ? "text-muted-foreground" : "text-warning"}`}
-        >
-          {bundle.state === "done"
-            ? t("diagnostics.bundle.done", { name: bundle.name ?? "" })
-            : bundle.state === "missing"
-              ? t("diagnostics.bundle.missing")
-              : bundle.state === "denied"
-                ? t("diagnostics.bundle.denied")
-                : t("diagnostics.bundle.failed")}
-        </p>
-      )}
       {/* Without /debug there is one tile at most; that figure is already a health row. */}
       {hasSystem && (
         <StatGrid data-stat-grid="" data-testid="resource-readouts">
@@ -677,28 +613,31 @@ export function Diagnostics({
                 unit="GB"
               />
             }
-            subtext={t("diagnostics.stat.metalPeak", {
-              value: number(status?.memory.peak_gb),
-            })}
+            subtext={
+              status
+                ? t("diagnostics.stat.metalPeak", {
+                    value: number(status.memory.peak_gb),
+                  })
+                : unread
+            }
           />
-          {engineCounters !== undefined && (
-            <StatCard
-              compact
-              icon={Server}
-              label={t("diagnostics.stat.requestsProcessed")}
-              value={number(
-                metric(at(engineCounters, "requests_processed")),
-                0,
-              )}
-              subtext={t("diagnostics.stat.engineCounter")}
-            />
-          )}
+          {/* always there: without it the row had a hole while the engine is away or another tab is open */}
+          <StatCard
+            compact
+            icon={Server}
+            label={t("diagnostics.stat.requestsProcessed")}
+            value={number(metric(at(engineCounters, "requests_processed")), 0)}
+            subtext={
+              engineCounters === undefined && !status
+                ? unread
+                : t("diagnostics.stat.engineCounter")
+            }
+          />
         </StatGrid>
       )}
       <SectionCard
         icon={HeartPulse}
         title={t("diagnostics.health.title")}
-        description={t("diagnostics.health.description")}
         data-testid="health-checks"
         action={
           <div
@@ -706,6 +645,24 @@ export function Diagnostics({
             data-testid="health-verdict"
             data-level={verdict.level}
           >
+            {/* The slot keeps its box while the verdict flips, so polling never moves the header. */}
+            <Button
+              size="sm"
+              variant="ghost"
+              asChild
+              className={`max-sm:hidden ${verdict.level === "ok" || paused ? "invisible" : ""}`}
+            >
+              <a
+                href="#/logs"
+                tabIndex={verdict.level === "ok" || paused ? -1 : undefined}
+                aria-hidden={
+                  verdict.level === "ok" || paused ? true : undefined
+                }
+              >
+                <ScrollText size={14} />
+                {t("diagnostics.verdict.logs")}
+              </a>
+            </Button>
             <StatusIndicator
               status={
                 verdict.level === "ok"
@@ -714,7 +671,7 @@ export function Diagnostics({
                     ? "neutral"
                     : verdict.level === "attention"
                       ? "away"
-                      : "offline"
+                      : "busy"
               }
             >
               <span
@@ -724,68 +681,61 @@ export function Diagnostics({
                   verdict.level === "ok"
                     ? "diagnostics.verdict.ok"
                     : verdict.level === "waiting"
-                      ? "diagnostics.verdict.waiting"
+                      ? paused
+                        ? "diagnostics.health.engine.paused"
+                        : "diagnostics.verdict.waiting"
                       : verdict.level === "attention"
                         ? "diagnostics.verdict.attention"
                         : "diagnostics.verdict.abnormal",
                 )}
               </span>
             </StatusIndicator>
-            {/* The slot keeps its box while the verdict flips, so polling never moves the header. */}
-            <Button
-              size="sm"
-              variant="ghost"
-              asChild
-              className={verdict.level === "ok" ? "invisible" : undefined}
-            >
-              <a
-                href="#/logs"
-                tabIndex={verdict.level === "ok" ? -1 : undefined}
-                aria-hidden={verdict.level === "ok" ? true : undefined}
-              >
-                <ScrollText size={14} />
-                {t("diagnostics.verdict.logs")}
-              </a>
-            </Button>
           </div>
         }
       >
         <ul className="-my-2">
           {shownChecks.map((check) => (
             <li key={check.key} className="py-3">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
                 <div className="min-w-0">
-                  <StatusIndicator status={check.status}>
+                  <StatusIndicator
+                    // red is YunUI's "busy"; its "offline" is a grey dot
+                    status={check.status === "offline" ? "busy" : check.status}
+                  >
                     <span className="text-sm font-medium text-foreground">
                       {check.name}
                     </span>
                   </StatusIndicator>
-                  <p className="mt-0.5 pl-4 text-xs text-muted-foreground">
+                  <p
+                    className="mt-0.5 pl-4 text-xs text-muted-foreground"
+                    title={check.title}
+                  >
                     {check.hint}
                   </p>
                 </div>
-                <span className="min-w-28 text-right text-sm tabular-nums">
+                <span className="min-w-28 text-right text-sm tabular-nums sm:col-start-3 sm:row-start-1">
                   {check.value}
                 </span>
+                {/* Beside the figure: a row does not grow when its action arrives. */}
+                {(check.links || check.paused) && (
+                  <div
+                    className="flex flex-wrap gap-2 max-sm:col-span-2 max-sm:pl-4"
+                    data-testid={`fix-${check.key}`}
+                  >
+                    {check.paused && <ResumeServing connection={connection} />}
+                    {check.links?.map((link) => (
+                      <Button
+                        key={link.href}
+                        size="sm"
+                        variant="secondary"
+                        asChild
+                      >
+                        <a href={link.href}>{link.label}</a>
+                      </Button>
+                    ))}
+                  </div>
+                )}
               </div>
-              {(check.links || check.paused) && (
-                <div
-                  className="mt-2 flex flex-wrap gap-2 pl-4"
-                  data-testid={`fix-${check.key}`}
-                >
-                  {check.paused && <ResumeServing connection={connection} />}
-                  {check.links?.map((link) => (
-                    <Button
-                      key={link.href}
-                      size="sm"
-                      variant="secondary"
-                      asChild
-                    >
-                      <a href={link.href}>{link.label}</a>
-                    </Button>
-                  ))}
-                </div>
-              )}
               {check.key === "engine" &&
                 status &&
                 check.status === "offline" && (
@@ -808,11 +758,27 @@ export function Diagnostics({
                       </Button>
                     </div>
                   ))}
+              {check.key === "models" &&
+                status?.models
+                  .filter((m) => m.memory_taken?.by)
+                  .map((m) => (
+                    <div key={m.id} className="mt-2 pl-4">
+                      <span className="text-xs font-medium">{m.id}</span>
+                      <MemoryTakenNotice model={m} />
+                    </div>
+                  ))}
               {check.key === "models" && repairState === "failed" && (
-                <p role="alert">{t("settings.config.reloadFailed")}</p>
+                <p role="alert" className="mt-2 pl-4 text-xs text-error">
+                  {t("settings.config.reloadFailed")}
+                </p>
               )}
               {check.key === "models" && repairState === "done" && (
-                <p role="status">{t("settings.config.reloaded")}</p>
+                <p
+                  role="status"
+                  className="mt-2 pl-4 text-xs text-muted-foreground"
+                >
+                  {t("settings.config.reloaded")}
+                </p>
               )}
               {check.bar && (
                 <SegmentedBar
@@ -827,17 +793,15 @@ export function Diagnostics({
           ))}
         </ul>
       </SectionCard>
-      {status?.observe === true && (
-        <p
-          data-testid="observe-badge-diag"
-          role="status"
-          className={`text-sm ${systemState === "error" ? "text-warning" : "text-muted-foreground"}`}
-        >
-          {systemState === "error"
-            ? t("diagnostics.observe.unreadable")
-            : t("diagnostics.observe.badge")}
-        </p>
-      )}
+      <EngineWaits status={status} />
+      <LeaseRows connection={connection} />
+      <RealtimeHealth connection={connection} />
+      <SupportBundle
+        connection={connection}
+        endpoints={results.map((r) => r.path)}
+        loading={loading}
+        pageData={pageData}
+      />
       {debugOff && (
         <SectionCard
           icon={Server}
@@ -861,6 +825,15 @@ export function Diagnostics({
             title={t("diagnostics.items.title")}
             action={
               <p className="text-xs text-muted-foreground">
+                {status?.observe === true && (
+                  <span
+                    data-testid="observe-badge-diag"
+                    title={t("diagnostics.observe.badge")}
+                  >
+                    {t("diagnostics.observe.short")}
+                    {" · "}
+                  </span>
+                )}
                 {updated
                   ? t("diagnostics.items.updated", { time: clock(updated) })
                   : t("diagnostics.items.notLoaded")}
@@ -1014,7 +987,7 @@ export function Diagnostics({
                             key={key}
                             label={key}
                             value={
-                              typeof value === "number"
+                              typeof value === "number" && key !== "pid"
                                 ? number(value, 2)
                                 : String(value)
                             }
@@ -1111,6 +1084,7 @@ export function Diagnostics({
                     <Button
                       size="sm"
                       variant="ghost"
+                      className="-ml-3"
                       aria-expanded={!!expanded[row.key]}
                       onClick={() =>
                         setExpanded((current) => ({

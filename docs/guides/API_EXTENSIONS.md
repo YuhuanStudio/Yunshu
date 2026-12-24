@@ -178,6 +178,10 @@ stay minimal: they are public, and orchestrators key off their status codes.
 
 `models[].memory_taken` is set when a load or a request took memory while that model was idle, so macOS may have moved a part of it to the SSD and its next first token is slower: `at` (Unix time), `by`, `bytes_at_most`. It stays until a minute after the model was used again; the server log has the same in one line.
 
+`models[].expected_back_s` is set while an agent runs the tools its last reply asked for (tools the server ran itself, such as web search, do not count): the seconds (from 600 down) in which its next turn is expected. Until then this idle model is unloaded after the other idle ones, and a background load waits instead of taking its place, so a batch on another model waits as long as an agent keeps coming back. A request of yours that needs the memory still gets it. An idle time you set yourself (`keep_alive`, `YUNSHU_MODEL_TTL_SECONDS`) counts as before.
+
+`models[].waits_for` says what a load of that model waits for now: memory, a model slot, or another model that is being loaded. The log says it when the wait begins and every 30 s. A load that gives up for lack of memory answers `503` with the reason and `Retry-After`.
+
 ```json
 {"object":"yunshu.status","version":"0.1.5","state":"running","uptime_s":17.3,
  "models":[{"id":"Qwen3.8-27B-oQ4e-mtp","kind": "vlm","loaded":true,"pinned":true}],
@@ -225,7 +229,8 @@ reloads the models that were loaded when the pause began. A pause ends by itself
 at most 24 h) and reloads them, so a caller that dies does not leave serving off; post `"paused": true` again to renew
 it, and pass a longer `max_s` for a long job. A server started by `yunshu serve` keeps the pause in
 `~/.yunshu/maintenance-<port or socket>.json`, so a restart comes back paused until it expires or `"paused": false` is
-posted. `GET /v1/yunshu/maintenance` shows the pause in force. Like
+posted. With `wait_s` (up to 600) a request that arrives is held instead of refused, and answered as soon as the pause ends;
+`paused.waiting` in the state counts the held ones, so whoever paused can give the machine back at the first one. `GET /v1/yunshu/maintenance` shows the pause in force. Like
 model load and unload, it needs the operator's access (a token, or the console on this machine).
 Batches wait out a pause (and any other `503` / `529` with `Retry-After`): no line is started while serving is paused,
 the batch stays `in_progress`, and it can still be cancelled or expire. Outside a pause, a line that still gets `503` /

@@ -257,7 +257,9 @@ def test_a_rotating_cache_that_would_wrap_cannot_trim():
     c = vc.RotatingKVCache(max_size=8, keep=0)
     k = mx.zeros((1, 1, 6, 4))
     c.update_and_fetch(k, k)
-    assert _trimmable(c, 2) and not _trimmable(c, 3)  # 6 + 3 > 8: the window would wrap
+    assert _trimmable(c, 1) and not _trimmable(
+        c, 2
+    )  # 6 + 2 = 8: a full ring refuses trim
     assert _trimmable(vc.KVCache(), 99)
 
 

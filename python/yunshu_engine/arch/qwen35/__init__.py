@@ -77,11 +77,11 @@ MEASURED_MTP_LOSS: dict[str, dict[tuple[int, int], str]] = {
         (
             24,
             1024,
-        ): "invcost-svs4-0.8B (Qwen3.5-0.8B-MLX-bf16): free-row decode MTP 81.9 vs no drafting 243.5 tok/s",
+        ): "invcost-svs4-0.8B (Qwen3.5-0.8B-MLX-bf16): free-row decode MTP 81.9 vs no drafting 243.5 tok/s; without the fp32 copy of the vocabulary head (889688c03, M3 Max, 256 tokens) 2.77 vs 1.74 s, four rows 6.35 vs 3.46 s",
         (
             24,
             2048,
-        ): "invcost-svs4-2B (Qwen3.5-2B-MLX-bf16): free-row decode MTP 30.6 vs no drafting 107.2 tok/s",
+        ): "invcost-svs4-2B (Qwen3.5-2B-MLX-bf16): free-row decode MTP 30.6 vs no drafting 107.2 tok/s; without the fp32 copy of the vocabulary head (889688c03, M3 Max, 256 tokens) 4.78 vs 4.01 s, four rows 12.0 vs 7.09 s",
     },
 }
 

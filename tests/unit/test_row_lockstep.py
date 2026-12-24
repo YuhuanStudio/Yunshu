@@ -686,3 +686,26 @@ def test_positions_of_fast_path_equals_the_general_rule(shape, expected):
     lead = [d for d in shape[:-1] if d != 1]
     general = 0 if len(lead) > 1 else int(__import__("math").prod(shape[:-1]))
     assert row_lockstep.positions_of(x) == expected == general
+
+
+def test_a_row_that_fails_while_unwinding_leaves_no_other_row_alive():
+    greenlet = pytest.importorskip("greenlet")
+    closed = []
+
+    def parks(name, fails):
+        def run():
+            try:
+                greenlet.getcurrent().parent.switch((name, None, None, 0))
+            finally:
+                closed.append(name)
+                if fails:
+                    raise RuntimeError("cleanup of " + name)
+
+        return run
+
+    def breaks():
+        raise ValueError("the step failed")
+
+    with pytest.raises(ValueError, match="the step failed"):
+        row_lockstep.run_rows([parks("a", True), parks("b", False), breaks])
+    assert closed == ["a", "b"]  # both, now, and the step's own error came out

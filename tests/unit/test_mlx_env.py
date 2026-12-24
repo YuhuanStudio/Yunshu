@@ -109,3 +109,21 @@ def test_int8_qmm_option(monkeypatch):
 
 def test_int8_qmm_default_is_off():
     assert settings.REGISTRY["YUNSHU_MLX_INT8_QMM"].default == "off"
+
+
+def test_the_gpu_thread_sets_the_int8_switch_before_any_closure(monkeypatch):
+    """A speech or embedding model may be the first on the GPU; only a language model's load set the switch."""
+    import os
+
+    from yunshu_engine import mlx_executor
+
+    monkeypatch.delenv("MLX_ENABLE_INT8_QMM", raising=False)
+    monkeypatch.setattr(mlx_env, "_int8_applied", [])
+    seen = []
+    monkeypatch.setattr(
+        mlx_executor,
+        "generation_stream",
+        lambda: seen.append(os.environ.get("MLX_ENABLE_INT8_QMM")),
+    )
+    mlx_executor._init_mlx_thread()
+    assert seen == ["0"]

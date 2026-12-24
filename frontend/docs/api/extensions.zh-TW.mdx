@@ -115,6 +115,8 @@ curl -X DELETE http://localhost:8000/v1/requests/job-7             # cancel it
 
 `state` 為 `running`、`shutdown_requested` 或 `shutting_down`。名稱為 `*_gb` 的記憶體欄位使用二進位 GiB（1 GiB 為 1024^3 位元組），且各有精確的 `*_bytes` 對應欄位。多模型模式下，每個模型另有 `size_gb`、`size_bytes`、`idle_s`、`keep_alive_s`、`expires_in_s`。`gpu` 內是有追蹤 GPU 忙碌時間的各引擎累計秒數。
 
+模型閒置時若有載入或請求拿走了記憶體，狀態列表中該模型會帶 `memory_taken`（`at`、`by`、`bytes_at_most`）：macOS 可能已把一部分移到 SSD，下一次第一個 token 會較慢。模型再次使用一分鐘後清除。
+
 ## 預熱
 
 `POST /v1/yunshu/warmup` 會在需要時載入模型，沿著正常路徑執行一次小型生成（編譯 kernel、預熱配置器），並把指定的提示留在前綴快取中，讓第一個真正的請求就是熱的。

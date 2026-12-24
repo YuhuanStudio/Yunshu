@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Progress, StatusIndicator } from "@yuhuanowo/yunui";
 import { Rocket } from "lucide-react";
 import { t } from "./i18n/index.ts";
+import { Details } from "./Details";
 import type { Connection } from "./api.ts";
 import {
   cancelOrRemovePrepare,
@@ -155,9 +156,14 @@ export function PreparePanel({
           </p>
         )}
         {job?.state === "failed" && !running && (
-          <p role="alert" className="text-sm text-error">
-            {t("models.prepare.failed", { error: job.error ?? "—" })}
-          </p>
+          <div role="alert">
+            <p className="text-sm text-error">{t("models.prepare.failed")}</p>
+            {job.error && (
+              <Details label={t("common.details")}>
+                <p className="mt-1 break-words">{job.error}</p>
+              </Details>
+            )}
+          </div>
         )}
         {error && (
           <p role="alert" className="text-sm text-error">

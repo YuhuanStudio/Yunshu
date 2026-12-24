@@ -11,7 +11,7 @@ def test_login_path_is_cached_and_used(monkeypatch, tmp_path):
 
     def run(*args, **kwargs):
         calls.append(1)
-        return SimpleNamespace(stdout=f"noise\n__YUNSHU_PATH__{tmp_path}\n")
+        return SimpleNamespace(stdout=f"noise\n__login_shell_path__{tmp_path}\n")
 
     monkeypatch.setattr(harness.subprocess, "run", run)
     harness.search_path.cache_clear()

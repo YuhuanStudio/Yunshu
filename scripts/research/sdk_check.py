@@ -284,6 +284,189 @@ def embedding_checks(oa, model):
     return [("embeddings", one), ("chat refused", chat_refused)]
 
 
+SPOKEN = os.path.join(tempfile.gettempdir(), "yunshu_sdk_check_speech.wav")
+
+
+def batch_check(oa, model):
+    line = {
+        "custom_id": "a",
+        "method": "POST",
+        "url": "/v1/chat/completions",
+        "body": {
+            "model": model,
+            "messages": [{"role": "user", "content": "Hi"}],
+            "max_tokens": 8,
+        },
+    }
+    f = oa.files.create(
+        file=("in.jsonl", (json.dumps(line) + "\n").encode()), purpose="batch"
+    )
+    b = oa.batches.create(
+        input_file_id=f.id, endpoint="/v1/chat/completions", completion_window="24h"
+    )
+    for _ in range(180):
+        b = oa.batches.retrieve(b.id)
+        if b.status in ("completed", "failed", "expired", "cancelled"):
+            break
+        time.sleep(1)
+    assert b.status == "completed", (b.status, b.errors)
+    [row] = oa.files.content(b.output_file_id).text.strip().splitlines()
+    return json.loads(row)["response"]["status_code"]
+
+
+def realtime_check(oa, model):
+    with oa.realtime.connect(model=model) as conn:
+        conn.session.update(session={"type": "realtime", "output_modalities": ["text"]})
+        conn.conversation.item.create(
+            item={
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "Say hello."}],
+            }
+        )
+        conn.response.create()
+        text = ""
+        for event in conn:
+            if event.type == "response.output_text.delta":
+                text += event.delta
+            elif event.type == "error":
+                raise AssertionError(event.error)
+            elif event.type == "response.done":
+                return f"{event.response.status}: {text[:40]!r}"
+
+
+def speech_checks(oa, model):
+    def speech(**extra):
+        r = oa.audio.speech.create(
+            model=model, voice="alloy", input="The secret word is banana.", **extra
+        )
+        data = r.read()
+        assert len(data) > 1000, len(data)
+        return data
+
+    def default_format():
+        data = speech()
+        return f"{len(data)} bytes, starts {data[:4]!r}"
+
+    def wav():
+        data = speech(response_format="wav")
+        assert data[:4] == b"RIFF", data[:8]
+        with open(SPOKEN, "wb") as f:
+            f.write(data)
+        return f"{len(data)} bytes"
+
+    def mp3():
+        return f"starts {speech(response_format='mp3')[:4]!r}"
+
+    return [
+        ("speech default", default_format),
+        ("speech wav", wav),
+        ("speech mp3", mp3),
+    ]
+
+
+def transcription_checks(oa, model):
+    def transcribe(**extra):
+        with open(SPOKEN, "rb") as f:
+            return oa.audio.transcriptions.create(model=model, file=f, **extra)
+
+    def plain():
+        text = transcribe().text
+        assert "banana" in text.lower(), text
+        return repr(text)
+
+    def verbose():
+        r = transcribe(response_format="verbose_json")
+        return f"{r.duration}s, {len(r.segments or [])} segments"
+
+    def streamed():
+        kinds = [e.type for e in transcribe(stream=True)]
+        assert kinds[-1] == "transcript.text.done", kinds
+        return f"{len(kinds)} events"
+
+    return [
+        ("transcription", plain),
+        ("transcription verbose", verbose),
+        ("transcription stream", streamed),
+    ]
+
+
+def image_checks(oa, model):
+    def generate():
+        r = oa.images.generate(
+            model=model,
+            prompt="a red circle",
+            size="256x256",
+            extra_body={"num_inference_steps": 2},
+        )
+        raw = base64.b64decode(r.data[0].b64_json)
+        from PIL import Image
+
+        return Image.open(io.BytesIO(raw)).size
+
+    return [("image generation", generate)]
+
+
+def ocr_checks(oa, an, model):
+    """An OCR model asked for text answers 400 on every generation route, never 500."""
+    import anthropic
+    import openai
+
+    ask = [{"role": "user", "content": "x"}]
+
+    def refused(call, errors):
+        def check():
+            try:
+                call()
+            except errors as e:
+                return str(e)[:90]
+            raise AssertionError("answered")
+
+        return check
+
+    bad = openai.BadRequestError
+    return [
+        (
+            "chat refused",
+            refused(lambda: oa.chat.completions.create(model=model, messages=ask), bad),
+        ),
+        (
+            "completions refused",
+            refused(lambda: oa.completions.create(model=model, prompt="x"), bad),
+        ),
+        (
+            "responses refused",
+            refused(lambda: oa.responses.create(model=model, input="x"), bad),
+        ),
+        (
+            "messages refused",
+            refused(
+                lambda: an.messages.create(model=model, messages=ask, max_tokens=4),
+                anthropic.BadRequestError,
+            ),
+        ),
+    ]
+
+
+def checks_for(oa, an, name):
+    """The check set of the model served as ``name``."""
+    if "Embedding" in name:
+        return embedding_checks(oa, name)
+    if "Kokoro" in name:
+        return speech_checks(oa, name)
+    if "ASR" in name:
+        return transcription_checks(oa, name)
+    if "Image" in name:
+        return image_checks(oa, name)
+    if "OCR" in name:
+        return ocr_checks(oa, an, name)
+    return [
+        *checks(oa, an, name),
+        ("batch", lambda: batch_check(oa, name)),
+        ("realtime text", lambda: realtime_check(oa, name)),
+    ]
+
+
 def run_model(path):
     import anthropic
     import openai
@@ -317,10 +500,7 @@ def run_model(path):
         )
         an = anthropic.Anthropic(base_url=BASE, api_key="x", max_retries=0, timeout=300)
         failed = 0
-        todo = (
-            embedding_checks(oa, name) if "Embedding" in name else checks(oa, an, name)
-        )
-        for label, check in todo:
+        for label, check in checks_for(oa, an, name):
             try:
                 print(f"PASS {name} {label}: {check()}", flush=True)
             except Exception:

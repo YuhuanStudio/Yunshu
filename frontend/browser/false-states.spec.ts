@@ -113,7 +113,7 @@ test("the Resume button follows the reason, at the end of the line", async ({
   });
   await page.goto("/console/#/overview");
   const verdict = page.getByTestId("health-verdict");
-  const reason = await verdict.getByText("window").boundingBox();
+  const reason = await verdict.getByText("維護中").boundingBox();
   const button = await verdict
     .getByRole("button", { name: "恢復服務" })
     .boundingBox();

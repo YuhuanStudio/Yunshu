@@ -282,7 +282,7 @@ def test_idle_request_that_exceeds_the_metal_working_set_is_refused():
     assert not held.admit and not held.refuse and held.reason == "memory"
 
 
-def test_runner_raises_a_memory_error_for_a_refusal():
+def test_runner_raises_a_memory_error_for_a_refusal(monkeypatch):
     gate = ma.MemoryGate(
         kv_per_token=1000,
         act_per_token=0,
@@ -292,6 +292,8 @@ def test_runner_raises_a_memory_error_for_a_refusal():
         ttl_s=0.0,
     )
     r = _runner(gate)
+    # nothing of this process is on its way back (what the tests before it left is not this test's)
+    monkeypatch.setattr(r.ledger, "_footprint", lambda: 0)
     with pytest.raises(ma.MemoryAdmissionError) as e:
         r._memory_wait(_job(2_000_000, 0), [])
     assert isinstance(e.value, MemoryError) and "Metal" in str(e.value)

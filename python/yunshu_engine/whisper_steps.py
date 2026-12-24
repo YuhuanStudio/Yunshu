@@ -239,6 +239,13 @@ def _build() -> dict[str, Any]:
                 "                    add_word_timestamps(\n",
                 "                    yield\n                    add_word_timestamps(\n",
             ),
+            (
+                # a finished window's segments are final: their text can be shown before the next window
+                "                all_segments.extend(\n",
+                "                for piece in current_segments:\n"
+                '                    yield piece["text"]\n'
+                "                all_segments.extend(\n",
+            ),
         ),
         "generate_steps",
         gns,

@@ -593,7 +593,7 @@ function KeyRow({
             ...k.scopes.map((s) => (
               <Badge
                 key={s}
-                variant={s === "admin" ? "warning" : "secondary"}
+                variant="default"
                 className="shrink-0 whitespace-nowrap"
               >
                 {t(`keys.scope.${s}`)}
@@ -603,7 +603,7 @@ function KeyRow({
               ? [
                   <Badge
                     key="background"
-                    variant="secondary"
+                    variant="default"
                     className="shrink-0 whitespace-nowrap"
                   >
                     {t("keys.class.background")}

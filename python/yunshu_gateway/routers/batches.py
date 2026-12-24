@@ -373,6 +373,8 @@ class BatchJobRunner:
             }
         else:
             if ok:
+                if isinstance(payload, dict) and isinstance(payload.get("usage"), dict):
+                    payload["usage"]["service_tier"] = "batch"
                 result = {"type": "succeeded", "message": payload}
             else:
                 err = (

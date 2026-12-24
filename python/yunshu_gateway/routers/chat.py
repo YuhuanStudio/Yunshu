@@ -487,6 +487,11 @@ async def _prepare_vlm_chat(
             raise HTTPException(
                 status_code=404, detail=f"Model '{req.model}' not found"
             )
+        if isinstance(load_error, MemoryError):  # it never fits
+            raise HTTPException(
+                status_code=507,
+                detail=f"Model '{req.model}' cannot be served: {load_error}",
+            )
         if load_error is not None:
             raise HTTPException(
                 status_code=503,

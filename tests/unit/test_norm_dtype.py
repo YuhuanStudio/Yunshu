@@ -18,3 +18,28 @@ def test_only_the_wide_norm_changes_and_only_its_dtype():
         assert after.dtype == mx.bfloat16
         assert mx.allclose(after, before.astype(mx.bfloat16)).item()
         assert model.layers[0](x.astype(mx.float32)).dtype == mx.float32
+
+
+def test_a_draft_head_with_fp32_norms_hands_bf16_to_the_vocabulary_head():
+    """The Qwen3.5 checkpoints store the MTP head's norms in fp32: every head loader goes through ``load_quantized_head``."""
+    from mlx.utils import tree_flatten
+
+    from yunshu_engine.head_loading import load_quantized_head
+
+    class Head(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.fc = nn.Linear(8, 8, bias=False)
+            self.norm = nn.RMSNorm(8)
+
+        def __call__(self, x):
+            return self.norm(self.fc(x))
+
+    head = Head()
+    weights = {
+        k: v.astype(mx.float32 if "norm" in k else mx.bfloat16)
+        for k, v in tree_flatten(head.parameters())
+    }
+    load_quantized_head(head, weights, lambda *_: False, "test head")
+    assert head.norm.weight.dtype == mx.float32
+    assert head(mx.ones((1, 8), dtype=mx.bfloat16)).dtype == mx.bfloat16

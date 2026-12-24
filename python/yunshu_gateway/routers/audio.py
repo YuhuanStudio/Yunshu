@@ -41,7 +41,11 @@ async def _cancellable_engine_call(request: Request, call):
     client disconnects: the engine drops it before the next chunk, or before it starts when it is still
     queued behind other GPU work. A disconnect is a 499, not a 500."""
     cancel = asyncio.Event()
-    out = await run_with_disconnect_guard(request, call(cancel), cancel_event=cancel)
+    # speech holds the one GPU thread: a client that left is noticed within 0.1 s, not the second a chat
+    # reply is polled at
+    out = await run_with_disconnect_guard(
+        request, call(cancel), poll_interval=0.1, cancel_event=cancel
+    )
     if out is None:
         raise HTTPException(status_code=499, detail="Client disconnected")
     return out
@@ -612,13 +616,14 @@ async def create_speech(request: Request) -> Response:
         )
     except _EncodeError as e:
         raise HTTPException(status_code=503, detail=str(e)) from None
-    return Response(
-        content=payload,
-        media_type=media_type,
-        headers={
-            "Content-Disposition": f"attachment; filename=speech.{req.response_format}"
-        },
-    )
+    headers = {
+        "Content-Disposition": f"attachment; filename=speech.{req.response_format}"
+    }
+    if getattr(
+        wav_bytes, "cut", False
+    ):  # the model ran out of tokens before the text ended
+        headers["X-Yunshu-Audio-Truncated"] = "max_tokens"
+    return Response(content=payload, media_type=media_type, headers=headers)
 
 
 @router.post("/audio/speech/stream")
@@ -775,6 +780,8 @@ async def stream_speech(req: TTSRequest, request: Request):
                     yield "data: [DONE]\n\n"
                     return
                 if chunk.get("is_final"):
+                    if chunk.get("cut"):
+                        yield f"data: {json.dumps({'type': 'truncated', 'reason': 'max_tokens', 'segment': seg_idx})}\n\n"
                     if seg_idx == len(segments) - 1:
                         yield f"data: {json.dumps({'type': 'done'})}\n\n"
                         yield "data: [DONE]\n\n"

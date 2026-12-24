@@ -79,9 +79,8 @@ const shell: Shape<typeof zh> = {
   "nav.section.models": "模型",
   "nav.section.develop": "开发",
   "page.overview": "引擎总览",
-  staleBuild:
-    "这个控制台是用比当前源码旧的版本构建的：请执行 pnpm build 后刷新。",
-  newVersion: "有新版本，请重新加载。",
+  "staleBuild": "控制台比源码旧，请执行 pnpm build",
+  "newVersion": "控制台有新版本",
   "page.diagnostics": "引擎诊断",
   "page.models": "模型库",
   "page.requests": "请求与性能",
@@ -242,8 +241,8 @@ const shell: Shape<typeof zh> = {
   "side.railIdle": "空闲",
   "side.railMore": "还有 {n} 个",
   "engine.live.seconds": "{n} 秒",
-  "footer.engine.pausedHelp": "服务已暂停（{reason}）：推理请求一律拒绝。",
   "engines.denied": "此密钥无法列出引擎，需要 admin 权限。",
   "engines.unread": "读取不到引擎列表。",
+  "reload": "重新加载",
 };
 export default shell;

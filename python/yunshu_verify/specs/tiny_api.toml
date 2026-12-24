@@ -1,0 +1,74 @@
+# API features a client switches on, on a tiny random-weight checkpoint. A random model never writes a tool call by itself, so a call
+# that comes back under a forced tool_choice proves the grammar constraint engaged, and none under "none" proves it was honoured. The argument
+# is an enum: a random model would otherwise write a string until max_tokens and no call would be complete.
+
+[cell.tiny_tool_choice_enforced]
+tiers = ["merge", "release", "bringup"]
+covers = ["apicell:tool_choice/chat/nonstream", "apicell:tool_choice/chat/stream", "apicell:tool_choice/messages/nonstream", "apicell:tool_choice/messages/stream", "apicell:tool_choice/responses/background", "apicell:tool_choice/responses/nonstream", "apicell:tool_choice/responses/stream"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+# the packed tiny checkpoint: the generic tiny one writes newlines until max_tokens before it starts the forced call
+requires = ["tiny", "mtp_head", "constrained"]
+cost = 1
+est_s = 120
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hello."}], tools = [{type = "function", function = {name = "get_weather", description = "Weather of a city", parameters = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}}], tool_choice = "required", max_tokens = 64, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.tool_calls.0.function.name", eq = "get_weather"}]},
+  {method = "POST", path = "/v1/chat/completions", stream = true, timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hello."}], tools = [{type = "function", function = {name = "get_weather", description = "Weather of a city", parameters = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}}], tool_choice = "required", max_tokens = 64, temperature = 0, enable_thinking = false, stream = true}, expect = [{status = 200}, {json = "events.*.choices.0.delta.tool_calls.0.function.name", contains = "get_weather"}]},
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hello."}], tools = [{type = "function", function = {name = "get_weather", description = "Weather of a city", parameters = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}}], tool_choice = "none", max_tokens = 64, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {json = "choices.0.message.tool_calls", absent = true}]},
+  {method = "POST", path = "/v1/responses", timeout = 600, json = {model = "${model}", input = "Say hello.", tools = [{type = "function", name = "get_weather", description = "Weather of a city", parameters = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}], tool_choice = "required", max_output_tokens = 64, reasoning = {effort = "none"}, temperature = 0}, expect = [{status = 200}, {json = "output.*.type", contains = "function_call"}]},
+  {method = "POST", path = "/v1/responses", stream = true, timeout = 600, json = {model = "${model}", input = "Say hello.", tools = [{type = "function", name = "get_weather", description = "Weather of a city", parameters = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}], tool_choice = "required", max_output_tokens = 64, reasoning = {effort = "none"}, temperature = 0, stream = true}, expect = [{status = 200}, {json = "events.*.type", contains = "response.function_call_arguments.done"}]},
+  {method = "POST", path = "/v1/responses", timeout = 600, json = {model = "${model}", input = "Say hello.", tools = [{type = "function", name = "get_weather", description = "Weather of a city", parameters = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}], tool_choice = "none", max_output_tokens = 64, reasoning = {effort = "none"}, temperature = 0}, expect = [{status = 200}, {json = "output.*.type", not_contains = "function_call"}]},
+  {method = "POST", path = "/v1/responses", timeout = 600, json = {model = "${model}", input = "Say hello.", tools = [{type = "function", name = "get_weather", description = "Weather of a city", parameters = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}], tool_choice = "required", max_output_tokens = 64, reasoning = {effort = "none"}, temperature = 0, background = true}, expect = [{status = 200}, {json = "status", in = ["queued", "in_progress", "completed"]}], save = {rid = "id"}},
+  {method = "GET", path = "/v1/responses/${rid}", poll = {until = ["completed", "incomplete", "failed", "cancelled"], field = "status", every = 0.5, within = 300}, expect = [{status = 200}, {json = "output.*.type", contains = "function_call"}]},
+  {method = "POST", path = "/v1/messages", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hello."}], tools = [{name = "get_weather", description = "Weather of a city", input_schema = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}], tool_choice = {type = "tool", name = "get_weather"}, max_tokens = 64, thinking = {type = "disabled"}, temperature = 0}, expect = [{status = 200}, {json = "content.*.type", contains = "tool_use"}]},
+  {method = "POST", path = "/v1/messages", stream = true, timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hello."}], tools = [{name = "get_weather", description = "Weather of a city", input_schema = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}], tool_choice = {type = "any"}, max_tokens = 64, thinking = {type = "disabled"}, temperature = 0, stream = true}, expect = [{status = 200}, {json = "events.*.content_block.type", contains = "tool_use"}]},
+  {method = "POST", path = "/v1/messages", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Say hello."}], tools = [{name = "get_weather", description = "Weather of a city", input_schema = {type = "object", properties = {city = {type = "string", enum = ["Paris"]}}, required = ["city"]}}], tool_choice = {type = "none"}, max_tokens = 64, thinking = {type = "disabled"}, temperature = 0}, expect = [{status = 200}, {json = "content.*.type", not_contains = "tool_use"}]},
+]
+
+[cell.tiny_background_response_deleted]
+tiers = ["merge", "release", "bringup"]
+covers = ["apicell:store_retrieve_delete/responses/background"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/responses", timeout = 600, json = {model = "${model}", input = "Say hello.", max_output_tokens = 16, temperature = 0, background = true}, expect = [{status = 200}], save = {rid = "id"}},
+  {method = "GET", path = "/v1/responses/${rid}", poll = {until = ["completed", "incomplete", "failed", "cancelled"], field = "status", every = 0.5, within = 300}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}]},
+  {method = "DELETE", path = "/v1/responses/${rid}", expect = [{status = 200}, {json = "deleted", eq = true}]},
+  {method = "GET", path = "/v1/responses/${rid}", expect = [{status = 404}]},
+]
+
+[cell.tiny_mtp_off_plain_rows]
+tiers = ["merge", "release", "bringup"]
+covers = ["setting:YUNSHU_MTP=false"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["tiny", "mtp_head"]
+cost = 1
+est_s = 60
+env = {YUNSHU_MTP = "false"}
+step = [
+  {method = "POST", path = "/v1/chat/completions", timeout = 600, json = {model = "${model}", messages = [{role = "user", content = "Count from one to twenty."}], max_tokens = 32, temperature = 0, enable_thinking = false}, expect = [{status = 200}, {log = "step", contains = "without drafting"}]},
+]
+
+
+[cell.tiny_background_response_in_conversation]
+tiers = ["merge", "release", "bringup"]
+covers = ["apicell:conversation_object/responses/background"]
+level = "L1"
+kind = "http_case"
+target = ["server"]
+requires = ["tiny"]
+cost = 1
+est_s = 60
+step = [
+  {method = "POST", path = "/v1/conversations", json = {}, expect = [{status = 200}], save = {cv = "id"}},
+  {method = "POST", path = "/v1/responses", timeout = 600, json = {model = "${model}", input = "Say hello.", conversation = "${cv}", max_output_tokens = 16, temperature = 0, background = true}, expect = [{status = 200}], save = {rid = "id"}},
+  {method = "GET", path = "/v1/responses/${rid}", poll = {until = ["completed", "incomplete", "failed", "cancelled"], field = "status", every = 0.5, within = 300}, expect = [{status = 200}, {json = "status", in = ["completed", "incomplete"]}, {json = "background", eq = true}]},
+  {method = "GET", path = "/v1/conversations/${cv}/items?order=asc", expect = [{status = 200}, {json = "data.*.role", eq = ["user", "assistant"]}]},
+]

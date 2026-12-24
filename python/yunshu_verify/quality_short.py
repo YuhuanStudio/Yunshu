@@ -5,12 +5,11 @@ directory of the main plan is never written to."""
 
 from __future__ import annotations
 
-import hashlib
 import json
-import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from . import quality_hand, quality_teacher
 from .gpuq import InfraError
 
 if TYPE_CHECKING:
@@ -32,25 +31,15 @@ def beside(directory: Path) -> Path:
 
 
 def teacher_root(ctx: Ctx) -> Path:
-    """The teacher's records (``kldcap/teacher.py``): one set per checkpoint, texts, mlx and teacher source, whatever is compared."""
-    from kldcap import teacher
-
-    from . import refcache
-
-    qask, _ = modules()
-    source = Path(teacher.__file__)
-    h = hashlib.sha256(
-        json.dumps([ctx.ident, refcache.runtime_id(None), qask.sha()]).encode()
-    )
-    for f in (source, source.with_name("capture.py"), source.with_name("exactgdn.py")):
-        h.update(f.read_bytes())
-    return ctx_root() / f"teacher-short-{h.hexdigest()[:16]}"
+    return quality_teacher.root(ctx, "short")
 
 
-def ctx_root() -> Path:
-    from . import quality
+def places(directory: Path) -> list[Path]:
+    """Every directory of the suite's captures of an arm."""
+    from kldcap import qbusy
 
-    return quality.ROOT
+    short = beside(directory)
+    return [short, qbusy.beside(short), quality_hand.beside(directory)]
 
 
 def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
@@ -58,39 +47,18 @@ def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
     from . import quality
 
     qask, _ = modules()
-    for k in range(qask.TEACHERS):
-        out = teacher_root(ctx) / f"t{k}"
-        if (out / f"_done.teacher.{k}of{qask.TEACHERS}.json").is_file():
-            continue
-        out.mkdir(parents=True, exist_ok=True)
-        quality.submit_once(
-            ctx,
-            f"{ctx.label}-teacher{k}-{ctx.model.name}"[:60],
-            f"teacher/{k}of{qask.TEACHERS}",
-            [
-                "env",
-                f"PYTHONPATH={quality.REPO_ROOT / 'python'}:{quality.REPO_ROOT / 'scripts'}",
-                "MLX_ENABLE_TF32=0",
-                sys.executable,
-                "-m",
-                "kldcap.teacher",
-                "--model",
-                str(ctx.model),
-                "--suite",
-                "short",
-                "--out",
-                str(out),
-                "--shard",
-                f"{k}/{qask.TEACHERS}",
-            ],
-            ctx.timeout,
-        )
-    asked = [(s, beside(s.dir(ctx)), tuple(qask.GROUPS)) for s in specs]
+    quality_teacher.ensure(ctx, "short")
+    quality_hand.ensure(ctx, specs)
+    from kldcap import qbusy
+
+    asked = [(s, beside(s.dir(ctx)), qask.GROUPS) for s in specs]
+    asked += [
+        (s, qbusy.beside(beside(s.dir(ctx))), {qbusy.SERVER: qbusy.GROUPS})
+        for s in specs
+    ]
     for spec, root, servers in asked:
         for server in servers:
-            if quality._done(
-                root / server, server, "0of1", ("id",), qask.GROUPS[server]
-            ):
+            if quality._done(root / server, server, "0of1", ("id",), servers[server]):
                 continue
             quality.submit_once(
                 ctx,
@@ -140,7 +108,9 @@ def judge(ref_root: Path, dirs: dict[str, Path], boot: int) -> dict:
 def busy(directory: Path) -> dict:
     """What the busy server went through. ``pending_write``: prompts served
     from a checkpoint whose disk write had not finished. A tree without such a counter reads 0."""
-    f = directory / "I" / "_engage.json"
+    from kldcap import qbusy
+
+    f = qbusy.beside(directory) / qbusy.SERVER / "_engage.json"
     if not f.is_file():
         raise InfraError(f"no record of what the busy server did: {f}")
     d = json.loads(f.read_text())
@@ -148,7 +118,7 @@ def busy(directory: Path) -> dict:
         k: n for k, n in (d.get("yunshu_counters") or {}).items() if isinstance(n, int)
     }
     return dict(
-        cancelled=counts.get("cancel", 0),
+        cancelled=d.get("removed_in_reply", 0) + d.get("removed_in_prompt", 0),
         evicted=d.get("ram_evictions", 0),
         pending_write=counts.get("apc_lookup_served_inflight", 0),
     )
@@ -218,7 +188,7 @@ def lines(doc: dict) -> list[str]:
             )
         b = doc["busy"][arm]
         out.append(
-            f"  busy server: {b['cancelled']} requests cancelled, {b['evicted']} checkpoints evicted, {b['pending_write']} served from a write still queued"
+            f"  busy server: {b['cancelled']} rows dropped in the middle, {b['evicted']} checkpoints evicted, {b['pending_write']} served from a write still queued"
         )
     t = doc["teacher"]
     out.append(
@@ -265,11 +235,16 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
     bad = quality.collect(ctx)
     dirs = {s.name: beside(s.dir(ctx)) for s in arms}
     if not bad:
-        bad, _ = quality.capture_health(ctx.gq, [teacher_root(ctx), *dirs.values()])
+        bad, _ = quality.capture_health(
+            ctx.gq, [teacher_root(ctx), *(p for s in arms for p in places(s.dir(ctx)))]
+        )
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]
+    from kldcap import qjudge
+
     refused = 0
+    long_ref = qjudge.load_ref(quality_teacher.ensure(ctx, "main"))
     for name in ("again", "n-ulp1"):
         doc = judge(
             teacher_root(ctx), {"base": dirs["base"], "cand": dirs[name]}, a.boot
@@ -291,6 +266,30 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
                 + f"  {'identical' if x['cmp']['identical'] else ''} {x['verdict']} {x['reason']}"
             )
         print("\n".join(lines(doc)))
+        # the handover cell of the same arms: its rule for single replies was set on other captures, so these are its test
+        hand = quality_hand.judge(
+            long_ref,
+            {
+                n: s.dir(ctx)
+                for n, s in (
+                    ("base", arms[0]),
+                    ("cand", next(s for s in arms if s.name == name)),
+                )
+            },
+            a.boot,
+        )
+        for p, x in hand["paths"].items():
+            refused += x["verdict"] != "PASS"
+            print(
+                f"  {p:22} n {x['cmp']['tokens']:6d}  t {x['judged']['t']:5.2f}  {x['verdict']} {x['reason']}"
+            )
+        print("\n".join(quality_hand.lines(hand)))
+    replies, false = quality_hand.false_alarms(long_ref, [s.dir(ctx) for s in arms])
+    print(
+        f"handover, single replies of {len(arms)} sound arms: {replies} judged, {len(false)} called broken"
+        + (": " + ", ".join(false) if false else "")
+    )
+    refused += len(false)
     print(f"{refused} comparisons of sound arms did not PASS")
     return quality.EXIT["PASS" if not refused else "INCONCLUSIVE"]
 
@@ -306,7 +305,9 @@ def alone(a, ctx: Ctx, specs: list[ArmSpec]) -> int:
     dirs = {s.name: beside(s.dir(ctx)) for s in specs}
     bad = quality.collect(ctx)
     if not bad:
-        bad, _ = quality.capture_health(ctx.gq, [teacher_root(ctx), *dirs.values()])
+        bad, _ = quality.capture_health(
+            ctx.gq, [teacher_root(ctx), *(p for s in specs for p in places(s.dir(ctx)))]
+        )
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]

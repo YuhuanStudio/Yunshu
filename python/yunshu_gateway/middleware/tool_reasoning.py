@@ -1,8 +1,12 @@
 """Bounded tool-loop reasoning continuity, including clients that rename call IDs.
 
-Only complete successful replies are retained. Keys include the authenticated caller,
-model, tools and entire visible history, with IDs removed and JSON arguments canonicalized.
-An explicit reasoning field (even empty) always wins. No disk persistence.
+Only complete successful replies are retained. Keys include the authenticated caller, its
+``cache_salt``, model, tools and entire visible history, with IDs removed and JSON arguments
+canonicalized. An explicit reasoning field (even empty) always wins. A request with the cache store
+off leaves nothing behind. No disk persistence. The restored body is what the route reads, so the
+engine's view of whether the client sends reasoning back is that of the prompt it renders.
+
+Chat, Messages and Responses; the server-tool loops keep their own rounds' reasoning.
 """
 
 from __future__ import annotations
@@ -14,11 +18,12 @@ from collections import OrderedDict
 
 from yunshu_engine.sse_frames import SSEFramer
 
+from ..x_yunshu import CACHE_STORE_HEADER, cache_store_off
 from .body import BODY_KEY, ClientDisconnected, read_body, replay_receive
 
 # A chat body can only carry tool history if one of these literal keys/values is present
 # (a JSON escape could spell them differently, so an escape forces the full parse).
-_TOOL_MARKERS = (b'"tools"', b'"tool_calls"', b'"tool_use"')
+_TOOL_MARKERS = (b'"tools"', b'"tool_calls"', b'"tool_use"', b'"function_call"')
 
 
 def _may_carry_tools(raw: bytes) -> bool:
@@ -50,11 +55,47 @@ def _canonical_message(message):
         for b in m["content"]:
             if b.get("type") in ("thinking", "redacted_thinking"):
                 continue
+            if b.get("type") == "text" and not b.get("text"):
+                continue  # a streamed reply can hold an empty block no client sends back
             if b.get("type") in ("tool_use", "tool_result"):
                 b = {k: v for k, v in b.items() if k not in ("id", "tool_use_id")}
             blocks.append(b)
         m["content"] = blocks
     return m
+
+
+def _response_messages(items) -> list[tuple[int, dict]]:
+    """Responses input / output items as ``(item index, chat message)``; reasoning items are left
+    out, and consecutive function calls are one assistant turn, indexed at its first call."""
+    if isinstance(items, str):
+        return [(0, {"role": "user", "content": items})]
+    out: list[tuple[int, dict]] = []
+    for i, item in enumerate(items):
+        kind = item.get("type") or "message"
+        if kind == "reasoning":
+            continue
+        if kind == "function_call":
+            call = {
+                "type": "function",
+                "function": {
+                    "name": item.get("name"),
+                    "arguments": item.get("arguments"),
+                },
+            }
+            if out and out[-1][1].get("tool_calls"):
+                out[-1][1]["tool_calls"].append(call)
+            else:
+                out.append((i, {"role": "assistant", "tool_calls": [call]}))
+        elif kind == "message":
+            content = item.get("content")
+            if isinstance(content, list) and all("text" in p for p in content):
+                content = "".join(p["text"] for p in content)
+            out.append((i, {"role": item.get("role"), "content": content}))
+        elif kind == "function_call_output":
+            out.append((i, {"role": "tool", "content": item.get("output")}))
+        else:
+            out.append((i, {k: v for k, v in item.items() if k != "id"}))
+    return out
 
 
 def _identity_head(body, caller) -> bytes:
@@ -103,6 +144,57 @@ class ToolReasoningCache:
         while len(self.data) > self.entries or self.size > self.max_bytes:
             _, old = self.data.popitem(last=False)
             self.size -= len(old.encode())
+
+    def remember_response(self, body, output, caller):
+        """Keep the reasoning items' text of a Responses reply that ends in function calls."""
+        if body.get("previous_response_id"):
+            return  # the stored chain replays it
+        reasoning = "\n".join(
+            part.get("text", "")
+            for item in output
+            if item.get("type") == "reasoning"
+            for part in item.get("summary") or []
+        )
+        history = [m for _i, m in _response_messages(body.get("input") or [])]
+        reply = [m for _i, m in _response_messages(output)]
+        if reply and reply[-1].get("tool_calls"):
+            self.remember(
+                {**body, "messages": [*history, *reply[:-1]]},
+                reply[-1],
+                reasoning,
+                caller,
+            )
+
+    def restore_response(self, body, caller):
+        """A Responses body whose replayed calls get their reasoning item back."""
+        items = body.get("input")
+        if not isinstance(items, list) or body.get("previous_response_id"):
+            return body
+        digest = hashlib.sha256(_identity_head(body, caller))
+        add: dict[int, str] = {}
+        for n, (i, message) in enumerate(_response_messages(items)):
+            digest.update(_message_piece(message, n == 0))
+            if not message.get("tool_calls"):
+                continue
+            if i and (items[i - 1].get("type") == "reasoning"):
+                continue
+            prefix = digest.copy()
+            prefix.update(b"]]")
+            if found := self.data.get(prefix.hexdigest()):
+                add[i] = found
+        if not add:
+            return body
+        out = []
+        for i, item in enumerate(items):
+            if i in add:
+                out.append(
+                    {
+                        "type": "reasoning",
+                        "summary": [{"type": "summary_text", "text": add[i]}],
+                    }
+                )
+            out.append(item)
+        return {**body, "input": out}
 
     def restore(self, body, caller):
         """The body with cached reasoning added; the same object when nothing was added."""
@@ -295,7 +387,8 @@ class ToolReasoningMiddleware:
         if (
             scope["type"] != "http"
             or scope.get("method") != "POST"
-            or scope.get("path") not in ("/v1/chat/completions", "/v1/messages")
+            or scope.get("path")
+            not in ("/v1/chat/completions", "/v1/messages", "/v1/responses")
         ):
             return await self.app(scope, receive, send)
         wire_receive = receive
@@ -307,8 +400,9 @@ class ToolReasoningMiddleware:
             if not _may_carry_tools(raw):
                 raise ValueError("tool-free request")
             original = json.loads(raw)
-            if not isinstance(original, dict) or not isinstance(
-                original.get("messages"), list
+            responses = scope["path"] == "/v1/responses"
+            if not isinstance(original, dict) or not (
+                responses or isinstance(original.get("messages"), list)
             ):
                 raise ValueError("not a chat request")
             has_tools = original.get("tools") or any(
@@ -323,17 +417,26 @@ class ToolReasoningMiddleware:
                         )
                     )
                 )
-                for m in original["messages"]
+                for m in original.get("messages") or []
             )
             if not has_tools:
                 raise ValueError("tool-free request")
             headers = dict(scope.get("headers", []))
+            salt = str(original.get("cache_salt") or "")
             caller = hashlib.sha256(
                 headers.get(b"authorization", b"")
                 + b"\0"
                 + headers.get(b"x-api-key", b"")
+                + (b"\0" + salt.encode() if salt else b"")
             ).hexdigest()
-            body = self.cache.restore(original, caller)
+            store = not cache_store_off(
+                headers.get(CACHE_STORE_HEADER.lower().encode())
+            )
+            body = (
+                self.cache.restore_response(original, caller)
+                if responses
+                else self.cache.restore(original, caller)
+            )
             if body is not original:
                 raw = json.dumps(body).encode()
             # Request size accounting must see the rewritten size.
@@ -360,11 +463,16 @@ class ToolReasoningMiddleware:
             nonlocal status, capture, seen
             if event["type"] == "http.response.start":
                 status = event["status"]
-            elif event["type"] == "http.response.body" and body and status == 200:
+            elif (
+                event["type"] == "http.response.body"
+                and body
+                and store
+                and status == 200
+            ):
                 chunk = event.get("body", b"")
                 if capture:
                     seen += len(chunk)
-                    if fold is not None:
+                    if fold is not None and not responses:
                         # frames are folded as they arrive; only the folded state is kept
                         fold.feed(chunk)
                     else:
@@ -373,7 +481,9 @@ class ToolReasoningMiddleware:
                     capture = False
                     response.clear()
                 if capture and not event.get("more_body"):
-                    if fold is not None:
+                    if responses:
+                        self._remember_items(body, bytes(response), caller)
+                    elif fold is not None:
                         self._remember_stream(body, fold, caller)
                     else:
                         self._remember_response(body, bytes(response), caller)
@@ -381,6 +491,22 @@ class ToolReasoningMiddleware:
 
         scope[BODY_KEY] = raw
         await self.app(scope, replay_receive(raw, wire_receive), observe)
+
+    def _remember_items(self, body, raw, caller):
+        try:
+            if body.get("stream"):
+                for frame in SSEFramer().feed(raw + b"\n\n"):
+                    if frame.data and frame.data != "[DONE]":
+                        event = json.loads(frame.data)
+                        if event.get("type") == "response.completed":
+                            output = event["response"]["output"]
+                            self.cache.remember_response(body, output, caller)
+                return
+            result = json.loads(raw)
+            if result.get("status") == "completed":
+                self.cache.remember_response(body, result["output"], caller)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return  # malformed/incomplete responses never populate the cache
 
     def _remember_stream(self, body, fold, caller):
         try:

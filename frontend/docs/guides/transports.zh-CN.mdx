@@ -141,7 +141,7 @@ async with YunshuStream("ws://127.0.0.1:8000/v1/stream", token=None) as conn:
 </Step>
 </Steps>
 
-输入音频会在 CPU 上重采样为 24 kHz 单声道 PCM16，输出 PCM 使用有上限的两秒缓冲。session 会在对端失败、客户端通道关闭、服务器关闭或一小时后结束；没有打开通道的 offer 在 60 秒后过期；同时最多保持 16 通通话。临时 client secret 也可用于验证此端点。没有公共的 STUN 或 TURN 服务器，所以 loopback 与局域网的对端需要可直连的 ICE 候选。不提供 SIP 通话管理与监控用的旁路 WebSocket。
+输入音频会在 CPU 上重采样为 24 kHz 单声道 PCM16，输出 PCM 使用有上限的两秒缓冲。session 会在对端失败、客户端通道关闭、服务器关闭或对端停止响应约 30 秒后结束；没有打开通道的 offer 在 60 秒后过期；同时最多保持 16 通通话。临时 client secret 也可用于验证此端点。没有公共的 STUN 或 TURN 服务器，所以 loopback 与局域网的对端需要可直连的 ICE 候选。不提供 SIP 通话管理与监控用的旁路 WebSocket。
 
 ## Unix domain socket
 

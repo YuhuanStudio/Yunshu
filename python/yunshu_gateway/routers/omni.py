@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import functools
 import json
 import logging
@@ -197,9 +198,9 @@ model_manager.state_listeners.append(_drop_unloaded)
 
 def _speaks(engine) -> bool:
     return (
-        getattr(engine, "_model", None) is not None
-        and getattr(engine, "_processor", None) is not None
-        and bool(getattr(engine._model, "has_talker", False))
+        getattr(engine, "hf_model", None) is not None
+        and getattr(engine, "processor", None) is not None
+        and bool(getattr(engine.hf_model, "has_talker", False))
     )
 
 
@@ -223,7 +224,7 @@ def _shared_speakable_model(registry: EngineRegistry):
     """The loaded model's ``(model, processor)`` when it has a Talker, so the voice path reuses it — one omni model,
     two endpoints, no second copy in memory. None otherwise."""
     engine, _ = _speakable_engine(registry)
-    return None if engine is None else (engine._model, engine._processor)
+    return None if engine is None else (engine.hf_model, engine.processor)
 
 
 def _shared_runner(engine):
@@ -245,7 +246,7 @@ def _get_omni_engine(registry: EngineRegistry):
     if (
         _omni_engine is not None
         and served is not None
-        and getattr(_omni_engine, "model", None) is not served._model
+        and getattr(_omni_engine, "model", None) is not served.hf_model
     ):
         _omni_engine = None
     if _omni_engine is None:
@@ -261,8 +262,8 @@ def _get_omni_engine(registry: EngineRegistry):
                 lease = functools.partial(manager.lease, model_id)
                 _omni_source = (manager, model_id)
             _omni_engine = OmniEngine(
-                model=served._model,
-                processor=served._processor,
+                model=served.hf_model,
+                processor=served.processor,
                 runner=_shared_runner(served),
                 suppress_ids=_served_suppress_ids(served),
                 lease=lease,
@@ -382,32 +383,35 @@ async def omni_speech_stream(
 
     async def sse():
         try:
-            async for ch in eng.stream(
-                req.text,
-                image_path=image_path,
-                audio_path=audio_path,
-                video_path=video_path,
-                speaker=req.speaker,
-                thinker_max_new_tokens=req.thinker_max_new_tokens,
-                history=[t.model_dump() for t in req.history or ()],
-                sampling=req.sampling(),
-                cancel=cancel,
-                cache_store=not cache_store_off(
-                    request.headers.get(CACHE_STORE_HEADER)
-                ),
-            ):
-                if ch.kind == "text":
-                    yield _sse({"type": "text", "delta": ch.data})
-                elif ch.kind == "audio":
-                    yield _sse(
-                        {
-                            "type": "audio",
-                            "delta": _pcm16_b64(ch.data),
-                            "sr": eng.sample_rate,
-                        }
-                    )
-                elif ch.kind == "done":
-                    yield _sse({"type": "done", **ch.data})
+            async with contextlib.aclosing(
+                eng.stream(
+                    req.text,
+                    image_path=image_path,
+                    audio_path=audio_path,
+                    video_path=video_path,
+                    speaker=req.speaker,
+                    thinker_max_new_tokens=req.thinker_max_new_tokens,
+                    history=[t.model_dump() for t in req.history or ()],
+                    sampling=req.sampling(),
+                    cancel=cancel,
+                    cache_store=not cache_store_off(
+                        request.headers.get(CACHE_STORE_HEADER)
+                    ),
+                )
+            ) as turn:
+                async for ch in turn:
+                    if ch.kind == "text":
+                        yield _sse({"type": "text", "delta": ch.data})
+                    elif ch.kind == "audio":
+                        yield _sse(
+                            {
+                                "type": "audio",
+                                "delta": _pcm16_b64(ch.data),
+                                "sr": eng.sample_rate,
+                            }
+                        )
+                    elif ch.kind == "done":
+                        yield _sse({"type": "done", **ch.data})
             yield b"data: [DONE]\n\n"
         except Exception as e:  # noqa: BLE001
             logger.exception("omni speech stream failed")

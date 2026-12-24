@@ -688,16 +688,17 @@ def _conversation(mp, cell):
         if cv.status_code != 200:
             return f"conversations HTTP {cv.status_code}"
         cid = cv.json()["id"]
-        r = c.post(
-            "/v1/responses",
-            json={
-                **BASE["responses"][1],
-                "conversation": cid,
-                "stream": mode == "stream",
-            },
-        )
-        if r.status_code != 200:
-            return f"HTTP {r.status_code}"
+        body = {**BASE["responses"][1], "conversation": cid}
+        if col == "background":
+            got, why = _bg_run(c, {"conversation": cid})
+            if why:
+                return why
+            if got.get("status") != "completed":
+                return f"ended {got.get('status')}"
+        else:
+            r = c.post("/v1/responses", json={**body, "stream": mode == "stream"})
+            if r.status_code != 200:
+                return f"HTTP {r.status_code}"
         items = c.get(f"/v1/conversations/{cid}/items").json().get("data", [])
     return None if len(items) >= 2 else f"{len(items)} items stored"
 
@@ -758,6 +759,11 @@ def _request_id(mp, cell):
 def _x_yunshu(mp, cell):
     col, mode = _split(cell)
     c, eng = install(mp, Script())
+    if col == "background":
+        with c:
+            got, why = _bg_run(c, {})
+        stats = (got or {}).get("usage", {}).get("x_yunshu")
+        return why or (None if stats and "timings" in stats else "no x_yunshu object")
     path, base = BASE[col]
     r = c.post(path, json={**base, "stream": mode == "stream"})
     if mode == "stream":
@@ -1077,7 +1083,7 @@ CHECKS.update(
             )
         },
         "previous_response_id": {k: _prev for k in _R},
-        "conversation": {k: _conversation for k in _R[:2]},
+        "conversation": {k: _conversation for k in _R},
         "n_choices": {
             k: _n_choices
             for k in (
@@ -1099,16 +1105,23 @@ CHECKS.update(
                 for k in _ALLNS + ["responses/background"]
             }
         },
+        # the response names the tier that served it, not the one asked for
         "service_tier_echo": {
             k: _echo(
                 {
-                    "chat": r'"service_tier": ?"[a-z_]+"',
-                    "completions": r'"service_tier": ?"[a-z_]+"',
-                    "responses": r'"service_tier": ?"[a-z_]+"',
-                    "messages": r'"service_tier": ?"[a-z_]+"',
-                    "background": r'"service_tier": ?"[a-z_]+"',
+                    "chat": r'"service_tier": ?"default"',
+                    "completions": r'"service_tier": ?"default"',
+                    "responses": r'"service_tier": ?"default"',
+                    "messages": r'"service_tier": ?"standard"',
+                    "background": r'"service_tier": ?"default"',
                 },
-                {c: {"service_tier": "auto"} for c in ALL + ("background",)},
+                {
+                    "chat": {"service_tier": "flex"},
+                    "responses": {"service_tier": "priority"},
+                    "background": {"service_tier": "flex"},
+                    "messages": {"service_tier": "auto"},
+                    "completions": {},
+                },
             )
             for k in _ALLNS + ["responses/background"]
             if not k.startswith("completions")
@@ -1138,7 +1151,7 @@ CHECKS.update(
         "system_prompt": {
             k: _system_prompt for k in _ALLNS[:6] + ["responses/background"]
         },
-        "x_yunshu": {k: _x_yunshu for k in _ALLNS},
+        "x_yunshu": {k: _x_yunshu for k in _ALLNS + ["responses/background"]},
         "error_envelope": {
             k: _error_envelope for k in [*_ALLNS, "responses/background"]
         },

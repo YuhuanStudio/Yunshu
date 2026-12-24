@@ -7,6 +7,7 @@
  * shown as unknown, not 0.
  */
 import type { EngineModelStatus, EngineStatus } from "./api";
+import { has, tr } from "./i18n/index.ts";
 
 export type Modality = string;
 
@@ -160,7 +161,9 @@ export function modelSamples(
       active: act?.active ?? 0,
       requests: act?.requests ?? 0,
       memGb:
-        mem?.totalBytes != null ? mem.totalBytes / 2 ** 30 : (m.size_gb ?? null),
+        mem?.totalBytes != null
+          ? mem.totalBytes / 2 ** 30
+          : (m.size_gb ?? null),
     };
   }
   return Object.keys(out).length ? out : undefined;
@@ -170,7 +173,11 @@ export type ChartMetric = "requests" | "active" | "memory";
 
 /** The loaded models' series: one line per model, from the per-model samples the poll keeps. */
 export function modelSeriesData(
-  points: readonly { at: number; gap?: true; models?: Record<string, ModelSample> }[],
+  points: readonly {
+    at: number;
+    gap?: true;
+    models?: Record<string, ModelSample>;
+  }[],
   ids: readonly string[],
   metric: ChartMetric,
 ) {
@@ -193,7 +200,6 @@ export function modelSeriesData(
       ),
     }));
 }
-
 
 /** What a non-text request measured, by counter name. */
 export const UNIT_KEYS = [
@@ -267,3 +273,8 @@ export function shownKind(model: EngineModelStatus): string {
   const a = parseActivity(model);
   return a && a.modality !== familyOfKind(model.kind) ? a.modality : model.kind;
 }
+
+/** A model kind in the page's language, the word the type filter uses. */
+export const kindLabel = (kind: string): string =>
+  // i18n-keys: models.kind.
+  has(`models.kind.${kind}`) ? tr(`models.kind.${kind}`) : kind;
