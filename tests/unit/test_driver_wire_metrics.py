@@ -39,6 +39,8 @@ def _runner(tokens):
         start=time.perf_counter(),
         abandoned=False,
         priority=0,
+        stands_since=0.0,
+        stood=0.0,
         cancel_event=None,
         processors=[],
         guide=None,
