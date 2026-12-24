@@ -210,12 +210,15 @@ def main(argv=None) -> int:
                 "preview_interval": 2,
             },
         ) as r:
-            for line in r.iter_lines():
-                events += line.startswith("data: {")
+            # a preview is one SSE line of over 1 MiB, more than iter_lines takes
+            text = "".join(r.iter_text())
+            events = text.count("data: {")
+            ended = text.rstrip().endswith("data: [DONE]")
         row = {
             "shot": "9-stream",
             "status": r.status_code,
             "events": events,
+            "done": ended,
             "s": round(time.monotonic() - t0, 2),
         }
         log.append(row)
