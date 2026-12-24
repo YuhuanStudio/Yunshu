@@ -25,13 +25,16 @@ ALL = frozenset(CLASSES)
 
 
 class Mixed:
-    def __init__(self, model: str):
+    def __init__(self, model: str, tf32: bool = False):
         import mlx.core as mx
         import mlx.nn as nn
         from kldcap import capture, exactgdn, teacher
         from mlx_vlm import load
         from transformers import AutoTokenizer
 
+        os.environ["MLX_ENABLE_TF32"] = str(
+            int(tf32)
+        )  # the teacher module sets 0; MLX reads it at the first matmul
         self.mx = mx
         self.tok = AutoTokenizer.from_pretrained(capture.tokenizer_dir(model))
         net, _ = load(model)
@@ -104,6 +107,23 @@ class Mixed:
             def __getattr__(self, name):
                 return getattr(object.__getattribute__(self, "inner"), name)
 
+        class Plain(nn.Module):
+            """A float32 module with MLX's own kernels in place of the exact patches."""
+
+            def __init__(self, inner):
+                super().__init__()
+                object.__setattr__(self, "inner", inner)
+
+            def __call__(self, *args, **kw):
+                arithmetic("stock")
+                try:
+                    return self.inner(*args, **kw)
+                finally:
+                    arithmetic("exact")
+
+            def __getattr__(self, name):
+                return getattr(object.__getattribute__(self, "inner"), name)
+
         class Rounded(nn.Module):
             """A layer whose output is rounded to bf16 (the residual stream as it is served)."""
 
@@ -120,7 +140,7 @@ class Mixed:
             def __getattr__(self, name):
                 return getattr(object.__getattribute__(self, "inner"), name)
 
-        # (class, layer) -> [(holder, name, exact module, bf16 module)]
+        # (class, layer) -> [(holder, name, exact module, bf16 module, fp32 module with MLX's kernels)]
         self.places: dict = {}
         for i, (layer, source) in enumerate(zip(self.layers, low, strict=True)):
             for cls, paths in CLASSES.items():
@@ -134,7 +154,13 @@ class Mixed:
                         )
                     if holder is not None and name in holder:
                         self.places.setdefault((cls, i), []).append(
-                            (holder, name, holder[name], Low(other[name]))
+                            (
+                                holder,
+                                name,
+                                holder[name],
+                                Low(other[name]),
+                                Plain(holder[name]),
+                            )
                         )
         self.head = [
             (h, k, h[k], Low(low_model[k]))
@@ -151,13 +177,16 @@ class Mixed:
             return type(x)(self._to(y, dtype) for y in x)
         return x
 
-    def set(self, low=(), exact_from: int | None = None) -> None:
-        """``low`` classes compute in bf16. ``exact_from``: they do so only in the layers before it, and everything after it is exact."""
+    def set(self, low=(), exact_from: int | None = None, plain=()) -> None:
+        """``low`` classes compute in bf16. ``exact_from``: they do so only in the layers before it, and everything after it is exact.
+        ``plain`` classes compute in fp32 with MLX's own kernels."""
         low = frozenset(low)
         last = len(self.layers) if exact_from is None else exact_from
         for (cls, i), spots in self.places.items():
-            for holder, name, exact, bf in spots:
-                holder[name] = bf if cls in low and i < last else exact
+            for holder, name, exact, bf, own in spots:
+                holder[name] = (
+                    bf if cls in low and i < last else own if cls in plain else exact
+                )
         for holder, name, exact, bf in self.head:
             holder[name] = bf if "head" in low and exact_from is None else exact
         self.lm.model.layers = [
@@ -208,14 +237,14 @@ class Mixed:
         return [int(t) for t in self.tok.encode(text, add_special_tokens=False)]
 
     def prompt(self, ids, cuts=(), before_span=None):
-        """(log-probs at the last position, cache). ``before_span(k, of)`` may change the arithmetic before span ``k``; it returns the dtype the state goes on in."""
+        """(log-probs at the last position, cache). ``before_span(cache, k, of)`` may change the arithmetic and the state before span ``k``."""
         mx = self.mx
         cache = self.lm.make_cache()
         edges = [0, *cuts, len(ids)]
         spans = list(zip(edges, edges[1:], strict=False))
         for k, (a, b) in enumerate(spans):
             if before_span:
-                self.cast(cache, before_span(k, len(spans)))
+                before_span(cache, k, len(spans))
             got = self.lm(mx.array([ids[a:b]]), cache=cache)
             last = self.logprobs(got)[:, -1]
             mx.eval(last, [v for c in cache for v in self._arrays(c)])

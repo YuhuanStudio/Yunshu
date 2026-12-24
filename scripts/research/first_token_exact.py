@@ -1,6 +1,7 @@
 """B-575: one short tool prompt whose first answer token swings with the way the prompt was computed. What is right, and which operation moves it?
 
     first_token_exact.py ways   --model DIR --out DIR     exact float32 against bf16, by class of operation, alone and in pairs, and what it costs (stock kernels)
+    first_token_exact.py whole  --model DIR --out DIR     the whole prompt in fp32: what may be stored in bf16, whether its end is enough, the time (whole-tf32: after it)
     first_token_exact.py sample --model DIR --out DIR     sampled answers from the exact and from the bf16 states
     first_token_exact.py suite  --model DIR --out DIR     160 tool prompts (tool_prompts.py), exact and stock bf16
     first_token_exact.py served-suite --model DIR --tree DIR --out DIR     the same prompts on a real server of TREE, cold and restored
@@ -143,10 +144,10 @@ def run_arm(m, arm, ids, cuts):
 
     from mixed_precision import ALL
 
-    def turn(k, of):
+    def turn(cache, k, of):
         last = k + 1 == of
         m.set(low if last and low != ALL else () if last else ALL)
-        return fp if last else bf
+        m.cast(cache, fp if last else bf)
 
     return m.prompt(ids, cuts, turn)
 
@@ -240,7 +241,7 @@ def ways(model: str, out: Path) -> int:
     from mlx.utils import tree_flatten
 
     for (cls, _), spots in m.places.items():
-        for _, _, exact, low in spots:
+        for _, _, exact, low, _ in spots:
             a = sum(v.nbytes for _, v in tree_flatten(exact.parameters()))
             b = sum(
                 v.nbytes
@@ -253,6 +254,179 @@ def ways(model: str, out: Path) -> int:
             here[1] += a
     print({k: v for k, v in cost.items() if k.startswith("bytes")}, flush=True)
     (out / "ways_cost.json").write_text(json.dumps(cost, indent=1))
+    print("DONE", flush=True)
+    return 0
+
+
+# ---- the price of the whole prompt in fp32 ---------------------------------------------------------------------------------------------
+
+
+def whole(model: str, out: Path, tf32: bool) -> int:
+    """The prompt in fp32 over the quantized weights: which state may be stored in bf16, whether the end alone is enough, and the time.
+
+    ``tf32``: float32 matmuls on the tensor units in their reduced precision (MLX's default). Every arm is compared with exact float32 (written by
+    the run without ``tf32``): the prompt of B-575 in 8 ways and 80 other tool prompts, each with a checkpoint in the middle."""
+    import time
+
+    import numpy as np
+    from mixed_precision import ALL, Mixed
+    from tool_prompts import prompts
+
+    m = Mixed(model, tf32=tf32)
+    mx = m.mx
+    bf, fp = mx.bfloat16, mx.float32
+    a, b = mx.random.normal((512, 512)), mx.random.normal((512, 512))
+    far = np.linalg.norm(
+        np.array(a @ b) - np.array(a).astype(np.float64) @ np.array(b)
+    ) / np.linalg.norm(np.array(a @ b))
+    print(f"float32 matmul: relative error {far:.1e} (tf32 asked: {tf32})", flush=True)
+    if (far > 1e-5) != tf32:
+        return 1
+    ids = m.ids(TOOLS, QUESTION)
+    good = [int(m.tok.encode(t, add_special_tokens=False)[0]) for t in GOOD]
+    suite = [
+        (p["id"], m.ids(p["tools"], p["question"]))
+        for p in [*prompts()[:80:2], *prompts()[80::2]]
+    ]
+    sizes = sorted(len(q) for _, q in suite)
+    print(f"{len(suite)} prompts of {sizes[0]} to {sizes[-1]} tokens", flush=True)
+
+    def kv(cache, dtype):
+        m.cast([c for c in cache if hasattr(c, "keys")], dtype)
+
+    def recurrent(cache, dtype):
+        m.cast([c for c in cache if not hasattr(c, "keys")], dtype)
+
+    def fp32(store=(), plain=True):
+        """The prompt in fp32; the state a checkpoint keeps goes through bf16 where ``store`` says so."""
+
+        def go(q, cuts):
+            m.set((), plain=("gdn",) if plain else ())
+
+            def turn(cache, k, of):
+                if "kv" in store:
+                    kv(cache, bf)
+                if "recurrent" in store:
+                    recurrent(cache, bf)
+                m.cast(cache, fp)
+
+            return m.prompt(q, cuts, turn)
+
+        return go
+
+    def low(q, cuts):
+        m.set(ALL)
+        return m.prompt(q, cuts)
+
+    def tail(n, first_low=True):
+        """bf16 up to the last ``n`` tokens, fp32 for them (or the other way round)."""
+
+        def go(q, cuts):
+            at = max(0, len(q) - n)
+            if at:
+                cuts = (*(c for c in cuts if c < at), at)
+
+            def turn(cache, k, of):
+                end = k + 1 == of
+                if end == first_low:
+                    m.set((), plain=("gdn",))
+                    m.cast(cache, fp)
+                else:
+                    m.set(ALL)
+                    m.cast(cache, bf)
+
+            return m.prompt(q, cuts, turn)
+
+        return go
+
+    arms = {
+        "exact": fp32(plain=False),
+        "bf16": low,
+        "fp32, MLX's own GDN": fp32(),
+        "the same, K/V stored in bf16": fp32(("kv",)),
+        "the same, GDN state stored in bf16": fp32(("recurrent",)),
+        "the same, both stored in bf16": fp32(("kv", "recurrent")),
+        "bf16, last 32 in fp32": tail(32),
+        "bf16, last 64 in fp32": tail(64),
+        "bf16, last 256 in fp32": tail(256),
+        "bf16, last 1024 in fp32": tail(1024),
+        "fp32, last 42 in bf16": tail(42, first_low=False),
+    }
+    if tf32:
+        arms = {
+            k: v
+            for k, v in arms.items()
+            if k in ("bf16", "fp32, MLX's own GDN", "the same, K/V stored in bf16")
+        }
+    keep = out / "whole-exact.npz"
+    truth = dict(np.load(keep)) if tf32 else {}
+    table = {}
+    for name, go in arms.items():
+        t0 = time.time()
+        mass, kl = [], {}
+        for cuts in PATTERNS:
+            p = np.exp(np.array(go(ids, cuts)[0])[0])
+            mass.append(float(p[good].sum()))
+        for pid, q in suite:
+            lp = np.array(
+                go(q, () if name == "exact" else (len(q) // 128 * 64 or 64,))[0]
+            )[0]
+            if name == "exact":
+                truth[pid] = lp
+            kl[pid] = float((np.exp(truth[pid]) * (truth[pid] - lp)).sum())
+        table[name] = dict(mass=mass, kl=kl)
+        s, big = (
+            [v for k, v in kl.items() if k.startswith(size)]
+            for size in ("short", "long")
+        )
+        print(
+            f"{name:38} mass {np.mean(mass):.3f} ({min(mass):.3f} to {max(mass):.3f})  | KL of the first token: 40 short mean {np.mean(s):.4f} median {np.median(s):.5f}, 40 long mean {np.mean(big):.4f} median {np.median(big):.5f}  ({time.time() - t0:.0f} s)",
+            flush=True,
+        )
+        (out / f"whole-{'tf32' if tf32 else 'fp32'}.json").write_text(json.dumps(table))
+    if not tf32:
+        np.savez(keep, **truth)
+    # time: whole prompts in spans of 2,048, then the short turn after a restore
+    text = [t for _, q in suite for t in q]
+    text = (text * (33000 // len(text) + 1))[:33000]
+    ways = {"bf16": (ALL, ()), "fp32": ((), ("gdn",))}
+    if not tf32:
+        ways["fp32, exact GDN"] = ((), ())
+    cost: dict = {}
+    for name, (classes, plain) in ways.items():
+        m.set(classes, plain=plain)
+        for n in (1024, 8192, 32768):
+            if n > 8192 and name == "fp32, exact GDN":
+                continue
+            mx.clear_cache()
+            mx.reset_peak_memory()
+            before = mx.get_active_memory()
+            times = []
+            for _ in range(1 if n > 8192 else 3):
+                t0 = time.perf_counter()
+                _, cache = m.prompt(text[:n], tuple(range(2048, n, 2048)))
+                times.append(time.perf_counter() - t0)
+            row = {
+                "s": round(min(times), 3),
+                "peak over the model, GB": round(
+                    (mx.get_peak_memory() - before) / 1e9, 2
+                ),
+            }
+            for tail_n in (42, 200):
+                last = []
+                for _ in range(3):
+                    t0 = time.perf_counter()
+                    got = m.logprobs(
+                        m.lm(mx.array([text[n : n + tail_n]]), cache=cache)
+                    )[:, -1]
+                    mx.eval(got, [v for c in cache for v in m._arrays(c)])
+                    last.append(time.perf_counter() - t0)
+                row[f"{tail_n} more tokens, ms"] = round(min(last) * 1e3, 1)
+            cost[f"{name}, {n}"] = row
+            print(f"{name}, {n} tokens: {row}", flush=True)
+    (out / f"whole-cost-{'tf32' if tf32 else 'fp32'}.json").write_text(
+        json.dumps(cost, indent=1)
+    )
     print("DONE", flush=True)
     return 0
 
@@ -755,7 +929,17 @@ def main() -> int:
         return serve_with_dumps(sys.argv[2:])
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "what", choices=("ways", "sample", "suite", "served", "served-suite", "read")
+        "what",
+        choices=(
+            "ways",
+            "whole",
+            "whole-tf32",
+            "sample",
+            "suite",
+            "served",
+            "served-suite",
+            "read",
+        ),
     )
     p.add_argument("--model")
     p.add_argument("--tree", type=Path)
@@ -768,6 +952,8 @@ def main() -> int:
         return read(a.out)
     if a.what == "ways":
         return ways(a.model, a.out)
+    if a.what in ("whole", "whole-tf32"):
+        return whole(a.model, a.out, a.what == "whole-tf32")
     if a.what in ("sample", "suite"):
         return (sample if a.what == "sample" else suite)(
             a.model, a.out, a.answers, a.tokens
