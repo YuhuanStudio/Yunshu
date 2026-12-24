@@ -54,10 +54,11 @@ def _png(color) -> bytes:
 
 
 def _left_half_mask() -> bytes:
-    arr = np.zeros((H, W), dtype=np.uint8)
-    arr[:, : W // 2] = 255
+    """Transparent (edited) on the left half, opaque (kept) on the right."""
+    arr = np.zeros((H, W, 4), dtype=np.uint8)
+    arr[:, W // 2 :, 3] = 255
     buf = io.BytesIO()
-    Image.fromarray(arr).save(buf, "PNG")
+    Image.fromarray(arr, "RGBA").save(buf, "PNG")
     return buf.getvalue()
 
 

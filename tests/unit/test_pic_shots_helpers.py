@@ -1,0 +1,48 @@
+"""The helpers of ``scripts/research/pic_slice0_shots.py``: the mask really is a hole, and a change outside it shows."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location(
+    "pic_slice0_shots", ROOT / "scripts" / "research" / "pic_slice0_shots.py"
+)
+shots = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(shots)
+
+
+def test_the_mask_is_a_hole_and_a_change_outside_it_is_seen():
+    mask = shots.hole_mask(64)
+    alpha = Image.open(io.BytesIO(mask)).getchannel("A")
+    assert alpha.getpixel((0, 0)) == 255 and alpha.getpixel((48, 48)) == 0
+    grey = Image.new("RGB", (64, 64), (100, 100, 100))
+    inside, outside = grey.copy(), grey.copy()
+    inside.putpixel((48, 48), (0, 0, 0))
+    outside.putpixel((1, 1), (0, 0, 0))
+    before = shots.png(grey)
+    assert shots.kept_unchanged(before, shots.png(inside), mask)
+    assert not shots.kept_unchanged(before, shots.png(outside), mask)
+    assert Image.open(io.BytesIO(shots.line_drawing(128))).getbbox()
+
+
+def test_img2img_probe_varies_seed_and_strength(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "research"))
+    import pic_img2img_probe as probe
+
+    assert [s for _, _, s in probe.SHOTS] == [None, 1.0]
+    assert len({name for name, _, _ in probe.SHOTS}) == len(probe.SHOTS)
+
+
+def test_the_speed_measurement_does_not_count_its_warmup(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "research"))
+    import pic_zimage_speed as speed
+
+    calls = []
+    out = speed.measure(lambda n, seed: calls.append((n, seed)), reps=2, steps=(4, 8))
+    assert set(out) == {"4", "8"}
+    assert calls == [(4, 1), (4, 11), (4, 12), (8, 11), (8, 12)]
