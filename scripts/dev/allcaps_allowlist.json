@@ -16,6 +16,7 @@
   "yunshu_gateway/realtime/voice.py:SAVED_PREFIX": "the id prefix of the voices API; not a tunable",
   "yunshu_gateway/guards.py:PAUSE_POLL_S": "how soon a held request goes on after a maintenance pause; not a tunable",
   "yunshu_engine/repeat_watch.py:MAX_PERIOD": "B-139: longest repeated block looked for; longer blocks occur in real text",
+  "yunshu_engine/batch_runner.py:MOVE_EVERY_S": "how often one request may change its driver: a move copies a packed row while all others wait (257 ms at 24,000 words, measured 12-24)",
   "yunshu_engine/serving/work_scheduler.py:TURN_POLL_S": "how soon a paused picture, speech reply or clip looks again whether it may go on",
   "yunshu_engine/memory_ledger.py:AGENT_TURN_S": "how long an agent's next turn is expected after a reply that called tools: 90 % of 4,889 served ones came within 541 s",
   "yunshu_engine/memory_ledger.py:SETTLE_S": "how long a short request waits for memory just freed: macOS took 1.5 GiB off the process 0.5 s after the unload (measured 12-24)",
