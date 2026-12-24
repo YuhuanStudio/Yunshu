@@ -9,7 +9,11 @@ import inspect
 import mlx.nn as nn
 import pytest
 
-from yunshu_engine.rope_scaling import SCALED_ROPE_FAMILIES, apply_rope_scaling
+from yunshu_engine.rope_scaling import (
+    SCALED_ROPE_FAMILIES,
+    apply_rope_scaling,
+    untruncate_yarn,
+)
 
 TINY = {
     "hidden_size": 64,
@@ -97,3 +101,47 @@ def test_the_loader_applies_it_after_the_model_is_built():
     assert src.index("apply_rope_scaling(model, config)") > src.index(
         "model = model_class.Model(model_config)"
     )
+
+
+def test_yarn_truncate_false_is_not_rounded():
+    """(B-279) gpt-oss's numbers: the range is 8.09..17.4, not 8..18."""
+    import math
+
+    import mlx.core as mx
+    from mlx_vlm.models.rope_utils import YarnRoPE
+
+    scaling = {
+        "rope_type": "yarn",
+        "factor": 32.0,
+        "beta_fast": 32.0,
+        "beta_slow": 1.0,
+        "truncate": False,
+        "original_max_position_embeddings": 4096,
+    }
+    model = nn.Module()
+    model.layer = nn.Module()
+    model.layer.rope = YarnRoPE(
+        64,
+        max_position_embeddings=131072,
+        base=150000,
+        scaling_factor=32.0,
+        original_max_position_embeddings=4096,
+    )
+    before = mx.array(model.layer.rope._freqs)
+    config = {"rope_scaling": scaling, "rope_theta": 150000}
+    assert untruncate_yarn(model, config) == 1
+
+    def dim(n):
+        return 64 * math.log(4096 / (n * 2 * math.pi)) / (2 * math.log(150000))
+
+    low, high = dim(32), dim(1)
+    want = []
+    for i in range(32):
+        extra = 150000 ** (2 * i / 64)
+        ramp = min(max((i - low) / (high - low), 0), 1)
+        # transformers: inv = inv_inter * (1 - f) + inv_extra * f, f = 1 - ramp
+        want.append(1 / ((1 / (32 * extra)) * ramp + (1 / extra) * (1 - ramp)))
+    got = model.layer.rope._freqs.tolist()
+    assert all(abs(g - w) / w < 1e-4 for g, w in zip(got, want, strict=True))
+    assert not mx.allclose(before, model.layer.rope._freqs)
+    assert untruncate_yarn(model, {"rope_scaling": {**scaling, "truncate": True}}) == 0

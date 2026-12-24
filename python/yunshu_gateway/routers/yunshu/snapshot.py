@@ -202,6 +202,8 @@ def _models(
                     **who,
                     "loaded": e.is_loaded,
                     "loading": e.is_loading,
+                    # what a load of it waits for now
+                    "waits_for": e.waits_for,
                     "pinned": e.is_pinned,
                     "size_gb": round(e.estimated_bytes / (1 << 30), 1),
                     "size_bytes": int(e.estimated_bytes),

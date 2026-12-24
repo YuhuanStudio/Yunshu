@@ -764,9 +764,10 @@ class LoadMixin:
             model_config.model_path = str(model_path)
 
         model = model_class.Model(model_config)
-        from .rope_scaling import apply_rope_scaling
+        from .rope_scaling import apply_rope_scaling, untruncate_yarn
 
         apply_rope_scaling(model, config)
+        untruncate_yarn(model, config)
         refuse_without_language_model(model, config)
         weights = _transform_quantized_weights(weights, config)
         weights = hooks.prepare_weights(

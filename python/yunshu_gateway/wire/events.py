@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from yunshu_engine.tool_format import TRUNCATED_REASONS
+
 MAX_TEXT_BUFFER = 1 * 1024 * 1024
 TRUNCATE_KEEP = 512 * 1024
 
@@ -46,3 +48,10 @@ class OutputState:
     matched_stop: str | None = None
     # an unfinished tool call was dropped from a cut output: the response did not end normally
     call_cut: bool = False
+
+    @property
+    def truncated(self) -> bool:
+        """The reply did not end of itself: a limit stopped it (and no stop string did), or a
+        call it was writing is not delivered. Every dialect's "cut off" ending reads this."""
+        limit = self.finish_reason in TRUNCATED_REASONS and not self.matched_stop
+        return limit or self.call_cut

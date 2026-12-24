@@ -180,6 +180,8 @@ stay minimal: they are public, and orchestrators key off their status codes.
 
 `models[].expected_back_s` is set while an agent runs the tools its last reply asked for (tools the server ran itself, such as web search, do not count): the seconds (from 600 down) in which its next turn is expected. Until then this idle model is unloaded after the other idle ones, and a background load waits instead of taking its place, so a batch on another model waits as long as an agent keeps coming back. A request of yours that needs the memory still gets it. An idle time you set yourself (`keep_alive`, `YUNSHU_MODEL_TTL_SECONDS`) counts as before.
 
+`models[].waits_for` says what a load of that model waits for now: memory, a model slot, or another model that is being loaded. The log says it when the wait begins and every 30 s. A load that gives up for lack of memory answers `503` with the reason and `Retry-After`.
+
 ```json
 {"object":"yunshu.status","version":"0.1.5","state":"running","uptime_s":17.3,
  "models":[{"id":"Qwen3.8-27B-oQ4e-mtp","kind": "vlm","loaded":true,"pinned":true}],

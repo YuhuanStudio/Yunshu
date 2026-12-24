@@ -630,6 +630,9 @@ async def summarize_history(
             got = await as_turn(guidance)
             if got is not None:
                 return cast("tuple[str, dict]", got)
+            # a turn whose text was thrown away was still charged: its tokens are shown too (B-552)
+            if thrown := getattr(as_turn, "discarded", None):
+                _add_usage(usage, thrown)
         salted = {"cache_salt": cache_salt} if cache_salt else {}
         text, u = await summarize(request, model, build(cut), ctools, **salted)
         _add_usage(usage, u)
@@ -978,22 +981,8 @@ def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
             if item.get("type") == "message"
             for part in item.get("content") or []
         ).strip()
-        if not text:
-            logger.warning(
-                "compaction: the summary as a turn gave no text (%s)", resp.status_code
-            )
-            return None
         usage = body.get("usage") or {}
-        if implausibly_short(
-            usage.get("output_tokens", 0), usage.get("input_tokens", 0)
-        ):
-            logger.warning(
-                "compaction: a %d-token summary of %d tokens is not taken",
-                usage.get("output_tokens", 0),
-                usage.get("input_tokens", 0),
-            )
-            return None
-        return text, {
+        spent = {
             "input_tokens": usage.get("input_tokens", 0),
             "output_tokens": usage.get("output_tokens", 0),
             "total_tokens": usage.get("total_tokens", 0),
@@ -1005,6 +994,15 @@ def as_next_turn(req, request: Request, items: list[dict]) -> AsTurn:
             },
             "output_tokens_details": {"reasoning_tokens": 0},
         }
+        if not text or implausibly_short(spent["output_tokens"], spent["input_tokens"]):
+            logger.warning(
+                "compaction: a %d-token summary of %d tokens is not taken",
+                spent["output_tokens"],
+                spent["input_tokens"],
+            )
+            ask.discarded = spent  # type: ignore[attr-defined]
+            return None
+        return text, spent
 
     return ask
 
