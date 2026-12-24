@@ -110,6 +110,22 @@ def mask_from_alpha(mask: bytes) -> Any:
         return ImageOps.invert(im.convert("RGBA").getchannel("A"))
 
 
+def _freeing(steps: Generator[int, None, Any]):
+    """``steps`` with MLX's buffer cache given back between two steps: what a step frees (the text encoder's and the
+    VAE's work buffers above all) otherwise stays in the process, three times the weights on an 8-bit checkpoint."""
+    try:
+        while True:
+            try:
+                t = next(steps)
+            except StopIteration as stop:
+                return stop.value
+            mx.clear_cache()
+            yield t
+    finally:
+        steps.close()
+        mx.clear_cache()
+
+
 def drive_stepped(
     call: Callable[[], Any],
     register: Callable[[Any], None],
@@ -349,7 +365,9 @@ class Qwen21ImageEngine(ImageGenEngine):
 
             restore = apply_lora(model.transformer, loras)
         try:
-            generated = yield from drive_stepped(_call, registry.register, _unregister)
+            generated = yield from _freeing(
+                drive_stepped(_call, registry.register, _unregister)
+            )
         finally:
             if restore is not None:
                 restore()

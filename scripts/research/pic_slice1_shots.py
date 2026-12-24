@@ -26,7 +26,8 @@ TURBO_STEPS = 8
 SEED = 11
 
 FOX = "a red fox sitting in fresh snow, winter forest, photograph"
-ROOM = "a bright living room with a sofa by the window"
+#: the same words for off and on; "Anime, 二次元" are the LoRA's trigger words
+ROOM = "Anime, 二次元: a bright living room with a sofa by the window"
 HOUSE = "a wooden cabin with a tree beside it, golden evening light, photograph"
 
 
@@ -40,7 +41,9 @@ def plan(turbo: bool, lora: str) -> list[dict]:
             "path": edit,
             "source": "1-text",
             "mask": True,
-            "body": {"prompt": "a large blue ball lying in the snow, photograph"},
+            "body": {
+                "prompt": "Add a large blue ball lying in the snow beside the fox"
+            },
         },
         {"name": "5-lora-off", "path": gen, "body": {"prompt": ROOM}},
         {
@@ -138,6 +141,8 @@ def main(argv=None) -> int:
                 "status": r.status_code,
                 "s": round(time.monotonic() - t0, 2),
                 "peak_gb": round(mx.get_peak_memory() / 2**30, 1),
+                "active_gb": round(mx.get_active_memory() / 2**30, 1),
+                "cache_gb": round(mx.get_cache_memory() / 2**30, 1),
             }
             log.append(row)
             print(row, flush=True)

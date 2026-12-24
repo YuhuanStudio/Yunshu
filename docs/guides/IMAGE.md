@@ -59,7 +59,8 @@ this model and answer 501 by name. Reference images are resized by mflux to a 10
 
 - **Negative prompt and guidance** (not Turbo): `negative_prompt` and `guidance_scale` above 1. A negative prompt without
   a `guidance_scale` runs at 4.0. Guidance runs the transformer twice a step.
-- **Mask**: `mask` on `/v1/images/edits`, the OpenAI convention (transparent areas are painted anew), one source image.
+- **Mask**: `mask` on `/v1/images/edits`, the OpenAI convention (transparent areas are painted anew), one source image. The prompt of an
+  edit is an instruction ("add a blue ball"): a bare description of the wanted object may leave the masked area empty.
 - **Image to image**: `denoise_strength` on an edit starts from the source instead of from noise (without it the source
   is only a reference and the picture is made from noise).
 - **ControlNet**: put `Qwen-Image-2.1-Fun-Controlnet-Union.safetensors` (7.6 GB, `alibaba-pai`, its own licence) in the
