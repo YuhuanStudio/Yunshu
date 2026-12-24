@@ -376,8 +376,12 @@ def choose(
                 )
             # no verdict of this version: the head is loaded and measured while the server is idle
             # (engine._calibrate_spec); an earlier version's "plain" is served plain until then
+            # with no verdict at all, a shape whose head was measured slower is served plain until then
+            slower = picked is None and table_loss(target_config) is not None
             if current:
                 why = " (measured earlier on this device: faster than plain decode)"
+            elif slower:
+                why = " (slower than plain decode in an earlier run: served plain, to be measured here when idle)"
             elif picked is None:
                 why = " (to be measured against plain decode when idle)"
             else:
@@ -388,7 +392,7 @@ def choose(
                 "checkpoint MTP head" + why,
                 True,
                 measured=current,
-                plain=picked == "none",
+                plain=slower or picked == "none",
             )
         run = table_loss(target_config)
         if run:

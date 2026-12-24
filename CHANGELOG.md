@@ -69,7 +69,7 @@ beside it.
 - Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
 - Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
 - Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
-- Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
+- Realtime: transcripts arrive in deltas as they are decoded (word by word while the person speaks with a Voxtral Realtime model), and a spoken reply starts with its first sentence instead of after the whole text.
 - Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
 - Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
 
@@ -137,7 +137,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
+- An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 
+- Small Qwen3.5 checkpoints whose draft head stores fp32 norms (0.8B, 2B, 9B 4-bit) no longer copy the whole output layer for every drafted token: one short request on the 2B took 15.4 GiB extra and could run a 36 GB Mac out of memory, now 0.1 GiB. Stored conversations of these models are read once more after the update.
 - A long conversation no longer keeps a copy of its cache for every turn (20 turns to 171K tokens: 82 GB before, 43 GB after).
 - Two long conversations taking turns no longer lose each other's only SSD checkpoint.
 - Under memory pressure the same memory is no longer freed again and again while it is still being written to disk.

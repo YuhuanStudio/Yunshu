@@ -96,8 +96,11 @@ def test_a_verdict_of_an_earlier_version_serves_until_this_one_measures(
         spec_calibrate, "cache_name", lambda p: f"spec_choice|ckpt|{version['now']}"
     )
     assert spec_calibrate.remembered("m") == (None, False)
-    got = _choose(NINE, tmp_path)
+    got = _choose(UNLISTED, tmp_path)
     assert got.kind == "mtp" and not got.plain and not got.measured
+    # a shape in the table of slower heads is served plain, with its head loaded for the measurement
+    got = _choose(NINE, tmp_path)
+    assert got.kind == "mtp" and got.plain and not got.measured
     spec_calibrate.store_choice("m", 60.0, 80.0)
     version["now"] = "2"
     assert spec_calibrate.remembered("m") == ("none", False)
@@ -323,3 +326,17 @@ def test_a_new_job_stops_the_pass_and_does_not_draft_when_drafting_is_off():
     assert not runner._drafting(True, threading.Event()) and mine.is_set()
     runner.drafting_off, runner.calibration_cancel = False, None
     assert runner._drafting(True, None) and not runner._drafting(False, None)
+
+
+def test_a_verdict_of_an_earlier_draft_path_is_measured_again(cache, monkeypatch):
+    """The heads with fp32 norms were measured while every readout copied the vocabulary head."""
+    from yunshu_engine.apc import fingerprint
+
+    monkeypatch.undo()
+    monkeypatch.setattr(fingerprint, "checkpoint_fingerprint", lambda p, **k: "ckpt")
+    now = spec_calibrate.cache_name("m")
+    monkeypatch.setattr(spec_calibrate, "DRAFT_PATH_REVISION", 1)
+    before = spec_calibrate.cache_name("m")
+    assert now != before
+    # ``remembered`` finds the older one by everything before the last bar
+    assert now.rsplit("|", 1)[0] == before.rsplit("|", 1)[0]

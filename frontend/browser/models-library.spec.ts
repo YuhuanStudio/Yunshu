@@ -533,9 +533,9 @@ test.describe("models library", () => {
       "data-verdict",
       "tight",
     );
-    await expect(dialog.getByTestId("fit-evict")).toContainText(
-      "org/other-idle",
-    );
+    // by its display name; the id is in the row's tooltip
+    await expect(dialog.getByTestId("fit-evict")).toContainText("other-idle");
+    await expect(dialog.getByTitle("org/other-idle")).toBeVisible();
     expect(w.calls).not.toContain("POST /v1/models/load");
     await dialog.getByRole("button", { name: "仍然載入" }).click();
     await expect

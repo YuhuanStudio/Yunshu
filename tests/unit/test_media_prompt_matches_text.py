@@ -157,6 +157,37 @@ def _conversation(seed: int) -> list[dict]:
     return messages
 
 
+# stands for a user turn that holds pictures alone, which the text render would leave out altogether
+_PICTURE = "\u00a7"
+
+
+def _as_media_turns(engine: Any, messages: list[dict]) -> list[dict]:
+    """The turns the media render writes: where the template puts a tool result's picture outside the result, it
+    follows in a user turn (B-490)."""
+    # as the media render has them: every picture part is of the kind "image"
+    named = [
+        {
+            **m,
+            "content": [
+                {"type": "image"} if p["type"] != "text" else p for p in m["content"]
+            ],
+        }
+        if isinstance(m["content"], list)
+        else m
+        for m in messages
+    ]
+    out = engine._tool_media_to_user_turn(named)
+    if out is named:
+        return messages
+    before = {id(m) for m in named}
+    return [
+        {**m, "content": [{"type": "text", "text": _PICTURE}, *m["content"]]}
+        if id(m) not in before and m["role"] == "user"
+        else m
+        for m in out
+    ]
+
+
 def _places_images(tok: Any) -> bool:
     try:
         text = tok.apply_chat_template(
@@ -209,8 +240,12 @@ def test_media_render_is_the_text_render_plus_placeholders(name):
         extra = {"tools": tools} if seed % 2 else None
         thinking = (None, True, False)[seed % 3]
         try:
+            # where the template writes a tool result's picture outside the result, the picture follows it in a user
+            # turn (B-490): the text render to compare with is that of the same turns
             text = engine._format_prompt(
-                messages, enable_thinking=thinking, template_extra=extra
+                _as_media_turns(engine, messages),
+                enable_thinking=thinking,
+                template_extra=extra,
             )
         except ValueError:
             continue  # a conversation this template does not accept at all
@@ -218,7 +253,9 @@ def test_media_render_is_the_text_render_plus_placeholders(name):
             messages, enable_thinking=thinking, template_extra=extra
         )
         assert PLACEHOLDER.search(media), seed
-        assert PLACEHOLDER.sub("", media) == PLACEHOLDER.sub("", text), seed
+        assert PLACEHOLDER.sub("", media) == PLACEHOLDER.sub("", text).replace(
+            _PICTURE, ""
+        ), seed
         checked += 1
     assert checked >= 10, checked
 

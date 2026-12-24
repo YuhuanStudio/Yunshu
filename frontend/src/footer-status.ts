@@ -8,6 +8,7 @@ import {
   prefillProgressText,
 } from "./engineView.ts";
 import { offlineCause } from "./errors.ts";
+import { pauseText } from "./pause-text.ts";
 import { has, t, tr } from "./i18n/index.ts";
 import { fixed } from "./i18n/format.ts";
 import type { EngineConnectionPhase } from "./useEngine.ts";
@@ -166,10 +167,10 @@ export function footerPills(input: FooterInput): FooterPill[] {
         ? `${first} +${loaded.length - 1}`
         : first
       : undefined,
-    tone: paused ? "warning" : "success",
+    tone: paused ? "neutral" : "success",
     dot: true,
     help: paused
-      ? t("shell.footer.engine.pausedHelp", { reason: paused.reason })
+      ? pauseText(status)
       : t("shell.footer.engine.okHelp", {
           version: status.version,
           uptime: uptimeText(status.uptime_s),
