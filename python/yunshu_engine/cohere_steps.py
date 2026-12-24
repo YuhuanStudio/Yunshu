@@ -1,5 +1,7 @@
 # Upstream (derived): Blaizzy/mlx-audio (MIT) mlx_audio/stt/models/cohere_asr_v2/cohere_asr_v2.py (v0.6.10)
 #   Model.generate, Encoder.__call__
+# Upstream (inspired): ninehills/cohere-asr-mlx (MIT) at 0fabd5f, src/cohere_asr_opt/mlx_model.py: the next decoder step
+#   is submitted before the last token is read (B-567); no code is copied
 """Cohere Transcribe 2 / Transcribe 2 Nano (``cohere_asr_v2``) as a generator, so the main LLM can decode between steps.
 
 Upstream's ``Model`` already exposes ``encode`` / ``decode`` / ``make_cache`` / ``prompt_tokens`` and a frontend; only its
@@ -86,6 +88,24 @@ def detect_language(model, memory, valid, transcript_mode: str):
     probs = mx.softmax(logits[mx.array(ids)].astype(mx.float32), axis=-1)
     best = int(mx.argmax(probs).item())  # type: ignore[arg-type]
     return LANGUAGES[best], float(probs[best].item())  # type: ignore[arg-type]
+
+
+def _greedy(model, ids, memory, valid, cache, budget: int) -> Generator[int]:
+    """The greedy tokens of one window, at most ``budget`` (the end-of-text token included, when it comes)."""
+    import mlx.core as mx
+
+    def step(ids):
+        token = mx.argmax(model.decode(ids, memory, valid, cache)[:, -1], axis=-1)
+        mx.async_eval(token)
+        return token
+
+    token = step(ids)
+    for n in range(budget):
+        following = step(token[:, None]) if n + 1 < budget else None
+        yield int(token.item())  # type: ignore[arg-type]
+        if following is None:
+            return
+        token = following
 
 
 def cohere_v2_steps(
@@ -183,14 +203,12 @@ def cohere_v2_steps(
             lambda t: model._tokenizer.decode(t, skip_special_tokens=True)
         )
         said = False
-        for _ in range(budget):
-            logits = model.decode(ids, memory, valid, cache)
-            next_token = mx.argmax(logits[:, -1], axis=-1)
-            token = int(next_token.item())  # type: ignore[arg-type]
+        # The next step is submitted before this token is read, so the GPU never waits for the loop. A step submitted
+        # behind the end-of-text token is thrown away with its cache.
+        for token in _greedy(model, ids, memory, valid, cache, budget):
             if token == model.config.eos_token_id:
                 break
             tokens.append(token)
-            ids = next_token[:, None]
             piece = pieces.new(tokens)
             if piece:
                 gap = (
