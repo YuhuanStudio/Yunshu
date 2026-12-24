@@ -272,9 +272,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return
         # Always load on the MLX executor thread — required for mlx-vlm models
         # whose weights must share the same GPU stream as compute
-        from .memory_ledger import run_load
+        from .memory_ledger import run_load, run_read
 
         try:
+            await run_read(self.prefetch_weights)
             await run_load(self._executor, self.load)
         except BaseException as exc:
             # load() failed or the start was cancelled: do NOT set _running=True, and release what the load built
@@ -487,6 +488,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     self._executor,  # type: ignore[arg-type]  # ScopedExecutor
                     lambda: None,
                 )
+        self._prefetched = None
         try:
             await self.stop()
         except Exception:  # noqa: BLE001 - the start's own error is the one the caller sees

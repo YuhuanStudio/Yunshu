@@ -1,0 +1,85 @@
+"""A load reads its weight files beside the MLX thread (``Engine.prefetch_weights``) and hands the promise over as it reads."""
+
+import asyncio
+import threading
+
+import pytest
+
+mx = pytest.importorskip("mlx.core")
+pytest.importorskip("mlx_lm")
+
+from tests.support.cpu_models import build_qwen3_dir, qwen_vocab_gguf, session_dir  # noqa: E402
+from tests.unit.test_load_reserve import GB, WEIGHTS, Mac, _open  # noqa: E402
+from yunshu_engine.memory_ledger import run_read  # noqa: E402
+
+
+def test_the_reading_thread_hands_over_what_it_read():
+    mac = Mac(40 * GB)
+    on = []
+
+    def read(handed):
+        on.append(threading.current_thread().name)
+        mac.allocate(3 * GB)
+        mac.fault(3 * GB)
+        handed(3 * GB)
+
+    async def main():
+        with _open(mac.ledger) as lease:
+            await run_read(read)
+            return lease.nbytes
+
+    assert asyncio.run(main()) == WEIGHTS - 3 * GB
+    assert on[0].startswith("yunshu-weights")
+    assert mac.ledger.committed_bytes() == 0
+
+
+def test_a_read_cancelled_while_it_runs_keeps_the_promise_until_it_ends():
+    mac = Mac(40 * GB)
+    inside, go = threading.Event(), threading.Event()
+
+    def read(handed):
+        inside.set()
+        assert go.wait(5)
+
+    async def main():
+        async def load():
+            with _open(mac.ledger):
+                await run_read(read)
+
+        task = asyncio.create_task(load())
+        await asyncio.to_thread(inside.wait, 5)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        held = mac.ledger.committed_bytes()
+        go.set()
+        await run_read(lambda handed: None)  # the queue's next: the first is over
+        return held
+
+    assert asyncio.run(main()) == WEIGHTS
+    assert mac.ledger.committed_bytes() == 0
+
+
+@pytest.mark.skipif(
+    qwen_vocab_gguf() is None,
+    reason="Qwen vocab GGUF absent: run `python -m tests.support.cpu_models`",
+)
+def test_load_takes_the_prefetched_weights_and_reads_no_file_again(monkeypatch):
+    from yunshu_engine.engine import Engine
+
+    path = build_qwen3_dir(session_dir("qwen3-load-steps"), vocab_size=151936)
+    eng = Engine(str(path))
+    handed: list[int] = []
+    reader = threading.Thread(target=eng.prefetch_weights, args=(handed.append,))
+    reader.start()  # another thread than the one that loads: the arrays must be usable there
+    reader.join(60)
+    files = list(path.glob("*.safetensors"))
+    assert sum(handed) > 0 and len(handed) == len(files)
+
+    def no_read(*a, **k):
+        raise AssertionError("a weight file was read twice")
+
+    monkeypatch.setattr(mx, "load", no_read)
+    eng.load()
+    weight = eng._model.language_model.model.layers[0].mlp.gate_proj.weight
+    mx.eval(weight * 1)  # a graph over a prefetched array, evaluated on this thread
+    assert eng._prefetched is None
