@@ -167,3 +167,21 @@ def test_controlnet_file_must_name_its_family(tmp_path):
     q.write_bytes(b"")
     assert resolve_controlnet_file([tmp_path], "qwen") == q
     assert resolve_controlnet_file([tmp_path]) == z
+
+
+def test_a_second_class_shares_modules_and_plain_attributes():
+    from yunshu_engine.qwen21_image_engine import share_components
+
+    class Base(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.layer = nn.Linear(2, 2)
+            self.prompt_cache = {}
+
+    class Controlled(Base):
+        pass
+
+    base = Base()
+    other = share_components(base, Controlled)
+    assert type(other) is Controlled and other.layer is base.layer
+    assert other.prompt_cache is base.prompt_cache

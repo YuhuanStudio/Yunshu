@@ -110,6 +110,19 @@ def mask_from_alpha(mask: bytes) -> Any:
         return ImageOps.invert(im.convert("RGBA").getchannel("A"))
 
 
+def share_components(base: Any, cls: type) -> Any:
+    """An instance of ``cls`` (an mflux model class) over every component and attribute ``base`` holds. Key by key:
+    ``Module.update`` refuses what is not a parameter (the prompt cache)."""
+    model: Any = cls.__new__(cls)  # type: ignore[call-overload]
+    nn.Module.__init__(model)
+    for key, value in base.items():
+        model[key] = value
+    model.__dict__.update(
+        {k: v for k, v in base.__dict__.items() if k not in model.__dict__}
+    )
+    return model
+
+
 def drive_stepped(
     call: Callable[[], Any],
     register: Callable[[Any], None],
@@ -262,12 +275,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         dirs = model_file_dirs(self._model_path, "controlnet", "ControlNet")
         path = resolve_controlnet_file(dirs, "qwen")
         base = self._model
-        model = QwenImage21Controlnet.__new__(QwenImage21Controlnet)
-        nn.Module.__init__(model)
-        model.update({k: v for k, v in base.items()})
-        model.__dict__.update(
-            {k: v for k, v in base.__dict__.items() if k not in model.__dict__}
-        )
+        model = share_components(base, QwenImage21Controlnet)
         model.controlnet = QwenImage21ControlNet(
             model._component_configs["transformer"]
         )
