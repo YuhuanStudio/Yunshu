@@ -645,7 +645,7 @@ DECLINES: dict[str, set[str]] = {
     "deferred_store_over_budget": INT8,
     "adoption": NO_ROOM,
     "adoption_retracted": NO_ROOM,
-    "reference_snapshot": _only(*REFERENCE, *SPLIT, *INT8),
+    "reference_snapshot": _only(*REFERENCE, *INT8),
     "reference_end": _only(*REFERENCE),
     "reference_join": _only(*REFERENCE),
     "reference_quantized": _only(*PLAIN),
@@ -668,13 +668,7 @@ RAM_ONLY = INT8
 # Known defects, each with its finding. Strict: the fix must delete the kinds it repairs.
 M1 = "SPEC-67 M1: a row served from an in-flight write shares state lists and array objects with the writer and the next row"
 M2 = "SPEC-67 M2: the SSD writer reads the very cells an adopted tip's row steps"
-KNOWN_DEFECTS: list[tuple[str, set[str], str]] = [
-    (
-        "reference_snapshot",
-        SPLIT,
-        "apc_reference.snapshot aliases the QSA tail buffer, which the row rewrites after a merge (no engine caller)",
-    ),
-]
+KNOWN_DEFECTS: list[tuple[str, set[str], str]] = []
 KNOWN = {(h, k): why for h, kinds, why in KNOWN_DEFECTS for k in kinds}
 
 
