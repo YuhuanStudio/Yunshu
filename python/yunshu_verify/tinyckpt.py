@@ -152,7 +152,7 @@ PROFILES: dict[str, dict] = {
     "qwen35_moe": {
         "source": str(paths.MODELS_SECONDARY) + "/Qwen3.5-35B-A3B-4bit",
         "hf_repo": "mlx-community/Qwen3.5-35B-A3B-4bit",
-        "revision": "1e20fd8d42",
+        "revision": "1e20fd8d42056f870933bf98ca6211024744f7ec",
         "vision": {"depth": 2},
         "logit_gain": 40.0,
         "gain_via": "final_norm",
@@ -163,7 +163,7 @@ PROFILES: dict[str, dict] = {
     "gemma3": {
         "source": str(paths.MODELS_SECONDARY) + "/gemma-3-1b-it-4bit",
         "hf_repo": "mlx-community/gemma-3-1b-it-4bit",
-        "revision": "2d44e83dc9",
+        "revision": "2d44e83dc9e80843d22fb941d3d699a0b1351aa6",
         "builder": "text",
         "logit_gain": 40.0,
         "gain_via": "final_norm",
@@ -175,7 +175,7 @@ PROFILES: dict[str, dict] = {
         "source": str(paths.MODELS_PRIMARY)
         + "/mlx-community/SmolVLM-256M-Instruct-bf16",
         "hf_repo": "mlx-community/SmolVLM-256M-Instruct-bf16",
-        "revision": "cfe1793337",
+        "revision": "cfe17933371986666073f450510d9e40d6157b13",
         "vision": {"num_hidden_layers": 2},
         "text": {"num_hidden_layers": 4},
     },
