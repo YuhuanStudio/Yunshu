@@ -73,7 +73,9 @@ def main():
     home = Path(tempfile.mkdtemp(prefix="soak-", dir=args.scratch))
     mdir = home / "models"
     mdir.mkdir()
-    for m in (args.drama, args.asr, args.chat, args.beside):
+    # the chat model may also be the one decoding beside: each model is linked and loaded once
+    models = list(dict.fromkeys((args.drama, args.asr, args.chat, args.beside)))
+    for m in models:
         (mdir / m.name).symlink_to(m.resolve())
     token = "soak-token"
     srv = Srv(
@@ -98,7 +100,7 @@ def main():
     try:
         srv.wait_ready()
         with httpx.Client(headers=headers, timeout=900) as client:
-            for m in (args.drama, args.asr, args.chat, args.beside):
+            for m in models:
                 r = client.post(f"{srv.url}/v1/models/load", json={"model": m.name})
                 if r.status_code != 200:
                     raise RuntimeError(f"load {m.name}: {r.status_code} {r.text[:300]}")
