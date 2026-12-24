@@ -234,6 +234,35 @@ def apply_adapters(
 # -- Z-Image -------------------------------------------------------------------------------------------------
 
 
+class _Creator:
+    """Stands in for mflux's ``LatentCreator.encode_image`` for one picture: ``source`` was encoded in its own slice
+    already, anything else goes to mflux."""
+
+    def __init__(self, real: Any, source: Any, encoded: mx.array) -> None:
+        self.real, self.source, self.encoded = real, source, encoded
+
+    def __call__(self, **kw: Any) -> mx.array:
+        if kw.get("image_path") is self.source:
+            return self.encoded
+        return self.real(**kw)  # type: ignore[no-any-return]
+
+
+def _in_model_precision(predict: Callable[[Any], Any]) -> Callable[[Any], Any]:
+    """mflux's ``_predict`` with the latents in the precision of the weights. Picture to picture starts from a float32
+    interpolation and mflux keeps it, which runs every step in float32 (1.64 s against 0.90 s at 1024 px)."""
+    from mflux.models.common.config.model_config import ModelConfig
+
+    def build(transformer: Any) -> Any:
+        run = predict(transformer)
+
+        def cast(*, latents: mx.array, **kw: Any) -> Any:
+            return run(latents=latents.astype(ModelConfig.precision), **kw)
+
+        return cast
+
+    return build
+
+
 def zimage_controlnet(base: Any, weights_file: str | Path, config: Any = None) -> Any:
     """mflux's Z-Image ControlNet class over the components of ``base`` (a loaded ``ZImage``), the control branch
     read from the local ``weights_file``; nothing is loaded twice and nothing is downloaded."""
@@ -350,12 +379,48 @@ def zimage_control_steps(
                 controlnet_strength=scale,
             )
 
+        branch = controlled.controlnet
+        util, vae_util = module.ZImageControlnetUtil, module.VAEUtil
+
+        class _Branch:
+            config = branch.config
+
+            def __call__(self, **kw: Any) -> Any:
+                out = branch(**kw)
+                mx.eval(out)
+                _switch_out(
+                    "control"
+                )  # the transformer's part of the step is another slice
+                return out
+
+        class _Util:
+            @staticmethod
+            def encode_controls(**kw: Any) -> Any:
+                out = util.encode_controls(**kw)
+                mx.eval(out.control_latents)
+                _switch_out("source")
+                return out
+
+        class _Vae:
+            @staticmethod
+            def decode(**kw: Any) -> Any:
+                _switch_out("decode")
+                return vae_util.decode(**kw)
+
         module.PromptEncoder = _Encoded(real, controlled.text_encoder, encoded)
+        module.ZImageControlnetUtil, module.VAEUtil = _Util, _Vae
         try:
-            with _callbacks(controlled.callbacks, _StepPause()):
+            with (
+                _method(controlled, "controlnet", _Branch()),
+                _callbacks(controlled.callbacks, _StepPause()),
+            ):
                 generated = yield from drive(call)
         finally:
-            module.PromptEncoder = real
+            module.PromptEncoder, module.ZImageControlnetUtil, module.VAEUtil = (
+                real,
+                util,
+                vae_util,
+            )
     finally:
         if restore is not None:
             restore()
@@ -396,6 +461,9 @@ def zimage_steps(
             model.transformer, ZImageLoRAMapping.get_mapping(), adapters
         )
     try:
+        if adapters:
+            mx.eval(model.transformer.parameters())
+            yield "adapters"
         # the text encoder gets a slice of its own; the call is handed what it made
         encoded = model._encode_prompts(
             prompt=prompt,
@@ -409,8 +477,8 @@ def zimage_steps(
             comfy_img2img(steps, strength) if source is not None else (steps, None)
         )
         blend: list[Any] = []
-        if mask is not None:
-            assert source is not None
+        clean = None
+        if source is not None:
             clean = LatentCreator.encode_image(
                 vae=model.vae,
                 image_path=source,
@@ -418,12 +486,15 @@ def zimage_steps(
                 width=width,
                 tiling_config=model.tiling_config,
             )
-            clean = ZImageLatentCreator.pack_latents(clean, height, width)
+            mx.eval(clean)
+            yield "source"
+        if mask is not None:
+            assert clean is not None
+            packed = ZImageLatentCreator.pack_latents(clean, height, width)
             noise = ZImageLatentCreator.create_noise(seed, height, width)
             latent_mask = _latent_mask(mask, height, width)
-            mx.eval(clean, noise, latent_mask)
-            blend = [MaskBlend(clean, noise, latent_mask)]
-            yield "source"
+            mx.eval(packed, noise, latent_mask)
+            blend = [MaskBlend(packed, noise, latent_mask)]
 
         decode = model._decode_latents
 
@@ -444,12 +515,19 @@ def zimage_steps(
                 image_strength=image_strength,
             )
 
+        real_encode = LatentCreator.encode_image
+        if clean is not None:
+            LatentCreator.encode_image = _Creator(real_encode, source, clean)  # type: ignore[method-assign]
         with (
             _method(model, "_encode_prompts", lambda **_kw: encoded),
+            _method(model, "_predict", _in_model_precision(model._predict)),
             _method(model, "_decode_latents", decode_in_its_own_slice),
             _callbacks(model.callbacks, *blend, _StepPause()),
         ):
-            generated = yield from drive(call)
+            try:
+                generated = yield from drive(call)
+            finally:
+                LatentCreator.encode_image = staticmethod(real_encode)  # type: ignore[assignment]
     finally:
         if restore is not None:
             restore()

@@ -154,10 +154,26 @@ def test_comfy_strength_runs_the_asked_steps():
 def test_picture_to_picture_follows_the_source_more_at_low_strength(model):
     low = _run(model, source=_source(), strength=0.2)
     high = _run(model, source=_source(), strength=0.9)
-    assert len(low[1]) == len(high[1]) == 5  # the asked steps both times
+    assert len(low[1]) == len(high[1]) == 6  # encoded, source, the asked steps, decode
     assert not mx.array_equal(low[2], high[2])
     zero, yields, _ = _run(model, source=_source(), strength=0.0)
     assert yields == [] and zero.tobytes() == _source().tobytes()
+
+
+def test_picture_to_picture_runs_in_the_weights_precision(model):
+    seen = set()
+    inner = type(model.transformer).__call__
+
+    def spy(self, *a, **kw):
+        seen.add(kw["x"].dtype)
+        return inner(self, *a, **kw)
+
+    type(model.transformer).__call__ = spy
+    try:
+        _run(model, source=_source(), strength=0.5)
+    finally:
+        type(model.transformer).__call__ = inner
+    assert seen == {ModelConfig.precision}
 
 
 def test_a_mask_keeps_the_rest_pixel_for_pixel(model):
@@ -274,7 +290,17 @@ def test_controlnet_shares_the_model_and_reads_a_local_file(model, tmp_path):
                 return stop.value, yields
 
     steered, yields = run(1.0)
-    assert yields == ["encoded", 0, 1, 2]
+    assert yields == [
+        "encoded",
+        "source",
+        "control",
+        0,
+        "control",
+        1,
+        "control",
+        2,
+        "decode",
+    ]
     off, _ = run(0.0)
     assert steered.tobytes() != off.tobytes()
     assert off.tobytes() == _run(model)[0].tobytes()
