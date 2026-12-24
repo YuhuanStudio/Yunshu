@@ -1,6 +1,15 @@
 import { useState } from "react";
-import { Button, FileDropzone } from "@yuhuanowo/yunui";
-import { Archive } from "lucide-react";
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  FileDropzone,
+} from "@yuhuanowo/yunui";
+import { SettingRow } from "@yuhuanowo/yunui/patterns";
+import { Archive, Download, Upload } from "lucide-react";
 import { t } from "./i18n/index.ts";
 import { SectionCard } from "./ui";
 import {
@@ -31,11 +40,11 @@ type Backups = Record<string, Backup>;
 
 export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
   const [candidate, setCandidate] = useState<Backups | null>(null);
-  const [previewItems, setPreviewItems] = useState<{
-    added: string[];
-    replaced: string[];
-  }>({ added: [], replaced: [] });
-  const [message, setMessage] = useState("");
+  const [items, setItems] = useState<
+    { scope: string; name: string; replaced: boolean }[]
+  >([]);
+  const [message, setMessage] = useState<{ error: boolean; text: string }>();
+  const failed = (text: string) => setMessage({ error: true, text });
   async function stored(scope: string) {
     const found = await readStoredLibrary(scope);
     if (!found?.complete) throw Error();
@@ -99,9 +108,9 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
           { type: "application/json" },
         ),
       );
-      setMessage("");
+      setMessage(undefined);
     } catch {
-      setMessage(t("settings.backup.failed"));
+      failed(t("settings.backup.failed"));
     }
   }
   async function preview(file: File) {
@@ -118,8 +127,7 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
             : null;
       if (!services) throw Error();
       const backups: Backups = Object.create(null);
-      const added: string[] = [],
-        replaced: string[] = [];
+      const found: typeof items = [];
       for (const service of services) {
         const scope = service.scope;
         if (
@@ -166,14 +174,14 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
         if (new Set(incoming.map((x) => x.key)).size !== incoming.length)
           throw Error();
         for (const x of incoming)
-          (existing.has(x.key) ? replaced : added).push(`${scope}: ${x.name}`);
+          found.push({ scope, name: x.name, replaced: existing.has(x.key) });
         backups[scope] = { library, defaults };
       }
-      setPreviewItems({ added, replaced });
+      setItems(found);
       setCandidate(backups);
-      setMessage("");
+      setMessage(undefined);
     } catch {
-      setMessage(t("settings.backup.invalid"));
+      failed(t("settings.backup.invalid"));
     }
   }
   async function restore() {
@@ -231,60 +239,100 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
         }
       }
       setCandidate(null);
-      setMessage(t("settings.backup.done"));
+      setMessage({ error: false, text: t("settings.backup.done") });
     } catch {
-      setMessage(t("settings.backup.failed"));
+      failed(t("settings.backup.failed"));
     }
   }
+  const replaced = items.filter((x) => x.replaced).length,
+    services = new Set(items.map((x) => x.scope)).size;
   return (
     <SectionCard
       icon={Archive}
       title={t("settings.backup.title")}
       description={t("settings.backup.help")}
-      bodyClassName="px-4 pb-4"
+      bodyClassName="px-4 pb-1"
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="secondary" onClick={() => void download()}>
-          {t("settings.backup.export")}
-        </Button>
-        <FileDropzone
-          accept="application/json,.json"
-          onFiles={(files) => files[0] && void preview(files[0])}
-          className="w-auto min-h-0 px-3 py-2 text-sm"
+      <SettingRow
+        divider={false}
+        title={t("settings.backup.export")}
+        description={t("settings.backup.exportHelp")}
+        control={
+          <Button size="sm" variant="secondary" onClick={() => void download()}>
+            <Download size={13} />
+            {t("settings.backup.exportAction")}
+          </Button>
+        }
+      />
+      <SettingRow
+        divider={false}
+        title={t("settings.backup.restoreTitle")}
+        description={t("settings.backup.restoreHelp")}
+        control={
+          <FileDropzone
+            accept="application/json,.json"
+            onFiles={(files) => files[0] && void preview(files[0])}
+            className="btn btn-secondary btn-sm h-[34px] w-fit flex-row gap-1.5 border border-solid px-3 py-0"
+          >
+            <Upload size={13} />
+            {t("settings.backup.choose")}
+          </FileDropzone>
+        }
+      />
+      {message && (
+        <Alert
+          className="mb-3 mt-1"
+          variant={message.error ? "error" : "success"}
         >
-          {t("settings.backup.choose")}
-        </FileDropzone>
-      </div>
-      {candidate && (
-        <div className="mt-4 space-y-3 break-words text-sm">
-          <p>
+          {message.text}
+        </Alert>
+      )}
+      <Dialog open={!!candidate} onOpenChange={(o) => !o && setCandidate(null)}>
+        <DialogContent className="max-w-lg" data-testid="backup-preview">
+          <DialogTitle>{t("settings.backup.confirmTitle")}</DialogTitle>
+          <DialogDescription>
             {t("settings.backup.preview", {
-              added: previewItems.added.length,
-              replaced: previewItems.replaced.length,
+              added: items.length - replaced,
+              replaced,
             })}
-          </p>
-          <p>
-            {t("settings.backup.added")}: {previewItems.added.join(", ") || "—"}
-          </p>
-          <p>
-            {t("settings.backup.replaced")}:{" "}
-            {previewItems.replaced.join(", ") || "—"}
-          </p>
-          <div className="flex gap-2">
-            <Button onClick={() => void restore()}>
-              {t("settings.backup.restore")}
-            </Button>
-            <Button variant="ghost" onClick={() => setCandidate(null)}>
+          </DialogDescription>
+          <ul className="mt-4 max-h-72 divide-y divide-border overflow-y-auto text-sm">
+            {items.map((x, i) => (
+              <li key={i} className="flex items-baseline gap-4 py-2">
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate" title={x.name}>
+                    {x.name || t("settings.backup.untitled")}
+                  </span>
+                  {services > 1 && (
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {x.scope}
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {t(
+                    x.replaced
+                      ? "settings.backup.replaced"
+                      : "settings.backup.added",
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setCandidate(null)}
+            >
               {t("settings.backup.cancel")}
             </Button>
+            <Button size="sm" onClick={() => void restore()}>
+              {t("settings.backup.restore")}
+            </Button>
           </div>
-        </div>
-      )}
-      {message && (
-        <p role="status" className="mt-3 text-sm">
-          {message}
-        </p>
-      )}
+        </DialogContent>
+      </Dialog>
     </SectionCard>
   );
 }
