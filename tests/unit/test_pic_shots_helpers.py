@@ -46,3 +46,14 @@ def test_the_speed_measurement_does_not_count_its_warmup(monkeypatch):
     out = speed.measure(lambda n, seed: calls.append((n, seed)), reps=2, steps=(4, 8))
     assert set(out) == {"4", "8"}
     assert calls == [(4, 1), (4, 11), (4, 12), (8, 11), (8, 12)]
+
+
+def test_slice1_plan(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "research"))
+    import pic_slice1_shots as s1
+
+    base = [s["name"] for s in s1.plan(False, "a")]
+    turbo = [s["name"] for s in s1.plan(True, "a")]
+    assert "4-controlnet" in base and "4-controlnet" not in turbo
+    for names in (base, turbo):
+        assert names.index("5-lora-off") < names.index("7-lora-off-again")
