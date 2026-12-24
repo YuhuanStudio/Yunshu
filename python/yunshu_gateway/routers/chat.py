@@ -28,7 +28,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine.exceptions import ServingPausedError
-from yunshu_engine.memory_admission import MemoryBusyError
+from yunshu_engine.memory_admission import MemoryAdmissionError, MemoryBusyError
 from yunshu_engine.output_limits import (
     SOURCE_REQUEST,
 )
@@ -486,6 +486,11 @@ async def _prepare_vlm_chat(
         if manager is not None and manager.resolve_model_id(req.model or "") is None:
             raise HTTPException(
                 status_code=404, detail=f"Model '{req.model}' not found"
+            )
+        if isinstance(load_error, MemoryAdmissionError):  # it never fits
+            raise HTTPException(
+                status_code=507,
+                detail=f"Model '{req.model}' cannot be served: {load_error}",
             )
         if load_error is not None:
             raise HTTPException(

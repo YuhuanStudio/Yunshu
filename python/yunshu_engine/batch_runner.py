@@ -2659,6 +2659,7 @@ class BatchRunner(SliceHost):
             logger.warning("Memory admission: request refused (%s)", decision.detail)
             if (load := getattr(job, "load", None)) is not None:
                 load.short = getattr(decision, "short_bytes", 0)
+                load.first = int(job.mem_est * (1 + ESTIMATE_MARGIN))
             if getattr(decision, "busy", False):
                 raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
             if decision.limit_bytes is None:
@@ -2676,6 +2677,8 @@ class BatchRunner(SliceHost):
                 or BatchRunner._promised_bytes(self, running, job) > 0,
             )
         load = getattr(job, "load", None)
+        if load is not None:
+            load.first = int(job.mem_est * (1 + ESTIMATE_MARGIN))
         if decision.admit:
             if load is not None:
                 load.says(None)

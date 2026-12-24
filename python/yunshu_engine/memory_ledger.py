@@ -124,6 +124,7 @@ class LoadLease(Lease):
         # an unload needs, so nobody else could. False: there is none.
         self.more_room: Callable[[int], Awaitable[bool]] | None = None
         self.short = 0  # what its test request lacked when it was refused
+        self.first = 0  # what its test request needs in all
         # what the load waits for (None: nothing), for the status and the log
         self.says = says
 

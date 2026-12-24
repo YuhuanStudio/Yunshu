@@ -292,6 +292,7 @@ def _loads(mac, monkeypatch, *, needs=2 * GB, busy=False):
         async def _generate_vlm_runner_text(self, *a, **k):
             tests.append(mac.used)
             load = memory_ledger.current_load.get()
+            load.first = needs
             if busy:  # it waited its 120 s beside running work
                 raise MemoryBusyError("waited 120 s for memory", 5)
             if (short := needs - (CEILING - mac.used)) > 0:
@@ -329,13 +330,61 @@ async def _four(mac, model="new"):
     )
 
 
-def test_what_the_first_request_needs_goes_before_the_files_are_read(mac, monkeypatch):
+def test_two_models_that_fit_stay_both(mac, monkeypatch):
+    """1.4 GiB are left beside both, and the first request needs 0.6 (H97 S1)."""
+    mac.add("old", 10 * GB + GB // 2)
+    reads, tests = _loads(mac, monkeypatch, needs=6 * GB // 10)
+    assert all(isinstance(e, Engine) for e in asyncio.run(_four(mac)))
+    assert mac.gone == [] and reads == [[]] and len(tests) == 1
+
+
+def test_what_the_first_request_lacks_goes_with_the_weights_in_memory(mac, monkeypatch):
     """The model was read twice: 4.7 GiB for nothing (gpuq 1224-061655)."""
     mac.add("small", 5 * GB)
     mac.add("big", 6 * GB)
     reads, tests = _loads(mac, monkeypatch)
     assert all(isinstance(e, Engine) for e in asyncio.run(_four(mac)))
-    assert reads == [["small"]] and len(tests) == 1
+    assert reads == [[]] and len(tests) == 2 and mac.gone == ["small"]
+
+
+def test_no_file_is_read_for_a_load_that_cannot_get_its_room(mac, monkeypatch):
+    """An idle voice session holds the place. Asked three times, 36 GiB were read three times (H97 S2)."""
+    held = mac.add("held", 11 * GB)
+    reads, _ = _loads(mac, monkeypatch)  # 1 GiB left beside it, 2 needed
+
+    async def main():
+        said = []
+        with lease_scope():
+            mac.manager.hold_loaded(held)
+            for _ in range(3):
+                try:
+                    await contextvars.Context().run(
+                        asyncio.create_task, mac.manager.get_engine("new")
+                    )
+                except MemoryBusyError as e:
+                    said.append(e)
+        assert len(said) == 3 and len(reads) == 1  # what it needs was not known before
+        assert "'held'" in str(said[1]) and said[1].retry_after_s > 0
+        await mac.manager.get_engine("new")  # the session is over
+        assert mac.gone == ["held"] and len(reads) == 2
+
+    asyncio.run(main())
+
+
+def test_not_even_once_when_the_least_does_not_fit(mac, monkeypatch):
+    held = mac.add("held", 11 * GB + 3 * GB // 4)
+    reads, _ = _loads(mac, monkeypatch)
+
+    async def main():
+        with lease_scope():
+            mac.manager.hold_loaded(held)
+            with pytest.raises(MemoryBusyError, match="'held'"):
+                await contextvars.Context().run(
+                    asyncio.create_task, mac.manager.get_engine("new")
+                )
+
+    asyncio.run(main())
+    assert reads == []
 
 
 def test_a_first_request_that_needs_more_than_expected_takes_it_with_the_weights_in_memory(
@@ -345,11 +394,11 @@ def test_a_first_request_that_needs_more_than_expected_takes_it_with_the_weights
     for i in range(3):
         mac.add(f"idle{i}", (3 + i) * GB if i else 3 * GB)
     mac.manager._entries["idle2"].estimated_bytes  # noqa: B018
-    # 12 GiB of others: the 1.5 GiB expected need idle0 gone, the 4 GiB it really needs one more
+    # 12 GiB of others and nothing left: the smallest that gives 4 goes, the others stay
     reads, tests = _loads(mac, monkeypatch, needs=4 * GB)
     assert all(isinstance(e, Engine) for e in asyncio.run(_four(mac)))
     assert len(reads) == 1 and len(tests) == 2
-    assert len(mac.gone) == 2 and mac.manager.loaded_count == 2
+    assert mac.gone == ["idle1"] and mac.manager.loaded_count == 3
 
 
 def test_a_first_request_that_waited_in_vain_unloads_nothing(mac, monkeypatch):
@@ -363,11 +412,23 @@ def test_a_first_request_that_waited_in_vain_unloads_nothing(mac, monkeypatch):
     assert mac.gone == []
 
 
-def test_a_load_that_can_never_serve_a_request_says_so_to_all(mac, monkeypatch):
+@pytest.mark.parametrize("others", [0, 6])
+def test_a_load_that_can_never_serve_a_request_says_so_to_all(mac, monkeypatch, others):
+    """13 of 16 GiB beside 4 of weights: with other models loaded it was "try again" (H97 S3)."""
+    from yunshu_gateway.registry import EngineRegistry
+
+    if others:
+        mac.add("other", others * GB)
     reads, _ = _loads(mac, monkeypatch, needs=13 * GB)
     said = asyncio.run(_four(mac))
     assert {type(e) for e in said} == {MemoryAdmissionError} and len(reads) == 1
-    assert "leaves no memory for a request" in str(said[0])
+    assert "leaves no memory for a request" in str(said[0]) and mac.gone == []
+    with pytest.raises(MemoryAdmissionError, match="even without the other models"):
+        asyncio.run(mac.manager.get_engine("new"))
+    assert len(reads) == 1  # known by now
+    registry = object.__new__(EngineRegistry)
+    registry.model_manager = SimpleNamespace(resolve_model_id=str)
+    assert registry.resolution_error("new", said[0]).status_code == 507
 
 
 @pytest.mark.parametrize("who", ["agent", "in use", "idle"])
@@ -396,6 +457,26 @@ def test_a_batch_does_not_read_a_model_there_is_no_room_for(mac, monkeypatch, wh
         with pytest.raises(MemoryBusyError) as e:
             asyncio.run(main())
         assert e.value.retry_after_s > 0 and reads == [] and mac.gone == []
+
+
+def test_a_batchs_load_takes_no_model_an_agent_is_expected_back_at(mac, monkeypatch):
+    """Inside the load, too: its first request needs more than the 1.5 GiB asked for before (H97, the defect nobody saw)."""
+    mac.add("agents", 9 * GB)
+    mac.manager.note_reply("agents", 9_000, goes_on=True)
+    reads, _ = _loads(mac, monkeypatch, needs=4 * GB)
+
+    async def main():
+        token = current_priority.set(-1)
+        try:
+            await mac.manager.get_engine("new")
+        finally:
+            current_priority.reset(token)
+
+    with pytest.raises(MemoryBusyError, match="'agents'"):
+        asyncio.run(main())
+    assert len(reads) == 1 and mac.gone == []
+    asyncio.run(mac.manager.get_engine("new"))  # a person may
+    assert mac.gone == ["agents"]
 
 
 # --- whose model it is -------------------------------------------------------------------------------------------

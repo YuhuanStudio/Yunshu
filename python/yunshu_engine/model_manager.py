@@ -80,6 +80,8 @@ LEAST_LOSS_MODELS = 10  # all sets of so many are tried
 # What a model that writes text needs beside its weights for a first short request. Measured for the load's own test request:
 # 0.59 GiB (Qwen3.5-0.8B), 1.17 (2B), about 1.3 (9B, from its workspace probe).
 FIRST_REQUEST_BYTES = int(1.5 * GIB)
+# The least of these: a person's load is not kept waiting for more before anybody knows what this model needs.
+FIRST_REQUEST_LEAST = GIB // 2
 
 
 logger = logging.getLogger(__name__)
@@ -385,6 +387,9 @@ class ModelEntry:
     is_loaded: bool = False
     load_error: str | None = None
     load_refusal: MemoryAdmissionError | None = None  # the last load failed for memory
+    first_bytes: int = (
+        0  # what its first request needed, known since a load of it (0: not yet)
+    )
     load_time: float = (
         0.0  # monotonic timestamp when model was loaded (for /models endpoint)
     )
@@ -906,7 +911,7 @@ class ModelManager:
     async def _more_room(self, entry: ModelEntry, short: int) -> bool:
         """``LoadLease.more_room`` for a load of ``entry``, whose caller holds ``self._lock``: its weights are in memory and its
         test request lacks ``short`` bytes. Background work: no model an agent is expected back at. ``MemoryBusyError`` when
-        the others stay for now, False when there is no other."""
+        the others stay for now, False when all of them would not be enough."""
         self._end_if_given_up(entry)
         order = self._eviction_order(exclude_model_id=entry.model_id)
         if POLICY.is_background(current_priority.get()):
@@ -925,7 +930,7 @@ class ModelManager:
             )
             return True
         now, later, names = self._other_models((f"model:{entry.model_id}", None))
-        if now + later:
+        if now + later >= short:  # else it never fits, and "again later" would be wrong
             raise MemoryBusyError(
                 f"'{entry.model_id}' leaves no memory for a request, {short / GIB:.2f} GiB more must be free; other models "
                 f"hold it ({names})",
@@ -1070,7 +1075,12 @@ class ModelManager:
                     gpu_work(),
                 ):
                     load.more_room = functools.partial(self._more_room, entry)
-                    engine = await self._create_and_load_engine(entry, engine_config)
+                    try:
+                        engine = await self._create_and_load_engine(
+                            entry, engine_config
+                        )
+                    finally:
+                        entry.first_bytes = load.first or entry.first_bytes
 
                 if model_id in self._cancelled_loads:
                     await engine.stop()
@@ -1551,18 +1561,23 @@ class ModelManager:
                 entry.model_id,
                 short / GIB,
             )
-        # Its first request needs room as well: what goes for it goes before the files are read, not after.
-        first = FIRST_REQUEST_BYTES if entry.model_type.needs_kv else 0
-        freed = sum(e.estimated_bytes for e in victims)
-        lacks = self._ledger.load_shortfall(entry.estimated_bytes + first - freed)
-        if first and lacks > 0:
+        lacks = self._first_request_lacks(entry, background, victims)
+        if lacks > 0:
             rest = [e for e in kept if e not in victims]
-            if some := self._spare(rest, lacks, must=True):
-                victims += some
-            elif background and self._other_models(None)[1]:
-                return "other models hold the memory its first request needs"
-            elif background and self._agent_away(entry.model_id):
-                return "an agent's next turn needs the memory"
+            if background:
+                if some := self._spare(rest, lacks, must=True):
+                    victims += some
+                elif self._other_models(None)[1]:
+                    return "other models hold the memory its first request needs"
+                elif self._agent_away(entry.model_id):
+                    return "an agent's next turn needs the memory"
+            elif (idle := sum(e.estimated_bytes for e in rest)) < lacks:
+                # no file is read for a model that could not be used. (Idle ones go inside the load, for what is really missing.)
+                _, later, names = self._other_models(None)
+                if lacks <= idle + later:
+                    wait.ours = wait.memory = True
+                    return f"its first request needs {lacks / GIB:.2f} GiB more, which other models hold ({names})"
+                self._refuse_if_never(entry, idle + later)
         ending = [e for e in victims if e in paused]
         if ending:
             for e in ending:
@@ -1598,6 +1613,32 @@ class ModelManager:
                 await asyncio.wait_for(
                     self._loading_events[others[0]].wait(), ROOM_POLL_S
                 )
+
+    def _first_request_lacks(
+        self, entry: ModelEntry, background: bool, victims: list[ModelEntry]
+    ) -> int:
+        """Bytes missing for the first request of ``entry`` beside its weights once ``victims`` are gone. Unknown before its
+        first load: background work then asks for what most models need, a person's load for the least any needs."""
+        if not entry.model_type.needs_kv:
+            return 0
+        guess = FIRST_REQUEST_BYTES if background else FIRST_REQUEST_LEAST
+        freed = sum(e.estimated_bytes for e in victims)
+        need = entry.estimated_bytes + (entry.first_bytes or guess) - freed
+        return self._ledger.load_shortfall(need)
+
+    def _refuse_if_never(self, entry: ModelEntry, others: int) -> None:
+        """``MemoryAdmissionError`` when the models' limit has no room for ``entry`` and its first request, even without the
+        ``others``. What other programs hold is not judged here, they may give it back."""
+        limit = self._ledger.ceiling_free()
+        if limit is None or not entry.first_bytes:
+            return
+        room = limit + others + self._ledger.evictable_bytes()
+        need = entry.estimated_bytes + entry.first_bytes
+        if need > room:
+            raise MemoryAdmissionError(
+                f"'{entry.model_id}' needs {need / GIB:.1f} GiB with its first request, and the memory limit leaves "
+                f"{room / GIB:.1f} GiB for it even without the other models"
+            )
 
     async def _wait_for_room(
         self, entry: ModelEntry, wait: _RoomWait, why: str

@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from yunshu_engine import settings
 from yunshu_engine.engine_protocols import ModelPool
 from yunshu_engine.exceptions import ServingPausedError
-from yunshu_engine.memory_admission import MemoryBusyError
+from yunshu_engine.memory_admission import MemoryAdmissionError, MemoryBusyError
 from yunshu_engine.model_manager import ModelManager
 
 logger = logging.getLogger(__name__)
@@ -121,6 +121,8 @@ class EngineRegistry:
         manager = self.model_manager
         if manager is None or manager.resolve_model_id(model_id) is None:
             return HTTPException(404, f"Model '{model_id}' not found")
+        if isinstance(exc, MemoryAdmissionError):  # it never fits: no "try again"
+            return HTTPException(507, f"Model '{model_id}' cannot be served: {exc}")
         why = f": {exc}" if isinstance(exc, MemoryError) else "; see the server log"
         return HTTPException(503, f"Model '{model_id}' failed to load{why}")
 
