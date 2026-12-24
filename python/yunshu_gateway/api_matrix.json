@@ -3928,17 +3928,14 @@
      "probe": "conversation"
     },
     "responses/background": {
-     "s": "partial",
-     "why": "conversation with background=true is not driven by a test",
-     "kind": "untested",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/routers/responses.py",
        "conversation"
       ]
-     ]
+     ],
+     "probe": "conversation"
     }
    }
   },
@@ -4917,6 +4914,161 @@
     }
    }
   },
+  "cache_salt": {
+   "what": "cache_salt separates the prefix cache between users of one server",
+   "fields": {
+    "c": [
+     "cache_salt"
+    ],
+    "r": [
+     "cache_salt"
+    ],
+    "m": [
+     "cache_salt"
+    ],
+    "p": [
+     "cache_salt"
+    ]
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "chat/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/openai_chat.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "responses/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "responses/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "responses/background": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/responses.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_a_background_response_keeps_the_salt"
+      ]
+     ]
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "messages/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/anthropic.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "completions/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    },
+    "completions/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/parsers/completions.py",
+       "\"cache_salt\": req.cache_salt or None"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_cache_salt.py",
+       "test_every_api_hands_the_salt_to_the_engine"
+      ]
+     ]
+    }
+   }
+  },
   "cache_control": {
    "what": "cache_control breakpoints (system blocks, content blocks, top-level) become KV cache breakpoints; usage splits creation / read",
    "fields": {
@@ -5661,19 +5813,23 @@
    ],
    "cells": {
     "chat/nonstream": {
-     "s": "partial",
-     "why": "service_tier is accepted but not echoed in the completion (OpenAI returns the tier used)",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/chat.py",
+       "\"service_tier\": \"default\""
+      ]
+     ],
      "probe": "service_tier_echo"
     },
     "chat/stream": {
-     "s": "partial",
-     "why": "service_tier is accepted but not echoed in the completion (OpenAI returns the tier used)",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/chat.py",
+       "\"service_tier\": \"default\""
+      ]
+     ],
      "probe": "service_tier_echo"
     },
     "responses/nonstream": {
@@ -5681,7 +5837,7 @@
      "ev": [
       [
        "python/yunshu_gateway/wire/responses_dialect.py",
-       "req.service_tier"
+       "\"service_tier\": \"default\""
       ]
      ],
      "probe": "service_tier_echo"
@@ -5691,7 +5847,7 @@
      "ev": [
       [
        "python/yunshu_gateway/wire/responses_dialect.py",
-       "req.service_tier"
+       "\"service_tier\": \"default\""
       ]
      ],
      "probe": "service_tier_echo"
@@ -5701,25 +5857,29 @@
      "ev": [
       [
        "python/yunshu_gateway/wire/responses_dialect.py",
-       "req.service_tier"
+       "\"service_tier\": \"default\""
       ]
      ],
      "probe": "service_tier_echo"
     },
     "messages/nonstream": {
-     "s": "partial",
-     "why": "service_tier is accepted but usage.service_tier is not returned",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/anthropic.py",
+       "\"service_tier\": \"standard\""
+      ]
+     ],
      "probe": "service_tier_echo"
     },
     "messages/stream": {
-     "s": "partial",
-     "why": "service_tier is accepted but usage.service_tier is not returned",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/anthropic.py",
+       "\"service_tier\": \"standard\""
+      ]
+     ],
      "probe": "service_tier_echo"
     },
     "completions/nonstream": {
@@ -6250,17 +6410,14 @@
      "probe": "x_yunshu"
     },
     "responses/background": {
-     "s": "partial",
-     "why": "stored background responses carry no x_yunshu object (checked: absent on the polled response)",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
        "python/yunshu_gateway/x_yunshu.py",
        "x_yunshu"
       ]
-     ]
+     ],
+     "probe": "x_yunshu"
     },
     "messages/nonstream": {
      "s": "engaged",
@@ -7229,5 +7386,5 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 52
+ "gap_budget": 46
 }

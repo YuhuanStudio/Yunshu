@@ -23,8 +23,16 @@ def machine(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "platform", "darwin")
     calls: list[tuple[str, ...]] = []
 
+    gone: set = set()  # booted out: no longer listed until a bootstrap
+
     def launchctl(*args):
         calls.append(args)
+        if args[0] == "bootout":
+            gone.add(args[1])
+        elif args[0] == "bootstrap":
+            gone.clear()
+        elif args[0] == "print" and args[1] in gone:
+            return subprocess.CompletedProcess(args, 113, "", "")
         return subprocess.CompletedProcess(args, 0, "state = running\npid = 1\n", "")
 
     monkeypatch.setattr(service, "_launchctl", launchctl)

@@ -18,6 +18,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -53,14 +54,46 @@ SWAP_GROWTH_BYTES = 512 << 20
 SWAP_WINDOW_S = 60.0
 
 
+# Compressing this much and getting it back costs well under a second (12-23: 43 GB came back in 16.6 s), so nothing is
+# ended or unloaded for less.
+COMPRESS_FREELY_BYTES = 2 * GIB
+
+
 @dataclass(frozen=True)
 class HostMemory:
+    """One reading of this Mac's memory. ``room`` is the one answer to "how much may something new take"; everything
+    that asks goes through it."""
+
     total: int
+    # what macOS hands out when it has to: free pages, and memory programs hold but have not used for a moment (it is
+    # compressed then). Our own idle model is such memory too
     available: int
     swap_used: int
     level: int = LEVEL_NORMAL
-    # bytes no program holds: ``available`` without the idle (inactive) memory of programs. None: not read
+    # the part of it no program holds (free, file cache, purgeable). None: not read
     unclaimed: int | None = None
+    # our own MLX memory while the GPU rests (``own_idle_bytes``). A part of it is in ``available``: 40 % a minute after
+    # the last request, more as time goes on, and the kernel does not say how much
+    own_idle: int = 0
+
+    def room(self, *, squeeze: bool) -> int:
+        """Bytes something new may take. ``squeeze``: a person waits for it (a request and its chunks, a model load), so
+        macOS may compress what nobody uses at the moment, as it does for any program. False for work that can wait
+        (jobs beside the server): it takes only what nobody holds."""
+        if squeeze:
+            return max(0, self.available)
+        if self.unclaimed is None:
+            return self.without_ours()
+        return max(0, min(self.available, self.unclaimed))
+
+    def without_ours(self) -> int:
+        """The part of ``room(squeeze=True)`` that is there without compressing our own idle model. At least: what is ours
+        in ``available`` is not known, so all of it is taken off. Never a reason to let a person wait; it says when
+        something of ours should go instead (``MemoryLedger.go_for``)."""
+        rest = max(0, self.available - self.own_idle)
+        if self.unclaimed is None:
+            return rest
+        return max(rest, min(self.available, self.unclaimed))
 
 
 def default_reserve_bytes(total: int) -> int:
@@ -203,6 +236,24 @@ def unclaimed_bytes() -> int | None:
     return int(free + stats.external_page_count + stats.purgeable_count) * page
 
 
+def own_idle_bytes() -> int:
+    """Our own MLX memory (weights, caches, freed buffers) while the GPU does not use it: macOS counts it as available.
+    While it is used, and for a moment after, it is wired and in no reading; the raised wired limit alone wires nothing
+    (measured 12-23, scripts/research/idle_weights_probe.py). 0 in a process without MLX."""
+    mx = sys.modules.get("mlx.core")
+    if mx is None:
+        return 0
+    from .idle_memory import gpu_rests
+
+    return int(mx.get_active_memory() + mx.get_cache_memory()) if gpu_rests() else 0
+
+
+def host_room(*, squeeze: bool) -> int | None:
+    """``HostMemory.room`` of a fresh reading; None when the host cannot be read."""
+    host = read_host()
+    return None if host is None else host.room(squeeze=squeeze)
+
+
 def _available_from_vm_stat() -> int | None:
     out = subprocess.run(
         ["vm_stat"], capture_output=True, text=True, timeout=1.0, check=True
@@ -231,7 +282,12 @@ def read_host() -> HostMemory | None:
         used = int.from_bytes(swap[16:24], "little") if swap and len(swap) >= 24 else 0
         level = _sysctl_int("kern.memorystatus_vm_pressure_level") or LEVEL_NORMAL
         return HostMemory(
-            int.from_bytes(total, "little"), available, used, level, unclaimed_bytes()
+            int.from_bytes(total, "little"),
+            available,
+            used,
+            level,
+            unclaimed_bytes(),
+            own_idle_bytes(),
         )
     except Exception:
         logger.debug("host memory unreadable", exc_info=True)
@@ -505,7 +561,12 @@ class Decision:
     limit_bytes: int | None = None  # the free ceiling a refusal was measured against
     idle: bool = False  # held with nothing of ours running: the bounded wait counts
     busy: bool = False  # a refusal because other programs hold the memory: retry (503), never "prompt too long"
-    short_bytes: int = 0  # held with nothing of ours running: bytes short (release idle caches, then re-judge)
+    short_bytes: int = (
+        0  # what is missing (the reserve included while something of ours runs)
+    )
+    models: bool = (
+        False  # held until other models are unloaded: our caches would not help
+    )
 
 
 # How long a request with nothing else of ours running waits for memory another program holds before it is refused as
@@ -531,6 +592,8 @@ class HostAdmission:
     # bytes jobs outside the server were granted and have not taken yet: off this Mac's free memory, not off this
     # process's own working set (set by the gateway's lease loop)
     external_promise: Callable[[], int] = staticmethod(lambda: 0)
+    # raised when a promise ends whose memory an older reading does not show yet (``forget_all``)
+    _generation = 0
 
     def __init__(
         self,
@@ -555,6 +618,7 @@ class HostAdmission:
         self._lock = threading.Lock()
         self._cached: HostMemory | None = None
         self._cached_at = -1e9
+        self._cached_generation = 0
         self._swap_floor: int | None = None
         self._swap_seen: deque[tuple[float, int]] = deque()
         self.holds = 0  # distinct requests held at least once
@@ -566,7 +630,12 @@ class HostAdmission:
     def host(self) -> HostMemory | None:
         now = self._clock()
         with self._lock:
-            if now - self._cached_at >= self._ttl:
+            generation = HostAdmission._generation
+            if (
+                now - self._cached_at >= self._ttl
+                or generation != self._cached_generation
+            ):
+                self._cached_generation = generation
                 self._cached = self._read()
                 self._cached_at = now
                 if self._cached is not None:
@@ -607,15 +676,32 @@ class HostAdmission:
         with self._lock:
             self._cached_at = -1e9
 
+    @staticmethod
+    def forget_all() -> None:
+        """``forget`` for every host of the process."""
+        HostAdmission._generation += 1
+
     def available(self) -> int | None:
-        """Bytes the engine can still grow into: host available + reclaimable buffers, bounded
-        by the configured ceiling when one is set."""
+        """Bytes a request or a load may still take: the host's room for what a person waits for and our freed buffers,
+        minus what outside jobs were promised, bounded by the configured ceiling when one is set."""
         host = self.host()
+        return self._bounded(None if host is None else host.room(squeeze=True))
+
+    def missing_without_ours(self, need: int) -> int:
+        """Bytes of ``need`` that macOS would take from our own idle memory (at most)."""
+        host = self.host()
+        free = self._bounded(None if host is None else host.without_ours())
+        return 0 if free is None else max(0, need - free)
+
+    def perhaps_ours(self) -> int:
+        """How much of the room that ``available`` counts may be our own idle memory."""
+        host = self.host()
+        return 0 if host is None else host.room(squeeze=True) - host.without_ours()
+
+    def _bounded(self, room: int | None) -> int | None:
         limits = []
-        if host is not None:
-            limits.append(
-                host.available + self._reclaimable() - self.external_promise()
-            )
+        if room is not None:
+            limits.append(room + self._reclaimable() - self.external_promise())
         cap = self._ceiling_free()
         if cap is not None:
             limits.append(cap)
@@ -642,6 +728,7 @@ class HostAdmission:
                 "or max_tokens",
                 refuse=True,
                 limit_bytes=hard,
+                short_bytes=estimate - hard,
             )
         if avail is None:
             self.last = {"available": avail, "estimate": estimate, "unread": True}
@@ -671,7 +758,8 @@ class HostAdmission:
         if why is None:
             return Decision(True)
         self.hold_checks += 1
-        return Decision(False, "memory", why)
+        short = max(0, estimate + self.reserve - live)
+        return Decision(False, "memory", why, short_bytes=short)
 
     def _idle_short(self, estimate: int, live: int, waited_s: float) -> Decision:
         """A request that does not fit what is free while nothing of ours runs: release what we keep (``short_bytes``),
@@ -707,10 +795,11 @@ class HostAdmission:
         host = self.host()
         if host is None:
             return 0
-        short = max(0, self.reserve - (host.available + self._reclaimable()))
+        room = host.room(squeeze=True)
+        short = max(0, self.reserve - (room + self._reclaimable()))
         if host.level >= LEVEL_WARN:
             # the kernel is short now: what is missing is wanted back, whatever the caches could still give
-            short = max(short, self.reserve - host.available)
+            short = max(short, self.reserve - room)
         return short
 
     def snapshot(self) -> dict:

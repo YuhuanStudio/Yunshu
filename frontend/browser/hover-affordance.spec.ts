@@ -901,6 +901,7 @@ async function installHelpers(page: Page) {
           keys,
           cursor: hit ? getComputedStyle(hit).cursor : "?",
           hovered: el.matches(":hover"),
+          disabled: isDisabled(el),
           selected:
             el.getAttribute("aria-selected") === "true" ||
             el.getAttribute("aria-pressed") === "true" ||
@@ -1073,35 +1074,45 @@ async function auditPage(
     await page.mouse.move(0, 0);
     await page.mouse.move(p.x, p.y);
     await page.waitForTimeout(70);
-    const d = (await page.evaluate(
-      ([id, x, y]) =>
-        (
-          window as unknown as {
-            __hv: {
-              diff(
-                i: number,
-                x: number,
-                y: number,
-              ): {
-                changed: string[];
-                keys: string[];
-                cursor: string;
-                hovered: boolean;
-                durMs: number;
-                property: string;
+    const read = async () =>
+      (await page.evaluate(
+        ([id, x, y]) =>
+          (
+            window as unknown as {
+              __hv: {
+                diff(
+                  i: number,
+                  x: number,
+                  y: number,
+                ): {
+                  changed: string[];
+                  keys: string[];
+                  cursor: string;
+                  hovered: boolean;
+                  durMs: number;
+                  property: string;
+                };
               };
-            };
-          }
-        ).__hv.diff(id, x, y),
-      [it.id, p.x, p.y],
-    )) as {
-      changed: string[];
-      keys: string[];
-      cursor: string;
-      hovered: boolean;
-      durMs: number;
-      selected: boolean;
-    };
+            }
+          ).__hv.diff(id, x, y),
+        [it.id, p.x, p.y],
+      )) as {
+        changed: string[];
+        keys: string[];
+        cursor: string;
+        hovered: boolean;
+        durMs: number;
+        selected: boolean;
+        disabled: boolean;
+      };
+    let d = await read();
+    // on a loaded machine the style may not have moved yet: look once more before calling it missing
+    if (it.kind === "interactive" && !d.changed.length && !d.selected) {
+      await page.waitForTimeout(500);
+      d = await read();
+    }
+    // it was listed as disabled and has been enabled since (its data arrived late)
+    if (it.kind === "disabled" && !d.disabled) continue;
     if (d.keys.length && it.kind !== "interactive") {
       // Only what reverts once the pointer leaves was caused by the hover.
       await page.mouse.move(0, 0);
@@ -1248,7 +1259,7 @@ test("hover and focus affordance: interactive things respond, static things do n
   context,
   browser,
 }, testInfo) => {
-  test.setTimeout(150_000);
+  test.setTimeout(400_000); // about 60 s on an idle machine, several times that beside other work
   await install(context);
   const out = new Map<string, Violation>();
   const stats: Record<string, number> = {};

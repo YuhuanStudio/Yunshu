@@ -79,6 +79,10 @@ def test_stop_returns_the_weights():
     )
 
 
+@pytest.mark.skipif(
+    qwen_vocab_gguf() is None,
+    reason="Qwen vocab GGUF (llama.cpp ggml-vocab-qwen2.gguf) absent: run `python -m tests.support.cpu_models`",
+)
 def test_stop_drops_the_pooled_buffers_of_finished_replies():
     """The restore pool is process-wide and only the idle trim emptied it: after an unload it kept a reply's K/V
     (32 MiB for a 0.8B model on every other reload cycle)."""

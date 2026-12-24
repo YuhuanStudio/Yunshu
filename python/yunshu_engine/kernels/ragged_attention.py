@@ -629,7 +629,11 @@ _ARANGE: dict = {}
 def _arange(n: int) -> mx.array:
     a = _ARANGE.get(n)
     if a is None:
-        a = _ARANGE[n] = mx.arange(n, dtype=mx.int32)
+        a = mx.arange(n, dtype=mx.int32)
+        # evaluated before it is shared: a lazy array belongs to the building thread's stream, and another
+        # thread that evaluates it fails ("There is no Stream(cpu, N) in current thread")
+        mx.eval(a)
+        _ARANGE[n] = a
     return a
 
 

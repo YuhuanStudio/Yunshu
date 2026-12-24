@@ -459,6 +459,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/int_code_linear.py": "4 linear",
     "yunshu_engine/kernels/lane_virtual.py": "4 linear",
     "yunshu_engine/kernels/nax_prefill.py": "6 prefill",
+    "yunshu_engine/kernels/norm_dtype.py": "other",  # a dtype cast on the output of an fp32-weight norm
     "yunshu_engine/kernels/preempt.py": "other",
     "yunshu_engine/kernels/qmv_compat.py": "4 linear",
     "yunshu_engine/kernels/quant_kv.py": "5 kv",
@@ -472,6 +473,7 @@ KNOWN_KERNEL_MODULES: dict[str, str] = {
     "yunshu_engine/kernels/tensorfold/lane_widen.py": "4 linear",
     "yunshu_engine/kernels/tensorfold/lane_widen_m5.py": "4 linear",
     "yunshu_engine/kernels/row_lockstep.py": "4 linear",
+    "yunshu_engine/kernels/router_fp32.py": "other",  # the MoE router's matvec widened to fp32 (class swaps); picks and experts stay their mechanisms'
     "yunshu_engine/kernels/moe_rows.py": "other",  # the stacked sparse-MoE block of lockstep rows: a call-structure wrapper (park, stack on the batch axis, split); every projection / gather inside it is the row_lockstep / window_rows arithmetic, no kernel of its own (MODM MS-047)
     "yunshu_engine/kernels/layer_rows.py": "other",  # the stacked decoder layer of lockstep rows: a call-structure wrapper (park at the layer, stack the rows on the batch axis, split); the projections, norms and the per-row attention inside it are the model's own (native_rows blocks)
     "yunshu_engine/kernels/prefill_window.py": "other",  # bounded in-flight prompt spans (two decoder layers submitted at once): a scheduling wrapper, no arithmetic
@@ -661,7 +663,7 @@ COPIES: dict[tuple[str, str], tuple[int, str]] = {
         "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",
     ),
     ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
-        43,
+        42,
         "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (48 -> 43: the grammar mask of the tree draw moved into driver.tree_targets; 50 -> 48: merged with the shared window store of one-path-2; 52 -> 50: B-009, the tree target draw of both is driver.tree_targets; 54 -> 52: SPEC-39 replaced the Flash-Next selector with depth_table.py; 49 -> 54: the Flash-Next lane's plain-or-lane mode and its ring catch-up keep the same segment / profile marks and join / leave bodies as the Qwen3.5 batch, C40; 53 -> 49: the copy block (blocks/copy_draft.py) replaced both drafters' copy code; 63 -> 53 by main's own edits, measured by the scan at modm12; 57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c; temporary: the duplicate goes away with the shared speculative block, MS-182)",
     ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (

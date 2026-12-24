@@ -3,6 +3,9 @@
 Two locks taken in both orders stop two threads for good (the disk budget and the chunk references did: ``enforce`` holds
 the budget lock and takes the chunk lock to evict, ``_delete_chunks`` held the chunk lock and told the budget). ``tests/unit/
 test_apc_lock_order.py`` runs the paths and fails on any pair against this order; a new cache lock is added here.
+
+The caches of two models: a store in one may drop checkpoints of another (``apc/shared_budget.py``). It asks with none of its
+own locks held, so no lock of one cache is ever taken under a lock of another.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ ORDER = (
     "prefetch",  # the prefetch thread's table
     "cache_check",  # the cache checker
     "registry",  # disk_budget._REG_LOCK: one budget per root
+    "shares",  # SharedBudget._lock: which caches share the RAM budget
 )
 
 # module -> the locks it creates, one name per ``threading.Lock`` / ``RLock`` / ``Condition`` call in it
@@ -39,6 +43,7 @@ SITES: dict[str, tuple[str, ...]] = {
     "apc_prefetch.py": ("prefetch",),
     "apc_cache_check.py": ("cache_check",),
     "apc/disk_budget.py": ("budget", "hold", "registry"),
+    "apc/shared_budget.py": ("shares",),
 }
 
 

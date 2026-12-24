@@ -57,6 +57,7 @@ from yunshu_engine.serving.work_scheduler import POLICY
 
 from . import modality_metrics
 from .draft_watch import watch as draft_watch
+from .middleware.disconnect import SCOPE_KEY as DISCONNECT_KEY
 from .net.loopback import is_internal_probe
 
 if TYPE_CHECKING:
@@ -202,6 +203,8 @@ class RequestInfo:
     model: str | None = None
     structured_output: dict | None = None
     gen: Any = None  # ActiveGeneration, linked by RequestTracker.register()
+    # the record of a generation of the server's own that runs inside this request (a compaction's summary)
+    hidden: RequestInfo | None = field(default=None, repr=False)
     engine_request_id: str | None = None
     stream: bool = False
     status: int = 0
@@ -215,6 +218,7 @@ class RequestInfo:
     queue_position: int = 0
     queue_est_wait_ms: float = 0.0
     cancel_requested: bool = False
+    abandoned: bool = False  # the client went away before the reply was complete
     deadline_ms: int | None = None
     deadline_exceeded: bool = False
     # False when the client sent ``X-Yunshu-Cache-Store: off``: lookups still run, nothing is stored.
@@ -244,8 +248,14 @@ class RequestInfo:
     # yielded no call (counts only; set by yunshu_engine.tool_format.record_tool_outcome).
     tool_calls_parsed: int | None = None
     tool_markup_failed: int | None = None
+    # the reply ended with calls the client has to run (``_note_finish``); tools the server ran itself do not count
+    client_runs_tools: bool = False
     # why a call the model wrote did not reach the client (x_yunshu.tool_calls_not_delivered)
     tool_calls_not_delivered: list[str] | None = None
+    # how the gateway ended the reply (OutputState.ending); None for a route without the pipeline
+    ending: str | None = None
+    # milliseconds this request waited for its model to load; None when it was already loaded
+    load_ms: float | None = None
     # The engines of the app serving it (None for a record built outside the middleware).
     registry: EngineRegistry | None = field(default=None, repr=False)
     api_key_id: str | None = None  # the stored API key that made the request, if any
@@ -255,6 +265,17 @@ class RequestInfo:
     scope_state: dict | None = field(default=None, repr=False)
     _rate: tuple[float, int, float] | None = None  # (t, processed, ema tokens/s)
     _gen_samples: list = field(default_factory=list)  # (t, generated) while decoding
+
+    def stop(self) -> None:
+        """Stop the generation wherever it is: queued (applied when it registers), running, or the summary of a
+        compaction that runs before it."""
+        for info in (self, self.hidden):
+            if info is None:
+                continue
+            info.cancel_requested = True
+            if info.gen is not None:
+                info.gen.cancelled = True
+                info.gen.cancel_event.set()
 
     @property
     def stats(self):
@@ -430,7 +451,7 @@ def cancel_by_id(request_id: str) -> str | None:
         return "cancelled"
     if (info := registry.get(request_id)) is None:
         return None
-    info.cancel_requested = True
+    info.stop()
     return "cancelling"
 
 
@@ -650,6 +671,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
             ("prefill_start", "t_prefill_start"),
             ("prefill_end", "t_prefill_end"),
             ("first_decode", "t_first"),
+            ("decode_end", "t_last"),
         ):
             value = getattr(st, attr, 0)
             if value:
@@ -666,6 +688,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
         },
         "durations_ms": {
             "model_lease": duration("model_lease_start", "model_lease"),
+            "media_prepare": duration("media_start", "media_end"),
             "gateway_admit": duration("gateway_receive", "gateway_admit"),
             "engine_queue": duration("engine_submit", "engine_admit"),
             "template_tokenize": duration("template_start", "template_end"),
@@ -674,6 +697,7 @@ def latency_breakdown(info: RequestInfo) -> dict:
             else (getattr(st, "cache_reload_ms", None) if st is not None else None),
             "prefill": duration("prefill_start", "prefill_end"),
             "first_decode": duration("prefill_end", "first_decode"),
+            "decode": duration("first_decode", "decode_end"),
             "sse_first_flush": duration("first_decode", "sse_first_flush"),
         },
         "clock": "perf_counter",
@@ -798,6 +822,7 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         # this request's inter-token gaps as the engine handed tokens out (max exact, p95 bucketed)
         "itl_ms": _itl_ms(st),
         "queue_wait_ms": _ms(queue_wait),
+        **({"load_ms": round(info.load_ms, 1)} if info.load_ms is not None else {}),
         "ttft_ms": _ms(ttft),
         "prompt_tokens": prompt_tokens,
         "cached_tokens": cached,
@@ -1020,16 +1045,42 @@ def queue_headers(info: RequestInfo) -> list[tuple[bytes, bytes]]:
     ]
 
 
-def finish_of(run_stats) -> str | None:
-    """Why the generation ended, for logs. A stop string ends it above the runner, which then
-    drops the row and records no reason of its own."""
+def finish_of(run_stats, ending: str | None = None) -> str | None:
+    """Why the generation ended, for logs. What the client was told wins: ``ending`` of the
+    gateway's output state (a reply cut by a limit or with a lost call is ``length``). Without it
+    a stop string ends the reply above the runner, which drops the row and records no reason."""
+    if ending == "truncated":
+        return "length"
+    if ending == "stop_string":
+        return "stop"
     if getattr(run_stats, "stop_string_hit", False):
         return "stop"
     return getattr(run_stats, "finish_reason", None)
 
 
+def _note_reply(info: RequestInfo, stats: dict) -> None:
+    """Tell the memory ledger whether an agent will come back to this model (its reply ended with calls the client runs). A background
+    request or one the client gave up on says nothing."""
+    manager = getattr(info.registry, "model_manager", None)
+    model = getattr(info.gen, "model", None) or info.model
+    if (
+        manager is None
+        or model is None
+        or stats.get("cancelled")
+        or POLICY.is_background(info.scheduling_priority)
+    ):
+        return
+    manager.note_reply(
+        model,
+        int(stats.get("prompt_tokens") or 0),
+        goes_on=info.client_runs_tools,
+    )
+
+
 def record_done(info: RequestInfo, stats: dict) -> None:
     from yunshu_engine.telemetry.sampler import get as get_telemetry
+
+    _note_reply(info, stats)
 
     telemetry = get_telemetry()
     if telemetry is not None:
@@ -1069,7 +1120,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             # enums only, never prompt text.
             "path": info.path,
             "status": info.status or None,
-            "finish_reason": finish_of(getattr(info.gen, "stats", None)),
+            "finish_reason": finish_of(getattr(info.gen, "stats", None), info.ending),
             "stream": info.stream,
             "tool_calls_parsed": info.tool_calls_parsed,
             "tool_markup_failed": info.tool_markup_failed,
@@ -1091,7 +1142,7 @@ def record_done(info: RequestInfo, stats: dict) -> None:
             "tool_calls_parsed=%s tool_markup_failed=%s",
             info.path,
             info.stream,
-            finish_of(getattr(info.gen, "stats", None)),
+            finish_of(getattr(info.gen, "stats", None), info.ending),
             stats.get("completion_tokens") or 0,
             info.tool_calls_parsed,
             info.tool_markup_failed,
@@ -1127,6 +1178,45 @@ def _has_content(obj: dict) -> bool:
 # ── stats on the wire: stamped on the typed event by the output encoders ─────────
 
 
+_CLIENT_CALLS = frozenset(
+    {
+        "function_call",
+        "custom_tool_call",
+        "computer_call",
+        "local_shell_call",
+        "shell_call",
+    }
+)
+
+
+def _note_finish(info: RequestInfo, kind: str, obj: dict) -> None:
+    """Whether the reply ends with tool calls handed to the client, from the finish the client reads (a stream event or
+    the whole body). The last one counts: a request whose tools the server runs has a finish for every round."""
+    if kind == "chat":
+        for ch in obj.get("choices") or []:
+            if why := ch.get("finish_reason"):
+                info.client_runs_tools = why == "tool_calls"
+    elif kind == "anthropic":
+        why = obj.get("stop_reason") or (obj.get("delta") or {}).get("stop_reason")
+        if why:
+            info.client_runs_tools = why == "tool_use"
+    else:
+        items = (obj.get("response") or obj).get("output") or []
+        # a call the server ran has its output beside it
+        ran = {i.get("call_id") for i in items if "output" in str(i.get("type"))}
+        info.client_runs_tools = any(
+            (
+                i.get("type") in _CLIENT_CALLS
+                or (
+                    i.get("type") == "tool_search_call"
+                    and i.get("execution") == "client"
+                )
+            )
+            and i.get("call_id") not in ran
+            for i in items
+        )
+
+
 def _stamp_usage(info: RequestInfo, kind: str, obj: dict, usage: dict) -> dict:
     """Put ``x_yunshu`` in a finished response's usage: top level for chat (the object carries
     the usage), inside the usage object for Messages / Responses (extra fields there are
@@ -1152,6 +1242,7 @@ def _stamp_usage(info: RequestInfo, kind: str, obj: dict, usage: dict) -> dict:
 
 def stamp_body(info: RequestInfo, kind: str, obj: dict) -> dict:
     """The non-stream JSON response body (middleware, which owns the content-length)."""
+    _note_finish(info, kind, obj)
     if kind == "chat":
         return _stamp_usage(info, kind, obj, obj.get("usage") or {})
     return _stamp_usage(info, kind, obj, obj["usage"])
@@ -1171,17 +1262,21 @@ def stamp_event(obj: dict) -> None:
     if kind == "chat":
         if info.t_first_chunk is None and _has_content(obj):
             info.t_first_chunk = time.perf_counter()
+        _note_finish(info, kind, obj)
         if _is_usage_event(obj):
             _stamp_usage(info, kind, obj, obj["usage"])
     elif kind == "anthropic":
         if info.t_first_chunk is None and t == "content_block_delta":
             info.t_first_chunk = time.perf_counter()
+        if t == "message_delta":
+            _note_finish(info, kind, obj)
         if t == "message_delta" and isinstance(obj.get("usage"), dict):
             _stamp_usage(info, kind, obj, obj["usage"])
     else:
         if info.t_first_chunk is None and t in _RESPONSES_DELTAS:
             info.t_first_chunk = time.perf_counter()
         if t in _RESPONSES_TERMINAL:
+            _note_finish(info, kind, obj)
             u = (obj.get("response") or {}).get("usage")
             if isinstance(u, dict):
                 _stamp_usage(info, kind, obj, u)
@@ -1291,6 +1386,12 @@ class YunshuExtensionsMiddleware:
                     with contextlib.suppress(Exception):
                         stats = build_stats(info)
                         record_done(info, stats)
+                elif path in STATS_PATHS:
+                    # a refused request, and one whose client left before any reply, are in the log too
+                    with contextlib.suppress(Exception):
+                        from . import serve_log
+
+                        serve_log.record(info, {})
             with contextlib.suppress(Exception):
                 # tokens per key: every generation of the request, on any route; a reply no
                 # engine round produced is counted from its own usage
@@ -1421,10 +1522,7 @@ class YunshuExtensionsMiddleware:
                 return
             info.deadline_exceeded = True
             # Stop the generation wherever it is: queued (applied when it registers) or running.
-            info.cancel_requested = True
-            if info.gen is not None:
-                info.gen.cancelled = True
-                info.gen.cancel_event.set()
+            info.stop()
             state["swallow"] = True
             state["done"] = True
             if state["committed"]:
@@ -1503,6 +1601,8 @@ class YunshuExtensionsMiddleware:
                 return
             mode = state["mode"]
             more = message.get("more_body", False)
+            if not more and not _client_gone(scope):
+                state["complete"] = True
             if mode == "sse":
                 body = message.get("body", b"")
                 if body:
@@ -1565,6 +1665,7 @@ class YunshuExtensionsMiddleware:
             await self.app(scope, receive, wrapped_send)
         finally:
             state["done"] = True
+            info.abandoned = _client_gone(scope) and not state.get("complete")
             app_done.set()
             tasks: list[Any] = [state["task"], deadline_task]
             for task in tasks:
@@ -1575,6 +1676,11 @@ class YunshuExtensionsMiddleware:
                     task.cancel()
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
+
+
+def _client_gone(scope) -> bool:
+    gone = scope.get(DISCONNECT_KEY)
+    return gone is not None and gone.is_set()
 
 
 # ── keep_alive ──────────────────────────────────────────────────────────

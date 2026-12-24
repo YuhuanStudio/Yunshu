@@ -2,6 +2,7 @@ import { t } from "./i18n/index.ts";
 import { useState } from "react";
 import { Pin, PinOff, Play, Power, Square, Zap } from "lucide-react";
 import {
+  Alert,
   Button,
   DropdownMenuItem,
   Dialog,
@@ -9,14 +10,17 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@yuhuanowo/yunui";
-import { loadModel, warmupModel, type Connection } from "./api";
+import { fetchStatus, loadModel, warmupModel, type Connection } from "./api";
+import { runningOn } from "./drain.ts";
+import { DrainChoice } from "./DrainChoice";
 import { getFit, UNSUPPORTED, type FitResult } from "./admin-models-api";
-import { FitPanel } from "./FitPanel";
+import { FitPanel, FitVerdict } from "./FitPanel";
 import { Reasoned } from "./Reasoned";
 import { markLoading } from "./loading-clock";
 import { ModelManagement } from "./ModelManagement";
 import { runsAlone, supportsChat, type Model } from "./ui";
 import { fitVerdict } from "./memory-api";
+import { FitHint } from "./FitHint";
 
 export type Perform = (
   key: string,
@@ -52,7 +56,8 @@ export function ModelActions({
 }) {
   const quiet = page ? "outline" : "secondary";
   const [checking, setChecking] = useState(false),
-    [review, setReview] = useState<FitResult | null>(null);
+    [review, setReview] = useState<FitResult | null>(null),
+    [running, setRunning] = useState(0);
   const load = () => {
     markLoading(model.id, true);
     void perform(`load:${model.id}`, () => loadModel(connection, model.id));
@@ -62,7 +67,19 @@ export function ModelActions({
     setChecking(true);
     try {
       const v = await getFit(connection, model.id);
-      if (v !== UNSUPPORTED && v.verdict !== "fits" && !v.loaded) {
+      // anything that does not simply fit beside what is loaded is said first
+      if (
+        v !== UNSUPPORTED &&
+        !v.loaded &&
+        (v.verdict !== "fits" || v.wouldEvict.length > 0)
+      ) {
+        // unknown running work reads as none: the server still refuses to unload a busy model
+        setRunning(
+          await fetchStatus(connection).then(
+            (s) => runningOn(s, v.wouldEvict).length,
+            () => 0,
+          ),
+        );
         setReview(v);
         return;
       }
@@ -83,31 +100,64 @@ export function ModelActions({
         <DialogTitle>
           {t("models.fit.dialogTitle", { id: model.id })}
         </DialogTitle>
-        <DialogDescription>
-          {review?.verdict === "wont_fit"
-            ? t("models.fit.dialogWont")
-            : t("models.fit.dialogTight")}
+        <DialogDescription asChild>
+          <div>{review && <FitVerdict fit={review} />}</div>
         </DialogDescription>
-        {review && <FitPanel fit={review} />}
-        <div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setReview(null)}>
+        {review && (
+          <div className="mt-4 space-y-4">
+            <FitPanel fit={review} />
+            {running > 0 && (
+              <Alert variant="warning" data-testid="load-running">
+                {t("models.drain.running", { n: running })}
+              </Alert>
+            )}
+          </div>
+        )}
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-[34px]"
+            onClick={() => setReview(null)}
+          >
             {t("models.fit.cancel")}
           </Button>
-          <Reasoned
-            reason={
-              review?.verdict === "wont_fit" ? t("models.fit.wontReason") : null
-            }
-          >
-            <Button
-              disabled={review?.verdict === "wont_fit"}
-              onClick={() => {
+          {running > 0 && review && review.verdict !== "wont_fit" ? (
+            <DrainChoice
+              connection={connection}
+              ids={review.wouldEvict}
+              running={running}
+              waitLabel={t("models.drain.loadAfter")}
+              interruptLabel={t("models.drain.loadNow")}
+              onReady={() => {
                 setReview(null);
                 load();
               }}
+            />
+          ) : (
+            <Reasoned
+              reason={
+                review?.verdict === "wont_fit"
+                  ? t("models.fit.wontReason")
+                  : null
+              }
             >
-              {t("models.fit.loadAnyway")}
-            </Button>
-          </Reasoned>
+              <Button
+                size="sm"
+                disabled={review?.verdict === "wont_fit"}
+                onClick={() => {
+                  setReview(null);
+                  load();
+                }}
+              >
+                {t(
+                  review?.verdict === "fits"
+                    ? "models.actions.load"
+                    : "models.fit.loadAnyway",
+                )}
+              </Button>
+            </Reasoned>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -356,51 +406,8 @@ export function ModelActions({
           triggerClassName="rounded-[11px]"
         />
       </div>
-      {/* The hint line keeps its slot whether or not there is a verdict, so polled free memory never moves the row. */}
-      {fit && (
-        <span
-          data-testid={fit.verdict !== "unknown" ? "fit-hint" : undefined}
-          data-verdict={fit.verdict !== "unknown" ? fit.verdict : undefined}
-          className={`min-h-4 basis-full text-xs ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
-        >
-          {fit.verdict !== "unknown" ? fit.text : ""}
-        </span>
-      )}
-      <Dialog open={!!review} onOpenChange={(o) => !o && setReview(null)}>
-        <DialogContent closeLabel={t("models.fit.close")}>
-          <DialogTitle>
-            {t("models.fit.dialogTitle", { id: model.id })}
-          </DialogTitle>
-          <DialogDescription>
-            {review?.verdict === "wont_fit"
-              ? t("models.fit.dialogWont")
-              : t("models.fit.dialogTight")}
-          </DialogDescription>
-          {review && <FitPanel fit={review} />}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setReview(null)}>
-              {t("models.fit.cancel")}
-            </Button>
-            <Reasoned
-              reason={
-                review?.verdict === "wont_fit"
-                  ? t("models.fit.wontReason")
-                  : null
-              }
-            >
-              <Button
-                disabled={review?.verdict === "wont_fit"}
-                onClick={() => {
-                  setReview(null);
-                  load();
-                }}
-              >
-                {t("models.fit.loadAnyway")}
-              </Button>
-            </Reasoned>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <FitHint fit={fit} className="basis-full" />
+      {dialog}
     </div>
   );
 }

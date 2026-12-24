@@ -1,3 +1,4 @@
+import Quality from "./Quality";
 import { pairText } from "./pair-text.ts";
 import { useState } from "react";
 import { PageHead } from "./PageHead";
@@ -17,7 +18,12 @@ import {
   Thead,
   Tr,
 } from "@yuhuanowo/yunui";
-import { DashboardPage, StatCard, StatGrid } from "@yuhuanowo/yunui/patterns";
+import {
+  DashboardPage,
+  SectionRow,
+  StatCard,
+  StatGrid,
+} from "@yuhuanowo/yunui/patterns";
 import { ClipboardCheck, Layers, ListChecks, Timer } from "lucide-react";
 import type { Connection } from "./api";
 import {
@@ -44,8 +50,9 @@ import {
 import { dateTime, number, percent } from "./i18n/format";
 import { has, t, tr } from "./i18n/index.ts";
 import QaLine from "./QaLine";
-import { SectionCard, UnavailableNotice } from "./ui";
+import { SectionCard } from "./ui";
 import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
+import { Details } from "./Details";
 import { StatusDot } from "./StatusDot";
 
 const tone = (status: string | null) =>
@@ -54,7 +61,7 @@ const tone = (status: string | null) =>
     : isGreen(status)
       ? "online"
       : status === "FAIL" || status === "INFRA"
-        ? "offline"
+        ? "busy"
         : "away";
 
 /** A verdict word in the user's language; an unknown one is shown as the server wrote it. */
@@ -74,7 +81,7 @@ function VerdictDot({ status }: { status: string | null }) {
       tone={
         t === "online"
           ? "done"
-          : t === "offline"
+          : t === "busy"
             ? "failed"
             : status == null
               ? "queued"
@@ -352,14 +359,11 @@ function Receipts({ cells }: { cells: QaCell[] }) {
                 </ul>
               )}
               {c.probes != null && (
-                <details className="ml-6 text-xs">
-                  <summary className="cursor-pointer text-muted-foreground">
-                    {t("qa.receipts.probes")}
-                  </summary>
+                <Details className="ml-6" label={t("qa.receipts.probes")}>
                   <pre className="mt-1 max-h-64 overflow-auto rounded bg-muted p-2 font-mono text-[11px]">
                     {JSON.stringify(c.probes, null, 2)}
                   </pre>
-                </details>
+                </Details>
               )}
             </li>
           ))}
@@ -486,10 +490,7 @@ function TrendChart({
             })}
             format={(v) => number(v, 3)}
           />
-          <details className="text-xs">
-            <summary className="cursor-pointer text-muted-foreground">
-              {t("qa.chart.table")}
-            </summary>
+          <Details className="" label={t("qa.chart.table")}>
             <Table
               scrollLabel={t("qa.chart.table")}
               className={`mt-2 ${TABLE_CLASS}`}
@@ -527,7 +528,7 @@ function TrendChart({
                 ))}
               </Tbody>
             </Table>
-          </details>
+          </Details>
         </div>
       )}
     </SectionCard>
@@ -591,7 +592,8 @@ function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
   );
 }
 
-export default function Qa({ connection }: { connection: Connection }) {
+/** The engine's own verification: the latest runs, their failing cells, trends and coverage. */
+function Verification({ connection }: { connection: Connection }) {
   const runs = useQaRuns(connection, true);
   const coverage = useQaCoverage(connection, true);
   const coverageTrend = useQaCoverageTrend(connection, true);
@@ -601,40 +603,24 @@ export default function Qa({ connection }: { connection: Connection }) {
   const selected = picked || list[0]?.id || "";
   const selectedRun = list.find((r) => r.id === selected);
   const cells = useQaCells(connection, selected, list.length > 0);
-  const header = (
-    <PageHead title={t("qa.title")} description={t("qa.description")} />
-  );
-  if (runs.unsupported)
-    return (
-      <DashboardPage data-testid="qa">
-        {header}
-        <UnavailableNotice
-          data-testid="qa-unsupported"
-          title={t("qa.unsupportedTitle")}
-          description={t("qa.unsupportedDescription")}
-        />
-      </DashboardPage>
-    );
+  // Only a developer's engine keeps these results: without them (or before they are read) there is nothing to say.
   if (!runs.data)
-    return (
-      <DashboardPage data-testid="qa">
-        {header}
-        <Card className="p-2">
-          <EmptyState
-            size="inline"
-            icon={<ClipboardCheck size={22} />}
-            title={runs.error ? t("qa.error") : t("qa.loading")}
-            description={runs.error || undefined}
-          />
-        </Card>
-      </DashboardPage>
+    return !runs.error || runs.unsupported ? null : (
+      <Card className="p-2">
+        <EmptyState
+          size="inline"
+          icon={<ClipboardCheck size={22} />}
+          title={t("qa.error")}
+          description={runs.error}
+        />
+      </Card>
     );
   const latest = list[0];
   const totals = coverage.data?.totals ?? {};
   const failing = (cells.data ?? []).filter((c) => !isGreen(c.status));
   return (
-    <DashboardPage data-testid="qa">
-      {header}
+    <>
+      <SectionRow title={t("qa.engine")} />
       {latest && (
         <StatGrid>
           <StatCard
@@ -886,6 +872,16 @@ export default function Qa({ connection }: { connection: Connection }) {
       {coverageTrend.data && coverageTrend.data.length > 0 && (
         <CoverageTrend runs={coverageTrend.data} />
       )}
+    </>
+  );
+}
+
+export default function Qa({ connection }: { connection: Connection }) {
+  return (
+    <DashboardPage data-testid="qa">
+      <PageHead title={t("qa.title")} description={t("qa.description")} />
+      <Quality connection={connection} />
+      <Verification connection={connection} />
     </DashboardPage>
   );
 }

@@ -70,7 +70,7 @@ def post(port: int, body: dict) -> dict:
 
 
 def port_free() -> int:
-    for port in range(18990, 19000):
+    for port in range(18990, 18999):
         with socket.socket() as sock:
             try:
                 sock.bind(("127.0.0.1", port))

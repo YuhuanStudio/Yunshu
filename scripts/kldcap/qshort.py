@@ -20,8 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import metrics, qjudge, qplan, qrule, qstats
-from .qask import CONVERSATIONS, GROUPS, RECORDED
+from . import metrics, qbusy, qjudge, qplan, qrule, qstats
+from .qask import CONVERSATIONS, RECORDED
 
 PATHS = (
     "short_cold",
@@ -34,7 +34,9 @@ PATHS = (
 WARM = ("short_restore", "short_turn")
 # what the 95 % limit of a restore's own loss must stay under: over the tokens behind the cut, and on the first token of the answer
 MARGIN_SPAN = (0.25, 0.020)
-MARGIN_ANSWER = (0.50, 0.050)
+# From the calibration of 2026-12-24: an arm whose every prompt moved by rounding alone excludes a loss above 13 to 21 % and 4.4 to 6.8 points. First and second choice swapped in 5 %
+# of the answers pass 1 of 120 simulated draws at these limits, and 8 of 120 at the former 50 % / 5 points
+MARGIN_ANSWER = (0.25, 0.070)
 UNSTABLE = 0.02  # nats: about the distance of the served engine from the teacher on the other paths
 MIN_ANSWERS = 60
 # the spread between two captures of one commit over the bootstrap error, as ``qrule.SE_SCALE`` has it for ``rows``: which step the concurrent rows join varies.
@@ -51,8 +53,10 @@ def records(arm: Path, path: str) -> dict[str, dict]:
     if path == "short_busy":
         return {
             f"{wid}{group}": rec
-            for group in GROUPS["I"]
-            for wid, rec in qjudge.load_path(arm, "id", RECORDED[group][0]).items()
+            for group in qbusy.GROUPS
+            for wid, rec in qjudge.load_path(
+                qbusy.beside(arm), "id", qbusy.RECORDED[group][0]
+            ).items()
         }
     if path != "short_decode":
         return qjudge.load_path(arm, "id", path)
@@ -211,7 +215,7 @@ def consistency(
     alone = qjudge.load_path(arm, "id", "short_cold_decode")
     for path, plain in (
         ("short_reject", alone),
-        ("short_busy", {f"{w}{g}": r for w, r in alone.items() for g in GROUPS["I"]}),
+        ("short_busy", {f"{w}{g}": r for w, r in alone.items() for g in qbusy.GROUPS}),
     ):
         both = pair(ref, plain, records(arm, path))
         if both is None:

@@ -209,7 +209,7 @@ def parser():
 def available_port(preferred: int, wait_s: float = 600.0) -> int:
     """Wait for the shared server pool; paused gpuq jobs retain their listeners."""
     deadline = time.monotonic() + wait_s
-    ports = [preferred, *[p for p in range(18990, 19000) if p != preferred]]
+    ports = [preferred, *[p for p in range(18990, 18999) if p != preferred]]
     while True:
         for port in ports:
             with socket.socket() as sock:

@@ -118,8 +118,12 @@ class TtftGcGuard:
             if self._held and self._over_budget():
                 self._release()
                 self.forced_releases += 1
-                logger.warning(
-                    "gc guard: hold exceeded its bound; collector re-enabled"
+                # the 1st, 10th, 100th ...: a busy week did this 443 times, and a line each time hid the others
+                n = self.forced_releases
+                logger.log(
+                    logging.WARNING if str(n).strip("0") == "1" else logging.DEBUG,
+                    "gc guard: hold exceeded its bound; collector re-enabled (%d times so far)",
+                    n,
                 )
                 return True
             return False

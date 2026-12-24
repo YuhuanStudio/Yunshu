@@ -129,7 +129,7 @@ Issues = "https://github.com/YuhuanStudio/Yunshu/issues"
 Changelog = "https://github.com/YuhuanStudio/Yunshu/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-webrtc = ["aiortc>=1.15,<2"]
+webrtc = ["aiortc>=1.17,<2"]
 web-render = ["playwright>=1.48,<2"]
 # Vision / VLM / OCR: image inputs (mlx-vlm itself is a core dependency).
 vision = [

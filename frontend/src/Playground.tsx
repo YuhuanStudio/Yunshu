@@ -298,6 +298,7 @@ function ReplyStats({ run, now }: { run: Run; now: number }) {
       : undefined;
   return (
     <GenerationStats
+      className="max-sm:min-h-8 max-sm:basis-full"
       variant="inline"
       live={live}
       tokens={s.tokens}
@@ -2835,6 +2836,7 @@ function PlaygroundPage({
       {libraryEverOpened.current && (
         <Suspense fallback={null}>
           <PlaygroundLibrary
+            connection={connection}
             open={libraryOpen}
             onClose={() => setLibraryOpen(false)}
             presets={library.presets}
@@ -2901,11 +2903,18 @@ function PlaygroundPage({
               void transfer().then((x) => x.downloadConversation(entry, format))
             }
             onExport={() =>
-              void transfer().then((x) => x.downloadLibrary(library))
+              void transfer().then((x) =>
+                x.downloadLibrary(library, connection.baseUrl),
+              )
             }
             onImport={(file) =>
               void transfer().then((x) =>
-                x.importLibrary(file, () => libraryRef.current, updateLibrary),
+                x.importLibrary(
+                  file,
+                  () => libraryRef.current,
+                  updateLibrary,
+                  connection.baseUrl,
+                ),
               )
             }
             onResume={resume}

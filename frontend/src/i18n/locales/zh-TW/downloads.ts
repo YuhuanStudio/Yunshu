@@ -68,6 +68,11 @@ const downloads = {
   "fit.confirmBody": "可以下載 {repo}，但預期在這台 Mac 上無法載入。",
   "fit.keep": "不下載",
   "fit.anyway": "仍要下載",
+  "failure.access": "需要有權限的 Hugging Face 權杖才能下載。",
+  "failure.missing": "找不到這個模型庫或檔案。",
+  "failure.disk": "磁碟空間不足。",
+  "failure.network": "連線中斷。可以從中斷的地方繼續。",
+  "failure.unknown": "下載失敗。",
 };
 
 export default downloads;

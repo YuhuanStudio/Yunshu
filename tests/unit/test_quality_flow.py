@@ -2,6 +2,7 @@
 critical value -> verdict."""
 
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -118,6 +119,39 @@ def test_noise_check_and_controls_flow(tmp_path, capsys, monkeypatch):
     assert all(c["identical"] for c in cmp.values())
 
 
+def test_an_arm_with_changed_weights_is_a_small_loss_and_not_noise(
+    tmp_path, capsys, monkeypatch
+):
+    """12-24: against the exact teacher n-ulp1 FAILed long_prefill by 10 %. It has other weights, so it is not neutral; other arithmetic still must not FAIL."""
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    kw = dict(variants=("id", "scale0985"), shifts={"scale0985": 0.06})
+    dirs = {"base": _arm(tmp_path, "base", ref, 0.01, 1, **kw)}
+    hurt = dirs["base"] / "A" / "scale0985"
+    monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
+    base = quality.ArmSpec("base", SimpleNamespace(key="base"), "base", {})
+    args = SimpleNamespace(boot=200, controls=False)
+
+    def check(name):
+        """``name`` has the damaged records, n-qsa-dense sound ones."""
+        for n in ("n-ulp1", "n-qsa-dense"):
+            dirs[n] = _arm(tmp_path / name, n, ref, 0.01, 12)
+        shutil.rmtree(dirs[name] / "A" / "id")
+        shutil.copytree(hurt, dirs[name] / "A" / "id")
+        arms = [quality.ArmSpec(n, SimpleNamespace(key="k"), "base", {}) for n in ("n-ulp1", "n-qsa-dense")]  # fmt: skip
+        code = quality.check_noise(args, ctx, ref, dirs, base, arms, [], qjudge, qrule)
+        return code, json.loads(quality.noise_file(ctx).read_text())
+
+    code, doc = check("n-ulp1")
+    out = capsys.readouterr().out
+    assert code == 0 and doc["ok"], out
+    assert "n-ulp1" in doc["changed_weights"] and "n-ulp1" not in doc["arms"]
+    assert "SMALL REAL LOSSES" in out and "FAIL on" in out.split("SMALL REAL LOSSES")[1]
+    code, doc = check("n-qsa-dense")
+    assert code == quality.EXIT["INCONCLUSIVE"] and not doc["ok"]
+
+
 def test_arms_that_do_not_differ_say_nothing_about_noise(tmp_path, capsys, monkeypatch):
     rng = np.random.default_rng(3)
     ref = _ref(rng)
@@ -158,6 +192,8 @@ def _short(monkeypatch):
     doc = dict(paths={}, self={"base": {}, "cand": {}}, restored={})
     monkeypatch.setattr(quality.quality_short, "judge", lambda *a, **k: doc)
     monkeypatch.setattr(quality.quality_short, "lines", lambda d: ["short prompts"])
+    hand = dict(paths={}, self={"base": {}, "cand": {}})
+    monkeypatch.setattr(quality.quality_hand, "judge", lambda *a: hand)
     monkeypatch.setattr(
         quality.quality_short, "beside", lambda d: d.with_name(d.name + ".short")
     )
@@ -408,31 +444,58 @@ def test_the_report_says_what_a_pass_could_not_have_seen(tmp_path, monkeypatch, 
     assert "A PASS is not 'no loss'" in out
 
 
-def test_what_the_short_suite_refuses_is_read_by_hand_and_stops_only_a_release(
+def test_a_fail_of_the_short_suite_fails_a_change_and_what_it_cannot_decide_is_read_by_hand(
     tmp_path, monkeypatch, capsys
 ):
-    """Lead, 12-23 (H75): a PASS of the main paths counts for a merge."""
+    """Lead, 12-24, after the calibration."""
     real = quality.judge_candidate
-    refusal = ["a restored short prompt answers worse"]
 
-    def judge(level):
+    def row(verdict):
+        judged = dict(t=0.0, cell="", upper=(0.0, 0.0), detects=(0.0, 0.0), verdict=verdict)  # fmt: skip
+        cmp = dict(identical=False, tokens=9, base=dict(kld=0.1, top1=1.0), cand=dict(kld=0.1, top1=1.0))  # fmt: skip
+        return dict(verdict=verdict, reason="foreign state", cmp=cmp, judged=judged)
+
+    def judge(name, level="change", hand=None, refusal=()):
+        doc = dict(paths={"hand_serve": row(hand)} if hand else {}, self={"base": {}, "cand": {}})  # fmt: skip
+
         def run(a, ctx, *rest, **k):
             ctx.level = level
-            monkeypatch.setattr(quality.quality_short, "reasons", lambda *a: refusal)
+            monkeypatch.setattr(quality.quality_hand, "judge", lambda *a: doc)
+            monkeypatch.setattr(quality.quality_short, "reasons", lambda *a: list(refusal))  # fmt: skip
             return real(a, ctx, *rest, **k)
 
         monkeypatch.setattr(quality, "judge_candidate", run)
-        (tmp_path / level).mkdir()
-        return _verdict(tmp_path / level, monkeypatch, capsys, entered=True)
+        (tmp_path / name).mkdir()
+        code, out, result = _verdict(tmp_path / name, monkeypatch, capsys, entered=True)
+        return code, out, _stored(result)
 
-    code, out, result = judge("change")
+    code, out, doc = judge("fail", hand="FAIL")
+    assert code == quality.EXIT["FAIL"], out
+    code, out, doc = judge("undecided", hand="INCONCLUSIVE")
     assert code == quality.EXIT["PASS"], out
-    assert "READ BY HAND" in out and refusal[0] in out
-    doc = _stored(result)
-    assert doc["overall"] == "PASS" and doc["read_by_hand"] == refusal
-    code, out, result = judge("release")
+    assert "READ BY HAND" in out and doc["read_by_hand"] == ["hand_serve: INCONCLUSIVE foreign state"]  # fmt: skip
+    # worse than its own cold run, and the base is not
+    assert judge("own", refusal=["worse than in one span"])[0] == quality.EXIT["INCONCLUSIVE"]  # fmt: skip
+    code, out, doc = judge("release", level="release", hand="INCONCLUSIVE")
     assert code == quality.EXIT["INCONCLUSIVE"]
-    assert refusal[0] in _stored(result)["reasons"]
+    assert any("hand_serve" in r for r in doc["reasons"])
+
+
+def test_a_verdict_says_how_many_neutral_arms_stand_behind_it(tmp_path, monkeypatch, capsys):  # fmt: skip
+    def checked(n):
+        def write(ctx, ok=True):
+            f = quality.noise_file(ctx)
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(dict(ok=True, failed=[], perturbing=["x"] * n)))
+
+        return write
+
+    for n, by_hand in ((1, True), (3, False)):
+        monkeypatch.setitem(globals(), "_noise_ok", checked(n))
+        (tmp_path / str(n)).mkdir()
+        _, out, _ = _verdict(tmp_path / str(n), monkeypatch, capsys, entered=True)
+        assert f"noise check: {n} neutral" in out
+        assert ("READ THIS VERDICT BY HAND" in out) is by_hand
 
 
 def test_the_short_prompts_can_be_left_out_of_a_change_but_not_of_a_release(
@@ -585,7 +648,7 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     monkeypatch.setattr(quality, "refuse_dependency_mismatch", lambda *a: None)
     monkeypatch.setattr(quality, "untraced", lambda *a: [])
     monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.name)
-    monkeypatch.setattr(quality, "ensure_ref", lambda ctx, *a: ctx.jobs.update({"main-1": "ref"}) or tmp_path)  # fmt: skip
+    monkeypatch.setattr(quality.quality_teacher, "ensure", lambda ctx, suite: ctx.jobs.update({"main-1": "ref"}) or tmp_path)  # fmt: skip
     monkeypatch.setattr(quality, "ensure", lambda *a: None)
     monkeypatch.setattr(quality.quality_short, "ensure", lambda ctx, *a: ctx.jobs.update({"short-1": "cand/I"}))  # fmt: skip
     monkeypatch.setattr(quality.quality_short, "teacher_root", lambda ctx: tmp_path)
@@ -601,3 +664,154 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     a.level = "release"
     seen.clear()
     assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
+
+
+def test_the_teacher_does_not_depend_on_the_base_or_on_the_paths_of_the_plan(
+    monkeypatch,
+):
+    from kldcap import qask, qplan
+
+    from yunshu_verify import quality_teacher as qt
+
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="p")
+    main, short = (qt.root(ctx, s) for s in ("main", "short"))
+    assert main.name.startswith("teacher-main-") and short.name.startswith(
+        "teacher-short-"
+    )
+    ctx.plan_sha = "another plan of the arms"
+    assert qt.root(ctx, "main") == main
+    ctx.corpus_sha = "other texts"
+    assert qt.root(ctx, "main") != main and qt.root(ctx, "short") == short
+    monkeypatch.setattr(qask, "sha", lambda: "other conversations")
+    assert qt.root(ctx, "short") != short
+    ctx.corpus_sha = "corpus"
+    monkeypatch.setattr(qplan, "canonical", lambda tok, text: [])
+    assert qt.root(ctx, "main") != main
+
+
+def _weights(tmp_path, gib):
+    f = tmp_path / "model.safetensors"
+    with f.open("wb") as h:
+        h.truncate(int(gib * 2**30))  # sparse
+    return tmp_path
+
+
+def test_a_checkpoint_too_large_for_the_teacher_keeps_the_older_reference(tmp_path):
+    from yunshu_verify import quality_teacher as qt
+
+    (tmp_path / "qwen4").mkdir()
+    (tmp_path / "fn").mkdir()
+    small, large = _weights(tmp_path / "qwen4", 32.8), _weights(tmp_path / "fn", 77)
+    # the peaks measured on Qwen4-35B-A3B: 55 and, with the 65K window, 70 GB
+    assert qt.too_large(small) is None
+    assert 55 <= qt.needs_gb(small) < 60 and 70 <= qt.needs_gb(small, True) < 76
+    assert "fn" in str(qt.too_large(large))
+    ctx = quality.Ctx(small, "ident", "corpus", None, 1.0)
+    with_teacher = quality.noise_file(ctx)
+    ctx.older_ref = "too large"
+    assert quality.noise_file(ctx) != with_teacher
+
+
+def test_the_teacher_of_the_65k_window_declares_its_own_memory(tmp_path, monkeypatch):
+    from yunshu_verify import quality_teacher as qt
+
+    monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
+    ctx = quality.Ctx(_weights(tmp_path, 32.8), "ident", "corpus", None, 54.0)
+    asked = []
+    monkeypatch.setattr(quality, "submit_once", lambda c, label, what, argv, t, estimate: asked.append((what, argv, estimate)))  # fmt: skip
+    root = qt.ensure(ctx, "main")
+    assert [w for w, _, _ in asked] == [f"teacher/main {k}of5" for k in range(5)]
+    assert all("MLX_ENABLE_TF32=0" in argv for _, argv, _ in asked)
+    assert asked[-1][2] > asked[0][2]
+    (root / "t0" / "_done.teacher.0of5.json").write_text("{}")
+    asked.clear()
+    qt.ensure(ctx, "main")
+    assert len(asked) == 4
+
+
+def test_a_path_that_passes_close_to_a_limit_is_named():
+    def j(t, upper, verdict="PASS"):
+        return dict(verdict=verdict, t=t, cell="top1", upper=upper, detects=(0, 0))
+
+    kld, top1 = qrule.MARGIN["prefill"]
+    judged = {
+        "prefill": j(3.48, (0.0, 0.0)),
+        "chunk": j(3.3, (0.96 * kld, 0.0)),
+        "decode": j(0.1, (0.0, 0.0)),
+        "long_prefill": j(3.6, (0.0, 0.0), "FAIL"),
+        "short_turn": j(0.1, (9.0, 9.0)),
+    }
+    got = quality.near_limits(judged, "change", qrule)
+    assert len(got) == 2
+    assert "prefill (top1) t 3.48 of 3.5" in got[0]
+    assert "chunk excludes a KLD loss above 9.60 % (margin 10.00)" in got[1]
+
+
+def test_a_verdict_of_the_older_reference_says_so_first(tmp_path, monkeypatch, capsys):
+    real = quality.judge_candidate
+
+    def judge(name, older):
+        def run(a, ctx, *rest, **k):
+            ctx.older_ref = older
+            _noise_ok(ctx)
+            return real(a, ctx, *rest, **k)
+
+        monkeypatch.setattr(quality, "judge_candidate", run)
+        monkeypatch.setattr(sys.modules[__name__], "_noise_ok", _allow_twice)
+        (tmp_path / name).mkdir()
+        return _verdict(tmp_path / name, monkeypatch, capsys, entered=True)[1]
+
+    out = judge("fn", "the exact teacher of fn would need about 131 GB").splitlines()
+    assert out[0].startswith("quality ") and out[1].startswith("OLDER REFERENCE")
+    assert "BY HAND" not in out[1]
+    assert "exact float32" in judge("small", "").splitlines()[1]
+
+
+def _allow_twice(ctx, ok=True):
+    f = quality.noise_file(ctx)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(dict(ok=ok, failed=[])))
+
+
+def test_a_fail_of_the_older_reference_is_read_by_hand(capsys):
+    ctx = quality.Ctx(Path("/m/fn"), "ident", "corpus", None, 1.0)
+    a = SimpleNamespace(base="b", cand="c", cand_mode="base")
+    for older, hand in (("it would need 131 GB", True), ("", False)):
+        ctx.older_ref = older
+        quality.report(a, ctx, {}, "FAIL", {}, {}, qrule)
+        assert ("READ THIS FAIL BY HAND" in capsys.readouterr().out) is hand
+
+
+def test_the_short_teacher_keeps_the_name_its_stored_captures_have():
+    """Its key is what it was before the main paths had a teacher: jobs for it are stored and queued."""
+    import hashlib
+
+    from kldcap import qask, teacher
+
+    from yunshu_verify import quality_teacher as qt
+    from yunshu_verify import refcache
+
+    h = hashlib.sha256(json.dumps(["ident", refcache.runtime_id(None), qask.sha()]).encode())  # fmt: skip
+    for name in ("teacher.py", "capture.py", "exactgdn.py"):
+        h.update((Path(teacher.__file__).parent / name).read_bytes())
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
+    assert qt.root(ctx, "short").name == f"teacher-short-{h.hexdigest()[:16]}"
+
+
+def test_records_that_were_moved_are_still_known_by_the_job_that_made_them(tmp_path, monkeypatch):  # fmt: skip
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    gq = SimpleNamespace(jobs_dir=jobs)
+    arm = tmp_path / "teacher" / "t0"
+    arm.mkdir(parents=True)
+    marker = arm / "_done.teacher.0of5.json"
+    marker.write_text(json.dumps(dict(job="1223-1-x")))
+    assert quality.capture_health(gq, [arm.parent])[0]  # no such job
+    record = jobs / "1223-1-x.json"
+    record.write_text(json.dumps(dict(state="failed", rc=1)))
+    assert quality.capture_health(gq, [arm.parent])[0]
+    record.write_text(json.dumps(dict(state="done", rc=0)))
+    assert quality.capture_health(gq, [arm.parent])[0] == []
+    marker.write_text("{}")
+    assert quality.capture_health(gq, [arm.parent])[0]

@@ -167,10 +167,15 @@ The fields and their meaning are listed in [Extensions](/docs/api/extensions).
 | `POST /v1/containers` and related, Responses `code_interpreter` and hosted `shell`, Anthropic `code_execution` | Opt-in code execution (off: `400`); see the [code execution guide](/docs/guides/code-execution) |
 | `WS /v1/realtime`, `POST /v1/realtime/client_secrets`, `POST /v1/realtime/calls`, `POST /v1/realtime/sessions`, `POST /v1/realtime/transcription_sessions` | [Realtime](/docs/api/realtime) |
 | `POST /api/chat`, `POST /api/generate`, `POST /api/embed`, `GET /api/tags` and related | [Ollama](/docs/api/ollama) |
+| LM Studio's REST API: `/api/v0/*`, `GET /api/v1/models`, `POST /api/v1/chat` | [below](#lm-studio-routes) |
 | `POST /v1beta/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens`, `:embedContent`, `:batchEmbedContents`, `GET /v1beta/models` | [Gemini](/docs/api/gemini) |
 | `POST /v1/mcp`, `GET /v1/mcp/sse` | [MCP](/docs/api/mcp) |
 | `POST /v1/decisions`, `POST /v1/systemone` | [Decisions](/docs/api/decisions) |
 | `GET /v1/requests`, `DELETE /v1/requests/{id}`, `POST /v1/cancel`, `GET /v1/yunshu/status`, `GET /health`, `GET /metrics` | [Operations](/docs/api/operations) |
+
+## LM Studio routes
+
+Clients written against LM Studio's REST API work. `/api/v0/chat/completions`, `/api/v0/completions` and `/api/v0/embeddings` are the `/v1` routes under another path, with the same authentication and quotas. `/api/v0/models` and `/api/v1/models` list the models in LM Studio's shape, and `POST /api/v1/chat` answers in LM Studio's shape, streaming or not. LM Studio's plugin integrations are not provided; an MCP server given in the request is. The routes follow LM Studio's public documentation and have not been run with its client.
 
 ## OpenAI and Anthropic features that are not served
 

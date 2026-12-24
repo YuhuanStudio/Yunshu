@@ -102,27 +102,17 @@
  {
   "match": "openai GET /audio/voice_consents",
   "status": "planned",
-  "reason": "openai SDK 3.42 added list / get / update / delete for voice consents; only create is served (POST /audio/voice_consents). Backlog: CRUD over the stored consent records, with voice deletion cascading to the enrolled sample."
+  "reason": "openai SDK 3.42 added list / get / update for voice consents; create and delete are served. Backlog: the rest over the stored consent records."
  },
  {
   "match": "openai GET /audio/voice_consents/{}",
   "status": "planned",
-  "reason": "openai SDK 3.42 added list / get / update / delete for voice consents; only create is served (POST /audio/voice_consents). Backlog: CRUD over the stored consent records, with voice deletion cascading to the enrolled sample."
+  "reason": "openai SDK 3.42 added list / get / update for voice consents; create and delete are served. Backlog: the rest over the stored consent records."
  },
  {
   "match": "openai POST /audio/voice_consents/{}",
   "status": "planned",
-  "reason": "openai SDK 3.42 added list / get / update / delete for voice consents; only create is served (POST /audio/voice_consents). Backlog: CRUD over the stored consent records, with voice deletion cascading to the enrolled sample."
- },
- {
-  "match": "openai DELETE /audio/voice_consents/{}",
-  "status": "planned",
-  "reason": "openai SDK 3.42 added list / get / update / delete for voice consents; only create is served (POST /audio/voice_consents). Backlog: CRUD over the stored consent records, with voice deletion cascading to the enrolled sample."
- },
- {
-  "match": "openai DELETE /audio/voices/{}",
-  "status": "planned",
-  "reason": "openai SDK 3.42 voice deletion; enrolled custom voices can only be created today. Backlog together with the consent CRUD."
+  "reason": "openai SDK 3.42 added list / get / update for voice consents; create and delete are served. Backlog: the rest over the stored consent records."
  },
  {
   "match": "openai WS /realtime/translations",

@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, cast
 
+from fastapi import HTTPException
+
 from yunshu_engine import settings
 
 if TYPE_CHECKING:
@@ -45,8 +47,7 @@ def _omni_speech_ready(registry: EngineRegistry) -> bool:
     ``YUNSHU_OMNI_MODEL`` may be a non-omni model (no Talker) or fail to load. In
     that case the realtime path must fall back to the ASR→LLM→TTS cascade rather
     than erroring — so ``YUNSHU_REALTIME_OMNI=1`` is safe to leave on with any
-    model. The capability doesn't change at runtime, so the result is cached
-    process-wide. ``load()`` runs on the calling thread (the same context the
+    model. A probe of a model is cached process-wide; "nothing is loaded" is not. ``load()`` runs on the calling thread (the same context the
     omni stream path already loads in) and is a cached no-op once the boot-time
     preload has run; in the no-Talker fallback it loads once, then caches False."""
     global _OMNI_SPEECH_READY
@@ -58,6 +59,10 @@ def _omni_speech_ready(registry: EngineRegistry) -> bool:
         eng = _get_omni_engine(registry)
         eng.load()  # idempotent; raises ValueError if the model has no Talker
         _OMNI_SPEECH_READY = getattr(eng, "model", None) is not None
+    except HTTPException:
+        return (
+            False  # nothing loaded that speaks, yet: a model loaded later must be found
+        )
     except Exception as e:
         logger.warning(
             "Native-omni speech unavailable (%s) — realtime will use the "

@@ -51,8 +51,9 @@ from mlx_vlm.apc import APCManager, DiskBlockStore
 from mlx_vlm.apc import _sequence_hash as _upstream_sequence_hash
 from mlx_vlm.apc_coordinator import APCCoordinator
 
-from . import apc_chunks, hit_stages, stop_budget
+from . import apc_chunks, fallbacks, hit_stages, stop_budget
 from . import engagement as _engagement
+from .apc.shared_budget import Held
 from .exceptions import NonFiniteStateError
 from .prompt_ids import (
     assistant_turn_starts,
@@ -196,8 +197,8 @@ HANDOFF_WAIT_MAX_S = 15.0
 # the post-deploy turn gaps (3-17 min, serve_log 12-20) aged tips out of the old 120 s
 # freshness window and left them on the SSD tier with 30-46 s admission holds. Under memory
 # pressure protected tips are still released before admission refuses anyone: budget eviction
-# takes unprotected entries first, falls back to the oldest when everything is protected, and
-# shed drops oldest-first — a tip's arrays go write-behind to SSD (recoverable, not lost).
+# takes unprotected entries first, falls back to the shortest when everything is protected (so
+# does shed: both pop through ``ObservedCache``) — a tip's arrays go write-behind to SSD (recoverable, not lost).
 _FRESH_TIPS_MAX = 64
 # SPEC-67 Stage A: a request the memory gate holds logs one admission diagnostic when its
 # prompt is at least this long — the symptom (held long turns) lives at this scale, and the
@@ -270,12 +271,6 @@ def _reserve_one_entry_at_a_time() -> None:
             )
         import mlx.core as mx
 
-        if (
-            _shared_prefix_on()
-            and type(cache) in _extra_defer_types()
-            and _shareable(cache)
-        ):
-            return None  # the lookup replaces this entry by a shared restore of it: a padded copy would only be thrown away
         own: list = []
         with _phase("pad"):
             original(cache, min_capacity_tokens=min_capacity_tokens, eval_targets=own)
@@ -330,26 +325,6 @@ def _restore_kv(c, min_capacity_tokens, targets):
     return out
 
 
-def _shared_prefix_on() -> bool:
-    from . import settings
-
-    return bool(settings.get("YUNSHU_SHARED_PREFIX"))
-
-
-def _shareable(c) -> bool:
-    """A family cache (``restore_shared`` / ``split_view``) holding one row of K/V that is long enough to be read in two
-    segments: a restore of it shares its rows, a copy of its split form stays split."""
-    k = getattr(c, "_k", None)
-    return bool(
-        k is not None
-        and getattr(c, "restore_shared", None) is not None
-        and getattr(k, "ndim", 0) == 4
-        and int(k.shape[0]) == 1
-        and int(getattr(c, "offset", 0) or 0) >= _qsa_alias_seg_min()
-        and getattr(c, "left_padding", None) is None
-    )
-
-
 def _indexer_targets(c) -> list:
     import mlx.core as mx
 
@@ -364,32 +339,6 @@ def _indexer_targets(c) -> list:
     ]
 
 
-def _restore_shared(c, min_capacity_tokens, targets):
-    """A row cache over ``c``'s K/V rows without copying them (qsa_index_capacity.restore_shared); the arrays that must
-    exist before the row runs (the row's own indexer buffers) are appended to ``targets``."""
-    offset = int(c.offset)
-    out = c.restore_shared(tail_hint=max(1024, int(min_capacity_tokens) - offset))
-    targets += out.kv_buffers() + _indexer_targets(out)
-    _engagement.count("apc_shared_restore")
-    return out
-
-
-def _split_entry_copy(c, targets):
-    """A frozen copy of a split checkpoint: the prefix as a view, the tail rows and the indexer arrays copied."""
-    from mlx_vlm.apc_adapters import _copy_array
-
-    out = c.capture_split(targets)
-    for name in ("index_keys", "index_position_ids", "index_block_keys"):
-        a = getattr(c, name, None)
-        if a is not None:
-            copied = _copy_array(a)
-            setattr(out, name, copied)
-            targets.append(copied)
-    out.index_block_ratio = c.index_block_ratio
-    out.meta_state = c.meta_state
-    return out
-
-
 def _install_owned_snapshot_clone() -> None:
     current = _upstream_apc._clone_prompt_cache_for_apc
     if getattr(current, "_yunshu_owned_snapshot", False):
@@ -400,7 +349,15 @@ def _install_owned_snapshot_clone() -> None:
         with _phase(
             "clone_restore" if min_capacity_tokens is not None else "clone_store"
         ):
-            return clone_timed(prompt_cache, min_capacity_tokens=min_capacity_tokens)
+            out = clone_timed(prompt_cache, min_capacity_tokens=min_capacity_tokens)
+            if out and min_capacity_tokens is None:
+                # Every store passes here before its entry is in the table. An array that is still lazy is evaluated now: if
+                # that fails later, the entry stays and looks evaluated, whatever it holds. The writer thread, which stores
+                # postponed entries, cannot evaluate this thread's graph either.
+                import mlx.core as mx
+
+                mx.eval([a for c in out for a in _arrays_of(c)])
+            return out
 
     def clone_timed(prompt_cache, *, min_capacity_tokens=None):
         if _OWNED_SNAPSHOT.get():
@@ -411,33 +368,8 @@ def _install_owned_snapshot_clone() -> None:
         from mlx_vlm.models.cache import KVCache
 
         out, targets = [], []
-        shared_types = _extra_defer_types() if _shared_prefix_on() else ()
-        promote = (
-            _DISK_RESTORE.get() is not None
-            and min_capacity_tokens is None
-            and isinstance(prompt_cache, list)
-        )
-        for i, c in enumerate(prompt_cache):
-            if shared_types and type(c) in shared_types and _shareable(c):
-                if min_capacity_tokens is not None:
-                    # a restore for a row: its K/V are views of this checkpoint's rows (no copy, no capacity pad)
-                    copied = _restore_shared(c, min_capacity_tokens, targets)
-                elif promote and c.split_view() is None:
-                    # an SSD hit promoted to the RAM tier: the entry loaded from the file is stored as it is (frozen) and the
-                    # row that asked gets a shared restore of it in its place, so neither a padded copy for the row nor a
-                    # storage copy of 2.5 GiB of K/V is made (the loaded list is what the lookup hands to the row)
-                    row = _restore_shared(c, 1024, targets)
-                    c._seg_frozen = True
-                    prompt_cache[i] = row
-                    copied = c
-                elif c.split_view() is not None:
-                    # a copy of a split checkpoint stays split: reading its rows would flatten them
-                    copied = _split_entry_copy(c, targets)
-                else:
-                    copied = clone_entry(
-                        c, min_capacity_tokens=None, eval_targets=targets
-                    )
-            elif (
+        for c in prompt_cache:
+            if (
                 min_capacity_tokens is not None
                 and type(c) is KVCache
                 and c.keys is not None
@@ -2590,6 +2522,28 @@ def release_freed_buffers(freed_bytes: int) -> None:
         mx.clear_cache()
 
 
+def _index_fits(caches) -> bool:
+    """``caches`` are the target's layers only, and only the first indexed one is read. Do not widen it: a draft
+    head's index keeps two-axis positions that stand still inside a picture, which is right for the head and an alarm
+    here (7 of 11 sound head cells would be dropped, review H107).
+
+    Whether the block indexer of a restored state records its positions as the K/V holds them. Every indexed
+    layer records the same windows, so the first one answers. A trim cuts the index to the K/V length, so a
+    doubled window leaves the length right and shows in the positions: a text row's run one by one, a picture
+    row's time axis never goes back."""
+    import mlx.core as mx
+
+    for cache in caches:
+        positions = getattr(cache, "index_position_ids", None)
+        if positions is None or positions.shape[-1] < 2:
+            continue
+        axes = positions.ndim == 3 and positions.shape[0] == 3
+        line = (positions[0] if axes else positions).reshape(-1, positions.shape[-1])
+        step = line[:, 1:] - line[:, :-1]
+        return bool(mx.all(step >= 0 if axes else step == 1).item())
+    return True
+
+
 def thin_chain(chain: dict, end: int) -> list:
     """Keys of ``chain`` (key -> length) to keep before a checkpoint of length ``end``.
 
@@ -2820,19 +2774,6 @@ def _alias_or_clone(c, *, min_capacity_tokens, eval_targets, alias: bool = False
     try:
         if type(c) not in _extra_defer_types():
             return _fallback()
-        if (
-            min_capacity_tokens is None
-            and _shared_prefix_on()
-            and _shareable(c)
-            and c.split_view() is not None
-        ):
-            # a row over a shared prefix (or one that decoded past the tail threshold): the checkpoint is the prefix view
-            # plus the row's tail rows, not a merge of them (a merge is a full copy of the prefix per row)
-            local: list = []
-            out = _split_entry_copy(c, local)
-            eval_targets.extend(local)
-            _engagement.count("apc_checkpoint_component_split")
-            return out
         state = c.state
         if not isinstance(state, tuple) or len(state) < 2:
             return _fallback()
@@ -3247,12 +3188,42 @@ class _Coordinator(APCCoordinator):
         # manager writes the slot with this same value — so _hit_len consumes the slot only for
         # the salt this coordinator's own lookup ran under (SPEC-22 item 3)
         self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
+        target = kwargs.pop("target_layers", None)
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             find = self._lookup_canonical
         else:
             find = functools.partial(self._lookup_planned, policy)
-        return self._lookup_choosing(token_ids, find, **kwargs)
+        hit = self._lookup_choosing(token_ids, find, **kwargs)
+        if hit is not None and not _index_fits((hit.get("warm_cache") or ())[:target]):
+            self._drop_misindexed(token_ids, hit)
+            return None
+        return hit
+
+    def _drop_misindexed(self, token_ids, hit: dict) -> None:
+        """A restored state whose indexer does not follow its K/V (a row under the indexer's dense budget once
+        recorded its keys twice beside a longer one): a miss, and the entry goes, from RAM and from disk, so the
+        conversation is prefilled once and stored right again."""
+        n = int(hit["prefix_len"])
+        manager = self.manager
+        manager.retract_lookup(n)
+        key = _sequence_hash(
+            tuple(token_ids[:n]), int(hit.get("extra_hash", 0)), manager.block_size
+        )
+        with manager.lock:
+            manager._exact_cache.pop(key, None)
+        with manager._plock:
+            manager._born.pop(key, None)
+            manager._anchors.pop(key, None)
+            manager._anchor_sig.pop(key, None)
+        path = getattr(manager.disk, "_exact_index", {}).get(key)
+        if path is not None:
+            manager.disk.quarantine(path, "its indexer does not follow its K/V")
+        _engagement.count("apc_index_mismatch")
+        fallbacks.record("apc_index_mismatch", f"{n} tokens: prefilled again")
+        logger.warning(
+            "APC: a %d-token entry's indexer does not follow its K/V; dropped", n
+        )
 
     def _lookup_choosing(self, token_ids, find, **kwargs):
         """One choice among every source. The previous reply's cache is a candidate: when some tier (RAM, warm,
@@ -3324,9 +3295,14 @@ class _Coordinator(APCCoordinator):
             return True
         return disk.worth_reading(found[0], found[1] - n)
 
+    def _standing_for_this_row(self):
+        """The standing reply cache, which is a person's conversation waiting for its next turn: a background row
+        neither resumes it nor throws it away (B-541)."""
+        return None if on_background_row() else self.manager.__dict__.get("_standing")
+
     def _retire_standing(self) -> None:
         """A longer checkpoint won: the standing reply cache's buffers go to the restore pool."""
-        standing = self.manager.__dict__.get("_standing")
+        standing = self._standing_for_this_row()
         if standing is None:
             return
         self.manager._standing = None
@@ -3391,7 +3367,7 @@ class _Coordinator(APCCoordinator):
 
     def _reply_length(self, token_ids, **kwargs) -> int:
         """Length of the reply cache ``_lookup_decode_tail`` would resume, restoring nothing (0: none)."""
-        if self.manager.__dict__.get("_standing") is not None:
+        if self._standing_for_this_row() is not None:
             reach = self._standing_reach(token_ids, **kwargs)[1]
             if reach:
                 return reach
@@ -3582,7 +3558,7 @@ class _Coordinator(APCCoordinator):
     def _lookup_decode_tail(self, token_ids, **kwargs):
         """The longest stored reply cache that is a prefix of this prompt, or None."""
         extra_hash = int(kwargs.get("extra_hash", 0) or 0)
-        standing = self.manager.__dict__.get("_standing")
+        standing = self._standing_for_this_row()
         if standing is not None:
             tokens, rows, salt = standing
             n = len(tokens)
@@ -3979,6 +3955,12 @@ class _Coordinator(APCCoordinator):
         try:
             t0 = time.perf_counter()
             release = getattr(self.manager, "release_superseded", None)
+            kept_out = getattr(self.manager, "kept_out", None)
+            if kept_out is not None:
+                fork = self.manager.is_fork_point
+                pending = [p for p in pending if fork(p[0]) or not kept_out(p[1])]
+                if not pending:
+                    return
             for tokens, _, extra_hash, _, generation, _, _ in pending:
                 if release is not None:
                     release(tokens, extra_hash, _generation=generation)
@@ -4006,6 +3988,9 @@ class _Coordinator(APCCoordinator):
                 import mlx.core as mx
 
                 mx.eval(views)
+                proved = getattr(self.manager, "anchors_proved", None)
+                if proved is not None:
+                    proved()
             t_views = time.perf_counter()
             store_ms = []
             for (
@@ -4312,6 +4297,153 @@ class YunshuAPCManager(APCManager):
     prefill_grid: Any = (
         None  # the atom grid of a layer that is not split-invariant (set at init)
     )
+    # its part in the RAM budget the caches of all loaded models share (``apc/shared_budget.py``); None: on its own
+    share: Any = None
+    _own_max_bytes: int = 0
+    _held = Held()
+    # the checkpoints a person stored or read (the others are background work's)
+    _persons: frozenset | set = frozenset()
+
+    @property
+    def memory_max_bytes(self) -> int:
+        limit = (
+            None
+            if self.share is None
+            else self.share.limit(background=_BACKGROUND.get())
+        )
+        own = self._own_max_bytes
+        return own if limit is None else min(own, limit)
+
+    @memory_max_bytes.setter
+    def memory_max_bytes(self, value: int) -> None:
+        self._own_max_bytes = int(value)
+
+    def own_max_bytes(self) -> int:
+        return self._own_max_bytes
+
+    def held(self) -> Held:
+        return self._held
+
+    def count_held(self) -> None:
+        with self.lock:
+            self._held = self._count_locked()[0]
+
+    def _count_locked(self) -> tuple[Held, list]:
+        """What this cache holds, and its keys in the order they go: background work's first, then as eviction takes them."""
+        from mlx_vlm.apc import _cache_nbytes
+
+        table = self._exact_cache
+        self._persons = {k for k in self._persons if k in table}
+        guard = getattr(table, "protect", None) or (lambda key: False)
+        keys = [k for k in table if not guard(k)]
+        keys += sorted(
+            (k for k in table if guard(k)), key=lambda k: len(table[k].token_ids)
+        )
+        keys.sort(key=lambda k: k in self._persons)
+        own = [
+            max(
+                0,
+                _cache_nbytes(table[k].prompt_cache) - self._kv_share.get(k, (0, 0))[1],
+            )
+            for k in keys
+        ]
+        n = len(keys) - len(self._persons)
+        held = Held(self._resident_bytes_locked(), tuple(own[:n]), tuple(own[n:]))
+        return held, keys
+
+    def give(self, want: int, keep: int | None) -> int:
+        """Drop whole checkpoints (``shared_budget.Cache``); they leave as in ``shed_ram``."""
+        import mlx.core as mx
+
+        table = self._exact_cache
+        with self.lock:
+            before, keys = self._count_locked()
+            n, _ = before.goes(want, keep)
+            if n and n == len(keys):
+                self._newest_first()
+            elif n:
+                for key in reversed(keys[:n]):
+                    table.move_to_end(key, last=False)
+            try:
+                for _ in range(n):
+                    table.popitem(last=False)
+                    self.stats.evictions += 1
+                    self.stats.memory_evictions += 1
+            finally:
+                table.draining = False
+            self._held = self._count_locked()[0]
+            freed = before.nbytes - self._held.nbytes
+        if n:
+            mx.clear_cache()
+        return freed
+
+    def _note_shared(self, key: Any = None) -> None:
+        """After a store, a hit (``key``: its checkpoint) or a shed: whose it is, and what this cache holds now."""
+        if self.share is None:
+            return
+        if key is not None and not _BACKGROUND.get():
+            self.share.note_use()
+            with self.lock:
+                if key in self._exact_cache:
+                    self._persons = {*self._persons, key}
+        if len(self.share.budget.shares()) > 1:
+            self.count_held()
+
+    def _shared_room(self, nbytes: int, required: int) -> bool:
+        """Before a checkpoint of ``nbytes`` is kept: whether the budget has room for it, taken from the other models' caches
+        where they leave it. ``required``: the free memory it needs besides. Background work gets room from its own kind only."""
+        if self.share is None:
+            return True
+        background = _BACKGROUND.get()
+        limit, resident = self.memory_max_bytes, self.resident_bytes()
+        if background and self.share.in_use():
+            short = max(resident + nbytes - limit, required - self._memory_headroom())
+            if short > 0:
+                with self.lock:
+                    held = self._count_locked()[0]
+                if held.goes(None, None)[1] < short:
+                    return False
+                self.give(short, None)
+                resident = self.resident_bytes()
+        self.share.claim(
+            min(resident + nbytes, limit),
+            background=background,
+            worth=lambda given: self._memory_headroom() + resident + given >= required,
+        )
+        return True
+
+    def kept_out(self, prompt_cache: Any) -> bool:
+        """Whether a checkpoint will be neither in RAM, whatever may go for it, nor on the SSD: then the earlier one of its
+        conversation stays, which it would replace."""
+        from mlx_vlm.apc import _cache_nbytes
+
+        size = int(_cache_nbytes(prompt_cache))
+        if self.share is None or not self._tier_unreliable(size):
+            return False
+        # its own ceiling, not what the caches of the other models leave of it
+        if size > self._own_max_bytes:
+            self._raise_ram_ceiling(size)
+        left = self.memory_max_bytes
+        if _BACKGROUND.get() and self.share.in_use():
+            with self.lock:
+                left -= sum(self._count_locked()[0].persons)
+        if size <= left:
+            # the room _make_room asks for, if all this cache holds went
+            storing, self._storing = self._storing, True
+            try:
+                required = self.memory_reserve_bytes + self._prefill_reserve_bytes
+            finally:
+                self._storing = storing
+            left = self._memory_headroom() + self.resident_bytes() - required
+            if left >= 0:
+                return False
+        logger.warning(
+            "APC: a checkpoint of %.2f GiB is not kept, %.2f GiB of RAM are left to it and there is no SSD cache for it; the"
+            " earlier one of its conversation stays",
+            size / GIB,
+            max(0, left) / GIB,
+        )
+        return True
 
     @property
     def memory_reserve_bytes(self) -> int:
@@ -4356,7 +4488,6 @@ class YunshuAPCManager(APCManager):
         overrides = dict(kwargs.pop("overrides", None) or {})
         overrides.setdefault("checkpoint_entries", max_entries)
         super().__init__(*args, overrides=overrides, **kwargs)
-        self._bill_shared_restores()
         # (<|im_start|>, user) token ids: the end of the system turn is the head boundary.
         self.head_marker = head_marker
         self.keep_interval_checkpoint = keep_interval_checkpoint
@@ -4407,6 +4538,8 @@ class YunshuAPCManager(APCManager):
             None  # key of the prompt-end checkpoint a reply cache superseded (spared by the anchor byte budget)
         )
         self._last_shared_keys: list[int] = []
+        # entries whose rows are views of a buffer that is not known to be written (``_share_anchor_rows``)
+        self._unproved: set[int] = set()
         self._nbytes_memo: dict[int, tuple[weakref.ReferenceType[Any], int]] = {}
         self._anchors: dict[int, int] = {}  # retained superseded checkpoint -> length
         # anchor -> (last token, middle token) of its prefix: _supersede compares these with the
@@ -4464,6 +4597,9 @@ class YunshuAPCManager(APCManager):
             else None,
             protect=self._is_fresh_tip,  # SPEC-66: newest checkpoint evicted last
         )
+        self._exact_cache.over_count = lambda: (
+            len(self._exact_cache) > self._exact_cache_max
+        )
         if isinstance(self.disk, SpillDiskStore):
             self.disk.on_exact_written = self._disk_superseded_by
             self.disk.on_writer_idle = lambda: self._drain_unpersisted(blocking=False)
@@ -4492,6 +4628,8 @@ class YunshuAPCManager(APCManager):
         the next turn) reaches the writer while it has room. The caller holds the lock and empties the tier."""
         for key in list(self._exact_cache):
             self._exact_cache.move_to_end(key, last=False)
+        # "shortest first" is for a part of the tier; all of it goes in the order made here
+        self._exact_cache.draining = True
         self._exact_cache.protected_to_back()
 
     def shed_ram(self, want_bytes: int) -> int:
@@ -4508,12 +4646,15 @@ class YunshuAPCManager(APCManager):
                 _cache_nbytes(e.prompt_cache) for e in self._exact_cache.values()
             ):
                 self._newest_first()
-            while freed < want_bytes and self._exact_cache:
-                # count what popitem evicted: it skips a protected front entry and takes the first unprotected one
-                _key, entry = self._exact_cache.popitem(last=False)
-                freed += _cache_nbytes(entry.prompt_cache)
-                self.stats.evictions += 1
-                self.stats.memory_evictions += 1
+            try:
+                while freed < want_bytes and self._exact_cache:
+                    # count what popitem evicted: it skips a protected front entry and takes the first unprotected one
+                    _key, entry = self._exact_cache.popitem(last=False)
+                    freed += _cache_nbytes(entry.prompt_cache)
+                    self.stats.evictions += 1
+                    self.stats.memory_evictions += 1
+            finally:
+                self._exact_cache.draining = False
             while freed < want_bytes:
                 block = self._free_head
                 while block is not None and block.block_hash is None:
@@ -4530,6 +4671,7 @@ class YunshuAPCManager(APCManager):
                 self.stats.evictions += 1
                 self.stats.memory_evictions += 1
         if freed:
+            self._note_shared()
             mx.clear_cache()
         return freed
 
@@ -4771,6 +4913,10 @@ class YunshuAPCManager(APCManager):
         for k in reversed(list(self._unpersisted)):  # newest first
             with self.lock:
                 entry = self._exact_cache.get(k)
+                if k in self._unproved:
+                    continue  # its rows may never be written; it is asked for again when that is known
+                # taken under the lock: re-pointing changes the entry's cells in place
+                cells = None if entry is None else _owned_cells(entry.prompt_cache)
             if entry is None:  # superseded or evicted (eviction spilled it)
                 self._unpersisted.pop(k, None)
                 continue
@@ -4788,7 +4934,10 @@ class YunshuAPCManager(APCManager):
             # SSD only at close(), never after a crash or SIGKILL.
             with disk.alone_in_queue(size) if alone else contextlib.nullcontext():
                 queued = disk.write_now(
-                    k, entry.token_ids, entry.extra_hash, entry.prompt_cache
+                    k,
+                    entry.token_ids,
+                    entry.extra_hash,
+                    entry.prompt_cache if cells is None else cells,
                 )
             if queued:
                 self.persist_queued += 1
@@ -4838,18 +4987,8 @@ class YunshuAPCManager(APCManager):
             return
         t_start = time.perf_counter()
         queued_before = self.persist_queued
-        # Evaluated here, on the MLX thread: an entry the queue has no room for now is queued later by the
-        # writer thread's idle hook, which cannot evaluate this thread's graph. Left lazy, every postponed
-        # entry failed there ("draining postponed writes failed"), never reached the SSD, and the store that
-        # later evicted it wrote it inline before its reply ended (3.5-9.4 s per store in production).
         with self.lock:
             entry = self._exact_cache.get(key)
-        if entry is not None:
-            targets = [a for c in entry.prompt_cache for a in _arrays_of(c)]
-            if targets:
-                import mlx.core as mx
-
-                mx.eval(targets)
         try:
             due = entry is None or self._write_due(entry.token_ids, entry.extra_hash)
             with self._persist_lock:
@@ -5518,6 +5657,7 @@ class YunshuAPCManager(APCManager):
             if not kwargs.get("_owned"):
                 with _phase("enforce"):
                     self.enforce_anchor_budget()
+            self._note_shared(self.__dict__.pop("_stored_key", None))
             _LOOKUP_PHASES.reset(phase_token)
             total = time.perf_counter() - t_all
             if total >= 0.05:
@@ -5553,8 +5693,9 @@ class YunshuAPCManager(APCManager):
             # an interior fork point only ever takes free room: it never evicts a tip, an anchor or another prompt's checkpoint to fit
             from mlx_vlm.apc import _cache_nbytes
 
-            with self.lock:
-                free = int(self.memory_max_bytes) - self._resident_bytes_locked()
+            free = self._own_max_bytes - self.resident_bytes()
+            if self.share is not None and (room := self.share.free_room()) is not None:
+                free = min(free, room)
             if _cache_nbytes(prompt_cache) > free:
                 return False
         _engagement.count(
@@ -5581,6 +5722,9 @@ class YunshuAPCManager(APCManager):
             gen = self._generation if _generation is None else _generation
             is_head = _prefix_id(token_ids) in self._head_prefixes
         if not fork_store:
+            if self.kept_out(prompt_cache):
+                self.stats.memory_skips += 1
+                return False
             with _phase("supersede"):
                 self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
         # Retained anchors give up their own rows before the copy below is made, the way
@@ -5594,11 +5738,16 @@ class YunshuAPCManager(APCManager):
                 if views:
                     import mlx.core as mx
 
-                    mx.eval(views)
-                    # not yet: the anchors view a cache that is about to be copied and stored,
-                    # and its bytes are not theirs; the budget is enforced once the copy exists
-                    self.finish_anchor_sharing(enforce=False)
+                    try:
+                        mx.eval(views)
+                        self.anchors_proved()
+                    finally:
+                        # not yet: the anchors view a cache that is about to be copied and stored,
+                        # and its bytes are not theirs; the budget is enforced once the copy exists
+                        self.finish_anchor_sharing(enforce=False)
         key = _sequence_hash(tuple(map(int, token_ids)), extra_hash, self.block_size)
+        if not fork_store:
+            self._stored_key = key
         # recorded first: a checkpoint too big for RAM is written to the SSD inside the call
         # below, and the write hook needs its generation to tell what it supersedes
         with self._plock:
@@ -5623,7 +5772,8 @@ class YunshuAPCManager(APCManager):
         from mlx_vlm.apc import _cache_nbytes
 
         size = int(_cache_nbytes(prompt_cache))
-        if size > self.memory_max_bytes and self._tier_unreliable(size):
+        # its own ceiling, not what the caches of the other models leave of it
+        if size > self._own_max_bytes and self._tier_unreliable(size):
             self._raise_ram_ceiling(size)
         token = _OWNED_SNAPSHOT.set(bool(_owned))
         adm = _ADMISSION.set(True)
@@ -5644,6 +5794,9 @@ class YunshuAPCManager(APCManager):
                 ok = super().store_exact_cache(
                     token_ids, prompt_cache, extra_hash=extra_hash
                 )
+        except Exception:
+            self._drop_anchor_keys(rebound)  # they pin the live buffers of a row
+            raise
         finally:
             _ADMISSION.reset(adm)
             _OWNED_SNAPSHOT.reset(token)
@@ -5744,9 +5897,9 @@ class YunshuAPCManager(APCManager):
             + GIB
         )
         cap = int(_MAX_SHARE * total_memory_bytes())
-        new = min(max(self.memory_max_bytes, need), cap)
-        if new > self.memory_max_bytes:
-            old = self.memory_max_bytes
+        old = self._own_max_bytes
+        new = min(max(old, need), cap)
+        if new > old:
             self.memory_max_bytes = new
             logger.info(
                 "APC: RAM ceiling raised %.2f -> %.2f GiB to hold a %.2f GiB checkpoint "
@@ -5822,10 +5975,21 @@ class YunshuAPCManager(APCManager):
             # restored without changing the recurrence's numerical spans.
             semantic = self.semantic_boundaries(tokens)
             stride = self.prefill_alignment or self.prefill_stride
+            # a reply stored after another request counts its own prompt's checkpoint as an earlier one: that point
+            # (a tail cut, one token short of a prompt) is off the grid and stays for the re-ask
+            own = (
+                max(
+                    (n for n in chain.values() if self.is_tail_cut(tokens, n)),
+                    default=0,
+                )
+                if decode_tail
+                else 0
+            )
             dropped_by_filter = {
                 k: n
                 for k, n in chain.items()
-                if not (
+                if n != own
+                and not (
                     self.on_alignment(n)
                     if self.prefill_grid
                     else (n % stride == 0 or n in semantic)
@@ -6096,6 +6260,12 @@ class YunshuAPCManager(APCManager):
         """
         self.observation.reason = "memory_pressure"
         self._storing = retain_bytes > 0
+        if retain_bytes > 0 and not self._shared_room(
+            retain_bytes,
+            self.memory_reserve_bytes + self._prefill_reserve_bytes + allocation_bytes,
+        ):
+            self._storing = False
+            return False
         restore = _DISK_RESTORE.get()
         if restore is not None and retain_bytes == 0 and allocation_bytes > 0:
             # upstream's restore checks ask for twice the bytes (see _DISK_RESTORE). The reserve copy runs one cache entry
@@ -6237,12 +6407,15 @@ class YunshuAPCManager(APCManager):
             )
             if target == 0 and resident > 0:
                 self._newest_first()
-            while resident > target and self._exact_cache:
-                self._exact_cache.popitem(last=False)
-                self.stats.evictions += 1
-                self.stats.memory_evictions += 1
-                dropped += 1
-                resident = self._resident_bytes_locked()
+            try:
+                while resident > target and self._exact_cache:
+                    self._exact_cache.popitem(last=False)
+                    self.stats.evictions += 1
+                    self.stats.memory_evictions += 1
+                    dropped += 1
+                    resident = self._resident_bytes_locked()
+            finally:
+                self._exact_cache.draining = False
         if dropped:
             release_freed_buffers(1 << 40)
         return headroom + before - resident
@@ -6293,8 +6466,10 @@ class YunshuAPCManager(APCManager):
                 import mlx.core as mx
 
                 mx.eval(views)
+                self.anchors_proved()
             return int(shared)
         finally:
+            self._drop_unproved()
             self.enforce_anchor_budget()
 
     def share_anchor_rows_lazy(self, donor_tokens, donor_cache, extra_hash: int = 0):
@@ -6302,8 +6477,8 @@ class YunshuAPCManager(APCManager):
 
         Done before the copy is evaluated, an anchor's own buffer is released at once, the
         way ``release_superseded`` releases what a checkpoint replaces, so the old and the new
-        copy never coexist. Returns the views to evaluate with the copy; call
-        ``finish_anchor_sharing`` afterwards.
+        copy never coexist. Returns the views to evaluate with the copy; call ``anchors_proved`` when that
+        evaluation has succeeded and ``finish_anchor_sharing`` in every case.
         """
         _, views, freed = self._share_anchor_rows(
             donor_tokens, extra_hash, donor_cache=donor_cache
@@ -6311,8 +6486,34 @@ class YunshuAPCManager(APCManager):
         self._lazy_freed = getattr(self, "_lazy_freed", 0) + freed
         return views
 
+    def anchors_proved(self) -> None:
+        """The buffer the re-pointed anchors view has been written: they are good again."""
+        with self.lock:
+            self._unproved.clear()
+
+    def _drop_unproved(self) -> None:
+        """Forget the anchors that were re-pointed at a buffer nobody has seen written (its evaluation failed): their own rows
+        are gone, and MLX marks an array of a failed evaluation as evaluated, so a restore would serve whatever it holds.
+        A copy the SSD tier already has was made of the rows from before and stays."""
+        with self.lock:
+            lost = list(self._unproved)
+            # out of the table before they count as proved: the writer thread asks for both under this lock
+            for key in lost:
+                self._exact_cache.pop(key, None)
+            self._unproved.clear()
+        if lost:
+            self._drop_anchor_keys(lost)
+            logger.warning(
+                "APC: %d earlier checkpoint(s) dropped, the copy they were to share was not made",
+                len(lost),
+            )
+            fallbacks.record(
+                "apc_unwritten_share_dropped", f"{len(lost)} checkpoint(s)"
+            )
+
     def finish_anchor_sharing(self, enforce: bool = True) -> None:
         self._lazy_freed = 0
+        self._drop_unproved()
         if enforce:
             self.enforce_anchor_budget()
 
@@ -6386,6 +6587,7 @@ class YunshuAPCManager(APCManager):
                         or mine.keys.dtype != theirs.keys.dtype
                     ):
                         continue
+                    self._unproved.add(key)  # until ``anchors_proved``
                     mine.keys = theirs.keys[..., :rows, :]
                     mine.values = theirs.values[..., :rows, :]
                     _carry_mark(mine, theirs)
@@ -6609,6 +6811,7 @@ class YunshuAPCManager(APCManager):
                         self._extra_of(args, kwargs),
                         self.block_size,
                     )
+                    self._note_shared(key)
                     if key in self._exact_cache:
                         self._note_fresh_tip(key)
                 except Exception:
@@ -6681,7 +6884,7 @@ class YunshuAPCManager(APCManager):
             for length, toks, key, extra, tier in entries:
                 if extra == extra_hash or not hit_len < length <= m:
                     continue
-                # cheap probes first (probe_shared_prefix's pattern), then the full compare
+                # cheap probes first, then the full compare
                 if int(toks[length - 1]) != int(tokens[length - 1]) or int(
                     toks[length // 2]
                 ) != int(tokens[length // 2]):
@@ -6906,7 +7109,7 @@ class YunshuAPCManager(APCManager):
                 flying = tuple(sorted(int(h) for h in disk._in_flight))
         return entries, tuple(self._unpersisted), flying
 
-    def adoptable_protected_prefix(self, token_ids):
+    def adoptable_protected_prefix(self, token_ids, salts=None):
         """SPEC-67 B2 billing probe: ``(n_tokens, bytes)`` of the guard-protected resident tip
         the lookup will ADOPT in place for this prompt, else ``(0, 0)`` — admission subtracts
         those bytes from the estimate (the request adds only its tail).
@@ -6935,6 +7138,8 @@ class YunshuAPCManager(APCManager):
                     m = len(e.token_ids)
                     if m <= best[0] or not starts_with(tokens, e.token_ids):
                         continue
+                    if salts is not None and e.extra_hash not in salts:
+                        continue  # another tenant's: this row cannot adopt it
                     if not self._is_fresh_tip(key):
                         continue  # only the guarded (conversation-live) tip is predicted
                     if self.write_pending(key):
@@ -7710,81 +7915,14 @@ class YunshuAPCManager(APCManager):
                 best = found[1]
         return best
 
-    def _bill_shared_restores(self) -> None:
-        """Make the room check of a RAM restore (``memory_plan.restore_bytes``, upstream) count only what a shared restore
-        allocates: the rows it views are not copied, so they are not part of the room it needs. Only a checkpoint resident in
-        this table is discounted (an SSD load is padded and copied as before). An instance attribute: no upstream class
-        is patched."""
-        plan = getattr(self, "memory_plan", None)
-        original = getattr(plan, "restore_bytes", None)
-        if original is None:
-            return
-
-        def restore_bytes(prompt_cache, token_count, capacity):
-            total = original(prompt_cache, token_count, capacity)
-            if not _shared_prefix_on() or not isinstance(prompt_cache, list):
-                return total
-            types = _extra_defer_types()
-            shared = sum(
-                int(c.kv_nbytes())
-                for c in prompt_cache
-                if type(c) in types and _shareable(c)
-            )
-            if not shared:
-                return total
-            with self.lock:
-                resident = any(
-                    e.prompt_cache is prompt_cache for e in self._exact_cache.values()
-                )
-            return max(0, total - shared) if resident else total
-
-        plan.restore_bytes = restore_bytes  # type: ignore[union-attr]
-
-    def probe_shared_prefix(self, token_ids) -> tuple[int, int]:
-        """``(tokens, K/V bytes)`` of the longest RAM checkpoint that is a strict prefix of ``token_ids`` and whose restore
-        shares its attention rows (no copy: ``YUNSHU_SHARED_PREFIX``); ``(0, 0)`` when none does. Read from metadata only;
-        admission bills a request without these bytes (it holds only its tail, indexer copy and decode rows). Any
-        extra-hash salt matches: the salt differs only for another adapter / media / draft mode, whose rows this
-        undercounts until the lookup refuses them (the live host reading still gates the admission)."""
-        if not _shared_prefix_on():
-            return 0, 0
-        tokens = tuple(map(int, token_ids))
-        n = len(tokens)
-        floor = _qsa_alias_seg_min()
-        types = _extra_defer_types()
-        best = (0, 0)
-        with self.lock:
-            for e in self._exact_cache.values():
-                ids = e.token_ids
-                m = len(ids)
-                if (
-                    m >= n
-                    or m < floor
-                    or m <= best[0]
-                    # cheap probes first: a full compare slices m ids per entry
-                    or int(ids[m - 1]) != tokens[m - 1]
-                    or int(ids[m // 2]) != tokens[m // 2]
-                    or tuple(ids) != tokens[:m]
-                ):
-                    continue
-                kv = sum(
-                    int(c.kv_nbytes())
-                    for c in e.prompt_cache
-                    if type(c) in types and _shareable(c)
-                )
-                if kv:
-                    best = (m, kv)
-        return best
-
-    def admission_diagnostic(self, token_ids, *, mem_est=0, shared_tokens=0, detail=""):
+    def admission_diagnostic(self, token_ids, *, mem_est=0, detail=""):
         """SPEC-67 Stage A: one advisory line for a long request the memory gate is HOLDING —
         where the prompt's longest boundary actually lives, the bytes each tier holds, and why
         the RAM tier gave the billing no discount.
 
         The production shape (12-20 serve_log + yunshu.log): 317/960 requests queued >3 s and
         252 of them with a >99% hit — admission billed a 99.9% hit exactly like a cold prompt
-        (zero "restore as a shared prefix" lines in 12 h: the discount path is gated on
-        YUNSHU_SHARED_PREFIX, off by default) while the previous turn's tip sat in memory as
+        while the previous turn's tip sat in memory as
         write-behind payload ("pending 22693 MiB"), and the request then read the same KV back
         from SSD ("write -> free -> read back -> bill twice"). This logs the three boundaries any
         billing fix has to reason about: (a) the RAM tier — longest strict prefix and why the
@@ -7810,10 +7948,9 @@ class YunshuAPCManager(APCManager):
                 return result
             tokens = tuple(map(int, token_ids))
             prompt_arr = np.asarray(tokens, dtype=np.int64).reshape(-1)
-            flag_on = bool(_shared_prefix_on())
 
             def _prefix_of(m, ids):
-                """Strict-prefix test with probe_shared_prefix's cheap probes first."""
+                """Strict-prefix test with the cheap probes first."""
                 if not (0 < m < n_prompt):
                     return False
                 if (
@@ -7831,7 +7968,6 @@ class YunshuAPCManager(APCManager):
             ram_best = 0
             ram_key = None
             ram_bytes = 0
-            ram_shareable = 0
             ram_ns = set()
             with self.lock:
                 for key, e in self._exact_cache.items():
@@ -7856,13 +7992,6 @@ class YunshuAPCManager(APCManager):
                         ram_bytes = int(_cache_nbytes(e.prompt_cache))
                     except Exception:
                         ram_bytes = 0
-                    if flag_on:
-                        types = _extra_defer_types()
-                        ram_shareable = sum(
-                            int(c.kv_nbytes())
-                            for c in e.prompt_cache
-                            if type(c) in types and _shareable(c)
-                        )
 
             disk = self.disk
             has_disk = isinstance(disk, SpillDiskStore)
@@ -7972,8 +8101,6 @@ class YunshuAPCManager(APCManager):
             # Why the RAM tier missed: the discount path's own gate first, then the residency
             # story from the observation tail (the last 512 lifecycle events), then the budget.
             reasons = []
-            if not flag_on:
-                reasons.append("discount off (YUNSHU_SHARED_PREFIX off)")
             evict_age = None
             evict_reason = None
             store_age = None
@@ -8053,17 +8180,15 @@ class YunshuAPCManager(APCManager):
             )
             logger.info(
                 "APC admission diagnostic (held): %d-token prompt, estimate %.2f GiB after "
-                "discounts (shared-prefix %d tokens)%s | RAM longest %d (%.2f GiB%s, ns %s) "
+                "discounts%s | RAM longest %d (%.2f GiB, ns %s) "
                 "[%s] | in-flight: %d handoff mark(s) longest %d (%.0f MiB pending, %d "
                 "prefix-verified) + %d queued prefix write(s) up to %d (%.0f MiB, ns %s) | SSD "
                 "indexed longest %d (%d files, %.2f GiB, ns %s) | expected tip %d | %s",
                 n_prompt,
                 mem_est / (1 << 30),
-                shared_tokens,
                 f"; {detail}" if detail else "",
                 ram_best,
                 ram_bytes / (1 << 30),
-                f", shareable {ram_shareable / (1 << 30):.2f} GiB" if flag_on else "",
                 _ns(ram_ns),
                 "; ".join(reasons) if reasons else "resident",
                 handoff_marks,
@@ -8086,9 +8211,7 @@ class YunshuAPCManager(APCManager):
                 "prompt_tokens": n_prompt,
                 "ram_longest": ram_best,
                 "ram_bytes": ram_bytes,
-                "ram_shareable": ram_shareable,
                 "ram_ns": sorted(ram_ns),
-                "shared_prefix_flag": flag_on,
                 "handoff_marks": handoff_marks,
                 "handoff_longest": handoff_best,
                 "handoff_bytes": handoff_bytes,
@@ -8320,6 +8443,7 @@ class YunshuAPCManager(APCManager):
                 super().clear()  # block pool + exact cache; it resets stats, restored below
                 self.stats = stats
                 collections.OrderedDict.clear(self._exact_cache)
+            self._note_shared()
             self._forget_adoptions()
             # never nest the two locks: other paths take them in the opposite order
             with self._plock:

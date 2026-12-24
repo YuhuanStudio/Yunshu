@@ -69,7 +69,7 @@ export function ModelCompare({
         label: t("models.detail.facts.quant"),
         cell: (m) =>
           m.quantization?.bits
-            ? t("models.local.quant", { bits: m.quantization.bits })
+            ? t("models.detail.facts.bits", { bits: m.quantization.bits })
             : empty("quant"),
       },
       {
@@ -129,11 +129,7 @@ export function ModelCompare({
             <tr>
               <TableHead uppercase={false} className="w-28" />
               {models.map((m) => (
-                <TableHead
-                  key={m.id}
-                  uppercase={false}
-                  className="align-top"
-                >
+                <TableHead key={m.id} uppercase={false} className="align-top">
                   <div className="flex items-start gap-1">
                     <div className="min-w-0 flex-1">
                       <ModelName id={m.id} link />

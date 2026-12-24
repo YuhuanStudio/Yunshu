@@ -51,6 +51,8 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周边路由
 | `max_tool_calls` | integer | 否 | 限制单一响应的服务器端工具调用次数（网络搜索与 `mcp`）。 | 支持 |
 | `prompt_cache_key`、`prompt_cache_retention`、`prompt_cache_options`、`safety_identifier`、`service_tier`、`client_metadata`、`user` | 各种 | 否 | 接受，并在 Response 对象有对应字段时带回。不会改变行为；前缀缓存是自动的。 | 接受但忽略 |
 
+当摘要能写成对话自己的下一轮时，引擎会从前缀缓存读取对话，不必整段重读。
+
 ### 生成
 
 | 参数 | 类型 | 必填 | 说明 | 状态 |
@@ -291,7 +293,7 @@ for ev in client.responses.retrieve(job_id, stream=True, starting_after=12):
 
 ### 压缩
 
-`POST /v1/responses/compact` 压缩一段对话。它接受 `model`，以及 `input`（字符串或条目）和（或）`previous_response_id`，另有可选的 `instructions` 与 `tools`。所有用户与开发者消息都原文保留；其余部分由一个不透明的 `compaction` 条目取代，里面包着模型写的摘要（最多 `YUNSHU_COMPACT_MAX_TOKENS` 个 token，默认 2048）。历史太长、放不进上下文窗口时，会分多次摘要。
+`POST /v1/responses/compact` 压缩一段对话。它接受 `model`，以及 `input`（字符串或条目）和（或）`previous_response_id`，另有可选的 `instructions` 与 `tools`。所有用户与开发者消息都原文保留；其余部分由一个不透明的 `compaction` 条目取代，里面包着模型写的摘要（最多 `YUNSHU_COMPACT_MAX_TOKENS` 个 token，默认 2048）。历史太长、放不进上下文窗口时，会分多次摘要。 客户端也可以在普通请求里要求同样的事：当 `input` 里带有 `compaction_trigger` 条目时，`POST /v1/responses` 只回一个 `compaction` 条目，不生成回复。Codex 的远程压缩发的就是这个。
 
 ```json
 {

@@ -14,18 +14,7 @@ to BOTH img2img and inpaint (consistent siblings).
 
 from __future__ import annotations
 
-from yunshu_engine.image_engine import ImageGenEngine
-
-
-def _start_step(num_steps: int, strength: float) -> int:
-    """Mirror of the fixed pipeline start_step formula."""
-    s = int(num_steps * (1.0 - strength))
-    if strength <= 0.0:
-        return num_steps
-    s = max(0, min(s, num_steps - 1))
-    if strength < 1.0 and num_steps >= 2:
-        s = max(1, s)
-    return s
+from yunshu_engine.image_engine import ImageGenEngine, denoise_start_step
 
 
 def test_sigmas_have_trailing_zero_sentinel():
@@ -41,10 +30,10 @@ def test_sigmas_have_trailing_zero_sentinel():
 
 def test_start_step_formula_keeps_source_at_strength_zero():
     # strength=0 → start_step == num_steps → empty loop range(num_steps, num_steps)
-    assert _start_step(4, 0.0) == 4
-    assert _start_step(20, 0.0) == 20
+    assert denoise_start_step(4, 0.0) == 4
+    assert denoise_start_step(20, 0.0) == 20
     # strength=1 → full denoise from pure noise
-    assert _start_step(4, 1.0) == 0
+    assert denoise_start_step(4, 1.0) == 0
     # the low-step-count floor still holds for 0 < strength < 1
-    assert _start_step(4, 0.8) == 1
-    assert _start_step(20, 0.5) == 10
+    assert denoise_start_step(4, 0.8) == 1
+    assert denoise_start_step(20, 0.5) == 10

@@ -118,7 +118,10 @@ test("leaving the Playground keeps the answer running and the chat on screen (FE
   await page.evaluate(() => (location.hash = "#/playground"));
   await expect(page.getByTestId("playground")).toContainText("hello there");
   await expect(page.getByRole("button", { name: "停止" })).toBeVisible();
-  await expect(page.getByTestId("playground")).toContainText("word149");
+  // 150 words of 30 ms take 4.5 s at best
+  await expect(page.getByTestId("playground")).toContainText("word149", {
+    timeout: 25_000,
+  });
   expect(deleted).toEqual([]);
   await expect(page.getByTestId("playground")).not.toContainText(
     "離開測試頁會停止生成",

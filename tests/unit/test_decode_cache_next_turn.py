@@ -4,10 +4,13 @@ stored under prompt + the tokens it holds, so the follow-up prefills only its ne
 
 from types import SimpleNamespace
 
+import pytest
+
 from yunshu_engine import settings
 from yunshu_engine.arch import registry
 from yunshu_engine.batch_runner import BatchRunner, _Job
 from yunshu_engine.round_driver.composed import ComposedLayer
+from yunshu_engine.serving.work_scheduler import POLICY
 
 
 class _KV:
@@ -158,6 +161,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
     row = SimpleNamespace(
         req=SimpleNamespace(
             ids=[1, 2, 3, 4],
+            key_ids=None,
             handle=_job([1, 2, 3, 4], [10, 11, 12]),
             cache_store=True,
             use_apc=True,
@@ -170,6 +174,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
         salt=5,
         finished=True,
         faulted=False,
+        broken=False,
         slot=None,
         hslot=None,
         drafting=False,
@@ -181,6 +186,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
     )  # the packed slot layer: no generic cut-out arm
     drv.batch = SimpleNamespace(packed_slot_rows=False)  # not the packed slot set
     drv.rows, drv.head, drv.dflash = [], None, None
+    drv._lazy_ids, drv._pending_heads = {}, {}
     drv.finish_hook = runner._driver_store_decode
     drv._release([row])
     assert runner._decode_pending_job() is row.req.handle  # held, not stored yet
@@ -234,7 +240,12 @@ def test_int8_row_reply_cache_is_not_held_for_the_follow_up():
     job.driver = SimpleNamespace(kv_format="int8", dflash=None)
     row = SimpleNamespace(
         req=SimpleNamespace(
-            ids=[1, 2, 3, 4], handle=job, cache_store=True, use_apc=True, max_tokens=9
+            ids=[1, 2, 3, 4],
+            key_ids=None,
+            handle=job,
+            cache_store=True,
+            use_apc=True,
+            max_tokens=9,
         ),
         apc=coord,
         cache=[_KV(6)],
@@ -282,3 +293,44 @@ def test_a_failed_standing_handoff_releases_the_standing_slot_before_the_copy_pa
     assert standing["slot"] is None  # not left pointing at buffers the copy path pools
     assert runner._decode_pending_job() is job  # still pending for the copy flush
     assert fallbacks.counts()["apc_standing_failed"]["count"] == before + 1
+
+
+@pytest.mark.parametrize("priority", [0, POLICY.BACKGROUND_PRIORITY])
+def test_a_background_reply_leaves_the_standing_slot_alone(monkeypatch, priority):
+    """B-541: only a person's finishing reply clears the standing slot."""
+    from yunshu_engine.blocks import window_store
+
+    monkeypatch.setattr(window_store, "take_decode_tail", lambda: None)
+    taken = []
+    coord = SimpleNamespace(take_standing=lambda: taken.append(1))
+    job = _job([1, 2], [3])
+    job.priority = priority
+    _runner()._defer_decode_cache(
+        SimpleNamespace(gen=SimpleNamespace(apc=coord)), job, caches=[]
+    )
+    assert taken == ([] if priority == POLICY.BACKGROUND_PRIORITY else [1])
+
+
+@pytest.mark.parametrize("priority", [0, POLICY.BACKGROUND_PRIORITY])
+def test_a_stored_background_reply_is_not_put_in_the_standing_slot(
+    monkeypatch, priority
+):
+    """B-541: a reply stored in an idle moment took the slot without asking whose it was."""
+    from yunshu_engine import batch_runner
+    from yunshu_engine.kernels import buffer_cache
+
+    staged, pooled = [], []
+    monkeypatch.setattr(batch_runner, "_standing_plan", lambda caches: "view")
+    monkeypatch.setattr(
+        batch_runner, "_stage_standing", lambda *a, **k: bool(staged.append(1)) or True
+    )
+    monkeypatch.setattr(buffer_cache, "offer_restore_buffers", pooled.append)
+    runner = _runner()
+    runner._store_decode_cache = lambda *a, **k: True
+    runner.held_decode_bytes = lambda: 0
+    job = _job([1, 2], [3])
+    job.priority = priority
+    runner._decode_pending = (SimpleNamespace(), job, [], None)
+    runner._flush_decode_cache()
+    background = priority == POLICY.BACKGROUND_PRIORITY
+    assert (staged, len(pooled)) == (([], 1) if background else ([1], 0))

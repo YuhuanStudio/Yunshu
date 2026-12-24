@@ -121,8 +121,11 @@ class EngineRegistry:
         manager = self.model_manager
         if manager is None or manager.resolve_model_id(model_id) is None:
             return HTTPException(404, f"Model '{model_id}' not found")
-        why = f": {exc}" if isinstance(exc, MemoryError) else "; see the server log"
-        return HTTPException(503, f"Model '{model_id}' failed to load{why}")
+        if isinstance(exc, MemoryError):  # it never fits: no "try again"
+            return HTTPException(507, f"Model '{model_id}' cannot be served: {exc}")
+        return HTTPException(
+            503, f"Model '{model_id}' failed to load; see the server log"
+        )
 
     async def get_engine_for_model(self, model_id: str) -> Engine:
         """Acquire/start a model and record the lease boundary for both serving modes."""
@@ -133,9 +136,21 @@ class EngineRegistry:
             info.model = model_id
         marks = getattr(info, "latency_marks", {})
         marks.setdefault("model_lease_start", time.perf_counter())
+        cold, started = self._is_cold(model_id), time.perf_counter()
         engine = await self._resolve_engine(model_id)
         marks["model_lease"] = time.perf_counter()
+        if cold and info is not None:  # x_yunshu.load_ms, Ollama's load_duration
+            info.load_ms = (marks["model_lease"] - started) * 1000.0
         return engine
+
+    def _is_cold(self, model_id: str) -> bool:
+        """Whether serving ``model_id`` has to load it first."""
+        manager = self.model_manager
+        if manager is not None:
+            resolved = manager.resolve_model_id(model_id)
+            entry = manager.get_entry(resolved) if resolved else None
+            return entry is not None and not entry.is_loaded
+        return self.engine is not None and not self.engine.is_running
 
     async def _resolve_engine(self, model_id: str) -> Engine:
         """Resolution order: the ModelManager (aliases, case, provider prefix), else the single engine."""

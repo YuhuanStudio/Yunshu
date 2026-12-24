@@ -65,6 +65,8 @@ and ends it when such a request needs its memory. The queue then puts a fresh co
 * `--serving-ok` jobs are counted, but not stopped while requests are served.
 * A `--quiet` job that met a request is marked contended.
 * `idle_start_s`, `idle_resume_s`, `reserve_gb` and `background_actors` do not count for what the server decides.
+* A job gets only memory that no program holds, so never the idle model's. While a job runs, the idle model's weights stay
+  wired, and a chat finds them in place. Proof on your machine: the verification cell `job_beside_idle_model`.
 * A job larger than this Mac can ever give fails at once. One that was ended for requests three times says so.
 * A `--quiet` job needs 60 s without any request, batch lines included: beside a running batch none starts.
 * A window that shuts the server down leaves nobody to grant anything, so nothing runs in it. With the switch on, open windows by

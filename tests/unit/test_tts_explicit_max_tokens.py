@@ -2,8 +2,9 @@
 
 mlx-audio <= 0.5 gives Qwen3-TTS generate() max_tokens=4096; 0.6+ defaults it to None ->
 generation_config.json, else 2048, which truncates long speech. The engine passes the
-effective value (4096) itself unless the checkpoint sets one, and never overrides a model
-whose own default is an int.
+effective value itself unless the checkpoint sets one: it follows the text's length and is
+never below 4096 or the model's own default, so a small default (ArkTTS 512) cuts nothing.
+Audio the model did run out of tokens for says so.
 """
 
 from __future__ import annotations
@@ -72,11 +73,32 @@ def test_checkpoint_setting_is_left_to_the_model(tmp_path):
     assert got["max_tokens"] is None
 
 
-@pytest.mark.parametrize("default", [1200, 4096])
-def test_models_with_their_own_int_default_are_untouched(tmp_path, default):
+@pytest.mark.parametrize("default,want", [(512, 4096), (4096, 4096), (6000, 6000)])
+def test_a_small_model_default_is_not_the_limit(tmp_path, default, want):
     got: dict = {}
     _run(_engine(tmp_path, _gen(got, default)).synthesize("hi"))
-    assert got["max_tokens"] == default
+    assert got["max_tokens"] == want
+
+
+def test_the_limit_follows_a_long_text(tmp_path):
+    got: dict = {}
+    _run(_engine(tmp_path, _gen(got, 512)).synthesize("word " * 200))
+    assert got["max_tokens"] == 16 * 1000
+
+
+@pytest.mark.parametrize("used,cut", [(300, True), (100, False)])
+def test_audio_that_ran_out_of_tokens_says_so(tmp_path, used, cut):
+    def generate(text, max_tokens=None, verbose=False):
+        return [SimpleNamespace(audio=np.zeros(1600), token_count=used)]
+
+    wav = _run(_engine(tmp_path, generate).synthesize("hi", max_tokens=300))
+    assert wav.cut is cut
+
+    async def stream():
+        engine = _engine(tmp_path, generate)
+        return [c async for c in engine.synthesize_stream("hi", max_tokens=300)]
+
+    assert _run(stream())[-1]["cut"] is cut
 
 
 def test_a_caller_max_tokens_wins(tmp_path):

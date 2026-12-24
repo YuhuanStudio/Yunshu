@@ -19,6 +19,7 @@ import pytest
 mx = pytest.importorskip("mlx.core")
 
 from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
+from yunshu_engine.memory_admission import Decision
 
 GIB = 1 << 30
 N = 961_581  # the production lean-skip turn's size
@@ -49,18 +50,23 @@ def _fake_runner(refuse_at: int, *, supported: bool):
             return None
 
     class Ledger:
+        def want_idle_models(self, decision, waits, **k):
+            pass
+
+        def go_for(self, gate, estimate, lives, committed, background):
+            pass
+
         def would_refuse(self, est, committed, running, host=None):
             return est > refuse_at
 
-        def judge(self, est, committed, running, host=None, repeat=False):
+        def judge(self, est, committed, running, host=None, repeat=False, **k):
             if est > refuse_at:
-                return SimpleNamespace(
-                    refuse=False,
-                    admit=False,
-                    reason="memory",
+                return Decision(
+                    False,
+                    "memory",
                     detail=f"needs {est / GIB:.2f} GiB, headroom {refuse_at / GIB:.2f} GiB",
                 )
-            return SimpleNamespace(refuse=False, admit=True, reason=None, detail=None)
+            return Decision(True)
 
     runner_self = SimpleNamespace(
         memory_gate=Gate(),
@@ -69,7 +75,6 @@ def _fake_runner(refuse_at: int, *, supported: bool):
         driver=SimpleNamespace(reference_supported=lambda: supported),
         _decode_follows=lambda job: True,
         _committed_bytes=lambda running: 0,
-        _bill_shared_prefix=lambda job, gate: None,
         _bill_adoption=lambda job: None,
         _reference_pad_bytes=lambda job, gate: 0,
     )
@@ -80,8 +85,8 @@ def _fake_runner(refuse_at: int, *, supported: bool):
         cache_store=True,
         reference_only=False,
         use_apc=True,
-        shared_tokens=0,
         mem_held_at=None,
+        priority=0,
         terminal=False,
         stats=SimpleNamespace(extra={}, queue_reason=None, queue_detail=None),
     )

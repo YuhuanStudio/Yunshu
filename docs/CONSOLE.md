@@ -276,6 +276,10 @@ Chat with the loaded model and watch the answer stream in, with the reasoning sh
 
 **Shortcuts.** Enter sends, Shift+Enter adds a line, Esc stops a reply, and `?` opens the shortcuts sheet.
 
+**Per model and on the server.** "Default for this model" keeps the generation settings of each model in this browser, and the exported conversations file carries them. Chat Completions sent with `store: true` appear in History under "Stored on the server", to resume or delete; an admin key sees every key's chats.
+
+**Loading, evaluations, requests.** A load or unload dialog lists what it would cut short and offers to wait for running requests or stop them. The verification page's Quality tab creates evaluations and starts runs from JSON files. The request list marks background requests and says why a queued one waits. Diagnostics rows that report a problem link to the place that fixes it.
+
 ### Studio
 
 One page with a section for every modality the engine serves, each a full flow with a model picker (only models of that kind, an unloaded one loads when you run), the request's real options, live progress, a cancel button, a result view and a history that stays in this browser (IndexedDB; **Clear history** empties it, and the page works without storage):

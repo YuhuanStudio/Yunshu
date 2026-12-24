@@ -1,8 +1,10 @@
 import { useState } from "react";
+import type { Connection } from "./api.ts";
+import StoredChats from "./StoredChats.tsx";
 import {
   Button,
+  EmptyState,
   FileDropzone,
-  IconButton,
   Input,
   SegmentedTray,
   Select,
@@ -12,7 +14,8 @@ import {
   SelectValue,
   Sheet,
 } from "@yuhuanowo/yunui";
-import { Download, GitBranch, Pencil, Trash2, Upload } from "lucide-react";
+import { Download, Upload } from "lucide-react";
+import { LibraryRow } from "./LibraryRow.tsx";
 import { fixed, number } from "./ui";
 import { relative } from "./i18n/format.ts";
 import { t, tr, useLocale } from "./i18n/index.ts";
@@ -27,7 +30,7 @@ import { searchSnippet } from "./playground-snippet.ts";
 
 // i18n-keys: playground.library.builtin.
 const builtinName = (id: string) => tr(`playground.library.builtin.${id}`);
-type Tab = "presets" | "history";
+type Tab = "presets" | "history" | "server";
 
 /**
  * Saved presets (system prompt + parameters + model + format) and the local conversation list,
@@ -35,6 +38,7 @@ type Tab = "presets" | "history";
  */
 export function PlaygroundLibrary({
   open,
+  connection,
   onClose,
   presets,
   history,
@@ -56,6 +60,7 @@ export function PlaygroundLibrary({
   onImport,
 }: {
   open: boolean;
+  connection: Connection;
   onClose: () => void;
   presets: readonly Preset[];
   history: readonly HistoryEntry[];
@@ -110,6 +115,7 @@ export function PlaygroundLibrary({
           options={[
             { value: "presets", label: t("playground.library.tab.presets") },
             { value: "history", label: t("playground.library.tab.history") },
+            { value: "server", label: t("playground.server.title") },
           ]}
         />
         {!stored && (
@@ -120,75 +126,55 @@ export function PlaygroundLibrary({
         {tab === "presets" ? (
           <>
             <ul
-              className="space-y-1"
+              className="[&>li:first-child]:pt-0 [&>li:last-child]:pb-0"
               aria-label={t("playground.library.tab.presets")}
             >
               {BUILTIN_PRESETS.map((p) => (
-                <li
+                <LibraryRow
                   key={p.id}
-                  className="flex items-center gap-3 rounded-lg px-2 py-2"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">
-                      {builtinName(p.id)}
-                    </span>
-                    <span className="block text-xs tabular-nums text-muted-foreground">
-                      {t("playground.library.builtin.summary", {
-                        temperature: fixed(p.temperature, 1),
-                      })}
-                    </span>
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => onApplyBuiltin(p.id)}
-                  >
-                    {t("playground.library.preset.apply")}
-                  </Button>
-                </li>
+                  title={builtinName(p.id)}
+                  meta={t("playground.library.builtin.summary", {
+                    temperature: fixed(p.temperature, 1),
+                  })}
+                  action={t("playground.library.preset.apply")}
+                  onAction={() => onApplyBuiltin(p.id)}
+                />
               ))}
               {presets.map((p) => (
-                <li
+                <LibraryRow
                   key={p.id}
                   data-testid="saved-preset"
-                  className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-2"
+                  title={p.name}
+                  meta={
+                    p.maxTokens == null
+                      ? t("playground.library.preset.summaryAuto", {
+                          temperature: fixed(p.temperature, 1),
+                        })
+                      : t("playground.library.preset.summary", {
+                          temperature: fixed(p.temperature, 1),
+                          tokens: number(p.maxTokens, 0),
+                        })
+                  }
+                  action={t("playground.library.preset.apply")}
+                  onAction={() => onApply(p)}
+                  menu={[
+                    {
+                      label: t("playground.library.preset.edit"),
+                      onSelect: () => {
+                        setEditing(editing === p.id ? null : p.id);
+                        setEditName(p.name);
+                      },
+                    },
+                    {
+                      label: t("playground.server.delete"),
+                      danger: true,
+                      onSelect: () => onDeletePreset(p.id),
+                    },
+                  ]}
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm">{p.name}</span>
-                    <span className="block text-xs tabular-nums text-muted-foreground">
-                      {p.maxTokens == null
-                        ? t("playground.library.preset.summaryAuto", {
-                            temperature: fixed(p.temperature, 1),
-                          })
-                        : t("playground.library.preset.summary", {
-                            temperature: fixed(p.temperature, 1),
-                            tokens: number(p.maxTokens, 0),
-                          })}
-                    </span>
-                  </span>
-                  <Button size="sm" variant="ghost" onClick={() => onApply(p)}>
-                    {t("playground.library.preset.apply")}
-                  </Button>
-                  <IconButton
-                    icon={<Pencil size={14} />}
-                    label={t("playground.library.preset.edit", {
-                      name: p.name,
-                    })}
-                    onClick={() => {
-                      setEditing(editing === p.id ? null : p.id);
-                      setEditName(p.name);
-                    }}
-                  />
-                  <IconButton
-                    icon={<Trash2 size={14} />}
-                    label={t("playground.library.preset.delete", {
-                      name: p.name,
-                    })}
-                    onClick={() => onDeletePreset(p.id)}
-                  />
                   {editing === p.id && (
                     <form
-                      className="flex w-full basis-full flex-wrap items-center gap-2"
+                      className="mt-2 flex flex-wrap items-center gap-2"
                       data-testid="preset-editor"
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -227,7 +213,7 @@ export function PlaygroundLibrary({
                       </Button>
                     </form>
                   )}
-                </li>
+                </LibraryRow>
               ))}
             </ul>
             {!presets.length && (
@@ -254,6 +240,8 @@ export function PlaygroundLibrary({
               </Button>
             </form>
           </>
+        ) : tab === "server" ? (
+          <StoredChats connection={connection} onResume={onResume} />
         ) : (
           <>
             {history.length > 1 && (
@@ -274,67 +262,59 @@ export function PlaygroundLibrary({
                 {t("playground.library.history.noMatch")}
               </p>
             ) : history.length ? (
-              <ul className="space-y-1" data-testid="history-list">
+              <ul
+                className="[&>li:first-child]:pt-0 [&>li:last-child]:pb-0"
+                data-testid="history-list"
+              >
                 {shown.map((h) => (
-                  <li
+                  <LibraryRow
                     key={h.id}
-                    className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-2"
-                  >
-                    {/* while searching, the text takes the row so the match can be read */}
-                    <span
-                      className={`min-w-0 ${query.trim() ? "basis-full" : "flex-1"}`}
-                    >
-                      <span className="block truncate text-sm">
-                        {h.title || t("playground.library.history.untitled")}
-                      </span>
-                      <Snippet
-                        parts={searchSnippet(h.title, h.messages, query)}
-                      />
-                      <span className="block truncate text-xs tabular-nums text-muted-foreground">
+                    title={h.title || t("playground.library.history.untitled")}
+                    meta={
+                      <>
+                        <Snippet
+                          parts={searchSnippet(h.title, h.messages, query)}
+                        />
                         {t("playground.library.history.messages", {
                           count: h.messages.length,
                         })}
                         {" · "}
                         {relative((Date.now() - h.at) / 1000)}
-                      </span>
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onResume(h)}
-                    >
-                      {t("playground.library.history.resume")}
-                    </Button>
-                    <IconButton
-                      icon={<Pencil size={14} />}
-                      label={t("playground.library.history.rename", {
-                        title: h.title,
-                      })}
-                      onClick={() => {
-                        setRenaming(renaming === h.id ? null : h.id);
-                        setRenameTitle(h.title);
-                      }}
-                    />
-                    <IconButton
-                      icon={<GitBranch size={14} />}
-                      label={t("playground.library.history.branch", {
-                        title: h.title,
-                      })}
-                      onClick={() => {
-                        setBranching(branching === h.id ? null : h.id);
-                        setBranchKeep(String(h.messages.length));
-                      }}
-                    />
-                    <IconButton
-                      icon={<Trash2 size={14} />}
-                      label={t("playground.library.history.delete", {
-                        title: h.title,
-                      })}
-                      onClick={() => onDeleteHistory(h.id)}
-                    />
+                      </>
+                    }
+                    action={t("playground.library.history.resume")}
+                    onAction={() => onResume(h)}
+                    menu={[
+                      {
+                        label: t("playground.library.history.rename"),
+                        onSelect: () => {
+                          setRenaming(renaming === h.id ? null : h.id);
+                          setRenameTitle(h.title);
+                        },
+                      },
+                      {
+                        label: t("playground.library.history.branch"),
+                        onSelect: () => {
+                          setBranching(branching === h.id ? null : h.id);
+                          setBranchKeep(String(h.messages.length));
+                        },
+                      },
+                      ...(["md", "json"] as const).map((format) => ({
+                        label: t("playground.library.history.export", {
+                          format: format === "md" ? "Markdown" : "JSON",
+                        }),
+                        onSelect: () => onExportConversation(h, format),
+                      })),
+                      {
+                        label: t("playground.server.delete"),
+                        danger: true,
+                        onSelect: () => onDeleteHistory(h.id),
+                      },
+                    ]}
+                  >
                     {renaming === h.id && (
                       <form
-                        className="flex w-full basis-full flex-wrap items-center gap-2"
+                        className="mt-2 flex flex-wrap items-center gap-2"
                         data-testid="history-editor"
                         onSubmit={(e) => {
                           e.preventDefault();
@@ -363,29 +343,11 @@ export function PlaygroundLibrary({
                         >
                           {t("playground.library.preset.renameSave")}
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onExportConversation(h, "md")}
-                        >
-                          <Download size={13} />
-                          {t("playground.library.history.exportMd")}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onExportConversation(h, "json")}
-                        >
-                          <Download size={13} />
-                          {t("playground.library.history.exportJson")}
-                        </Button>
                       </form>
                     )}
                     {branching === h.id && (
                       <div
-                        className="flex w-full basis-full flex-wrap items-center gap-2"
+                        className="mt-2 flex flex-wrap items-center gap-2"
                         data-testid="branch-editor"
                       >
                         <Select
@@ -430,40 +392,54 @@ export function PlaygroundLibrary({
                         </Button>
                       </div>
                     )}
-                  </li>
+                  </LibraryRow>
                 ))}
               </ul>
             ) : (
-              <p className="text-xs text-muted-foreground">
-                {t("playground.library.history.empty")}
-              </p>
+              <EmptyState
+                size="inline"
+                title={t("playground.library.history.empty")}
+                description={t("playground.library.history.emptyNote")}
+              />
             )}
             {history.length > 0 && (
-              <Button size="sm" variant="ghost" onClick={onClearHistory}>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="-ml-3"
+                onClick={onClearHistory}
+              >
                 {t("playground.library.history.clear")}
               </Button>
             )}
           </>
         )}
-        <div className="space-y-2" data-testid="library-transfer">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={onExport}>
-              <Download size={13} />
-              {t("playground.library.transfer.export")}
-            </Button>
-            <FileDropzone
-              accept="application/json,.json"
-              onFiles={(files) => files[0] && onImport(files[0])}
-              className="w-auto min-h-0 flex-row gap-1.5 border-0 bg-transparent px-2 py-1 text-sm"
-            >
-              <Upload size={13} />
-              {t("playground.library.transfer.import")}
-            </FileDropzone>
+        {tab !== "server" && (
+          <div className="space-y-2" data-testid="library-transfer">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="-ml-3"
+                onClick={onExport}
+              >
+                <Download size={13} />
+                {t("playground.library.transfer.export")}
+              </Button>
+              <FileDropzone
+                accept="application/json,.json"
+                onFiles={(files) => files[0] && onImport(files[0])}
+                className="btn btn-ghost btn-sm h-[34px] w-fit flex-row gap-1.5 border-0 px-3 py-0"
+              >
+                <Upload size={13} />
+                {t("playground.library.transfer.import")}
+              </FileDropzone>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("playground.library.transfer.help")}
+            </p>
           </div>
-          <p className="text-xs text-muted-foreground">
-            {t("playground.library.transfer.help")}
-          </p>
-        </div>
+        )}
       </div>
     </Sheet>
   );

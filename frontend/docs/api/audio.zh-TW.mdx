@@ -84,14 +84,14 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 | `model` | string | 是 | TTS 模型 id。 | 支援 |
 | `input` | string | 是 | 要朗讀的文字。不可為空，最多 32768 個字元。 | 支援 |
 | `voice` | string 或 object | 否 | 語音名稱（預設 `alloy`），或以 `POST /v1/audio/voices` 登錄的自訂語音 `{"id": "voice_..."}`。內建名稱以 `GET /v1/audio/voices` 為準；備用清單為 `alloy`、`chelsie`、`ethan`、`aiden`。 | 支援 |
-| `response_format` | string | 否 | `mp3`、`opus`、`aac`、`flac`、`wav`、`pcm`。伺服器預設為 `wav`；官方 OpenAI SDK 除非你覆寫，否則會送出 `mp3`。可用 `format` 作為別名。 | 支援 |
+| `response_format` | string | 否 | `mp3`、`opus`、`aac`、`flac`、`wav`、`pcm`。預設為 `mp3`，與 OpenAI API 相同。可用 `format` 作為別名。 | 支援 |
 | `speed` | number | 否 | 0.25 到 4.0，預設 1.0。 | 支援 |
 | `temperature` | number | 否 | 0 到 2。 | 支援 |
 | `instruct` | string | 否 | 給 VoiceDesign 類模型的自由描述。省略時會依語音名稱產生簡短描述。 | 擴充 |
-| `top_k` | integer | 否 | 預設 50。 | 擴充 |
-| `top_p` | number | 否 | 0 到 1，預設 0.95。 | 擴充 |
-| `repetition_penalty` | number | 否 | 0 到 2，預設 1.0。 | 擴充 |
-| `max_tokens` | integer | 否 | 1 到 32768，預設 4096。 | 擴充 |
+| `top_k` | integer | 否 | 未設定時用模型自身的值；模型沒有這個參數時回傳 `400`。 | 擴充 |
+| `top_p` | number | 否 | 0–1. 未設定時用模型自身的值；模型沒有這個參數時回傳 `400`。 | 擴充 |
+| `repetition_penalty` | number | 否 | 0–2. 未設定時用模型自身的值；模型沒有這個參數時回傳 `400`。 | 擴充 |
+| `max_tokens` | integer | 否 | 1–32768. 未設定時用模型自身的值；模型沒有這個參數時回傳 `400`。 | 擴充 |
 | `ref_audio` | string | 否 | 聲音複製用的本機參考錄音路徑。URI scheme 與 `..` 片段會被拒絕；絕對路徑需要 `YUNSHU_ALLOW_LOCAL_FILES=1`。不能與自訂 `voice` 同時使用。 | 擴充 |
 | `ref_text` | string | 否 | 參考錄音的逐字稿。 | 擴充 |
 | `language` | string | 否 | 多語系模型使用的語言代碼。 | 擴充 |
@@ -112,7 +112,7 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 | `aac` | `audio/aac` | ADTS 串流。 |
 | `flac` | `audio/flac` | 無損。 |
 
-若編碼失敗，伺服器不會替位元組貼上錯誤的標籤，而是回傳 `audio/wav` 的 WAV 音訊，並加上回應標頭 `X-Yunshu-Audio-Format-Fallback: wav`，檔名為 `.wav`。若你依賴壓縮格式，請檢查這個標頭。影片轉錄以 PyAV 讀取音軌；沒有音軌的影片或無法解碼的檔案會回傳 `415`。
+若無法產生所要求的格式（缺少 `audio` 附加相依套件的 PyAV，或編碼器失敗），請求以 `503` 失敗並說明原因；不會用別的格式頂替。影片轉錄以 PyAV 讀取音軌；沒有音軌的影片或無法解碼的檔案會回傳 `415`。
 
 ## 語音串流
 
@@ -137,6 +137,7 @@ description: OpenAI 風格的語音轉文字、翻譯與文字轉語音端點，
 1. `POST /v1/audio/voice_consents` 建立同意記錄。
 2. `POST /v1/audio/voices` 建立引用該同意記錄的語音。
 3. 在語音合成請求中使用 `"voice": {"id": "voice_..."}`。
+4. `DELETE /v1/audio/voices/{id}` 刪除已儲存的語音與它的錄音。`DELETE /v1/audio/voice_consents/{id}` 撤回一項授權：用它建立的語音不能再使用。
 
 `POST /v1/audio/voice_consents` 使用 `multipart/form-data`：
 
@@ -256,7 +257,7 @@ fs.writeFileSync("hello.wav", Buffer.from(await speech.arrayBuffer()));
 | 逐字時間戳 | <Support status="partial">ASR 模型有產生時才有</Support> |
 | 翻譯成英文 | <Support status="partial">僅 Whisper 模型；其他回傳 501</Support> |
 | 語音合成 `wav` 與 `pcm` | <Support status="supported">支援</Support> |
-| 語音合成 `mp3`、`opus`、`aac`、`flac` | <Support status="supported">在行程內編碼（PyAV）；只有編碼失敗時才回傳帶後備標頭的 WAV</Support> |
+| 語音合成 `mp3`、`opus`、`aac`、`flac` | <Support status="supported">行程內編碼（PyAV）；無法編碼時回傳 `503` 並說明原因</Support> |
 | 串流時的壓縮音訊 | <Support status="unsupported">僅原始 PCM16</Support> |
 | 自訂語音 | <Support status="partial">需要支援參考音訊的 TTS 模型</Support> |
 | 提示詞設計語音（`type` 非 `audio_sample`） | <Support status="unsupported">回傳 400</Support> |

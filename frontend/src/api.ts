@@ -61,6 +61,7 @@ export interface EngineModelStatus {
   context_length?: number | null;
   /** Memory this model holds (weights, prefix cache, live KV); read with parseMemory (model-activity.ts). */
   memory?: Record<string, unknown>;
+  memory_taken?: { at: number; by: string; bytes_at_most: number } | null;
   /** What it did lately, in the unit of its modality; read with parseActivity (model-activity.ts). */
   activity?: Record<string, unknown>;
 }
@@ -110,11 +111,15 @@ export interface EngineStatus {
   /** True when the engine runs in observe mode (YUNSHU_OBSERVE): every observability feature is on. */
   observe?: boolean;
   load_error: string | null;
-  /** A maintenance pause in force: inference is refused with 503. Null or absent (older engine) otherwise. */
+  /** A pause in force. Null or absent (older engine) otherwise. */
   serving_paused?: {
     reason: string;
     since: number;
     retry_after_s: number;
+    /** How long a request is held for the end of the pause; 0 or absent: it is refused with 503. */
+    wait_s?: number;
+    /** Requests held right now. */
+    waiting?: number;
   } | null;
   /** The address the engine was told to listen on; null or absent when it does not say. */
   bind_host?: string | null;
@@ -278,6 +283,15 @@ export function requestJson<T>(
     isAdminWrite(options.method ?? "GET", path),
     (c) => requestOnce<T>(c, path, options),
   );
+}
+
+/** Send using only the connection credential, even when this tab has a saved admin key. */
+export function requestJsonAsCaller<T>(
+  connection: Connection,
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  return requestOnce<T>(connection, path, options);
 }
 
 /** `requestJson` for one attempt; a refused change is asked about and sent again by the caller. */

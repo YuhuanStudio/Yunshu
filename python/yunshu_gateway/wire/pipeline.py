@@ -141,6 +141,8 @@ class OutputEvents:
                 for ev in self._tool_event(so, flushed=True):
                     yield ev
             self._mark_undelivered(s, cut)
+        if (info := current_request_info.get()) is not None:
+            info.ending = s.ending  # type: ignore[attr-defined]  # the logs report it
 
     def _mark_undelivered(self, s: OutputState, cut: bool) -> None:
         """A call that was not delivered never leaves a turn looking like a normal end with
