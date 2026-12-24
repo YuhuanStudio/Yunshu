@@ -973,19 +973,19 @@ qwen21	mflux-generate-qwen-2.1	quantize	quantize	todo	to do
 qwen21	mflux-generate-qwen-2.1	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	compute_precision	precision	todo	to do	
 qwen21	mflux-generate-qwen-2.1	small_text_encoder	small_parts	todo	to do	
-qwen21	mflux-generate-qwen-2.1	lora_style	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1	lora	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1	lora_paths	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1	lora_scales	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1	bake_lora	lora_bake	todo	to do	
 qwen21	mflux-generate-qwen-2.1	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
-qwen21	mflux-generate-qwen-2.1	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
 qwen21	mflux-generate-qwen-2.1	scheduler	scheduler	todo	to do	
 qwen21	mflux-generate-qwen-2.1	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	mflux-generate-qwen-2.1	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1	config_from_metadata	metadata	todo	to do	
@@ -1007,27 +1007,27 @@ qwen21	mflux-generate-qwen-2.1-controlnet	base_model	model	offered	HTTP:model	pi
 qwen21	mflux-generate-qwen-2.1-controlnet	quantize	quantize	todo	to do	
 qwen21	mflux-generate-qwen-2.1-controlnet	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	compute_precision	precision	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	lora_style	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1-controlnet	lora	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1-controlnet	lora_paths	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1-controlnet	lora_scales	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	bake_lora	lora_bake	todo	to do	
 qwen21	mflux-generate-qwen-2.1-controlnet	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
-qwen21	mflux-generate-qwen-2.1-controlnet	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
 qwen21	mflux-generate-qwen-2.1-controlnet	scheduler	scheduler	todo	to do	
 qwen21	mflux-generate-qwen-2.1-controlnet	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	mflux-generate-qwen-2.1-controlnet	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	config_from_metadata	metadata	todo	to do	
-qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_image_path	control	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_strength	control	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_image_path	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_save_canny	control_output	todo	to do	
 qwen21	mflux-generate-qwen-2.1-controlnet	image_path	strength	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1-controlnet	mask_image	mask	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-controlnet	mask_image	mask	offered	HTTP:mask	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-controlnet	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
 qwen21	mflux-generate-qwen-2.1-controlnet	no_metadata	metadata	todo	to do	
@@ -1044,19 +1044,19 @@ qwen21	mflux-generate-qwen-2.1-edit	quantize	quantize	todo	to do
 qwen21	mflux-generate-qwen-2.1-edit	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	compute_precision	precision	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	small_text_encoder	small_parts	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	lora_style	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1-edit	lora	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1-edit	lora_paths	lora	todo	wired; its picture is not accepted yet	
-qwen21	mflux-generate-qwen-2.1-edit	lora_scales	lora	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-edit	bake_lora	lora_bake	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
-qwen21	mflux-generate-qwen-2.1-edit	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-edit	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
 qwen21	mflux-generate-qwen-2.1-edit	scheduler	scheduler	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	mflux-generate-qwen-2.1-edit	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-edit	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	config_from_metadata	metadata	todo	to do	
@@ -1067,7 +1067,7 @@ qwen21	mflux-generate-qwen-2.1-edit	output	output	refused	the reply carries the 
 qwen21	mflux-generate-qwen-2.1-edit	stepwise_image_output_dir	preview	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	mflux-generate-qwen-2.1-edit	use_kv_cache	kv_cache	todo	to do	
-qwen21	mflux-generate-qwen-2.1-edit	mask_image	mask	todo	wired; its picture is not accepted yet	
+qwen21	mflux-generate-qwen-2.1-edit	mask_image	mask	offered	HTTP:mask	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	mflux-generate-qwen-2.1-edit	auto_mask	auto_mask	todo	to do	
 qwen21	mflux-generate-qwen-2.1-edit	strength	strength	todo	wired; its picture is not accepted yet	
 qwen21	mflux-generate-qwen-2.1-edit	use_step_cache	step_cache	todo	to do	
@@ -1799,29 +1799,29 @@ qwen	QwenImage.save_model	base_path	model	refused	conversion tooling
 qwen21	QwenImage21Controlnet.__init__	quantize	quantize	todo	to do	
 qwen21	QwenImage21Controlnet.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Controlnet.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	QwenImage21Controlnet.__init__	controlnet_path	control_weights	todo	wired; its picture is not accepted yet	
-qwen21	QwenImage21Controlnet.__init__	lora_paths	lora	todo	wired; its picture is not accepted yet	
-qwen21	QwenImage21Controlnet.__init__	lora_scales	lora	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.__init__	controlnet_path	control_weights	offered	Qwen*ControlNet*.safetensors in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21Controlnet.__init__	bake_lora	lora_bake	todo	to do	
 qwen21	QwenImage21Controlnet.__init__	compute_precision	precision	todo	to do	
 qwen21	QwenImage21Controlnet.generate_image	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Controlnet.generate_image	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	QwenImage21Controlnet.generate_image	controlnet_image_path	control	todo	wired; its picture is not accepted yet	
-qwen21	QwenImage21Controlnet.generate_image	controlnet_strength	control	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.generate_image	controlnet_image_path	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.generate_image	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21Controlnet.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Controlnet.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Controlnet.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	QwenImage21Controlnet.generate_image	guidance	guidance	todo	wired; its picture is not accepted yet	
-qwen21	QwenImage21Controlnet.generate_image	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21Controlnet.generate_image	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Controlnet.generate_image	image_path	strength	todo	wired; its picture is not accepted yet	
-qwen21	QwenImage21Controlnet.generate_image	mask_image	mask	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Controlnet.generate_image	mask_image	mask	offered	HTTP:mask	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21Controlnet.save_model	base_path	model	refused	conversion tooling	
 qwen21	QwenImage21Edit.__init__	quantize	quantize	todo	to do	
 qwen21	QwenImage21Edit.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Edit.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	QwenImage21Edit.__init__	lora_paths	lora	todo	wired; its picture is not accepted yet	
-qwen21	QwenImage21Edit.__init__	lora_scales	lora	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Edit.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Edit.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21Edit.__init__	bake_lora	lora_bake	todo	to do	
 qwen21	QwenImage21Edit.__init__	compute_precision	precision	todo	to do	
 qwen21	QwenImage21Edit.__init__	small_text_encoder	small_parts	todo	to do	
@@ -1830,12 +1830,12 @@ qwen21	QwenImage21Edit.generate_image	prompt	prompt	offered	HTTP:prompt	picture 
 qwen21	QwenImage21Edit.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Edit.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Edit.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	QwenImage21Edit.generate_image	guidance	guidance	todo	wired; its picture is not accepted yet	
-qwen21	QwenImage21Edit.generate_image	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Edit.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Edit.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21Edit.generate_image	image_paths	references	offered	HTTP:image, HTTP:images	tests/unit/test_images_route_qwen21.py
 qwen21	QwenImage21Edit.generate_image	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21Edit.generate_image	use_kv_cache	kv_cache	todo	to do	
-qwen21	QwenImage21Edit.generate_image	mask_image	mask	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21Edit.generate_image	mask_image	mask	offered	HTTP:mask	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21Edit.generate_image	auto_mask	auto_mask	todo	to do	
 qwen21	QwenImage21Edit.generate_image	strength	strength	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21Edit.generate_image	use_step_cache	step_cache	todo	to do	
@@ -1850,8 +1850,8 @@ qwen21	QwenImage21Edit.rewrite_prompt	images	references	offered	HTTP:image, HTTP
 qwen21	QwenImage21.__init__	quantize	quantize	todo	to do	
 qwen21	QwenImage21.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	QwenImage21.__init__	lora_paths	lora	todo	wired; its picture is not accepted yet	
-qwen21	QwenImage21.__init__	lora_scales	lora	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21.__init__	bake_lora	lora_bake	todo	to do	
 qwen21	QwenImage21.__init__	compute_precision	precision	todo	to do	
 qwen21	QwenImage21.__init__	small_text_encoder	small_parts	todo	to do	
@@ -1860,11 +1860,11 @@ qwen21	QwenImage21.generate_image	prompt	prompt	offered	HTTP:prompt	picture READ
 qwen21	QwenImage21.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
 qwen21	QwenImage21.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
-qwen21	QwenImage21.generate_image	guidance	guidance	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21.generate_image	image_path	strength	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21.generate_image	image_strength	strength	todo	wired; its picture is not accepted yet	
 qwen21	QwenImage21.generate_image	scheduler	scheduler	todo	to do	
-qwen21	QwenImage21.generate_image	negative_prompt	negative_prompt	todo	wired; its picture is not accepted yet	
+qwen21	QwenImage21.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
 qwen21	QwenImage21.generate_image	step_cache_ratio	step_cache	todo	to do	
 qwen21	QwenImage21.generate_image	teacache_ratio	step_cache	todo	to do	
 qwen21	QwenImage21.save_model	base_path	model	refused	conversion tooling	

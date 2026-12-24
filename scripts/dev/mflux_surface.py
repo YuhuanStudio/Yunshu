@@ -173,8 +173,14 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
         "guidance": ("HTTP:guidance_scale (not Turbo)", _QWEN_PARITY),
         "mask": ("HTTP:mask", _QWEN_PARITY),
         "control": ("HTTP:control_image, HTTP:control_scale", _QWEN_PARITY),
-        "control_weights": ("Qwen*ControlNet*.safetensors in the models directory", _QWEN_PARITY),
-        "lora": ("<lora:name:scale> in the prompt, found in the models directory", _QWEN_PARITY),
+        "control_weights": (
+            "Qwen*ControlNet*.safetensors in the models directory",
+            _QWEN_PARITY,
+        ),
+        "lora": (
+            "<lora:name:scale> in the prompt, found in the models directory",
+            _QWEN_PARITY,
+        ),
         "prompt": ("HTTP:prompt", _QWEN_TEXT),
         "seed": ("HTTP:seed", _QWEN_TEXT),
         "size": ("HTTP:size", _QWEN_TEXT),
@@ -192,14 +198,6 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
 PENDING: dict[str, tuple[str, ...]] = {
     "z_image": ("strength",),
     "qwen21": ("strength",),
-        "negative_prompt",
-        "guidance",
-        "strength",
-        "mask",
-        "control",
-        "control_weights",
-        "lora",
-    ),
 }
 
 
