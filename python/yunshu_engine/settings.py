@@ -162,6 +162,7 @@ _add("YUNSHU_MAX_PREFILL_TOKENS", "int", 0, "Reject prompts longer than this man
 _add("YUNSHU_STARTUP_TIMEOUT", "float", 300.0, "Seconds to wait for the model to load before startup fails.", "server", minimum=0.0, default_source="design: a large checkpoint from a cold disk has five minutes; chosen, not measured")
 _add("YUNSHU_DRAIN_TIMEOUT", "float", 30.0, "Seconds to wait for in-flight requests on shutdown.", "server", minimum=0.0, default_source="design: shutdown does not wait for ever on a long reply; chosen, not measured")
 _add("YUNSHU_KEEP_ALIVE_TIMEOUT", "int", 5, "Seconds an idle HTTP connection stays open.", "server", minimum=0, default_source="card: 5 s = uvicorn timeout_keep_alive default")
+_add("YUNSHU_CHINESE_ENGLISH_PENALTY", "float", 0.0, "Keep stray English words out of Chinese answers: while the answer is in Chinese prose, subtract this from the logit of lower-case English word tokens the prompt does not use. Names, units, code, math, tool calls, thinking and requests with a schema or grammar are untouched; drafting stays on. 0 (default) is off; a request sets its own with chinese_english_penalty.", "engine", minimum=0.0, default_source="off: changes output, so only on request")
 _add("YUNSHU_REPEAT_STOP_TOKENS", "int", 0, "End a reply that has repeated one block (a word up to a paragraph) at least three times over this many tokens: finish_reason stays length, x_yunshu.stopped_by says repeat. 0 (default) never does. 512 is a sensible value: 64 and 128 cut code and tables with many equal lines, 256 still cuts long runs of zeros or of equal rows.", "engine", minimum=0, default_source="off: changes output, so only on request")
 _add("YUNSHU_PREVENT_SLEEP", "bool", True, "Keep the Mac from idle-sleeping while a request is being generated (an IOKit assertion, released when the engine is idle; the display may still sleep). 0 disables.", "server", default_source="design: a sleeping Mac cuts a remote client's reply")
 _add("YUNSHU_UDS", "path", None, "Serve on this Unix domain socket instead of a TCP port (same app; curl --unix-socket, httpx uds=).", "server", default_source="off: unset = serve on TCP port")
@@ -633,6 +634,7 @@ _RESTART = frozenset(
         "YUNSHU_DRAIN_TIMEOUT",
         "YUNSHU_KEEP_ALIVE_TIMEOUT",
         "YUNSHU_REPEAT_STOP_TOKENS",
+        "YUNSHU_CHINESE_ENGLISH_PENALTY",
         "YUNSHU_PREVENT_SLEEP",
         "YUNSHU_UDS",
         "YUNSHU_MAX_REQUEST_SIZE",

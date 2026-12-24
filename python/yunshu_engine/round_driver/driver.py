@@ -280,7 +280,7 @@ def windowable(processors) -> bool:
     over the last tokens (repetition penalty)."""
     penalties = 0
     for p in processors or ():
-        if hasattr(p, "pure_at"):
+        if hasattr(p, "pure_at") or getattr(p, "windowed_history", False):
             continue
         if hasattr(p, "window_row"):
             penalties += 1

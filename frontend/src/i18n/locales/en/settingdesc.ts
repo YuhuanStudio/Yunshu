@@ -144,6 +144,8 @@ const settingdesc = {
     "RAM budget (GiB) for the DFlash drafter context windows kept beside APC checkpoints (about 0.1 GiB each). On a prefix hit the drafter starts with the stored window, restoring its acceptance. Lossless: the target verifies every draft. 0 disables.",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "How long a conversation stays active protects its newest checkpoint (tip) from APC budget eviction: the conversation's last store or exact serve refreshes the bound. Default 1800 s covers production turn gaps of 3-17 min; under memory pressure protected tips are still released (write-behind to SSD) before admission refuses anyone. 0 disables the protection.",
+  YUNSHU_CHINESE_ENGLISH_PENALTY:
+    "Keep stray English words out of Chinese answers: while the answer is in Chinese prose, lower-case English word tokens the prompt does not use are made less likely by this much. Names, units, code, math, tool calls, thinking and requests with a schema or grammar are untouched, and drafting stays on. 0 (default) is off; a request sets its own with chinese_english_penalty.",
   YUNSHU_REPEAT_STOP_TOKENS:
     "End a reply that has repeated one block (a word up to a paragraph) at least three times over this many tokens; finish_reason stays length and x_yunshu.stopped_by says repeat. 0 (default) never does. 512 is a sensible value: 64 and 128 cut code and tables with many equal lines, 256 still cuts long runs of zeros or of equal rows.",
   YUNSHU_PREVENT_SLEEP:

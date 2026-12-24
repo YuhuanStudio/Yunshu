@@ -136,6 +136,8 @@ const settingdesc = {
     "在 APC 检查点旁保留 DFlash 草稿模型上下文窗口的内存预算（GiB，每份约 0.1 GiB）。前缀命中时草稿模型直接使用保存的窗口，恢复接受率。无损：每个草稿都由主模型验证。0 表示关闭。",
   YUNSHU_APC_CONVERSATION_IDLE_S:
     "对话在此时长内保持活跃，窗口内最新的检查点（tip）受 APC 预算逐出保护：最近一次存储或精确命中会刷新界限。默认 1800 秒覆盖生产对话间隔 3-17 分钟；内存压力下受保护的 tip 仍会在准入拒绝任何人之前写回 SSD 释放。0 禁用保护。",
+  YUNSHU_CHINESE_ENGLISH_PENALTY:
+    "避免中文回答夹杂英文单词：回答正在写中文叙述时，把提示中没出现过的小写英文单词 token 的分数降低这么多。名称、单位、代码、数学式、工具调用、思考内容，以及带 schema 或语法的请求都不受影响，draft 仍照常运行。0（默认）为关闭；单个请求可用 chinese_english_penalty 自行设置。",
   YUNSHU_REPEAT_STOP_TOKENS:
     "回复把同一段内容（一个词到一个段落）重复至少三次、累计达到这么多 token 时就结束；finish_reason 仍是 length，x_yunshu.stopped_by 会写 repeat。0（默认）表示从不。建议值 512：64 与 128 会误切有许多相同行的代码与表格，256 仍会切掉很长的零或相同行。",
   YUNSHU_PREVENT_SLEEP:
