@@ -753,6 +753,80 @@ def test_an_unload_ends_whole_when_its_caller_is_cancelled(monkeypatch, where, f
     assert process.events == ["m"] and manager._footprint_goal is None
 
 
+def test_a_request_in_the_turn_the_unload_begins_does_not_get_the_engine(monkeypatch):
+    """The check that nobody uses the model and the end of its engine are one step for everybody else."""
+    process = _Process(monkeypatch, {"m": 4 * GB}, late_s=0)
+    manager, entry = process.manager, process.manager._entries["m"]
+    seen = []
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        real = asyncio.ensure_future
+
+        def ensure_future(work, **kw):  # whoever has the turn before the new task
+            loop.call_soon(lambda: seen.append(entry.is_loaded))
+            return real(work, **kw)
+
+        monkeypatch.setattr(model_manager.asyncio, "ensure_future", ensure_future)
+        await manager.unload_model("m")
+
+    asyncio.run(main())
+    assert seen and not any(seen)
+
+
+def test_the_callers_own_cancel_goes_on_not_a_new_one(monkeypatch):
+    process = _Process(monkeypatch, {"m": 4 * GB}, late_s=60)
+
+    async def main():
+        task = asyncio.create_task(process.manager.unload_model("m"))
+        real = process.manager._entries["m"].engine.stop
+
+        async def slow():
+            await asyncio.sleep(0.1)
+            await real()
+
+        process.manager._entries["m"].engine.stop = slow
+        await asyncio.sleep(0.02)
+        task.cancel("who sent it")
+        with pytest.raises(asyncio.CancelledError) as e:
+            await task
+        assert e.value.args == ("who sent it",)
+
+    asyncio.run(main())
+
+
+def test_a_scope_that_cancels_every_turn_takes_its_cancel_back_and_does_not_spin(
+    monkeypatch,
+):
+    """Starlette ends a response through anyio, which cancels again and again until the task ends."""
+    import anyio
+
+    process = _Process(monkeypatch, {"m": 4 * GB}, late_s=0)
+    manager, entry = process.manager, process.manager._entries["m"]
+    real = entry.engine.stop
+
+    async def slow():
+        await asyncio.sleep(0.4)
+        await real()
+
+    entry.engine.stop = slow
+    turns = []
+
+    async def main():
+        shield = asyncio.shield
+        monkeypatch.setattr(model_manager.asyncio, "shield", lambda t: turns.append(1) or shield(t))  # fmt: skip
+        with anyio.CancelScope() as scope:
+            asyncio.get_running_loop().call_later(0.05, scope.cancel)
+            await manager.unload_model("m")
+            await asyncio.sleep(1)
+            raise AssertionError("the scope was not cancelled")
+        assert scope.cancelled_caught  # not a bare CancelledError for whoever is above
+        assert entry.engine is None and process.events == ["m"]
+
+    asyncio.run(main())
+    assert len(turns) <= 2, f"waited anew {len(turns)} times"
+
+
 def test_an_error_of_the_unload_itself_reaches_its_caller(monkeypatch):
     process = _Process(monkeypatch, {"m": 4 * GB})
 

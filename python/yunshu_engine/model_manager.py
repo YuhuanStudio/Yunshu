@@ -33,6 +33,7 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import anyio
 import mlx.core as mx
 
 from .arch.formats import engine_kind
@@ -454,18 +455,21 @@ async def _to_the_end(work: Coroutine[Any, Any, None]) -> None:
     """Await ``work`` whole: a caller that is cancelled meanwhile (its client left) is cancelled when it is over. Its lock is
     held until then, so nobody sees a model that is half gone."""
     task = asyncio.ensure_future(work)
-    cancelled = False
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            cancelled = cancelled or not task.cancelled()
-        except Exception:
-            break  # the task's own; raised below
-    if cancelled:
-        if not task.cancelled() and (exc := task.exception()) is not None:
-            logger.warning("an unload whose caller was gone failed", exc_info=exc)
-        raise asyncio.CancelledError
+    cancel: asyncio.CancelledError | None = None
+    # anyio (Starlette) cancels again in every turn of the loop until its task ends; behind the shield it waits instead
+    with anyio.CancelScope(shield=True):
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError as exc:
+                if not task.cancelled():
+                    cancel = cancel or exc
+            except Exception:
+                break  # the task's own; raised below
+    if cancel is not None:
+        if not task.cancelled() and (failure := task.exception()) is not None:
+            logger.warning("an unload whose caller was gone failed", exc_info=failure)
+        raise cancel  # the caller's own: who sent it knows it by its message
     task.result()
 
 
@@ -1326,6 +1330,8 @@ class ModelManager:
                 )
                 return False
 
+        # before the task below has its first turn: a request that comes in between must not be handed this engine
+        entry.is_loaded = False
         try:
             await _to_the_end(self._leave(entry))
         except asyncio.CancelledError:
@@ -1341,9 +1347,6 @@ class ModelManager:
         if load_event is not None:
             load_event.set()
 
-        # Mark as not loaded early to prevent concurrent get_engine() from
-        # seeing an inconsistent state (loading=False, is_loaded=True, engine=None)
-        entry.is_loaded = False
         notify_state_change()
 
         pre_unload_active = mx.get_active_memory()
