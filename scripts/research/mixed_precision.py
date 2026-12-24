@@ -10,6 +10,8 @@ import copy
 import os
 
 os.environ["MLX_ENABLE_TF32"] = "0"  # read when mlx is loaded
+# MLX's int8 activations (its default for 4 / 6 / 8 bit from 32 rows) are off in the engine (YUNSHU_MLX_INT8_QMM): off here too
+os.environ.setdefault("MLX_ENABLE_INT8_QMM", "0")
 
 CLASSES = {  # class of operation -> where a decoder layer (or, for ``head``, the model) has it
     "gdn": ("linear_attn",),

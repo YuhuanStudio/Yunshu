@@ -690,6 +690,7 @@ def start(model: str, tree: Path, out: Path, name: str):
         "PYTHONPATH": f"{tree / 'python'}:{tree}",
         "FT_OUT": str(out),
         "FT_CASE": name,
+        "MLX_ENABLE_INT8_QMM": "0",  # what the engine sets; trees from before 12-18 do not
     }
     argv = [
         sys.executable,
