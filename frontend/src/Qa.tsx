@@ -18,7 +18,12 @@ import {
   Thead,
   Tr,
 } from "@yuhuanowo/yunui";
-import { DashboardPage, StatCard, StatGrid } from "@yuhuanowo/yunui/patterns";
+import {
+  DashboardPage,
+  SectionRow,
+  StatCard,
+  StatGrid,
+} from "@yuhuanowo/yunui/patterns";
 import { ClipboardCheck, Layers, ListChecks, Timer } from "lucide-react";
 import type { Connection } from "./api";
 import {
@@ -45,7 +50,7 @@ import {
 import { dateTime, number, percent } from "./i18n/format";
 import { has, t, tr } from "./i18n/index.ts";
 import QaLine from "./QaLine";
-import { SectionCard, UnavailableNotice } from "./ui";
+import { SectionCard } from "./ui";
 import { ENTITY_CELL, NUM_CELL, TABLE_CLASS } from "./table-parts";
 import { StatusDot } from "./StatusDot";
 
@@ -55,7 +60,7 @@ const tone = (status: string | null) =>
     : isGreen(status)
       ? "online"
       : status === "FAIL" || status === "INFRA"
-        ? "offline"
+        ? "busy"
         : "away";
 
 /** A verdict word in the user's language; an unknown one is shown as the server wrote it. */
@@ -75,7 +80,7 @@ function VerdictDot({ status }: { status: string | null }) {
       tone={
         t === "online"
           ? "done"
-          : t === "offline"
+          : t === "busy"
             ? "failed"
             : status == null
               ? "queued"
@@ -592,7 +597,8 @@ function CoverageTrend({ runs }: { runs: QaCoverageRun[] }) {
   );
 }
 
-export default function Qa({ connection }: { connection: Connection }) {
+/** The engine's own verification: the latest runs, their failing cells, trends and coverage. */
+function Verification({ connection }: { connection: Connection }) {
   const runs = useQaRuns(connection, true);
   const coverage = useQaCoverage(connection, true);
   const coverageTrend = useQaCoverageTrend(connection, true);
@@ -602,42 +608,33 @@ export default function Qa({ connection }: { connection: Connection }) {
   const selected = picked || list[0]?.id || "";
   const selectedRun = list.find((r) => r.id === selected);
   const cells = useQaCells(connection, selected, list.length > 0);
-  const header = (
-    <PageHead title={t("qa.title")} description={t("qa.description")} />
-  );
   if (runs.unsupported)
     return (
-      <DashboardPage data-testid="qa">
-        {header}
-        <UnavailableNotice
-          data-testid="qa-unsupported"
-          title={t("qa.unsupportedTitle")}
-          description={t("qa.unsupportedDescription")}
-        />
-        <Quality connection={connection} />
-      </DashboardPage>
+      <SectionCard
+        icon={ClipboardCheck}
+        title={t("qa.unsupportedTitle")}
+        description={t("qa.unsupportedDescription")}
+        bodyClassName="pb-1"
+        data-testid="qa-unsupported"
+      />
     );
   if (!runs.data)
     return (
-      <DashboardPage data-testid="qa">
-        {header}
-        <Card className="p-2">
-          <EmptyState
-            size="inline"
-            icon={<ClipboardCheck size={22} />}
-            title={runs.error ? t("qa.error") : t("qa.loading")}
-            description={runs.error || undefined}
-          />
-        </Card>
-        <Quality connection={connection} />
-      </DashboardPage>
+      <Card className="p-2">
+        <EmptyState
+          size="inline"
+          icon={<ClipboardCheck size={22} />}
+          title={runs.error ? t("qa.error") : t("qa.loading")}
+          description={runs.error || undefined}
+        />
+      </Card>
     );
   const latest = list[0];
   const totals = coverage.data?.totals ?? {};
   const failing = (cells.data ?? []).filter((c) => !isGreen(c.status));
   return (
-    <DashboardPage data-testid="qa">
-      {header}
+    <>
+      <SectionRow title={t("qa.engine")} />
       {latest && (
         <StatGrid>
           <StatCard
@@ -889,7 +886,16 @@ export default function Qa({ connection }: { connection: Connection }) {
       {coverageTrend.data && coverageTrend.data.length > 0 && (
         <CoverageTrend runs={coverageTrend.data} />
       )}
+    </>
+  );
+}
+
+export default function Qa({ connection }: { connection: Connection }) {
+  return (
+    <DashboardPage data-testid="qa">
+      <PageHead title={t("qa.title")} description={t("qa.description")} />
       <Quality connection={connection} />
+      <Verification connection={connection} />
     </DashboardPage>
   );
 }
