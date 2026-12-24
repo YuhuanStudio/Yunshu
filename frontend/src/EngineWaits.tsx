@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Hourglass } from "lucide-react";
 import { SectionCard, elapsed, number, type Engine } from "./ui";
-import { has, t, tr } from "./i18n/index.ts";
+import { t, tr } from "./i18n/index.ts";
 
 type Wait = {
   kind: string;
@@ -17,37 +17,40 @@ type Reported = {
 const reported = (status: Engine["status"]) =>
   (status ?? {}) as unknown as Reported;
 
-const fallbackLabels: Record<string, string> = {
-  apc_full_restore: "apcFullRestore",
-  spec_off_for_grammar: "specOffGrammar",
-  apc_reference: "apcReference",
-  spec_unsupported: "specUnsupported",
-  mtp_head_missing: "mtpHeadMissing",
-  dflash_drafter_unusable: "dflashUnusable",
-  apc_lookup_failed: "apcLookupFailed",
-  apc_store_failed: "apcStoreFailed",
-};
+/** What a step down means for the reader, by the engine's name for it (the names go in the tooltip). */
+const AREAS: [RegExp, string][] = [
+  [/^(spec|mtp|dflash|draft|verify|tree)/, "draft"],
+  [
+    /^(apc|restore|replay|reference|snapshot|shared_prefix|cache|decode_store|ragged_kv)/,
+    "cache",
+  ],
+  [/^(memory|idle_pressure|pressure|wired|prompt_size)/, "memory"],
+  [/^(media|video|audio)/, "media"],
+  [/(_failed|_crashed)$/, "failed"],
+  [/^(json|batch_output|code_exec|assistant|weight_quant)/, "other"],
+];
 
-/** How often the engine stepped down to a slower path since it started, and which paths; null when the engine does not count them. */
+/** How often the engine left its fastest path since it started, by area; null when the engine does not count it. */
 export function slowerPaths(status: Engine["status"]) {
   const all = reported(status).fallbacks;
   if (!all) return null;
-  const used = Object.entries(all)
-    .filter(([, count]) => count > 0)
-    .sort((a, b) => b[1] - a[1]);
+  const used = Object.entries(all).filter(([, n]) => n > 0),
+    areas: Record<string, number> = {};
+  for (const [kind, n] of used) {
+    const area = AREAS.find(([re]) => re.test(kind))?.[1] ?? "general";
+    areas[area] = (areas[area] ?? 0) + n;
+  }
   return {
-    count: used.reduce((n, [, count]) => n + count, 0),
-    names: used
-      .map(([kind, count]) => {
-        // i18n-keys: diagnostics.waits.
-        // i18n-keys: diagnostics.fallback.
-        const name = fallbackLabels[kind]
-          ? tr(`diagnostics.waits.${fallbackLabels[kind]}`)
-          : has(`diagnostics.fallback.${kind}`)
-            ? tr(`diagnostics.fallback.${kind}`)
-            : kind;
-        return used.length > 1 ? `${name} ${number(count, 0)}` : name;
-      })
+    count: used.reduce((sum, [, n]) => sum + n, 0),
+    kinds: used.map(([kind, n]) => `${kind} ${n}`).join("\n"),
+    areas: Object.entries(areas)
+      .sort((a, b) => b[1] - a[1])
+      // i18n-keys: diagnostics.slower.
+      .map(([area, n], _, list) =>
+        list.length > 1
+          ? `${tr(`diagnostics.slower.${area}`)} ${number(n, 0)}`
+          : tr(`diagnostics.slower.${area}`),
+      )
       .join(" · "),
   };
 }

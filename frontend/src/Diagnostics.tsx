@@ -120,6 +120,8 @@ type Health = {
   status: "online" | "offline" | "away" | "neutral";
   value: string;
   hint: string;
+  /** The engine's own words behind the hint. */
+  title?: string;
   /** Real proportion behind the row (loaded / registered, active / total, CPU %), when there is one. */
   bar?: {
     value: number;
@@ -168,21 +170,13 @@ export function healthChecks(
     });
     // The rows the page has once the engine answers are here already, empty: the list does not grow (and move everything under it)
     // the moment the engine comes back.
-    for (const key of [
-      "models",
-      "memory",
-      "queue",
-      "throughput",
-      "slower",
-    ] as const)
+    for (const key of ["models", "queue", "throughput", "slower"] as const)
       rows.push({
         key,
         name: t(`diagnostics.health.${key}.name`),
         status: "neutral",
         value: "—",
         hint: t("diagnostics.health.waiting.hint"),
-        bar:
-          key === "memory" ? { value: 0, total: 1, tone: "accent" } : undefined,
       });
   } else {
     const paused = status.serving_paused;
@@ -194,7 +188,7 @@ export function healthChecks(
         ? "offline"
         : running
           ? "online"
-          : paused?.wait_s
+          : paused
             ? "neutral"
             : "away",
       paused: !!paused,
@@ -233,34 +227,38 @@ export function healthChecks(
     const active = status.memory.active_gb,
       total = status.memory.total_gb;
     const ratio = active != null && total ? active / total : undefined;
-    rows.push({
-      key: "memory",
-      name: t("diagnostics.health.memory.name"),
-      status: ratio == null ? "neutral" : ratio > 0.9 ? "away" : "online",
-      bar:
-        ratio == null || !total
-          ? undefined
-          : {
-              value: active ?? 0,
-              total,
-              tone: ratio > 0.9 ? "warning" : "accent",
-            },
-      value: active != null && total ? memoryPairText(active, total) : "—",
-      hint:
-        ratio != null && ratio > 0.9
-          ? t("diagnostics.health.memory.hintHigh")
-          : t("diagnostics.health.memory.hintOk"),
-      links:
-        ratio != null && ratio > 0.9
-          ? [
-              { href: "#/models", label: t("diagnostics.fix.models") },
-              {
-                href: "#/cache?action=clear",
-                label: t("diagnostics.fix.cache"),
+    // The tiles show memory and CPU: a row only where something is wrong with them, or where there are no tiles.
+    if ((ratio ?? 0) > 0.9 || systemState === "disabled")
+      rows.push({
+        key: "memory",
+        name: t("diagnostics.health.memory.name"),
+        status: ratio == null ? "neutral" : ratio > 0.9 ? "away" : "online",
+        bar:
+          ratio == null || !total
+            ? undefined
+            : {
+                value: active ?? 0,
+                total,
+                tone: ratio > 0.9 ? "warning" : "accent",
               },
-            ]
-          : undefined,
-    });
+        value: active != null && total ? memoryPairText(active, total) : "—",
+        hint:
+          ratio != null && ratio > 0.9
+            ? t("diagnostics.health.memory.hintHigh")
+            : t("diagnostics.stat.metalPeak", {
+                value: number(status.memory.peak_gb),
+              }),
+        links:
+          ratio != null && ratio > 0.9
+            ? [
+                { href: "#/models", label: t("diagnostics.fix.models") },
+                {
+                  href: "#/cache?action=clear",
+                  label: t("diagnostics.fix.cache"),
+                },
+              ]
+            : undefined,
+      });
     rows.push({
       key: "queue",
       name: t("diagnostics.health.queue.name"),
@@ -297,59 +295,28 @@ export function healthChecks(
       status: "neutral",
       value: slower ? number(slower.count, 0) : "—",
       hint: slower
-        ? slower.names || t("diagnostics.health.slower.none")
+        ? slower.areas || t("diagnostics.health.slower.none")
         : t("diagnostics.health.slower.unknown"),
+      title: slower?.kinds,
     });
   }
-  // A /debug that is switched off is a setting, not a fault: its own card explains it, so no row and no verdict.
-  if (systemState !== "disabled")
+  // Readable is what the tiles above already show; switched off is a setting with its own card. Only a failed read is a row.
+  if (status && systemState === "error")
     rows.push({
       key: "debug",
       name: t("diagnostics.health.debug.name"),
-      status: systemState === "ok" ? "online" : "neutral",
-      value:
-        systemState === "ok"
-          ? t("diagnostics.health.debug.ok")
-          : systemState === "pending"
-            ? t("diagnostics.health.debug.pending")
-            : calm
-              ? t(`diagnostics.calm.${calm}.value`)
-              : t("diagnostics.health.debug.failed"),
-      hint:
-        systemState === "error" && calm
-          ? t(`diagnostics.calm.${calm}.hint`)
-          : systemState === "error" && denied(systemReason)
-            ? `${t("diagnostics.health.debug.hintDenied")} (${systemReason})`
-            : systemState === "error"
-              ? t("diagnostics.health.debug.hintError") +
-                (systemReason ? ` (${systemReason})` : "")
-              : t("diagnostics.health.debug.hintOk"),
+      status: "neutral",
+      value: t("diagnostics.health.debug.failed"),
+      hint: `${t(denied(systemReason) ? "diagnostics.health.debug.hintDenied" : "diagnostics.health.debug.hintError")}${systemReason ? ` (${systemReason})` : ""}`,
     });
   const cpu = metric(at(system, "cpu", "percent"));
-  // The CPU row arrives with /debug/system, after the page is already on screen: its place is held until then (and when the read fails)
-  // so the checks do not grow by a row (and push everything under them down) on every first load.
-  if (cpu == null && systemState !== "disabled")
+  if (cpu != null && cpu > 90)
     rows.push({
       key: "cpu",
       name: t("diagnostics.health.cpu.name"),
-      status: "neutral",
-      value: "—",
-      hint: t("diagnostics.health.waiting.hint"),
-      bar: { value: 0, total: 1, tone: "accent" },
-    });
-  if (cpu != null)
-    rows.push({
-      key: "cpu",
-      name: t("diagnostics.health.cpu.name"),
-      status: cpu > 90 ? "away" : "online",
+      status: "away",
       value: `${number(cpu)}%`,
-      bar: { value: cpu, total: 100, tone: cpu > 90 ? "warning" : "accent" },
-      hint:
-        metric(at(system, "cpu", "logical_cores")) == null
-          ? ""
-          : t("diagnostics.health.cpu.hint", {
-              n: metric(at(system, "cpu", "logical_cores"))!,
-            }),
+      hint: t("diagnostics.health.cpu.hintHigh"),
     });
   return rows;
 }
@@ -489,10 +456,10 @@ export function Diagnostics({
       : "waiting"
     : null;
   const checks = healthChecks(status, system, systemState, systemReason, calm);
-  // Lent out on purpose: neither healthy nor a complaint.
-  const lent = !!status?.serving_paused?.wait_s;
+  // Paused on purpose: neither healthy nor a complaint.
+  const paused = !!status?.serving_paused;
   const verdict: Verdict =
-    waiting || lent
+    waiting || paused
       ? { level: "waiting", reasons: [] }
       : healthVerdict(checks, systemState);
   const shownChecks = waiting
@@ -651,7 +618,6 @@ export function Diagnostics({
       <SectionCard
         icon={HeartPulse}
         title={t("diagnostics.health.title")}
-        description={t("diagnostics.health.description")}
         data-testid="health-checks"
         action={
           <div
@@ -664,12 +630,14 @@ export function Diagnostics({
               size="sm"
               variant="ghost"
               asChild
-              className={`max-sm:hidden ${verdict.level === "ok" || lent ? "invisible" : ""}`}
+              className={`max-sm:hidden ${verdict.level === "ok" || paused ? "invisible" : ""}`}
             >
               <a
                 href="#/logs"
-                tabIndex={verdict.level === "ok" || lent ? -1 : undefined}
-                aria-hidden={verdict.level === "ok" || lent ? true : undefined}
+                tabIndex={verdict.level === "ok" || paused ? -1 : undefined}
+                aria-hidden={
+                  verdict.level === "ok" || paused ? true : undefined
+                }
               >
                 <ScrollText size={14} />
                 {t("diagnostics.verdict.logs")}
@@ -693,7 +661,7 @@ export function Diagnostics({
                   verdict.level === "ok"
                     ? "diagnostics.verdict.ok"
                     : verdict.level === "waiting"
-                      ? lent
+                      ? paused
                         ? "diagnostics.health.engine.paused"
                         : "diagnostics.verdict.waiting"
                       : verdict.level === "attention"
@@ -718,7 +686,10 @@ export function Diagnostics({
                       {check.name}
                     </span>
                   </StatusIndicator>
-                  <p className="mt-0.5 pl-4 text-xs text-muted-foreground">
+                  <p
+                    className="mt-0.5 pl-4 text-xs text-muted-foreground"
+                    title={check.title}
+                  >
                     {check.hint}
                   </p>
                 </div>
@@ -811,17 +782,6 @@ export function Diagnostics({
         loading={loading}
         pageData={pageData}
       />
-      {status?.observe === true && (
-        <p
-          data-testid="observe-badge-diag"
-          role="status"
-          className={`text-sm ${systemState === "error" ? "text-warning" : "text-muted-foreground"}`}
-        >
-          {systemState === "error"
-            ? t("diagnostics.observe.unreadable")
-            : t("diagnostics.observe.badge")}
-        </p>
-      )}
       {debugOff && (
         <SectionCard
           icon={Server}
@@ -845,6 +805,15 @@ export function Diagnostics({
             title={t("diagnostics.items.title")}
             action={
               <p className="text-xs text-muted-foreground">
+                {status?.observe === true && (
+                  <span
+                    data-testid="observe-badge-diag"
+                    title={t("diagnostics.observe.badge")}
+                  >
+                    {t("diagnostics.observe.short")}
+                    {" · "}
+                  </span>
+                )}
                 {updated
                   ? t("diagnostics.items.updated", { time: clock(updated) })
                   : t("diagnostics.items.notLoaded")}
