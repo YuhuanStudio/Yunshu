@@ -143,6 +143,12 @@ output {
   transform: none;
 }
 
+/* The inline empty state is 260 px wide in any card: a sentence broke with one character on its last line. */
+[data-yunui="empty-state"][data-size="inline"] {
+  max-width: min(28rem, 100%);
+  text-wrap: balance;
+}
+
 /* YunUI's menu item sets no space between its icon and its words. */
 [role="menuitem"] {
   gap: 0.5rem;
