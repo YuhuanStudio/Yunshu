@@ -73,6 +73,7 @@ def parse(
             "prompt_cache_options": req.prompt_cache_options,
             "chat_template_kwargs": req.chat_template_kwargs,
             "lora_adapter": req.lora_adapter or None,
+            "chinese_english_penalty": req.chinese_english_penalty,
             "cache_salt": req.cache_salt or None,
         },
     )

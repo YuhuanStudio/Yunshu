@@ -616,13 +616,14 @@ async def create_speech(request: Request) -> Response:
         )
     except _EncodeError as e:
         raise HTTPException(status_code=503, detail=str(e)) from None
-    return Response(
-        content=payload,
-        media_type=media_type,
-        headers={
-            "Content-Disposition": f"attachment; filename=speech.{req.response_format}"
-        },
-    )
+    headers = {
+        "Content-Disposition": f"attachment; filename=speech.{req.response_format}"
+    }
+    if getattr(
+        wav_bytes, "cut", False
+    ):  # the model ran out of tokens before the text ended
+        headers["X-Yunshu-Audio-Truncated"] = "max_tokens"
+    return Response(content=payload, media_type=media_type, headers=headers)
 
 
 @router.post("/audio/speech/stream")
@@ -779,6 +780,8 @@ async def stream_speech(req: TTSRequest, request: Request):
                     yield "data: [DONE]\n\n"
                     return
                 if chunk.get("is_final"):
+                    if chunk.get("cut"):
+                        yield f"data: {json.dumps({'type': 'truncated', 'reason': 'max_tokens', 'segment': seg_idx})}\n\n"
                     if seg_idx == len(segments) - 1:
                         yield f"data: {json.dumps({'type': 'done'})}\n\n"
                         yield "data: [DONE]\n\n"

@@ -36,6 +36,8 @@ class SpecChoice:
     drafter: str | None  # drafter directory for dflash
     reason: str
     automatic: bool = False
+    measured: bool = False  # a verdict of this engine version on this device
+    plain: bool = False  # the head is loaded but requests do not draft (an earlier version's verdict)
 
 
 def _text_config(config: dict) -> dict:
@@ -359,27 +361,34 @@ def choose(
         if settings.get_bool("YUNSHU_SPEC_CALIBRATE"):
             from . import spec_calibrate
 
-            picked = (
-                spec_calibrate.cached_choice(measure_path) if measure_path else None
+            picked, current = (
+                spec_calibrate.remembered(measure_path)
+                if measure_path
+                else (None, False)
             )
-            if picked == "none":
+            if picked == "none" and current:
                 return SpecChoice(
                     "none",
                     None,
                     "measured earlier on this device: the checkpoint MTP head does not beat plain decode (spec_calibrate)",
                     True,
+                    measured=True,
                 )
-            # no verdict yet: serve with the head and measure it against plain at the first warm-up (engine._calibrate_spec)
+            # no verdict of this version: the head is loaded and measured while the server is idle
+            # (engine._calibrate_spec); an earlier version's "plain" is served plain until then
+            if current:
+                why = " (measured earlier on this device: faster than plain decode)"
+            elif picked is None:
+                why = " (to be measured against plain decode when idle)"
+            else:
+                why = f" (an earlier version measured {'plain decode' if picked == 'none' else 'the head'} faster: used until measured again when idle)"
             return SpecChoice(
                 "mtp",
                 None,
-                "checkpoint MTP head"
-                + (
-                    " (measured earlier on this device: faster than plain decode)"
-                    if picked == "mtp"
-                    else " (to be measured against plain decode at warm-up)"
-                ),
+                "checkpoint MTP head" + why,
                 True,
+                measured=current,
+                plain=picked == "none",
             )
         run = table_loss(target_config)
         if run:

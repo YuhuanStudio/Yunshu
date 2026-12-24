@@ -279,3 +279,16 @@ def test_production_off_reads_the_maintenance_state(q, answer, off):
         server.shutdown()
     assert paths == ["/v1/yunshu/maintenance"]
     assert serving._fetch_off(url, None) is True  # nothing listens any more: down
+
+
+@pytest.mark.parametrize("off", [False, True])
+def test_no_reservation_beside_a_serving_production(q, monkeypatch, off):
+    """A job too big beside production waits for a window; it does not keep the small ones from running."""
+    gate = q.ServingGate()
+    gate.configure({"urls": ["http://127.0.0.1:1"], "idle_start_s": 0})
+    monkeypatch.setattr(type(gate), "production_off", lambda self, now=None: off)
+    monkeypatch.setattr(q.gpuq_policy, "_blocker", lambda j, g, *a, **k: "mem" if j["id"] == "big" else None)  # fmt: skip
+    jobs = [mk("big", 0, wait=3 * H, mem_gb=100), mk("small", 0, wait=30)]
+    won = q._admit(jobs, gate)
+    assert (won is None) is off
+    assert (jobs[0].get("reserve_started") is not None) is off

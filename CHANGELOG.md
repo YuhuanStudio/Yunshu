@@ -87,6 +87,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
+
 - LM Studio's REST API (`/api/v0/*`, `/api/v1/models`, `/api/v1/chat`) for clients written against it.
 - Fill-in-the-middle: `suffix` on `/v1/completions` for models whose tokenizer declares it.
 - Codex's remote compaction (a `compaction_trigger` item) is answered with one compaction item.
@@ -121,6 +123,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Qwen4: the expert router is computed in 32-bit floating point, which brings the output closer to the reference (mean KL divergence 23 to 41 % lower, first token about 0.5 % slower).
 - `count_tokens` counts pictures at what they cost the model.
 - A maintenance pause holds a batch instead of failing its remaining lines, and a paused server never asks a client to wait more than 60 s.
+- Loading a Qwen3.5 model no longer waits for the MTP-against-plain speed measurement. The load uses the last verdict (or the checkpoint head), and the measurement runs while the server is idle, giving way to any request. `/v1/yunshu/status` shows each model's drafting mode and whether it is measured.
 - Streamed Chatterbox Turbo now sends whole segments: its first audio comes later, and chunks from different renderings are no longer joined.
 - A maintenance pause now ends by itself after `max_s` (default 4 h, at most 24 h; post it again to renew) and survives a server restart. A script that pauses for longer must pass `max_s` or renew.
 - `yunshu launch codex` / `opencode` configure the tool for that launch only (`-c` overrides, `OPENCODE_CONFIG_CONTENT`); `launch pi` adds only its provider entry and leaves Pi's default provider and model alone.

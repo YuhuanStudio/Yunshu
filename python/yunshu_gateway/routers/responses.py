@@ -222,12 +222,18 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
     if key_id:
         request.state.slot_moved = True
 
-    from ..x_yunshu import begin_background_charges
+    from ..x_yunshu import RequestInfo, begin_background_charges, stamp_body
+
+    # not the settled HTTP request, but a record of its own, so the stored reply has its stats
+    info = RequestInfo(response_id, "POST", "/v1/responses")
+    info.registry = getattr(
+        getattr(getattr(request, "app", None), "state", None), "registry", None
+    )
 
     async def _runner():
         from yunshu_engine.request_tracker import current_request_info
 
-        current_request_info.set(None)  # this task's copy: not the settled HTTP request
+        current_request_info.set(info)  # this task's copy
         charges = begin_background_charges(key_id)
         try:
             await _generate()
@@ -251,6 +257,8 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
         try:
             request.state._forced_response_id = response_id
             req2 = req.model_copy(update={"background": False, "store": True})
+            # generated with background off, but the object says what was asked for (every later copy keeps it)
+            object.__setattr__(req2, "background_run", True)
             res = await create_response(req2, detached)
             if isinstance(res, StreamingResponse):
                 try:
@@ -271,6 +279,8 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
             final = stored_responses.get_stored_response(response_id)
             if final is None or final.get("status") in ("queued", "in_progress"):
                 _mark_failed(**err_info)
+            elif isinstance(final.get("usage"), dict):
+                stamp_body(info, "responses", final)
         except Exception as exc:
             logger.error("background response generation failed", exc_info=True)
             # say what failed: a poller only sees this record (the log is on the server)

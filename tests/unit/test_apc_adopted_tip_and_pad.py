@@ -97,6 +97,8 @@ def test_the_tip_goes_back_only_when_the_row_did_not_finish(finished):
         batch=None,
         finish_hook=None,
         copy_rows=SimpleNamespace(drop=lambda rows: None),
+        _lazy_ids={},
+        _pending_heads={},
         dflash=None,
         layer=SimpleNamespace(
             caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
@@ -154,3 +156,119 @@ def test_a_refused_adoption_is_billed_again():
     )
     m.retract_lookup(PREFIX)
     assert m.adopted_tokens == 0 and m._exact_cache["key"] is entry
+
+
+@pytest.mark.parametrize(
+    ("mode", "finished", "faulted", "published"),
+    [
+        ("end", True, True, True),  # a grammar dead end: the checkpoint is the prompt's
+        ("join", True, True, True),  # a dead end on the first token: it never joins
+        ("join", True, False, True),  # max_tokens 1: the same way out
+        ("end", False, False, False),  # cancelled
+    ],
+)
+def test_a_reference_checkpoint_survives_a_row_that_ends_without_joining(
+    mode, finished, faulted, published
+):
+    caches = _row_caches()
+    republished = []
+    row = SimpleNamespace(
+        apc=None, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1
+    )
+    row.reference_point = (*_capture(row, caches)[:4], mode)
+    row.adopted_point, row.finished, row.cache = None, finished, caches
+    row.generated, row.slot, row.ngram, row.adapter_bank = 0, None, None, None
+    row.faulted = faulted
+    driver = SimpleNamespace(
+        head=None,
+        rows=[],
+        batch=None,
+        finish_hook=None,
+        copy_rows=SimpleNamespace(drop=lambda rows: None),
+        _lazy_ids={},
+        _pending_heads={},
+        dflash=None,
+        layer=SimpleNamespace(
+            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
+        ),
+        _republish_reference=lambda r, c: republished.append(c),
+    )
+    RoundDriver._release(driver, [row])
+    assert len(republished) == int(published)
+    assert (row.cache is None) == published
+
+
+def test_a_row_that_leaves_takes_its_id_keyed_entries_with_it():
+    row = SimpleNamespace(
+        apc=None, mtp_cache=None, req=SimpleNamespace(ids=[1]), salt=1, cache=None
+    )
+    row.adopted_point = row.reference_point = None
+    row.generated, row.slot, row.hslot = 0, None, None
+    row.ngram, row.adapter_bank, row.finished, row.faulted = None, None, False, False
+    driver = SimpleNamespace(
+        head=None,
+        rows=[],
+        batch=None,
+        finish_hook=None,
+        copy_rows=SimpleNamespace(drop=lambda rows: None),
+        dflash=None,
+        layer=SimpleNamespace(
+            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
+        ),
+        _lazy_ids={id(row): True},
+        _pending_heads={id(row): object()},
+    )
+    RoundDriver._release(driver, [row])
+    assert not driver._lazy_ids and not driver._pending_heads
+
+
+def _leaving(**kw):
+    row = SimpleNamespace(
+        apc=None, mtp_cache=None, req=SimpleNamespace(ids=list(range(48))), salt=1,
+        generated=0, slot=None, hslot=None, ngram=None, adapter_bank=None,
+        finished=True, faulted=True, cache=_row_caches(), adopted_point=None,
+        reference_point=None,
+    )  # fmt: skip
+    row.__dict__.update(kw)
+    return row
+
+
+def _releasing(republish):
+    return SimpleNamespace(
+        head=None,
+        rows=[],
+        batch=None,
+        finish_hook=None,
+        copy_rows=SimpleNamespace(drop=lambda rows: None),
+        dflash=None,
+        layer=SimpleNamespace(
+            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
+        ),
+        _lazy_ids={},
+        _pending_heads={},
+        _republish_reference=republish,
+    )
+
+
+def test_a_reference_checkpoint_that_cannot_be_stored_fails_no_step():
+    def out_of_memory(row, caches):
+        raise MemoryError("no room")
+
+    row = _leaving(reference_point=(PREFIX, [], [], [], "end"))
+    RoundDriver._release(_releasing(out_of_memory), [row])
+    assert row.cache is None and row.reference_point is None
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_a_longer_checkpoint_goes_back_before_the_adopted_tip(finished):
+    stored = []
+    row = _leaving(
+        finished=finished,
+        adopted_point=(PREFIX, [], [], [], "end"),
+        reference_point=(PREFIX + 16, [], [], [], "end"),
+    )
+    RoundDriver._release(
+        _releasing(lambda r, c: stored.append(r.reference_point[0])), [row]
+    )
+    # a finished (faulted) row has the longer prompt's buffers; a cancelled one may not
+    assert stored == [PREFIX + 16 if finished else PREFIX]

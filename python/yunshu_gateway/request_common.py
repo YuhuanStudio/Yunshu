@@ -36,6 +36,8 @@ class RequestCommon(BaseModel):
     dry_sequence_breakers: list[str] | None = Field(
         default=None, max_length=64
     )  # default \n : " *
+    # subtracted from lower-case English word tokens inside Chinese prose; None = YUNSHU_CHINESE_ENGLISH_PENALTY
+    chinese_english_penalty: float | None = Field(default=None, ge=0.0, le=100.0)
 
     @field_validator("logits_processors", check_fields=False)
     @classmethod
