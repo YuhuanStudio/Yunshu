@@ -1,16 +1,10 @@
-import { MoreHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-  Button,
-  ConfirmModal,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@yuhuanowo/yunui";
+import { Alert, ConfirmModal, EmptyState } from "@yuhuanowo/yunui";
 import { requestJsonAsCaller, type Connection } from "./api.ts";
 import { t } from "./i18n/index.ts";
-import { dateTime } from "./i18n/format.ts";
+import { dateTime, relative } from "./i18n/format.ts";
+import { LibraryRow } from "./LibraryRow.tsx";
+import { modelLabel } from "./ui.tsx";
 import type { HistoryEntry } from "./playground-library.ts";
 import { storedEntry, storedList } from "./stored-chats.ts";
 
@@ -109,68 +103,50 @@ export default function StoredChats({
         onConfirm={() => void remove()}
         onClose={() => setDeleting(null)}
       />
-      {admin && (
-        <p className="text-xs text-muted-foreground">
-          {t("playground.server.scope")}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-error">
-          {error}
-        </p>
-      )}
-      {loading && (
+      {error ? (
+        <Alert variant="error">{error}</Alert>
+      ) : loading ? (
         <p role="status" className="text-xs text-muted-foreground">
-          {t("qa.loading")}
+          {t("playground.server.loading")}
         </p>
+      ) : !rows.length ? (
+        <EmptyState size="inline" title={t("playground.server.empty")} />
+      ) : (
+        <ul className="[&>li:first-child]:pt-0">
+          {rows.map((row) => (
+            <LibraryRow
+              key={String(row.id)}
+              title={
+                (typeof row.title === "string" && row.title) ||
+                t("playground.library.history.untitled")
+              }
+              meta={
+                <>
+                  {row.model ? modelLabel(String(row.model)) : "—"}
+                  {typeof row.created === "number" && (
+                    <span title={dateTime(row.created * 1000)}>
+                      {" · "}
+                      {relative(Date.now() / 1000 - row.created)}
+                    </span>
+                  )}
+                </>
+              }
+              action={t("playground.library.history.resume")}
+              onAction={() => void open(String(row.id))}
+              menu={[
+                {
+                  label: t("playground.server.delete"),
+                  danger: true,
+                  onSelect: () => setDeleting(String(row.id)),
+                },
+              ]}
+            />
+          ))}
+        </ul>
       )}
-      <ul className="space-y-1">
-        {rows.map((row) => (
-          <li
-            className="flex items-center gap-2 rounded-lg px-2 py-2"
-            key={String(row.id)}
-          >
-            <Button
-              variant="ghost"
-              className="block h-auto min-w-0 flex-1 px-0 py-0 text-left font-normal"
-              onClick={() => void open(String(row.id))}
-            >
-              <span className="block truncate text-sm">
-                {(typeof row.title === "string" && row.title) ||
-                  t("playground.library.history.untitled")}
-              </span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {String(row.model || "—")} ·{" "}
-                {typeof row.created === "number"
-                  ? dateTime(row.created * 1000)
-                  : "—"}
-              </span>
-            </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t("requests.list.moreActions")}
-                >
-                  <MoreHorizontal size={16} />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  className="text-error"
-                  onSelect={() => setDeleting(String(row.id))}
-                >
-                  {t("playground.server.delete")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </li>
-        ))}
-      </ul>
-      {!loading && !error && !rows.length && (
-        <p className="text-xs text-muted-foreground">
-          {t("playground.library.history.noMatch")}
+      {admin && rows.length > 0 && (
+        <p className="pt-2 text-xs text-muted-foreground">
+          {t("playground.server.scope")}
         </p>
       )}
     </div>
