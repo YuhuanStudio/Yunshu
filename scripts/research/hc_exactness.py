@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-os.environ["MLX_ENABLE_TF32"] = "0"
+os.environ.setdefault("MLX_ENABLE_TF32", "0")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -208,6 +208,70 @@ def run(model: str, out: Path) -> int:
     return 0
 
 
+def served_dumps(model: str, dumps: Path) -> int:
+    """What a served ``x-hc-dump`` wrote, against the exact formula on the same inputs; ours and upstream's chain in this process beside it."""
+    import mlx.core as mx
+    import numpy as np
+    from kldcap import teacher
+    from mlx_vlm import load
+
+    from yunshu_engine.arch.qwen4.kernels import hc_prefill as hc
+
+    net, _ = load(model)
+    lm = net.language_model
+    low = {
+        (i, n): served_copy(getattr(lm.model.layers[i], n)) for i in LAYERS for n in HC
+    }
+    teacher.widen(lm)
+    rows = []
+    for f in sorted(dumps.glob("hc-*.npz")):
+        layer, name, span = f.stem.split("-")[1:]
+        z = {k: mx.array(v).view(mx.bfloat16) for k, v in np.load(f).items()}
+        h = z["input"]
+        want = hc._reference(
+            getattr(lm.model.layers[int(layer)], name), h.astype(mx.float32), None
+        )
+        module = low[(int(layer), name)]
+        got = {
+            "served upstream": (z["mixed"], z["injection"]),
+            "upstream here": hc._reference(module, h, None)[::2],
+            "ours here": hc.forward(module, h, None)[::2],
+        }
+        mx.eval(want, got)
+        same = bool(mx.array_equal(got["upstream here"][0], z["mixed"]))
+        rows.append(
+            dict(layer=int(layer), module=name, span=int(span), same=same)
+            | {
+                w: dict(mixed=errors(x[0], want[0]), injection=errors(x[1], want[2]))
+                for w, x in got.items()
+            }
+        )
+    (dumps / "served.json").write_text(json.dumps(rows))
+    print(
+        f"TF32={os.environ['MLX_ENABLE_TF32']}  {len(rows)} hyper-connections; upstream here equals the served one in {sum(r['same'] for r in rows)}"
+    )
+    mean = {}
+    for o in ("mixed", "injection"):
+        for w in ("ours here", "served upstream", "upstream here"):
+            e = {k: np.array([r[w][o][k] for r in rows]) for k in rows[0][w][o]}
+            mean[w, o] = e["mse_rel"].mean()
+            print(
+                f"  {o:10}{w:17} squared error {e['mse_rel'].mean():.3e}  p99.9 {e['p999_rel'].mean():.2e}  bias {e['bias_rel'].mean():+.1e}  gain {e['gain'].mean():+.1e}"
+            )
+    ratio = [
+        r["served upstream"]["mixed"]["mse_rel"] / r["ours here"]["mixed"]["mse_rel"]
+        for r in rows
+    ]
+    d = mean["served upstream", "mixed"] - mean["ours here", "mixed"]
+    print(
+        f"  served upstream over ours, mixed: median ratio {np.median(ratio):.3f}, {np.mean(np.array(ratio) > 1):.0%} above 1"
+    )
+    print(
+        f"  predicted KLD difference on the long windows: {28.96 * d:+.6f} (served: +0.000340)"
+    )
+    return 0
+
+
 def judge(out: Path, teacher_dir: Path) -> int:
     """CPU: the operations, and the KLD each implementation alone causes."""
     import numpy as np
@@ -269,13 +333,16 @@ def judge(out: Path, teacher_dir: Path) -> int:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model")
-    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--out", type=Path)
     p.add_argument(
         "--judge",
         type=Path,
         help="the teacher's directory: read the finished run, no GPU",
     )
+    p.add_argument("--dumps", type=Path, help="score what a served x-hc-dump wrote")
     a = p.parse_args()
+    if a.dumps:
+        return served_dumps(a.model, a.dumps)
     return judge(a.out, a.judge) if a.judge else run(a.model, a.out)
 
 

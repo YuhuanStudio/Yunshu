@@ -642,6 +642,44 @@ def flip_ulps(x, seed: int, share: float = 1 / 64):
     return mx.bitwise_xor(x.view(mx.uint16), hit.astype(mx.uint16)).view(x.dtype)
 
 
+def _dump_hyper_connections(
+    rec: Recorder, layers: tuple[int, ...], spans: int = 4
+) -> None:
+    """The first ``spans`` prompt spans of 2,048 rows, as they are served: ``hc-<layer>-<module>-<span>.npz`` (bf16 as uint16)."""
+    import mlx.core as mx
+
+    names: dict[int, str] = {}
+    seen: dict[str, int] = {}
+
+    def index(lm):
+        from yunshu_engine.arch.qwen4.family import qwen4_first_module
+
+        for i in layers:
+            for n in ("attn_hyper_connection", "mlp_hyper_connection"):
+                names[id(getattr(lm.model.layers[i], n))] = f"{i}-{n}"
+        cls = qwen4_first_module("language").Qwen4ExpGatedResidual
+        original = cls.__call__
+
+        def called(self, hyper_input):
+            out = original(self, hyper_input)
+            name = names.get(id(self))
+            k = seen.get(name, 0) if name else spans
+            if hyper_input.shape[1] == 2048 and k < spans and rec.plan.group() == "long":  # fmt: skip
+                seen[name] = k + 1
+                got = dict(input=hyper_input, mixed=out[0], injection=out[2])
+                mx.eval(got)
+                np.savez(
+                    rec.outdir / f"hc-{name}-{k}.npz",
+                    **{a: np.array(b.view(mx.uint16)) for a, b in got.items()},
+                )
+                rec.note("hyper_connections_dumped")
+            return out
+
+        cls.__call__ = called
+
+    _lm_of_first_prefill(index)
+
+
 def _lm_of_first_prefill(fn):
     """Run ``fn(language_model)`` once, at the first prompt segment (the model is loaded and converted by then)."""
     from yunshu_engine.arch.qwen35 import forward as fwd
@@ -682,6 +720,10 @@ def apply_mode(mode: str, rec: Recorder) -> None:
         from yunshu_engine.arch.qwen4.kernels import hc_prefill
 
         hc_prefill.install = lambda: False
+    elif name == "x-hc-dump":
+        # ``n-hc-stock`` that also writes what upstream's hyper-connections were given and returned (scripts/research/hc_exactness.py)
+        apply_mode("n-hc-stock", rec)
+        _dump_hyper_connections(rec, tuple(int(x) for x in arg.split(",")))
     elif name == "n-lanesk":
         from yunshu_engine.blocks import linear as lin
 
