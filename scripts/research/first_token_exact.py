@@ -742,10 +742,13 @@ def suite(model: str, out: Path, n: int, tokens: int) -> int:
         print(f"batched steps differ from the whole prompt: {worst}")
         return 1
     call = int(m.tok.encode("<tool_call>", add_special_tokens=False)[0])
-    for label, low in (("exact", ()), ("stock-bf16", ALL)):
+    more = bool(os.environ.get("FT_MORE"))
+    for label, low in (
+        (("exact-more", ()),) if more else (("exact", ()), ("stock-bf16", ALL))
+    ):
         m.set(low)
         rows = []
-        for i, p in enumerate(prompts()):
+        for i, p in enumerate(prompts(more)):
             ids = m.ids(p["tools"], p["question"])
             last, cache = m.prompt(ids)
             lp = np.array(last)[0]
@@ -843,7 +846,7 @@ def ask(
         body["messages"].insert(0, {"role": "system", "content": system})
     body |= more or {}
     if seed is not None:
-        body |= dict(temperature=1, top_p=0.95, top_k=20, seed=seed)
+        body |= dict(temperature=1, top_p=0.95, top_k=20, seed=seed) | (more or {})
     req = urllib.request.Request(
         url + "/v1/chat/completions",
         json.dumps(body).encode(),
@@ -961,6 +964,7 @@ def options(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
         "a system line": dict(system=rule),
         "a fuller tool description": dict(tools=better),
         "temperature 0": dict(more=dict(temperature=0)),
+        "temperature 0.3": dict(more=dict(temperature=0.3)),
         "thinking on": dict(thinking=True, tokens=600),
         "tool_choice required": dict(more=dict(tool_choice="required")),
     }
@@ -968,7 +972,9 @@ def options(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
     srv, home = start(model, tree, out, f"{label}-options")
     rows = []
     try:
-        for state in ("cold", "restored"):
+        for state in os.environ.get("FT_STATES", "cold").split(
+            ","
+        ):  # one state for one server: the engine replays the end of a repeated prompt
             for name, how in ways.items():
                 if state == "restored":
                     ask(
@@ -1013,7 +1019,7 @@ def options(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
                         f"{state:9}{name:28}{'needs the tool' if need else 'needs none':15} called {called} of {count}, cached {row['cached']}, {row['tokens']:.0f} tokens, {row['seconds']:.2f} s an answer",
                         flush=True,
                     )
-                    (out / f"options-{label}.json").write_text(
+                    (out / f"options-{label}-{state}.json").write_text(
                         json.dumps(rows, ensure_ascii=False)
                     )
     finally:
@@ -1026,13 +1032,13 @@ def served_suite(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
     """The 160 tool prompts on a real server: cold, and with the checkpoint a short greeting with the same tools left."""
     from tool_prompts import prompts
 
-    label = tree.name
+    label = tree.name + ("-more" if os.environ.get("FT_MORE") else "")
     srv, home = start(model, tree, out, f"{label}-suite")
     cold = {"X-Yunshu-Cache": "off", "X-Yunshu-Cache-Store": "off"}
     try:
         for state in ("cold", "restored"):
             rows, seen = [], set()
-            for i, p in enumerate(prompts()):
+            for i, p in enumerate(prompts(bool(os.environ.get("FT_MORE")))):
                 key = json.dumps(p["tools"])
                 if state == "restored" and key not in seen:
                     seen.add(key)

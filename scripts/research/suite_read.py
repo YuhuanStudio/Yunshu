@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 MARGIN = {"no call": 0.05, "wrong call": 0.03}
-LEVEL = 0.975
+LEVEL = 0.975  # with the extension 0.9875
 
 
 def judge(answer: dict, prompt_id: str, expect: str | None) -> str:
@@ -117,26 +117,37 @@ def main() -> int:
     p.add_argument("--out", type=Path)
     p.add_argument("--tree", default="1718d0094")
     p.add_argument("--simulate", action="store_true")
+    p.add_argument("--more", action="store_true")
     a = p.parse_args()
     if a.simulate:
         simulate()
         return 0
     load = lambda n: json.loads((a.out / f"suite-{n}.json").read_text())  # noqa: E731
-    rows = {
-        n: load(n)
-        for n in ("exact", "stock-bf16", f"{a.tree}-cold", f"{a.tree}-restored")
-    }
+    names = ("exact", f"{a.tree}-cold", f"{a.tree}-restored")
+    rows = {n: load(n) for n in names}
+    if a.more:  # the one extension: everything together, at the stricter level
+        global LEVEL
+        LEVEL = 0.9875
+        for n, extra in zip(
+            names,
+            ("exact-more", f"{a.tree}-more-cold", f"{a.tree}-more-restored"),
+            strict=True,
+        ):
+            rows[n] += load(extra)
+    else:
+        rows["stock-bf16"] = load("stock-bf16")
+    total = 240 if a.more else 160
     ids = [r["id"] for r in rows["exact"]]
     for n, r in rows.items():
-        if [x["id"] for x in r] != ids or len(ids) != 160:
-            print(f"{n}: not the same 160 prompts: no verdict")
+        if [x["id"] for x in r] != ids or len(ids) != total:
+            print(f"{n}: not the same {total} prompts: no verdict")
             return 1
         if [x["tokens"] for x in r] != [x["tokens"] for x in rows["exact"]]:
             print(f"{n}: a prompt has another length than in the exact run: no verdict")
             return 1
     cold, restored = rows[f"{a.tree}-cold"], rows[f"{a.tree}-restored"]
     print(
-        f"from a checkpoint: cold {sum(r['cached'] > 0 for r in cold)}, restored {sum(r['cached'] > 0 for r in restored)} of 160"
+        f"from a checkpoint: cold {sum(r['cached'] > 0 for r in cold)}, restored {sum(r['cached'] > 0 for r in restored)} of {total}"
     )
     if any(r["cached"] for r in cold):
         print("the cold answers were not all cold: no verdict")
@@ -148,7 +159,7 @@ def main() -> int:
     for name, arm in (
         ("engine cold", engine[:1]),
         ("engine restored", engine[1:]),
-        ("stock bf16", [got["stock-bf16"]]),
+        *((("stock bf16", [got["stock-bf16"]]),) if "stock-bf16" in got else ()),
     ):
         compare(name, got["exact"], arm)
     for n, r in rows.items():

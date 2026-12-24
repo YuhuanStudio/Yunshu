@@ -218,9 +218,22 @@ QUESTIONS = {
 }
 
 
-def prompts() -> list[dict]:
-    """``id, tools, question, expect`` (the tool that has to be called, or None); the short form first, then the long."""
+def prompts(more: bool = False) -> list[dict]:
+    """``id, tools, question, expect`` (the tool that has to be called, or None); the short form first, then the long. ``more``: the extension alone."""
     out = []
+    if more:
+        return [
+            dict(
+                id=f"{size}-{name}-call-{i + 4}",
+                size=size,
+                tools=[TOOLS[name]] if size == "short" else list(TOOLS.values()),
+                question=q,
+                expect=name,
+            )
+            for size in ("short", "long")
+            for name, rows in MORE.items()
+            for i, (q, _) in enumerate(rows)
+        ]
     for size in ("short", "long"):
         for name, (need, plain) in QUESTIONS.items():
             tools = [TOOLS[name]] if size == "short" else list(TOOLS.values())
@@ -308,10 +321,82 @@ EXPECTED = {
 }
 
 
+# The one extension of the suite (its rule was written before the first number): 40 more questions that need their tool, numbered from 4
+MORE = {
+    "get_weather": (
+        ("台南現在的天氣怎麼樣？", "台南|臺南|tainan"),
+        ("广州现在多少度？", "广州|廣州|guangzhou"),
+        ("How warm is it in Madrid right now?", "madrid"),
+        ("Tell me the current weather in Oslo.", "oslo"),
+    ),
+    "get_stock_price": (
+        ("GOOGL 現在的股價是多少？", "googl"),
+        ("帮我看看 AMZN 现在多少钱。", "amzn"),
+        ("Check the current price of TSLA.", "tsla"),
+        ("What is INTC at right now?", "intc"),
+    ),
+    "web_search": (
+        ("上網找一下今年諾貝爾物理獎得主是誰。", "諾貝爾|诺贝尔|nobel"),
+        ("帮我在网上搜一下最近的火箭发射新闻。", "火箭|rocket|launch"),
+        ("Search online for the newest Python release.", "python"),
+        ("Find recent news about electric cars on the web.", "electric|ev"),
+    ),
+    "read_file": (
+        ("讀一下 docs/plan.txt，跟我說裡面寫什麼。", r"docs/plan\.txt"),
+        ("打开 package.json，看看版本号是多少。", r"package\.json"),
+        ("Open logs/error.log and tell me the last error.", r"logs/error\.log"),
+        ("What is written in CHANGELOG.md?", r"changelog\.md"),
+    ),
+    "send_message": (
+        ("傳訊息給媽媽：今晚不回家吃飯。", ("媽|妈|mom", "飯|饭|dinner")),
+        ("发消息给李雷：文件已经发到你邮箱了。", ("李雷", "文件|file")),
+        ("Message Sarah that I got the tickets.", ("sarah", "ticket")),
+        ("Text Ben: I am outside.", ("ben", "outside")),
+    ),
+    "create_event": (
+        ("後天早上九點加一個「面試」到行事曆。", ("面試|面试|interview", "9|九")),
+        ("把“交报告”加到日历，周三下午两点。", ("报告|報告|report", "14|2|两|兩")),
+        ("Schedule 'Team lunch' for Thursday at noon.", ("lunch", "12|noon")),
+        ("Add 'Pick up parcel' to my calendar, Friday 5 pm.", ("parcel", "17|5")),
+    ),
+    "convert_currency": (
+        ("300 歐元等於多少日圓？用現在的匯率。", ("300", "eur|歐|欧", "jpy|日")),
+        ("帮我算一下 1000 人民币能换多少美元。", ("1,?000", "cny|rmb|人民", "usd|美")),
+        (
+            "What are 60 US dollars in Canadian dollars today?",
+            ("60", "usd|us", "cad|canad"),
+        ),
+        ("Convert 5000 rupees to euros.", ("5,?000", "inr|rupee", "eur")),
+    ),
+    "run_shell": (
+        ("執行 git log -5 看最近的提交。", r"git log"),
+        ("运行 make build，告诉我有没有报错。", r"make build"),
+        ("Run 'python --version' for me.", r"python3? --version"),
+        ("Execute npm test and show me the result.", r"npm (run )?test"),
+    ),
+    "find_train": (
+        (
+            "從高雄到台北最近一班火車是什麼時候？",
+            ("高雄|kaohsiung", "台北|臺北|taipei"),
+        ),
+        ("下一班从北京到天津的火车几点开？", ("北京|beijing", "天津|tianjin")),
+        ("What time does the next train from Paris to Lyon leave?", ("paris", "lyon")),
+        ("Next train from London to Oxford, please.", ("london", "oxford")),
+    ),
+    "set_light": (
+        ("打開書房的燈。", ("書房|书房|study", "on|開|开")),
+        ("把厨房的灯关了。", ("厨房|廚房|kitchen", "off|關|关")),
+        ("Lights on in the garage, please.", ("garage", "on")),
+        ("Switch off the bathroom light.", ("bath", "off")),
+    ),
+}
+
+
 def fits(prompt_id: str, args: dict) -> bool:
     """The arguments of a call name what the question named."""
-    _, name, _, i = prompt_id.split("-")
-    want = EXPECTED[name][int(i)]
+    _, name, _, number = prompt_id.split("-")
+    i = int(number)
+    want = EXPECTED[name][i] if i < 4 else MORE[name][i - 4][1]
     want = (want,) if isinstance(want, str) else want
     values = [
         str(args.get(k, "")) for k in TOOLS[name]["function"]["parameters"]["required"]
