@@ -20,7 +20,7 @@ from yunshu_verify import paths  # noqa: E402
 # twin: (the driver layer it must be served by, whether it takes a picture)
 TWINS = {
     "qwen35_moe": ("qwen3_5", True),
-    "gemma3": ("generic", False),
+    "gemma3": ("dense", False),
     "idefics3": ("generic", True),
 }
 
@@ -82,6 +82,30 @@ def test_a_twin_is_served_like_its_full_checkpoint(name, monkeypatch):
                     ]
                 )
                 assert got["completion_tokens"] == 8
+        finally:
+            await engine.stop()
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize(
+    ("name", "full"),
+    [("gemma3", "gemma-3-1b-it-4bit"), ("idefics3", "SmolVLM-256M-Instruct-bf16")],
+)
+def test_the_full_checkpoint_names_the_same_layer(name, full, monkeypatch):
+    """Where the full weights are still on the machine: the twin's layer is theirs."""
+    model = Path(os.environ.get("M3_MODELS", paths.MODELS_SECONDARY)) / full
+    if not mx.metal.is_available() or not (model / "config.json").is_file():
+        pytest.skip(f"{full} is not on this machine")
+    from yunshu_engine.engine import Engine
+
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+
+    async def go() -> None:
+        engine = Engine(str(model))
+        await engine.start()
+        try:
+            assert engine._batch_runner.driver.layer.name == TWINS[name][0]
         finally:
             await engine.stop()
 
