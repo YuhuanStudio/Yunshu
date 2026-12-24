@@ -807,7 +807,6 @@ def _open_response_stream(
         format_logprobs=_logprobs_of,
         seal=lambda text: rd.seal_extra(req, text),
         cancelled=lambda: _cancel_evt is not None and _cancel_evt.is_set(),
-        truncated=rd.TRUNCATED_FINISH,
     )
     events = OutputEvents(
         engine.generate_stream(
