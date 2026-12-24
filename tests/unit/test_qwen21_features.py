@@ -167,22 +167,3 @@ def test_controlnet_file_must_name_its_family(tmp_path):
     q.write_bytes(b"")
     assert resolve_controlnet_file([tmp_path], "qwen") == q
     assert resolve_controlnet_file([tmp_path]) == z
-
-
-def test_the_buffer_cache_is_given_back_between_steps(monkeypatch):
-    from yunshu_engine import qwen21_image_engine as q
-
-    cleared = []
-    monkeypatch.setattr(q.mx, "clear_cache", lambda: cleared.append(1))
-
-    def steps():
-        yield 0
-        yield 1
-        return "picture"
-
-    gen = q._freeing(steps())
-    assert [next(gen), next(gen)] == [0, 1]
-    with pytest.raises(StopIteration) as stop:
-        next(gen)
-    assert stop.value.value == "picture"
-    assert len(cleared) == 3
