@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import { pageShot } from "./support/studio-shot";
 
 // Evidence against a REAL engine (no mocks): CAN_WAIT_REAL=<dir for shots>, CAN_WAIT_ENGINE=<its URL>, CAN_WAIT_CHAT=<a loaded chat
-// model>, with VITE_CONSOLE_PROXY pointing at the engine. Not a gate (skipped without the dir).
+// model>, with VITE_CONSOLE_PROXY pointing at the engine, its picture model loaded (the engine refuses a load that comes through the
+// development server). Not a gate (skipped without the dir).
 const dir = process.env.CAN_WAIT_REAL ?? "";
 const engine = process.env.CAN_WAIT_ENGINE ?? "";
 test.skip(!dir, "set CAN_WAIT_REAL to run against a real engine");
@@ -64,7 +65,7 @@ test("a picture is told to wait while it is made, says so, and is finished", asy
   await page.getByTestId("image-prompt").fill("a lighthouse at night");
   await page.getByTestId("image-go").click();
   // the first steps are made
-  await expect(page.getByTestId("image-result")).toContainText(/\d+ \/ \d+/, { timeout: 120_000 });
+  await expect(page.getByTestId("image-result")).toContainText(/第 \d+／\d+ 步/, { timeout: 120_000 });
   await page.getByRole("switch", { name: "可以等" }).click();
   const other = chat("other2", "List a hundred animals with one sentence about each.", 1200);
   await expect(page.getByTestId("image-result")).toContainText("暫停中：其他請求先做", { timeout: 15_000 });

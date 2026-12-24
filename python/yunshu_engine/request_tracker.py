@@ -33,10 +33,6 @@ current_request_info: ContextVar[object | None] = ContextVar(
 )
 
 
-# True when the client gets its reply in one piece: until then a generation may start over unseen.
-whole_reply: ContextVar[bool] = ContextVar("yunshu_whole_reply", default=False)
-
-
 @dataclass
 class ActiveGeneration:
     """Tracks a single in-progress generation."""
