@@ -118,11 +118,22 @@ def main() -> int:
     p.add_argument("--tree", default="1718d0094")
     p.add_argument("--simulate", action="store_true")
     p.add_argument("--more", action="store_true")
+    p.add_argument("--pair", nargs=2, metavar=("BASE", "ARM"))
     a = p.parse_args()
     if a.simulate:
         simulate()
         return 0
     load = lambda n: json.loads((a.out / f"suite-{n}.json").read_text())  # noqa: E731
+    if a.pair:  # any two arms of the same prompts, by the same margins at 97.5 %
+        base, arm = (load(n) for n in a.pair)
+        if [(x["id"], x["tokens"]) for x in base] != [
+            (x["id"], x["tokens"]) for x in arm
+        ]:
+            print("not the same prompts: no verdict")
+            return 1
+        print(f"base (called 'exact' below): {a.pair[0]}")
+        compare(a.pair[1], rates(base), [rates(arm)])
+        return 0
     names = ("exact", f"{a.tree}-cold", f"{a.tree}-restored")
     rows = {n: load(n) for n in names}
     if a.more:  # the one extension: everything together, at the stricter level
