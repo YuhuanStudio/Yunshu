@@ -209,7 +209,9 @@ def test_two_replies_that_end_in_one_step_are_both_stored(layer, monkeypatch):
     assert len(ended) == 2 and len({step for _, _, step in ended.values()}) == 1, ended
     for prompt, n, _ in ended.values():
         assert any(
-            s[: len(prompt)] == prompt and len(s) in (n - 1, n, n + 1) and len(s) > len(prompt)
+            s[: len(prompt)] == prompt
+            and len(s) in (n - 1, n, n + 1)
+            and len(s) > len(prompt)
             for s in stored
         ), (len(prompt), n, sorted(len(s) for s in stored))
 
