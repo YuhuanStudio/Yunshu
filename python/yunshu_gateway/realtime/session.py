@@ -358,6 +358,12 @@ class RealtimeSession:
             events._event("output_audio_buffer.cleared", response_id=response_id)
         )
 
+    def _drop_queued_audio(self) -> None:
+        """Forget reply audio queued in the transport and not yet played (a socket client holds its own)."""
+        output = getattr(self.ws, "output", None)
+        if output is not None:
+            output.clear()
+
     async def _admit_key(self) -> bool:
         """Admit one response against the session key's quotas (holding its concurrency
         slot until ``_settle_key``); on refusal send the error event and return False."""
@@ -2449,6 +2455,9 @@ class RealtimeSession:
             if self._cancel_event is not None:
                 self._cancel_event.set()
             task.cancel()
+            # Reply audio the transport still holds (WebRTC paces up to 2 s) goes now, not when the
+            # task has unwound: nothing can be appended between the cancel above and this.
+            self._drop_queued_audio()
             # Await the cancelled task to ensure its finally block runs before we
             # return, preventing a race with a subsequent response.create.
             with contextlib.suppress(asyncio.CancelledError):

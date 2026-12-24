@@ -706,6 +706,21 @@ def _embed_input(inp: Any) -> Any:
     return out
 
 
+async def _load_if_cold(registry, model: str) -> int:
+    """Load ``model`` when it is registered and not loaded; the nanoseconds that took (Ollama's
+    ``load_duration``), else 0. A failed load is left to the request itself to report."""
+    manager = registry.model_manager
+    entry = manager.get_entry(registry.canonical_id(model)) if manager else None
+    if entry is None or entry.is_loaded:
+        return 0
+    start = time.perf_counter()
+    try:
+        await registry.get_engine_for_model(model)
+    except Exception:  # noqa: BLE001 - the embeddings call answers with the proper error
+        return 0
+    return int((time.perf_counter() - start) * _NS)
+
+
 @router.post("/embed")
 @_wrap
 @abandon_on_disconnect
@@ -724,6 +739,7 @@ async def embed(request: Request):
             registry, _native_model_id(registry, model), body["keep_alive"], request
         )
     t0 = time.perf_counter()
+    load_ns = await _load_if_cold(registry, _native_model_id(registry, model))
     async with _client(request) as c:
         payload: dict[str, Any] = {
             "model": _native_model_id(registry, model),
@@ -739,7 +755,7 @@ async def embed(request: Request):
         "model": model,
         "embeddings": [d["embedding"] for d in j["data"]],
         "total_duration": int((time.perf_counter() - t0) * _NS),
-        "load_duration": 0,
+        "load_duration": load_ns,
         "prompt_eval_count": j.get("usage", {}).get("prompt_tokens", 0),
     }
 

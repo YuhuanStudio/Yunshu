@@ -41,7 +41,11 @@ async def _cancellable_engine_call(request: Request, call):
     client disconnects: the engine drops it before the next chunk, or before it starts when it is still
     queued behind other GPU work. A disconnect is a 499, not a 500."""
     cancel = asyncio.Event()
-    out = await run_with_disconnect_guard(request, call(cancel), cancel_event=cancel)
+    # speech holds the one GPU thread: a client that left is noticed within 0.1 s, not the second a chat
+    # reply is polled at
+    out = await run_with_disconnect_guard(
+        request, call(cancel), poll_interval=0.1, cancel_event=cancel
+    )
     if out is None:
         raise HTTPException(status_code=499, detail="Client disconnected")
     return out

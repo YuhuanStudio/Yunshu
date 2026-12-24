@@ -11,20 +11,6 @@
 # expires = 2027-01-31
 
 [[exclude]]
-id = "feature:kv_precision@generic"
-kind = "unimplemented-gap"
-reason = "no cell yet restarts a text model with YUNSHU_KV_PRECISION; a restart-class variant cell comes with the kv ladder"
-owner = "line-verify2"
-expires = 2026-12-31
-
-[[exclude]]
-id = "feature:lora_adapters@generic"
-kind = "unimplemented-gap"
-reason = "no cell loads a LoRA adapter on the generic layer; needs a small adapter fixture"
-owner = "line-verify2"
-expires = 2026-12-31
-
-[[exclude]]
 id = "feature:weight_quant_on_load@*"
 kind = "unimplemented-gap"
 reason = "weight quantization on load is a lossy user option with no cell yet"
@@ -179,13 +165,6 @@ reason = "the server start passes the disk-tier cap through the environment"
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_agentic_server_start.py::test_server_env_caps_apc_disk_tier"]
-
-[[exclude]]
-id = "setting:YUNSHU_MTP=true"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the named e2e test (tests/unit/test_cpu_gateway_hybrid_e2e.py) skips on the helper because the gguf package is not installed (not a project dependency), so it has not been confirmed to run; re-promote once it runs"
-owner = "line-verify2"
-expires = 2027-01-31
 
 [[exclude]]
 id = "setting:YUNSHU_DRAFT_BITS=default"
@@ -562,20 +541,6 @@ tests = ["tests/unit/test_token_counter_marker_strip.py::test_prompt_is_identica
 id = "feature:cache_store_opt_out@arch:flashnext"
 kind = "unimplemented-gap"
 reason = "no trait binds a cell to Flash-Next; test_orphan_adoption only checks the flag reaches the engine event, not the store"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:cache_store_opt_out@generic"
-kind = "unimplemented-gap"
-reason = "no generic-layer cell (a text family on the generic layer cannot be selected by trait) and no test asserts a skipped store there"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:cache_store_opt_out@video"
-kind = "unimplemented-gap"
-reason = "no clip fixture; no media-row test asserts a skipped store"
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -1101,13 +1066,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_round_driver_dflash.py::test_guided_rows_stop_tree_at_entry_and_mask_each_body_token"]
 
 [[exclude]]
-id = "feature:guided_spec@generic"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named tests exercise the tool-call grammar plan and masks only; no generic-layer row runs a tool-call guide through the driver (the generic layer has no drafter)"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:guided_spec@image"
 kind = "unimplemented-gap"
 reason = "guided rows on media inputs have no test; the DFlash guided test uses text rows only"
@@ -1161,40 +1119,12 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:jump_forward@batch"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named tests run the generic layer only (test_round_driver_generic.py make(lm) builds the generic ComposedLayer); the packed Qwen3.5 _forced_window path is not exercised"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:jump_forward@generic"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_round_driver_generic.py::test_forced_run_matches_serial_tokens", "tests/unit/test_round_driver_generic.py::test_forced_planning_stops_at_boundaries_and_restores"]
-
-[[exclude]]
-id = "feature:kv_precision@batch"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: test_round_driver_int8.py asserts int8 solo == int8 beside other rows only; nothing checks that the int8 cache engaged, so a bf16 no-op would pass"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:kv_precision@image"
-kind = "unimplemented-gap"
-reason = "the int8 KV identity is tested on text rows only; no Omni row runs with int8 KV in a test"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:kv_precision@video"
-kind = "unimplemented-gap"
-reason = "the int8 KV identity is tested on text rows only; no Omni row runs with int8 KV in a test"
-owner = "line-verify2"
-expires = 2027-01-31
 
 [[exclude]]
 id = "feature:lane_linear@arch:flashnext"
@@ -1317,34 +1247,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:one_token_greedy@batch"
-kind = "unimplemented-gap"
-reason = "no driver test sends a request whose filters keep one token (top_k 1, min_p 1) and checks the greedy decode; top_k=1 appears only in CPU-model and TTS tests"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:one_token_greedy@generic"
-kind = "unimplemented-gap"
-reason = "no driver test sends a request whose filters keep one token (top_k 1, min_p 1) and checks the greedy decode; top_k=1 appears only in CPU-model and TTS tests"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:one_token_greedy@image"
-kind = "unimplemented-gap"
-reason = "no driver test sends a request whose filters keep one token (top_k 1, min_p 1) and checks the greedy decode; top_k=1 appears only in CPU-model and TTS tests"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:one_token_greedy@video"
-kind = "unimplemented-gap"
-reason = "no driver test sends a request whose filters keep one token (top_k 1, min_p 1) and checks the greedy decode; top_k=1 appears only in CPU-model and TTS tests"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:penalties_in_spec@arch:flashnext"
 kind = "unimplemented-gap"
 reason = "audit 2026-11-16: named test uses a static token-suppression mask, not repetition, frequency or presence penalties, on a drafting Flash-Next row"
@@ -1358,13 +1260,6 @@ reason = "The named unit tests run this feature's shared code with a fake or tin
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_driver_window_processors.py::test_chain_window_rows_equal_serial"]
-
-[[exclude]]
-id = "feature:penalties_in_spec@generic"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named test runs the packed Qwen3.5 tiny driver (test_round_driver.py::_tiny), not the generic layer; the generic penalty path is not exercised"
-owner = "line-verify2"
-expires = 2027-01-31
 
 [[exclude]]
 id = "feature:pil_channels_last@arch:flashnext"
@@ -1404,27 +1299,6 @@ reason = "The named unit tests run this feature's shared code with a fake or tin
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_ple_parallel.py::test_interleaved_rows_identical_to_upstream_and_to_the_ranges_table"]
-
-[[exclude]]
-id = "feature:prefill_kernels@batch"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: test_gdn_span_invariance.py::test_nax_prefill_rows_do_not_depend_on_the_run_length skips on the M3 helper (needs the measured M5 pair; m3run 2026-11-16), and test_chunked_gdn_atoms_equal_one_run_of_atoms checks mx.fast.gated_delta_update (an MLX op), not a Yunshu kernel"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:prefill_kernels@image"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: test_gdn_span_invariance.py::test_nax_prefill_rows_do_not_depend_on_the_run_length skips on the M3 helper (needs the measured M5 pair); the other named test checks MLX mx.fast.gated_delta_update, not a media-row prefill"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:prefill_kernels@video"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: test_gdn_span_invariance.py::test_nax_prefill_rows_do_not_depend_on_the_run_length skips on the M3 helper (needs the measured M5 pair); the other named test checks MLX mx.fast.gated_delta_update, not a media-row prefill"
-owner = "line-verify2"
-expires = 2027-01-31
 
 [[exclude]]
 id = "feature:prefill_stride_rule@arch:flashnext"
@@ -1626,20 +1500,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_round_driver_dflash.py::test_more_than_node_budget_still_advances_every_row", "tests/unit/test_round_driver_dflash.py::test_dflash_rows_match_solo_target_tokens_and_logprobs"]
 
 [[exclude]]
-id = "feature:spec_under_concurrency@image"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named media-row DFlash test (test_round_driver_dflash.py::test_media_row_dflash_matches_plain_decode_beside_text_rows) asserts token identity only; no drafted or fair-node assertion, so it passes when no draft runs"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:spec_under_concurrency@video"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named media-row DFlash test (test_round_driver_dflash.py::test_media_row_dflash_matches_plain_decode_beside_text_rows) asserts token identity only; no drafted or fair-node assertion, so it passes when no draft runs"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:special_token_text@arch:flashnext"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
@@ -1687,13 +1547,6 @@ owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:thinking_budget@generic"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named test runs the packed Qwen3.5 driver only; budget forcing on the generic layer is not exercised"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:thinking_budget@image"
 kind = "unit-tested"
 reason = "The named unit tests run this feature's shared code with a fake or tiny model and assert its behaviour; this column reaches that code through the same call site."
@@ -1716,20 +1569,6 @@ reason = "The named unit tests run this feature's shared code with a fake or tin
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_sampled_spec_tree.py::test_tree_and_copy_verify_match_serial"]
-
-[[exclude]]
-id = "feature:tree_drafts@image"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named media-row DFlash test (test_round_driver_dflash.py::test_media_row_dflash_matches_plain_decode_beside_text_rows) asserts token identity only; no drafted or tree assertion, so it passes when no draft runs"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:tree_drafts@video"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: named media-row DFlash test (test_round_driver_dflash.py::test_media_row_dflash_matches_plain_decode_beside_text_rows) asserts token identity only; no drafted or tree assertion, so it passes when no draft runs"
-owner = "line-verify2"
-expires = 2027-01-31
 
 [[exclude]]
 id = "engine:LLM"
@@ -1780,13 +1619,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_detect_model_type_rows.py::test_drafters_and_encoders_are_not_chat_models"]
 
 [[exclude]]
-id = "engine:IMAGE_GEN"
-kind = "unimplemented-gap"
-reason = "image generation is parked (CLAUDE.md); z-image-turbo-mlx-4bit is on disk but no executor drives /v1/images/generations on a real IMAGE_GEN checkpoint"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "engine:STS"
 kind = "unimplemented-gap"
 reason = "native speech-to-speech (Qwen3-Omni Talker) is parked (CLAUDE.md); Qwen3-Omni is on disk but no cell drives the STS engine"
@@ -1824,13 +1656,6 @@ reason = "the generic layer's manifest is valid and matches its declared caps; i
 owner = "line-verify2"
 expires = 2027-01-31
 tests = ["tests/unit/test_arch_manifest.py::test_every_manifest_is_valid", "tests/unit/test_arch_manifest.py::test_manifest_matches_the_layer_caps", "tests/unit/test_round_driver_layer_registry.py::test_select_picks_the_layer_for_each_fixture", "tests/unit/test_round_driver_layer_registry.py::test_generic_is_the_fallback_for_any_model"]
-
-[[exclude]]
-id = "pipeline:z-image-turbo-mlx-4bit"
-kind = "unimplemented-gap"
-reason = "the checkpoint is on disk but image generation is parked (CLAUDE.md); no executor generates an image from a real pipeline"
-owner = "line-verify2"
-expires = 2027-01-31
 
 [[exclude]]
 id = "pipeline:qwen-image"
@@ -3516,13 +3341,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 
 [[exclude]]
-id = "apicell:store_retrieve_delete/responses/background"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: background_complete polls GET and checks the text but never DELETEs the stored background response; the delete claim is untested on this cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "apicell:store_retrieve_delete/responses/nonstream"
 kind = "unit-tested"
 reason = "the scripted-engine wire test asserts probe store_retrieve_delete on this route and mode and the matrix cell is engaged"
@@ -3899,55 +3717,6 @@ expires = 2027-01-31
 tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 
 [[exclude]]
-id = "apicell:tool_choice/chat/nonstream"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the forced and none probes use model output that already matches the constraint and never inspect the engine call; a no-op tool_choice enforcement passes, so the enforcement claim is untested on this cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "apicell:tool_choice/chat/stream"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the forced and none probes use model output that already matches the constraint and never inspect the engine call; a no-op tool_choice enforcement passes, so the enforcement claim is untested on this cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "apicell:tool_choice/messages/nonstream"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the forced and none probes use model output that already matches the constraint and never inspect the engine call; a no-op tool_choice enforcement passes, so the enforcement claim is untested on this cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "apicell:tool_choice/messages/stream"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the forced and none probes use model output that already matches the constraint and never inspect the engine call; a no-op tool_choice enforcement passes, so the enforcement claim is untested on this cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "apicell:tool_choice/responses/background"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the forced and none probes use model output that already matches the constraint and never inspect the engine call; a no-op tool_choice enforcement passes, so the enforcement claim is untested on this cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "apicell:tool_choice/responses/nonstream"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the forced and none probes use model output that already matches the constraint and never inspect the engine call; a no-op tool_choice enforcement passes, so the enforcement claim is untested on this cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
-id = "apicell:tool_choice/responses/stream"
-kind = "unimplemented-gap"
-reason = "audit 2026-11-16: the forced and none probes use model output that already matches the constraint and never inspect the engine call; a no-op tool_choice enforcement passes, so the enforcement claim is untested on this cell"
-owner = "line-verify2"
-expires = 2027-01-31
-
-[[exclude]]
 id = "apicell:tool_results_input/chat/nonstream"
 kind = "unit-tested"
 reason = "the scripted-engine wire test asserts probe tool_result_input on this route and mode and the matrix cell is engaged"
@@ -4311,22 +4080,25 @@ tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 
 [[exclude]]
 id = "apicell:include/responses/background"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe logprobs_include: same as non-stream"
+kind = "unit-tested"
+reason = "include=[message.output_text.logprobs] turns logprobs on; the wire probe checks the engine call for this cell"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:include/responses/nonstream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe logprobs_include: include=[message.output_text.logprobs] does not turn logprobs on; only the extension logprobs:true does, so the official SDK form returns none"
+kind = "unit-tested"
+reason = "include=[message.output_text.logprobs] turns logprobs on; the wire probe checks the engine call for this cell"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
 id = "apicell:include/responses/stream"
-kind = "unimplemented-gap"
-reason = "matrix unimplemented gap, pinned by the wire probe logprobs_include: same as non-stream"
+kind = "unit-tested"
+reason = "include=[message.output_text.logprobs] turns logprobs on; the wire probe checks the engine call for this cell"
+tests = ["tests/unit/test_api_parity_wire.py::test_probe"]
 owner = "line-verify2"
 expires = 2027-01-31
 
@@ -4831,13 +4603,6 @@ id = "feature:expert_stream@*"
 kind = "unimplemented-gap"
 reason = "the streamed layers are unit-tested on tiny fixtures (test_expert_stream.py, test_estream_fused.py) but no verify cell serves a switch_mlp checkpoint with YUNSHU_ESTREAM_RESIDENT set; the real-checkpoint identity run (Flash-Next oQ2.5e, 50% resident, greedy tokens equal to fully resident) is the open gate"
 owner = "line-estream-1114"
-expires = 2027-01-31
-
-[[exclude]]
-id = "setting:YUNSHU_MTP=false"
-kind = "unimplemented-gap"
-reason = "11-16 cell attempt: the 0.8B checkpoint has no MTP head, so the off line appears with or without the setting; needs a checkpoint with an MTP head. Earlier: audit 2026-11-16: the named e2e test (tests/unit/test_cpu_gateway_hybrid_e2e.py) skips on the helper because the gguf package is not installed (not a project dependency), so it has not been confirmed to run; re-promote once it runs"
-owner = "line-verify2"
 expires = 2027-01-31
 
 [[exclude]]
@@ -5354,20 +5119,6 @@ owner = "line-fix-path"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:pipelined_masked_rows@audio_in"
-kind = "unimplemented-gap"
-reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
-owner = "line-fix-path"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:pipelined_masked_rows@image"
-kind = "unimplemented-gap"
-reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
-owner = "line-fix-path"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:pipelined_masked_rows@ocr"
 kind = "unimplemented-gap"
 reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
@@ -5382,13 +5133,6 @@ owner = "line-fix-path"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:pipelined_masked_rows@video"
-kind = "unimplemented-gap"
-reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
-owner = "line-fix-path"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:pipelined_sampled_rows@arch:flashnext"
 kind = "unimplemented-gap"
 reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
@@ -5396,35 +5140,7 @@ owner = "line-fix-path"
 expires = 2027-01-31
 
 [[exclude]]
-id = "feature:pipelined_sampled_rows@audio_in"
-kind = "unimplemented-gap"
-reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
-owner = "line-fix-path"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:pipelined_sampled_rows@image"
-kind = "unimplemented-gap"
-reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
-owner = "line-fix-path"
-expires = 2027-01-31
-
-[[exclude]]
 id = "feature:pipelined_sampled_rows@ocr"
-kind = "unimplemented-gap"
-reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
-owner = "line-fix-path"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:pipelined_sampled_rows@omni_speech"
-kind = "unimplemented-gap"
-reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
-owner = "line-fix-path"
-expires = 2027-01-31
-
-[[exclude]]
-id = "feature:pipelined_sampled_rows@video"
 kind = "unimplemented-gap"
 reason = "the decode step is the shared driver step on every modality / family (only the prompt differs); the served engagement cell runs on the text model; a cell on this column needs its own model session (ISSUES_1130 A2)"
 owner = "line-fix-path"
