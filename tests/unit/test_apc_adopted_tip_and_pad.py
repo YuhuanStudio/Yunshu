@@ -97,6 +97,8 @@ def test_the_tip_goes_back_only_when_the_row_did_not_finish(finished):
         batch=None,
         finish_hook=None,
         copy_rows=SimpleNamespace(drop=lambda rows: None),
+        _lazy_ids={},
+        _pending_heads={},
         dflash=None,
         layer=SimpleNamespace(
             caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
@@ -183,6 +185,8 @@ def test_a_reference_checkpoint_survives_a_row_that_ends_without_joining(
         batch=None,
         finish_hook=None,
         copy_rows=SimpleNamespace(drop=lambda rows: None),
+        _lazy_ids={},
+        _pending_heads={},
         dflash=None,
         layer=SimpleNamespace(
             caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
@@ -192,3 +196,27 @@ def test_a_reference_checkpoint_survives_a_row_that_ends_without_joining(
     RoundDriver._release(driver, [row])
     assert len(republished) == int(published)
     assert (row.cache is None) == published
+
+
+def test_a_row_that_leaves_takes_its_id_keyed_entries_with_it():
+    row = SimpleNamespace(
+        apc=None, mtp_cache=None, req=SimpleNamespace(ids=[1]), salt=1, cache=None
+    )
+    row.adopted_point = row.reference_point = None
+    row.generated, row.slot, row.hslot = 0, None, None
+    row.ngram, row.adapter_bank, row.finished, row.faulted = None, None, False, False
+    driver = SimpleNamespace(
+        head=None,
+        rows=[],
+        batch=None,
+        finish_hook=None,
+        copy_rows=SimpleNamespace(drop=lambda rows: None),
+        dflash=None,
+        layer=SimpleNamespace(
+            caps=SimpleNamespace(per_token_rows=True, slot_decode=False)
+        ),
+        _lazy_ids={id(row): True},
+        _pending_heads={id(row): object()},
+    )
+    RoundDriver._release(driver, [row])
+    assert not driver._lazy_ids and not driver._pending_heads

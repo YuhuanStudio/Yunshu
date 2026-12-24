@@ -2112,6 +2112,10 @@ class RoundDriver:
                 [round(x, 2) for x in gone[0].rates[: self.max_draft]],
             )
         for r in gone:
+            # keyed by ``id(row)``: a later row may get the same id
+            self._lazy_ids.pop(id(r), None)
+            self._pending_heads.pop(id(r), None)
+        for r in gone:
             bank = getattr(r, "adapter_bank", None)
             if bank is not None:
                 bank.release_adapter(r.req.adapter)
