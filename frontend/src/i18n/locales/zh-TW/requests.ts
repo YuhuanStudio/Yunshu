@@ -81,7 +81,7 @@ const requests = {
   "detail.close": "關閉",
   "detail.closeSheet": "關閉請求詳情",
   "detail.emptyTitle": "尚未選取請求",
-  "detail.emptyBody": "在清單中按「詳情」，階段與 token 組成會顯示在這裡。",
+  "detail.emptyBody": "點清單中的一列，階段與 token 組成會顯示在這裡。",
   "detail.idMismatch": "服務回傳了不同的請求 ID",
   "detail.ended": "此請求已結束或已不在活動清單；下方保留最近採樣。",
   "detail.loadFailed": "無法取得請求詳情",

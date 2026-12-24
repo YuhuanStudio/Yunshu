@@ -84,7 +84,7 @@ const requests: Shape<typeof zh> = {
   "detail.close": "关闭",
   "detail.closeSheet": "关闭请求详情",
   "detail.emptyTitle": "尚未选择请求",
-  "detail.emptyBody": "在列表中点击「详情」，阶段与 token 组成会显示在这里。",
+  "detail.emptyBody": "点击列表中的一行，阶段与 token 组成会显示在这里。",
   "detail.idMismatch": "服务返回了不同的请求 ID",
   "detail.ended": "此请求已结束或已不在活动列表；下方保留最近采样。",
   "detail.loadFailed": "无法获取请求详情",
