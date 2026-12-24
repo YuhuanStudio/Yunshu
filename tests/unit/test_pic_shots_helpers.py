@@ -72,3 +72,16 @@ def test_parity_compare_sees_one_pixel(monkeypatch, tmp_path):
     off.putpixel((0, 0), (200, 0, 0))
     off.save(tmp_path / "mflux" / "mask.png")
     assert parity.compare(tmp_path) == 1
+
+
+def test_precision_probe_measures_a_difference(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "scripts" / "research"))
+    import pic_zimage_precision as precision
+
+    def png(color):
+        buf = io.BytesIO()
+        Image.new("RGB", (4, 4), color).save(buf, "PNG")
+        return buf.getvalue()
+
+    assert precision.apart(png((0, 0, 0)), png((0, 0, 0))) == (0, 0.0)
+    assert precision.apart(png((0, 0, 0)), png((30, 0, 0))) == (30, 10.0)
