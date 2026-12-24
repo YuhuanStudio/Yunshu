@@ -33,8 +33,23 @@ from yunshu_engine import mflux_layer as layer  # noqa: E402
 SIZE = 64
 
 
+class _Chars:
+    """One token a character, with offsets, as a fast tokenizer reports them."""
+
+    def apply_chat_template(self, messages, **_kw):
+        return messages[0]["content"]
+
+    def __call__(self, text, max_length, **_kw):
+        return {
+            "offset_mapping": [(i, i + 1) for i in range(min(len(text), max_length))]
+        }
+
+
 class _Tokenizer:
     max_length = 16
+    tokenizer = _Chars()
+    chat_template_kwargs: dict = {}
+    add_special_tokens = False
 
     def tokenize(self, prompt):
         ids = [ord(c) % 90 + 1 for c in prompt][: self.max_length]
@@ -304,3 +319,25 @@ def test_controlnet_shares_the_model_and_reads_a_local_file(model, tmp_path):
     off, _ = run(0.0)
     assert steered.tobytes() != off.tobytes()
     assert off.tobytes() == _run(model)[0].tobytes()
+
+
+def test_a_word_weight_changes_the_picture_and_the_marks_do_not_reach_the_model(model):
+    plain = _run(model, prompt="a red fox")[2]
+    assert mx.array_equal(_run(model, prompt="a (red:1.0) fox")[2], plain)
+    assert not mx.array_equal(_run(model, prompt="a (red:1.6) fox")[2], plain)
+
+
+@pytest.mark.parametrize("head", ["lora_unet_", "lora_transformer_"])
+def test_kohya_flat_names_are_read(model, tmp_path, head):
+    path = tmp_path / "kohya.safetensors"
+    base = f"{head}layers_0_feed_forward_w1"
+    mx.save_safetensors(
+        str(path),
+        {
+            f"{base}.lora_down.weight": mx.random.normal((2, 64)),
+            f"{base}.lora_up.weight": mx.random.normal((170, 2)),
+        },
+    )
+    assert not mx.array_equal(
+        _run(model, adapters=[(str(path), 1.0)])[2], _run(model)[2]
+    )

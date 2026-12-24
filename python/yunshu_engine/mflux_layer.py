@@ -169,6 +169,44 @@ def with_lokr(mapping: list[Any]) -> list[Any]:
     return out
 
 
+def with_kohya(mapping: list[Any]) -> list[Any]:
+    """``mapping`` that also reads kohya's flat names: ``lora_unet_`` (or ``lora_transformer_``) and the module path
+    with its dots as underscores."""
+    fields = (
+        [
+            f.name
+            for f in dataclasses.fields(mapping[0])
+            if f.name.startswith("possible_")
+        ]
+        if mapping
+        else []
+    )
+    out = []
+    for target in mapping:
+        flat = target.model_path.replace(".{block}.", "_{block}_").replace(".", "_")
+        extra: dict[str, list[str]] = {}
+        for name in fields:
+            suffixes = set()
+            for pattern in getattr(target, name):
+                for mark in (
+                    ".lora_down",
+                    ".lora_up",
+                    ".alpha",
+                    ".lokr_w1",
+                    ".lokr_w2",
+                ):
+                    if mark in pattern:
+                        suffixes.add(pattern[pattern.index(mark) :])
+            flats = [
+                f"{head}{flat}{x}"
+                for head in ("lora_unet_", "lora_transformer_")
+                for x in sorted(suffixes)
+            ]
+            extra[name] = [*getattr(target, name), *flats]
+        out.append(dataclasses.replace(target, **extra))
+    return out
+
+
 def restore_modules(root: Any, before: dict[str, Any]) -> None:
     """Put back every module of ``root`` that is no longer the object ``before`` (dotted name -> module) holds."""
     for name in sorted(before, key=lambda n: n.count(".")):
@@ -205,7 +243,7 @@ def apply_adapters(
     does not fit the model, and then nothing stays applied."""
     from mflux.models.common.lora.mapping.lora_loader import LoRALoader
 
-    mapping = with_lokr(mapping)
+    mapping = with_kohya(with_lokr(mapping))
     for path, _ in files:
         loaded: Any = mx.load(path)
         unknown = unmatched_keys(list(loaded), mapping)
@@ -265,6 +303,43 @@ def _in_model_precision(predict: Callable[[Any], Any]) -> Callable[[Any], Any]:
         return cast
 
     return build
+
+
+def _encode_weighted(
+    model: Any, prompt: str, negative_prompt: str | None, guidance: float
+) -> tuple[str, Any]:
+    """mflux's ``_encode_prompts`` of the prompt without its ``(word:1.2)`` marks, the weights then put on the tokens
+    they name; returns the plain prompt and the encodings."""
+    from .diffusion_features import (
+        apply_prompt_weights,
+        build_token_weights,
+        parse_prompt_attention,
+    )
+
+    parsed = parse_prompt_attention(prompt)
+    clean = "".join(segment for segment, _ in parsed)
+    positive, negative = model._encode_prompts(
+        prompt=clean, negative_prompt=negative_prompt, guidance=guidance
+    )
+    if any(abs(weight - 1.0) > 1e-3 for _, weight in parsed):
+        tok = model.tokenizers["z_image"]
+        formatted = tok.tokenizer.apply_chat_template(
+            [{"role": "user", "content": clean}],
+            tokenize=False,
+            add_generation_prompt=True,
+            **tok.chat_template_kwargs,
+        )
+        offsets = tok.tokenizer(
+            formatted,
+            max_length=tok.max_length,
+            truncation=True,
+            add_special_tokens=tok.add_special_tokens,
+            return_offsets_mapping=True,
+        )["offset_mapping"]
+        valid = positive.shape[0]
+        weights = build_token_weights(parsed, clean, formatted, offsets, valid)
+        positive = apply_prompt_weights(positive, weights).astype(positive.dtype)
+    return clean, (positive, negative)
 
 
 def zimage_controlnet(base: Any, weights_file: str | Path, config: Any = None) -> Any:
@@ -469,10 +544,8 @@ def zimage_steps(
             mx.eval(model.transformer.parameters())
             yield "adapters"
         # the text encoder gets a slice of its own; the call is handed what it made
-        encoded = model._encode_prompts(
-            prompt=prompt,
-            negative_prompt=negative_prompt,
-            guidance=guidance or 0.0,
+        prompt, encoded = _encode_weighted(
+            model, prompt, negative_prompt, guidance or 0.0
         )
         mx.eval([e for e in encoded if e is not None])
         yield "encoded"
