@@ -247,8 +247,9 @@ async function install(context: BrowserContext) {
         return route.fulfill(
           json({
             object: "list",
-            data: Array.from({ length: 14 }, (_, i) => ring(i + 1)),
-            count: 14,
+            // enough answered ones (20) for the latency card, whose grouping menu is one of the overlays
+            data: Array.from({ length: 30 }, (_, i) => ring(i + 1)),
+            count: 30,
             capacity: 512,
           }),
         );
@@ -744,6 +745,8 @@ async function installHelpers(page: Page) {
           if (el.tagName === "svg" || el instanceof SVGElement) continue;
           if (!visible(el)) continue;
           let how = "";
+          // a span of the timeline without a detail is a reading (its times are in the title), not something to press
+          if (el.matches("[data-trace-span]:not([aria-expanded])")) continue;
           if (el.matches(INTERACTIVE_SEL)) {
             if (el instanceof HTMLInputElement && /hidden/.test(el.type))
               continue;

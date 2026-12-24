@@ -392,6 +392,24 @@ body {
 .request-trace [data-trace-span] > span {
   padding-inline: 0.25rem;
 }
+.request-trace [aria-pressed="false"]:hover {
+  color: var(--color-foreground);
+}
+.request-trace [data-trace-span][aria-expanded] {
+  transition: box-shadow 0.12s;
+}
+.request-trace [data-trace-span][aria-expanded]:hover {
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--color-foreground) 30%, transparent);
+}
+
+/* YunUI's toast gives its action no hover. */
+[data-sonner-toast] [data-button] {
+  transition: opacity 0.12s;
+}
+[data-sonner-toast] [data-button]:hover {
+  opacity: 0.85;
+}
 
 /* Fixed live lanes: a completion frees its lane without moving surviving requests. */
 /* A lane keeps one height whether it holds a request or is vacant, or the rows below it move when a request ends. Below 768 px a
