@@ -230,7 +230,7 @@ def thinking_default_on(template: str) -> bool:
     with a plain message, or the switch changes nothing there, the known spellings are read."""
     rendered = _render_switch(template)
     if rendered is not None and rendered[True] != rendered[False]:
-        return rendered[None] == rendered[True]
+        return bool(rendered[None] == rendered[True])
     return any(re.search(p, template) for p in _ON_BY_DEFAULT)
 
 
@@ -242,7 +242,9 @@ def _render_switch(template: str) -> dict | None:
 
         out = {}
         for value in (None, True, False):
-            switch = {} if value is None else {"enable_thinking": value}
+            switch: dict[str, Any] = (
+                {} if value is None else {"enable_thinking": value}
+            )
             out[value] = render_jinja_template(
                 conversations=[[{"role": "user", "content": "x"}]],
                 chat_template=template,
