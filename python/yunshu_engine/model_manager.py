@@ -715,6 +715,8 @@ class ModelManager:
         self._shutting_down = False
         # Maintenance pause: {"reason", "since", "retry_after_s", "reload"} while set (pause_serving / resume_serving)
         self._paused: dict | None = None
+        #: inference requests the gateway holds until the pause ends (``pause_serving(wait_s=)``)
+        self.waiting_requests = 0
         # where the pause is kept across restarts (None: it lives in this process only)
         self._pause_file: Path | None = None
 
@@ -2067,7 +2069,7 @@ class ModelManager:
         """The maintenance pause in force (a copy), or None while serving."""
         if self._paused is None or time.time() >= self._paused["until"]:
             return None
-        return dict(self._paused)
+        return {**self._paused, "waiting": self.waiting_requests}
 
     async def pause_serving(
         self,
@@ -2075,11 +2077,15 @@ class ModelManager:
         drain_timeout_s: float = 120.0,
         retry_after_s: int = 60,
         max_s: float = 4 * 3600.0,
+        wait_s: float = 0.0,
     ) -> dict:
         """Pause serving without stopping the process: refuse every new load, let in-flight requests
         finish (up to ``drain_timeout_s``, then force), and unload every model so its memory goes back
         to the machine. The gateway stays up: /v1/models, /health, /metrics and the console keep
         answering, inference gets 503 + Retry-After. ``resume_serving`` reloads what was loaded.
+
+        With ``wait_s`` a request that comes in is held for up to that long and answered once serving is back:
+        whoever paused reads ``paused["waiting"]`` and ends the pause.
 
         The pause ends by itself after ``max_s``, so a caller that dies cannot leave serving off; calling
         again while paused renews it."""
@@ -2107,6 +2113,7 @@ class ModelManager:
             "since": time.time(),
             "until": time.time() + max_s,
             "retry_after_s": int(retry_after_s),
+            "wait_s": float(wait_s),
             "reload": reload,
         }
         self._save_pause()

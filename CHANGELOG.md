@@ -22,6 +22,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- A maintenance pause can hold requests instead of refusing them: with `wait_s` they are answered as soon as serving is back.
 - Japanese speech with Kokoro is its own extra, `yunshu[audio-ja]` (about 250 MB installed).
 - Loading a second model that would push most of an idle one out of memory now unloads the idle one; before, macOS compressed it, and its next first token took up to 16 s. For a smaller part both stay loaded. When a model has to go, it is the smallest that makes enough room, not the one used longest ago. A request that lacks memory has idle models unloaded before it is refused.
 - Loading a model no longer waits for itself: with room for the weights once but not twice (a smaller Mac, or a tight `--max-memory`), its own test request was held for 10 minutes and the load failed.
