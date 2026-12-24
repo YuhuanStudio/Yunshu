@@ -14,11 +14,10 @@ import sys
 from pathlib import Path
 
 PROMPT = "a watercolor painting of a fox in snow"
-#: (name, seed, denoise_strength)
+#: (name, seed, denoise_strength); strength None is text to picture, the control that the model paints the style
 SHOTS = [
-    ("2b-img2img-0.7-other-seed", 99, 0.7),
-    ("2c-img2img-0.9-other-seed", 99, 0.9),
-    ("2d-img2img-0.9-same-seed", 11, 0.9),
+    ("2e-text-only-other-seed", 99, None),
+    ("2f-img2img-1.0-other-seed", 99, 1.0),
 ]
 
 
@@ -38,18 +37,18 @@ def main(argv=None) -> int:
     source = base64.b64encode(Path(args.source).read_bytes()).decode()
     with TestClient(create_app()) as client:
         for name, seed, strength in SHOTS:
-            r = client.post(
-                "/v1/images/edits",
-                json={
-                    "model": Path(args.model).name,
-                    "prompt": PROMPT,
-                    "image": source,
-                    "denoise_strength": strength,
-                    "seed": seed,
-                    "size": "1024x1024",
-                    "num_inference_steps": 8,
-                },
-            )
+            body = {
+                "model": Path(args.model).name,
+                "prompt": PROMPT,
+                "seed": seed,
+                "size": "1024x1024",
+                "num_inference_steps": 8,
+            }
+            if strength is None:
+                r = client.post("/v1/images/generations", json=body)
+            else:
+                body |= {"image": source, "denoise_strength": strength}
+                r = client.post("/v1/images/edits", json=body)
             print({"shot": name, "status": r.status_code}, flush=True)
             if r.status_code != 200:
                 print(r.text[:400])

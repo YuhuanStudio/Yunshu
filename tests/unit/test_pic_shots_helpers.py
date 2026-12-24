@@ -34,7 +34,7 @@ def test_img2img_probe_varies_seed_and_strength(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "scripts" / "research"))
     import pic_img2img_probe as probe
 
-    assert {seed for _, seed, _ in probe.SHOTS} == {11, 99}
+    assert [s for _, _, s in probe.SHOTS] == [None, 1.0]
     assert len({name for name, _, _ in probe.SHOTS}) == len(probe.SHOTS)
 
 
