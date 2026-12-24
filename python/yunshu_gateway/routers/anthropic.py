@@ -523,7 +523,14 @@ def _open_stream(
             ad.cacheable_prefix_token_count(getattr(req, "_prompt_cache_plan", None)),
         )
 
-    enc = AnthropicEncoder(message_id=message_id, model=req.model, cache_split=_split)
+    from ..anthropic_client_tools import toolset_members
+
+    enc = AnthropicEncoder(
+        message_id=message_id,
+        model=req.model,
+        cache_split=_split,
+        toolsets=toolset_members(req.tools),
+    )
     events = OutputEvents(
         engine.generate_stream(
             prompt=messages, **to_engine_kwargs(creq, cancel_event=cancel_event)

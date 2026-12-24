@@ -77,7 +77,10 @@ class AnthropicEncoder:
         model: str,
         cache_split: Callable[[int, int], tuple[int, int, int]],
         tool_arg_chunk: int = _TOOL_ARG_CHUNK,
+        toolsets: dict[str, str] | None = None,
     ):
+        # member tools of a declared toolset: their tool_use blocks name it
+        self._toolsets = toolsets or {}
         self.message_id = message_id
         self.model = model
         self._cache_split = cache_split
@@ -137,16 +140,14 @@ class AnthropicEncoder:
         self._tool_idx = self.block_index
         self.has_tool_calls = True
         tool_id = self._tool_id = f"toolu_{uuid.uuid4().hex[:24]}"
+        block = {"type": "tool_use", "id": tool_id, "name": tool.name, "input": {}}
+        if tool.name in self._toolsets:
+            block["toolset_name"] = self._toolsets[tool.name]
         out.append(
             {
                 "type": "content_block_start",
                 "index": self.block_index,
-                "content_block": {
-                    "type": "tool_use",
-                    "id": tool_id,
-                    "name": tool.name,
-                    "input": {},
-                },
+                "content_block": block,
             }
         )
         return out

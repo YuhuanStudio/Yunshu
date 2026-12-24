@@ -19,6 +19,7 @@ def _manager(*loaded_ids):
     mgr._sync_lock = threading.RLock()
     mgr._loading_events = {}
     mgr._ledger = get_ledger()
+    mgr._footprint_goal = None
     mgr._entries = {
         i: MM.ModelEntry(i, "/x", is_loaded=True, estimated_bytes=0) for i in loaded_ids
     }

@@ -417,6 +417,16 @@ def _job_index(gq: Gpuq) -> dict[str, dict]:
     return index
 
 
+def _job_of(gq: Gpuq, marker: Path) -> dict | None:
+    """The finished job a capture's own marker names: records moved to another directory keep it."""
+    job = json.loads(marker.read_text()).get("job")
+    f = gq.jobs_dir / f"{job}.json"
+    if not job or not f.is_file():
+        return None
+    d: dict = json.loads(f.read_text())
+    return d if d.get("state") == "done" and d.get("rc") == 0 else None
+
+
 def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
     """Why the records of these arms cannot be trusted (a capture that ran contended, a missing job record), and the totals reported with the verdict."""
     index = _job_index(gq)
@@ -424,7 +434,7 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
     stats = {"jobs": 0, "contended": 0, "max_job_swap_mb": 0.0}
     for d in arm_dirs:
         for marker in sorted(d.glob("*/_done.*.json")):
-            job = index.get(str(marker.parent))
+            job = index.get(str(marker.parent)) or _job_of(gq, marker)
             if job is None:
                 bad.append(
                     f"{marker.parent.relative_to(ROOT)}: no finished gpuq job record for this capture"
