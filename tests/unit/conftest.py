@@ -31,6 +31,11 @@ from tests.support import cpu_only  # noqa: E402
 
 cpu_only.activate()
 
+# the suite measures the kernels that are served: MLX reads these once, before its first GPU op
+from yunshu_engine.mlx_env import serving_env  # noqa: E402
+
+_os.environ.update(serving_env())
+
 # helper modules (tests/support: fullcmp stubs, bench_guard, m5_gpu_gate ...) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(
