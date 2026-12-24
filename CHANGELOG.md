@@ -141,7 +141,6 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The body of the last request, pictures included, no longer stays in memory after its reply until the next request comes (up to 32 MB; 26 MB for a picture of 20 MB).
 - A request with a large picture no longer stops all other replies while it arrives: the server wrote out and hashed the whole conversation twice for a cache nobody read, about half a second for a picture of 20 MB (0.1.1 to 0.1.9).
 - That cache also kept the text of up to 128 to 256 past requests, and the pictures sent as base64 to chat completions and Responses, until the model was unloaded: 26 MB for each request with a picture of 20 MB (0.1.1 to 0.1.9).
-- Qwen3.5 and Qwen3.8-27B (0.1.1 to 0.1.9): when the GPU failed, or the engine hit an error, just as a request that had read its prompt began to decode, the next request could be answered from the failed one's state, wrongly and without an error. The engine now clears that state. Rare: it needs a failure in the few milliseconds of that move.
 - A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If you used 0.1.4 to 0.1.9 and the log has `APC deferred checkpoint flush failed`, `deferred decode-cache store failed` or `APC checkpoint store failed`, or if the log does not reach back to the first use of those versions, clear the cache once, the SSD part too: Clear on the console's cache page, or `curl -X POST http://127.0.0.1:8000/v1/yunshu/cache/tiers/clear -H "Authorization: Bearer <admin key>"`. Each conversation is then read once from the start.
 - An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 
@@ -224,7 +223,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Security
 
-- Text and base64 pictures of finished requests no longer stay in the server's memory. In 0.1.1 to 0.1.9 up to 256 entries stayed until the model was unloaded, also with `X-Yunshu-Cache-Store: off`. They were never written to disk and no answer used them.
+- The messages and base64 pictures of finished requests are no longer kept in a cache nobody read. In 0.1.1 to 0.1.9 up to 256 entries stayed in memory until the model was unloaded, also with `X-Yunshu-Cache-Store: off`; they were never written to disk and no answer used them. The bounded caches that make a follow-up question fast (rendered prompt, prefix cache) stay as documented.
 - The new icon fetcher only reaches public https addresses and accepts image types only (never SVG).
 
 [Full changelog: v0.1.9...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.9...main)
