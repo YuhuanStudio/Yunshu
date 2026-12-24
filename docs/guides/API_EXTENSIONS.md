@@ -101,8 +101,10 @@ chats reuse. Any other value, or no header, stores as usual. It is a header for 
 deadline, and it works on `/v1/chat/completions`, `/v1/completions`, `/v1/messages` and
 `/v1/responses`, streaming or not. Prefill splits are unchanged, so the answer equals what a storing
 request would produce. Two identical prompts in flight together share the opt-out. A reply whose client
-disconnects is not held for a retry. Not covered: what the request itself asks to store (`store: true`,
-conversations, uploaded files), logs, and compiled output grammars, which hold the schema. (omlx c4bb311e.)
+disconnects is not held for a retry. A Responses request without `store` in its body is not stored and
+answers `store: false`. Not covered: what the request names itself (`store: true`, `background: true`, a
+conversation, uploaded files and their extracted text), logs, and compiled output grammars, which hold the
+schema. (omlx c4bb311e.)
 
 An answer cut short by `DELETE /v1/requests/{id}`, `POST /v1/cancel` or a deadline carries
 `x_yunshu.cancelled: true` (and `X-Yunshu-Cancelled: true` when not streaming); a queued request is

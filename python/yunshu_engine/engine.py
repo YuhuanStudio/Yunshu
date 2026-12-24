@@ -949,8 +949,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             state.cancel_event.set()
             return
         try:
-            ids = await asyncio.get_running_loop().run_in_executor(
-                None, self._peek_prompt_ids, messages, enable_thinking, tpl_extra
+            # to_thread carries the request's context: the peek keeps a token prefix only if the request may be kept
+            ids = await asyncio.to_thread(
+                self._peek_prompt_ids, messages, enable_thinking, tpl_extra
             )
         except Exception:
             logger.debug("rehearsal peek failed; cancelling", exc_info=True)

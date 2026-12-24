@@ -193,8 +193,8 @@ def test_c6_caps_and_hooks_match_the_census(
 ):
     """C6: replay / lazy head / fn_trace caps, and the APC suffix and step hooks per layer."""
     monkeypatch.delenv("YUNSHU_JUMP_FORWARD", raising=False)
-    assert PACKED.caps.replay and FLASH.caps.replay
-    assert not GENERIC.caps.replay
+    assert PACKED.caps.replay  # the one layer whose tail does not depend on the cut
+    assert not FLASH.caps.replay and not GENERIC.caps.replay
     assert PACKED.caps.lazy_head and FLASH.caps.lazy_head
     assert not GENERIC.caps.lazy_head
     assert FLASH.caps.fn_trace and not PACKED.caps.fn_trace

@@ -222,3 +222,126 @@ def test_a_reply_whose_client_left_is_parked_only_for_a_request_that_may_be_kept
     with pytest.MonkeyPatch.context() as mp:
         asyncio.run(main(mp))
     assert seen == ["k" if store else None]
+
+
+def test_the_peek_at_an_arriving_request_runs_with_its_context(off):
+    """While a next-turn rehearsal runs, the new prompt is tokenized on a worker thread."""
+    pytest.importorskip("mlx.core")
+    from yunshu_engine.engine import Engine
+
+    seen = []
+    state = SimpleNamespace(submitted=True, cancel_event=threading.Event())
+    eng = SimpleNamespace(
+        _rehearsal_state=state,
+        _peek_prompt_ids=lambda *_: seen.append(may_keep()) or [1],
+        _settle_rehearsal=seen.append,
+    )
+    asyncio.run(Engine._settle_rehearsal_early(eng, [], None, None))
+    assert seen == [False, [1]]
+
+
+# ── storing that is only a default of the API: the header overrules the default, never what the body names ──
+OFF = {"X-Yunshu-Cache-Store": "off"}
+
+
+@pytest.fixture
+def client(monkeypatch):
+    pytest.importorskip("mlx.core")
+    from tests.support.wire_harness import Script, install
+    from yunshu_gateway import stored_responses
+
+    stored_responses.clear_stored_responses()
+    yield install(monkeypatch, Script(pieces=["Hel", "lo"]))[0]
+    stored_responses.clear_stored_responses()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("named", "headers", "kept"),
+    [
+        ({}, {}, True),
+        ({}, OFF, False),
+        ({"store": True}, OFF, True),
+        ({"store": False}, {}, False),
+    ],
+)
+def test_a_response_is_stored_by_default_only_without_the_header(
+    client, stream, named, headers, kept
+):
+    r = client.post(
+        "/v1/responses",
+        json={"model": "scripted", "input": "hi", "stream": stream, **named},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    if stream:
+        done = [
+            json.loads(line[6:])
+            for line in r.text.splitlines()
+            if line.startswith("data: {")
+        ]
+        body = next(d for d in done if d.get("type") == "response.completed")[
+            "response"
+        ]
+    else:
+        body = r.json()
+    assert body["store"] is kept
+    found = client.get(f"/v1/responses/{body['id']}").status_code
+    assert found == (200 if kept else 404)
+
+
+def test_a_background_response_is_kept_until_it_is_fetched(client):
+    import time
+
+    r = client.post(
+        "/v1/responses",
+        json={"model": "scripted", "input": "hi", "background": True},
+        headers=OFF,
+    )
+    for _ in range(200):
+        got = client.get(f"/v1/responses/{r.json()['id']}")
+        if got.status_code != 200 or got.json()["status"] == "completed":
+            break
+        time.sleep(0.02)
+    assert got.status_code == 200 and got.json()["status"] == "completed", got.text
+
+
+@pytest.mark.parametrize(("headers", "kept"), [({}, True), (OFF, False)])
+def test_a_prewarm_is_stored_only_without_the_header(client, headers, kept):
+    r = client.post(
+        "/v1/responses",
+        json={"model": "scripted", "input": [], "generate": False},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    found = client.get(f"/v1/responses/{r.json()['id']}").status_code
+    assert found == (200 if kept else 404)
+
+
+@pytest.mark.parametrize(
+    ("named", "headers", "kept"),
+    [({}, {}, True), ({}, OFF, False), ({"store": True}, OFF, True)],
+)
+def test_lm_studio_chat_follows_the_same_rule(client, named, headers, kept):
+    body = {"model": "scripted", "input": "hi", **named}
+    r = client.post("/api/v1/chat", json=body, headers=headers)
+    assert r.status_code == 200, r.text
+    assert ("response_id" in r.json()) is kept
+
+
+@pytest.mark.parametrize(("named", "kept"), [({}, False), ({"store": True}, True)])
+def test_a_chat_completion_is_stored_only_when_its_body_says_so(
+    client, monkeypatch, tmp_path, named, kept
+):
+    monkeypatch.setenv("YUNSHU_CHAT_COMPLETIONS_DIR", str(tmp_path / "kept"))
+    r = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "scripted",
+            "messages": [{"role": "user", "content": "hi"}],
+            **named,
+        },
+        headers=OFF,
+    )
+    assert r.status_code == 200, r.text
+    assert bool([p for p in (tmp_path / "kept").rglob("*") if p.is_file()]) is kept

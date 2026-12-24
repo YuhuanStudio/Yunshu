@@ -1185,6 +1185,8 @@ class RoundDriver:
         """The checkpoint lengths of the row's prompt. With content keys the cuts need only stay outside the media
         runs (the coordinator's own media rule also asks for a text-only suffix, which would keep every cut behind the
         newest image); the coordinator moves them before it records what it may store."""
+        # read by our coordinator (``divergence_point``); it asks for the same plan again when it stores
+        coordinator.keep_prompt = row.req.cache_store
         keys = _keys(row.req)
         if not getattr(row.req, "span_keys", False):
             return cast(

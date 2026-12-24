@@ -478,12 +478,15 @@ def test_uds_websocket_client_helper(uds_server):
     asyncio.run(main())
 
 
-def test_responses_ws_store_false_responses_chain_until_the_socket_closes():
+@pytest.mark.parametrize("header_only", [False, True])
+def test_responses_ws_store_false_responses_chain_until_the_socket_closes(header_only):
     """OpenAI's WebSocket mode keeps the latest ``store: false`` response of the connection so
     the next turn can chain off it. Since fd670b87 an unknown ``previous_response_id`` is a 404,
     so the second turn of a ``store: false`` conversation failed (route check ``ws_responses``,
     2026-10-24). The responses stay unstored for everyone else: they are dropped when the socket
-    closes, and the client still sees ``store: false``."""
+    closes, and the client still sees ``store: false``. ``X-Yunshu-Cache-Store: off`` on the socket does the
+    same for a message that does not name ``store``."""
+    headers = {"X-Yunshu-Cache-Store": "off"} if header_only else {}
 
     app = FastAPI()
     app.state.registry = registry()
@@ -519,12 +522,17 @@ def test_responses_ws_store_false_responses_chain_until_the_socket_closes():
 
     def turn(ws, prev=None):
         msg = {"type": "response.create", "model": "m", "input": "x", "store": False}
+        if header_only:
+            del msg["store"]
         if prev:
             msg["previous_response_id"] = prev
         ws.send_text(json.dumps(msg))
         return json.loads(ws.receive_text())
 
-    with TestClient(app) as c, c.websocket_connect("/v1/responses") as ws:
+    with (
+        TestClient(app) as c,
+        c.websocket_connect("/v1/responses", headers=headers) as ws,
+    ):
         first = turn(ws)
         assert (
             first["type"] == "response.completed"

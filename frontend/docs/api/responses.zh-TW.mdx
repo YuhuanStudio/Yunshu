@@ -42,7 +42,7 @@ Yunshu 在 `POST /v1/responses` 提供 OpenAI Responses API，以及周邊路由
 | `previous_response_id` | string | 否 | 從已儲存的回應繼續。先前的回合會重播進提示中，最多往回追 16 層。未知、已被淘汰、未儲存或不屬於你的 id（串接中的任一層都算）會回 `404` `previous_response_not_found`，不會悄悄縮短歷史。記憶體內的儲存保留最近 1024 個回應，並受 `YUNSHU_RESPONSES_STORE_MAX_BYTES`（預設 256 MiB）限制。 | 支援 |
 | `conversation` | string 或 object | 否 | 對話 id（或 `{"id": ...}`）。對話項目會加在 `input` 前面，回應結束時這一回合會附加到對話中。不可與 `previous_response_id` 同時使用（`400`）。 | 支援 |
 | `context_management` | array | 否 | `[{"type": "compaction", "compact_threshold": N}]`：輸入超過 N 個 token 時先壓縮。 | 支援 |
-| `store` | boolean | 否 | 預設 `true`，與官方 API 相同。已儲存的回應可以取回、刪除、取消、串接與列出。 | 支援 |
+| `store` | boolean | 否 | 預設 `true`，與官方 API 相同。已儲存的回應可以取回、刪除、取消、串接與列出。帶 `X-Yunshu-Cache-Store: off` 且請求內容沒有 `store` 時，回應不會儲存，並回傳 `store: false`；請求內容寫明 `store: true` 或 `background: true` 時仍會儲存。 | 支援 |
 | `background` | boolean | 否 | 在背景產生。未設 `stream` 時立即回傳 `queued` 回應；`stream: true` 時事件即時串流並被保留，連線中斷後可用 `GET /v1/responses/{id}?stream=true&starting_after=N` 接續。可與 `web_search`、`mcp` 工具並用。 | 支援 |
 | `truncation` | `auto` 或 `disabled` | 否 | `auto`：提示超過上下文視窗時丟棄最舊的非系統訊息，並在 `x_yunshu.context_policy` 回報移除了什麼。`disabled`（預設）則回傳 `400`。 | 支援 |
 | `generate` | boolean | 否 | `false` 只把提示前綴預先填入快取，回傳回應 id 但不產生輸出（Codex 使用的 WebSocket 預熱）。 | 支援 |
