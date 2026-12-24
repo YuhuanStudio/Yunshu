@@ -1023,21 +1023,6 @@ class RoundDriver:
 
         return APCCoordinator(manager, self.lm)
 
-    @contextlib.contextmanager
-    def head_suspended(self):
-        """The MTP head out of the step while the body runs (no row of the driver may be live): the rows served inside decode plain
-        through the shared step, as a checkpoint without a head does. The engine's warm-up measures head vs plain with it
-        (``spec_calibrate``). Not the pipeline gate: a row that cannot draft simply has no head to wait for."""
-        saved, self.head = self.head, None
-        try:
-            yield
-        finally:
-            self.head = saved
-
-    def drop_head(self) -> None:
-        """Serve plain decode from now on (the measured verdict of ``spec_calibrate``)."""
-        self.head = None
-
     @property
     def can_draft(self) -> bool:
         return self.head is not None or (
