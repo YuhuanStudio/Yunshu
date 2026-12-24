@@ -137,6 +137,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
+- An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 
 - A long conversation no longer keeps a copy of its cache for every turn (20 turns to 171K tokens: 82 GB before, 43 GB after).
 - Two long conversations taking turns no longer lose each other's only SSD checkpoint.

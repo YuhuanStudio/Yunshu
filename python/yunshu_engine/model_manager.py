@@ -27,7 +27,7 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from pathlib import Path
@@ -448,6 +448,25 @@ class _RoomWait:
     released: bool = False  # our caches were asked once
     gave_up_on_others: bool = False
     hold: Any = None  # PRESENCE.hold while an interactive request waits for memory
+
+
+async def _to_the_end(work: Coroutine[Any, Any, None]) -> None:
+    """Await ``work`` whole: a caller that is cancelled meanwhile (its client left) is cancelled when it is over. Its lock is
+    held until then, so nobody sees a model that is half gone."""
+    task = asyncio.ensure_future(work)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = cancelled or not task.cancelled()
+        except Exception:
+            break  # the task's own; raised below
+    if cancelled:
+        if not task.cancelled() and (exc := task.exception()) is not None:
+            logger.warning("an unload whose caller was gone failed", exc_info=exc)
+        raise asyncio.CancelledError
+    task.result()
 
 
 class _Evictor:
@@ -1307,6 +1326,16 @@ class ModelManager:
                 )
                 return False
 
+        try:
+            await _to_the_end(self._leave(entry))
+        except asyncio.CancelledError:
+            self._footprint_goal = None  # nobody waits for it
+            raise
+        return True
+
+    async def _leave(self, entry: ModelEntry) -> None:
+        """The part of an unload that must not stop halfway: the engine, its weights and its lease go."""
+        model_id = entry.model_id
         # Clean up any pending loading event
         load_event = self._loading_events.pop(model_id, None)
         if load_event is not None:
@@ -1327,7 +1356,6 @@ class ModelManager:
             self._footprint_goal = None  # nobody waits for it
             raise
         finally:
-            # also when the caller is cancelled in here: the model is gone, nobody would release its memory again
             self._ledger.model_left()
             HostAdmission.forget_all()  # whoever waits for this memory reads it now
             if entry.lease is not None:
@@ -1339,7 +1367,6 @@ class ModelManager:
             f"(freed: {(pre_unload_active - mx.get_active_memory()) / (1 << 30):.1f}GB, "
             f"settled: {settled})"
         )
-        return True
 
     async def _settled(self) -> None:
         """After one or more unloads: until macOS has taken their buffers off this process, by which the models' limit
