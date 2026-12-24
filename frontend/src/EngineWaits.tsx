@@ -1,6 +1,6 @@
-import { SectionCard, type Engine } from "./ui";
+import type { ReactNode } from "react";
 import { Hourglass } from "lucide-react";
-import { elapsed, number } from "./ui";
+import { SectionCard, elapsed, number, type Engine } from "./ui";
 import { has, t, tr } from "./i18n/index.ts";
 
 type Wait = {
@@ -10,20 +10,14 @@ type Wait = {
   waited_s: number;
   reason: string;
 };
+type Reported = {
+  long_waits?: Wait[];
+  fallbacks?: Record<string, number>;
+};
+const reported = (status: Engine["status"]) =>
+  (status ?? {}) as unknown as Reported;
 
-/** What the engine reports as slow: background work stuck for an hour, and steps down to a slower
- *  path. Nothing is drawn while there is nothing to report. */
-const fallbackLabels: Record<
-  string,
-  | "apcFullRestore"
-  | "specOffGrammar"
-  | "apcReference"
-  | "specUnsupported"
-  | "mtpHeadMissing"
-  | "dflashUnusable"
-  | "apcLookupFailed"
-  | "apcStoreFailed"
-> = {
+const fallbackLabels: Record<string, string> = {
   apc_full_restore: "apcFullRestore",
   spec_off_for_grammar: "specOffGrammar",
   apc_reference: "apcReference",
@@ -33,6 +27,30 @@ const fallbackLabels: Record<
   apc_lookup_failed: "apcLookupFailed",
   apc_store_failed: "apcStoreFailed",
 };
+
+/** How often the engine stepped down to a slower path since it started, and which paths; null when the engine does not count them. */
+export function slowerPaths(status: Engine["status"]) {
+  const all = reported(status).fallbacks;
+  if (!all) return null;
+  const used = Object.entries(all)
+    .filter(([, count]) => count > 0)
+    .sort((a, b) => b[1] - a[1]);
+  return {
+    count: used.reduce((n, [, count]) => n + count, 0),
+    names: used
+      .map(([kind, count]) => {
+        // i18n-keys: diagnostics.waits.
+        // i18n-keys: diagnostics.fallback.
+        const name = fallbackLabels[kind]
+          ? tr(`diagnostics.waits.${fallbackLabels[kind]}`)
+          : has(`diagnostics.fallback.${kind}`)
+            ? tr(`diagnostics.fallback.${kind}`)
+            : kind;
+        return used.length > 1 ? `${name} ${number(count, 0)}` : name;
+      })
+      .join(" · "),
+  };
+}
 
 const reasonKeys: Record<string, string> = {
   "paused while requests are served": "paused",
@@ -82,63 +100,58 @@ function reasonText(reason: string): string {
       free: match[2],
       seconds: match[3],
     });
-  return reason;
+  return t("diagnostics.waits.reason.other", { reason });
 }
 
-export function EngineWaits({ status }: { status: Engine["status"] }) {
-  const raw = status as unknown as {
-    long_waits?: Wait[];
-    fallbacks?: Record<string, number>;
-  } | null;
-  const waits = raw?.long_waits ?? [];
-  const fallbacks = Object.entries(raw?.fallbacks ?? {}).filter(
-    ([, count]) => count > 0,
-  );
-  if (!waits.length && !fallbacks.length) return null;
+/** A name, what is known about it, and a figure: three columns, on a phone the note goes under the name. */
+export function NoteRow({
+  name,
+  note,
+  title,
+  figure,
+}: {
+  name: string;
+  note: ReactNode;
+  title?: string;
+  figure: ReactNode;
+}) {
   return (
-    <SectionCard icon={Hourglass} title={t("diagnostics.waits.title")}>
-      <div className="space-y-3 text-sm" data-testid="engine-waits">
-        {waits.length > 0 && (
-          <ul className="space-y-1">
-            {waits.map((w) => (
-              <li key={`${w.kind}-${w.id}`} className="break-words">
-                {t("diagnostics.waits.long", {
-                  what: w.label ?? w.id,
-                  time: elapsed(w.waited_s),
-                })}
-                <span
-                  className="text-xs text-muted-foreground"
-                  title={w.reason}
-                >
-                  {" · "}
-                  {reasonText(w.reason)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        {fallbacks.length > 0 && (
-          <div>
-            <p className="text-muted-foreground">
-              {t("diagnostics.waits.fallbacks")}
-            </p>
-            <ul className="mt-1 space-y-1">
-              {fallbacks.map(([kind, count]) => (
-                <li key={kind} className="flex justify-between gap-3">
-                  <span className="min-w-0 break-words" title={kind}>
-                    {fallbackLabels[kind]
-                      ? t(`diagnostics.waits.${fallbackLabels[kind]}`)
-                      : has(`diagnostics.fallback.${kind}`)
-                        ? tr(`diagnostics.fallback.${kind}`)
-                        : kind}
-                  </span>
-                  <span className="tabular-nums">{number(count)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 py-2 text-sm sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(7rem,auto)]">
+      <span className="truncate font-medium" title={name}>
+        {name}
+      </span>
+      <span className="text-right tabular-nums sm:order-last">{figure}</span>
+      <span
+        className="text-xs text-muted-foreground max-sm:col-span-2"
+        title={title}
+      >
+        {note}
+      </span>
+    </li>
+  );
+}
+
+/** Work the engine reports as stuck for an hour or more. Nothing is drawn while nothing waits. */
+export function EngineWaits({ status }: { status: Engine["status"] }) {
+  const waits = reported(status).long_waits ?? [];
+  if (!waits.length) return null;
+  return (
+    <SectionCard
+      icon={Hourglass}
+      title={t("diagnostics.waits.title")}
+      description={t("diagnostics.waits.description")}
+    >
+      <ul className="-mb-2" data-testid="engine-waits">
+        {waits.map((w) => (
+          <NoteRow
+            key={`${w.kind}-${w.id}`}
+            name={w.label ?? w.id}
+            note={reasonText(w.reason)}
+            title={w.reason}
+            figure={elapsed(w.waited_s)}
+          />
+        ))}
+      </ul>
     </SectionCard>
   );
 }

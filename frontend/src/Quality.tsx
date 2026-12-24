@@ -89,6 +89,7 @@ function ItemRow({
   selected,
   status,
   figure,
+  wideFigure,
   onOpen,
   onCancel,
   onDelete,
@@ -98,6 +99,8 @@ function ItemRow({
   selected?: boolean;
   status?: string;
   figure: ReactNode;
+  /** A phone leaves the figure out where the name needs the room. */
+  wideFigure?: boolean;
   onOpen: () => void;
   onCancel?: () => void;
   onDelete: () => void;
@@ -114,13 +117,17 @@ function ItemRow({
           className="h-auto w-full min-w-0 justify-start p-0 text-sm font-medium hover:bg-transparent"
           title={name}
         >
-          <span className="truncate">{name}</span>
+          <span className="text-left max-sm:line-clamp-2 max-sm:whitespace-normal sm:truncate">
+            {name}
+          </span>
         </Button>
       </Td>
       <Td className="text-center" data-state-cell="">
         <Status status={status} />
       </Td>
-      <Td className={NUM_CELL}>{figure}</Td>
+      <Td className={`${NUM_CELL} ${wideFigure ? "max-sm:hidden" : ""}`}>
+        {figure}
+      </Td>
       <Td className={`hidden md:table-cell ${NUM_CELL} text-muted-foreground`}>
         {typeof row.created_at === "number"
           ? dateTime(row.created_at * 1000)
@@ -541,7 +548,10 @@ export default function Quality({ connection }: { connection: Connection }) {
                 <Th className={`${HEAD} text-center`}>
                   {t(selected ? "qa.eval.state" : "qa.eval.latest")}
                 </Th>
-                <Th className={HEAD} align="right">
+                <Th
+                  className={`${HEAD} ${selected ? "" : "max-sm:hidden"}`}
+                  align="right"
+                >
                   {t(selected ? "qa.eval.passed" : "qa.eval.runs")}
                 </Th>
                 <Th className={`${HEAD} hidden md:table-cell`} align="right">
@@ -593,6 +603,7 @@ export default function Quality({ connection }: { connection: Connection }) {
                       row={e}
                       name={e.name || t("qa.eval.unnamed")}
                       status={summaries[e.id]?.[0]?.status}
+                      wideFigure
                       figure={number(summaries[e.id]?.length ?? 0, 0)}
                       onOpen={() => setSelected(e.id)}
                       onDelete={() =>

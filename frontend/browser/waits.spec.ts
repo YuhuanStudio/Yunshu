@@ -18,10 +18,10 @@ test("diagnostics reports long waits, slower paths and lent memory", async ({
 }) => {
   await waitingEngine(page);
   await page.goto("/console/#/diagnostics");
-  await expect(page.getByTestId("engine-waits")).toContainText(
-    "完整還原前綴快取",
+  // slower paths are one health row, not a card for a label and a number
+  await expect(page.getByTestId("health-checks")).toContainText(
+    "完整還原前綴快取 3",
   );
-  await expect(page.getByTitle("apc_full_restore")).toBeVisible();
   await expect(page.getByTitle("waits for quantize-qwen")).toContainText(
     "等待 quantize-qwen",
   );
