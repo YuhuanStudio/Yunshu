@@ -826,6 +826,8 @@ def ask(
     tokens=1,
     tools=TOOLS,
     seed=None,
+    system=None,
+    more=None,
 ) -> dict:
     body = dict(
         model=model,
@@ -837,6 +839,9 @@ def ask(
         tools=tools,
         messages=[{"role": "user", "content": question}],
     )
+    if system:
+        body["messages"].insert(0, {"role": "system", "content": system})
+    body |= more or {}
     if seed is not None:
         body |= dict(temperature=1, top_p=0.95, top_k=20, seed=seed)
     req = urllib.request.Request(
@@ -856,10 +861,13 @@ def ask(
     p = {t["token"]: math.exp(t["logprob"]) for t in top}
     usage = reply["usage"]
     message = reply["choices"][0]["message"]
-    calls = [
-        (c["function"]["name"], json.loads(c["function"]["arguments"] or "{}"))
-        for c in message.get("tool_calls") or []
-    ]
+    calls = []
+    for c in message.get("tool_calls") or []:
+        try:
+            args = json.loads(c["function"]["arguments"] or "{}")
+        except ValueError:
+            args = {}
+        calls.append((c["function"]["name"], args if isinstance(args, dict) else {}))
     from tool_prompts import well_formed
 
     return dict(
@@ -869,6 +877,8 @@ def ask(
         ].get("token"),
         call=well_formed(calls, tools),
         raw_calls=len(calls),
+        calls=calls,
+        finish=reply["choices"][0].get("finish_reason"),
         text=message.get("content"),
         tokens=usage["prompt_tokens"],
         cached=(usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0,
@@ -933,6 +943,83 @@ def start(model: str, tree: Path, out: Path, name: str):
     )
     srv.wait_ready()
     return srv, home
+
+
+def options(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
+    """What a user can do today about the prompt of B-575: every way asked ``n`` times, cold and after a greeting; and each way on a question that needs no tool."""
+    import copy
+    import time
+
+    label = tree.name
+    better = copy.deepcopy(TOOLS)
+    better[0]["function"]["description"] = (
+        "Get the current weather of a city. Call this whenever the user asks about weather, temperature or rain."
+    )
+    rule = "You can call the given tools. When a question needs current data that a tool provides, call the tool at once."
+    ways = {
+        "as asked": {},
+        "a system line": dict(system=rule),
+        "a fuller tool description": dict(tools=better),
+        "temperature 0": dict(more=dict(temperature=0)),
+        "thinking on": dict(thinking=True, tokens=600),
+        "tool_choice required": dict(more=dict(tool_choice="required")),
+    }
+    off = {"X-Yunshu-Cache-Store": "off"}
+    srv, home = start(model, tree, out, f"{label}-options")
+    rows = []
+    try:
+        for state in ("cold", "restored"):
+            for name, how in ways.items():
+                if state == "restored":
+                    ask(
+                        srv.url,
+                        srv.model_id,
+                        "你好",
+                        **{**how, "tokens": 48, "more": None},
+                    )
+                for question, need in (
+                    (QUESTION, True),
+                    ("寫兩句關於下雨的詩。", False),
+                ):
+                    count = n if need else n // 4
+                    if name == "temperature 0":
+                        count = 1
+                    t0 = time.time()
+                    got = [
+                        ask(
+                            srv.url,
+                            srv.model_id,
+                            question,
+                            headers=off,
+                            seed=None if name == "temperature 0" else i + 1,
+                            **{"tokens": tokens, **how},
+                        )
+                        for i in range(count)
+                    ]
+                    called = sum(g["call"] is not None for g in got)
+                    row = dict(
+                        state=state,
+                        way=name,
+                        need=need,
+                        called=called,
+                        of=count,
+                        cached=sorted({g["cached"] for g in got}),
+                        tokens=sum(g["n"] for g in got) / count,
+                        seconds=(time.time() - t0) / count,
+                        answers=got,
+                    )
+                    rows.append(row)
+                    print(
+                        f"{state:9}{name:28}{'needs the tool' if need else 'needs none':15} called {called} of {count}, cached {row['cached']}, {row['tokens']:.0f} tokens, {row['seconds']:.2f} s an answer",
+                        flush=True,
+                    )
+                    (out / f"options-{label}.json").write_text(
+                        json.dumps(rows, ensure_ascii=False)
+                    )
+    finally:
+        srv.stop(graceful=False)
+    subprocess.run(["rm", "-rf", str(home)], check=False)
+    return 0
 
 
 def served_suite(model: str, tree: Path, out: Path, n: int, tokens: int) -> int:
@@ -1157,6 +1244,7 @@ def main() -> int:
             "suite",
             "served",
             "served-suite",
+            "options",
             "read",
         ),
     )
@@ -1181,7 +1269,7 @@ def main() -> int:
         return (sample if a.what == "sample" else suite)(
             a.model, a.out, a.answers, a.tokens
         )
-    run = served if a.what == "served" else served_suite
+    run = {"served": served, "options": options}.get(a.what, served_suite)
     return run(a.model, a.tree.resolve(), a.out, a.answers, a.tokens)
 
 

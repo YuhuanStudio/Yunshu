@@ -261,3 +261,59 @@ def well_formed(calls: list[tuple[str, dict]], tools: list[dict]) -> str | None:
         if name in known and all(str(args.get(k, "")).strip() for k in known[name]):
             return name
     return None
+
+
+# What the arguments of the call have to contain, question by question: one pattern for each required parameter, without regard to case
+EXPECTED = {
+    "get_weather": ("高雄|kaohsiung", "东京|東京|tokyo", "lisbo", "chicago"),
+    "get_stock_price": ("tsm|2330", "nvda", "aapl", "msft"),
+    "web_search": ("電影|movie|film", "iphone", "tech|科技", "nba"),
+    "read_file": (
+        r"notes/todo\.md",
+        r"config/app\.yaml",
+        r"src/main\.py",
+        r"readme\.md",
+    ),
+    "send_message": (
+        ("小明", "十分|10"),
+        ("王芳", "三点|三點|3|15"),
+        ("anna", "seven|7|19"),
+        ("tom", "mat"),
+    ),
+    "create_event": (
+        ("牙醫|牙医|dentist", "3|15|三"),
+        ("周会|周會|週會|weekly|meeting", "10|十"),
+        ("bank", "9|nine"),
+        ("gym", "18|6"),
+    ),
+    "convert_currency": (
+        ("100", "usd|美元|美金|dollar", "twd|ntd|台幣|臺幣|新台|taiwan"),
+        ("5,?000", "jpy|日元|日圓|yen", "cny|rmb|人民币|人民幣|yuan"),
+        ("250", "eur", "usd|dollar"),
+        ("80", "gbp|pound|british", "chf|franc|swiss"),
+    ),
+    "run_shell": ("git status", r"pytest\s+-q", r"ls\s+-la", r"df\s+-h"),
+    "find_train": (
+        ("台北|臺北|taipei", "台中|臺中|taichung"),
+        ("上海|shanghai", "杭州|hangzhou"),
+        ("berlin", "hamburg"),
+        ("kyoto|京都", "osaka|大阪"),
+    ),
+    "set_light": (
+        ("客廳|客厅|living", "off|關|关"),
+        ("卧室|臥室|bedroom", "on|開|开"),
+        ("kitchen", "off"),
+        ("hall", "on"),
+    ),
+}
+
+
+def fits(prompt_id: str, args: dict) -> bool:
+    """The arguments of a call name what the question named."""
+    _, name, _, i = prompt_id.split("-")
+    want = EXPECTED[name][int(i)]
+    want = (want,) if isinstance(want, str) else want
+    values = [
+        str(args.get(k, "")) for k in TOOLS[name]["function"]["parameters"]["required"]
+    ]
+    return all(re.search(w, v, re.I) for w, v in zip(want, values, strict=True))
