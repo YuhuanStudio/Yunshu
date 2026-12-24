@@ -136,6 +136,9 @@ def test_a_store_that_fails_leaves_no_unwritten_rows(tmp_path, monkeypatch, owne
             len(e.token_ids) for e in entries if wrong(e.token_ids, e.prompt_cache)
         ], at
         assert not manager._unproved
+        if not owned and not manager.holds_exact(ALL[: TURNS[-1]], 7):
+            # re-pointed at the row's live buffers, which nobody frees while such a checkpoint is kept
+            assert not set(manager._last_shared_keys) & set(manager._exact_cache), at
         if not evals.fired:
             shared = len(manager._kv_share)
         manager.close()
@@ -149,6 +152,18 @@ def test_a_store_that_fails_leaves_no_unwritten_rows(tmp_path, monkeypatch, owne
             break
         at += 1
     assert at >= 2 and shared, "no store failed, or no checkpoint shares rows"
+
+
+def test_a_store_evaluates_everything_before_the_entry_is_in_the_table(monkeypatch):
+    """A cache handed over with arrays nobody has evaluated yet, and no SSD tier whose writer would ask for them."""
+    manager = _manager()
+    manager.exact_cache_min_tokens = 16
+    with monkeypatch.context() as m:
+        evals = Evals(m, 0)
+        evals.on = True
+        with pytest.raises(RuntimeError, match="GPU Timeout"):
+            manager.store_exact_cache(ALL[:64], cells(64), extra_hash=7, _owned=True)
+    assert evals.fired and not manager._exact_cache
 
 
 def test_the_writer_waits_for_a_checkpoint_whose_new_rows_are_not_proved(tmp_path):
