@@ -2307,6 +2307,12 @@ class BatchRunner(SliceHost):
 
             fallbacks.record("apc_store_failed", repr(exc))
             logger.warning("deferred decode-cache store failed", exc_info=True)
+            if not stand:
+                # an early store runs inside a step, beside rows whose next step is queued: their driver hears of it
+                from .round_driver.driver import _device_error
+
+                if _device_error(exc):
+                    raise
         finally:
             self._decode_store_bytes = 0
             from .kernels.buffer_cache import offer_restore_buffers
@@ -3876,6 +3882,9 @@ class BatchRunner(SliceHost):
             self._resting = rest or idle_hold
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
+            # a reply kept for later may hold arrays the failed step was still writing (rows that keep their own
+            # caches hand them over unevaluated): dropped, never stored and never pooled
+            self.__dict__.pop("_decode_pending", None)
             for job in [*cancelled_pending, *pending, *waiting]:
                 # a stopped job popped before the failure, and the job whose own release raised, still get their terminal
                 try:

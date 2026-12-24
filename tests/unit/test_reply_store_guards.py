@@ -3,6 +3,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from yunshu_engine import batch_runner as br
 from yunshu_engine import orphan_adoption
 from yunshu_engine.request_tracker import current_actor
@@ -82,3 +84,78 @@ def test_the_engine_tells_the_orphan_rule_whose_request_it_is(monkeypatch):
     assert seen["history"]() == orphan_adoption.history_of(
         "m", messages, "key:7", "adapter", "salt"
     )
+
+
+def _copying_driver(rows, **over):
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    driver = object.__new__(RoundDriver)
+    driver.rows, driver.dflash = rows, None
+    driver.layer = SimpleNamespace(
+        caps=SimpleNamespace(slot_decode=True, per_token_rows=False)
+    )
+    driver.batch = SimpleNamespace(packed_slot_rows=True, slots=None)
+    driver.head, driver.reply_room = None, None
+    for name, value in over.items():
+        setattr(driver, name, value)
+    return driver
+
+
+def _finished(**over):
+    row = SimpleNamespace(
+        broken=False,
+        slot=0,
+        cache=None,
+        apc=object(),
+        context=[1, 2],
+        drafting=False,
+        req=SimpleNamespace(ids=[1], use_apc=True, cache_store=True),
+    )
+    row.__dict__.update(over)
+    return row
+
+
+@pytest.mark.parametrize("place", ["cut_out", "store"])
+@pytest.mark.parametrize(
+    "error", [RuntimeError("[METAL] Command buffer execution failed"), ValueError("x")]
+)
+def test_a_device_failure_while_a_reply_is_copied_reaches_the_other_rows(place, error):
+    """Their next step is queued: without this it would hand out tokens of work that never ran."""
+    other = object()
+
+    def fail(*a):
+        raise error
+
+    if place == "cut_out":
+        driver = _copying_driver([other], finish_hook=lambda row: True)
+        driver.batch.cut_out = fail
+        row = _finished()
+    else:
+        driver = _copying_driver([other], finish_hook=fail)
+        driver.batch.cut_out = lambda row: setattr(row, "cache", [object()])
+        row = _finished()
+    stop = driver._store_reply(row, False)
+    device = str(error).startswith("[METAL]")
+    assert stop is device
+    assert driver._ahead_failure == ((error, [other]) if device else None)
+
+
+def test_an_early_store_raises_a_device_failure_and_an_idle_one_logs_it():
+    error = RuntimeError("[METAL] Command buffer execution failed")
+
+    def fail(*a, **kw):
+        raise error
+
+    runner = object.__new__(br.BatchRunner)
+    runner._store_decode_cache = fail
+    pending = (
+        SimpleNamespace(gen=SimpleNamespace(apc=None), driver_salt=0),
+        SimpleNamespace(priority=0),
+        [],
+        None,
+    )
+    runner._decode_pending = pending
+    runner._flush_decode_cache()  # idle: nothing else is running
+    runner._decode_pending = pending
+    with pytest.raises(RuntimeError, match="METAL"):
+        runner._flush_decode_cache(stand=False)

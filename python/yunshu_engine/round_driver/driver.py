@@ -575,15 +575,19 @@ PIPELINE_BLOCKERS = {
 }
 
 
+def _device_error(exc: BaseException) -> bool:
+    """A GPU failure (timeout, hang, refused allocation): nobody's own fault, and the work queued with it is lost."""
+    return (
+        isinstance(exc, MemoryError)
+        or str(exc).startswith(("[METAL]", "[metal::"))
+        or metal_oom_refusal(exc) is not None
+    )
+
+
 def _row_broke(row: _Row, exc: BaseException) -> None:
     """Record that one row's own code raised. A processor that reads a value evaluates the whole step's graph, so a GPU
     failure (timeout, hang, refused allocation) surfaces there too: that is nobody's own fault and goes up."""
-    text = str(exc)
-    if (
-        isinstance(exc, MemoryError)
-        or text.startswith(("[METAL]", "[metal::"))
-        or metal_oom_refusal(exc) is not None
-    ):
+    if _device_error(exc):
         raise exc
     logger.warning("a request's processor or constraint failed: %r", exc, exc_info=True)
     fallbacks.record("row_code_failed", repr(exc))
@@ -2163,7 +2167,8 @@ class RoundDriver:
         alone = len(gone) == 1 and not self.rows
         for r in gone:
             if r.finished and not r.faulted and self.finish_hook is not None:
-                self._store_reply(r, alone)
+                if self._store_reply(r, alone):
+                    break  # the device failed: nothing more is copied out of this step
         if alone and gone[0].cache:
             # The last row leaves with its own K/V buffers that no store took: pool them for the next request's
             # cache hit, as the runner's _finish does (restore writes into a pooled buffer instead of allocating
@@ -2188,7 +2193,17 @@ class RoundDriver:
             return int(slots.slot_bytes() * row.n // max(1, slots.cap))
         return sum(int(a.nbytes) for a in cache_buffers(row.cache or []))
 
-    def _store_reply(self, row: _Row, alone: bool) -> None:
+    def _copy_failed(self, exc: Exception) -> bool:
+        """A reply's copy or store failed while rows that stay have their next step queued: a device failure there is
+        theirs too (its tokens would look evaluated), so it is raised at that step's turn, as a step that could not be
+        queued is. True when it is such a failure."""
+        if not (self.rows and _device_error(exc)):
+            return False
+        if self._ahead_failure is None:
+            self._ahead_failure = (exc, list(self.rows))
+        return True
+
+    def _store_reply(self, row: _Row, alone: bool) -> bool:
         """Hand a finished row's K/V to the runner's reply store (``finish_hook``), beside rows that go on decoding
         too: without it their next turn resumes from the last prompt checkpoint. A row in shared slots has its own
         caches (and its head's) copied out first; beside other rows that copy is made only for a reply the store
@@ -2203,14 +2218,14 @@ class RoundDriver:
         # step that failed to queue (a recurrent state has no offset to roll back or to check)
         failure = self._ahead_failure
         if row.broken or (failure is not None and row in failure[1]):
-            return
+            return False
         if not alone and not (
             wanted
             and (
                 self.reply_room is None or self.reply_room(row, self._reply_bytes(row))
             )
         ):
-            return
+            return False
         # rows in shared slots (the packed set, whatever its prefill returns) give their K/V back as a copy; the
         # generic layer's rows keep their own caches (``per_token_rows``, no slots to cut)
         packed = self.layer.caps.slot_decode and self.batch.packed_slot_rows
@@ -2233,8 +2248,10 @@ class RoundDriver:
                 logger.warning("decode cache cut-out failed", exc_info=True)
                 fallbacks.record("decode_cutout_failed", lambda exc=exc: repr(exc))
                 row.cache = None
+                if self._copy_failed(exc):
+                    return True
         if not row.cache:
-            return
+            return False
         if self.dflash is not None:
             self.dflash.finish_tail(row)
         try:
@@ -2242,11 +2259,12 @@ class RoundDriver:
         except Exception as exc:
             logger.warning("decode cache store failed", exc_info=True)
             fallbacks.record("decode_store_failed", lambda exc=exc: repr(exc))
-            return
+            return self._copy_failed(exc)
         if held:
             if not alone:
                 engagement.count("reply_cache_beside_rows")
             row.cache = None  # the store owns the buffers now
+        return False
 
     def busy(self) -> bool:
         return bool(self.rows)
