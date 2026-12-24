@@ -169,16 +169,17 @@ test.describe("models page, mobile and memory ledger", () => {
     await expect(
       page.locator('[data-testid="fit-hint"][data-verdict="no"]:visible'),
     ).toContainText("可能放不下");
+    // a model that fits needs no words; the size column has its number
     await expect(
-      page.locator('[data-testid="fit-hint"][data-verdict="fits"]:visible'),
-    ).toContainText("放得下");
+      page.locator('[data-testid="fit-hint"][data-verdict="fits"]'),
+    ).toHaveCount(0);
     const row = page.getByRole("row").filter({ hasText: "huge" });
     await expect(
       row.getByRole("button", { name: "載入", exact: true }),
     ).toBeEnabled();
   });
 
-  test("the summary card and every row use the same available-memory figure", async ({
+  test("the summary card and every row that speaks of memory use the same figure", async ({
     page,
   }) => {
     await install(
@@ -190,7 +191,7 @@ test.describe("models page, mobile and memory ledger", () => {
     const card = page.getByTestId("memory-free");
     await expect(card).toContainText("系統可用 93.1 GB");
     await expect(card).toHaveAttribute("data-source", "system");
-    // Every sized, unloaded row measures itself against the very same number.
+    // Every row that says something measures itself against the very same number.
     const hints = page.locator('[data-testid="fit-hint"]:visible');
     await expect(hints.first()).toContainText("系統可用 93.1 GB");
     for (const text of await hints.allTextContents())

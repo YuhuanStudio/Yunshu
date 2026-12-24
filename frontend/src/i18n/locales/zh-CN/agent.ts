@@ -8,7 +8,7 @@ const agent: Shape<typeof zh> = {
   autoEdits: "本次自动允许编辑",
   start: "开始",
   close: "结束",
-  searchedPath: "搜索路径：{path}。",
+  "searchedPath": "找过的位置",
   installHint:
     "{name} 未安装。要用请自行安装：{command}（控制台不会自动安装）。",
   noRoots:

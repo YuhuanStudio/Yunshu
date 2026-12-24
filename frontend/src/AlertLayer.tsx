@@ -107,6 +107,8 @@ export function AlertLayer({
   const { isDismissed, dismiss } = useDismissed([
     ...(loadError ? [`load:${loadError}`] : []),
     ...watches.map((m) => `watch:${m}`),
+    ...(engine.newConsoleBuild ? ["build:new"] : []),
+    ...(engine.staleConsoleBuild ? ["build:stale"] : []),
   ]);
   // The alerts, most urgent first: the first sits on the island row, the rest stack upward; more than two fold behind a "+N" capsule.
   // A cold page load is "connecting" for a moment: the capsule shows only once that has lasted, so it never flashes.
@@ -201,6 +203,33 @@ export function AlertLayer({
       />,
     );
   }
+  const build = engine.newConsoleBuild
+    ? "new"
+    : engine.staleConsoleBuild
+      ? "stale"
+      : null;
+  if (build && !isDismissed(`build:${build}`))
+    items.push(
+      <AlertCapsule
+        key="build"
+        testid="console-build"
+        tone="neutral"
+        title={t(build === "new" ? "shell.newVersion" : "shell.staleBuild")}
+        actions={
+          build === "new"
+            ? [
+                {
+                  key: "reload",
+                  label: t("shell.reload"),
+                  onClick: () => location.reload(),
+                },
+              ]
+            : []
+        }
+        onDismiss={() => dismiss(`build:${build}`)}
+        dismissLabel={t("shell.busy.dismiss")}
+      />,
+    );
   if (notice && !notice.error)
     items.push(
       <NoticeCapsule
