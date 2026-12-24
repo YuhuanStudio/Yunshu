@@ -518,9 +518,17 @@ def command_failed(exc: BaseException) -> bool:
     return str(exc).startswith("[METAL]")
 
 
+class HalfWrittenError(RuntimeError):
+    """The shared decode set of some rows was left half written by another row that was to join them."""
+
+
 def device_failure(exc: BaseException) -> bool:
-    """The evaluation failed (memory, timeout, hang), not the code that asked for it."""
-    return out_of_memory(exc) or str(exc).startswith(("[METAL]", "[metal::"))
+    """What the rows hold on the device cannot be trusted (memory, timeout, hang), not the code that asked for it."""
+    return (
+        isinstance(exc, HalfWrittenError)
+        or out_of_memory(exc)
+        or str(exc).startswith(("[METAL]", "[metal::"))
+    )
 
 
 class MemoryAdmissionError(MemoryError):

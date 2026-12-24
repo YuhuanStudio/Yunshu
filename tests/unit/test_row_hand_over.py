@@ -443,3 +443,142 @@ def test_a_row_that_cannot_be_read_again_does_not_give_way(kinds, monkeypatch):
     monkeypatch.setattr(row, "speech_tap", object())
     assert a.recovery.give_way("moves") is False
     assert row in a.rows and not a.recovery.paused
+
+
+# ── a write into the shared set that fails half way ─────────────────────
+
+OWN = "an error of our own code"
+
+
+class _NthEval:
+    """The n-th ``mx.eval`` while it is on fails."""
+
+    def __init__(self, monkeypatch, n: int, text: str):
+        self.n, self.text, self.on, self.fired = n, text, False, False
+        real = mx.eval
+
+        def evaluate(*a, **k):
+            if self.on:
+                self.n -= 1
+                if self.n < 0:
+                    self.on, self.fired = False, True
+                    raise RuntimeError(self.text)
+            return real(*a, **k)
+
+        monkeypatch.setattr(mx, "eval", evaluate)
+
+
+def _take(out, events, tag=""):
+    for e in events:
+        out.setdefault(tag + e.handle, []).append((int(e.token), str(e.logprob)))
+
+
+def _run_out(d, out, tag=""):
+    for _ in range(900):
+        if not d.busy():
+            return
+        _take(out, d.step(), tag)
+    raise AssertionError("it hangs")
+
+
+def _joins(kind: Kind, beside: bool, fail: _NthEval) -> dict:
+    """User 1, ``_finish_join``: a row joins, alone or beside a decoding one; afterwards a new request comes."""
+    d, out = kind.driver(), {}
+    if beside:
+        d.add(kind.request("there", False))
+        while d.rows[0].generated < 4:
+            _take(out, d.step())
+    d.add(kind.request("moves", False))
+    real = d._finish_join
+
+    def join():
+        fail.on = any(r.req.handle == "moves" for r in d._pending_join) and not fail.fired  # fmt: skip
+        try:
+            real()
+        finally:
+            fail.on = False
+
+    d._finish_join = join
+    try:
+        _run_out(d, out)
+    except RuntimeError as exc:  # an error of our own ends every row, as in ``BatchRunner._drive_slice_body``
+        assert str(exc) == OWN
+        for r in list(d.rows):
+            d.remove(r.req.handle, failed=True)
+            out.pop(r.req.handle, None)
+    d.add(kind.request("here", False))
+    _run_out(d, out, "next:")
+    return out
+
+
+def _moves(kind: Kind, beside: bool, fail: _NthEval) -> dict:
+    """User 2, ``hand_over``: as ``BatchRunner._follow_classes`` does it; afterwards a new request comes to each driver."""
+    a, b = kind.driver(), kind.driver()
+    out: dict = {}
+    for d in (a, b):
+        d.others = lambda: [a, b]
+    a.add(kind.request("moves", False))
+    if beside:
+        b.add(kind.request("there", False))
+    moved = False
+    for _ in range(900):
+        if not (a.busy() or b.busy()):
+            break
+        row = next((r for r in a.rows if r.req.handle == "moves"), None)
+        if not moved and row is not None and row.generated >= 6:
+            _take(out, a.settle())
+            _take(out, b.settle())
+            fail.on = True
+            try:
+                moved = a.hand_over("moves", b)
+            except RuntimeError as exc:
+                moved = True
+                a.recovery.saw(exc)
+                if str(exc) == OWN:
+                    b.remove("moves", failed=True)
+                    out.pop("moves")
+            fail.on = False
+        for d in (a, b):
+            if d.busy():
+                _take(out, d.step())
+    for tag, d in (("next a:", a), ("next b:", b)):
+        d.add(kind.request("here", False))
+        _run_out(d, out, tag)
+    return out
+
+
+@pytest.mark.parametrize("beside", [False, True], ids=["alone", "beside"])
+@pytest.mark.parametrize("user", [_joins, _moves], ids=["join", "move"])
+@pytest.mark.parametrize("name", [*CPU, *GPU])
+def test_nothing_of_a_half_written_row_is_read_by_anybody(kinds, name, user, beside):
+    """Every evaluation of each code that writes rows into the shared set fails once: the row, those beside it and the next
+    request have the tokens of the undisturbed run, or, for an error of our own, the error."""
+    kind = kinds(name)
+    with pytest.MonkeyPatch.context() as m:
+        want = user(kind, beside, _NthEval(m, 1 << 30, ""))
+    fired = 0
+    for text in (REFUSED, TIMEOUT, OWN):
+        for n in range(40):
+            with pytest.MonkeyPatch.context() as m:
+                fail = _NthEval(m, n, text)
+                got = user(kind, beside, fail)
+            if not fail.fired:
+                break
+            fired += 1
+            assert got == {k: v for k, v in want.items() if k in got}, (text, n)
+            assert text == OWN or got.keys() == want.keys(), (text, n)
+    assert fired >= 3
+
+
+def test_a_row_whose_move_failed_and_cannot_be_read_again_is_gone(kinds, monkeypatch):
+    """Its speech model has read the prompt; starting again would read it into the tap a second time."""
+    a, b, row = _at(kinds("generic"), 5)
+    monkeypatch.setattr(row, "speech_tap", object())
+
+    def boom(*x, **k):
+        raise RuntimeError(REFUSED)
+
+    monkeypatch.setattr(type(b.batch), "take", boom)
+    with pytest.raises(RuntimeError):
+        a.hand_over("moves", b)
+    assert not b.recovery.paused and row not in [*a.rows, *b.rows]

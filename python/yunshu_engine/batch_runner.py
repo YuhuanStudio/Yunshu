@@ -1738,12 +1738,15 @@ class BatchRunner(SliceHost):
             except Exception as exc:
                 logger.exception("a request could not change its class as it is")
                 fallbacks.record("row_hand_over_failed", repr(exc))
-                if not device_failure(exc):
+                if device_failure(exc):
+                    source.recovery.saw(exc)
+                job.driver = target
+                if not (device_failure(exc) and self._paused(job)):
                     target.remove(job, failed=True)
                     self._driver_jobs.pop(id(job), None)
                     self._emit(job, exc)
                     continue
-                source.recovery.saw(exc)  # the row starts again in its new driver
+                # the row starts again in its new driver
             job.driver, job.moved_at = target, now
             self._vocab_owner = None  # the draft vocabulary follows the rows
             logger.info(

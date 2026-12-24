@@ -213,11 +213,9 @@ class Recovery:
         """Take every row out of the decode set and the drafters, and forget the device state of ``rows``."""
         d = self.driver
         d._open = False
-        d.batch.reset()
+        d._empty_set()
         if d.dflash is not None:
             d.dflash.leave(rows)
-        if d.head is not None:
-            d.head.reset()
         if d.copy_rows is not None:
             d.copy_rows.drop(rows)
         d._pending_join, d._pending_heads, d._prefill_rows = [], {}, []
@@ -322,14 +320,19 @@ class Recovery:
         self._pause(row, "a request that goes first needs its memory", failed=False)
         return True
 
-    def take_in(self, row: _Row) -> None:
-        """``row`` lost its device state on the way here from another driver: it starts again in the place it has left."""
+    def take_in(self, row: _Row) -> bool:
+        """``row`` lost its device state on the way here from another driver: it starts again in the place it has left. False:
+        it cannot be read again."""
         self._forget(row)
+        if (why := self._cannot_restart(row)) is not None:
+            logger.error("a request ends after a failed move: %s", why)
+            return False
         row.paused, row.paused_at = True, time.monotonic()
         row.waiting_since = row.waiting_since or row.paused_at
         self.paused.append(row)
         self.room += 1
         self._waits(row, "starts again: it could not be moved")
+        return True
 
     def _pause(self, row: _Row, why: str, *, failed: bool = True) -> None:
         """``failed``: a step did; such a pause counts against the row (``_must_end``)."""
