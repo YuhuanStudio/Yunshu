@@ -2069,6 +2069,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         logits_processors: list | None = None,
         lora_adapter: str | None = None,
         cache_salt: str | None = None,
+        chinese_english_penalty: float | None = None,
     ):
         """Yield ``(text, token_id, state, finish_reason, thinking_tokens, logprob)``.
 
@@ -2254,6 +2255,20 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             )
             if gate is not None:
                 constraint_guide = ThinkGatedGuide(constraint_guide, gate)
+        guard = chinese_english_penalty
+        if guard is None:
+            guard = float(settings.get("YUNSHU_CHINESE_ENGLISH_PENALTY"))
+        if (
+            guard > 0 and constraint_guide is None
+        ):  # a schema or grammar decides the text itself
+            from .zh_guard import ChineseEnglishGuard
+
+            # the first one reads the whole vocabulary (about 0.3 s): off the event loop
+            processors.append(
+                await asyncio.to_thread(
+                    ChineseEnglishGuard, self._tokenizer, input_ids, guard
+                )
+            )
         if constraint_guide is not None:
             from .constrained_spec import CombinedGuide
 
@@ -2829,6 +2844,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             logit_bias=kwargs.get("logit_bias"),
             logits_processors=kwargs.get("logits_processors") or None,
             lora_adapter=kwargs.get("lora_adapter") or None,
+            chinese_english_penalty=kwargs.get("chinese_english_penalty"),
             cache_salt=kwargs.get("cache_salt") or None,
             json_schema=js,
             thinking_budget=tb,

@@ -482,6 +482,7 @@ def chat_request_from_responses(req, messages, logit_bias) -> ChatCompletionRequ
         xtc_threshold=req.xtc_threshold,
         **sampler_extras(req),
         lora_adapter=req.lora_adapter,
+        chinese_english_penalty=req.chinese_english_penalty,
         user=req.user,
         timeout=req.timeout,
         grammar=req.grammar,

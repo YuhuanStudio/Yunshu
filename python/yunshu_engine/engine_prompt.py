@@ -867,6 +867,7 @@ class PromptMixin:
             frame_counts=frame_counts,
         )
         tokenizer: Any = getattr(self, "_tokenizer", None)
+        vlm_messages = self._tool_media_to_user_turn(vlm_messages)
         vlm_messages = self._media_as_text_where_needed(vlm_messages)
         if self._tokenizer_places_media(vlm_messages):
             # the renderer of the text path (the family's chat encoder included): the same prompt, plus placeholders
@@ -930,6 +931,80 @@ class PromptMixin:
                 ),
             }
         return out
+
+    def _tool_media_to_user_turn(self, messages: list[dict]) -> list[dict]:
+        """A template may write a tool result's image after it has closed the result (Gemma 4), where the model reads
+        it as the start of its own turn and ends it. There the media of a run of tool results follow it in a user
+        turn, in order, which the same model answers (as the Messages converter does for every model)."""
+        out: list[dict] = []
+        held: list[dict] = []
+        for i, m in enumerate(messages):
+            parts = m["content"]
+            if m["role"] == "tool" and isinstance(parts, list):
+                moved = [
+                    p
+                    for p in parts
+                    if p["type"] != "text" and self._tool_media_lands_outside(p["type"])
+                ]
+                if moved:
+                    held += moved
+                    text = "".join(p["text"] for p in parts if p["type"] == "text")
+                    kept = [p for p in parts if p not in moved and p["type"] != "text"]
+                    body: Any = text or "[image result]"
+                    if kept:
+                        body = [{"type": "text", "text": body}, *kept]
+                    m = {**m, "content": body}
+            out.append(m)
+            if held and (i + 1 == len(messages) or messages[i + 1]["role"] != "tool"):
+                out.append({"role": "user", "content": held})
+                held = []
+        return out if out != messages else messages
+
+    def _tool_media_lands_outside(self, kind: str) -> bool:
+        """Whether the template writes a tool result's ``kind`` placeholder after the result's closing markers."""
+        tokenizer: Any = getattr(self, "_tokenizer", None)
+        if not isinstance(getattr(tokenizer, "chat_template", None), str):
+            return False
+        cache = self.__dict__.setdefault("_media_outside_probe", {})
+        key = (id(tokenizer), tokenizer.chat_template, kind)
+        if key not in cache:
+            call = {
+                "id": "c",
+                "type": "function",
+                "function": {"name": "f", "arguments": {}},
+            }
+            turns: list[dict] = [
+                {"role": "user", "content": "x"},
+                {"role": "assistant", "content": "", "tool_calls": [call]},
+            ]
+            marker = "yunshumarker"
+
+            def tool(content: Any) -> str:
+                result = {
+                    "role": "tool",
+                    "tool_call_id": "c",
+                    "name": "f",
+                    "content": content,
+                }
+                return cast(
+                    str,
+                    tokenizer.apply_chat_template(
+                        [*turns, result], tokenize=False, add_generation_prompt=True
+                    ),
+                )
+
+            cache[key] = False
+            try:
+                plain = tool(marker)
+                listed = tool([{"type": "text", "text": marker}, {"type": kind}])
+                after = listed[listed.index(marker) + len(marker) :]
+                found = _MEDIA_TOKEN.search(after)
+                between = after[: found.start()].strip() if found else ""
+                closing = plain[plain.index(marker) + len(marker) :].lstrip()
+                cache[key] = bool(between) and closing.startswith(between)
+            except Exception:  # noqa: BLE001 - a probe the template rejects changes nothing
+                logger.debug("tool media position probe failed", exc_info=True)
+        return cast(bool, cache[key])
 
     def _tool_placeholder_as_text(self, kind: str) -> str | None:
         """The placeholder of ``kind`` to write into a tool result's string, or None when the template renders the
