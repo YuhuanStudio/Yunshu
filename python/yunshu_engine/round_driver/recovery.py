@@ -26,7 +26,12 @@ from typing import TYPE_CHECKING, Any, cast
 import mlx.core as mx
 
 from .. import engagement, fallbacks
-from ..memory_admission import MemoryBusyError, metal_oom_refusal
+from ..memory_admission import (
+    MemoryBusyError,
+    command_failed,
+    device_failure,
+    out_of_memory,
+)
 from ..serving.work_scheduler import POLICY
 from .contracts import Event, cache_buffers
 
@@ -44,24 +49,6 @@ MAX_RESTARTS = 16
 PAUSED_MAX_S = 600.0
 # a paused row for which nobody left tries again after this long, four times as long after each further pause
 RETRY_S = 2.0
-
-
-def out_of_memory(exc: BaseException) -> bool:
-    return (
-        isinstance(exc, MemoryError)
-        or str(exc).startswith("[metal::malloc]")
-        or metal_oom_refusal(exc) is not None
-    )
-
-
-def command_failed(exc: BaseException) -> bool:
-    """A command the GPU had begun failed, so work queued beside it may be lost too; a refused allocation touched nothing."""
-    return str(exc).startswith("[METAL]")
-
-
-def device_failure(exc: BaseException) -> bool:
-    """The evaluation failed (memory, timeout, hang), not the code that asked for it."""
-    return out_of_memory(exc) or str(exc).startswith(("[METAL]", "[metal::"))
 
 
 class Recovery:

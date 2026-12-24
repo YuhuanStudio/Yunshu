@@ -746,10 +746,22 @@ def test_a_failed_copy_for_the_cache_reaches_the_rows(make, monkeypatch, text, a
     assert flushed and len(restarted) == (3 if again else 0)
 
 
+def _manager():
+    from yunshu_engine.apc_manager import YunshuAPCManager
+
+    m = YunshuAPCManager(
+        num_blocks=64,
+        block_size=16,
+        overrides={"memory_max_gb": 1, "checkpoint_interval_tokens": 16},
+    )
+    m._memory_headroom = lambda: 64 << 30  # not the host's business here
+    m.exact_cache_min_tokens = 4
+    return m
+
+
 @pytest.mark.parametrize("kind", ["generic", "dense", "flash_next", "flash_next_mtp"])
 def test_the_prefix_cache_after_a_failure(make, monkeypatch, kind):
     """The rows start again from the prefix cache; the next turns, served from it, answer as without it."""
-    from yunshu_engine.apc_manager import YunshuAPCManager
     from yunshu_engine.round_driver import replay
 
     new, extra, ids = make(kind)
@@ -758,14 +770,7 @@ def test_the_prefix_cache_after_a_failure(make, monkeypatch, kind):
 
     def build():
         d = new()
-        m = YunshuAPCManager(
-            num_blocks=64,
-            block_size=16,
-            overrides={"memory_max_gb": 1, "checkpoint_interval_tokens": 16},
-        )
-        m._memory_headroom = lambda: 64 << 30  # not the host's business here
-        m.exact_cache_min_tokens = 4
-        d._apc_manager = d.apc = m
+        d._apc_manager = d.apc = _manager()
         return d
 
     cold = drive(new(), _requests(turns, extra))
@@ -786,6 +791,87 @@ def test_the_prefix_cache_after_a_failure(make, monkeypatch, kind):
         assert drive(driver, _requests(turns, extra))[0] == cold[0], at
         restored += stats.restored_tokens - before
     assert restored
+
+
+def _reply_store(driver):
+    """What the runner's reply cache does, at once: the finished row's cache goes into the prefix cache."""
+    kept: list = []
+
+    def keep(row):
+        cells = [*row.cache, *(getattr(row, "head_cache", None) or [])]
+        n = next(int(c.offset) for c in row.cache if hasattr(c, "offset"))
+        ok = row.apc.manager.store_exact_cache(
+            row.context[:n], cells, extra_hash=row.salt, _any_length=True
+        )
+        kept.append((row.req.handle, len(driver.rows), ok))
+        return False
+
+    driver.finish_hook = keep
+    return kept
+
+
+@pytest.mark.parametrize(
+    "stride", [11, pytest.param(1, marks=pytest.mark.slow)], ids=["some", "every"]
+)
+@pytest.mark.parametrize("text", [TIMEOUT, OOM], ids=["timeout", "oom"])
+@pytest.mark.parametrize("kind", ["generic", "dense", "flash_next", "flash_next_mtp"])
+def test_a_reply_stored_beside_running_rows(make, monkeypatch, kind, text, stride):
+    """Replies end and are stored while others run; a failure at any point, that copy included, changes no token, now or in the
+    next turns, which start from the stored replies."""
+    from yunshu_engine.round_driver import replay
+
+    new, extra, ids = make(kind)
+
+    def build():
+        d = new()
+        d._apc_manager = d.apc = _manager()
+        return d
+
+    def turns(replies):
+        return [[*i, *(t for t, _ in replies[h]), 3, 9] for h, i in enumerate(ids[:3])]
+
+    clean = build()
+    kept = _reply_store(clean)
+    probe = Breaker(clean, lambda n, d: None)
+    with probe.installed(monkeypatch):
+        want = drive(clean, _requests(ids[:3], extra))
+    assert any(ok and beside for _, beside, ok in kept)
+    next_turns = turns(want[0])
+    later = drive(clean, _requests(next_turns, extra))[0]
+    entries = {
+        (e.token_ids, e.extra_hash): e for e in clean._apc_manager._exact_cache.values()
+    }
+    for at in range(0, len(probe.names), stride):
+        replay.clear()
+        driver = build()
+        _reply_store(driver)
+        fire = lambda n, d, at=at: text if n == at else None  # noqa: E731
+        with Breaker(driver, fire).installed(monkeypatch):
+            out, failed, _ = drive(driver, _requests(ids[:3], extra))
+        where = (at, probe.names[at])
+        assert not any(out[h] for h in failed), where
+        assert all(out[h] == want[0][h] for h in out if h not in failed), where
+        if not failed:
+            assert drive(driver, _requests(next_turns, extra))[0] == later, where
+        for e in driver._apc_manager._exact_cache.values():
+            good = entries.get((e.token_ids, e.extra_hash))
+            for a, b in zip(
+                e.prompt_cache, good.prompt_cache if good else (), strict=False
+            ):
+                n = getattr(a, "offset", None)
+                for x, y in (
+                    [(a.keys, b.keys), (a.values, b.values)]
+                    if getattr(a, "keys", None) is not None
+                    else zip(
+                        getattr(a, "cache", ()), getattr(b, "cache", ()), strict=False
+                    )
+                ):
+                    if x is None or y is None:
+                        continue
+                    if n is not None and x.ndim == 4:
+                        x, y = x[..., : int(n), :], y[..., : int(n), :]
+                    off = mx.abs(x.astype(mx.float32) - y.astype(mx.float32))
+                    assert float(off.max().item()) < 0.02, (*where, len(e.token_ids))
 
 
 def test_background_work_of_the_other_driver_waits_first():

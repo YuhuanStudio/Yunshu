@@ -148,3 +148,39 @@ def test_a_real_refused_allocation_changes_no_token(build, monkeypatch, kind):
         monkeypatch.setattr(mx, name, refused(getattr(mx, name)))
     got, _ = run_broken(lambda: driver, requests(), monkeypatch, lambda n, d: None)
     assert len(hit) == 2 and got == want
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_refused_copy_beside_the_rows_takes_nothing_from_them(
+    build, monkeypatch, kind
+):
+    """A copy for the cache is refused in an evaluation that also holds what the rows have queued: the step goes on without
+    it (``Recovery.saw``), and no row starts again."""
+    import mlx.core as mx
+
+    new, requests = build
+    want, _ = run_broken(lambda: new(kind), requests(), monkeypatch, lambda n, d: None)
+    driver, refused, restarted = new(kind), [], []
+    driver.recovery._restart = restarted.append
+    side, step = 1 << 21, driver._step_impl
+
+    class Apc:
+        def flush_deferred_checkpoints(self):
+            row = mx.zeros((side,), dtype=mx.uint8)
+            ahead = [r.ahead for r in driver.rows if r.ahead is not None]
+            live = [a + 0 for a in driver.live_kv_arrays()]
+            try:
+                mx.eval(*ahead, *live, row[:, None] + row[None])  # 4 TiB
+            except Exception as exc:
+                refused.append(exc)
+                raise
+
+    def with_copy():
+        if len(driver.batch.rows) > 1:
+            driver._flush_pending([Apc()])
+        return step()
+
+    driver._step_impl = with_copy
+    got, _ = run_broken(lambda: driver, requests(), monkeypatch, lambda n, d: None)
+    assert len(refused) > 5 and got == want
+    assert not restarted and driver.recovery.late is None

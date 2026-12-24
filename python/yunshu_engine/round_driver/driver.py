@@ -718,7 +718,7 @@ class RoundDriver:
         )
         self.long_chunk = LONG_CHUNK
 
-        # called with the last finished row before its K/V goes to the restore pool (the runner
+        # called with a finished row before its K/V goes away (the runner
         # stores the reply's decode cache there)
         self.finish_hook: Any = None
         # ``(out of memory, a retry failed too)``: frees what the host can spare after a failed step (set by the runner)
@@ -727,6 +727,8 @@ class RoundDriver:
         # room for a paused row
         self.yields_to: Callable[[], bool] | None = None
         self.room_for: Callable[[Any], bool] | None = None
+        # beside other rows a slot row's cache is copied out only when this says there is room (None: always)
+        self.reply_room: Callable | None = None
         self.model = model
         self.lm = language_model(model)
         # Placeholder ids of image / video / audio tokens (APC never cuts or restores across them)
@@ -2195,71 +2197,95 @@ class RoundDriver:
                     r.cache = r.reference_point = None
                 else:
                     r.reference_point = None
-        if (
-            not self.layer.caps.per_token_rows  # generic: its cut_out is a no-op (rows keep their caches)
-            and len(gone) == 1
-            and not self.rows
-            and gone[0].slot is not None
-            and gone[0].finished
-            and not gone[0].faulted
-            and gone[0].apc is not None
-            and self.finish_hook is not None
-        ):
-            # the last row leaves a batch cache: cut its own cache out so the reply can be stored
-            self.batch.cut_out(gone[0])
-        if (
-            self.layer.caps.slot_decode  # only the packed slot set: the DFlash batch and the others keep their rows' caches
-            and self.batch.packed_slot_rows
-            and len(gone) == 1
-            and not self.rows
-            and gone[0].slot is not None
-            and gone[0].finished
-            and not gone[0].faulted
-            and gone[0].apc is not None
-            and self.finish_hook is not None
-            and gone[0].req.use_apc
-            and gone[0].req.cache_store
-            and len(gone[0].context) > len(gone[0].req.ids)
-        ):
-            # the packed batch decodes in shared slots: cut the row's own caches (and its head's) out
-            # before they are released, so the reply is stored like a DFlash-batch row's
-            row = gone[0]
-            try:
-                self.batch.cut_out(row)
-                if self.head is not None and row.drafting and row.hslot is not None:
-                    row.head_cache = self.head.restore(row)
-            except Exception as exc:
-                logger.warning("decode cache cut-out failed", exc_info=True)
-                fallbacks.record("decode_cutout_failed", lambda exc=exc: repr(exc))
-                self.recovery.saw(exc)
-                row.cache = None
-        if len(gone) == 1 and not self.rows and gone[0].cache:
-            # The last row leaves with its own K/V buffers (the DFlash batch decodes in the row's
-            # caches): pool them for the next request's cache hit, as the runner's _finish does
-            # (restore writes into a pooled buffer instead of allocating a context-sized one).
+        alone = len(gone) == 1 and not self.rows
+        for r in gone:
+            if r.finished and not r.faulted and self.finish_hook is not None:
+                if self._store_reply(r, alone):
+                    break  # the device failed: nothing more is copied out of this step
+        if alone and gone[0].cache:
+            # The last row leaves with its own K/V buffers that no store took: pool them for the next request's
+            # cache hit, as the runner's _finish does (restore writes into a pooled buffer instead of allocating
+            # a context-sized one).
             from ..kernels import buffer_cache
 
-            row = gone[0]
-            held = False
-            if row.finished and not row.faulted and self.finish_hook is not None:
-                # the reply's cache is complete here: the runner holds it for the next turn and
-                # offers the buffers itself once stored
-                if self.dflash is not None:
-                    self.dflash.finish_tail(row)
-                try:
-                    held = bool(self.finish_hook(row))
-                except Exception as exc:
-                    logger.warning("decode cache store failed", exc_info=True)
-                    fallbacks.record("decode_store_failed", lambda exc=exc: repr(exc))
-                    self.recovery.saw(exc)
-            if not held:
-                buffer_cache.offer_restore_buffers(row.cache)
+            buffer_cache.offer_restore_buffers(gone[0].cache)
         if any(r.slot is not None for r in gone):
             self.batch.leave([r for r in gone if r.slot is not None])
         if self.head is not None and any(r.hslot is not None for r in gone):
             self.head.leave([r for r in gone if r.hslot is not None])
         if self.copy_rows is not None:
             self.copy_rows.drop(gone)
+
+    def _reply_bytes(self, row: _Row) -> int:
+        """Bytes a copy of the row's K/V takes: its share of the shared slots, or its own buffers."""
+        slots = getattr(self.batch, "slots", None)
+        if row.slot is not None and slots is not None and row.cache is None:
+            return int(slots.slot_bytes() * row.n // max(1, slots.cap))
+        return sum(int(a.nbytes) for a in cache_buffers(row.cache or []))
+
+    def _store_reply(self, row: _Row, alone: bool) -> bool:
+        """Hand a finished row's K/V to the runner's reply store (``finish_hook``), beside rows that go on decoding
+        too: without it their next turn resumes from the last prompt checkpoint. A row in shared slots has its own
+        caches (and its head's) copied out first; beside other rows that copy is made only for a reply the store
+        takes and that the memory gate has room for (``reply_room``). True: the device refused, nothing more is copied."""
+        wanted = (
+            row.apc is not None
+            and row.req.use_apc
+            and row.req.cache_store
+            and len(row.context) > len(row.req.ids)
+        )
+        # a state no key can vouch for is never stored: a window that could not be undone. The rows of a failed step do not
+        # come here with a cache (``recovery.py``)
+        if row.broken:
+            return False
+        if not alone and not (
+            wanted
+            and (
+                self.reply_room is None or self.reply_room(row, self._reply_bytes(row))
+            )
+        ):
+            return False
+        # rows in shared slots (the packed set, whatever its prefill returns) give their K/V back as a copy; the
+        # generic layer's rows keep their own caches (``per_token_rows``, no slots to cut)
+        packed = self.layer.caps.slot_decode and self.batch.packed_slot_rows
+        if (
+            row.apc is not None
+            and row.slot is not None
+            and ((packed and wanted) or not self.layer.caps.per_token_rows)
+        ):
+            try:
+                self.batch.cut_out(row)
+                if (
+                    packed
+                    and wanted
+                    and self.head is not None
+                    and row.drafting
+                    and row.hslot is not None
+                ):
+                    row.head_cache = self.head.restore(row)
+            except Exception as exc:
+                logger.warning("decode cache cut-out failed", exc_info=True)
+                fallbacks.record("decode_cutout_failed", lambda exc=exc: repr(exc))
+                row.cache = None
+                self.recovery.saw(exc)
+                if device_failure(exc):
+                    return True
+        if not row.cache:
+            return False
+        if self.dflash is not None:
+            self.dflash.finish_tail(row)
+        try:
+            held = bool(self.finish_hook(row))
+        except Exception as exc:
+            logger.warning("decode cache store failed", exc_info=True)
+            fallbacks.record("decode_store_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
+            return device_failure(exc)
+        if held:
+            if not alone:
+                engagement.count("reply_cache_beside_rows")
+            row.cache = None  # the store owns the buffers now
+        return False
 
     def busy(self) -> bool:
         return bool(self.rows or self.recovery.paused)

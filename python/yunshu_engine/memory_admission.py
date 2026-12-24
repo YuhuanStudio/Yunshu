@@ -511,6 +511,24 @@ def metal_oom_refusal(exc: BaseException) -> MemoryAdmissionError | None:
     )
 
 
+def out_of_memory(exc: BaseException) -> bool:
+    return (
+        isinstance(exc, MemoryError)
+        or str(exc).startswith("[metal::malloc]")
+        or metal_oom_refusal(exc) is not None
+    )
+
+
+def command_failed(exc: BaseException) -> bool:
+    """A command the GPU had begun failed, so work queued beside it may be lost too; a refused allocation touched nothing."""
+    return str(exc).startswith("[METAL]")
+
+
+def device_failure(exc: BaseException) -> bool:
+    """The evaluation failed (memory, timeout, hang), not the code that asked for it."""
+    return out_of_memory(exc) or str(exc).startswith(("[METAL]", "[metal::"))
+
+
 class MemoryAdmissionError(MemoryError):
     """A request that cannot fit even on an idle server (it would run the process out of
     Metal memory and take every running request with it): refused with the numbers."""
