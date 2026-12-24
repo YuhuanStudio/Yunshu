@@ -224,6 +224,10 @@ def main() -> int:
                 stats = reply.get("x_yunshu") or {}
                 spec = stats.get("speculative") or {}
                 answer = choice["message"].get("content") or ""
+                print(
+                    f"penalty {penalty} {kind} {index}: {reply['usage']['completion_tokens']} tokens",
+                    flush=True,
+                )
                 rows.append(
                     {
                         "penalty": penalty,
@@ -240,7 +244,6 @@ def main() -> int:
                         "accepted": spec.get("accepted"),
                     }
                 )
-            print(f"penalty {penalty} done", flush=True)
     finally:
         with contextlib.suppress(Exception):
             os.killpg(proc.pid, signal.SIGKILL)

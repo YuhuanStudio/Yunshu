@@ -126,7 +126,7 @@ def test_the_mask_is_the_same_on_a_window_row_as_on_the_serial_step():
     assert window[0].tolist() == serial[0].tolist()
     assert serial[0].tolist()[tok.id(" suddenly")] == -5.0
     assert window[1].tolist() == [0.0] * len(
-        tok
+        tok.PIECES
     )  # after an English word nothing is lowered
 
 
