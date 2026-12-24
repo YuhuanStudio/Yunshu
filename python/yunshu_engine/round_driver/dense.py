@@ -263,6 +263,8 @@ class DenseBatch(DecodeSet):
 
     Same interface as ``GenericBatch``; ``forward`` returns logits ``[N, V]`` (the generic layer's identity head)."""
 
+    shared_buffers = True
+
     def __init__(
         self, language_model: Any, kv_format: str = "bf16", kernel: bool | None = None
     ):
@@ -371,6 +373,12 @@ class DenseBatch(DecodeSet):
                 c.keys, c.values = got
             c.offset = int(row.n)
         row.cache = cache
+
+    def take(self, row: Any) -> None:
+        self.join([row])
+
+    def moving_bytes(self, row: Any) -> int:
+        return self._slot_moving_bytes(row)
 
     def leave(self, gone: list) -> None:
         self.close_windows(gone)

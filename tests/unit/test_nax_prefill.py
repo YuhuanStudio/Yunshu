@@ -1,5 +1,10 @@
 """Fail-closed geometry/version guards for the measured prefill path."""
 
+import json
+import os
+import subprocess
+import sys
+
 import pytest
 
 from tests.support.harness_path import harness_path
@@ -339,37 +344,58 @@ def test_split_prefill_preserves_narrow_gate_launch_and_sum_reuse(monkeypatch, r
     assert calls[0][2] is (x if rows <= 128 else None)
 
 
-@pytest.mark.m5_gpu
-@pytest.mark.parametrize("bits", [2, 3, 4, 5, 6, 8])
-def test_nax_lane_matmul_is_the_fp32_product_of_the_stored_weight(monkeypatch, bits):
-    """Every lane bit width is as close to fp32 arithmetic on the dequantized weight as bf16 allows (2-bit is the Flash-Next base).
+# MLX reads MLX_ENABLE_INT8_QMM once per process, so each mode is measured in its own child
+_LANE_AGAINST_FP32 = """
+import json
+import mlx.core as mx
+from yunshu_engine.kernels import nax_prefill
+from yunshu_engine.kernels.tensorfold import lane_qmm
 
-    Stock MLX is not the reference: on the M5 its own ``quantized_matmul`` at 4, 6 and 8 bits errs 4.5 times more
-    (mean 0.0051 against 0.0011, mlx 0.33.0.dev20261219), so bit equality with it fails there."""
-    import mlx.core as mx
-
-    from yunshu_engine.kernels.tensorfold import lane_qmm
-
-    monkeypatch.setattr(
-        nax_prefill, "_enabled", nax_prefill._enabled
-    )  # restored after the test
-    monkeypatch.setattr(nax_prefill, "_dispatches", nax_prefill._dispatches)
-    if not nax_prefill.enable():
-        pytest.skip("NAX not available on this device")
+assert nax_prefill.enable()
+out = {}
+for bits in (2, 3, 4, 5, 6, 8):
     mx.random.seed(bits)
     w = (mx.random.normal((1024, 2560)) * 0.02).astype(mx.bfloat16)
     wq, s, b = mx.quantize(w, group_size=64, bits=bits)
     x = mx.random.normal((1024, 2560)).astype(mx.bfloat16)
-    tiled = lane_qmm.tile_weight(wq, lane_qmm.NT, 64, bits=bits)
-    got = nax_prefill.matmul(x, tiled, lane_qmm.pack_scales(s, b), bits=bits)
+    got = nax_prefill.matmul(x, lane_qmm.tile_weight(wq, lane_qmm.NT, 64, bits=bits), lane_qmm.pack_scales(s, b), bits=bits)
     assert nax_prefill.eligible(1024, 2560, 1024, bits, 64, True)
-    dense = mx.dequantize(wq, s, b, group_size=64, bits=bits, dtype=mx.float32)
+    stock = mx.quantized_matmul(x, wq, s, b, transpose=True, group_size=64, bits=bits)
+    # float32 scales and biases: given bf16 ones, dequantize rounds in bf16 even with dtype=float32
+    dense = mx.dequantize(wq, s.astype(mx.float32), b.astype(mx.float32), group_size=64, bits=bits, dtype=mx.float32)
     exact = x.astype(mx.float32) @ dense.T
+    error = lambda a: mx.abs(a.astype(mx.float32) - exact).mean().item()
+    out[bits] = {"lane": error(got), "stock": error(stock), "floor": error(exact.astype(mx.bfloat16)),
+                 "equal": mx.array_equal(got, stock).item()}
+print(json.dumps(out))
+"""
 
-    def error(a):
-        return mx.abs(a.astype(mx.float32) - exact).mean().item()
 
-    assert error(got) <= 1.02 * error(exact.astype(mx.bfloat16))
+@pytest.mark.m5_gpu
+@pytest.mark.parametrize("int8", ["0", "1"], ids=["served", "mlx-default"])
+def test_nax_lane_matmul_is_no_further_from_fp32_than_stock(int8):
+    """Every lane bit width against fp32 arithmetic on the stored weight, and against stock in both MLX modes.
+
+    ``served`` (MLX_ENABLE_INT8_QMM=0, what the engine runs): the lane and stock ``quantized_matmul`` are as exact as
+    each other. ``mlx-default`` (int8 activations on): stock errs about 0.0050 at 4, 6 and 8 bits against the lane's
+    0.0017 (M5, mlx 0.33.0.dev20261219), so a comparison made without the switch describes a kernel we do not serve."""
+    env = dict(
+        os.environ, MLX_ENABLE_INT8_QMM=int8, PYTHONPATH=os.pathsep.join(sys.path)
+    )
+    child = subprocess.run(
+        [sys.executable, "-c", _LANE_AGAINST_FP32],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert child.returncode == 0, child.stderr[-2000:]
+    for bits, row in json.loads(child.stdout.strip().splitlines()[-1]).items():
+        assert row["lane"] <= 1.02 * row["stock"], (bits, row)
+        # no more than a weight rounded to bf16 costs (1.0 to 1.6 times the output rounding)
+        assert row["lane"] <= 1.75 * row["floor"], (bits, row)
+        if int8 == "0":
+            assert row["stock"] <= 1.02 * row["lane"], (bits, row)
 
 
 def test_an_m5_on_an_old_macos_or_without_nax_kernels_cannot_enable(monkeypatch):

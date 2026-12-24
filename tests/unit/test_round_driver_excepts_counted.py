@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2] / "python" / "yunshu_engine"
 FILES = ("round_driver/driver.py", "batch_runner.py")
 # ``_row_broke`` records the fallback and the row ends with that error (``_fault_row``)
-COUNTERS = {"record", "count", "_fail_all", "_emit", "_row_broke"}
+# ``recover`` records the fallback and raises what is no device failure (round_driver/recovery.py)
+COUNTERS = {"record", "count", "_fail_all", "_emit", "_row_broke", "recover"}
 # (file, enclosing function): handlers that only lose telemetry or answer a probe
 HARMLESS = {
     ("batch_runner.py", "_record_itl"): "an ITL sample is lost",

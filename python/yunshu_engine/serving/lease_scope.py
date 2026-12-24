@@ -5,10 +5,9 @@ from __future__ import annotations
 import contextlib
 import contextvars
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from ..request_tracker import current_priority, current_request_info
-from .work_scheduler import POLICY
+from .work_scheduler import WorkClass, current_class
 
 if TYPE_CHECKING:
     from ..model_manager import ModelEntry
@@ -37,20 +36,16 @@ class LeaseScope:
         self._entries: list[ModelEntry] = []
         self.closed = False
         self.gone = gone  # whether the client has left
-        self._info: Any = None
-        self._priority = 0
+        self._work: WorkClass | None = None
 
     def background(self) -> bool:
-        """The class of the request now (a recognized title request is lowered after it began)."""
-        return POLICY.is_background(
-            getattr(self._info, "scheduling_priority", self._priority)
-        )
+        """The class of the request now (it may change while the request runs)."""
+        return self._work is not None and self._work.background
 
     def add(self, entry: ModelEntry) -> bool:
         if self.closed:
             return False
-        self._info = current_request_info.get()
-        self._priority = current_priority.get()
+        self._work = current_class.get()
         entry.leases += 1
         entry.holders.append(self)
         self._entries.append(entry)

@@ -157,6 +157,7 @@
  "engine GET /v1beta/models": "none",
  "engine GET /v1beta/models/{name:path}": "none",
  "engine GET /version": "none",
+ "engine PATCH /v1/requests/{request_id}": "infer",
  "engine PATCH /v1/yunshu/config": "admin",
  "engine PATCH /v1/yunshu/cors": "admin",
  "engine PATCH /v1/yunshu/keys/{key_id}": "admin",

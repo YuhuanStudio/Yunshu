@@ -62,7 +62,7 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 
 ## 编辑与变体
 
-`POST /v1/images/edits` 与 `POST /v1/images/variations` 可以接收 `multipart/form-data`（OpenAI SDK 的送法：`image` 文件加文本字段），也可以接收含 base64 `image` 的 JSON。只会读取第一个 `image` 文件；`mask` 与其他文件会被忽略。图片超过 25 MB 会返回 `413`。
+`POST /v1/images/edits` 与 `POST /v1/images/variations` 可以接收 `multipart/form-data`（OpenAI SDK 的送法：`image` 文件加文本字段），也可以接收含 base64 `image` 的 JSON。只会读取第一个 `image` 文件；`mask` 见下表；其他文件是参考图（能接受的模型才用）。图片超过 25 MB 会返回 `413`。
 
 | 参数 | 类型 | 必填 | 说明 | 状态 |
 | --- | --- | --- | --- | --- |
@@ -74,9 +74,9 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 | `response_format` | string | 否 | `b64_json`（默认）或 `url`（data URI，不含 `b64_json`）。 | 支持 |
 | `num_inference_steps`、`seed` | | 否 | 同图像生成。 | 扩展 |
 | `denoise_strength` | number | 否 | 0 到 1。决定结果可偏离来源图多远：编辑默认 0.8，变体默认 0.45。 | 扩展 |
-| `mask` | file | 否 | 局部重绘遮罩。 | 接受但忽略 |
+| `mask` | file 或 base64 字符串 | 否 | 仅限 edits。与 `image` 同尺寸的 PNG，透明区域依 prompt 重画，其余保留。不支持 inpaint 的模型返回 `400`。 | 支持 |
 
-编辑是图生图：以来源图片为起点，由 `denoise_strength` 决定结果可以偏离来源多少。这两个路由没有以遮罩为基础的局部重绘。
+没有 `mask` 的 edits 是图生图：以原图为起点，`denoise_strength` 决定结果可以偏离多少。有 `mask` 时只改透明区域（`denoise_strength` 默认 1）。不使用 guidance 的模型收到 `negative_prompt` 或 `guidance_scale` 返回 `400`。
 
 ## OCR
 
@@ -198,7 +198,7 @@ fs.writeFileSync("out.png", Buffer.from(img.data[0].b64_json!, "base64"));
 | --- | --- |
 | 文生图，`b64_json` 与 data URI 形式的 `url` | <Support status="supported">支持</Support> |
 | 流式进度与预览 | <Support status="extension">Yunshu 扩展</Support> |
-| 图像编辑与变体（图生图） | <Support status="partial">没有遮罩局部重绘</Support> |
+| 图像编辑与变体（图生图） | <Support status="supported">支持（含遮罩重绘）</Support> |
 | 代管的 `url` 链接 | <Support status="unsupported">仅提供 data URI</Support> |
 | 控制图引导 | <Support status="extension">Yunshu 扩展</Support> |
 | `gpt-image-1` 选项（`quality`、`background`、`output_format`） | <Support status="unsupported">被忽略</Support> |

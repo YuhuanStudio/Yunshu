@@ -20,13 +20,11 @@ import mlx.core as mx
 
 from . import (
     answer_now,
-    engagement,
     next_turn,
 )
 from .engine_media import _request_temp_files
 from .exceptions import EngineStoppedError
 from .memory_admission import (
-    BackgroundYieldedError,
     MemoryAdmissionError,
     memory_limit_error,
     metal_oom_refusal,
@@ -34,7 +32,7 @@ from .memory_admission import (
 )
 from .request import RequestOutput
 from .request_tracker import current_actor
-from .serving.work_scheduler import POLICY
+from .serving.work_scheduler import event_background
 
 logger = logging.getLogger("yunshu_engine.engine")
 
@@ -328,7 +326,7 @@ class GenerateMixin:
 
         if settings.get("YUNSHU_ORPHAN_GRACE_SECONDS") <= 0:
             return None
-        if POLICY.is_background(getattr(cancel_event, "scheduling_priority", 0)):
+        if event_background(cancel_event):
             # an interactive retry must not wait for a row that pauses for it
             params = {**params, "class": "background"}
         return orphan_adoption.request_key(self.model_name, messages, params)
@@ -352,31 +350,7 @@ class GenerateMixin:
             if orphan_key is _UNSET
             else orphan_key
         )
-        if getattr(cancel_event, "whole_reply", False) and POLICY.is_background(
-            getattr(cancel_event, "scheduling_priority", 0)
-        ):
-            return self._whole_background_reply(msgs, cancel_event, key, kwargs)
         return self._adoptable_stream(msgs, cancel_event, key, kwargs)
-
-    async def _whole_background_reply(
-        self, msgs, cancel_event, key, kwargs: dict
-    ) -> AsyncIterator[RequestOutput]:
-        """A background reply its client gets in one piece: nothing leaves before it is complete, so a run that gave its
-        memory to an interactive request starts again and the client (and its token account) sees one reply."""
-        while True:
-            outs: list[RequestOutput] = []
-            async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
-                self._adoptable_stream(msgs, cancel_event, key, kwargs)
-            ) as stream:
-                async for out in stream:
-                    outs.append(out)
-            failure = memory_limit_error(str(outs[-1].error or "")) if outs else None
-            if not isinstance(failure, BackgroundYieldedError):
-                break
-            engagement.count("background_reply_restarted")
-            self._num_requests_processed -= 1  # still the same request
-        for out in outs:
-            yield out
 
     async def _adoptable_stream(
         self, msgs, cancel_event, key, kwargs: dict
@@ -390,9 +364,9 @@ class GenerateMixin:
 
         # a side call (title, suggestion: background, or kept out of the prefix cache) is not the conversation's
         # next turn: it ends nobody's parked reply
-        side = POLICY.is_background(
-            getattr(cancel_event, "scheduling_priority", 0)
-        ) or not getattr(cancel_event, "cache_store", True)
+        side = event_background(cancel_event) or not getattr(
+            cancel_event, "cache_store", True
+        )
 
         # whose conversation this is, read now: an orphan is detached after the request's context is gone
         owner = (

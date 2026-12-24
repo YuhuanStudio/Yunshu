@@ -29,7 +29,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 # what the gateway puts on a request's cancel event and the engines read from the one they are handed
 FORWARDED_CANCEL_ATTRS = (
-    "scheduling_priority",
+    "work",
     "subagent",
     "client_request_id",
     "cache_store",
@@ -567,6 +567,9 @@ async def run(
             gen.tokens,
             "already finished" if gen.finished else "still decoding",
         )
+        # who asked again can change its class, not who left
+        if (work := getattr(caller_cancel, "work", None)) is not None:
+            gen.real_cancel.work = work  # type: ignore[attr-defined]
     else:
         if history is not None and reg._orphans:
             reg.drop_superseded(history())

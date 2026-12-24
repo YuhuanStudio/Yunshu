@@ -131,6 +131,7 @@ class Qwen21ImageEngine(ImageGenEngine):
 
     modality = "image"
     default_steps = DEFAULT_STEPS
+    supports_mask = False
 
     def __init__(
         self,

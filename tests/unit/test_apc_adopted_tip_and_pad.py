@@ -13,6 +13,7 @@ from mlx_vlm.models.cache import ArraysCache  # noqa: E402
 from mlx_vlm.models.qwen4_exp.language import QSAKVCache  # noqa: E402
 
 from tests.support.apc_manager_support import _mgr  # noqa: E402
+from tests.support.failed_step_support import no_recovery  # noqa: E402
 from yunshu_engine import engagement  # noqa: E402
 from yunshu_engine.round_driver.driver import (  # noqa: E402
     REFERENCE_HEADROOM_TOKENS,
@@ -96,6 +97,7 @@ def test_the_tip_goes_back_only_when_the_row_did_not_finish(finished):
         rows=[],
         batch=None,
         finish_hook=None,
+        recovery=no_recovery(),
         copy_rows=SimpleNamespace(drop=lambda rows: None),
         _lazy_ids={},
         _pending_heads={},
@@ -184,6 +186,7 @@ def test_a_reference_checkpoint_survives_a_row_that_ends_without_joining(
         rows=[],
         batch=None,
         finish_hook=None,
+        recovery=no_recovery(),
         copy_rows=SimpleNamespace(drop=lambda rows: None),
         _lazy_ids={},
         _pending_heads={},
@@ -210,6 +213,7 @@ def test_a_row_that_leaves_takes_its_id_keyed_entries_with_it():
         rows=[],
         batch=None,
         finish_hook=None,
+        recovery=no_recovery(),
         copy_rows=SimpleNamespace(drop=lambda rows: None),
         dflash=None,
         layer=SimpleNamespace(
@@ -239,6 +243,7 @@ def _releasing(republish):
         rows=[],
         batch=None,
         finish_hook=None,
+        recovery=no_recovery(),
         copy_rows=SimpleNamespace(drop=lambda rows: None),
         dflash=None,
         layer=SimpleNamespace(

@@ -31,7 +31,13 @@ export async function waitingEngine(page: Page) {
       return route.fulfill({
         json: {
           ...status,
-          requests: { ...status.requests, active: 2, items },
+          requests: {
+            ...status.requests,
+            active: 2,
+            decode: 1,
+            waiting: 1,
+            items,
+          },
           long_waits: [
             {
               kind: "request",

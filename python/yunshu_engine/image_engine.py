@@ -28,6 +28,7 @@ import gc
 import io
 import json
 import logging
+import os
 import secrets
 import threading
 import time
@@ -58,27 +59,18 @@ from .zimage_weights import (
 
 logger = logging.getLogger(__name__)
 
-# Model-agnostic diffusion feature machinery lives in the middle layer; this
-# module keeps only the thin Z-Image adapter (module resolution, key remap,
-# tokenize). See diffusion_features.py.
-from .diffusion_features import (
-    apply_prompt_weights as _apply_prompt_weights,
+# Model-agnostic diffusion feature machinery lives in the shared modules; this module keeps only the thin Z-Image
+# adapter (module resolution, key remap, tokenize).
+from .diffusion_adapters import load_diffusion_lora as _df_load_diffusion_lora
+from .diffusion_adapters import (
+    model_file_dirs,
+    resolve_controlnet_file,
+    resolve_lora_file,
 )
-from .diffusion_features import (
-    build_token_weights as _build_token_weights,
-)
-from .diffusion_features import (
-    load_diffusion_lora as _df_load_diffusion_lora,
-)
-from .diffusion_features import (
-    parse_lora_tags as _parse_lora_tags,
-)
-from .diffusion_features import (
-    parse_prompt_attention as _parse_prompt_attention,
-)
-from .diffusion_features import (
-    resolve_lora_file as _df_resolve_lora_file,
-)
+from .diffusion_features import apply_prompt_weights as _apply_prompt_weights
+from .diffusion_features import build_token_weights as _build_token_weights
+from .diffusion_features import parse_lora_tags as _parse_lora_tags
+from .diffusion_features import parse_prompt_attention as _parse_prompt_attention
 
 
 def preview_due(step: int, total: int, interval: int) -> bool:
@@ -142,6 +134,7 @@ def _compute_sigmas(
 
 from .active_tracking import tracks_active, tracks_active_gen
 from .modality_engine import ModalityEngine
+from .serving.one_at_a_time import OneAtATime
 
 
 def put_terminal(q, item) -> None:
@@ -195,6 +188,36 @@ def denoise_start_step(num_steps: int, denoise_strength: float) -> int:
     return start
 
 
+#: MLX buffer cache kept while a picture step runs: freed work buffers past this go back to the system
+PICTURE_CACHE_LIMIT = 2 << 30
+
+
+def picture_steps(steps):
+    """The shared layer every picture runs through (all models, all routes): ``steps`` with a bounded MLX buffer cache,
+    the cache emptied between two steps, and the picture's peak written to the log. Without it what a step frees
+    (text encoder and VAE work buffers above all) stays in the process: 72 GB held for 26 GB in use."""
+    mx.reset_peak_memory()
+    try:
+        while True:
+            previous = mx.set_cache_limit(PICTURE_CACHE_LIMIT)
+            try:
+                value = next(steps)
+            except StopIteration as stop:
+                return stop.value
+            finally:
+                mx.set_cache_limit(previous)
+            mx.clear_cache()
+            yield value
+    finally:
+        steps.close()
+        logger.info(
+            "picture: MLX peak %.1f GB, %.1f GB in use after it (whole process)",
+            mx.get_peak_memory() / 1e9,
+            mx.get_active_memory() / 1e9,
+        )
+        mx.clear_cache()
+
+
 class ImageGenEngine(ModalityEngine):
     """MLX-native image generation engine.
 
@@ -207,6 +230,10 @@ class ImageGenEngine(ModalityEngine):
     """
 
     modality = "image"
+    #: ``/v1/images/edits`` takes a ``mask``
+    supports_mask = True
+    #: classifier-free guidance and a negative prompt change the picture
+    supports_guidance = False
     #: denoise steps a request without ``num_inference_steps`` gets (Z-Image Turbo: 4; Qwen-Image-2.1: 40)
     default_steps = 4
 
@@ -478,7 +505,9 @@ class ImageGenEngine(ModalityEngine):
             # one engine task per denoise step (YUNSHU_AUX_SLICE_MS > 0): a decode round of the main LLM runs between steps
             async with self._picture_lock:
                 png_bytes = await run_stepped(
-                    self, _generate_steps, cancel_event=kwargs.get("cancel_event")
+                    self,
+                    lambda: picture_steps(_generate_steps()),
+                    cancel_event=kwargs.get("cancel_event"),
                 )
         except MemoryError as e:
             # Clean up GPU memory before re-raising
@@ -495,13 +524,13 @@ class ImageGenEngine(ModalityEngine):
         return cast(bytes, png_bytes)
 
     @property
-    def _picture_lock(self) -> asyncio.Lock:
+    def _picture_lock(self) -> OneAtATime:
         """One picture at a time: a request's LoRA is wrapped into the shared transformer for its whole picture, and
         a stepped picture lets another engine task in between two steps. Held only around the picture, so the chat
         model still gets its turns between the steps."""
         lock = self.__dict__.get("_picture_lock_")
         if lock is None:
-            lock = self.__dict__["_picture_lock_"] = asyncio.Lock()
+            lock = self.__dict__["_picture_lock_"] = OneAtATime()
         return lock
 
     async def _run_steps_cancellable(self, make_steps, cancel_event=None):
@@ -528,7 +557,9 @@ class ImageGenEngine(ModalityEngine):
         try:
             async with self._picture_lock:
                 return await run_stepped(
-                    self, lambda: make_steps(flag), cancel_event=cancel_event
+                    self,
+                    lambda: picture_steps(make_steps(flag)),
+                    cancel_event=cancel_event,
                 )
         except asyncio.CancelledError:
             flag.set()
@@ -549,6 +580,7 @@ class ImageGenEngine(ModalityEngine):
         seed: int | None = None,
         image: bytes | None = None,
         denoise_strength: float = 0.8,
+        mask: bytes | None = None,
         **kwargs,
     ) -> list[bytes]:
         """Unified generate interface for text-to-image and image conditioning.
@@ -563,6 +595,21 @@ class ImageGenEngine(ModalityEngine):
         """
         if self._transformer is None:
             raise RuntimeError("Engine not started")
+
+        if image is not None and mask is not None:
+            return [
+                await self.inpaint(
+                    prompt=prompt,
+                    image=image,
+                    mask=mask,
+                    width=width,
+                    height=height,
+                    num_inference_steps=num_inference_steps,
+                    seed=seed,
+                    denoise_strength=denoise_strength,
+                    cancel_event=kwargs.get("cancel_event"),
+                )
+            ]
 
         if image is not None:
             return await self._generate_variation(
@@ -687,7 +734,9 @@ class ImageGenEngine(ModalityEngine):
             # one engine task per denoise step (YUNSHU_AUX_SLICE_MS > 0)
             async with self._picture_lock:
                 png_bytes = await run_stepped(
-                    self, _variation_steps, cancel_event=cancel_event
+                    self,
+                    lambda: picture_steps(_variation_steps()),
+                    cancel_event=cancel_event,
                 )
         finally:
             if _watcher is not None:
@@ -716,20 +765,32 @@ class ImageGenEngine(ModalityEngine):
         if self._transformer is None:
             raise RuntimeError("engine not started")
 
+        clean_prompt, lora_tags = _parse_lora_tags(prompt)
+
         def _make(cancel_flag):  # honor cancel_event mid-diffusion
             # control_image here is already a preprocessed control map (the caller
             # supplies the canny/depth/edge map directly on /generations).
-            return self._controlnet_steps(
-                prompt=prompt,
-                control_map_bytes=control_image,
-                control_scale=control_scale,
-                width=width,
-                height=height,
-                num_steps=num_inference_steps,
-                seed=_seed_or_random(seed),
-                controlnet_path=controlnet_path,
-                cancel_flag=cancel_flag,
-            )
+            def _steps():
+                applied = self._apply_inline_loras(lora_tags)
+                try:
+                    return (
+                        yield from self._controlnet_steps(
+                            prompt=clean_prompt,
+                            control_map_bytes=control_image,
+                            control_scale=control_scale,
+                            width=width,
+                            height=height,
+                            num_steps=num_inference_steps,
+                            seed=_seed_or_random(seed),
+                            controlnet_path=controlnet_path,
+                            cancel_flag=cancel_flag,
+                        )
+                    )
+                finally:
+                    if applied:
+                        self.unload_diffusion_lora()
+
+            return _steps()
 
         return cast(bytes, await self._run_steps_cancellable(_make, cancel_event))
 
@@ -840,7 +901,9 @@ class ImageGenEngine(ModalityEngine):
                 # one engine task per denoise step, as generate_image: the chat's decode rounds run between steps
                 async with self._picture_lock:
                     png = await run_stepped(
-                        self, _stream_steps, cancel_event=cancel_event
+                        self,
+                        lambda: picture_steps(_stream_steps()),
+                        cancel_event=cancel_event,
                     )
             except asyncio.CancelledError:
                 logger.info("Image stream cancelled")
@@ -1282,7 +1345,7 @@ class ImageGenEngine(ModalityEngine):
         Args:
             prompt: Text prompt for inpainting.
             image_data: Source image bytes (PNG/JPEG).
-            mask_data: Mask image bytes (white=inpainted, black=kept). Optional.
+            mask_data: PNG whose transparent areas are edited (``_load_mask``). Optional.
             mask_base64: Base64-encoded mask. Used if mask_data is None.
             width: Output width.
             height: Output height.
@@ -1425,35 +1488,19 @@ class ImageGenEngine(ModalityEngine):
         m = mask_px.astype(generated.dtype)
         return m * generated + (1.0 - m) * source.astype(generated.dtype)
 
-    def _load_mask(self, mask_data: bytes, latent_h: int, latent_w: int) -> mx.array:
-        """Load mask image → (1, 1, H/8, W/8) float tensor.
-
-        White pixels (value > 127) → 1.0 (inpainted region)
-        Black pixels → 0.0 (preserved region)
-        """
+    def _load_mask(self, mask_data: bytes, height: int, width: int) -> mx.array:
+        """An OpenAI-style edit mask as (1, 1, height, width) weights: a transparent pixel (alpha 0) is edited
+        (1.0), an opaque one kept (0.0), anything between blends. ValueError for a mask with no alpha channel."""
         from PIL import Image as PILImage
 
         pil = PILImage.open(io.BytesIO(mask_data))
-        # An RGBA / LA / palette-with-transparency mask carries transparency that the
-        # old .convert("L") DROPPED — it used only the RGB luma, so a transparent region whose
-        # stored RGB happened to be non-black (some encoders fill white under full alpha=0) was
-        # wrongly read as white → inpaint. This endpoint's documented convention is
-        # white=inpaint / black=keep, so a transparent pixel must map to KEEP: flatten over
-        # BLACK first so any transparent pixel becomes black regardless of its stored RGB. An
-        # opaque mask (alpha=255) is unchanged — alpha_composite over black is the identity.
-        # (Verified: a transparent region with white RGB underneath flips from inpaint→keep;
-        # the common black-RGB-transparent and fully-opaque masks are byte-identical to before.)
-        if pil.mode in ("RGBA", "LA", "PA") or (
-            pil.mode == "P" and "transparency" in pil.info
-        ):
-            rgba = pil.convert("RGBA")
-            bg = PILImage.new("RGBA", rgba.size, (0, 0, 0, 255))
-            pil = PILImage.alpha_composite(bg, rgba)
-        pil = pil.convert("L")
-        pil = pil.resize((latent_w, latent_h), PILImage.NEAREST)
-        arr = np.array(pil, dtype=np.float32) / 255.0
-        # Threshold: any pixel > 0.5 is masked (to inpaint)
-        arr = (arr > 0.5).astype(np.float32)
+        if pil.mode not in ("RGBA", "LA", "PA") and "transparency" not in pil.info:
+            raise ValueError(
+                "mask needs an alpha channel: its transparent areas are the ones to edit (a PNG with transparency)"
+            )
+        alpha = pil.convert("RGBA").getchannel("A")
+        alpha = alpha.resize((width, height), PILImage.BILINEAR)
+        arr = 1.0 - np.array(alpha, dtype=np.float32) / 255.0
         return mx.array(arr[np.newaxis, np.newaxis, :, :]).astype(mx.float16)
 
     @tracks_active
@@ -1475,7 +1522,7 @@ class ImageGenEngine(ModalityEngine):
         Args:
             prompt: Text description of what to fill in.
             image: Source image bytes (PNG/JPEG).
-            mask: Mask image bytes (white=fill, black=keep). Optional.
+            mask: PNG whose transparent areas are edited (``_load_mask``). Optional.
             mask_base64: Base64-encoded mask. Optional, used if mask bytes not provided.
             width: Output width.
             height: Output height.
@@ -1767,30 +1814,28 @@ class ImageGenEngine(ModalityEngine):
         target = getattr(obj, last, None)
         return target, obj, last
 
-    def _resolve_lora_file(self, name: str, search_dir: str = "models") -> str | None:
-        """Resolve an inline-LoRA NAME to a .safetensors path (middle-layer)."""
-        return _df_resolve_lora_file(name, search_dir)
-
     def _get_zimage_controlnet(self, path: str | None = None):
-        """Lazy-load the Z-Image ControlNet (cached). `path` defaults to the
-        Fun-Controlnet-Union .safetensors in models/."""
-        import os
-
+        """Lazy-load the Z-Image ControlNet (cached). ``path`` defaults to the ControlNet file of the models
+        directory."""
         cn = self._zimage_controlnet
         if cn is not None:
             return cn
         if path is None:
-            cands = [
-                p
-                for p in os.listdir("models")
-                if p.endswith(".safetensors") and "controlnet" in p.lower()
-            ]
-            if not cands:
-                return None
-            path = os.path.join("models", cands[0])
+            path = str(
+                resolve_controlnet_file(
+                    model_file_dirs(self._model_path, "controlnet", "ControlNet")
+                )
+            )
         from .zimage_controlnet import load_zimage_controlnet
 
-        cn, n_loaded, n_total = load_zimage_controlnet(path, dim=self._transformer.dim)
+        try:
+            cn, n_loaded, n_total = load_zimage_controlnet(
+                path, dim=self._transformer.dim
+            )
+        except ValueError as exc:  # mlx names the keys that do not match
+            raise ValueError(
+                f"{os.path.basename(path)} is not a ControlNet for this model: {str(exc)[:200]}"
+            ) from exc
         logger.info(
             "Z-Image ControlNet loaded: %d/%d weights from %s", n_loaded, n_total, path
         )
@@ -1834,8 +1879,6 @@ class ImageGenEngine(ModalityEngine):
         controlnet on first use). Single source of truth shared by generate_controlled_image
         (/generations control_image) and the dedicated /controlnet + /depth-guided routes."""
         cn = self._get_zimage_controlnet(controlnet_path)
-        if cn is None:
-            raise RuntimeError("Z-Image ControlNet weights not found")
         ctrl_tensor, _, _ = self._load_image_to_tensor(
             control_map_bytes, target_wh=(width, height)
         )
@@ -1854,34 +1897,30 @@ class ImageGenEngine(ModalityEngine):
         return cast(bytes, result)
 
     def _apply_inline_loras(self, tags) -> bool:
-        """Load each (name, weight) inline-LoRA tag, stacking them. Returns True if
-        any loaded (so the caller knows to unload after generation). Missing names
-        are warned and skipped, not fatal."""
-        applied = False
-        for name, weight in tags:
-            path = self._resolve_lora_file(name)
-            if path is None:
-                logger.warning("Inline LoRA '%s' not found on disk — ignored", name)
-                continue
-            if self.load_diffusion_lora(path, strength=weight, stack=applied):
-                applied = True
-                logger.info("Inline LoRA applied: %s @ %.2f", name, weight)
-        return applied
+        """Load each (name, weight) inline-LoRA tag, stacking them; True when any loaded (the caller then unloads).
+        A name that is not found, or a file that does not fit the model, raises ValueError and leaves nothing on."""
+        if not tags:
+            return False
+        dirs = model_file_dirs(self._model_path, "loras", "lora", "Lora")
+        files = [(str(resolve_lora_file(name, dirs)), weight) for name, weight in tags]
+        try:
+            for i, (path, weight) in enumerate(files):
+                self.load_diffusion_lora(path, strength=weight, stack=i > 0)
+        except BaseException:
+            self.unload_diffusion_lora()
+            raise
+        return True
 
     def load_diffusion_lora(
         self, lora_path: str, strength: float = 1.0, stack: bool = False
     ) -> bool:
-        """Load a ComfyUI/diffusion-format LoRA (.safetensors with lora_down/lora_up/
-        alpha keys) by WRAPPING each target Linear with a LoRA branch. Works on the
-        4-bit quantized Z-Image transformer. `strength` scales the whole adapter.
-        `stack=True` nests on top of an already-loaded LoRA (for multiple inline
-        tags) instead of refusing."""
+        """Wrap the transformer's Linears with a LoRA / LoKr ``.safetensors`` file (works on the 4-bit
+        quantized Z-Image transformer). ``stack`` nests on an already loaded adapter. ValueError when the file does
+        not fit the model."""
         if self._transformer is None:
-            logger.error("Cannot load diffusion LoRA: transformer not loaded")
-            return False
+            raise RuntimeError("engine not started")
         if not self._lora_lock.acquire(timeout=30):
-            logger.error("Cannot load diffusion LoRA: lock contention")
-            return False
+            raise RuntimeError("cannot load the LoRA: lock contention")
         try:
             return self._load_diffusion_lora_locked(lora_path, strength, stack)
         finally:
@@ -1903,42 +1942,57 @@ class ImageGenEngine(ModalityEngine):
         30 DiT layers (12.5% of a real adapter's 240 modules) with no error, badly
         weakening every image LoRA — the product's primary feature.
         """
-        if k.startswith("diffusion_model."):
-            k = k[len("diffusion_model.") :]
+        for prefix in ("base_model.model.", "diffusion_model.", "transformer."):
+            k = k.removeprefix(prefix)
         return k.replace("adaLN_modulation.0", "adaLN_modulation").replace(
             "attention.to_out.0", "attention.to_out"
         )
+
+    def _lora_key_remap(self):
+        """``_zimage_lora_key_remap``, plus kohya's underscore spelling (``lora_unet_layers_0_attention_to_q``)
+        looked up among the transformer's own module names."""
+        names: dict[str, str] = {}
+        transformer = cast(Any, self._transformer)
+
+        def remap(key: str) -> str:
+            module, dot, rest = key.partition(".")
+            for prefix in ("lora_unet_", "lora_transformer_"):
+                if module.startswith(prefix):
+                    if not names:
+                        names.update(
+                            (name.replace(".", "_"), name)
+                            for name, _ in transformer.named_modules()
+                        )
+                    flat = module[len(prefix) :].replace("_to_out_0", "_to_out")
+                    return names.get(flat, module) + dot + rest
+            return self._zimage_lora_key_remap(key)
+
+        return remap
 
     def _load_diffusion_lora_locked(
         self, lora_path: str, strength: float = 1.0, stack: bool = False
     ) -> bool:
         existing = getattr(self, "_diff_lora_restore", None) or []
         if existing and not stack:
-            logger.error("Diffusion LoRA already loaded — unload first")
-            return False
+            raise RuntimeError("a diffusion LoRA is already loaded")
         try:
-            restore, applied, skipped = _df_load_diffusion_lora(
+            restore, applied = _df_load_diffusion_lora(
                 lora_path,
                 resolve_module=self._resolve_lora_module,
-                key_remap=self._zimage_lora_key_remap,
+                key_remap=self._lora_key_remap(),
                 strength=strength,
             )
-            if applied == 0:
-                logger.error("Diffusion LoRA: 0 layers matched (format/model mismatch)")
-                return False
-            self._diff_lora_restore = existing + restore  # stack onto any existing
-            mx.eval(self._transformer.parameters())
-            logger.info(
-                "Diffusion LoRA loaded: %d applied, %d skipped (strength=%.2f, stack=%s)",
-                applied,
-                skipped,
-                strength,
-                stack,
-            )
-            return True
-        except Exception as e:
-            logger.error("Failed to load diffusion LoRA: %s", e, exc_info=True)
-            return False
+        except ValueError as exc:
+            raise ValueError(f"LoRA {os.path.basename(lora_path)}: {exc}") from exc
+        self._diff_lora_restore = existing + restore  # stack onto any existing
+        mx.eval(self._transformer.parameters())
+        logger.info(
+            "Diffusion LoRA loaded: %d modules (strength=%.2f, stack=%s)",
+            applied,
+            strength,
+            stack,
+        )
+        return True
 
     def unload_diffusion_lora(self) -> bool:
         """Restore the original Linear modules wrapped by load_diffusion_lora."""

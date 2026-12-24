@@ -120,6 +120,7 @@ def status(
     if reqs:
         lines.append(
             f"Requests: {reqs.get('active', 0)} active, {reqs.get('queued', 0)} queued"
+            + (f", {reqs['waiting']} waiting" if reqs.get("waiting") else "")
         )
 
     console.print(

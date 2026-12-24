@@ -111,6 +111,7 @@ def _runner():
 
     r = BatchRunner.__new__(BatchRunner)
     r._lock, r._pending, r._executor = threading.Lock(), [], None
+    r.driver = r._background_driver = None
     return r
 
 
@@ -188,6 +189,8 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
     drv.rows, drv.head, drv.dflash = [], None, None
     drv._lazy_ids, drv._pending_heads = {}, {}
     drv.finish_hook = runner._driver_store_decode
+    drv.recovery = SimpleNamespace(room=0, late=None)
+    drv._lazy_ids, drv._pending_heads = {}, {}
     drv._release([row])
     assert runner._decode_pending_job() is row.req.handle  # held, not stored yet
     assert coord.calls == []
