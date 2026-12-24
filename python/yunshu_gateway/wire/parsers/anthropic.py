@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from yunshu_engine.output_limits import check_effort
 
-from ...request_common import RequestCommon
+from ...request_common import RequestCommon, answer_only_extra
 from ..request import (
     CanonicalRequest,
     cache_kwargs,
@@ -155,9 +155,12 @@ def parse(
         extra={
             "logits_processors": req.logits_processors,
             "lora_adapter": lora_adapter,
+            "chinese_english_penalty": req.chinese_english_penalty,
+            "cache_salt": req.cache_salt or None,
             **cache_kwargs(
                 engine, prompt_cache_plan=getattr(req, "_prompt_cache_plan", None)
             ),
+            **answer_only_extra(req, enable_thinking),
         },
     )
 
@@ -229,6 +232,9 @@ class AnthropicMessagesRequest(RequestCommon):
 
     # ── Yunshu-extended fields (forwarded to engine) ──
     lora_adapter: str | None = None
+    cache_salt: str | None = Field(
+        default=None, max_length=256
+    )  # vLLM: separates the prefix cache
     min_p: float = Field(default=None, ge=0.0, le=1.0)  # type: ignore[assignment]  # None until resolve_sampling
     repetition_penalty: float = Field(default=None, ge=0.0, le=2.0)  # type: ignore[assignment]  # None until resolve_sampling
     frequency_penalty: float = Field(default=None, ge=-2.0, le=2.0)  # type: ignore[assignment]  # None until resolve_sampling
@@ -273,6 +279,10 @@ class AnthropicMessagesRequest(RequestCommon):
             check_effort(str(self.output_config["effort"]))
         if not self.messages:
             raise ValueError("messages: field is required and cannot be empty")
+        if self.tools:
+            from ...anthropic_client_tools import expand_toolsets
+
+            object.__setattr__(self, "tools", expand_toolsets(self.tools))
         if self.stop_sequences and len(self.stop_sequences) > 16:
             raise ValueError("stop_sequences: maximum 16 stop sequences")
         if self.stop_sequences and any(not s for s in self.stop_sequences):

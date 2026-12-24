@@ -33,6 +33,7 @@ from .memory_admission import (
     refusal_text,
 )
 from .request import RequestOutput
+from .request_tracker import current_actor
 from .serving.work_scheduler import POLICY
 
 logger = logging.getLogger("yunshu_engine.engine")
@@ -387,6 +388,19 @@ class GenerateMixin:
                 messages=msgs, cancel_event=real_cancel, **kwargs
             )
 
+        # a side call (title, suggestion: background, or kept out of the prefix cache) is not the conversation's
+        # next turn: it ends nobody's parked reply
+        side = POLICY.is_background(
+            getattr(cancel_event, "scheduling_priority", 0)
+        ) or not getattr(cancel_event, "cache_store", True)
+
+        # whose conversation this is, read now: an orphan is detached after the request's context is gone
+        owner = (
+            current_actor.get(),
+            kwargs.get("lora_adapter"),
+            kwargs.get("cache_salt"),
+        )
+
         async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
             orphan_adoption.run(
                 key,
@@ -398,6 +412,11 @@ class GenerateMixin:
                 parts=(lambda: orphan_adoption.key_parts(self.model_name, msgs, kwargs))
                 if key
                 else None,
+                history=None
+                if side
+                else (
+                    lambda: orphan_adoption.history_of(self.model_name, msgs, *owner)
+                ),
             )
         ) as stream:
             # Every request counts exactly once, however it ends (finished, error,
@@ -535,6 +554,7 @@ class GenerateMixin:
         _staged = None
         if image_paths and _raw_text is None:
             try:
+                _media_from = time.perf_counter()
                 _staged = await self._stage_vision(
                     messages,
                     image_paths,
@@ -544,6 +564,11 @@ class GenerateMixin:
                     videos,
                     cancel_event,
                 )
+                # the vision tower ran ahead of the template; a model it cannot run so is timed with the template
+                _media_marks = getattr(_latency_info, "latency_marks", None)
+                if _staged is not None and _media_marks is not None:
+                    _media_marks["media_start"] = _media_from
+                    _media_marks["media_end"] = time.perf_counter()
             except BaseException:
                 self._release_request_temp_files(_req_temp_files, _temp_token)
                 raise

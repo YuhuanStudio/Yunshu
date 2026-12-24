@@ -1,7 +1,7 @@
 """What the short suite of the quality gate asks, and of which servers. ``sha`` is the fingerprint of its captures: this file's source, the conversations and
 ``qplan.py``. Whatever changes a capture belongs here (texts, groups, settings, drafts, when a client leaves); how captures are judged is ``qshort.py``.
 
-96 conversations of three turns (``scripts/data/quality_short.jsonl``, about 80 to 3,800 tokens). Three servers per arm:
+96 conversations of three turns (``scripts/data/quality_short.jsonl``, about 80 to 3,800 tokens). Two servers per arm (a third one, with a cache that is too small, is ``qbusy``):
 
 * ``G`` (no prefix cache): every prompt cold (group ``shortcold``), then once more with drafts that hold one wrong token (``shortreject``): the server verifies the
   window, keeps the rows before the wrong token and takes back the rest. Every token after a rejection is scored, against the reference and against the same
@@ -9,10 +9,6 @@
 * ``H`` (prefix cache as in production, replies stored for the next turn): turn 1, turn 1 again, turn 2, turn 2 again, turn 3, turn 3 again. A first request
   for turn 2 or 3 restores the conversation so far (``shortturn``), a repeated one the last checkpoint of its own prompt (``shortagain``). The server chooses the
   cuts; nothing here names one.
-* ``I`` (prefix cache with room for a few checkpoints only): the three turns of a conversation at once, so they share prefixes that are still being computed, beside
-  a request that continues the conversation and is given up by its client (``shortbusy``); then the same again (``shortafter``), from checkpoints that a
-  cancelled row, an eviction and rows of the same batch have had their hands on. A cache object two owners write to shows here (SPEC-67 passed 13 of 13 paths).
-
 Everything lies in directories of its own: adding or changing this suite never touches a capture of the main plan."""
 
 from __future__ import annotations
@@ -30,19 +26,13 @@ CORPUS_FILE = Path(__file__).resolve().parents[1] / "data" / "quality_short.json
 GROUPS = {
     "G": ("shortcold", "shortreject"),
     "H": ("shortturn", "shortagain"),
-    "I": ("shortbusy", "shortafter"),
 }
 RECORDED = {  # request group -> the paths of its prefill and of its decode records
     "shortcold": ("short_cold", "short_cold_decode"),
     "shortturn": ("short_turn", "short_turn_decode"),
     "shortagain": ("short_restore", "short_restore_decode"),
     "shortreject": ("short_reject_decode",),
-    "shortbusy": ("short_busy_decode",),
-    "shortafter": ("short_after_decode",),
 }
-# the busy server's client: how it gives up a request that continues the conversation. After its first tokens, or while its prompt is computed
-CUT = {"shortbusy": "tokens", "shortafter": "prompt"}
-MIN_CUT, MIN_EVICTED = 24, 24
 CONVERSATIONS = 96  # half with tools, half chat
 STEPS = 16  # forced decode steps behind each prompt (fewer when the reply is shorter)
 MIN_REJECTED = 200  # verify windows with a rejected token an arm must have run
@@ -65,8 +55,6 @@ _WARM = {k: v for k, v in _COLD.items() if k != "YUNSHU_NEXT_TURN_PREFILL"} | {
 SETTINGS = {
     "G": _COLD,
     "H": _WARM,  # the prefix cache as production runs it: replies are stored for the next turn
-    # memory for a few checkpoints, the others go to the disk: a write that is still queued is served, adopted and evicted (the SPEC-67 faults)
-    "I": {**_WARM, "YUNSHU_APC_MEMORY_GB": "1", "YUNSHU_APC_DISK": "1"},
 }
 
 
@@ -129,13 +117,6 @@ def build(tok, rows: list[dict], server: str) -> list[qplan.Group]:
     rejected: list[qplan.Group] = []
     for c, conv in enumerate(rows):
         rejects: list[qplan.Req] = []
-        if server == "I":
-            reqs = [
-                qplan.Req(**{**r.__dict__, "record_prefill": False})
-                for r in prompts(tok, conv)
-            ]
-            out += [qplan.Group(g, reqs, concurrent=True) for g in GROUPS["I"]]
-            continue
         for i, req in enumerate(prompts(tok, conv)):
             if server == "G":
                 out.append(qplan.Group("shortcold", [req]))
@@ -177,24 +158,3 @@ def reject_check(engaged: dict) -> None:
     got = engaged.get("rejected_windows", 0)
     if got < MIN_REJECTED:
         raise RuntimeError(f"short: only {got} verify windows rejected a draft token")
-
-
-def given_up(group: qplan.Group) -> tuple[str, str] | None:
-    """The request a client gives up beside ``group``: its text (longer than every scored prompt, so it matches none) and when."""
-    when = CUT.get(group.name)
-    return (group.reqs[-1].text + "Let me think about", when) if when else None
-
-
-def busy_check(engaged: dict, cells: dict) -> None:
-    """Fail closed: clients gave up, checkpoints were evicted, and the second round still restored something."""
-    cut, evicted = engaged.get("given_up", 0), engaged.get("ram_evictions", 0)
-    seen = (engaged.get("yunshu_counters") or {}).get("cancel", 0)
-    if cut < MIN_CUT or seen < MIN_CUT // 2 or evicted < MIN_EVICTED:
-        raise RuntimeError(
-            f"short: {cut} requests given up ({seen} seen by the engine) and {evicted} checkpoints evicted on the busy server"
-        )
-    again = [c["cached"] >= MIN_CACHED for k, c in cells.items() if k.endswith(":shortafter")]  # fmt: skip
-    if not again or np.mean(again) < 0.5:
-        raise RuntimeError(
-            f"short: only {sum(again)} of {len(again)} prompts restored anything on the busy server"
-        )

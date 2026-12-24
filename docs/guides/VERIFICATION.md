@@ -63,7 +63,7 @@ scripts/dev/yunshu-verify quality MODEL_DIR --base REF --cand REF [--no-wait | -
 # other gates and probes
 scripts/dev/yunshu-verify preflight --base REF --cand REF   # CPU only: changed python/ modules with no unit test (runs nothing)
 scripts/dev/yunshu-verify gate [--fresh] [--stages LIST] [--priority 0] [--ref REF]   # release gate through gpuq, one job per stage
-scripts/dev/yunshu-verify release [--dry-run] [--models focus|all] [--retry-failed]   # the release tier as one resumable plan (model sessions + gate serve-27b / soak); --dry-run lists jobs, GPU minutes, memory
+scripts/dev/yunshu-verify release [--dry-run] [--models focus|all] [--retry-failed] [--waive JOB=REASON --waived-by WHO]   # the release tier as one resumable plan (model sessions + gate serve-27b / soak); --dry-run lists jobs, GPU minutes, memory
 scripts/dev/yunshu-verify ab ... [--chunk-min N] [--no-base-reuse] [--base-reuse-h 24]   # N GPU min per invocation (exit 75 = resume with the same command); stored base cells are reused ("base reused from <run>")
 scripts/dev/yunshu-verify probe NAME [--cand REF] [--model DIR] [--priority 3]   # one candidate-only probe script as a gpuq job
 
@@ -869,15 +869,59 @@ A path whose records are bit-identical to the base's passes as such (no NaN from
 | `long_prefill`, `long_decode` | a 17K and a 65K window: cold prefill, then 768 forced steps each past the 16K keys where the decode attention kernel changes | about 82,000 prefill + 1,536 decode |
 | `spec` | verify windows of T = 2, 3, 4, 6, 8 (the tile verify's window is at most 8) with an ORACLE draft: the true continuation is fed as the draft, so every position is conditioned on the true prefix, the verify forward is the real one, and the drafter (MTP or DFlash) is not needed: only the target's logits are scored | 4,608 |
 | `apc_prefill`, `apc_decode` | after a prefix-cache restore (APC on, a seed request then the full prompt): the prefill of the uncached suffix and the decode behind it, scored against the COLD reference at the same positions | about 11,000 prefill + 1,536 decode |
-| `apc_long_prefill`, `apc_long_decode` | the same behind a RAM-tier restore of an 8K and a 32K prefix of the two long windows (past the 4,096-token threshold at which concurrent rows share a restored checkpoint's K/V rows); server D | about 33,000 prefill + 256 decode |
+| `apc_long_prefill`, `apc_long_decode` | the same behind a RAM-tier restore of an 8K and a 32K prefix of the two long windows (at least 4,096 tokens restored); server D | about 33,000 prefill + 256 decode |
 | `apc_ssd_prefill`, `apc_ssd_decode` | the same behind an SSD-tier hit: the seeds run on one server, which persists its checkpoints when it stops, and the requests on a second server on the same HOME (its RAM tier is empty), so the hit is a promotion from the SSD tier; the job fails unless every reply reports `cache.tier = ssd` and at least 4,096 cached tokens; server E | same |
-| `apc_shared_decode` | three concurrent rows over ONE restored prefix of a long window (cuts 0, 512 and 1,024 tokens apart, so three suffixes of one seed): the decode of all three while they share the prefix K/V rows, teacher-forced like `rows`; the prefill is not recorded (one record per request group); server F | about 400 decode |
 
 The reference is the base tree's own engine with dense fp32 attention and an exact fp32 per-token GatedDeltaNet recurrence (independent of both trees),
 every window cold and in one piece, scored at every position; every path joins it by `(window, absolute position)` and the input token must equal the
 reference's (a retokenized prompt is an error, not a silent mismatch). The capture hooks (`scripts/kldcap/qhooks.py`) force the true continuation as every
 draw, so rows and verify windows are teacher-forced; engagement checks (rows really sharing a batch, verify windows with T > 1, restored prefixes) must
-show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier), on rows decoding together in the concurrent cell, and, on a tree that has `YUNSHU_SHARED_PREFIX`, on the shared-restore counter being above zero; the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
+show the path ran or it is INCONCLUSIVE. The long APC paths are judged on what each request's own reply reported it restored (at least 4,096 tokens, the SSD cell from the SSD tier); the report prints them per cell group. Of the neutral arms only `n-ragged64` / `n-ragged256` capture the long APC servers (they move the prefill attention's split); the others are declared equal to the base there.
+
+### The reference: the checkpoint in exact float32
+
+`scripts/kldcap/teacher.py` computes every scored window with every floating parameter in float32, scales and biases of the packed weights included, through the stock `mlx_vlm`
+forward, and fails when a layer returns another type. It sets `MLX_ENABLE_TF32=0`, because an M5 computes a float32 matmul in a reduced precision by default. It runs none of the
+engine, so one capture per checkpoint serves every verdict on it; two captures were bit-identical.
+
+Until 2026-12-24 the reference was an arm of the engine with only the attention and the GDN recurrence in float32. It lies 0.015 nats from the exact result, as far as the served engine
+(0.020), and shares its rounding elsewhere, so it refused arithmetic that is better: a candidate with an exact MoE router (`92b40f0fa` against `95cc486a8`) failed 6 paths there. Against
+the teacher the same captures are 23 to 41 % closer on every path, and the way back fails on all of them.
+
+A checkpoint whose teacher would need more than 96 GB (Flash-Next) keeps the older arm. The report says so in its second line, and a FAIL there is read
+by hand. The short prompts are left out. The noise check is kept per reference.
+
+### What a neutral arm is
+
+A neutral arm computes the same weights in another way: another order, width or kernel. The rule must not FAIL it. An arm with other weights is another model.
+
+**`n-ulp` was wrongly counted as neutral until 2026-12-24.** It changes one unit in 1/64 of the unpacked weights. Against the older reference it passed; against the exact teacher `n-ulp1` is 10 % and
+`n-ulp2` 6 % worse on `long_prefill`, and both FAIL there. That is what a small real loss looks like, and the rule was right to see it. But this was understood **after** the arms had failed, and it
+left one neutral arm that moves the model (`n-qsa-dense`). One is too few for the tool to decide alone. A verdict therefore says how many there are, and with fewer than three it ends in `READ THIS VERDICT
+BY HAND`.
+
+**Two more, written down before their first capture** (2026-12-24, Qwen4-35B-A3B, base `5ea63a255`):
+
+| arm | what changes | why it is the same model |
+| --- | --- | --- |
+| `n-chunk1024` | prompts are computed in pieces of 1,024 tokens instead of 2,048 (the path `chunk` keeps its 512) | the same operations, cut at other places |
+| `n-hc-stock` | the hyper-connections of a prompt run in upstream's loop instead of our three-dispatch kernels | the same formula and weights; our kernels are admitted within 2 % of it, not bit for bit |
+
+Both are captured on every path, the long cache paths too. Each must PASS on every path at the limits as they were on that day, and must move at least half of the tokens on most paths, or it proves
+nothing. If one fails, no limit is moved. Qwen3.8-27B has neither hyper-connections nor
+the sparse attention of `n-qsa-dense`. Its three arms, chosen on the same day and before any capture of them against the teacher: `n-chunk1024`, `n-prefill-lanemm` (the row-invariant matmul instead of MLX's) and
+`n-prefill-stock` (MLX's attention instead of our tile kernel).
+
+**Result** (2026-12-24). Both arms moved 99.8 % of the tokens. `n-chunk1024` passed every path (largest t 2.12). **`n-hc-stock` FAILed `long_prefill`** (t 3.71 at a limit of 3.5, KLD 4.4 % higher) and
+could not be decided on `long_decode` and `long_spec`; it passed the other eleven. The error estimate is not the reason: blocks of 128 to 8,192 tokens give t 3.5 to 4.1. So the noise check does not hold on this
+model, no verdict on it is a PASS, and no limit was moved. Open: whether upstream's loop is really a little less exact
+on long cold prompts, or whether it is these two texts. Its hyper-connections as they are served are 20 % more exact than ours on the mixed output and 30 % less on the injection gate, and on 28 short
+texts the arm is 1.6 % better. Twelve new long texts will decide it.
+
+**State on Qwen4-35B-A3B: the noise check is open, every verdict is read by hand.** The tool prints INCONCLUSIVE with the reason; the numbers of each path stand in the report.
+
+A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
+(`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
 
 ### Short prompts: a restore against the same prompt in one span
 
@@ -890,34 +934,50 @@ once cold and once through a prefix cache set up as in production: each turn, th
   and `short_cold:answer`, `short_restore:answer`, `short_turn:answer`, the first token of each answer alone: a restore that ruins it in 5 % of the prompts hardly shows among
   the tokens behind the cut;
 * **each arm against itself**: what was computed behind a cut against the same positions in one span, both against fp32. `:span` is the mean over all tokens behind the cut
-  (margin 25 % / 2 points), `:answer` the first token of the answer alone (50 % / 5 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
+  (margin 25 % / 2 points), `:answer` the first token of the answer alone (25 % / 7 points), where such a defect shows and a mean dilutes it. The bootstrap resamples
   conversations. A FAIL the base does not have fails the PASS; one the base has too is printed as a standing defect and stops a release.
 
-**For now this suite does not decide a change.** Until it is calibrated, the verdict on a change is that of the main paths; what the short suite refuses is printed under `SHORT
-SUITE, READ BY HAND`. A change of cache restore, cancel, eviction or draft rollback needs its own tests and a second review whatever the verdict says. `--level release` counts
-the suite. `--skip-short` leaves its captures out.
-A capture of it that fails is listed there as well and stops nothing, and what only its captures ran is no evidence that the change ran: the report names those blocks and asks for
-their tests.
+**When this suite runs.** For a release, and for a change of cache restore, cancel, eviction or draft rollback. Every other change uses `--skip-short`: the suite takes about 17 GPU
+minutes per arm on Qwen4-35B-A3B, the main paths 6.
+
+**What it decides.** A FAIL of one of its paths, or one reply of the handover cell with foreign state, fails the change like a main path. What it could not decide is printed under `SHORT SUITE, READ BY
+HAND`; `--level release` refuses that too. A capture of it that fails is listed there and stops nothing. What only its captures ran is no evidence that the change ran: the report names those blocks and asks for their tests.
+
+**A change of cache restore, cancel, eviction or draft rollback needs tests of its own and a second review**, whatever the verdict says. The busy cell covers cancel and eviction only,
+and the handover cell the serve from an unfinished write.
 
 **Rejected drafts.** The `spec` path drafts the true text, so every draft is accepted there. Here each reply is decoded once more with one wrong token in every draft: the
 server verifies the window, keeps the rows before that token and takes back the rest, and every later token is scored, against the reference and against the same arm's
 decode without drafts (`short_reject:decode`). Every second conversation decodes its three turns in one batch, so rows of one step keep different lengths. A capture with
 fewer than 200 such windows fails. The drafts come from the text, not from the MTP or DFlash head: how often a real head is right is a matter of speed, not of accuracy.
 
-**A busy cache.** A third server has room for a few checkpoints only. The three turns of a conversation arrive at once, beside a request that continues the conversation and
-whose client leaves, once after the first tokens and once while its prompt is computed; then the three turns are asked again. Their replies are scored against the reference and
-against the same reply decoded alone (`short_busy:decode`). A cache object that two owners write to (SPEC-67 passed 13 of 13 paths with one) has to show here. A capture
-without 24 clients that left, 24 evictions and restores in half of the second requests fails.
+**Which ways a cell took.** The report ends with the engagement counters each request group moved, and those of the files it ran that no cell moved (`NOT ENTERED`). A green cell says nothing
+about a way that is not in its line.
+
+**Calibration** (2026-12-24, Qwen4-35B-A3B oQ4e, base `5ea63a255`, `--paths short --calibrate`). The base captured twice is bit-identical on every path except `short_reject` and `short_busy`,
+where the two runs lie at most 2.0 bootstrap errors apart; the factor 1.6 covers that. An arm with one unit changed in 1/64 of the unpacked weights fails no path. On the handover cell four sound captures
+gave 96 replies and none was called broken; one of the four was the base again, with the same tokens.
+
+**A handover** (`scripts/kldcap/qhand.py`). SPEC-67 took a prefix out of an unfinished disk write, and let the next turn take over the last turn's checkpoint in place. Both need long prefixes
+and a request that follows at once. This cell uses the 17K and 65K windows, and its disk writes start 2 s late: two concurrent prompts behind a checkpoint that lives only in its write (0.1 GiB of cache), a next turn
+sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. The tokens are
+scored against the teacher, the base, and the arm's own cold run. `--paths hand` runs it alone.
+
+A reply is also judged on its own: more than 0.05 nats and 3 times above the same tokens of its arm's cold run is a FAIL, because foreign state ruins single replies and a mean over all of
+them cannot tell. **What is proven** (2026-12-24, Qwen4-35B-A3B): the serve from an unfinished write. The commit with the SPEC-67 defect gives 4.00 and 3.00 nats in two of eight replies, the
+repaired one at most 0.017. **What is not:** the takeover in place. Its requests run, and the defective commit gave the same tokens there as the repaired one. A change of cache restore, cancel,
+eviction or draft rollback therefore still needs tests of its own and a second review.
+
+**A busy cache.** A third server has room for a few checkpoints only; before anything is scored, texts of their own fill it until checkpoints are evicted. The three turns of a conversation arrive at once, beside a request that continues the conversation and
+whose client leaves, once after the first tokens and once while its long prompt is computed (orphan adoption is off here, so leaving is a cancel); then the three turns are asked again. Their replies are scored against the reference and
+against the same reply decoded alone (`short_busy:decode`). A capture
+without 24 rows dropped in a reply, 24 in a prompt, 24 evictions and restores in half of the second requests fails.
 
 The errors of this suite are wider than the bootstrap says: Student's tails for 96 conversations, and 1.6 for `short_reject` and `short_busy`, whose concurrent rows
 join at another step in every run (the factor of `rows`). The short paths keep 25 % / 2 points at `--level release` too. The replay of a repeated prompt's last tokens, which
 production uses, is switched off in this suite: a fault there is not seen here.
 
-**The teacher of this suite is exact float32** (`scripts/kldcap/teacher.py`): the served checkpoint with every floating parameter in float32, scales and biases included, through
-the stock `mlx_vlm` forward and with `MLX_ENABLE_TF32=0`, because an M5 computes a float32 matmul in a reduced precision by default. The reference arm of the main paths widens only
-the attention and the GDN recurrence. It does not depend on the base commit: one capture serves every verdict on a checkpoint.
-
-It also runs every window with the input moved by one float32 unit. Where that alone moves the first answer token by more than 0.02 nats, the model does not fix the answer and no
+**The teacher** also runs every window of this suite with the input moved by one float32 unit. Where that alone moves the first answer token by more than 0.02 nats, the model does not fix the answer and no
 arithmetic is right: the prompt is left out of the `:answer` paths, and the report says how many were. With fewer than 60 prompts left there is no verdict on them. On
 Qwen4-35B-A3B-oQ4e-mtp these are 16 of 288 prompts, with and without a thought alike: exact float32 fixes almost every answer, in one span or in two. The served bf16 arithmetic is what
 moves them. It costs about 0.13 nats and 14 % of the first choices at the first answer token, against 0.02 nats and 5 % on plain text.
@@ -968,7 +1028,7 @@ The rule is `scripts/kldcap/qrule.py`. Measured on stored captures of Qwen4-35B-
 | prefill-type paths | t > 3.5 | 10 % / 1.0 |
 | single-row decode paths, each | t > 3.5 | 25 % / 2.0 |
 | single-row decode paths that differ, together (`decode_pooled`) | t > 3.5 | 10 % / 1.0 |
-| `rows`, `apc_shared_decode` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
+| `rows` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
 
 * **3.5.** About 110 cells at a 5 % false-FAIL rate need 3.3 if they are normal. In practice a change that moves every token fails about 1 time in 10 without being
   worse (0.1 to 2.7 % per path), one that moves few tokens almost never. On 420 ordered pairs of 21 neutral arms per path, 18 of 3,780 path comparisons fail (at

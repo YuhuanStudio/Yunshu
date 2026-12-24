@@ -7,6 +7,7 @@ import io
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from yunshu_common.extras import install_hint
@@ -14,13 +15,27 @@ from yunshu_common.extras import install_hint
 logger = logging.getLogger(__name__)
 
 from .active_tracking import tracks_active
+from .asr_live import LiveAudio, Resampler
 from .audio_wav import (
     decoded_audio_duration_s,
     wav_audio_duration_s,
     wav_with_true_sizes,
 )
+from .engine_work import run_engine_work
 from .modality_engine import ModalityEngine
 from .types import EngineConfig
+
+_REPO_SUFFIXES = ("-mlx", "-bf16", "-fp16", "-4bit", "-8bit", "-q4", "-q8")
+
+
+def _whisper_base_name(name: str) -> str:
+    """``name`` without its MLX / quantization suffixes, in whatever order they were added
+    (``whisper-large-v3-mlx-4bit`` -> ``whisper-large-v3``)."""
+    while True:
+        cut = next((s for s in _REPO_SUFFIXES if name.lower().endswith(s)), None)
+        if cut is None:
+            return name
+        name = name[: -len(cut)]
 
 
 def _ensure_whisper_processor(model_path: str) -> None:
@@ -43,11 +58,7 @@ def _ensure_whisper_processor(model_path: str) -> None:
         return
     if os.path.exists(os.path.join(model_path, "preprocessor_config.json")):
         return  # processor already present
-    repo_name = base
-    for suf in ("-mlx", "-bf16", "-fp16", "-4bit", "-8bit", "-q4", "-q8"):
-        if repo_name.lower().endswith(suf):
-            repo_name = repo_name[: -len(suf)]
-    repo = f"openai/{repo_name}"
+    repo = f"openai/{_whisper_base_name(base)}"
     try:
         from huggingface_hub import snapshot_download
 
@@ -77,6 +88,21 @@ def _ensure_whisper_processor(model_path: str) -> None:
             e,
             model_path,
         )
+
+
+_HINT_NAMES = ("initial_prompt", "system_prompt", "prompt", "context")
+
+
+def _hint_parameter(model: Any) -> str:
+    """The name this model's ``generate`` gives a transcription hint; ValueError when it takes none (upstream would
+    swallow it in ``**kwargs`` and the names and terms would have no effect)."""
+    import inspect
+
+    have = inspect.signature(model.generate).parameters
+    for name in _HINT_NAMES:
+        if name in have:
+            return name
+    raise ValueError("this transcription model takes no prompt: leave it out")
 
 
 class ASREngine(ModalityEngine):
@@ -127,6 +153,42 @@ class ASREngine(ModalityEngine):
     def _release(self) -> None:
         self._model = None
 
+    @property
+    def can_stream_live(self) -> bool:
+        """The model has a session that takes audio as it arrives."""
+        return callable(getattr(self._model, "create_streaming_session", None))
+
+    @tracks_active
+    async def transcribe_live(self, audio: LiveAudio, on_text) -> str | None:
+        """Transcribe ``audio`` while it arrives, one short engine task per step; ``on_text`` gets each new piece.
+        Returns the transcript once ``audio`` is closed and decoded, or None when the model stopped before the audio
+        did (its token budget)."""
+        if self._model is None:
+            raise RuntimeError("Engine not started")
+        session = await run_engine_work(self, self._model.create_streaming_session)
+        resample = Resampler(audio.rate, int(session.input_sample_rate))
+        said: list[str] = []
+        closed = False
+        idle = 0
+        while not session.done:
+            samples = audio.take()
+            if samples is not None:
+                session.feed(resample(samples))
+            if audio.closed and not closed:
+                closed = True
+                session.close()
+            before = len(session.generated)
+            for piece in await run_engine_work(self, session.step):
+                said.append(piece)
+                on_text(piece)
+            idle = 0 if len(session.generated) > before else idle + 1
+            if closed:
+                if idle > 1000:  # a session that neither decodes nor ends
+                    break
+            elif idle and not audio.wake.is_set():
+                await audio.wake.wait()
+        return "".join(said).strip() if closed else None
+
     def workspace_bytes(self, entry: str, params: dict) -> int:
         """Working set by the seconds of audio (read from the WAV header), for the measured families (Whisper,
         Qwen3-ASR); 0 for another family or an audio file whose length is not in a WAV header."""
@@ -145,10 +207,12 @@ class ASREngine(ModalityEngine):
         audio_path: str,
         language: str | None = None,
         cancel_event=None,
+        on_text: Callable[[str], None] | None = None,
         **kwargs,
     ) -> dict[str, Any]:
-        """Transcribe audio file. Returns {text, language, segments, duration}. ``cancel_event`` (a client
-        disconnect) or cancelling the awaiting task drops the transcription while it is still queued
+        """Transcribe audio file. Returns {text, language, segments, duration}. ``on_text`` gets the transcript in
+        pieces as the model decodes it (from the MLX thread; a model without steps gives none). ``cancel_event`` (a
+        client disconnect) or cancelling the awaiting task drops the transcription while it is still queued
         behind other GPU work (one model call cannot be interrupted once it runs)."""
         if self._model is None:
             raise RuntimeError("Engine not started")
@@ -227,8 +291,8 @@ class ASREngine(ModalityEngine):
             # `prompt` / `timestamp_granularities=["word"]` were silently swallowed by the
             # model's **kwargs and had no effect. Non-whisper ASR models ignore the extras.
             _prompt = gen_kwargs.pop("prompt", None)
-            if _prompt and "initial_prompt" not in gen_kwargs:
-                gen_kwargs["initial_prompt"] = _prompt
+            if _prompt:
+                gen_kwargs.setdefault(_hint_parameter(model), _prompt)
             _granularities = gen_kwargs.pop("timestamp_granularities", None)
             if _granularities and "word" in _granularities:
                 gen_kwargs.setdefault("word_timestamps", True)
@@ -237,7 +301,7 @@ class ASREngine(ModalityEngine):
 
                 steps = stt_steps.plan(model, audio_path, gen_kwargs, slice_s)
                 if steps is not None:
-                    result = yield from steps
+                    result = yield from stt_steps.tee_text(steps, on_text)
                 else:
                     result = model.generate(audio_path, **gen_kwargs)
             except ValueError:

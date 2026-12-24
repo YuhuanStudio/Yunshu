@@ -188,3 +188,20 @@ def test_gc_policy_default_is_defer_with_python_opt_out():
     assert spec.default == "defer"
     assert spec.stability == "stable"
     assert "default" in spec.choices  # opt-out: Python's own collector
+
+
+def test_a_hold_released_again_and_again_warns_at_each_power_of_ten(caplog):
+    """B-249: one line per release made the log unreadable; the count is in the line."""
+    import logging
+
+    clock = Clock()
+    ttft = guard(FakeGC(), clock, max_hold_s=1.0)
+    with caplog.at_level(logging.DEBUG, logger="yunshu_engine.gc_policy"):
+        for i in range(12):
+            ttft.begin(i)
+            clock.t += 2.0
+            assert ttft.check()
+            ttft.first_token(i)
+    lines = [r for r in caplog.records if "gc guard" in r.message]
+    assert [r.levelname for r in lines].count("WARNING") == 2  # the 1st and the 10th
+    assert len(lines) == 12 and "12 times" in lines[-1].message

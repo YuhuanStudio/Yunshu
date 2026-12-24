@@ -148,11 +148,11 @@ def reference_cost(client, url, model, short, long) -> dict:
     return out
 
 
-def realtime_turns(url, token, model, session, clips) -> list[dict]:
+def realtime_turns(url, token, model, session, clips, rows=None) -> list[dict]:
     """One socket, one turn per clip: sent at speaking pace, then silence until the reply is over."""
     from websockets.sync.client import connect
 
-    rows = []
+    rows = [] if rows is None else rows  # a caller's list keeps the turns before a failure
     chunk = 4800  # 100 ms of 24 kHz PCM16
     with connect(
         f"{url.replace('http', 'ws')}/v1/realtime?model={model}",

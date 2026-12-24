@@ -74,6 +74,29 @@ def test_spec_requests_carry_the_oracle_widths_and_apc_seeds_a_shorter_prefix():
     assert main.ids[: seed.prompt_len] == seed.ids
 
 
+def test_the_long_spec_cell_passes_the_start_of_the_sparse_verify_and_takes_back_every_second_window():
+    """H93 B1: the ``spec`` windows are 2,048 tokens and Qwen4's sparse verify starts at 2,052, so no scored window ever reached it."""
+    from kldcap import qhooks
+
+    groups = qplan.build(FakeTok(), _rows(), "longspec")
+    assert [g.reqs[0].wid for g in groups] == ["long-0"]
+    r = groups[0].reqs[0]
+    assert r.spec_widths == list(qplan.SPEC_WIDTHS) and not r.record_prefill
+    assert len(r.forced) == qplan.STEPS["longspec"] + 1
+    real = [w for w in qplan.corpus()[0] if w["group"] == "long"]
+    assert len(real) == 2 and 2 * qplan.STEPS["longspec"] >= 1500
+    assert "longspec" in qplan.GROUPS["B"] and "long_spec" in qplan.PATHS
+    tap = qhooks.RowTap(r.__dict__, qhooks.SCORED_DECODE["longspec"], spec=True)
+    kinds = []
+    while tap.i < len(tap.forced) - 9:
+        draft = tap.draft()
+        true = tap.forced[tap.i + 1 : tap.i + 1 + len(draft)]
+        kinds.append(draft == true)
+        tap.i += tap.keep or len(draft) + 1
+    assert kinds[::2] == [True] * len(kinds[::2])
+    assert kinds[1::2] == [False] * len(kinds[1::2]) and len(kinds) > 100
+
+
 def test_chunk_requests_name_their_chunk_and_long_windows_are_the_long_group():
     c = qplan.build(FakeTok(), _rows(), "chunk")
     assert (
@@ -207,21 +230,3 @@ def test_long_apc_cells_restore_a_prefix_past_the_shared_threshold_from_the_long
             "long-0",
             "long-1",
         }
-
-
-def test_the_shared_cell_is_three_concurrent_rows_over_one_seed_with_distinct_tails():
-    rows = _rows(long=(20000,))
-    groups = qplan.build(FakeTok(), rows, "apcshare")
-    seed, rowset = groups[0].reqs[0], groups[1]
-    assert seed.seed and rowset.concurrent and len(rowset.reqs) == len(qplan.SHARE_ROWS)
-    assert [r.wid for r in rowset.reqs] == ["long-0", "long-0@b", "long-0@c"]
-    assert len({tuple(r.tail) for r in rowset.reqs}) == 3
-    assert all(r.ids[: seed.prompt_len] == seed.ids for r in rowset.reqs)
-    assert not any(r.record_prefill for r in rowset.reqs)
-    ids = qplan.canonical(FakeTok(), rows[-1]["text"])
-    for r in rowset.reqs:  # the forced continuation is the true one, inside the window
-        assert r.forced == ids[r.prompt_len : r.prompt_len + len(r.forced)]
-        assert r.max_tokens == len(r.forced) and r.prompt_len + len(r.forced) <= len(
-            ids
-        )
-    assert qplan.ref_wid("long-0@c") == "long-0" == qplan.ref_wid("long-0")

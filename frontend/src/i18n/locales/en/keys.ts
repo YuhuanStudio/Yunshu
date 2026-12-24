@@ -23,6 +23,7 @@ const keys: Shape<typeof zh> = {
   "secret.label": "Full key",
   "secret.use":
     "Clients send it as Authorization: Bearer, or set it as the {env} environment variable.",
+  "secret.useHere": "Use this key in this console",
   "secret.done": "I have saved it",
   "list.title": "Keys",
   "list.description":

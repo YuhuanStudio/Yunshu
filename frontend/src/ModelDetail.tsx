@@ -1,3 +1,4 @@
+import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { isCalm } from "./outage-view";
 import { ModelFacts } from "./ModelFacts";
 import {
@@ -33,7 +34,8 @@ import {
 } from "lucide-react";
 import { getModel, type Connection } from "./api";
 import { ModelActions, type Perform } from "./ModelActions";
-import { FitPanel, useFit } from "./FitPanel";
+import { LoadFailure } from "./LoadFailure";
+import { FitPanel, FitVerdict, useFit } from "./FitPanel";
 import { PreparePanel } from "./PreparePanel";
 import {
   EngineOptionsCard,
@@ -300,6 +302,7 @@ export function ModelDetail({
           freeGb={freeGb}
         />
       </header>
+      {model && <MemoryTakenNotice model={model} />}
       {model.loading && (
         <Banner
           tone="amber"
@@ -310,7 +313,7 @@ export function ModelDetail({
       )}
       {model.error && (
         <Banner tone="red" role="alert" icon={<TriangleAlert size={16} />}>
-          {model.error}
+          <LoadFailure raw={model.error} />
         </Banner>
       )}
       <div className="mt-8 grid grid-cols-1 items-start gap-6 lg:grid-cols-[1fr_300px] lg:gap-8">
@@ -362,7 +365,10 @@ export function ModelDetail({
                   data-testid="fit-card"
                 >
                   {fitState.fit ? (
-                    <FitPanel fit={fitState.fit} />
+                    <div className="space-y-3">
+                      <FitVerdict fit={fitState.fit} />
+                      <FitPanel fit={fitState.fit} />
+                    </div>
                   ) : (
                     <p role="status" className="text-sm text-muted-foreground">
                       {fitState.error

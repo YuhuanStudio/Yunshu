@@ -1,27 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, EmptyValue } from "@yuhuanowo/yunui";
-import { StreamHealth, type StreamState } from "@yuhuanowo/yunui/patterns";
+import { Button, StatusIndicator } from "@yuhuanowo/yunui";
+import { DetailList, DetailRow } from "@yuhuanowo/yunui/patterns";
+import { AudioLines } from "lucide-react";
 import type { Connection } from "./api";
 import { t, useLocale } from "./i18n/index.ts";
-import { number } from "./i18n/format";
+import { formatMs } from "./duration";
 import {
   IDLE_PROBE,
   probeRealtime,
   type RealtimeProbe,
 } from "./realtime-probe";
+import { SectionCard } from "./ui";
 
 /**
  * A Realtime connection test run by this browser: open the socket, wait for the engine's first
- * event, close. It measures the path from here to the engine, not the engine's own speech
- * latency: the engine reports no server-side realtime latency or buffer depth, so those rows are
- * an em dash with the reason, never a guessed number.
+ * event, close. It measures the path from here to the engine, not the engine's speech latency.
+ * Before a test there is one line that says what it does; the numbers appear once they exist.
  */
 export function RealtimeHealth({ connection }: { connection: Connection }) {
   useLocale();
-  // A number nothing measured says so in a word, the reason on hover (YunUI's EmptyValue), never a bare dash.
-  const empty = (why: string) => (
-    <EmptyValue label={t("diagnostics.realtime.empty")} why={why} />
-  );
   const [probe, setProbe] = useState<RealtimeProbe>(IDLE_PROBE);
   const alive = useRef(true);
   useEffect(() => {
@@ -30,31 +27,19 @@ export function RealtimeHealth({ connection }: { connection: Connection }) {
       alive.current = false;
     };
   }, []);
-  const running = probe.state === "connecting" || probe.state === "open";
-  const state: StreamState =
-    probe.state === "closed" && probe.firstEventMs != null
-      ? "open"
-      : probe.state;
-  const ms = (v: number | null) =>
-    v == null ? empty(t("diagnostics.realtime.notMeasured")) : number(v, 0);
+  const running = probe.state === "connecting" || probe.state === "open",
+    ok = probe.firstEventMs != null;
   return (
-    <StreamHealth
-      className="mt-4"
+    <SectionCard
+      icon={AudioLines}
       title={t("diagnostics.realtime.title")}
-      state={state}
-      stateLabel={
-        probe.state === "idle"
-          ? t("diagnostics.realtime.idle")
-          : probe.state === "connecting" || probe.state === "open"
-            ? t("diagnostics.realtime.running")
-            : probe.firstEventMs != null
-              ? t("diagnostics.realtime.ok")
-              : t("diagnostics.realtime.failed", { reason: probe.error ?? "" })
-      }
+      description={t("diagnostics.realtime.note")}
+      bodyClassName={probe.state === "idle" ? "pb-1" : undefined}
+      data-testid="realtime-health"
       action={
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           disabled={running}
           data-testid="realtime-test"
           onClick={() =>
@@ -64,41 +49,35 @@ export function RealtimeHealth({ connection }: { connection: Connection }) {
           {t("diagnostics.realtime.run")}
         </Button>
       }
-      rows={[
-        {
-          label: t("diagnostics.realtime.open"),
-          value: ms(probe.openMs),
-          unit: probe.openMs == null ? undefined : "ms",
-          source: t("diagnostics.realtime.browser"),
-        },
-        {
-          label: t("diagnostics.realtime.first"),
-          value:
-            probe.firstEventMs == null
-              ? empty(t("diagnostics.realtime.notMeasured"))
-              : `${number(probe.firstEventMs, 0)}`,
-          unit:
-            probe.firstEventMs == null
-              ? undefined
-              : probe.firstEventType
-                ? `ms · ${probe.firstEventType}`
-                : "ms",
-          source: t("diagnostics.realtime.browser"),
-        },
-        {
-          label: t("diagnostics.realtime.latency"),
-          value: empty(t("diagnostics.realtime.serverMissing")),
-          source: t("diagnostics.realtime.server"),
-        },
-        {
-          label: t("diagnostics.realtime.buffer"),
-          value: empty(t("diagnostics.realtime.serverMissing")),
-          source: t("diagnostics.realtime.server"),
-        },
-      ]}
-      note={t("diagnostics.realtime.note", {
-        scheme: probe.scheme ?? "ws",
-      })}
-    />
+    >
+      {probe.state !== "idle" && (
+        <div className="space-y-3" role="status">
+          <StatusIndicator
+            className="text-sm"
+            status={running ? "neutral" : ok ? "online" : "busy"}
+          >
+            {running
+              ? t("diagnostics.realtime.running")
+              : ok
+                ? t("diagnostics.realtime.ok")
+                : t("diagnostics.realtime.failed", {
+                    reason: probe.error ?? "",
+                  })}
+          </StatusIndicator>
+          {ok && (
+            <DetailList className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
+              <DetailRow
+                label={t("diagnostics.realtime.open")}
+                value={probe.openMs == null ? "—" : formatMs(probe.openMs)}
+              />
+              <DetailRow
+                label={t("diagnostics.realtime.first")}
+                value={formatMs(probe.firstEventMs!)}
+              />
+            </DetailList>
+          )}
+        </div>
+      )}
+    </SectionCard>
   );
 }

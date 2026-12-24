@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocketDisconnect
 from fastapi.responses import Response
 
 from yunshu_engine import settings
+from yunshu_engine.model_manager import lease_scope
 
 from . import client_secrets
 
@@ -359,7 +360,9 @@ async def _create_call(
         async def run():
             opened.set()
             try:
-                await session.run()
+                # the request that started the call has been answered and holds nothing any more
+                with lease_scope():
+                    await session.run()
             finally:
                 await close_call(identifier)
 
@@ -399,12 +402,12 @@ async def _create_call(
             await close_call(identifier)
 
     async def expire():
+        """A call that never opens. One that is open has no limit: a peer that is gone answers no more ICE consent checks, and
+        after six of them, about 30 s, the connection reports ``failed`` (aioice, RFC 7675); an idle one gives its models free."""
         try:
             await asyncio.wait_for(opened.wait(), 60)
-            await asyncio.sleep(3600)
         except TimeoutError:
-            pass
-        await close_call(identifier)
+            await close_call(identifier)
 
     tasks.append(asyncio.create_task(expire()))
     try:

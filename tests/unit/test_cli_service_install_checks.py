@@ -28,7 +28,15 @@ def mac(tmp_path, monkeypatch):
         monkeypatch.delenv(name)  # the suite's own settings are not the user's shell
     state = {"print": "state = running\npid = 1\n"}
 
+    gone: set = set()  # booted out: no longer listed until a bootstrap
+
     def launchctl(*args):
+        if args[0] == "bootout":
+            gone.add(args[1])
+        elif args[0] == "bootstrap":
+            gone.clear()
+        elif args[0] == "print" and args[1] in gone:
+            return subprocess.CompletedProcess(args, 113, "", "")
         out = state["print"] if args[0] == "print" else ""
         return subprocess.CompletedProcess(args, 0, out, "")
 

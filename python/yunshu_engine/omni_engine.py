@@ -28,7 +28,7 @@ from typing import Any, Literal
 import numpy as np
 
 from . import settings
-from .text_utils import detok_segment
+from .text_utils import detok_segment, final_segment
 
 logger = logging.getLogger(__name__)
 
@@ -444,20 +444,21 @@ class OmniEngine:
         first_audio: float | None = None
         audio_samples = 0
         finish_reason = "stop"
-        async for kind, data in self._iter_materialized(
-            conv, spk, tmax, cancel, cache_store, sampling
-        ):
-            now = loop.time() - start
-            if kind == "cut":
-                finish_reason = "length"
-            elif kind == "text":
-                if data:
-                    yield OmniChunk("text", data, now)
-            elif kind == "audio":
-                if first_audio is None:
-                    first_audio = now
-                audio_samples += len(data)
-                yield OmniChunk("audio", data, now)
+        async with contextlib.aclosing(
+            self._iter_materialized(conv, spk, tmax, cancel, cache_store, sampling)
+        ) as turn:
+            async for kind, data in turn:
+                now = loop.time() - start
+                if kind == "cut":
+                    finish_reason = "length"
+                elif kind == "text":
+                    if data:
+                        yield OmniChunk("text", data, now)
+                elif kind == "audio":
+                    if first_audio is None:
+                        first_audio = now
+                    audio_samples += len(data)
+                    yield OmniChunk("audio", data, now)
         yield OmniChunk(
             "done",
             {
@@ -489,10 +490,11 @@ class OmniEngine:
     ):
         """Yield (kind, cpu_data): str text, float32 numpy audio. The Thinker is a round-driver row; the Talker and
         code2wav run on the MLX thread between decode rounds."""
-        async for item in self._iter_driver(
-            conv, spk, tmax, cancel, cache_store, sampling
-        ):
-            yield item
+        async with contextlib.aclosing(
+            self._iter_driver(conv, spk, tmax, cancel, cache_store, sampling)
+        ) as turn:
+            async for item in turn:
+                yield item
 
     def _prepare_driver(self, conv: list[dict], with_tap: bool = True):
         """On the MLX thread: the Thinker row's inputs (prompt ids, prompt kwargs, speech tap) for one turn."""
@@ -560,6 +562,7 @@ class OmniEngine:
         audio_path: str,
         max_new_tokens: int = 256,
         cancel: threading.Event | None = None,
+        on_text: Any = None,
     ) -> str:
         """The words spoken in ``audio_path``, from the Thinker that already hears audio (a driver row, no speech tap, no Talker)."""
         import mlx.core as mx
@@ -601,6 +604,8 @@ class OmniEngine:
             logits_processors=self._thinker_processors(),
         ):
             out.append(text.feed(int(t)))
+            if on_text is not None and out[-1]:
+                on_text(out[-1])
         out.append(text.finish())
         return "".join(out).strip()
 
@@ -799,8 +804,7 @@ class _ThinkerText:
         if self._held is not None and self._held not in self._stops:
             out = self._push(self._held)
         self._held = None
-        self._detok.finalize()
-        return out + str(detok_segment(self._detok))
+        return out + final_segment(self._detok)
 
 
 _TRANSCRIBE_PROMPT = "Transcribe the audio verbatim. Output only the spoken words."

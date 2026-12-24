@@ -125,12 +125,6 @@ class TestWave45ModelsCreatedTimestamp:
 class TestWave47AnthropicCacheCreation:
     """17. Anthropic cache_creation_input_tokens reflects cached_tokens."""
 
-    def test_formula(self):
-        # cache_creation = prompt_tokens - cached_tokens (clamped to 0)
-        assert max(0, 100 - 30) == 70
-        assert max(0, 100 - 0) == 100
-        assert max(0, 50 - 60) == 0
-
     def test_response_includes_cache_fields(self, monkeypatch):
         from tests.support.wire_harness import Script, install
 
@@ -143,6 +137,6 @@ class TestWave47AnthropicCacheCreation:
                 "messages": [{"role": "user", "content": "hi"}],
             },
         ).json()
-        assert {"cache_creation_input_tokens", "cache_read_input_tokens"} <= set(
-            body["usage"]
-        )
+        usage = body["usage"]
+        assert usage["cache_read_input_tokens"] == 4
+        assert usage["input_tokens"] + usage["cache_creation_input_tokens"] == 3

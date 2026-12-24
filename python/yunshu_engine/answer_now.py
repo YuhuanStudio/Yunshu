@@ -27,12 +27,13 @@ def split(extra: dict | None) -> tuple[dict | None, dict | None]:
 def resolve(
     extra: dict | None, thinking: bool | None, default_thinking: bool | None = None
 ) -> tuple[dict | None, bool | None]:
-    """At request time: the prefix is rendered with the mode the conversation's own turns used (the
-    engine default, ``default_thinking``), and generation then runs thinking off."""
+    """At request time: the prefix is rendered with the mode the conversation's own turns used (the flag's
+    ``prefix_thinking`` when the caller knows it, else the engine default, ``default_thinking``), and generation
+    then runs thinking off."""
     if not extra or not extra.get(KEY):
         return extra, thinking
     flag = extra[KEY] if isinstance(extra[KEY], dict) else {}
-    return {**extra, KEY: {**flag, "prefix_thinking": default_thinking}}, False
+    return {**extra, KEY: {"prefix_thinking": default_thinking, **flag}}, False
 
 
 def render(render_fn: Callable[..., str], kwargs: dict, flag: dict) -> str:

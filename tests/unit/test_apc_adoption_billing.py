@@ -234,7 +234,7 @@ def test_the_lookup_falls_through_to_the_clone_when_adoption_is_refused(caplog):
 # --- the admission billing wiring ----------------------------------------------------------------
 
 
-def _fake_runner(probe_result, *, shared_tokens=0):
+def _fake_runner(probe_result):
     class Gate:
         flush_per_token = 0
         kv_per_token = 1
@@ -253,10 +253,13 @@ def _fake_runner(probe_result, *, shared_tokens=0):
             return 0
 
     class Ledger:
+        def go_for(self, gate, estimate, lives, committed, background):
+            pass
+
         def would_refuse(self, est, committed, running, host=None):
             return False
 
-        def judge(self, est, committed, running, host=None, repeat=False):
+        def judge(self, est, committed, running, host=None, repeat=False, **k):
             return SimpleNamespace(refuse=False, admit=True, reason=None, detail=None)
 
     class ApC:
@@ -273,18 +276,15 @@ def _fake_runner(probe_result, *, shared_tokens=0):
         _decode_follows=lambda job: True,
         _committed_bytes=lambda running: 0,
         _reference_pad_bytes=lambda job, gate: 0,
-        _bill_shared_prefix=lambda job, gate: setattr(
-            job, "shared_tokens", shared_tokens
-        ),
     )
     job = SimpleNamespace(
         ids=list(PROMPT),
         max_tokens=100,
+        priority=0,
         mem_est=0,
         cache_store=False,
         reference_only=False,
         use_apc=True,
-        shared_tokens=0,
         mem_held_at=None,
         terminal=False,
         stats=SimpleNamespace(extra={}, queue_reason=None, queue_detail=None),
@@ -332,19 +332,10 @@ def test_the_lookup_that_did_not_adopt_bills_the_discount_back_and_the_one_that_
 def test_adopted_tokens_are_subtracted_once_from_what_a_running_job_still_grows():
     gate = SimpleNamespace(kv_per_token=1)
     job = SimpleNamespace(
-        mem_est=100, shared_tokens=0, adopted_tokens=60,
+        mem_est=100, adopted_tokens=60,
         stats=SimpleNamespace(cached_tokens=60, prefill_done=10, generated=0),
     )  # fmt: skip
     assert BatchRunner._committed_bytes(SimpleNamespace(memory_gate=gate), [job]) == 90
-
-
-def test_the_shared_prefix_discount_and_adoption_are_mutually_exclusive():
-    """When the shared-prefix discount fired (flag on), the adoption subtraction must NOT
-    double-credit the same bytes."""
-    runner_self, job = _fake_runner((N - 100, 7 * GIB), shared_tokens=N - 100)
-    held = BatchRunner._memory_wait(runner_self, job, [])
-    assert held is False
-    assert job.mem_est == 40 * GIB  # untouched
 
 
 def test_a_zero_probe_leaves_the_estimate_alone():
@@ -382,3 +373,12 @@ def test_the_adoption_state_changes_with_the_cache():
     assert stored != before
     m._unpersisted[key] = None
     assert m.adoption_state() != stored
+
+
+def test_the_tokens_a_reply_has_generated_no_longer_count_as_still_to_grow():
+    gate = SimpleNamespace(kv_per_token=1)
+    job = SimpleNamespace(
+        mem_est=100,
+        stats=SimpleNamespace(cached_tokens=0, prefill_done=10, generated=25),
+    )
+    assert BatchRunner._committed_bytes(SimpleNamespace(memory_gate=gate), [job]) == 65

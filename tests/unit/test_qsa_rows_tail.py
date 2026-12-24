@@ -175,10 +175,9 @@ def test_declines_keep_the_base_flow():
         elif name == "a sparse row":
             _, positions, caches = _inputs(index_len=3000)
         elif name == "3-D positions":
-            positions = [
-                mx.zeros((3, 1, 1), dtype=mx.int64) if b == 2 else p
-                for b, p in enumerate(positions)
-            ]
+            # every row a picture row: one batch, and the plan declines it (one among text rows gets its own batch,
+            # test_audit_b480 and test_qsa_rows_by_width_metal)
+            positions = [mx.zeros((3, 1, 1), dtype=mx.int64) for _ in positions]
         elif name == "another cache type":
             caches[5] = object()
         args, attention = _args(packed, positions, caches, masks, **(kw or {}))

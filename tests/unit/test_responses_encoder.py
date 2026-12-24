@@ -12,7 +12,6 @@ def _enc(calls=None):
         format_logprobs=lambda ev: None,
         seal=lambda text: {},
         cancelled=lambda: False,
-        truncated=("length",),
     )
 
 

@@ -13,8 +13,8 @@ from yunshu_gateway.routers import omni
 
 def _engine(talker=True):
     return SimpleNamespace(
-        _model=SimpleNamespace(has_talker=talker),
-        _processor=object(),
+        hf_model=SimpleNamespace(has_talker=talker),
+        processor=object(),
         _batch_runner=object(),
     )
 
@@ -52,7 +52,7 @@ def test_a_loaded_manager_model_with_a_talker_is_used_and_leased():
         [_entry("chat", _engine(talker=False)), _entry("omni", speaking)], leased
     )
     eng = omni._get_omni_engine(reg)
-    assert eng.model is speaking._model and eng._runner is speaking._batch_runner
+    assert eng.model is speaking.hf_model and eng._runner is speaking._batch_runner
 
     async def turn():
         async with eng._lease():
@@ -91,8 +91,8 @@ def test_an_unloaded_model_is_let_go_at_once_and_not_served_again():
         has_talker = True
 
     speaking = _engine()
-    speaking._model = _Model()
-    ref = weakref.ref(speaking._model)
+    speaking.hf_model = _Model()
+    ref = weakref.ref(speaking.hf_model)
     entry = _entry("omni", speaking)
     reg = _registry([entry], [])
     held = omni._get_omni_engine(reg)  # a session may keep the object past the reply

@@ -435,6 +435,7 @@ async function installDiagnostics(
 test("auth, model lifecycle, warmup and request cancellation use the real /v1 API contract", async ({
   page,
 }) => {
+  test.setTimeout(120_000); // one walk through many pages
   const api = createApiFixture();
   await api.attach(page);
   await installRouteSse(page);

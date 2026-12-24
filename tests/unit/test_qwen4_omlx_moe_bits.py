@@ -9,6 +9,7 @@ import pytest
 
 from yunshu_engine.arch.qwen4.family import qwen4_first_module
 from yunshu_engine.arch.qwen4.kernels import omlx_decode as od
+from yunshu_engine.kernels import router_fp32
 
 language = qwen4_first_module("language")
 config = qwen4_first_module("config")
@@ -70,6 +71,7 @@ def block(bits, seed=0):
     nn.quantize(b, class_predicate=pick)
     mx.eval(b.parameters())
     b.eval()
+    router_fp32.install(b)  # as served: every router in fp32
     return b
 
 

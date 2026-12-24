@@ -36,13 +36,23 @@ The sidebar has six sections: Overview, Requests, Diagnostics, Models, Playgroun
 | Logs | The server log ring with level and text filters and a live tail. |
 | Diagnostics | Health checks, host readouts, a support-bundle preview and raw diagnostic data. |
 | Models | Loaded and available models with memory figures; load, unload, warm up, fit checks and idle retention. |
-| Downloads | Download models from Hugging Face with progress, disk-space check and cancel. |
+| Downloads | Download models from Hugging Face with progress, disk-space check, pause, resume and cancel. |
 | Cache | Prefix-cache tiers (memory, warm, SSD) with entries, lifecycle events and clear actions. |
 | Playground | Streaming chat with generation settings, tools, images, token confidence and generated code snippets. |
 | API access | Connection snippets for your server and a catalogue of the routes it registers. |
 | Docs | These pages, searchable from the command palette. |
 | Keys | Named API keys with scopes, expiry and rolling-day quotas, and per-key usage. |
 | Settings | Server address and token, theme and language, every engine setting with its source, CORS and service restart. |
+
+## Loading, unloading and everyday work
+
+- **Loading and unloading.** The dialog lists what the change would cut short. With requests running on a model that has to go, you choose: do it when they finish, or stop them.
+- **Settings per model in the Playground.** "Default for this model" keeps temperature, output limit, thinking and sampling for that model in this browser; a preset or a kept chat still brings its own. The exported conversations file carries them.
+- **Chats stored on the server.** Chat Completions sent with `store: true` are listed in the Playground's history under "Stored on the server", where you can resume or delete them. An admin key sees the chats of every key.
+- **Evaluations.** The verification page has a Quality tab: create an evaluation or start a run from a JSON file, and read which items failed with the expected and the actual answer.
+- **Requests.** Background requests are marked and can be filtered, and a queued one says why it waits.
+- **Diagnostics.** A row that reports a problem offers the place that fixes it. Long waits, requests that fell back to a slower path and memory lent to outside jobs are shown when there are any.
+- **Keys and builds.** After creating the first admin key, one click makes this console use it. A console run from a source checkout says when its build is older than the sources.
 
 ## History and what happens when the engine is down
 

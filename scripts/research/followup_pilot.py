@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 
-PORTS = range(18990, 19000)
+PORTS = range(18990, 18999)
 STAGE_RE = re.compile(
     r"turn stages: ids=(\d+) hit=(\d+) \| standing=([\d.]+) vocab=([\d.]+) add=([\d.]+) "
     r"\(lookup=([\d.]+) plan=([\d.]+) boundaries=([\d.]+) hash=([\d.]+) window=([\d.]+)\) "

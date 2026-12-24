@@ -91,9 +91,14 @@ class ObservedCache(collections.OrderedDict):
         # SPEC-66: an advisory guard (callable key -> bool). Eviction (popitem(last=False))
         # takes the first UNPROTECTED key instead of the front, so the newest checkpoint of an
         # active conversation is the last thing budget eviction takes, not the first. When
-        # every entry is protected the front goes anyway: the eviction loop always makes
-        # progress and memory admission never refuses because of the guard.
+        # every entry is protected the SHORTEST goes (the oldest of equals): the eviction loop
+        # always makes progress, and a long conversation waiting on its sub-agents is not the
+        # one thrown out for being the oldest (B-143).
         self.protect = protect
+        # set while the whole tier is being emptied: the caller's order stands (the newest goes to the writer first)
+        self.draining = False
+        # () -> bool: more entries than the count limit, so the one just stored is already in the table
+        self.over_count = None
         self.last_access_key = None
 
     def move_to_end(self, key, last=True):
@@ -111,18 +116,28 @@ class ObservedCache(collections.OrderedDict):
                 self.move_to_end(key)
         except Exception:
             pass  # the guard is advisory: never break eviction over it
+        self._victim_to_front()
+
+    def _victim_to_front(self) -> None:
+        """The entry eviction takes next: the first unprotected one, else the shortest."""
+        if self.protect is None or self.draining or len(self) < 2:
+            return
+        try:
+            victim = next((k for k in self if not self.protect(k)), None)
+            if victim is None:
+                # not the one just stored when it is in the table (the count pass). The byte pass runs before it is,
+                # and there the last entry is another conversation's
+                over = self.over_count is not None and self.over_count()
+                pool = list(self)[:-1] if over else self
+                victim = min(pool, key=lambda k: len(self[k].token_ids))
+            if victim != next(iter(self)):
+                super().move_to_end(victim, last=False)
+        except Exception:
+            pass  # the guard is advisory: never break eviction over it
 
     def popitem(self, last=True):
-        if not last and self.protect is not None and len(self) > 1:
-            try:
-                first = next(iter(self))
-                for key in self:
-                    if not self.protect(key):
-                        if key != first:
-                            self.move_to_end(key, last=False)
-                        break
-            except Exception:
-                pass  # the guard is advisory: never break eviction over it
+        if not last:
+            self._victim_to_front()
         key, entry = super().popitem(last=last)
         self.observation.event(
             "eviction",

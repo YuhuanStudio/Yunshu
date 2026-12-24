@@ -43,6 +43,7 @@ import numpy as np
 
 from yunshu_engine import engagement, fallbacks, module_cache, settings
 from yunshu_engine.arch.qwen4.kernels.omlx_counters import COUNTERS
+from yunshu_engine.kernels import router_fp32
 from yunshu_engine.kernels.omlx.module_cache import cached_per_module
 
 logger = logging.getLogger(__name__)
@@ -1372,16 +1373,10 @@ METAL_FUNC void omlx_router_softmax_row(
 # selection n alone (every lane returns it), ``write<K>`` stores the top K
 # and their renormalized scores.
 #
-# The generic scan (the FP32 test instantiations) is the per-row launch's: a
+# The logits are fp32 (the router gemv writes its float sums unrounded). A
 # lane's values ascend in expert index, so ">=" keeps the highest index of
-# equal values in the lane and simd_max(index) the highest across lanes. For
-# bf16 the values are bf16 probabilities in [+0, 1] or NaN (never selected),
-# so each packs into a unique key ((bf16 bits + 1) << 16) | expert, 0 for
-# NaN, whose order is that selection order. Each lane keeps its three
-# largest remaining keys, so a selection is one simd_max over the lanes'
-# largest; the selected lane moves on and rescans its keys once its three
-# are used. Key 0 stands for the per-row launch's -inf / NE when nothing is
-# left.
+# equal values in the lane and simd_max(index) the highest across lanes.
+# Key NE stands for "nothing left".
 _TOPK_SELECT_HEADER = (
     _SOFTMAX_ROW_HEADER
     + """
@@ -1426,9 +1421,9 @@ struct omlx_router_topk {
     return i;
   }
 
-  template <int K>
+  template <int K, typename S>
   static METAL_FUNC void write(
-      const device T* logits, uint lane, device uint32_t* indices, device T* scores) {
+      const device T* logits, uint lane, device uint32_t* indices, device S* scores) {
     float vals[PER];
     omlx_router_softmax_row<T, NE>(logits, lane, vals);
     bool taken[PER];
@@ -1440,88 +1435,7 @@ struct omlx_router_topk {
     for (int j = 0; j < K; ++j) {
       select(vals, taken, lane, sel_p[j], sel_i[j]);
     }
-    omlx_router_topk_store<T, K>(sel_p, sel_i, lane, indices, scores);
-  }
-};
-
-template <int NE>
-struct omlx_router_topk<bfloat16_t, NE> {
-  enum : uint { PER = uint(NE) / 32 };
-
-  static METAL_FUNC void keys(const device bfloat16_t* logits, uint lane, thread uint* key) {
-    float vals[PER];
-    omlx_router_softmax_row<bfloat16_t, NE>(logits, lane, vals);
-    for (uint k = 0; k < PER; ++k) {
-      const uint expert = ((k / 4) * 32 + lane) * 4 + (k % 4);
-      key[k] = metal::isnan(vals[k])
-          ? 0u
-          : ((((as_type<uint>(vals[k]) >> 16) + 1u) << 16) | expert);
-    }
-  }
-
-  // The lane's three largest keys below ``below`` in descending order (0:
-  // none left).
-  static METAL_FUNC void top3(thread const uint* key, uint below, thread uint* head) {
-    uint a = 0u, b = 0u, c = 0u;
-    for (uint k = 0; k < PER; ++k) {
-      const uint v = key[k] < below ? key[k] : 0u;
-      const bool ga = v > a, gb = v > b, gc = v > c;
-      c = gb ? b : (gc ? v : c);
-      b = ga ? a : (gb ? v : b);
-      a = ga ? v : a;
-    }
-    head[0] = a;
-    head[1] = b;
-    head[2] = c;
-  }
-
-  // The next selection's key: the largest lane head. Its lane moves to its
-  // next key, refilling its heads below the selection once all three are
-  // taken.
-  static METAL_FUNC uint step(thread const uint* key, thread uint* head, thread int& left) {
-    const uint sel = simd_max(head[0]);
-    if (sel != 0u && head[0] == sel) {
-      head[0] = head[1];
-      head[1] = head[2];
-      head[2] = 0u;
-      if (--left == 0) {
-        top3(key, sel, head);
-        left = 3;
-      }
-    }
-    return sel;
-  }
-
-  static METAL_FUNC uint nth(const device bfloat16_t* logits, uint lane, int n) {
-    uint key[PER];
-    keys(logits, lane, key);
-    uint head[3];
-    top3(key, 0xffffffffu, head);
-    int left = 3;
-    uint sel = 0u;
-    for (int j = 0; j <= n; ++j) {
-      sel = step(key, head, left);
-    }
-    return sel == 0u ? uint(NE) : (sel & 0xffffu);
-  }
-
-  template <int K>
-  static METAL_FUNC void write(
-      const device bfloat16_t* logits, uint lane, device uint32_t* indices,
-      device bfloat16_t* scores) {
-    uint key[PER];
-    keys(logits, lane, key);
-    uint head[3];
-    top3(key, 0xffffffffu, head);
-    int left = 3;
-    float sel_p[K];
-    uint sel_i[K];
-    for (int j = 0; j < K; ++j) {
-      const uint sel = step(key, head, left);
-      sel_p[j] = sel == 0u ? -INFINITY : as_type<float>(((sel >> 16) - 1u) << 16);
-      sel_i[j] = sel == 0u ? uint(NE) : (sel & 0xffffu);
-    }
-    omlx_router_topk_store<bfloat16_t, K>(sel_p, sel_i, lane, indices, scores);
+    omlx_router_topk_store<S, K>(sel_p, sel_i, lane, indices, scores);
   }
 };
 """
@@ -1612,14 +1526,14 @@ _GEMV_SOURCE = """
     float result[1];
     omlx_router_gemv_rows<T, K, 1>(w + size_t(expert) * K, x + m * K, lane, result);
     if (lane == 0) {
-      y[m * N + expert] = static_cast<T>(result[0]);
+      y[m * N + expert] = result[0];
     }
 """
 
 
 def router_gemv(weight):
     """A launcher for ``x @ weight.T`` (a bias-free bf16 or fp16 ``nn.Linear``)
-    on rows of the weight dtype and width K, or None outside the layout it
+    on rows of the weight dtype and width K, the fp32 sums as they are; None outside the layout it
     reproduces.
 
     It runs MLX's one-row gemv arithmetic with one simdgroup per row (MLX
@@ -1658,7 +1572,7 @@ def router_gemv(weight):
             grid=(32, n * rows, 1),
             threadgroup=(32, _GEMV_SIMDGROUPS, 1),
             output_shapes=[(*x.shape[:-1], n)],
-            output_dtypes=[weight.dtype],
+            output_dtypes=[mx.float32],
         )[0]
 
     return launch
@@ -1667,14 +1581,14 @@ def router_gemv(weight):
 def softmax_topk_eligible(logits, max_rows: int = _MAX_ROWS) -> bool:
     """Whether ``softmax_topk_rows`` reproduces the routing of ``logits``
     ([..., NE], 1..``max_rows`` rows), so a launch may run its source:
-    bf16 or fp16 rows of MLX's single-row block softmax with whole simdgroups
+    fp32 rows of MLX's single-row block softmax with whole simdgroups
     (NE % 128 == 0, NE <= 4096)."""
     ne = logits.shape[-1]
     return (
         logits.size // ne <= max_rows
         and ne % 128 == 0
         and ne <= 4096
-        and logits.dtype in (mx.bfloat16, mx.float16)
+        and bool(logits.dtype == mx.float32)
     )
 
 
@@ -1969,7 +1883,7 @@ _GATE_UP_TOPK_HEAD = r"""
     const auto scores = scores_row;
     const auto y = y_row;
     if (b == 0 && simd_gid == 1) {
-      omlx_router_topk<T, NE>::template write<TOPK>(logits, simd_lid, indices, scores);
+      omlx_router_topk<float, NE>::template write<TOPK>(logits, simd_lid, indices, scores);
       return;
     }
 """
@@ -1985,7 +1899,8 @@ _GATE_UP_TOPK_UNSHARED = r"""
 
 
 _GATE_UP_TOPK_ROUTED = _GATE_UP_ROUTED.replace(
-    "size_t(rhs[slot])", "size_t(omlx_router_topk<T, NE>::nth(logits, simd_lid, slot))"
+    "size_t(rhs[slot])",
+    "size_t(omlx_router_topk<float, NE>::nth(logits, simd_lid, slot))",
 )
 
 
@@ -2253,7 +2168,7 @@ def _fold_blockers(block) -> str:
             )
         )
     router = block.get("gate")
-    if not _is_expert_class(router, nn.Linear):
+    if router_fp32.stock_class(router) is not nn.Linear:
         out.append(f"router gate class {type(router).__name__} is not nn.Linear")
     elif "bias" in router:
         out.append("router gate has a bias term")
@@ -2320,7 +2235,7 @@ def _build_plan_unrecorded(block) -> _Plan | None:
     gate = block.get("gate")
     router_logits = None
     if (
-        _is_expert_class(gate, nn.Linear)
+        router_fp32.stock_class(gate) is nn.Linear
         and "bias" not in gate
         and gate["weight"].shape[-1] == hidden
         and gate["weight"].dtype == dtype
@@ -2600,24 +2515,22 @@ def routed_window(plan: _Plan, x, indices, scores):
     return _window_down(plan, h, indices, scores)
 
 
-def _window_routing(logits, top_k: int):
-    """Top-k experts and renormalized scores of each row's router ``logits`` ([M, NE], bf16/fp16), with the
-    one-token fused router's arithmetic (``omlx_router_topk``): MLX's precise softmax rounded to the logits dtype,
-    the selection ordered by (rounded probability, expert index) so equal probabilities resolve to the highest
-    index, and the selected probabilities summed in selection order in fp32 and renormalized."""
-    ne = logits.shape[-1]
-    probs = mx.softmax(logits, axis=-1, precise=True).astype(mx.float32)
-    # a bf16/fp16 probability in [0, 1] orders like its fp32 bits shifted right by 13 (the low bits are zero);
-    # (bits, expert) packed in one uint32 key is unique, so the sort is the per-row launch's selection order
-    key = (mx.view(probs, mx.uint32) >> 13) * ne + mx.arange(ne, dtype=mx.uint32)
-    order = mx.argsort(key, axis=-1)[..., ::-1][..., :top_k]
+def _window_routing(logits, top_k: int, dtype):
+    """Top-k experts and renormalized scores of each row's fp32 router ``logits`` ([M, NE]), with the one-token
+    fused router's selection (``omlx_router_topk``): MLX's precise softmax, ordered by (probability, expert index)
+    so equal probabilities resolve to the highest index, the selected probabilities summed in selection order and
+    renormalized; scores in the experts' ``dtype``."""
+    probs = mx.softmax(logits, axis=-1, precise=True)
+    order = mx.argsort(probs, axis=-1)[..., ::-1][
+        ..., :top_k
+    ]  # stable: ties end up highest index first
     picks = order.astype(mx.uint32)
     vals = mx.take_along_axis(probs, order, axis=-1)
     total = vals[..., 0]
     for j in range(1, top_k):
         total = total + vals[..., j]
     scores = vals * (1.0 / total)[..., None]
-    return picks, scores.astype(logits.dtype)
+    return picks, scores.astype(dtype)
 
 
 def verify_window_plan(block, x) -> _Plan | None:
@@ -2662,7 +2575,7 @@ def verify_moe(block, x):
             h, indices, scores = _gate_up_topk(plan, x, logits)
             y = _window_down(plan, h, indices, scores)
         else:
-            indices, scores = _window_routing(logits, plan.top_k)
+            indices, scores = _window_routing(logits, plan.top_k, plan.dtype)
             y = routed_window(plan, x, indices, scores)
         engagement.count("qwen4_omlx_moe_window")
         COUNTERS.window_moe(int(x.size // x.shape[-1]))

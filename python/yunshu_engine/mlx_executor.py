@@ -49,6 +49,11 @@ def generation_stream() -> "mx.Stream":
 
 def _init_mlx_thread() -> None:
     """Create the stream on the executor thread, before any closure runs."""
+    # MLX reads this switch once, before its first GPU operation, whichever model that belongs to: a speech or embedding
+    # model loaded before the first language model fixed it at MLX's own default for the whole process
+    from .mlx_env import apply_int8_qmm
+
+    apply_int8_qmm()
     logger.info(
         f"MLX executor thread initialized: generation_stream = {generation_stream()}"
     )

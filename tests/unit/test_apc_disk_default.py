@@ -101,3 +101,19 @@ def test_explicit_false_switches_the_disk_tier_off(monkeypatch, tmp_path):
     assert paths.apc_dir() is None
     monkeypatch.setenv("YUNSHU_APC_DISK", "true")  # control: "true" keeps the tier
     assert paths.apc_dir() is not None
+
+
+def test_untruncated_yarn_selects_its_own_namespace(tmp_path):
+    """(H98 R3) States saved with the rounded frequencies are not restored; every other
+    checkpoint keeps its namespace."""
+    from yunshu_engine.engine import Engine
+
+    (tmp_path / "config.json").write_text("{}")
+    (tmp_path / "model.safetensors").write_bytes(b"x")
+    eng = Engine.__new__(Engine)
+    eng._model_path = str(tmp_path)
+    plain = eng._apc_disk_namespace()
+    eng._yarn_untruncated = False
+    assert eng._apc_disk_namespace() == plain
+    eng._yarn_untruncated = True
+    assert eng._apc_disk_namespace() != plain

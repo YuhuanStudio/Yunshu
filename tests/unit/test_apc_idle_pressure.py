@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from yunshu_engine.batch_runner import BatchRunner
+from yunshu_engine.memory_admission import HostMemory
 
 
 def _runner(short, *, jobs=None, pending=()):
@@ -15,7 +16,7 @@ def _runner(short, *, jobs=None, pending=()):
     r = BatchRunner.__new__(BatchRunner)
     r.memory_gate = SimpleNamespace(
         pressure_shortfall=lambda: short,
-        host=lambda: SimpleNamespace(available=64 << 30),
+        host=lambda: HostMemory(128 << 30, 64 << 30, 0),
         shed_bytes=0,
     )
     r.apc_manager = SimpleNamespace()
@@ -47,14 +48,14 @@ def test_an_idle_runner_stops_shedding_when_it_does_not_help(gives_back, sheds):
     """``gives_back``: how much of each shed shows up as available memory (the host's warning level keeps asking)."""
     r, submitted = _runner(4 << 30)
     gate = r.memory_gate
-    state = SimpleNamespace(available=64 << 30)
-    gate.host = lambda: state
+    available = [64 << 30]
+    gate.host = lambda: HostMemory(128 << 30, available[0], 0)
     for _ in range(6):
         before = len(submitted)
         r._idle_pressure_check()
         if len(submitted) > before:  # the MLX thread sheds one entry
             gate.shed_bytes += 1 << 30
-            state.available += int(gives_back * (1 << 30))
+            available[0] += int(gives_back * (1 << 30))
     assert len(submitted) == sheds
 
 

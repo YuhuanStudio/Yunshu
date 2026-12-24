@@ -141,7 +141,10 @@ export function observe(
             push("model.failed", m.id, { model: name });
         }
         if (after.load_error && !before.load_error)
-          push("model.failed", "engine", { model: after.load_error });
+          push("model.failed", "engine", {
+            // the model, not the engine's sentence about it
+            model: nameOf(after.models.find((m) => m.error)?.id ?? "Yunshu"),
+          });
       }
     }
   }
@@ -224,9 +227,7 @@ export interface NotifGroup {
   unread: boolean;
 }
 /** The list as groups, newest group first (the list is newest first). */
-export function groupNotifications(
-  list: readonly NotifRecord[],
-): NotifGroup[] {
+export function groupNotifications(list: readonly NotifRecord[]): NotifGroup[] {
   const groups = new Map<string, NotifGroup>();
   for (const n of list) {
     const key = groupKey(n);

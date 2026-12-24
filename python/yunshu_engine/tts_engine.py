@@ -39,16 +39,14 @@ from .types import EngineConfig
 TTS_DEFAULT_MAX_TOKENS = 4096
 
 
-def _tts_default_max_tokens(model_path: str, gen_params) -> int | None:
-    """The ``max_tokens`` to pass to a TTS ``generate()``, or None to pass nothing.
-
-    Only a model whose ``max_tokens`` default is None is touched (the upstream default
-    would then be 2048 or the checkpoint's own setting): an int default is already the
-    effective value, and other TTS models keep their own limits. A checkpoint that sets
-    ``max_new_tokens`` / ``max_tokens`` in generation_config.json keeps it (upstream reads
-    it when None)."""
+def _tts_default_max_tokens(model_path: str, gen_params, text: str = "") -> int | None:
+    """The ``max_tokens`` to pass to a TTS ``generate()`` for a request that names none, or None to
+    pass nothing. It follows the text's length (16 per character, generous: the model stops at its
+    own end of speech), never below 4096 nor the model's own default, so long text is not cut at a
+    model's small number (ArkTTS 512). A checkpoint that sets ``max_new_tokens`` / ``max_tokens`` in
+    generation_config.json keeps it (upstream reads it when None)."""
     param = gen_params.get("max_tokens")
-    if param is None or param.default is not None:
+    if param is None:
         return None
     try:
         import json as _json
@@ -64,7 +62,21 @@ def _tts_default_max_tokens(model_path: str, gen_params) -> int | None:
                 return None
     except Exception:  # noqa: BLE001 - unreadable config: use our default
         pass
-    return TTS_DEFAULT_MAX_TOKENS
+    own = param.default if isinstance(param.default, int) else 0
+    floor = max(own, TTS_DEFAULT_MAX_TOKENS)
+    return max(floor, min(32768, 16 * len(text)))
+
+
+def _hit_limit(result: Any, limit: int | None) -> bool:
+    """A segment that used every token it was allowed was cut, not finished."""
+    used = getattr(result, "token_count", None)
+    return bool(limit and isinstance(used, int) and used >= limit)
+
+
+class SpeechWav(bytes):
+    """A WAV reply that knows whether the model ran out of tokens before the text ended."""
+
+    cut: bool = False
 
 
 # ── Voice catalogue ───────────────────────────────────────────────────────────
@@ -295,18 +307,60 @@ class TTSEngine(ModalityEngine):
             lock = self._codec_lock = asyncio.Lock()
         return lock
 
-    def _resolve_voice(self, voice: str | None) -> str | None:
-        """A model with local voice packs (Kokoro) takes a pack name: an OpenAI name maps to its pack and an unknown
-        name is the caller's error (400), not a missing-file 500 from the pipeline."""
+    _SAMPLING = ("temperature", "top_k", "top_p", "repetition_penalty", "max_tokens")
+
+    def check_options(self, **options: Any) -> None:
+        """ValueError for a sampling option the client set that this model's ``generate`` does not have: upstream
+        swallows it in ``**kwargs``, so the client changed a control and heard no difference."""
+        import inspect
+
+        if self._model is None:
+            return
+        have = inspect.signature(self._model.generate).parameters
+        ignored = [
+            name
+            for name in self._SAMPLING
+            if options.get(name) is not None and name not in have
+        ]
+        if ignored:
+            raise ValueError(
+                f"{self.model_name} has no {', '.join(ignored)}: leave it out"
+            )
+
+    def _speakers(self) -> list[str]:
+        model = self._model
+        got = getattr(model, "supported_speakers", None)
+        return [str(v) for v in got] if isinstance(got, (list, tuple)) else []
+
+    def _voice_packs(self) -> list[str]:
         root = getattr(self, "_model_path", "") or ""
         packs = _os.path.join(root, "voices")
-        if not voice or not root or "," in voice or not _os.path.isdir(packs):
-            return voice
-        have = {
+        if not root or not _os.path.isdir(packs):
+            return []
+        return sorted(
             f[: -len(".safetensors")]
             for f in _os.listdir(packs)
             if f.endswith(".safetensors")
-        }
+        )
+
+    def _resolve_voice(self, voice: str | None) -> str | None:
+        """A model with local voice packs (Kokoro) takes a pack name: an OpenAI name maps to its pack and an unknown
+        name is the caller's error (400), not a missing-file 500 from the pipeline."""
+        if not voice or "," in voice:
+            return voice
+        speakers = self._speakers()
+        if speakers and not self._voice_packs():
+            # a model with named speakers (Qwen3-TTS CustomVoice): OpenAI's voice names mean "any", so its first one
+            if voice.lower() in {v.lower() for v in speakers}:
+                return voice
+            if voice.lower() in self.OPENAI_VOICE_ALIASES:
+                return speakers[0]
+            raise ValueError(
+                f"unknown voice {voice!r}; available: {', '.join(speakers)}"
+            )
+        have = set(self._voice_packs())
+        if not have:
+            return voice
         if voice in have:
             return voice
         alias = self.OPENAI_VOICE_ALIASES.get(voice.lower())
@@ -388,11 +442,12 @@ class TTSEngine(ModalityEngine):
         if temperature is not None and "temperature" in gen_params:
             gen_kwargs["temperature"] = temperature
         _max_tokens = _tts_default_max_tokens(
-            getattr(self, "_model_path", ""), gen_params
+            getattr(self, "_model_path", ""), gen_params, text
         )
         if _max_tokens is not None and not traits.own_token_limit:
             gen_kwargs["max_tokens"] = _max_tokens
-        gen_kwargs.update(kwargs)
+        self.check_options(temperature=temperature, **kwargs)
+        gen_kwargs.update({k: v for k, v in kwargs.items() if v is not None})
         set_language(gen_kwargs, gen_params, voice, text)
         await self.prepare_language(
             text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
@@ -442,11 +497,13 @@ class TTSEngine(ModalityEngine):
                 results = model.generate(**gen_kwargs)
             sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
             audio_chunks = []
+            cut = False
             for result in results:
                 if cancel_flag.is_set():
                     raise asyncio.CancelledError("speech synthesis cancelled")
                 if result is not None:
                     audio_chunks.append(np.array(result.audio))
+                    cut = cut or _hit_limit(result, gen_kwargs.get("max_tokens"))
                 yield
             if not audio_chunks:
                 raise RuntimeError("TTS model produced no audio output")
@@ -456,7 +513,9 @@ class TTSEngine(ModalityEngine):
             # playback rate (speed>1 → fewer samples = faster) instead of ignoring it.
             if speed != 1.0 and "speed" not in gen_kwargs:
                 audio = _resample_for_speed(audio, speed)
-            return audio_to_wav_bytes(audio, int(sample_rate))
+            wav = SpeechWav(audio_to_wav_bytes(audio, int(sample_rate)))
+            wav.cut = cut
+            return wav
 
         def _synthesize_sync(cancel_flag) -> bytes:
             gen = _synthesize_steps(cancel_flag)
@@ -556,11 +615,12 @@ class TTSEngine(ModalityEngine):
         if temperature is not None and "temperature" in gen_params:
             gen_kwargs["temperature"] = temperature
         _max_tokens = _tts_default_max_tokens(
-            getattr(self, "_model_path", ""), gen_params
+            getattr(self, "_model_path", ""), gen_params, text
         )
         if _max_tokens is not None and not traits.own_token_limit:
             gen_kwargs["max_tokens"] = _max_tokens
-        gen_kwargs.update(kwargs)
+        self.check_options(temperature=temperature, **kwargs)
+        gen_kwargs.update({k: v for k, v in kwargs.items() if v is not None})
         set_language(gen_kwargs, gen_params, voice, text)
         await self.prepare_language(
             text, voice, kwargs.get("language"), gen_kwargs.get("lang_code")
@@ -620,6 +680,8 @@ class TTSEngine(ModalityEngine):
             result = next(_state["iter"], None)
             if result is None:
                 return None
+            if _hit_limit(result, gen_kwargs.get("max_tokens")):
+                _state["cut"] = True
             audio = np.array(result.audio).flatten()
             # a stream may end on an empty chunk (Orpheus, CSM): nothing to resample
             if speed != 1.0 and "speed" not in gen_kwargs and audio.size:
@@ -677,7 +739,12 @@ class TTSEngine(ModalityEngine):
             if not _produced and not _cancelled():
                 # synthesize() raises here: a stream must not end "successfully" with no audio at all
                 raise RuntimeError("TTS model produced no audio output")
-            yield {"audio": b"", "text": "", "is_final": True}
+            yield {
+                "audio": b"",
+                "text": "",
+                "is_final": True,
+                "cut": bool(_state.get("cut")),
+            }
         except Exception as e:
             logger.error(f"TTS stream error: {e}", exc_info=True)
             # An ERROR-tagged terminal chunk (is_final=True), not a bare end: the route surfaces
@@ -747,7 +814,7 @@ class TTSEngine(ModalityEngine):
             model_voices = getattr(self._model, "voices", None)
             if isinstance(model_voices, (list, tuple)) and model_voices:
                 return list(model_voices)
-        return list(DEFAULT_VOICES)
+        return self._speakers() or self._voice_packs() or list(DEFAULT_VOICES)
 
     def get_stats(self) -> dict:
         with self._stats_lock:

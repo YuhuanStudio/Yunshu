@@ -224,7 +224,8 @@ async def _prepare_message(
     # is set, so we inject a system instruction telling the model to
     # wrap its reasoning. Native-thinking models (Qwen3 etc.) ignore the
     # added hint because their template emits <think> tokens regardless.
-    ad.apply_thinking_mode(registry, messages, req)
+    if not req._answer_only:  # its grammar would have the summary open with reasoning
+        ad.apply_thinking_mode(registry, messages, req)
 
     messages = ad.plan_tool_prompt(req, messages)
 
@@ -522,14 +523,21 @@ def _open_stream(
             ad.cacheable_prefix_token_count(getattr(req, "_prompt_cache_plan", None)),
         )
 
-    enc = AnthropicEncoder(message_id=message_id, model=req.model, cache_split=_split)
+    from ..anthropic_client_tools import toolset_members
+
+    enc = AnthropicEncoder(
+        message_id=message_id,
+        model=req.model,
+        cache_split=_split,
+        toolsets=toolset_members(req.tools),
+    )
     events = OutputEvents(
         engine.generate_stream(
             prompt=messages, **to_engine_kwargs(creq, cancel_event=cancel_event)
         ),
         tool_streamer=_tool_streamer if has_tools else None,
         want_logprobs=bool(req.logprobs),
-        drop_tool_calls=suppress,
+        drop_tool_calls=suppress or bool(req._answer_only),
     )
 
     def _close() -> None:

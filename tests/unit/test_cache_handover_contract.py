@@ -160,15 +160,8 @@ def restore_clone(env, entry):
     return {"entry": lambda: contents(entry)}, {"row a": a, "row b": b}
 
 
-def restore_shared(env, entry):
-    """The same with YUNSHU_SHARED_PREFIX: the rows read the entry's K/V without a copy."""
-    settings.set_override("YUNSHU_SHARED_PREFIX", True)
-    return restore_clone(env, entry)
-
-
-def ssd_promotion(env, loaded, shared=False):
-    """An SSD hit: the loaded cache goes to the row, a copy (shared prefix: the loaded entry itself) stays in RAM."""
-    settings.set_override("YUNSHU_SHARED_PREFIX", shared)
+def ssd_promotion(env, loaded):
+    """An SSD hit: the loaded cache goes to the row, a copy stays in RAM."""
     token = apm._DISK_RESTORE.set([None])
     try:
         for c in loaded:
@@ -179,10 +172,6 @@ def ssd_promotion(env, loaded, shared=False):
     finally:
         apm._DISK_RESTORE.reset(token)
     return {"entry": lambda: contents(stored)}, {"row": loaded}
-
-
-def ssd_promotion_shared(env, loaded):
-    return ssd_promotion(env, loaded, shared=True)
 
 
 def ram_lookup(env, live):
@@ -619,7 +608,7 @@ def decode_slot(env, live):
 HANDOVERS = {
     f.__name__: f
     for f in (
-        store_clone, restore_clone, restore_shared, ssd_promotion, ssd_promotion_shared, ram_lookup, ssd_lookup,
+        store_clone, restore_clone, ssd_promotion, ram_lookup, ssd_lookup,
         deferred_capture, deferred_capture_head, deferred_store, deferred_store_over_budget, queued_write, inflight_serve, adoption, adoption_retracted,
         reference_snapshot, reference_end, reference_join, reference_quantized, standing_copy, standing_own, restore_point, merge_rows,
         warm_demotion, anchor_views, replay_block, quantized_join, quantized_join_q4, int8_resume, decode_slot,
@@ -628,7 +617,7 @@ HANDOVERS = {
 
 INT8 = {"int8", "int8-dequant"}
 PLAIN = {"kv", "kv-spare"}
-SPLIT = {"qsa-tail", "qsa-shared"}
+SPLIT = {"qsa-tail"}
 NESTED = {"list-ring-kv", "list-ring-pool", "list-arrays-kv", "tuple-arrays-kv"}
 HYBRID = {"hybrid", "hybrid-spare", "hybrid-qsa"}
 REFERENCE = {*PLAIN, "arrays", "qsa", "qsa-spare", "hyv4-spare", *HYBRID}
@@ -656,7 +645,7 @@ DECLINES: dict[str, set[str]] = {
     "deferred_store_over_budget": INT8,
     "adoption": NO_ROOM,
     "adoption_retracted": NO_ROOM,
-    "reference_snapshot": _only(*REFERENCE, *SPLIT, *INT8),
+    "reference_snapshot": _only(*REFERENCE, *INT8),
     "reference_end": _only(*REFERENCE),
     "reference_join": _only(*REFERENCE),
     "reference_quantized": _only(*PLAIN),
@@ -679,13 +668,7 @@ RAM_ONLY = INT8
 # Known defects, each with its finding. Strict: the fix must delete the kinds it repairs.
 M1 = "SPEC-67 M1: a row served from an in-flight write shares state lists and array objects with the writer and the next row"
 M2 = "SPEC-67 M2: the SSD writer reads the very cells an adopted tip's row steps"
-KNOWN_DEFECTS: list[tuple[str, set[str], str]] = [
-    (
-        "reference_snapshot",
-        SPLIT,
-        "apc_reference.snapshot aliases the QSA tail buffer, which the row rewrites after a merge (no engine caller)",
-    ),
-]
+KNOWN_DEFECTS: list[tuple[str, set[str], str]] = []
 KNOWN = {(h, k): why for h, kinds, why in KNOWN_DEFECTS for k in kinds}
 
 
@@ -742,12 +725,10 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:SpillDiskStore._write_payload_impl": "queued_write",
     "apc_manager:SpillDiskStore.write_now": "queued_write",
     "apc_manager:YunshuAPCManager._apply_inflight_serve": "inflight_serve",
-    "apc_manager:YunshuAPCManager._bill_shared_restores.restore_bytes": READS,
     "apc_manager:YunshuAPCManager._covered_elsewhere": READS,
     "apc_manager:YunshuAPCManager._drain_unpersisted_locked": "ram_lookup",
     "apc_manager:YunshuAPCManager._drop_anchor": DROPS,
     "apc_manager:YunshuAPCManager._hand_off": "queued_write",
-    "apc_manager:YunshuAPCManager._persist_behind": "ram_lookup",
     "apc_manager:YunshuAPCManager._queue_before_adoption": "adoption",
     "apc_manager:SpillDiskStore._serve_capture": "inflight_serve",
     "apc_manager:_owned_cells": "queued_write",
@@ -764,11 +745,11 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager._try_adopt_exact_entry": "adoption",
     "apc_manager:YunshuAPCManager.admission_diagnostic": READS,
     "apc_manager:YunshuAPCManager.adoptable_protected_prefix": READS,
+    "apc_manager:YunshuAPCManager._count_locked": READS,
     "apc_manager:YunshuAPCManager.anchor_bytes": READS,
     "apc_manager:YunshuAPCManager.cache_overview": READS,
     "apc_manager:YunshuAPCManager.console_snapshot": READS,
     "apc_manager:YunshuAPCManager.probe_exact_length": READS,
-    "apc_manager:YunshuAPCManager.probe_shared_prefix": READS,
     "apc_manager:YunshuAPCManager.shed_ram": DROPS,
     "apc_manager:YunshuAPCManager.stored_donor": "anchor_views",
     "apc_manager:_Coordinator.merge_rows": "merge_rows",
