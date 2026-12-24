@@ -32,6 +32,7 @@ from yunshu_engine.round_driver.batch import KVPlan, Slots, attend
 class MTPHead:
     """Upstream ``Qwen3_5MTPDraftModel`` weights, driven per row."""
 
+    shared_buffers = True  # see ``DecodeSet.shared_buffers``
     republishes_slots = True  # joining the decode batch copies the head's rows into its slots and drops the row's own
 
     def __init__(self, drafter: Any, language_model: Any, logits_fn):

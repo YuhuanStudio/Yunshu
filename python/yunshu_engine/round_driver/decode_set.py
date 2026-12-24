@@ -27,6 +27,9 @@ class DecodeSet:
     # True only for the packed Qwen3.5 slot set: its rows decode in shared slot buffers, joining copies the prefill caches into
     # them (the row's own buffers are then free to keep) and a finished row needs ``cut_out`` before its reply is stored
     packed_slot_rows: bool = False
+    # True where the rows' K/V lies in buffers all rows of the set share (``Slots``): a write for one that fails half way
+    # may have spoiled those of the others. False: each row has its own caches
+    shared_buffers: bool = False
     # the dicts keyed by ``id(row)`` a row takes along when it goes on in another set (``hand_over``)
     ROW_STATE: tuple[str, ...] = ()
 

@@ -582,3 +582,40 @@ def test_a_row_whose_move_failed_and_cannot_be_read_again_is_gone(kinds, monkeyp
     with pytest.raises(RuntimeError):
         a.hand_over("moves", b)
     assert not b.recovery.paused and row not in [*a.rows, *b.rows]
+
+
+@pytest.mark.parametrize("name", ["generic", "flash", "flash-head", "flash-dflash", "qwen35-dflash"])  # fmt: skip
+@pytest.mark.parametrize("end", ["cut", "take"])
+def test_where_each_row_has_its_own_caches_a_refused_move_touches_nobody_else(
+    kinds, name, end, monkeypatch
+):
+    """Qwen4's set: the rows beside it read no prompt again, and a speech row among them goes on."""
+    a, b, _ = _at(kinds(name), 5)
+    assert not a.batch.shared_buffers
+    for d, h in ((a, "here"), (b, "there")):
+        monkeypatch.setattr(next(r for r in d.rows if r.req.handle == h), "speech_tap", object())  # fmt: skip
+
+    def boom(*x, **k):
+        raise RuntimeError(REFUSED)
+
+    with monkeypatch.context() as m:
+        if end == "cut":
+            m.setattr(type(a.batch), "hand_over", boom)
+        else:
+            m.setattr(type(b.batch), "take", boom)
+        with pytest.raises(RuntimeError):
+            a.hand_over("moves", b)
+    others = {r.req.handle: r for d in (a, b) for r in d.rows}
+    before = {h: r.generated for h, r in others.items()}
+    assert before.keys() == {"here", "there"}
+    for d in (a, b):
+        for _ in range(3):
+            d.step()
+        assert not d.failed
+    assert all(r.restarts == 0 and r.generated > before[h] for h, r in others.items())
+
+
+@pytest.mark.parametrize("name", ["dense", "qwen35-mtp", "qwen35-off"])
+def test_sets_with_shared_buffers_say_so(kinds, name):
+    d = kinds(name).driver()
+    assert d.batch.shared_buffers and (d.head is None or d.head.shared_buffers)

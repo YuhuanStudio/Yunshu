@@ -37,6 +37,7 @@ class DecodeBatch(DecodeSet):
     """The decoding rows of one target model (see the module docstring)."""
 
     packed_slot_rows = True
+    shared_buffers = True
 
     def __init__(
         self, language_model: Any, kv_format: str = "bf16", verifier: Any = None

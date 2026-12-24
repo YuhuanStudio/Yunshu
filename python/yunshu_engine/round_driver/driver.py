@@ -2679,11 +2679,15 @@ class RoundDriver:
     def _writing(self) -> Iterator[None]:
         """Rows are being written into the shared set (the batch, the head) by the code inside, up to the evaluation that
         settles it. If anything raises, nothing of the set is used any more (``_clean_set``): a row may be in it with half
-        its layers, and a write that failed was made into the buffers of the rows beside it."""
+        its layers, and a write that failed was made into the buffers of the rows beside it. Where every row has its own
+        caches the others are not touched: the row alone is out."""
         try:
             yield
         except BaseException:
-            self._half_written = True
+            self._half_written = self._half_written or any(
+                part is not None and part.shared_buffers
+                for part in (self.batch, self.head)
+            )
             raise
 
     def _clean_set(self) -> None:
