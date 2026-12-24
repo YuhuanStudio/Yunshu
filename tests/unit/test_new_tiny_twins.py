@@ -20,8 +20,8 @@ from yunshu_verify import paths  # noqa: E402
 # twin: (the driver layer it must be served by, whether it takes a picture)
 TWINS = {
     "qwen35_moe": ("qwen3_5", True),
-    "gemma3": ("dense", False),
-    "idefics3": ("generic", True),
+    "gemma3": ("generic", False),
+    "idefics3": ("dense", True),
 }
 
 
