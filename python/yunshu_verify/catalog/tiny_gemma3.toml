@@ -1,0 +1,11 @@
+# Tiny random-weight checkpoint of Gemma 3 text (T1), built by `python -m yunshu_verify.tinyckpt build gemma3`.
+[[model]]
+id = "tiny-gemma3"
+name = "tiny Gemma 3 text (random weights)"
+engine = "LLM"
+family = "gemma3_text"
+devices = ["m3", "m5"]
+dir = "tiny/gemma3"
+traits = ["chat", "text_engine", "tiny", "apc_prefix", "layer_generic", "generic_layer"]
+mem_gb = 2
+note = "T1: the real classes and tensor layout (tinyckpt.py); structural identity checks, never quality or speed"

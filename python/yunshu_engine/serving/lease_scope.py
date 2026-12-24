@@ -67,6 +67,10 @@ class LeaseScope:
         for entry in entries:
             entry.leases = max(0, entry.leases - 1)
             entry.holders.remove(self)
+        # The request's context outlives it (a job kept for the reply cache, a cancelled asyncio timer), and with it this
+        # object; ``gone`` holds the whole request, a body with pictures included. The answer no longer changes.
+        left = bool(self.gone())
+        self.gone = lambda: left
 
 
 @contextlib.contextmanager
