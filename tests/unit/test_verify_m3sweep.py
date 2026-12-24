@@ -20,23 +20,23 @@ use_harness()
 
 from yunshu_verify import m3sweep as m  # noqa: E402
 
-# The argv of each key's job as the retired scripts/dev/m3sweep built it (its dry-run plan, before deletion):
+# The argv of each key's job as the retired scripts/dev/m3sweep built it, on the checkpoints that stay (B-577) (its dry-run plan, before deletion):
 # the kind and arguments after the script, with the --out path removed. Local checkpoint paths.
 GOLDEN = {
     "env": "env --sync",
-    "wire-q25-3b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
+    "wire-q25-3b": f"wire --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit",
     "wire-q35-08b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
     "wire-q35-9b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-9B-MLX-4bit",
-    "routes": f"routes --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit --multi {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --multi {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
-    "omni-gemma": f"omni --mode small --model {_vpaths.MODELS_PRIMARY}/gemma-4-e2b-it-4bit --tts {_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --asr {_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16",
+    "routes": f"routes --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit --multi {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --multi {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit",
+    "omni-gemma": f"omni --mode small --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit --tts {_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --asr {_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16",
     "routes-speech": f"routes --media tts={_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --media asr={_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16 --media translate={_vpaths.MODELS_PRIMARY}/whisper-large-v3-mlx",
     "routes-ocr": f"routes --media ocr={_vpaths.MODELS_PRIMARY}/GLM-OCR-bf16",
     "routes-image": f"routes --media image={_vpaths.MODELS_PRIMARY}/Z-Image-Turbo-MLX-4bit",
     "routes-embed": f"routes --media embed={_vpaths.MODELS_PRIMARY}/Qwen3-Embedding-0.6B",
     "routes-embed2": f"routes --media embed2={_vpaths.MODELS_PRIMARY}/google/embeddinggemma-2",
-    "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-2B-MLX-bf16",
-    "agent-q25-3b": f"agent --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
-    "units": f"units --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
+    "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
+    "agent-q25-3b": f"agent --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit",
+    "units": f"units --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
 }  # fmt: skip
 
 
@@ -68,7 +68,7 @@ def test_omni_plan_has_the_job_with_its_memory_declared():
     ns = jobs.build_parser().parse_args(m.local_argv("omni-gemma", "o.json")[2:])
     assert (
         ns.mode == "small"
-        and ns.model.endswith("gemma-4-e2b-it-4bit")
+        and ns.model.endswith("mlx-community/gemma-4-e4b-it-4bit")
         and len(ns.asr) == 1
     )
     assert m.PLAN["omni-gemma"][2] == 14

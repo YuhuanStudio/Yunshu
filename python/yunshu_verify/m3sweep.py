@@ -44,20 +44,26 @@ ROUTE_KEYS = (
 )
 
 # key -> (job kind, checkpoints under MODELS, declared GB (the old queue's admission; the helper lane has none), timeout min).
-# The 14 keys of the retired scripts/dev/m3sweep, unchanged; legacy:m3sweep.<key> in sources/legacy.py reads this dict.
+# The 14 keys of the retired scripts/dev/m3sweep (their names keep the retired checkpoints: q25-3b is now the second
+# model family, Gemma 4 E4B, and q35-2b the 0.8B; B-577); legacy:m3sweep.<key> in sources/legacy.py reads this dict.
 PLAN = {
     "env": ("env", [], 1, 20),
-    "wire-q25-3b": ("wire", ["Qwen2.5-3B-Instruct-4bit"], 6, 30),
+    "wire-q25-3b": ("wire", ["mlx-community/gemma-4-e4b-it-4bit"], 8, 30),
     "wire-q35-08b": ("wire", ["Qwen3.5-0.8B-MLX-bf16"], 5, 25),
     "wire-q35-9b": ("wire", ["Qwen3.5-9B-MLX-4bit"], 12, 40),
     # one job, servers one after the other (the lane has three ports for them: 18994-18996)
-    "routes": ("routes", ["Qwen3.5-0.8B-MLX-bf16", "Qwen2.5-3B-Instruct-4bit"], 14, 45),
+    "routes": (
+        "routes",
+        ["Qwen3.5-0.8B-MLX-bf16", "mlx-community/gemma-4-e4b-it-4bit"],
+        16,
+        45,
+    ),
     # input omni on a real server: Gemma 4 E2B (audio / image / video in), then Gemma + ASR + TTS
     # for the Realtime voice cascade; the spoken fixture comes from the TTS (servers one at a time)
     "omni-gemma": (
         "omni",
         [
-            "gemma-4-e2b-it-4bit",
+            "mlx-community/gemma-4-e4b-it-4bit",
             "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
             "Qwen3-ASR-1.7B-bf16",
         ],
@@ -70,11 +76,11 @@ PLAN = {
     "routes-image": ("routes", [], 14, 20),
     "routes-embed": ("routes", [], 6, 20),
     "routes-embed2": ("routes", [], 8, 20),
-    "agent-q35-2b": ("agent", ["Qwen3.5-2B-MLX-bf16"], 8, 35),
-    "agent-q25-3b": ("agent", ["Qwen2.5-3B-Instruct-4bit"], 6, 35),
+    "agent-q35-2b": ("agent", ["Qwen3.5-0.8B-MLX-bf16"], 6, 35),
+    "agent-q25-3b": ("agent", ["mlx-community/gemma-4-e4b-it-4bit"], 8, 35),
     "units": (
         "units",
-        ["Qwen2.5-3B-Instruct-4bit", "Qwen3.5-0.8B-MLX-bf16"],
+        ["mlx-community/gemma-4-e4b-it-4bit", "Qwen3.5-0.8B-MLX-bf16"],
         3,
         20,
     ),
@@ -93,7 +99,7 @@ MEDIA = {
     # EmbeddingGemma 2: text / image / audio / video; its reference is the transformers-only recipe
     "routes-embed2": ["embed2=google/embeddinggemma-2"],
 }
-MULTI = {"routes": ["Qwen3.5-0.8B-MLX-bf16", "Qwen2.5-3B-Instruct-4bit"]}
+MULTI = {"routes": ["Qwen3.5-0.8B-MLX-bf16", "mlx-community/gemma-4-e4b-it-4bit"]}
 STRICT = {
     "agent-q35-2b"
 }  # models that must follow the one-Read-per-turn protocol exactly
@@ -102,16 +108,14 @@ STRICT = {
 M3_MODELS = frozenset(
     {
         "Qwen3.5-0.8B-MLX-bf16",
-        "Qwen3.5-2B-MLX-bf16",
         "Qwen3.5-9B-MLX-4bit",
-        "Qwen2.5-3B-Instruct-4bit",
         "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
         "Qwen3-ASR-1.7B-bf16",
         "GLM-OCR-bf16",
         "Z-Image-Turbo-MLX-4bit",
         "Qwen3-Embedding-0.6B",
         "embeddinggemma-2",
-        "gemma-4-e2b-it-4bit",
+        "gemma-4-e4b-it-4bit",
         "whisper-large-v3-mlx",
     }
 )
