@@ -185,10 +185,6 @@ class TestBatchEndpoint:
 
 
 class TestEmbeddingsEndpoint:
-    @pytest.mark.xfail(
-        strict=True,
-        reason="B-489: a server with only an LLM answers 500, not 404 / 400",
-    )
     def test_embeddings_no_model(self):
         client = _client()
         resp = client.post(
@@ -198,7 +194,9 @@ class TestEmbeddingsEndpoint:
                 "input": "hello world",
             },
         )
-        assert resp.status_code == 404, resp.text
+        # the served model cannot embed: a client error that says so, not a server error
+        assert resp.status_code == 400, resp.text
+        assert "cannot produce embeddings" in resp.text
 
 
 class TestChatLogprobs:
