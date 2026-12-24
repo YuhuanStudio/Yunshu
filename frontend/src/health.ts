@@ -34,6 +34,7 @@ export type HealthCode =
   | "offline"
   | "unauthorized"
   | "servingPaused"
+  | "servingLent"
   | "loadError"
   | "memory"
   | "pressure"
@@ -79,6 +80,18 @@ const grade = (v: number, t: { watch: number; bad: number }) =>
   v >= t.bad ? "bad" : v >= t.watch ? "watch" : null;
 const rank = { bad: 0, watch: 1 } as const;
 
+/** A pause as a reason: "lent" holds a request until serving is back, "paused" refuses it. */
+export function pauseReason(
+  status: EngineStatus,
+): Pick<HealthReason, "code" | "vars"> | null {
+  const p = status.serving_paused;
+  return !p
+    ? null
+    : p.wait_s
+      ? { code: "servingLent", vars: { n: p.waiting ?? 0 } }
+      : { code: "servingPaused", vars: {} };
+}
+
 export function healthVerdict(input: HealthInput): Verdict {
   const { phase, status, now } = input;
   const reasons: HealthReason[] = [];
@@ -92,11 +105,9 @@ export function healthVerdict(input: HealthInput): Verdict {
   if (phase === "offline") add("offline", "bad");
   else if (phase === "unauthorized") add("unauthorized", "watch");
   if (status && phase === "online") {
-    // Every inference request is refused: nothing else on the page may read as healthy.
-    if (status.serving_paused)
-      add("servingPaused", "watch", {
-        reason: status.serving_paused.reason,
-      });
+    // Nothing is loaded and nothing runs: nothing else on the page may read as healthy.
+    const pause = pauseReason(status);
+    if (pause) add(pause.code, "watch", pause.vars);
     if (status.load_error)
       add("loadError", "bad", { error: status.load_error });
     const { active_gb: used, total_gb: total } = status.memory;
@@ -176,6 +187,7 @@ export const HEALTH_TARGET: Record<HealthCode, string> = {
   offline: "settings",
   unauthorized: "settings",
   servingPaused: "models",
+  servingLent: "models",
   loadError: "models",
   memory: "models",
   pressure: "models",

@@ -2,11 +2,9 @@ import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { FishAudioNotice } from "./FishAudioNotice";
 import type { ReactNode } from "react";
 import { StatusIndicator } from "@yuhuanowo/yunui";
-import { isKnownCapability } from "@yuhuanowo/yunui/model";
 import { ModelCard } from "@yuhuanowo/yunui/model-card";
-import { LocalModelIcon, modelLabel } from "./ui";
+import { LocalModelIcon, modelLabel, sizeGb } from "./ui";
 import { ModelModalities } from "./ModelModalities";
-import { ModelSize } from "./ModelSize";
 import { ModelActivityCell } from "./ModelsActivity";
 import { identityOf } from "./model-directory";
 import { modelState, retention } from "./model-state";
@@ -32,28 +30,25 @@ export default function ModelCards({
               name={modelLabel(model.id)}
               icon={<LocalModelIcon id={model.id} />}
               ids={modelLabel(model.id) === model.id ? [] : [model.id]}
-              capabilities={
-                /vlm|omni/i.test(model.kind) && isKnownCapability("vision")
-                  ? ["vision"]
-                  : []
-              }
+              // the footer holds what does not change, the line above it the state
+              developer={{ label: identityOf(model.id).developer ?? "" }}
+              context={sizeGb(model.size_gb)}
               description={
-                <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
-                  <StatusIndicator status={state.status}>
-                    {state.text}
-                  </StatusIndicator>
-                  <ModelModalities identity={identityOf(model.id)} />
-                  <span>
-                    <ModelSize gb={model.size_gb} />
+                <>
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+                    <StatusIndicator status={state.status}>
+                      {state.text}
+                    </StatusIndicator>
+                    <ModelModalities identity={identityOf(model.id)} />
+                    {model.loaded && <span>{retention(model)}</span>}
+                    {model.loaded && <ModelActivityCell model={model} />}
                   </span>
-                  <span>{retention(model)}</span>
-                  {model.loaded && <ModelActivityCell model={model} />}
-                </span>
+                  <MemoryTakenNotice model={model} />
+                </>
               }
               onClick={() => open(model.id)}
             />
             <FishAudioNotice model={model} />
-            <MemoryTakenNotice model={model} />
             <div className="absolute right-3 top-3 z-10">{tools(model.id)}</div>
           </div>
         );

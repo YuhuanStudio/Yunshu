@@ -171,7 +171,7 @@ async function collectSixSamples(
     expectedCalls += 1;
     if (virtualTime) await page.clock.fastForward(2 * 60 * 1000);
     else await page.waitForTimeout(10);
-    await page.getByRole("button", { name: "更新", exact: true }).click();
+    await page.getByRole("button", { name: "重新整理", exact: true }).click();
     await expect.poll(fixture.calls).toBe(expectedCalls);
     await expect(
       page.getByText(

@@ -11,16 +11,6 @@ Changes on main after 0.1.9; not part of a published package yet. Long agent con
 their previous turn, restore from SSD without freezing other requests, and a long prefill no longer silences the streams
 beside it.
 
-### Highlights
-
-- Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
-- Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
-- Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
-- Realtime transcription: the text arrives in several deltas as it is decoded; with a Voxtral Realtime model loaded, the words appear while the person is still speaking.
-- Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
-- Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
-- Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
-
 ### Upgrade notes / breaking changes
 
 - Each API key sees, lists and changes only its own batches, stored chat completions and videos, as it already did for files and conversations. The server token, admin keys and installs without keys see everything, and records written before this stay open.
@@ -79,7 +69,7 @@ beside it.
 - Long conversations reuse the previous turn again: in a Claude Code-shaped three-loop repro, turn 4 restores 187,751 to 188,138 cached tokens where it was pinned near 165,000.
 - Restoring an 800K-token conversation from the SSD cache takes about 1 s from the page cache (5.3 s cold) instead of 12 s, and other requests keep streaming during a restore.
 - Realtime voice: `turn_detection: semantic_vad` can run Fish Audio's Realtime1-Mini-ATD model (set `YUNSHU_REALTIME_TURN_MODEL` to your converted checkpoint).
-- Realtime voice: a reply is spoken sentence by sentence while it is still being written, instead of after it is finished.
+- Realtime: transcripts arrive in deltas as they are decoded (word by word while the person speaks with a Voxtral Realtime model), and a spoken reply starts with its first sentence instead of after the whole text.
 - Streamed speech from Qwen3-TTS, Orpheus and CSM starts while the model is still generating, and Kokoro sends its first sentence alone.
 - Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
 

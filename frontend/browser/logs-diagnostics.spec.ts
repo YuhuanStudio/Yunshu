@@ -364,7 +364,8 @@ test.describe("diagnostics", () => {
     await page.route("**/debug/**", (route) =>
       json(route, { detail: "read-only proxy" }, 403),
     );
-    await page.goto("/console/#/diagnostics");
+    // a second goto of the same address is interrupted by itself in WebKit
+    await page.reload();
     const v = page.getByTestId("health-verdict");
     await expect(v).toContainText("健康");
     await expect(v).not.toContainText("異常");

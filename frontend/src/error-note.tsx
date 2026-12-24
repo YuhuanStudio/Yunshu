@@ -4,6 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { t } from "./i18n/index.ts";
 import { detailText } from "./errors.ts";
 import { copyText } from "./secure-context.ts";
+import { Details } from "./Details";
 
 /** One calm line with the raw backend text tucked behind the details. */
 export function ErrorNote({
@@ -31,14 +32,11 @@ export function ErrorNote({
     <div role="status" className={`text-xs ${className ?? ""}`}>
       <p className={color}>{message}</p>
       {raw && (
-        <details className="mt-1 text-muted-foreground">
-          <summary className="cursor-pointer select-none">
-            {t("common.details")}
-          </summary>
+        <Details className="mt-1" label={t("common.details")}>
           <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all font-mono">
             {raw}
           </pre>
-        </details>
+        </Details>
       )}
     </div>
   );

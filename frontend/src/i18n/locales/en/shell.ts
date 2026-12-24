@@ -85,9 +85,8 @@ const shell: Shape<typeof zh> = {
   "nav.section.models": "Models",
   "nav.section.develop": "Develop",
   "page.overview": "Overview",
-  staleBuild:
-    "This console was built from older source than the checkout holds: run pnpm build, then reload.",
-  newVersion: "New version available, reload.",
+  "staleBuild": "The console is older than its source: run pnpm build",
+  "newVersion": "New console version",
   "page.diagnostics": "Diagnostics",
   "page.models": "Models",
   "page.requests": "Requests",
@@ -254,9 +253,8 @@ const shell: Shape<typeof zh> = {
   "side.railIdle": "Idle",
   "side.railMore": "{n} more",
   "engine.live.seconds": "{n} s",
-  "footer.engine.pausedHelp":
-    "Serving is paused ({reason}): inference requests are refused.",
   "engines.denied": "This key may not list engines. It needs the admin scope.",
   "engines.unread": "The engine list could not be read.",
+  "reload": "Reload",
 };
 export default shell;
