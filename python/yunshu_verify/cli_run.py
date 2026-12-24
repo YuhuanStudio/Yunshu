@@ -78,6 +78,7 @@ def _finish(
             ended=time.time(),
             verdict=verdict,
             wall_s=round(wall, 1),
+            cells=runner.tally([c["status"] for c in cells]),
             **({"gpu_s": round(gpu_s, 1)} if gpu_s is not None else {}),
         ),
     )
@@ -178,8 +179,8 @@ def _done_cells(path) -> set[str]:
 class SessionExit:
     """Exit codes of ``cmd_session`` (a closing ``complete`` record is always written first)."""
 
-    ok, not_run, fail, inconclusive = 0, 3, 1, 4
-    ran_to_a_verdict = (0, 1, 4)
+    ok, not_run, fail, inconclusive, nothing = 0, 3, 1, 4, 5
+    ran_to_a_verdict = (0, 1, 4, 5)
 
 
 def cmd_session(a) -> int:
@@ -212,8 +213,11 @@ def cmd_session(a) -> int:
     ] = []
 
     not_green: dict[str, list[str]] = {"FAIL": [], "INCONCLUSIVE": []}
+    statuses: list[str] = []
 
     def emit(ev: dict) -> None:
+        if ev["t"] == "cell":
+            statuses.append(ev.get("status"))
         if ev["t"] == "cell" and ev.get("status") in not_green:
             not_green[ev["status"]].append(ev["cell_id"])
         if ev["t"] == "cell" and ev.get("status") in ("NOT_RUN", "INFRA"):
@@ -263,6 +267,13 @@ def cmd_session(a) -> int:
                 flush=True,
             )
             return rc
+    # a resumed session may have had nothing left to run: the run that collects all its cells judges that
+    if "PASS" not in statuses and not (a.skip_done and events and _done_cells(events)):
+        print(
+            f"session verdict: {runner.NOTHING} ({runner.tally_line(statuses)})",
+            flush=True,
+        )
+        return SessionExit.nothing
     return 0
 
 
