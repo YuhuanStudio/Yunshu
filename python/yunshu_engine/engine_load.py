@@ -471,9 +471,9 @@ class LoadMixin:
 
         from mlx_lm.utils import load_config
 
-        model_path = Path(self._model_path)
         self._prefetched = None
-        if not model_path.is_dir():
+        model_path = Path(getattr(self, "_model_path", None) or "")
+        if not (model_path.parts and model_path.is_dir()):
             return
         self._config = load_config(model_path)
         self._estream_resident = self._resolve_estream_resident(model_path)
