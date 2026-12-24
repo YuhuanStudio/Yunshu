@@ -61,6 +61,7 @@ export interface EngineModelStatus {
   context_length?: number | null;
   /** Memory this model holds (weights, prefix cache, live KV); read with parseMemory (model-activity.ts). */
   memory?: Record<string, unknown>;
+  memory_taken?: { at: number; by: string; bytes_at_most: number } | null;
   /** What it did lately, in the unit of its modality; read with parseActivity (model-activity.ts). */
   activity?: Record<string, unknown>;
 }

@@ -246,3 +246,32 @@ export async function writeLibraryChanges(
     return null;
   }
 }
+
+/** Service identities that have persisted Playground records. */
+export async function storedLibraryScopes(): Promise<string[]> {
+  if (typeof indexedDB === "undefined")
+    throw new Error("IndexedDB unavailable");
+  return transaction(async (store) => {
+    const keys = await result(store.getAllKeys());
+    return [
+      ...new Set(
+        keys.flatMap((key) => {
+          if (typeof key !== "string") return [];
+          const scope = key.split("\n")[0];
+          try {
+            const url = new URL(scope);
+            return ["http:", "https:"].includes(url.protocol) &&
+              !url.username &&
+              !url.password &&
+              !url.search &&
+              !url.hash
+              ? [scope]
+              : [];
+          } catch {
+            return [];
+          }
+        }),
+      ),
+    ];
+  });
+}

@@ -173,7 +173,8 @@ test("each capsule is its own island: the card grows from the capsule that was t
   await page.goto("/console/#/overview");
   const band = page.getByTestId("status-band");
   const capsules = band.locator("li");
-  expect(await capsules.count()).toBeGreaterThan(1);
+  // The band initially has only the connection capsule until the status fixture arrives.
+  await expect.poll(() => capsules.count()).toBeGreaterThan(1);
   const island = page.getByRole("dialog", { name: "引擎狀態" });
   const first = capsules.first().locator("button");
   const last = capsules.last().locator("button");
