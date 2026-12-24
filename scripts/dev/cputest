@@ -1,0 +1,15 @@
+#!/bin/bash
+# cputest CMD...: run a test command with MLX on the CPU and the GPU closed to it.
+#   nice -n 10 scripts/dev/cputest .venv/bin/python -m pytest -q tests/unit/...
+# YUNSHU_TEST_CPU=1 puts MLX on the CPU and skips what needs Metal (tests/support/cpu_only.py); the injected library kills
+# the process at any Metal command buffer commit, so nothing that slips past the first can reach the GPU.
+# CMD must be the program itself: macOS drops DYLD_* when a system binary (env, nice, sh) is in between.
+set -euo pipefail
+src="$(cd "$(dirname "$0")/../.." && pwd)/tests/support/no_gpu_commit.m"
+lib="${TMPDIR:-/tmp}/yunshu-no-gpu-commit-$(shasum "$src" | cut -c1-12).dylib"
+if [ ! -f "$lib" ]; then
+  clang -dynamiclib -fobjc-arc -framework Foundation -framework Metal "$src" -o "$lib.$$"
+  mv "$lib.$$" "$lib"
+fi
+export DYLD_INSERT_LIBRARIES="$lib" YUNSHU_TEST_CPU=1 YUNSHU_TEST_M5_GPU=0
+exec "$@"
