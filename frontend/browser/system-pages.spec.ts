@@ -159,6 +159,13 @@ async function checkStrip(
     : page.getByTestId("page-tabs");
   const tabs = strip.locator(".nav-tab");
   await expect(tabs.first()).toBeVisible();
+  // a new page is put at its top once more one frame after it appears (App's startAtTop); a scripted scroll before that is undone
+  await page.evaluate(
+    () =>
+      new Promise((r) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => r(null))),
+      ),
+  );
   const n = Math.min(await tabs.count(), limit);
   expect(n).toBeGreaterThan(1);
   const scroller = () =>
