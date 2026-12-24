@@ -2,7 +2,7 @@
 
     python scripts/research/cohere_asr_profile.py <model> <data dir> <out.jsonl> [--limit N]
 
-``data dir`` is what ``s36_data.py`` writes (libri.jsonl, zh.jsonl, long.wav); a long Chinese recording is joined from
+``data dir`` is what ``scripts/data/fetch_asr_clips.py`` writes (libri.jsonl, zh.jsonl, long.wav); a long Chinese recording is joined from
 the zh clips here. One process, one ``ASREngine``, the call the server makes. Stages are read from time stamps at the
 model's own seams (features, the decoder projection, the first decode), so the measured path is unchanged. A device job
 (gpuq, --quiet). Exits nonzero at the first request that gives no text.
