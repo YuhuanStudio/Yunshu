@@ -303,6 +303,7 @@ export function ConfigView({
                 <Button
                   size="sm"
                   variant="ghost"
+                  className="min-h-[34px]"
                   disabled={busy !== ""}
                   onClick={() => {
                     setDrafts({});

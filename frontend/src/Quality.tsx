@@ -238,7 +238,12 @@ function Upload({
           />
           {error && <Alert variant="error">{error}</Alert>}
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button size="sm" variant="ghost" className="-ml-3 mr-auto" asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="-ml-3 mr-auto min-h-[34px]"
+              asChild
+            >
               <a
                 href="/console/#/docs/api/evals"
                 target="_blank"

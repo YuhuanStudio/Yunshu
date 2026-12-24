@@ -854,6 +854,7 @@ export function Models({
             <Button
               size="sm"
               variant="ghost"
+              className="min-h-[34px]"
               onClick={() => setUnloading(null)}
             >
               {t("models.unload.keep")}

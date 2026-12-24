@@ -323,6 +323,7 @@ export default function SettingsBackup({ baseUrl }: { baseUrl: string }) {
             <Button
               size="sm"
               variant="ghost"
+              className="min-h-[34px]"
               onClick={() => setCandidate(null)}
             >
               {t("settings.backup.cancel")}

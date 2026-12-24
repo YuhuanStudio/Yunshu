@@ -19,9 +19,10 @@ test("diagnostics reports long waits, slower paths and lent memory", async ({
   await waitingEngine(page);
   await page.goto("/console/#/diagnostics");
   // slower paths are one health row, not a card for a label and a number
-  await expect(page.getByTestId("health-checks")).toContainText(
-    "完整還原前綴快取 3",
-  );
+  const checks = page.getByTestId("health-checks");
+  await expect(checks).toContainText("重用先前內容時走了慢的方式 3");
+  await expect(checks).toContainText("沒有用推測解碼加速 1");
+  await expect(checks.getByTitle(/apc_full_restore 3/)).toBeVisible();
   await expect(page.getByTitle("waits for quantize-qwen")).toContainText(
     "等待 quantize-qwen",
   );

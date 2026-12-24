@@ -114,7 +114,12 @@ export function ModelActions({
           </div>
         )}
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-          <Button size="sm" variant="ghost" onClick={() => setReview(null)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-[34px]"
+            onClick={() => setReview(null)}
+          >
             {t("models.fit.cancel")}
           </Button>
           {running > 0 && review && review.verdict !== "wont_fit" ? (
