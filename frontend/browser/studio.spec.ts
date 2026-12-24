@@ -132,7 +132,8 @@ test("voice: letting go before the microphone prompt answers leaves it off (FE-0
   await page.addInitScript(() => {
     const w = window as unknown as { __stops: number; __grant: () => void };
     w.__stops = 0;
-    navigator.mediaDevices.getUserMedia = () =>
+    // on the prototype: WebKit makes the mediaDevices object anew and forgets what was set on it
+    MediaDevices.prototype.getUserMedia = () =>
       new Promise((resolve) => {
         w.__grant = () => {
           const stream = new AudioContext().createMediaStreamDestination().stream;
