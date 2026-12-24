@@ -800,6 +800,50 @@ def judge(
     return Evidence(not reasons, reasons, change, counts, missing, unjudged)
 
 
+def ways(arm_dirs: list[Path], tree: Path, limit: int = 14) -> list[str]:
+    """Which ways through the cache, the drafts and the kernels the cells really took: the engagement counters each request group moved, and those the engine files the
+    captures ran have but no cell moved. A green cell says nothing about a way that is not in its line."""
+    from kldcap import ran as ran_
+
+    moved: dict[str, Counter] = {}
+    files: set[str] = set()
+    for d in arm_dirs:
+        for f in sorted(d.glob(f"*/{ran_.FILE}")):
+            for group, got in ran_.load(f).items():
+                if group == ran_.LOAD:
+                    continue
+                files |= set(got["lines"])
+                moved.setdefault(group, Counter()).update(got["counters"])
+    if not moved:
+        return ["ways entered: not recorded by these captures"]
+    known: set[str] = set()
+    for name in files:
+        f = tree / "python" / name
+        if f.is_file():
+            known |= counters(f.read_text())
+    out = ["ways entered, by request group (engagement counters):"]
+    for group, got in moved.items():
+        out.append(
+            f"  {group:12} "
+            + ("  ".join(f"{k}={n}" for k, n in sorted(got.items()) if n) or "none")
+        )
+    took = {k for got in moved.values() for k, n in got.items() if n}
+    never = sorted(
+        k
+        for k in known
+        if not (
+            any(t.startswith(k[:-1]) for t in took) if k.endswith("*") else k in took
+        )
+    )
+    if never:
+        out.append(
+            f"  NOT ENTERED by any cell ({len(never)} counters of the files they ran): "
+            + ", ".join(never[:limit])
+            + (" ..." if len(never) > limit else "")
+        )
+    return out
+
+
 def lines_of(e: Evidence, limit: int = 40) -> list[str]:
     """The report's lines."""
     d = e.doc()

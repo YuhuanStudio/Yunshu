@@ -22,7 +22,7 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
-from .stt_steps import Family, Pacer
+from .stt_steps import Family, Pacer, TextPieces
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +98,7 @@ def cohere_v2_steps(
     max_tokens: int = 1024,
     word_timestamps: bool = False,
     **_ignored,
-) -> Generator[None, None, Any]:
+) -> Generator[Any, None, Any]:
     """``model.generate(audio, language=..., ...)`` of ``cohere_asr_v2`` as a generator (returns the ``STTOutput``)."""
     import mlx.core as mx
     from mlx_audio.stt.models.base import STTOutput
@@ -132,7 +132,8 @@ def cohere_v2_steps(
         5 * model.sample_rate,
         1600,
     )
-    segments, generated, position = [], 0, 0
+    segments: list[dict] = []
+    generated, position = 0, 0
     detected = None
     capture = (
         (model.config.word_timestamp_layer, model.config.word_boundary_layer)
@@ -178,6 +179,10 @@ def cohere_v2_steps(
             if code is not None and prob >= _LID_MIN_PROB:
                 detected = code
         cache, ids, tokens = model.make_cache(), mx.array([prompt]), []
+        pieces = TextPieces(
+            lambda t: model._tokenizer.decode(t, skip_special_tokens=True)
+        )
+        said = False
         for _ in range(budget):
             logits = model.decode(ids, memory, valid, cache)
             next_token = mx.argmax(logits[:, -1], axis=-1)
@@ -186,6 +191,15 @@ def cohere_v2_steps(
                 break
             tokens.append(token)
             ids = next_token[:, None]
+            piece = pieces.new(tokens)
+            if piece:
+                gap = (
+                    segments
+                    and not said
+                    and not _is_chinese_or_japanese_script(segments[-1]["text"])
+                )
+                yield (" " if gap else "") + piece
+                said = True
             if pacer.due():
                 yield
                 pacer.reset()

@@ -74,6 +74,11 @@ const downloads: Shape<typeof zh> = {
   "fit.confirmBody": "{repo} can be downloaded, but it is not expected to load here.",
   "fit.keep": "Don't download",
   "fit.anyway": "Download anyway",
+  "failure.access": "A Hugging Face token with access is needed for this download.",
+  "failure.missing": "The repository or file was not found.",
+  "failure.disk": "Not enough disk space.",
+  "failure.network": "The connection was lost. The download can go on from where it stopped.",
+  "failure.unknown": "The download failed.",
 };
 
 export default downloads;

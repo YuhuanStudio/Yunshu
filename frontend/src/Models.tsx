@@ -7,8 +7,10 @@ import { ModelName } from "./ModelName";
 import { ModelModalities } from "./ModelModalities";
 import { identityOf, useModelDirectory } from "./model-directory";
 import { ModelActivityCell } from "./ModelsActivity";
-import { shownKind } from "./model-activity";
+import { kindLabel, shownKind } from "./model-activity";
 import { gbTotalText } from "./byte-format";
+import { FitHint } from "./FitHint";
+import { LoadFailure } from "./LoadFailure";
 import { fitVerdict, modelsFreeMemory } from "./memory-api";
 import { has, t, tr } from "./i18n/index.ts";
 import { unloadImpact } from "./model-impact";
@@ -34,6 +36,7 @@ import {
   Th,
   Thead,
   Tr,
+  Alert,
 } from "@yuhuanowo/yunui";
 import { DashboardPage, SectionRow } from "@yuhuanowo/yunui/patterns";
 import {
@@ -291,19 +294,19 @@ export function Models({
                         <span className="text-foreground">{state.text}</span>
                       </StatusIndicator>
                       {model.loading && <LoadingElapsed id={model.id} />}
-                      <span>{shownKind(model)}</span>
+                      <span>{kindLabel(shownKind(model))}</span>
                       <span>
                         <ModelSize gb={model.size_gb} />
                       </span>
-                      <span>{retention(model)}</span>
+                      {model.loaded && <span>{retention(model)}</span>}
+                      {model.loaded && <ModelActivityCell model={model} />}
                     </div>
                     <FishAudioNotice model={model} />
                     <MemoryTakenNotice model={model} />
-                    {model.loaded && <ModelActivityCell model={model} />}
                     {model.error && (
-                      <p className="mt-1 break-words text-xs text-error">
-                        {model.error}
-                      </p>
+                      <div className="mt-1">
+                        <LoadFailure raw={model.error} />
+                      </div>
                     )}
                   </div>
                   {tools(model.id)}
@@ -376,33 +379,13 @@ export function Models({
                             modalities
                             className="wrap-name"
                           />
-                          {!model.loaded && !model.loading && fit && (
-                            <span
-                              data-testid={
-                                fit.verdict !== "unknown"
-                                  ? "fit-hint"
-                                  : undefined
-                              }
-                              data-verdict={
-                                fit.verdict !== "unknown"
-                                  ? fit.verdict
-                                  : undefined
-                              }
-                              className={`mt-0.5 block break-words text-xs ${fit.verdict === "no" ? "text-error" : "text-muted-foreground"}`}
-                            >
-                              {fit.verdict !== "unknown" ? fit.text : ""}
-                            </span>
-                          )}
-                          <FishAudioNotice model={model} />
-                          <MemoryTakenNotice model={model} />
-                          {model.error && (
-                            <p
-                              className="mt-1 text-xs text-error [overflow-wrap:anywhere]"
-                              title={model.error}
-                            >
-                              {model.error}
-                            </p>
-                          )}
+                          {/* what there is to say stands under the name, not under the icon */}
+                          <div className="pl-10 empty:hidden [&>*]:mt-1">
+                            <FitHint fit={fit} />
+                            <FishAudioNotice model={model} />
+                            <MemoryTakenNotice model={model} />
+                            {model.error && <LoadFailure raw={model.error} />}
+                          </div>
                         </div>
                       </div>
                     </Td>
@@ -530,7 +513,7 @@ export function Models({
             { value: "all", label: t("models.list.kindAll") },
             ...kinds.map((k) => ({
               value: k,
-              label: has(`models.kind.${k}`) ? tr(`models.kind.${k}`) : k,
+              label: kindLabel(k),
             })),
           ]}
         />
@@ -814,14 +797,14 @@ export function Models({
             aria-label={t("models.unload.impact.aria")}
             data-testid="unload-impact"
             data-count={impact.rows.length}
-            className="space-y-2 text-sm"
+            className="mt-4 text-sm"
           >
             {impact.rows.length === 0 && impact.unattributed === 0 ? (
               <p className="text-muted-foreground">
                 {t("models.unload.impact.none")}
               </p>
             ) : (
-              <>
+              <Alert variant="warning">
                 {impact.rows.length > 0 && (
                   <>
                     <p>
@@ -829,11 +812,16 @@ export function Models({
                         n: impact.rows.length,
                       })}
                     </p>
-                    <ul className="space-y-1 text-xs text-muted-foreground">
+                    <ul className="mt-1 text-xs">
                       {impact.rows.slice(0, 5).map((row) => (
-                        <li key={row.request_id} className="flex gap-2">
-                          <span className="font-mono">{row.request_id}</span>
-                          <span>
+                        <li
+                          key={row.request_id}
+                          className="flex justify-between gap-4"
+                        >
+                          <span className="min-w-0 truncate font-mono">
+                            {row.request_id}
+                          </span>
+                          <span className="shrink-0 tabular-nums">
                             {t("models.unload.impact.row", {
                               phase: has(`overview.phase.${row.phase}`)
                                 ? tr(`overview.phase.${row.phase}`)
@@ -847,20 +835,22 @@ export function Models({
                   </>
                 )}
                 {impact.unattributed > 0 && (
-                  <p className="text-xs text-muted-foreground">
+                  <p>
                     {t("models.unload.impact.unattributed", {
                       n: impact.unattributed,
                     })}
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground">
-                  {t("models.unload.impact.hint")}
-                </p>
-              </>
+              </Alert>
             )}
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-            <Button variant="secondary" onClick={() => setUnloading(null)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-[34px]"
+              onClick={() => setUnloading(null)}
+            >
               {t("models.unload.keep")}
             </Button>
             {(() => {

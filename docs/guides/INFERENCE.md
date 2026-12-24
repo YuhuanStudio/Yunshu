@@ -96,8 +96,9 @@ caches qualify, so Gemma 4 and DeepSeek-V4-Flash have one; a cache class that do
 The RAM tier is sized memory-first: unset `YUNSHU_APC_MEMORY_GB` is half of the memory left after weights and an
 OS / activation reserve, at most a quarter of the machine and 1 GiB (0 = off when under 1 GiB would be left), with the SSD
 tier below it. The setting is one amount for the caches of all loaded models together. A cache may hold what the others
-leave; one that no conversation of yours has used for 30 minutes (`YUNSHU_APC_CONVERSATION_IDLE_S`), or that only background
-work uses, gives way first, and background work never takes RAM from a cache you are using. A checkpoint is stored in RAM only when the conversation's next turn still fits next to it (the measured
+leave. What only background work stored gives way first, then a cache that no conversation of yours has used for 30 minutes
+(`YUNSHU_APC_CONVERSATION_IDLE_S`). While you use a model, background work takes none of your checkpoints, with one model
+loaded as well. Without an SSD cache a checkpoint that finds no room is not kept, and the earlier one of its conversation stays. A checkpoint is stored in RAM only when the conversation's next turn still fits next to it (the measured
 KV and prefill workspace; `YUNSHU_APC_RESERVE_GB` overrides). On GLM-5.3 oQ2e this keeps the cache on a 128 GB machine:
 32K follow-up TTFT 80.3 -> 2.9 s ([CHANGELOG](../../CHANGELOG.md) 0.1.8).
 

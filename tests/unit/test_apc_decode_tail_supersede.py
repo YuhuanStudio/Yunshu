@@ -56,3 +56,18 @@ def test_the_eviction_of_a_superseded_checkpoint_is_counted():
     m, keys = _setup()
     m._supersede(PROMPT + REPLY, 0, 1)
     assert engagement.snapshot()["apc_evicted_superseded"]["count"] == 1
+
+
+def test_a_late_reply_store_keeps_its_prompts_own_point_off_the_grid():
+    """A reply stored after another request began (beside rows, H91 N1) sees its prompt's checkpoint, one token short
+    of the prompt and off the grid, as an earlier request's: hybrid-state families dropped it with the other
+    off-grid ones, and the same prompt again restored nothing."""
+    m, keys = _setup()
+    m.prefill_stride = 2048
+    tail = len(PROMPT) - 1
+    m.register_tail_cut(PROMPT, tail)
+    own = _put(m, PROMPT[:tail])
+    stray = _put(m, PROMPT[: tail - 5])  # off the grid and no tail cut: goes as before
+    m._supersede(PROMPT + REPLY, 0, 1, decode_tail=True)
+    assert own in m._exact_cache, "the prompt's own point went with the reply's store"
+    assert stray not in m._exact_cache

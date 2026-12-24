@@ -43,3 +43,28 @@ def test_a_dflash_lane_with_a_head_keeps_the_drafting_namespace():
         layer=SimpleNamespace(apc_suffix=lambda: ""),
     )
     assert RoundDriver.apc_salt(me, 0, True) != RoundDriver.apc_salt(me, 0, False)
+
+
+def test_only_a_head_whose_fp32_norms_were_narrowed_leaves_its_old_namespace():
+    """Its K/V was stored in fp32 before; every other checkpoint keeps the entries it has on disk."""
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    from yunshu_engine.kernels.norm_dtype import keep_input_dtype
+
+    def salt(dtype, mark, drafting=True):
+        drafter = nn.Sequential(nn.RMSNorm(8))
+        drafter.layers[0].weight = drafter.layers[0].weight.astype(dtype)
+        if mark:
+            keep_input_dtype(drafter)
+        me = SimpleNamespace(
+            dflash=None,
+            head=SimpleNamespace(drafter=drafter),
+            plan=SimpleNamespace(gdn_kernel_id=lambda **_: "gdn"),
+            layer=SimpleNamespace(apc_suffix=lambda: ""),
+        )
+        return RoundDriver.apc_salt(me, 0, drafting)
+
+    assert salt(mx.bfloat16, True) == salt(mx.bfloat16, False) == _salt(drafting=True)
+    assert salt(mx.float32, True) != salt(mx.float32, False)
+    assert salt(mx.float32, True, drafting=False) == _salt(drafting=False)

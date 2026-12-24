@@ -677,10 +677,10 @@ def test_head_prefill_stays_queued_past_the_first_token_and_changes_nothing(
     lm, head = tiny
     ids = PROMPTS[0]
     lazy, d1 = run(lm, [ids], head=head)
-    assert d1._lazy_ids and all(d1._lazy_ids.values())
+    assert d1.lazy_heads == 1  # this row's head prefill was left queued
     monkeypatch.setattr(drv, "HEAD_LAZY_MAX", 0)
     eager, d2 = run(lm, [ids], head=head)
-    assert d2._lazy_ids and not any(d2._lazy_ids.values())
+    assert d2.lazy_heads == 0
     assert lazy == eager
 
 

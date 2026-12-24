@@ -43,32 +43,38 @@ export function DrainChoice({
   }
   // once a wait has begun the status may show nothing running: the choice must stay to finish it
   if (!running && left == null && idleLabel)
-    return <Button onClick={onReady}>{idleLabel}</Button>;
+    return (
+      <Button size="sm" onClick={onReady}>
+        {idleLabel}
+      </Button>
+    );
   return (
     <>
       {left != null && (
-        <p role="status" className="text-sm" data-testid="drain-waiting">
+        <p
+          role="status"
+          className="mr-auto text-sm text-muted-foreground"
+          data-testid="drain-waiting"
+        >
           {t("models.drain.waiting", { n: left })}
         </p>
       )}
       {failed && (
-        <p role="alert" className="text-sm text-error">
+        <p role="alert" className="mr-auto text-sm text-error">
           {t("models.drain.failed")}
         </p>
       )}
       <Button
+        size="sm"
         variant="secondary"
-        disabled={left != null}
-        onClick={() => go(false)}
-      >
-        {waitLabel}
-      </Button>
-      <Button
-        variant="destructive"
         disabled={left != null}
         onClick={() => go(true)}
       >
         {interruptLabel}
+      </Button>
+      {/* waiting costs nobody an answer: it is the action offered first */}
+      <Button size="sm" disabled={left != null} onClick={() => go(false)}>
+        {waitLabel}
       </Button>
     </>
   );

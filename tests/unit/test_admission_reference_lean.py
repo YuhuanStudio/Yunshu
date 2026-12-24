@@ -50,7 +50,7 @@ def _fake_runner(refuse_at: int, *, supported: bool):
             return None
 
     class Ledger:
-        def want_idle_models(self, decision, waits, gate, background):
+        def want_idle_models(self, decision, waits, **k):
             pass
 
         def go_for(self, gate, estimate, lives, committed, background):
@@ -59,7 +59,7 @@ def _fake_runner(refuse_at: int, *, supported: bool):
         def would_refuse(self, est, committed, running, host=None):
             return est > refuse_at
 
-        def judge(self, est, committed, running, host=None, repeat=False):
+        def judge(self, est, committed, running, host=None, repeat=False, **k):
             if est > refuse_at:
                 return Decision(
                     False,

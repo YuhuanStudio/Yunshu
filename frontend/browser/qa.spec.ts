@@ -104,14 +104,14 @@ test.describe("verification page", () => {
     expect(errors).toEqual([]);
   });
 
-  test("an engine without a result store says how to configure it", async ({
+  test("an engine without a result store shows the evaluations alone", async ({
     page,
   }) => {
     const errors = await mock(page, 404);
     await page.goto(QA_URL);
-    await expect(page.getByTestId("qa-unsupported")).toContainText(
-      "YUNSHU_VERIFY_RESULTS",
-    );
+    await expect(page.getByTestId("quality-page")).toBeVisible();
+    // a setting for developers is explained in the guide, not to everybody on this page
+    await expect(page.getByTestId("qa")).not.toContainText("YUNSHU_");
     expect(errors).toEqual([]);
   });
 

@@ -145,13 +145,17 @@ for (const locale of ["en", "zh-TW", "zh-CN"]) {
     page,
   }) => {
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => {
+      // the browser's note that a size settles one frame later, not an error of the page
+      if (!error.message.startsWith("ResizeObserver loop"))
+        errors.push(error.message);
+    });
     await page.goto(
       `/console/?lang=${locale}#/docs/developers/serve-and-develop`,
     );
     await expect(
       page.getByTestId("docs-article").locator('[role="img"] svg').first(),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 20_000 }); // the diagram library is fetched and run first
     if (locale === "en") {
       const svg = page
         .getByTestId("docs-article")

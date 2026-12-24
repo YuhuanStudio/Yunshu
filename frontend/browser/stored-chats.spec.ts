@@ -37,14 +37,14 @@ test("server history opens, continues, and confirms deletion", async ({
   await page.goto("/console/#/playground");
   await page.getByRole("button", { name: "更多操作" }).click();
   await page.getByText("預設與紀錄", { exact: true }).click();
+  // one row of tabs: presets, this browser, the server
   await page
     .getByTestId("playground-library")
-    .getByText("紀錄", { exact: true })
+    .getByRole("tab", { name: "伺服器" })
     .click();
-  await page.getByText("伺服器上儲存", { exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: /stored question/ }),
-  ).toBeVisible();
+  await expect(page.getByTestId("stored-chats")).toContainText(
+    "stored question",
+  );
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.screenshot({
@@ -54,18 +54,21 @@ test("server history opens, continues, and confirms deletion", async ({
       fullPage: true,
     });
   }
-  await page.getByRole("button", { name: /stored question/ }).click();
+  await page
+    .getByTestId("stored-chats")
+    .getByRole("button", { name: "繼續" })
+    .click();
   await expect(page.getByTestId("playground")).toContainText("stored question");
   await expect(page.getByTestId("playground")).toContainText("stored answer");
   await page.locator('[data-yunui="chat-composer"] textarea').fill("continue");
   await page.locator('[data-yunui="chat-composer"] textarea').press("Enter");
   await expect(page.getByTestId("playground")).toContainText("word39");
   await page.getByRole("button", { name: "預設與紀錄" }).click();
+  // one row of tabs: presets, this browser, the server
   await page
     .getByTestId("playground-library")
-    .getByText("紀錄", { exact: true })
+    .getByRole("tab", { name: "伺服器" })
     .click();
-  await page.getByText("伺服器上儲存", { exact: true }).click();
   await page
     .getByTestId("stored-chats")
     .getByRole("button", { name: "更多動作" })

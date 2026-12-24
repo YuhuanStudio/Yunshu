@@ -30,11 +30,12 @@ test("diagnostics: the first load, with /debug/system arriving late, does not sh
   await expect(page.getByTestId("health-checks")).toBeVisible();
   await page.waitForTimeout(500);
   const before = await cls(page);
-  await expect(page.getByTestId("health-checks")).toContainText("12.5", {
+  // the figure is a tile; a check row appears only when the CPU is busy
+  await expect(page.getByTestId("resource-readouts")).toContainText("12.5", {
     timeout: 10_000,
   });
   await page.waitForTimeout(1500);
-  expect((await cls(page)) - before, "the CPU row arriving").toBeLessThan(
+  expect((await cls(page)) - before, "the CPU figure arriving").toBeLessThan(
     0.005,
   );
   expect(await cls(page), "the whole first load").toBeLessThan(0.02);
