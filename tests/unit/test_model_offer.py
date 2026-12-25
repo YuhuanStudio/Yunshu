@@ -235,3 +235,22 @@ async def test_loaded_shows_at_once_and_a_deleted_one_goes_within_the_period(
     await manager._offer_lists.task
     monkeypatch.setattr(model_offer._Kept, "keep_s", 30.0)
     assert (await model_offer.lists(manager)).left_out["mystery"][0] == "missing"
+
+
+def test_a_rule_that_fails_leaves_nothing_out_and_breaks_no_list(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from yunshu_engine import model_offer
+
+    def broken(_entries):
+        raise RuntimeError("a directory nobody foresaw")
+
+    monkeypatch.setattr(model_offer, "_compute", broken)
+    entry = SimpleNamespace(
+        model_id="m", model_path="/m", is_loaded=False, is_loading=False
+    )
+    manager = SimpleNamespace(list_entries=lambda: [entry])
+    for fresh in (False, True):
+        got = asyncio.run(model_offer.lists(manager, fresh=fresh))
+        assert got.left_out == {}

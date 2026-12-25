@@ -8,6 +8,7 @@ second copy of weights already listed. A directory of a kind nothing here knows 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -299,7 +300,9 @@ async def lists(manager: Any, *, fresh: bool = False) -> Lists:
     ):
         task = kept.refresh(entries, key)
         if kept.value is None:
-            await asyncio.shield(task)
+            # a failure is logged by the task; the lists then leave nothing out instead of failing with it
+            with contextlib.suppress(Exception):
+                await asyncio.shield(task)
         elif fresh:
             await asyncio.wait({task}, timeout=kept.fresh_wait_s)
     value = kept.value or Lists({}, frozenset())
