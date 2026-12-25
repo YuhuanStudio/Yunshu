@@ -214,15 +214,19 @@ class BatchJobRunner:
         if rec["status"] == "finalizing":  # interrupted while storing the results
             await self._end(store, rec, lines, rec.get("ending") or "completed")
             return
-        if rec["status"] != "cancelling":
-            rec = (
-                store.update_batch(
-                    bid,
-                    status="in_progress",
-                    in_progress_at=rec.get("in_progress_at") or int(time.time()),
-                )
-                or rec
-            )
+        # decided from the record as it is now: a cancel that arrived while the input was read stays a cancel (B-597)
+        taken, _ = store.change_batch(
+            bid,
+            lambda cur: (
+                None
+                if cur["status"] == "cancelling"
+                else {
+                    "status": "in_progress",
+                    "in_progress_at": cur.get("in_progress_at") or int(time.time()),
+                }
+            ),
+        )
+        rec = taken or rec
         headers = self._headers(rec)
         end = "completed"
         async with self.client_factory(_INTERNAL_BASE, headers) as client:

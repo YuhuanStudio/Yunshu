@@ -105,7 +105,8 @@ KV and prefill workspace; `YUNSHU_APC_RESERVE_GB` overrides). On GLM-5.3 oQ2e th
 A request whose prompt is exactly a prompt the cache already holds to its end (a client re-sending the same
 request, an agent retry) skips the last prefill position too: the cache keeps that prompt end's logits and
 recurrent state and hands them out (prompt-end replay; `tests/unit/test_round_driver_apc.py` asserts the replayed
-run equals the cold one). Measured on
+run equals the cold one). Only the packed Qwen3.5 family does this: its prefill gives the same numbers whichever way
+a prompt is cut; Qwen4 and Flash-Next compute the last position again. Measured on
 Qwen3.8-27B oQ4e-mtp + DFlash2: warm TTFT 1K 0.093 -> 0.011 s, 32K 0.166 -> 0.044 s, 128K 0.570 -> 0.275 s
 (at 128K the remaining time is the cache restore). The stored entries are dropped by the idle memory trim.
 

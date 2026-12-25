@@ -13,6 +13,8 @@ import sys
 from collections import OrderedDict
 from threading import RLock
 
+from .request_tracker import may_keep
+
 
 def _adds_no_tokens(processor, processors) -> bool:
     """A TemplateProcessing whose single-sequence template is the bare sequence (no BOS/EOS, no special tokens): what the stock fast
@@ -161,7 +163,7 @@ class TokenizerPrefixCache:
     def _remember(self, text, ids, fence, fence_id, reach):
         """Keep the prefix ending at the text's last fence (ids, and the char reach of each token when known)."""
         end = text.rfind(fence)
-        if end < 0:
+        if end < 0 or not may_keep():
             return
         end += len(fence)
         # With normalized=False, no occurrence can merge into ordinary BPE.
