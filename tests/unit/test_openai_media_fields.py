@@ -207,6 +207,10 @@ async def test_speech_sse_sends_each_piece_as_it_comes(fmt):
         if fmt == "wav":
             import wave
 
+            from yunshu_gateway.routers.audio import _wav_truncation
+
+            assert _wav_truncation(b"".join(data)) is None  # our own upload check
+
             with wave.open(io.BytesIO(b"".join(data))) as w:  # obeys the header
                 assert len(w.readframes(w.getnframes())) == 19200
         import av
