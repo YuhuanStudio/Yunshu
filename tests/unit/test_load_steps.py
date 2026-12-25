@@ -83,3 +83,37 @@ def test_load_takes_the_prefetched_weights_and_reads_no_file_again(monkeypatch):
     weight = eng._model.language_model.model.layers[0].mlp.gate_proj.weight
     mx.eval(weight * 1)  # a graph over a prefetched array, evaluated on this thread
     assert eng._prefetched is None
+
+
+def test_a_load_given_up_stops_reading_and_keeps_nothing(tmp_path, monkeypatch):
+    """H130 F4."""
+    from yunshu_engine.engine import Engine
+
+    eng = Engine.__new__(Engine)
+    (tmp_path / "config.json").write_text("{}")
+    for i in range(3):
+        mx.save_safetensors(str(tmp_path / f"m{i}.safetensors"), {f"w{i}": mx.ones(4)})
+    eng._model_path = str(tmp_path)
+    eng._reading_stop = threading.Event()
+    read = []
+    monkeypatch.setattr(eng, "_resolve_estream_resident", lambda p: 0.0, raising=False)
+    monkeypatch.setattr(eng, "_preflight_memory", lambda p: None, raising=False)
+
+    class Hooks:
+        max_ops_per_buffer = None
+
+        def ple_from_files(self, config, path):
+            return False
+
+    monkeypatch.setattr(
+        "yunshu_engine.engine_load.registry.load_hooks", lambda c: Hooks()
+    )
+    monkeypatch.setattr("mlx_vlm.utils.load_config", lambda p: {})
+    monkeypatch.setattr("mlx_lm.utils.load_config", lambda p: {})
+
+    def handed(n):
+        read.append(n)
+        eng._reading_stop.set()
+
+    eng.prefetch_weights(handed)
+    assert len(read) == 1 and eng._prefetched is None

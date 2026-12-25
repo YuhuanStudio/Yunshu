@@ -234,6 +234,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from .memory_ledger import current_load, get_ledger, run_load, run_read
 
         self._load_beside_work = get_ledger().working(load=current_load.get())
+        self._reading_stop = threading.Event()
         try:
             await run_read(self.prefetch_weights)
             await run_load(self._executor, self.load)
@@ -242,6 +243,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             # (patches, tables, the model) so nothing outlives the engine nobody holds. A cancelled start leaves
             # the load thread running; it is released once that thread ends.
             self._running = False
+            self._reading_stop.set()  # a cancelled start: the reading thread stops at its next file
             if isinstance(exc, Exception):
                 await self._dispose_failed_start()
             else:
@@ -306,7 +308,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             asked = wanted.is_set if wanted is not None else lambda: False
 
             def busy() -> bool:
-                return not asked() and self._other_work()
+                return not asked() and self._other_work()  # "asked" holds for one pass
 
             idle_s = (
                 spec_calibrate.IDLE_S
@@ -315,7 +317,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             )
             try:
                 while self._probe_pending is not None:
-                    await spec_calibrate.quiet_for(busy, idle_s)
+                    await spec_calibrate.quiet_for(busy, idle_s, now=asked)
                     await asyncio.get_running_loop().run_in_executor(
                         self._executor,  # type: ignore[arg-type]  # ScopedExecutor
                         self._probe_and_apply,
@@ -339,33 +341,44 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 raise _GaveWay
 
         measure, packed_chunk = self._probe_pending  # type: ignore[misc]
+        gate = runner.memory_gate
+        wanted = getattr(gate, "probe_wanted", None)
+        again = False  # it stays pending: gave way, or another model's files were read meanwhile
+        measured = workspace = None
         try:
             between()
             started, running = reads()
-            measured = workspace = None
+            if running:
+                again = True
+                return
             for _ in range(2):
-                measured, workspace = self._probe_memory(measure, packed_chunk, between)
-                if measured is None or workspace is None:
-                    break  # it cannot be measured here: judged as a load whose probe failed
-                if running or reads()[0] != started:
-                    return  # beside a read: measured again when idle
-                probe_memo.store(
-                    self._probe_key(measure, packed_chunk), measured, workspace
-                )
+                one, two = self._probe_memory(measure, packed_chunk, between)
+                if one is None or two is None:
+                    break  # it cannot be measured here; a pass that did measure is used
+                if reads()[0] != started:
+                    again = True
+                    return
+                measured, workspace = one, two
+                probe_memo.store(self._probe_key(measure, packed_chunk), one, two)
+                if wanted is not None:
+                    wanted.clear()  # asked for one pass at once: the next gives way again
+            if measured is not None:
+                found = probe_memo.recall(self._probe_key(measure, packed_chunk))
+                if found is not None:
+                    measured, workspace = self._remembered(found)
+                fresh = self._gate_from(measured, workspace, measure)
+                if fresh is not None and gate is not None:
+                    for attr in _GATE_MEASURED:  # in place: others hold the gate itself
+                        setattr(gate, attr, getattr(fresh, attr))
         except _GaveWay:
-            return
-        if measured is not None and workspace is not None:
-            key = self._probe_key(measure, packed_chunk)
-            if (found := probe_memo.recall(key)) is not None:
-                measured, workspace = self._remembered(found)
-        fresh = self._gate_from(measured, workspace, measure)
-        gate = runner.memory_gate
-        if fresh is not None and gate is not None:
-            for attr in _GATE_MEASURED:  # in place: others hold the gate itself
-                setattr(gate, attr, getattr(fresh, attr))
-        if gate is not None:
-            gate.unmeasured = False  # never "retry" for a figure that will not come
-        self._probe_pending = None
+            again = True
+        finally:
+            if not again:
+                # every way out that will not come back: never "retry" for a figure that will not come. With nothing
+                # measured the generous bound stays (the formula reads ten times too little).
+                if gate is not None:
+                    gate.unmeasured = False
+                self._probe_pending = None
 
     @staticmethod
     def _remembered(found: tuple) -> tuple[Any, tuple[int, int]]:
@@ -619,6 +632,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     self._executor,  # type: ignore[arg-type]  # ScopedExecutor
                     lambda: None,
                 )
+        if self._reading_stop is not None:
+            self._reading_stop.set()
         self._prefetched = None
         try:
             await self.stop()

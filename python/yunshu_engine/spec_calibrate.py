@@ -105,11 +105,16 @@ async def stream_rate(
 
 
 async def quiet_for(
-    busy: Callable[[], bool], idle_s: float = IDLE_S, tick_s: float = TICK_S
+    busy: Callable[[], bool],
+    idle_s: float = IDLE_S,
+    tick_s: float = TICK_S,
+    now: Callable[[], bool] = lambda: False,
 ) -> None:
-    """Return once nothing has run for ``idle_s``: what measuring beside a server waits for."""
+    """Return once nothing has run for ``idle_s``: what measuring beside a server waits for. ``now`` true: at once."""
     since: float | None = None
     while True:
+        if now():
+            return
         if busy():
             since = None
         elif since is None:

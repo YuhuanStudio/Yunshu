@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -460,6 +461,8 @@ class LoadMixin:
     _batch_runner: Any
 
     _prefetched: tuple[str, dict] | None = None
+    #: set when the load that reads is given up: the reading stops at the next file and keeps nothing
+    _reading_stop: threading.Event | None = None
 
     def prefetch_weights(self, handed: Callable[[int], None] | None = None) -> None:
         """Read the weight files before ``load``, off the MLX thread, so the rows of a running model keep their decode
@@ -494,7 +497,10 @@ class LoadMixin:
         self._preflight_memory(model_path)
         external = hooks.ple_from_files(config, model_path)
         weights: dict = {}
+        stop = self._reading_stop
         for wf in glob.glob(str(model_path / "*.safetensors")):
+            if stop is not None and stop.is_set():
+                return
             if wf.endswith("consolidated.safetensors"):
                 continue
             part = cast("dict[str, Any]", mx.load(wf))
@@ -507,7 +513,7 @@ class LoadMixin:
             if handed is not None:
                 handed(sum(v.nbytes for v in read))
             weights.update(part)
-        if weights:
+        if weights and not (stop is not None and stop.is_set()):
             self._prefetched = (str(model_path), weights)
 
     def load(self) -> None:

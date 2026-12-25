@@ -1,6 +1,7 @@
 """CPU: the memory probe is remembered per checkpoint and limits, and a load beside running replies measures when idle."""
 
 import asyncio
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -203,4 +204,133 @@ def test_a_probe_that_cannot_measure_leaves_no_request_waiting_for_it(
     monkeypatch.setattr(eng, "_probe_memory", lambda *a: (None, None))
     eng._probe_and_apply(SimpleNamespace(memory_gate=gate), lambda: False)
     assert eng._probe_pending is None and not gate.unmeasured
-    assert gate.workspace is None  # the formula, as after a load whose probe failed
+    assert gate.workspace == unmeasured_workspace(
+        CONFIG
+    )  # the generous bound stays (H130 F2)
+
+
+# --- H130 -------------------------------------------------------------------------------------------------------
+
+
+def _pending(tmp_path, monkeypatch):
+    eng, probes = _engine(tmp_path, monkeypatch, beside=True)
+    gate = eng._build_memory_gate(packed_chunk=512)
+    gate.probe_wanted = threading.Event()
+    return eng, gate, SimpleNamespace(memory_gate=gate)
+
+
+@pytest.mark.parametrize("broken", ["_probe_memory", "_probe_key", "_gate_from"])
+def test_a_probe_that_raises_leaves_no_request_waiting_for_it(
+    tmp_path, monkeypatch, broken
+):
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+
+    def fail(*a, **k):
+        raise RuntimeError("no memory")
+
+    monkeypatch.setattr(eng, broken, fail)
+    with pytest.raises(RuntimeError):
+        eng._probe_and_apply(runner, lambda: False)
+    assert eng._probe_pending is None and not gate.unmeasured
+    assert gate.workspace == unmeasured_workspace(CONFIG)  # the generous bound stays
+
+
+def test_a_probe_that_cannot_measure_keeps_the_generous_bound(tmp_path, monkeypatch):
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    monkeypatch.setattr(eng, "_probe_memory", lambda *a: (None, None))
+    eng._probe_and_apply(runner, lambda: False)
+    assert not gate.unmeasured and gate.workspace == unmeasured_workspace(CONFIG)
+
+
+def test_a_first_pass_that_measured_is_used_when_the_second_did_not(
+    tmp_path, monkeypatch
+):
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    results = iter([((65536, 0, 0), (1000, 2)), (None, None)])
+    monkeypatch.setattr(eng, "_probe_memory", lambda *a: next(results))
+    eng._probe_and_apply(runner, lambda: False)
+    assert not gate.unmeasured and gate.workspace == (1000, 2)
+
+
+def test_a_read_that_starts_between_the_passes_of_an_idle_probe_keeps_it_pending(
+    tmp_path, monkeypatch
+):
+    from yunshu_engine import memory_ledger
+
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    states = iter([(0, 0), (1, 0)])  # before the passes, after the first one
+    monkeypatch.setattr(memory_ledger, "reads", lambda: next(states))
+    eng._probe_and_apply(runner, lambda: False)
+    assert eng._probe_pending is not None and gate.unmeasured
+    assert probe_memo.recall(eng._probe_key(False, 512)) is None
+
+
+def test_no_probe_starts_beside_a_read(tmp_path, monkeypatch):
+    from yunshu_engine import memory_ledger
+
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    monkeypatch.setattr(memory_ledger, "reads", lambda: (1, 1))
+    monkeypatch.setattr(
+        eng, "_probe_memory", lambda *a: pytest.fail("probed beside a read")
+    )
+    eng._probe_and_apply(runner, lambda: False)
+    assert eng._probe_pending is not None
+
+
+def test_a_refused_request_gets_the_probe_at_once_and_one_pass_only(
+    tmp_path, monkeypatch
+):
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    eng._batch_runner, eng._executor = runner, None
+    eng._calibration_idle_s = 3600.0  # without "asked" heard this would wait an hour
+    monkeypatch.setattr(eng, "_other_work", lambda: True)
+    gate.probe_wanted.set()
+    passes = []
+
+    def probe(measure, chunk, between):
+        between()
+        passes.append(gate.probe_wanted.is_set())
+        return (65536, 0, 0), (1000, 2)
+
+    monkeypatch.setattr(eng, "_probe_memory", probe)
+
+    async def run():
+        task = asyncio.ensure_future(eng._measure_when_idle())
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if passes and not gate.probe_wanted.is_set():
+                break
+        task.cancel()
+
+    asyncio.run(run())
+    assert passes == [True]  # the second pass gave way to the other work
+    assert eng._probe_pending is not None
+
+
+def test_giving_way_is_not_an_ordinary_exception():
+    from yunshu_engine.engine import _GaveWay
+
+    assert not issubclass(_GaveWay, Exception)
+
+
+def test_the_packed_probe_asks_between_its_spans(monkeypatch):
+    from yunshu_engine.round_driver import probe
+
+    asked = []
+
+    class Stop(BaseException):
+        pass
+
+    def between():
+        asked.append(1)
+        if len(asked) == 2:
+            raise Stop
+
+    layer = SimpleNamespace(lm=None, new_cache=lambda: [])
+    monkeypatch.setattr(probe, "_probe_vocab", lambda lm: 8)
+    monkeypatch.setattr(probe, "_segment", lambda *a: SimpleNamespace(length=8))
+    monkeypatch.setattr(probe, "_span", lambda layer, seg, at: None)
+    monkeypatch.setattr(probe, "_bytes", lambda cache: 0)
+    with pytest.raises(Stop):
+        probe.measure_prefill_workspace(layer, 8, 512, 8, step=8, between=between)
+    assert len(asked) == 2
