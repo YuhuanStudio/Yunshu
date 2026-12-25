@@ -9,7 +9,8 @@ stage only chose its arguments and judged the rows. The arguments and the judgem
 ``qwen4_mtp``     native Qwen4 HC / QSA / GDN speculative identity and rollback on a tiny model (qwen4_mtp_probe.py)
 ``searchrank``    CPU / Core ML / MLX rerank backends finish with finite scores (searchrank_backends.py)
 ``telemetry``     unprivileged sensor plausibility + request receipt (telemetry_probe.py); ``telemetry-tiny`` on a 0.8B model
-``client_compat`` the agent client routes on two small models, tree-pinned (client_compat_routes.py), two jobs in series
+``client_compat`` the template and props routes on two small models, tree-pinned (client_compat_routes.py); the other
+                  agent client routes are cells (``run --only 'agent_*'``)
 
 Everything else the old harness launched (phaseb, ngram, jump_forward, round-golden, deployment, respfeat, priorart, evals, rerank,
 embedding, websearch, tavily, modelprobe, ssd_ttft, ttft_profile, multimodal, snapshot) judges its own rows inside its script; run
@@ -161,8 +162,7 @@ def client_routes_valid(path: Path):
         data = json.loads(path.read_text())
     except (OSError, ValueError) as exc:
         return False, f"missing/invalid route evidence: {exc}"
-    required = {"agent-custom-tools", "agent-shell-search", "agent-documents-citations", "agent-anthropic-client-tools", "agent-continuous-usage",
-                "agent-template-props", "agent-http-video"}  # fmt: skip
+    required = {"agent-template-props"}  # CHECKS of client_compat_routes.py
     rows = data.get("checks", {})
     seen = {key.split("@")[0] for key in rows}
     if (
