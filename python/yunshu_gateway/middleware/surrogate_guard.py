@@ -57,10 +57,9 @@ def lone_surrogate_field(raw: bytes | Outline) -> str | None:
     if not _ESCAPE.search(outline.skeleton):
         return None
     try:
-        body = outline.parse()
-    except ValueError:
+        return find_lone_surrogate(outline.parse())
+    except (ValueError, RecursionError):
         return None
-    return find_lone_surrogate(body)
 
 
 class SurrogateGuardMiddleware:

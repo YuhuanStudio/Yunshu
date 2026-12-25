@@ -24,7 +24,7 @@ class LargeBodyRoute(APIRoute):
                 and "json" in request.headers.get("content-type", "")
             ):
                 # where ``Request.json`` keeps what it parsed; an error is left for it to raise
-                with contextlib.suppress(ValueError):
+                with contextlib.suppress(ValueError, RecursionError):
                     request._json = outline_of(request.scope, raw).parse()
             return await handle(request)
 

@@ -232,3 +232,25 @@ def test_a_picture_staged_for_a_request_that_went_away_is_removed(monkeypatch):
 
     asyncio.run(main())
     assert len(staged) == 1 and not os.path.exists(staged[0])
+
+
+@pytest.mark.parametrize("path", ["chat/completions", "messages", "responses"])
+@pytest.mark.parametrize(
+    "beside",
+    ["", '"tools": [{"type": "function"}], ', '"user": "\\ud83d", '],
+    ids=["the route", "tool reasoning", "surrogate guard"],
+)
+def test_a_body_nested_too_deep_is_the_clients_error(monkeypatch, path, beside):
+    """json.loads gives up on it with a RecursionError, which is no ValueError. Each layer that parses leaves it to the route."""
+    from fastapi.testclient import TestClient
+
+    from yunshu_gateway.main import create_app
+
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "true")
+    deep = "[" * 200_000 + "]" * 200_000
+    body = f'{{"model": "x", {beside}"messages": {deep}, "input": {deep}}}'
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    reply = client.post(
+        f"/v1/{path}", content=body, headers={"content-type": "application/json"}
+    )
+    assert reply.status_code == 400, reply.text[:300]

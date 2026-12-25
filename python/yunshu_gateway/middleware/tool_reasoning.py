@@ -467,7 +467,7 @@ class ToolReasoningMiddleware:
                 ]
                 + [(b"content-length", str(len(raw)).encode())],
             )
-        except (ValueError, TypeError, AttributeError):
+        except (ValueError, TypeError, AttributeError, RecursionError):
             body = None
         # Observing bytes must never delay or change the streamed response. A bounded
         # capture keeps failures/cancelled streams out and avoids unbounded buffering.
