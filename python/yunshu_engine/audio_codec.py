@@ -6,7 +6,10 @@ from __future__ import annotations
 
 import io
 import wave
-from typing import cast
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    import av
 
 # response_format -> (container format, codec)
 _TARGETS: dict[str, tuple[str, str]] = {
@@ -95,7 +98,7 @@ class StreamEncoder:
         self.fmt, self.rate = fmt, rate
         self.layout = "mono" if channels == 1 else "stereo"
         self._started = False
-        self._out = None
+        self._out: av.container.OutputContainer | None = None
         if fmt not in ("pcm", "wav"):
             import av
 
@@ -119,6 +122,7 @@ class StreamEncoder:
             )
 
     def _encode(self, frames) -> bytes:
+        assert self._out is not None
         for frame in frames:
             for packet in self._stream.encode(frame):
                 self._out.mux(packet)
