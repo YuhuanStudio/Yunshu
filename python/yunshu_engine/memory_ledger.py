@@ -39,7 +39,7 @@ from typing import Any, Protocol, cast
 
 from . import settings
 from .apc.shared_budget import SharedBudget
-from .idle_memory import GPU_KEEPS_S, IdleMemory, gpu_work
+from .idle_memory import IdleMemory, gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
     ESTIMATE_MARGIN,
@@ -213,8 +213,9 @@ AGENT_TURN_S = 600.0
 # How long idle weights stay unwired after somebody needed their place, and after the Mac was short of room by itself.
 WEIGHTS_OFF_S = 30.0
 WEIGHTS_REST_S = 300.0
-# How long released weights are still wired, and so in no reading of free memory.
-UNWIRE_S = GPU_KEEPS_S + 0.5
+# How long released weights are in no reading of free memory: wired for a second, then on the active list. On the M5 1.4 of
+# 16 GiB were back after 2.5 s, 4.9 after 3.5 (gpuq 1225-115343). Less than ``IDLE_WAIT_S``, or the request is refused before.
+UNWIRE_S = 4.0
 
 # How long an eviction after a load waits for bytes the SSD writer still holds.
 RECLAIM_WAIT_S = 5.0

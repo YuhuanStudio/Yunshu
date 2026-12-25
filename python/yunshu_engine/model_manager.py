@@ -449,9 +449,6 @@ class _RoomWait:
     memory: bool = False  # memory is missing (else: a slot or the models' budget)
     began: bool = False  # it has looked for room once
     released: bool = False  # our caches were asked once
-    unwired_at: float | None = (
-        None  # when idle weights were released for this load, once
-    )
     gave_up_on_others: bool = False
     hold: Any = None  # PRESENCE.hold while an interactive request waits for memory
 
