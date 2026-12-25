@@ -201,8 +201,8 @@ _VERIFIER = "mlx_vlm.models.qwen3_5.speculative_verifier:Qwen3_5BatchInvariantFo
             f"{_OMLX}.verify_linear",
             "apply",
             "uninstall",
-            "mlx_vlm.speculative.ops.linear",
-            ("_target_verify_linears", "_use_target_verify_dense"),
+            _VERIFIER,
+            ("_linear", "_linears", "quantized_linear"),
         ),
         (
             f"{_OMLX}.verify_sdpa_split",

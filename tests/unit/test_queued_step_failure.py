@@ -1,4 +1,5 @@
-"""B-533: a pipelined step draws its token, then queues the next one; a failure there takes nothing already drawn."""
+"""B-533: a pipelined step draws its token, then queues the next one; a failure there takes nothing already drawn. The drawn
+tokens of the failed step are not trusted either: the rows go back to their last sent token (``recovery.py``)."""
 # ruff: noqa: F811  (imported fixtures are used as test arguments)
 
 from types import SimpleNamespace
@@ -6,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.driver_layers import layer_for
+from tests.support.failed_step_support import TIMEOUT
 
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
@@ -44,7 +46,7 @@ def _fail_when_queuing(monkeypatch, fired):
 
         def broken(*args):
             fired.append(rows[0].generated)
-            raise RuntimeError("injected: the next step cannot run")
+            raise RuntimeError(TIMEOUT)
 
         with monkeypatch.context() as m:
             m.setattr(driver, "_forward", broken)
@@ -53,7 +55,7 @@ def _fail_when_queuing(monkeypatch, fired):
     monkeypatch.setattr(RoundDriver, "_queue_ahead", failing)
 
 
-def test_the_drawn_token_goes_out_before_the_failure(tiny, monkeypatch):
+def test_the_drawn_token_is_not_lost(tiny, monkeypatch):
     lm, _ = tiny
     whole = _driver(lm)
     whole.add(Request(PROMPTS[0], 12, handle=0))
@@ -62,10 +64,7 @@ def test_the_drawn_token_goes_out_before_the_failure(tiny, monkeypatch):
     _fail_when_queuing(monkeypatch, fired)
     driver = _driver(lm)
     driver.add(Request(PROMPTS[0], 12, handle=0))
-    out: list = []
-    with pytest.raises(RuntimeError, match="injected"):
-        _run(driver, out)
-    assert fired and out == reference[: fired[0] + 1]
+    assert _run(driver, []) == reference and fired and not driver.failed
 
 
 def test_a_reply_that_stops_on_that_token_is_complete(tiny, monkeypatch):
@@ -83,11 +82,10 @@ def test_a_reply_that_stops_on_that_token_is_complete(tiny, monkeypatch):
     driver.add(Request(PROMPTS[0], 12, handle=0))
     out = _run(driver, [])
     assert fired and out == reference[:AT]
-    # its recurrent state cannot be vouched for: the reply is complete, its cache is not stored
-    assert not stored
+    assert stored == [0]  # of the row that started again, never of the failed step
     control = _driver(lm)
     control.stop_tokens = {reference[AT - 1]}
     control.finish_hook = lambda row: stored.append(row.req.handle)
     control.add(Request(PROMPTS[0], 12, handle=1))
     monkeypatch.undo()
-    assert _run(control, []) == reference[:AT] and stored == [1]
+    assert _run(control, []) == reference[:AT] and stored == [0, 1]

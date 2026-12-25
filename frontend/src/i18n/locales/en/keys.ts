@@ -75,10 +75,9 @@ const keys: Shape<typeof zh> = {
     "Admin scope can change settings and other keys. Give it only to trusted uses.",
   "form.quotaHelp": "0 means no limit. Daily limits count the last 24 hours.",
   "form.class": "Request class",
-  "class.interactive": "Interactive",
-  "class.background": "Background",
-  "class.help":
-    "Background requests run only while no interactive request is served. Use it for batch jobs and worker agents.",
+  "class.interactive": "Normal",
+  "class.background": "Can wait",
+  "class.help": "Requests that can wait run only while nothing else is served. Use it for batch jobs and worker agents.",
   "form.expires": "Expires (leave empty for never)",
   "usage.title": "Usage",
   "usage.description": "Counted per day (UTC); days without records show 0.",

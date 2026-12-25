@@ -39,7 +39,6 @@ def _engine(finish_delay: float):
     eng._extract_video_frames = _none
     eng._request_template_extra = lambda kw: None
     eng._default_enable_thinking = lambda et, constrained=False: et
-    eng._track_pipeline = lambda *a, **k: None
     eng._check_request_supported = lambda *a, **k: None
     eng._runner_kwargs = lambda **p: {}
     eng._runner_input = lambda *a, **k: ([1], {}, None)

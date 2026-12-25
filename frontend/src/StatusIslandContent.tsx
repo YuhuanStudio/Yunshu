@@ -24,7 +24,7 @@ import {
 } from "@yuhuanowo/yunui/patterns";
 import type { HostState } from "./host-hook";
 import type { MemoryLedgerData } from "./memory-api";
-import { activity, phaseLabels } from "./engineView";
+import { activity, phaseLabels, waitingPart } from "./engineView";
 import {
   MEMORY_DANGER,
   MEMORY_WARN,
@@ -255,6 +255,7 @@ export function StatusIslandContent({
               active: a.counts.active,
               queued: a.counts.queued,
             })}
+            {waitingPart(a.counts.waiting)}
           </div>
           <Presence adaptive show={a.phase === "prefill"}>
             <div className="mt-1.5" data-testid="island-prefill">

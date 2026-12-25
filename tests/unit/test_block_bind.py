@@ -37,6 +37,10 @@ class FakeMLP:
 
 @pytest.fixture(autouse=True)
 def _registry(monkeypatch):
+    for key in registry.MODULES:
+        registry.get(
+            *key
+        )  # a module imported under the stand-in would register there and nowhere else
     monkeypatch.setattr(
         registry,
         "_BLOCKS",

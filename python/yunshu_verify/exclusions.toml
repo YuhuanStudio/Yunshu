@@ -1829,10 +1829,10 @@ tests = ["tests/unit/test_install_registry.py::test_restore_all_undoes_newest_in
 [[exclude]]
 id = "kernel:nax_prefill"
 kind = "unit-tested"
-reason = "the NAX lane matmul is the fp32 product of the stored weight to bf16 precision (stock quantized_matmul is less accurate at 4/6/8 bits on the M5 with mlx 0.33.0.dev20261219, so it is not bit equal there); skips when NAX is unavailable, so it needs an M5-class GPU"
+reason = "served mode (MLX_ENABLE_INT8_QMM=0): the NAX lane matmul and stock quantized_matmul are equally close to fp32 arithmetic on the stored weight; with MLX default (int8 on) stock errs about 0.0050 at 4/6/8 bits against the lane 0.0017 (M5, mlx 0.33.0.dev20261219), so only the served mode says anything about what we run; skips when NAX is unavailable (M5-class GPU)"
 owner = "line-verify2"
 expires = 2027-01-31
-tests = ["tests/unit/test_nax_prefill.py::test_nax_lane_matmul_is_the_fp32_product_of_the_stored_weight"]
+tests = ["tests/unit/test_nax_prefill.py::test_nax_lane_matmul_is_no_further_from_fp32_than_stock"]
 
 [[exclude]]
 id = "kernel:preempt"

@@ -2,8 +2,8 @@ import { ApiError, buildUrl, type Connection } from "../api";
 import { statusMessage } from "../errors.ts";
 import { parseSse, type SseEvent } from "./studio-lib";
 
-const headers = (c: Connection, json: boolean): Headers => {
-  const h = new Headers();
+const headers = (c: Connection, json: boolean, more?: Record<string, string>): Headers => {
+  const h = new Headers(more);
   if (c.token.trim()) h.set("Authorization", `Bearer ${c.token.trim()}`);
   if (json) h.set("Content-Type", "application/json");
   return h;
@@ -27,12 +27,13 @@ async function failure(r: Response): Promise<ApiError> {
 export interface Body {
   json?: unknown;
   form?: FormData;
+  headers?: Record<string, string>;
 }
 
 function init(c: Connection, method: string, body: Body, signal?: AbortSignal): RequestInit {
   return {
     method,
-    headers: headers(c, body.json !== undefined),
+    headers: headers(c, body.json !== undefined, body.headers),
     body: body.form ?? (body.json !== undefined ? JSON.stringify(body.json) : undefined),
     signal,
   };
@@ -77,8 +78,9 @@ export async function postStream(
   json: unknown,
   onEvent: (e: SseEvent) => void,
   signal?: AbortSignal,
+  more?: Record<string, string>,
 ): Promise<void> {
-  const r = await fetch(buildUrl(c, path), init(c, "POST", { json }, signal));
+  const r = await fetch(buildUrl(c, path), init(c, "POST", { json, headers: more }, signal));
   if (!r.ok) throw await failure(r);
   if (!r.body) throw new ApiError(statusMessage(502), 502);
   const reader = r.body.getReader();

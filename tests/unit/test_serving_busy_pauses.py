@@ -85,9 +85,8 @@ def test_runner_slice_and_driver_step_are_metered():
     runner.driver = Driver()
     runner._driver_jobs = {}
     runner._note_driver_prefill = lambda driver=None: None
-    runner._driver_jobs[1] = type(
-        "J", (), {"abandoned": False, "cancel_event": None, "stats": None}
-    )()
+    job = runner._new_job([1, 2, 3], max_tokens=4)
+    runner._driver_jobs[id(job)] = job
     runner._step_driver()
     assert runner.driver_busy_meter.busy_seconds() == 0.5
     # a whole slice with nothing pending costs (fake) zero but is counted as a span

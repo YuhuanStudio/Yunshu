@@ -16,6 +16,7 @@ from mlx_vlm.models.cache import ArraysCache, CacheList, KVCache  # noqa: E402
 from mlx_vlm.models.minimax_m3_vl.language import MiniMaxM3KVCache  # noqa: E402
 
 from tests.support.apc_manager_support import _mgr  # noqa: E402
+from tests.support.failed_step_support import no_recovery  # noqa: E402
 from yunshu_engine.apc_manager import (  # noqa: E402
     SpillDiskStore,
     UnownedCacheError,
@@ -132,6 +133,7 @@ def test_a_row_of_a_failed_step_keeps_no_point_and_no_cache(failed):
         rows=[row],
         _deferred_apcs=[],
         _pending_join=[],
+        recovery=no_recovery(),
         dflash=None,
         _drop_ahead=lambda gone: None,
         _release=lambda gone: released.extend(gone),
@@ -292,47 +294,51 @@ def test_admission_settles_the_adoption_after_the_lookup(monkeypatch, adopts, me
     assert job.adopted_tokens == (2 if adopts else 0)
 
 
-def test_a_finished_slot_row_of_a_failed_step_is_not_stored_by_the_real_release():
-    """S1: ``_release`` cuts a finished slot row's cache back out of the shared slots and stores the reply."""
+@pytest.mark.parametrize("failed", [True, False])
+@pytest.mark.parametrize("kind", ["dense", "packed"])
+def test_a_finished_slot_row_of_a_failed_step_is_not_stored_by_the_real_release(
+    monkeypatch, kind, failed
+):
+    """S1: the release cuts a finished slot row's cache back out of the shared slots and stores the reply, unless its step
+    failed. The real driver and its slots; the row has just had its last token."""
+    from tests.support import round_driver_dense_support as dense
+    from tests.support.driver_layers import assert_no_row_state
+    from yunshu_engine.round_driver.driver import Request
+
+    ids, more = [4 + 7 * i % 50 for i in range(20)], {}
+    if kind == "dense":
+        model = dense.tiny_dense()
+        driver = dense.make(model, dense_layer=True)
+        features = model.get_input_embeddings(mx.array(ids)[None], None, mask=None)
+        more["prompt_kwargs"] = features.to_dict()
+    else:
+        from tests.support.driver_layers import layer_for
+        from tests.support.round_driver_support import _tiny
+        from yunshu_engine.kernels.ragged_attention import tile_ready
+
+        if not mx.metal.is_available() or not tile_ready():
+            pytest.skip("needs M5-class tensor ops")
+        lm, head = _tiny()
+        driver = RoundDriver(
+            lm, layer=layer_for(lm), drafter=head, stop_tokens=set(), chunk=16
+        )
+        assert driver.batch.packed_slot_rows
+    driver.add(Request(ids, 24, handle="h", **more))
+    while not (driver.batch.rows and driver.rows[0].generated >= 3):
+        driver.step()
+    row = driver.rows[0]
+    assert row.slot is not None and not row.cache
+    monkeypatch.setattr(
+        row, "apc", SimpleNamespace(discard_deferred_checkpoints=lambda: None)
+    )
+    row.finished = True
     calls = []
-    row = SimpleNamespace(
-        req=SimpleNamespace(handle="h", ids=[1], use_apc=True, cache_store=True),
-        apc=SimpleNamespace(discard_deferred_checkpoints=lambda: None),
-        cache=[1],
-        mtp_cache=None,
-        reference_point=None,
-        adopted_point=None,
-        restore_point=None,
-        finished=True,
-        slot=0,
-        drafting=False,
-        hslot=None,
-        context=[1, 2],
-        generated=0,
-        adapter_bank=None,
-        ngram=None,
-        rates=[],
+    cut_out = driver.batch.cut_out
+    monkeypatch.setattr(
+        driver.batch, "cut_out", lambda r: calls.append("cut_out") or cut_out(r)
     )
-    driver = SimpleNamespace(
-        rows=[row],
-        _deferred_apcs=[],
-        _pending_join=[],
-        dflash=None,
-        head=None,
-        copy_rows=SimpleNamespace(drop=lambda rows: None),
-        _lazy_ids={},
-        _pending_heads={},
-        batch=SimpleNamespace(
-            packed_slot_rows=True,
-            cut_out=lambda r: calls.append("cut_out"),
-            leave=lambda rows: None,
-        ),
-        layer=SimpleNamespace(
-            caps=SimpleNamespace(per_token_rows=False, slot_decode=True)
-        ),
-        finish_hook=lambda *a: calls.append("stored"),
-        _drop_ahead=lambda gone: None,
-    )
-    driver._release = lambda gone: RoundDriver._release(driver, gone)
-    RoundDriver.remove(driver, "h", failed=True)
-    assert calls == []
+    driver.finish_hook = lambda r: calls.append(r.n)
+    n = row.n
+    driver.remove("h", failed=failed)
+    assert calls == ([] if failed else ["cut_out", n])
+    assert_no_row_state(driver)

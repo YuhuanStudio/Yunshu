@@ -29,6 +29,7 @@ class ConstraintProcessor:
         self._tokenizer = tokenizer
         self._apply = apply_json_constraint
         self._generated: list[int] = []
+        self._ahead = 0  # tokens taken by a step that failed: they come once more
         # Shared batch rows set ``isolate``: a dead end is recorded in ``fault`` (the runner
         # fails this one request) instead of raising out of the whole batch step.
         self.isolate = False
@@ -60,7 +61,15 @@ class ConstraintProcessor:
     def __call__(self, tokens: mx.array, logits: mx.array) -> mx.array:
         return self._mask(logits)
 
+    def restart(self, fed) -> None:
+        """Go on after ``fed`` generated tokens (``round_driver/recovery.py``). The constraint itself cannot go back, so
+        what it has taken beyond them is not fed to it a second time."""
+        self._ahead = max(0, len(self._generated) - len(fed))
+
     def process_last_token(self, token: int, logits: mx.array) -> mx.array:
+        if self._ahead:
+            self._ahead -= 1
+            return self._mask(logits)
         token = int(token)
         self._generated.append(token)
         if hasattr(self._constraint, "advance_token"):
@@ -80,6 +89,9 @@ class Fp32LogitsProcessor:
     """
 
     pipelinable = True  # an elementwise cast: nothing from the host (round_driver.pipelinable_only)
+
+    def restart(self, fed) -> None:
+        """No state (``round_driver/recovery.py``)."""
 
     def __call__(self, tokens: mx.array, logits: mx.array) -> mx.array:
         return logits.astype(mx.float32)
@@ -246,6 +258,10 @@ class TokenMaskProcessor:
         """The mask after ``generated`` ``process_last_token`` calls, without counting (a
         speculative window applies it to every row, then ``advance`` by what committed)."""
         return self._mask(logits, generated)
+
+    def restart(self, fed) -> None:
+        """Count anew after a failed step (``round_driver/recovery.py``)."""
+        self._generated = len(fed)
 
     def advance(self, n: int) -> None:
         self._generated += int(n)

@@ -11,8 +11,8 @@ from tests.support.vlm_runner_batching_support import FakeDriver  # noqa: F401
 from tests.support.vlm_runner_batching_support import runner as _runner  # noqa: F401
 from yunshu_engine import batch_runner as vbr
 from yunshu_engine import memory_ledger
-from yunshu_engine.memory_admission import BackgroundYieldedError, MemoryBusyError
-from yunshu_engine.serving.work_scheduler import Presence
+from yunshu_engine.memory_admission import MemoryBusyError
+from yunshu_engine.serving.work_scheduler import Presence, WorkClass
 from yunshu_gateway import admission
 
 
@@ -175,12 +175,11 @@ def test_tracker_transfers_priority_to_worker_event():
     from yunshu_engine.request_tracker import RequestTracker, current_request_info
     from yunshu_gateway.x_yunshu import RequestInfo
 
-    info = RequestInfo("i8", "POST", "/v1/chat/completions", scheduling_priority=-1)
+    info = RequestInfo("i8", "POST", "/v1/chat/completions", work=WorkClass(-1))
     token = current_request_info.set(info)
     try:
         generation = RequestTracker().register("i8-generation", "m")
-        assert generation.priority == -1
-        assert generation.cancel_event.scheduling_priority == -1
+        assert generation.cancel_event.work.background
     finally:
         current_request_info.reset(token)
 
@@ -218,7 +217,7 @@ def test_queue_position_does_not_put_agent_behind_title(monkeypatch):
     from yunshu_gateway.x_yunshu import RequestInfo, queue_snapshot, registry
 
     bg = RequestInfo(
-        "bg", "POST", "/v1/chat/completions", arrived=1, scheduling_priority=-1
+        "bg", "POST", "/v1/chat/completions", arrived=1, work=WorkClass(-1)
     )
     older = RequestInfo("older", "POST", "/v1/chat/completions", arrived=0)
     newer = RequestInfo("newer", "POST", "/v1/chat/completions", arrived=2)
@@ -366,7 +365,7 @@ def _hold_while_background_runs(runner, monkeypatch):
     """The memory gate of a full machine: an interactive request fits only when no background row holds memory."""
 
     def wait(self, held, active):
-        full = any(j.priority < 0 for j in self._driver_jobs.values())
+        full = self.holds_background()
         hold = held.priority >= 0 and full
         held.stats.queue_reason = "memory" if hold else None
         return hold
@@ -396,12 +395,33 @@ def test_held_chat_takes_the_memory_of_a_background_row_that_sent_nothing(
     assert bg.stats.generated == 2 and bg.stats.finish_reason == "length"
 
 
-def test_held_chat_ends_a_background_row_whose_client_has_tokens(runner, monkeypatch):
+def test_a_background_row_whose_client_has_tokens_is_paused_for_a_held_chat(
+    runner, monkeypatch
+):
+    """Nothing of its reply is lost: it goes on from its last token when the chat is over."""
     _hold_while_background_runs(runner, monkeypatch)
     bg, chat = job(-1), job(0)
     runner._submit(bg)
     runner._drive_slice(resubmit=False)
     assert bg.stats.generated == 1
+    runner._submit(chat)
+    runner._drive_slice(resubmit=False)
+    assert not bg.terminal and not runner.holds_background()
+    for _ in range(4):
+        runner._drive_slice(resubmit=False)
+    assert chat.stats.generated == 2 and bg.stats.finish_reason == "length"
+    assert [bg.out.get_nowait()[0] for _ in range(2)] == [1, 2]
+
+
+def test_a_row_that_cannot_start_again_ends_with_the_retryable_error(
+    runner, monkeypatch
+):
+    """Its speech model has read the prompt, or a processor of its own cannot go back."""
+    _hold_while_background_runs(runner, monkeypatch)
+    bg, chat = job(-1), job(0)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    runner._background_driver.recovery.give_way = lambda handle: False
     runner._submit(chat)
     runner._drive_slice(resubmit=False)
     assert bg.out.get_nowait()[0] == 1
@@ -413,7 +433,8 @@ def test_held_chat_ends_a_background_row_whose_client_has_tokens(runner, monkeyp
 
 def test_one_background_row_is_given_up_at_a_time_newest_first(runner, monkeypatch):
     def wait(self, held, active):
-        hold = held.priority >= 0 and len(self._driver_jobs) > 1
+        holding = [j for j in self._driver_jobs.values() if not vbr._gave_way(j)]
+        hold = held.priority >= 0 and len(holding) > 1
         held.stats.queue_reason = "memory" if hold else None
         return hold
 
@@ -426,7 +447,7 @@ def test_one_background_row_is_given_up_at_a_time_newest_first(runner, monkeypat
     runner._submit(chat)
     for _ in range(3):
         runner._drive_slice(resubmit=False)
-    assert new.terminal and not old.terminal
+    assert vbr._gave_way(new) and not vbr._gave_way(old)
     assert chat.stats.generated == 2
 
 
@@ -439,7 +460,7 @@ def test_held_chat_takes_the_memory_of_another_models_background_row(
     chat.stats.queue_reason = "memory"
     other_runner._pending.append(chat)
     runner._drive_slice(resubmit=False)
-    assert bg.terminal and not runner._driver_jobs
+    assert vbr._gave_way(bg) and not runner.holds_background()
 
 
 def test_requeued_row_carries_its_guide_once(runner):
@@ -510,7 +531,7 @@ def test_the_next_row_is_given_up_only_after_a_new_host_reading(
     with presence.hold():
         for _ in range(4):
             runner._drive_slice(resubmit=False)
-    assert [j.terminal for j in rows] == [False, True]
+    assert [vbr._gave_way(j) for j in rows] == [False, True]
 
 
 def test_only_rows_are_work_in_progress_not_waiting_requests(runner, presence):
@@ -641,8 +662,8 @@ def test_a_waiting_background_request_counts_its_pause_as_no_stall(
 
 
 def test_a_model_that_must_go_ends_its_background_requests(runner):
-    """Row, queued request, and nothing of the user's: each ends with the retryable error that is not started again
-    inside the engine (that would keep the model)."""
+    """Row, queued request, and nothing of the user's: each ends with the retryable error (going on later would
+    keep the model)."""
     row, queued, chat = job(-1), job(-1), job(0)
     row.max_tokens = 50
     runner._submit(row)
@@ -657,7 +678,6 @@ def test_a_model_that_must_go_ends_its_background_requests(runner):
         said = [ended.out.get_nowait() for _ in range(ended.out.qsize())]
         (error,) = [x for x in said if isinstance(x, Exception)]
         assert isinstance(error, MemoryBusyError)
-        assert not isinstance(error, BackgroundYieldedError)
         assert error.retry_after_s > 0
     assert not runner.holds_background()
     assert not any(isinstance(x, Exception) for x in list(chat.out.queue))
@@ -786,7 +806,7 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
     def admit(owner, estimate, repeat=False, **_):
         if repeat:
             runner._drive_slice(resubmit=False)  # the runner's own next slice
-        return Decision(not runner._driver_jobs, "memory")
+        return Decision(not runner.holds_background(), "memory")
 
     async def nothing_to_reclaim(want):
         return 0
@@ -794,7 +814,7 @@ async def test_held_image_request_takes_a_background_rows_memory(runner, presenc
     ledger.admit, ledger.areclaim = admit, nothing_to_reclaim
     with presence.enter():
         async with ledger.request("image", 1 << 30):
-            assert bg.terminal and not presence.memory_wanted()
+            assert vbr._gave_way(bg) and not presence.memory_wanted()
 
 
 def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence):
@@ -810,7 +830,7 @@ def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence
     gate = SimpleNamespace(
         host=lambda: None,
         chunk_workspace=lambda tokens, total: 1 << 30,
-        available=lambda: 0 if id(bg) in runner._driver_jobs else 1 << 40,
+        available=lambda: 0 if runner.holds_background() else 1 << 40,
         held_bytes=lambda: 0,
         forget=lambda: None,
     )
@@ -842,7 +862,7 @@ def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence
     assert first > vbr.time.monotonic()
     assert ask(chat) is CHUNK_WAIT and rows[id(chat)].memory_wait_until >= first
     runner._drive_slice(resubmit=False)
-    assert bg.terminal and not presence.memory_wanted()
+    assert vbr._gave_way(bg) and not presence.memory_wanted()
     assert ask(chat) is None and not rows[id(chat)].memory_wait_until
 
     runner._chunk_short = True

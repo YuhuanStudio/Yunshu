@@ -125,7 +125,9 @@ export function healthVerdict(input: HealthInput): Verdict {
       add("swap", grade(growth, HEALTH.swapGrowthGb), {
         gb: Math.round(growth * 10) / 10,
       });
-    const queued = status.requests.items.filter((r) => r.phase === "queued");
+    const queued = status.requests.items.filter(
+      (r) => r.phase === "queued" && r.queue_reason !== "background",
+    );
     const depth = Math.max(status.requests.queued, queued.length);
     add("queueDepth", grade(depth, HEALTH.queueDepth), { n: depth });
     const oldest = queued.reduce(
