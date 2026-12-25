@@ -90,6 +90,9 @@ EVERY_PATH = ("n-ragged", "n-chunk", "n-hc")  # captured on the long cache serve
 ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-eps", "c-eps=1e-3", {}),
     ("c-layer", "c-layer=3", {}),
+    ("c-proj6", "c-proj=6", {}),
+    ("c-proj5", "c-proj=5", {}),
+    ("c-int8", "base", {"YUNSHU_MLX_INT8_QMM": "on"}),
 )
 OUTPUT_CONTROLS = ("scale0985", "scale995", "scale97", "tiesrev", "tiesgrid")
 CONTROL_HOST = "n-lanesk4"  # the neutral arm whose forward also carries the output-side controls (a control with arithmetic noise of its own)
@@ -746,13 +749,6 @@ def run(a) -> int:
         return quality_hand.alone(a, ctx, [base, cand])
     if cand and only == ("short",):
         return quality_short.alone(a, ctx, [base, cand])
-    if only == ("texts",):
-        if ctx.older_ref or not a.calibrate:
-            print(
-                "INCONCLUSIVE: the long texts are used with --calibrate on a checkpoint that has an exact teacher"
-            )
-            return EXIT["INCONCLUSIVE"]
-        return quality_texts.calibrate(a, ctx, base, neutral)
     ref_root = (
         ensure_ref(ctx, base_arm, everywhere)
         if ctx.older_ref
@@ -760,6 +756,7 @@ def run(a) -> int:
     )
     for spec in need:
         ensure(ctx, spec, only)
+    texts = quality_texts.ensure(ctx, need) if quality_texts.wanted(ctx, only) else None
     short = (
         cand is not None
         and (not only or "short" in only)
@@ -785,8 +782,11 @@ def run(a) -> int:
         ctx.jobs = short_jobs
         short_bad = collect(ctx)
     try:
-        ref = qjudge.load_ref(ref_root)
+        ref = qjudge.load_ref(ref_root) | (qjudge.load_ref(texts) if texts else {})
         dirs = {s.name: s.dir(ctx) for s in need}
+        beside_texts = (
+            [texts, *(quality_texts.beside(d) for d in dirs.values())] if texts else []
+        )
         beside = (
             [
                 quality_short.teacher_root(ctx),
@@ -799,7 +799,12 @@ def run(a) -> int:
             short_bad, _ = capture_health(ctx.gq, beside)
         bad, health = capture_health(
             ctx.gq,
-            [ref_root, *dirs.values(), *(beside if ctx.level == "release" else [])],
+            [
+                ref_root,
+                *dirs.values(),
+                *beside_texts,
+                *(beside if ctx.level == "release" else []),
+            ],
         )
         if bad:
             print(
@@ -813,7 +818,7 @@ def run(a) -> int:
         )
         if a.calibrate or a.controls:
             return check_noise(
-                a, ctx, ref, dirs, base, neutral, controls, qjudge, qrule
+                a, ctx, ref, dirs, base, neutral, controls, qjudge, qrule, bool(texts)
             )
         assert cand is not None  # only --calibrate / --controls run without one
         return judge_candidate(
@@ -827,6 +832,7 @@ def run(a) -> int:
             cand=cand,
             short_ref=beside[0] if short else None,
             short_bad=short_bad,
+            texts=bool(texts),
         )
     except (qjudge.RecordError, RuntimeError) as exc:
         print(f"INCONCLUSIVE: {exc}")
@@ -838,7 +844,16 @@ def _failing(per: dict[str, dict], qrule) -> list[str]:
 
 
 def check_noise(
-    a, ctx: Ctx, ref, dirs, base: ArmSpec, neutral, controls, qjudge, qrule
+    a,
+    ctx: Ctx,
+    ref,
+    dirs,
+    base: ArmSpec,
+    neutral,
+    controls,
+    qjudge,
+    qrule,
+    texts: bool = False,
 ) -> int:
     """The arithmetic-only variants of the base against the base, under the verdict rule: none may FAIL (``qrule.noise_check``)."""
     cache: dict = {}
@@ -848,6 +863,11 @@ def check_noise(
         )
         for n in neutral
     }
+    long = quality_texts.JUDGED
+    if texts:
+        for name, paths_ in per.items():
+            paths_[long] = quality_texts.compare(ref, dirs, name, paths_.get(long))
+            print("\n".join([f"[{name}]", *quality_texts.lines(paths_[long], qrule)]))
     # n-ulp changes one unit in 1/64 of the unpacked weights: another model, a little further from this checkpoint's exact result, not other arithmetic on the
     # same one. It is a small real loss, so whether the rule refuses it says how sensitive the rule is, not whether it is right
     lossy = {n: per.pop(n) for n in list(per) if n.startswith("n-ulp")}
@@ -931,6 +951,7 @@ def judge_candidate(
     cand: ArmSpec,
     short_ref: Path | None = None,
     short_bad: list[str] | None = None,
+    texts: bool = False,
 ) -> int:
     noise = noise_file(ctx)
     if not noise.is_file():
@@ -954,6 +975,8 @@ def judge_candidate(
             continue
         cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
         pairs[p] = (sb, sc)
+        if texts and p == quality_texts.JUDGED:
+            cmp = quality_texts.compare(ref, dirs, "cand", cmp)
         j = qrule.judge(cmp, p, ctx.level)
         why = engaged(p, eng_c) or engaged(p, eng_b)
         if why and j.verdict != "FAIL":
@@ -1022,6 +1045,8 @@ def judge_candidate(
             + "; ".join(checked["failed"] or ["no neutral arm perturbs it"])
         )
     controls = qrule.positive_controls(ref, dirs["base"], boot=a.boot)
+    if texts:
+        controls |= quality_texts.control(ref, dirs["base"])
     reasons += [
         f"the positive control {name} did not FAIL (on {len(x['failed'])} of the {x['need']} paths it must): this comparison could not see a loss"
         for name, x in controls.items()
@@ -1066,9 +1091,10 @@ def judge_candidate(
 
     # a suite that does not decide is no evidence either: 13 paths that never entered the change are identical (H85 M1)
     short_dirs = quality_short.places(dirs["cand"]) if short_ref else []
-    ran = evidence(dirs["cand"], *(short_dirs if ctx.level == "release" else []))
+    main_dirs = [dirs["cand"], *([quality_texts.beside(dirs["cand"])] if texts else [])]
+    ran = evidence(*main_dirs, *(short_dirs if ctx.level == "release" else []))
     if short_dirs and ctx.level != "release" and ran.missing:
-        still = {u.label() for u in evidence(dirs["cand"], *short_dirs).missing}
+        still = {u.label() for u in evidence(*main_dirs, *short_dirs).missing}
         only_short = [u.label() for u in ran.missing if u.label() not in still]
         if only_short:
             ran.reasons.append(
@@ -1085,6 +1111,9 @@ def judge_candidate(
     if overall == "PASS" and reasons:
         overall = "INCONCLUSIVE"
     report(a, ctx, per | brief_per, overall, eng_c, controls, qrule)
+    if texts and "cmp" in per[quality_texts.JUDGED]:
+        cmp = per[quality_texts.JUDGED]["cmp"]
+        print("\n".join(quality_texts.lines(cmp, qrule)))
     print(
         anchor
         if isinstance(anchor, str)
@@ -1112,7 +1141,7 @@ def judge_candidate(
         )
         print("\n".join(f"  {x}" for x in by_hand))
     print("\n".join(diffrun.lines_of(ran)))
-    print("\n".join(diffrun.ways([dirs["cand"], *short_dirs], cand.arm.path)))
+    print("\n".join(diffrun.ways([*main_dirs, *short_dirs], cand.arm.path)))
     for why in reasons:
         print(f"{overall}: {why}")
     out = ROOT / "results"
@@ -1163,7 +1192,8 @@ def judge_candidate(
 
 
 def _slim(cmp: dict) -> dict:
-    return {k: v for k, v in cmp.items() if k != "autocorr_kld"}
+    out = {k: v for k, v in cmp.items() if k != "autocorr_kld"}
+    return out | ({"windows": _slim(out["windows"])} if out.get("windows") else {})
 
 
 def _loss(x) -> str:

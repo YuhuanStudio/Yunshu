@@ -866,7 +866,7 @@ A path whose records are bit-identical to the base's passes as such (no NaN from
 | `decode` | the same requests' forced decode steps through the one-row decode kernels | 3,584 |
 | `rows` | four rows (one window of each domain) decoding in one batch | 8,192 |
 | `chunk` | cold prefill with 512-token chunks instead of 2,048 | 24,564 |
-| `long_prefill`, `long_decode` | a 17K and a 65K window: cold prefill, then 768 forced steps each past the 16K keys where the decode attention kernel changes | about 82,000 prefill + 1,536 decode |
+| `long_prefill`, `long_decode` | a 17K and a 65K window: cold prefill, then 768 forced steps each past the 16K keys where the decode attention kernel changes ; the prefill is judged together with twelve more texts of 16,000 tokens, see [Long prompts are judged by text](#long-prompts-are-judged-by-text) | about 274,000 prefill + 1,536 decode |
 | `spec` | verify windows of T = 2, 3, 4, 6, 8 (the tile verify's window is at most 8) with an ORACLE draft: the true continuation is fed as the draft, so every position is conditioned on the true prefix, the verify forward is the real one, and the drafter (MTP or DFlash) is not needed: only the target's logits are scored | 4,608 |
 | `apc_prefill`, `apc_decode` | after a prefix-cache restore (APC on, a seed request then the full prompt): the prefill of the uncached suffix and the decode behind it, scored against the COLD reference at the same positions | about 11,000 prefill + 1,536 decode |
 | `apc_long_prefill`, `apc_long_decode` | the same behind a RAM-tier restore of an 8K and a 32K prefix of the two long windows (at least 4,096 tokens restored); server D | about 33,000 prefill + 256 decode |
@@ -932,12 +932,38 @@ the sparse attention of `n-qsa-dense`. Its three arms, chosen on the same day an
 could not be decided on `long_decode` and `long_spec`; it passed the other eleven. The error estimate is not the reason: blocks of 128 to 8,192 tokens give t 3.5 to 4.1. So the noise check does not hold on this
 model, no verdict on it is a PASS, and no limit was moved. Open: whether upstream's loop is really a little less exact
 on long cold prompts, or whether it is these two texts. Its hyper-connections as they are served are 20 % more exact than ours on the mixed output and 30 % less on the injection gate, and on 28 short
-texts the arm is 1.6 % better. Twelve new long texts will decide it.
-
-**State on Qwen4-35B-A3B: the noise check is open, every verdict is read by hand.** The tool prints INCONCLUSIVE with the reason; the numbers of each path stand in the report.
+texts the arm is 1.6 % better. Twelve more long texts answered it (next section): over 14 texts the arm is 1.3 % better, t -1.1. It was the two texts.
 
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
+
+### Long prompts are judged by text
+
+`long_prefill` was two texts, and its error came from blocks inside them. That error says how well the difference on *these two texts* is known, not whether another text would show it. So
+a sound arm failed. Since 2026-12-25 (rule 3) the path is judged by text:
+
+* **14 texts**: the 17K and the 65K window, and twelve of 16,000 tokens (`scripts/data/quality_long.jsonl`): four of code, three agent transcripts, two Chinese, two of prose, one of tables.
+* **One value per text**, log(KLD of the candidate / KLD of the base), and the change of its top-1 agreement. Every text weighs the same. By a mean over tokens the three agent transcripts would
+  decide alone: their KLD is about 0.36, that of the others 0.003 to 0.016.
+* **The error is the spread between the texts** (Student, 14 texts). FAIL: worse by at least 0.3 % with t above 3.5. PASS: no FAIL, and the 95 % range stays under 10 % KLD and 1.0 top-1 point. No limit
+  changed.
+* **The report prints every text beside the mean**, by kind. A loss in one kind of text alone gives INCONCLUSIVE at most, never FAIL: read these lines.
+* The two windows alone under the block rule are printed below them and decide nothing. The comparison with the long-term anchor still uses the two windows, because the anchor has no other long text.
+* On a checkpoint without an exact teacher (Flash-Next) the path keeps the two windows and the block rule.
+
+What it can see, simulated on the stored captures of Qwen4-35B-A3B by adding an even loss: 3 % fails in 33 % of cases, 5 % in 82 %, 8 % in 99 %.
+
+`apc_long_prefill` and `apc_ssd_prefill` still stand on the two windows and the block rule. They have the same weakness; the neutral arms pass there today.
+
+**Planted losses, written down with the rule and before any of them was captured on these texts** (2026-12-25, Qwen4-35B-A3B, base `5ea63a255`). If one gets through, the rule is not used.
+
+| arm | what it does | what must come out |
+| --- | --- | --- |
+| `c-int8` | MLX's int8 activations in the prefill (`YUNSHU_MLX_INT8_QMM=on`), 28 % more KLD on `prefill` in an earlier measurement | FAIL on `prefill` and on `long_prefill` |
+| `n-ulp1` | one unit in 1/64 of the unpacked weights, 6 to 10 % on the two windows | no PASS on `long_prefill` |
+| `c-proj=6`, `c-proj=5` | the mixer's output projection of every fourth layer, its scales and biases rounded a second time to 6 or 5 bits (bf16 has 7). Two strengths, because the size of the loss is not known; one should lie near 5 % | no PASS on `long_prefill` when the measured loss is 5 % or more. Below that the verdict shows the power and decides nothing |
+
+The three neutral arms must PASS `long_prefill`.
 
 ### Short prompts: a restore against the same prompt in one span
 
@@ -1041,7 +1067,7 @@ The rule is `scripts/kldcap/qrule.py`. Measured on stored captures of Qwen4-35B-
 
 | | significance | margin of a PASS (KLD / top-1 points) |
 |---|---|---|
-| prefill-type paths | t > 3.5 | 10 % / 1.0 |
+| prefill-type paths | t > 3.5 (`long_prefill`: the error between texts) | 10 % / 1.0 |
 | single-row decode paths, each | t > 3.5 | 25 % / 2.0 |
 | single-row decode paths that differ, together (`decode_pooled`) | t > 3.5 | 10 % / 1.0 |
 | `rows` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
@@ -1065,7 +1091,8 @@ What a change that perturbs every token (another attention kernel, another numer
 
 | path | tokens | KLD | top-1 points |
 |---|---|---|---|
-| `long_prefill`, `apc_long_prefill`, `apc_ssd_prefill` | 80,462 / 40,462 | 5 to 6 % | 0.3 |
+| `long_prefill` | 14 texts, 272,000 | 5 % | 0.3 |
+| `apc_long_prefill`, `apc_ssd_prefill` | 40,462 | 5 to 6 % | 0.3 |
 | `prefill` | 53,732 | 8 % | 0.4 |
 | `chunk` | 24,564 | 12 % | 0.5 |
 | `apc_prefill` | 13,044 | 18 % | 0.7 |

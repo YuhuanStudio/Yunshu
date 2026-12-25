@@ -1,9 +1,8 @@
-"""The twelve long texts of ``yunshu-verify quality`` (``scripts/kldcap/qlong.py``): ``--paths texts --calibrate`` captures the base and the named neutral arms on them."""
+"""The long texts of ``yunshu-verify quality`` (``scripts/kldcap/qlong.py``): their captures, and ``long_prefill`` judged by text over them and the two long windows."""
 
 from __future__ import annotations
 
-import json
-import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import quality_teacher
@@ -11,63 +10,71 @@ from . import quality_teacher
 if TYPE_CHECKING:
     from .quality import ArmSpec, Ctx
 
+JUDGED = "long_prefill"
 
-def calibrate(a, ctx: Ctx, base: ArmSpec, arms: list[ArmSpec]) -> int:
-    from kldcap import qjudge, qlong
+
+def wanted(ctx: Ctx, only: tuple) -> bool:
+    return not ctx.older_ref and (not only or "long" in only)
+
+
+def ensure(ctx: Ctx, arms: list[ArmSpec]) -> Path:
+    """Submit what is missing; the teacher's records of the texts."""
+    from kldcap import qlong
 
     from . import quality
 
-    root = quality_teacher.ensure(ctx, "texts")
-    for spec in (base, *arms):
+    for spec in arms:
         out = qlong.beside(spec.dir(ctx)) / qlong.SERVER
-        if not quality._done(out, qlong.SERVER, "0of1", ("id",), qlong.GROUPS):
-            quality.submit_once(
-                ctx,
-                f"{ctx.label}-{spec.name}-{qlong.SERVER}-{out.parent.name[:6]}-{ctx.model.name}"[
-                    :60
-                ],
-                f"{spec.name}/{qlong.SERVER}",
-                quality._argv(ctx, spec, qlong.SERVER, out, []),
-                ctx.timeout,
-            )
-    if ctx.jobs and a.no_wait:
-        print(f"PENDING: {len(ctx.jobs)} jobs queued: " + " ".join(ctx.jobs))
-        return quality.EXIT["PENDING"]
-    where = {s.name: qlong.beside(s.dir(ctx)) for s in (base, *arms)}
-    bad = (
-        quality.collect(ctx)
-        or quality.capture_health(ctx.gq, [root, *where.values()])[0]
-    )
-    if bad:
-        print("INCONCLUSIVE: " + "; ".join(bad))
-        return quality.EXIT["INCONCLUSIVE"]
-    ref = qjudge.load_ref(root)
-    doc = {s.name: qlong.by_text(ref, where["base"], where[s.name]) for s in arms}
-    print(
-        f"twelve long texts, one value per text  model={ctx.model.name}  base={a.base}"
-    )
-    print(
-        f"REAL LOSS: mean at least {100 * qlong.LOSS:.1f} % and t at least {qlong.T_LOSS}; NO LOSS: the 95 % range lies below {100 * qlong.LOSS:.1f} %"
-    )
-    for name, x in doc.items():
-        print(
-            f"  {name:14} mean {100 * x['mean']:+5.2f} %  spread {100 * x['spread']:4.1f} %  t {x['t']:+5.2f}  95 % range {100 * x['low']:+5.2f} .. {100 * x['high']:+5.2f} %  {x['finding']}"
+        if quality._done(out, qlong.SERVER, "0of1", ("id",), qlong.GROUPS):
+            continue
+        label = f"{ctx.label}-{spec.name}-{qlong.SERVER}-{out.parent.name[:6]}-{ctx.model.name}"
+        quality.submit_once(
+            ctx,
+            label[:60],
+            f"{spec.name}/{qlong.SERVER}",
+            quality._argv(ctx, spec, qlong.SERVER, out, []),
+            ctx.timeout,
         )
-        print(
-            "     "
-            + "  ".join(f"{t[-2:]} {100 * v:+.1f}" for t, v in x["texts"].items())
+    return quality_teacher.ensure(ctx, "texts")
+
+
+def beside(arm: Path) -> Path:
+    from kldcap import qlong
+
+    return Path(qlong.beside(arm))
+
+
+def compare(ref, dirs: dict[str, Path], arm: str, windows: dict | None) -> dict:
+    """``long_prefill`` of ``arm`` against the base, by text. ``windows``: the comparison of the two long windows alone, kept beside it."""
+    from kldcap import qlong
+
+    mine, base = (qlong.records(dirs[n]) for n in (arm, "base"))
+    return qlong.compare(ref, base, mine) | {"windows": windows}
+
+
+def control(ref, base: Path) -> dict[str, dict]:
+    """The rule by text must FAIL another first choice on 2 % of the tokens. (Logits scaled down are no loss on every text: they stay with the block rule.)"""
+    from kldcap import qlong, qrule
+
+    recs = qlong.records(base)
+    hurt = {w: qrule.flip_top1(r, w) for w, r in recs.items()}
+    bad = qrule.judge(qlong.compare(ref, recs, hurt), JUDGED).verdict == "FAIL"
+    return {qlong.FLIPPED: dict(failed=[JUDGED] if bad else [], need=1, ok=bad)}
+
+
+def lines(cmp: dict, qrule) -> list[str]:
+    from kldcap import qlong
+
+    j = qrule.judge(cmp, JUDGED)
+    k = cmp["cells"]["kld"]
+    out = [
+        f"{JUDGED} is judged by text: {len(cmp['texts'])} texts of equal weight, log ratio of the KLD {100 * k['diff']:+.1f} (t {k['t']:+.2f}), {j.verdict}."
+        " Per text: change of the KLD in % / loss of top-1 in points",
+        *qlong.lines(cmp),
+    ]
+    if cmp.get("windows"):
+        w = qrule.judge(cmp["windows"], JUDGED)
+        out.append(
+            f"  the 17K and 65K window alone under the block rule (does not decide): {w.verdict} t {w.t:.2f} {w.reason}"
         )
-    out_file = quality.ROOT / "results" / f"texts-{base.key(ctx)}.json"
-    out_file.parent.mkdir(parents=True, exist_ok=True)
-    out_file.write_text(
-        json.dumps(
-            dict(
-                model=ctx.model.name,
-                base=a.base,
-                at=time.strftime("%Y-%m-%d %H:%M:%S"),
-                arms=doc,
-            ),
-            indent=1,
-        )
-    )
-    return 0
+    return out

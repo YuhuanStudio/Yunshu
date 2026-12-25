@@ -780,6 +780,28 @@ def apply_mode(mode: str, rec: Recorder) -> None:
             rec.note("layer_arrays_rounded", len(changed))
 
         _lm_of_first_prefill(patch)
+    elif name == "c-proj":
+        # a loss of a few per cent: the output projection of the mixer in every fourth layer, its scales and biases rounded a second time (bf16 has 7 bits)
+        from mlx.utils import tree_flatten, tree_unflatten
+
+        bits = int(arg or 6)
+
+        def patch(lm):
+            n = 0
+            for layer in lm.model.layers[::4]:
+                changed = [
+                    (k, round_mantissa(v, bits))
+                    for k, v in tree_flatten(layer.parameters())
+                    if k.split(".")[-1] in ("scales", "biases", "sbt")
+                    and {"out_proj", "o_proj"} & set(k.split("."))
+                ]
+                if not changed:
+                    raise RuntimeError("c-proj: a layer without an output projection")
+                layer.update(tree_unflatten(changed))
+                n += len(changed)
+            rec.note("projection_arrays_rounded", n)
+
+        _lm_of_first_prefill(patch)
     elif name == "sdpa1row":
         patches = os.environ["QG_PATCH_FILE"]
         sys.path.insert(0, str(Path(patches).parent))

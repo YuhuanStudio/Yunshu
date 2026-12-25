@@ -651,6 +651,7 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     monkeypatch.setattr(quality.quality_teacher, "ensure", lambda ctx, suite: ctx.jobs.update({"main-1": "ref"}) or tmp_path)  # fmt: skip
     monkeypatch.setattr(quality, "ensure", lambda *a: None)
     monkeypatch.setattr(quality.quality_short, "ensure", lambda ctx, *a: ctx.jobs.update({"short-1": "cand/I"}))  # fmt: skip
+    monkeypatch.setattr(quality.quality_texts, "ensure", lambda ctx, arms: tmp_path)
     monkeypatch.setattr(quality.quality_short, "teacher_root", lambda ctx: tmp_path)
     monkeypatch.setattr(quality, "capture_health", lambda gq, d: ([], dict(jobs=1, contended=0, max_job_swap_mb=0.0)))  # fmt: skip
     monkeypatch.setattr(qjudge, "load_ref", lambda d: {})
@@ -660,6 +661,7 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
         priority=0, timeout=1.0, cand_mode="base", cand_env=[], boot=60, level="change",
     )  # fmt: skip
     assert quality.run(a) == 0
+    assert seen["texts"] is True  # long_prefill is judged by text
     assert len(seen["short_bad"]) == 1 and "0 checkpoints evicted" in seen["short_bad"][0]  # fmt: skip
     a.level = "release"
     seen.clear()

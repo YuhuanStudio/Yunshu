@@ -15,6 +15,9 @@ Where the numbers come from (Qwen4-35B-A3B, stored captures, ``docs/guides/VERIF
   neutral pairs times a factor computed from that same largest pair: one ``rows`` capture counted twice, 4.81 x 1.79 = 8.63, for every path.
 * ``SE_SCALE``: which decode step the concurrent rows join varies from run to run. 101 captures that agree bit for bit on every other path hold 50
   different ``rows`` records, two source trees captured twice among them. The spread of their differences is up to 1.6 times the bootstrap SE.
+* ``long_prefill`` is judged by text (``qlong.compare``, 2026-12-25): 14 long texts give one value each, log(KLD arm / KLD base) and the change of top-1 agreement, and the
+  error is the spread between texts (Student, ``T_TEXTS``). ``C``, ``FLOOR`` and ``MARGIN`` are the same. Two texts and an error taken inside them could not tell a loss of the
+  arithmetic from what one text happens to do: ``n-hc-stock`` failed on them (+4.4 %, t 3.7) and is 1.3 % better over the 14.
 * ``MARGIN`` is a decision, not a measurement: what a PASS promises. The engine control ``c-layer`` (one layer's scales rounded to 3 mantissa bits), a
   loss nobody would ship, costs 22 to 43 % KLD and 0.3 to 1.4 top-1 points.
 
@@ -31,11 +34,12 @@ import numpy as np
 
 from . import qjudge, qstats
 
-VERSION = "2"
+VERSION = "3"
 C = 3.5
 FLOOR = 0.003  # of the path's mean KLD (nats); see ``size`` for the other cells
 Z_UPPER = 1.645  # one-sided 95 %
 Z_POWER = 0.84  # 80 % power
+T_TEXTS = 2.16  # two-sided 95 % of Student with 13 degrees of freedom: 14 long texts
 SE_SCALE = {"rows": 1.6}
 MARGIN = {  # kind of path -> (share of the path's KLD, top-1 agreement) a PASS excludes losing
     "prefill": (0.10, 0.010),
@@ -119,7 +123,10 @@ def judge(
         return Judged("PASS", upper=(0.0, 0.0), detects=(0.0, 0.0))
     if not cmp["cells"] or cmp["tmax"] != cmp["tmax"]:
         return Judged("INCONCLUSIVE", "too few tokens for any cell")
-    scale, kld = SE_SCALE.get(path, 1.0), max(cmp["base"]["kld"], 1e-12)
+    by_text = "texts" in cmp  # its KLD cell is a log ratio already
+    scale = SE_SCALE.get(path, 1.0)
+    kld = 1.0 if by_text else max(cmp["base"]["kld"], 1e-12)
+    z = T_TEXTS if by_text else Z_UPPER
     worst, cell = 0.0, ""
     for name, x in cmp["cells"].items():
         t = x["t"] / scale
@@ -134,8 +141,13 @@ def judge(
             cell,
         )
     se = (k["se"] * scale / kld, t1["se"] * scale)
-    upper = (k["diff"] / kld + Z_UPPER * se[0], t1["diff"] + Z_UPPER * se[1])
-    out = Judged("PASS", "", worst, cell, upper, tuple((C + Z_POWER) * s for s in se))
+    upper = (k["diff"] / kld + z * se[0], t1["diff"] + z * se[1])
+    detects = tuple((C + Z_POWER) * s for s in se)
+    if by_text:
+        upper, detects = (
+            (float(np.expm1(min(x[0], 50.0))), x[1]) for x in (upper, detects)
+        )
+    out = Judged("PASS", "", worst, cell, upper, detects)
     margin = margin or (RELEASE_MARGIN if level == "release" else MARGIN)[kind(path)]
     if worst > C:
         x = cmp["cells"][cell]
