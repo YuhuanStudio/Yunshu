@@ -346,8 +346,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             for _ in range(2):
                 measured, workspace = self._probe_memory(measure, packed_chunk, between)
                 if measured is None or workspace is None:
-                    self._probe_pending = None  # it cannot be measured here
-                    return
+                    break  # it cannot be measured here: judged as a load whose probe failed
                 if running or reads()[0] != started:
                     return  # beside a read: measured again when idle
                 probe_memo.store(
@@ -355,15 +354,17 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 )
         except _GaveWay:
             return
-        key = self._probe_key(measure, packed_chunk)
-        if (found := probe_memo.recall(key)) is not None:
-            measured, workspace = self._remembered(found)
+        if measured is not None and workspace is not None:
+            key = self._probe_key(measure, packed_chunk)
+            if (found := probe_memo.recall(key)) is not None:
+                measured, workspace = self._remembered(found)
         fresh = self._gate_from(measured, workspace, measure)
         gate = runner.memory_gate
         if fresh is not None and gate is not None:
             for attr in _GATE_MEASURED:  # in place: others hold the gate itself
                 setattr(gate, attr, getattr(fresh, attr))
-            gate.unmeasured = False
+        if gate is not None:
+            gate.unmeasured = False  # never "retry" for a figure that will not come
         self._probe_pending = None
 
     @staticmethod

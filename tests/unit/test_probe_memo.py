@@ -193,3 +193,14 @@ def test_writers_beside_each_other_keep_every_entry():
     for t in threads:
         t.join()
     assert all(gpu_probe.recall(f"{i}.{n}") == n for i in range(4) for n in range(30))
+
+
+def test_a_probe_that_cannot_measure_leaves_no_request_waiting_for_it(
+    tmp_path, monkeypatch
+):
+    eng, probes = _engine(tmp_path, monkeypatch, beside=True)
+    gate = eng._build_memory_gate(packed_chunk=512)
+    monkeypatch.setattr(eng, "_probe_memory", lambda *a: (None, None))
+    eng._probe_and_apply(SimpleNamespace(memory_gate=gate), lambda: False)
+    assert eng._probe_pending is None and not gate.unmeasured
+    assert gate.workspace is None  # the formula, as after a load whose probe failed
