@@ -1028,6 +1028,11 @@ move is no evidence, and the two others are of one kind. In its place, named bef
 float32; the MLX release 0.32.4 read its decay in bf16 and was wrong, which the pinned build no longer does. What must come out is the same: more than half of the tokens moved, PASS on `long_prefill` and no cap exceeded, both ways, no FAIL
 elsewhere. If it fails, the rule does not go in.
 
+**Result: it does not meet this, so the rule is not in use and no cap was moved** (2026-12-25). `n-gdn-chunked` ran the other kernel, moved 99.9 % of the tokens, and as a candidate it passes `long_prefill` with no cap exceeded. The way
+back, with it as the base, prose is 10.1 % worse at a cap of 10 %, and the path is INCONCLUSIVE. It has no FAIL on any path in either direction. Over all 42 ordered pairs of the seven sound arms this is the only one beyond a cap, and the
+five closest are all prose. Prose is two texts whose differences vary by about 6 % from text to text, so their mean varies by about 4 %: a cap of 10 % stands only a little above what sound arms do. The remedy is more texts, not
+another cap.
+
 The loss near 5 % turned out to be `n-ulp1`; `c-proj=6` is larger than expected. The agent transcripts react least: 3 to 17 % where the code texts lose 6 to 56 %.
 
 **The tool prompts do not see such losses.** With int8 activations on, 160 tool prompts gave no more missing and no more wrong calls than without (all four differences inside the margins of 5 and 3
