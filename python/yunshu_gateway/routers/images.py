@@ -841,7 +841,7 @@ class ImageEditsRequest(BaseModel):
     negative_prompt: str | None = None
     guidance_scale: float | None = None
     denoise_strength: float = Field(
-        default=0.8,
+        default=0.6,  # diffusers' ZImageImg2ImgPipeline, the recipe of Z-Image-Turbo
         ge=0.0,
         le=1.0,
         description="How much to re-denoise (1.0=full, 0.0=keep source)",

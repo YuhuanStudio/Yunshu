@@ -14,14 +14,20 @@ depends on the checkpoint; the engine is chosen from the model directory (`image
 
 Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
 
-- **Image to image**: `/v1/images/edits` (and `/variations`) start from the source picture; `denoise_strength` sets how far
-  the result moves from it (0 keeps it).
+- **Image to image, not instructions**: Z-Image-Turbo is a text-to-image model. `/v1/images/edits` (and `/variations`)
+  redraw the source picture under the prompt: composition and colours stay, so "paint the house blue" leaves a red house
+  red. Describe the whole picture you want, send a `mask` to change one area, or use Qwen-Image-2.1 to edit by
+  instruction (the model card's `edit_mode` says which a model does). `denoise_strength` sets how far the result moves
+  (0 keeps the source; edits default 0.6, as diffusers' Z-Image img2img). At the default 4 steps every value from 0.51 to
+  0.99 starts at the same step and gives the same picture; 1.0 ignores the source. Use `num_inference_steps: 8` or more
+  for finer control.
 - **Inpainting**: send `mask` to `/v1/images/edits`, a PNG the size of the image whose **transparent** areas are painted
   anew from the prompt (the OpenAI convention); the rest of the picture is kept pixel for pixel. A partly transparent
   pixel blends. A mask without transparency, or of another size, is a `400`.
 - **ControlNet**: put a `*controlnet*.safetensors` file (Z-Image-Turbo-Fun-Controlnet-Union) in the models directory (or
-  its `controlnet/` subfolder) and send `control_image` to `/v1/images/generations`. The image is used as it is: draw or
-  preprocess the control map (edges, depth, pose) yourself. `control_scale` defaults to 0.8.
+  its `controlnet/` subfolder) and send `control_image` to `/v1/images/generations`. The image is used as it is, and the
+  model expects a control map, not a picture: an edge or depth map, **white on black** (or pose). Make it yourself;
+  Yunshu runs no preprocessor. A dark drawing on a light ground comes back nearly copied. `control_scale` defaults to 0.8.
 - **LoRA and LoKr**: put the `.safetensors` in the models directory or its `loras/` subfolder and name it in the prompt,
   `<lora:NAME:0.8>`, several times to stack. kohya / ComfyUI, PEFT / diffusers and LyCORIS LoKr key names are read.
   A name that matches no file, or a file that does not fit this model (every module has to match; text-encoder weights,

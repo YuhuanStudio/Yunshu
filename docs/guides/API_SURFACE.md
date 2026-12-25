@@ -623,7 +623,7 @@ Request fields beyond the specs, implemented on the route named:
 | Route | Fields |
 |---|---|
 | `POST /v1/audio/speech`, `/v1/audio/speech/stream` | `instruct` (voice description for VoiceDesign models), `repetition_penalty` (0 - 2, default 1.0), `top_k` (50), `top_p` (0.95), `max_tokens` (4096), `ref_audio` / `ref_text` (voice cloning), `language`, `seed`, `segment_size` (50 - 2000 characters, default 300: long input is synthesised in segments) |
-| `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.8), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), inline `<lora:name:weight>` in the prompt |
+| `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.6 for edits, image-to-image models only; see the Images guide), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), inline `<lora:name:weight>` in the prompt |
 | `POST /v1/score` | `scoring_type` (`cosine` default, `dot`, `euclidean`), `use_activation`, `instruction` |
 | `POST /detokenize` | `skip_special_tokens` (default true) |
 | `POST /v1/omni/speech/stream` | `thinker_max_new_tokens` (0 - 512), `history` (earlier text turns), `temperature` / `top_p` / `top_k` / `min_p` / `seed` (the Thinker row's sampler; greedy when absent) |

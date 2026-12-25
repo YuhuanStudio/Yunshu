@@ -134,6 +134,7 @@ class Qwen21ImageEngine(ImageGenEngine):
     supports_mask = False
     supports_transparency = True
     max_references = MAX_REFERENCES
+    edit_mode = "instruction"
     supports_control = False
     supports_lora = False
     supports_streaming = False

@@ -61,7 +61,10 @@ def _picture(path: Path) -> dict:
         ),
         # pictures /v1/images/edits takes
         "input_references": _range(1, engine.max_references),
+        "edit_mode": _enum([engine.edit_mode]),
     }
+    if engine.edit_mode == "image_to_image":
+        out["denoise_strength"] = _range(0, 1, default=0.6)
     if engine.supports_mask:
         out["mask"] = _BOOL
     if engine.supports_guidance:
