@@ -47,8 +47,11 @@ def young_processes(table: str, younger_than: int = 120) -> list[str]:
         if len(parts) == 4:
             rows[parts[0]] = (parts[1], parts[2], parts[3].rsplit("/", 1)[-1])
     out = []
-    for pid, (ppid, etime, name) in rows.items():
-        if _seconds(etime) < younger_than and name != "ps":
+    # youngest first: the one that sent the signal has most likely just started
+    for pid, (ppid, etime, name) in sorted(
+        rows.items(), key=lambda r: _seconds(r[1][1])
+    ):
+        if _seconds(etime) < younger_than and name not in ("ps", "mdworker_shared"):
             parent = rows.get(ppid, ("", "", "?"))[2]
             out.append(f"{pid} {name} (parent {ppid} {parent}, {etime})")
     return out[:20]
