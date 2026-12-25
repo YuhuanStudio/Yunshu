@@ -100,7 +100,6 @@ def test_an_unloaded_model_is_let_go_at_once_and_not_served_again():
     entry.is_loaded, entry.engine = False, None
     del speaking
     notify_state_change()  # what the manager does at an unload
-    gc.unfreeze()  # an engine started by an earlier test froze what was alive then (gc_policy)
     gc.collect()
     assert ref() is None and held.model is None
     with pytest.raises(HTTPException) as got:
