@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .arch.formats import engine_kind
+from .media_facts import request_parameters
 
 logger = logging.getLogger(__name__)
 
@@ -440,6 +441,8 @@ class ModelCard:
     embeddings: dict | None = None
     audio: dict | None = None
     image: dict | None = None
+    #: what the route of a picture, speech, recognition or embedding model takes (media_facts)
+    request_parameters: dict = field(default_factory=dict)
     speculative: dict = field(default_factory=lambda: {"available": False})
     prefix_cache: dict = field(default_factory=lambda: {"supported": False})
     # Where the model sits in docs/guides/MODEL_SUPPORT.md: {"tier": key, "label": text}.
@@ -800,6 +803,10 @@ def _audio(kind: str, model_path: Path, config: dict) -> dict | None:
         talker = config.get("talker_config") or {}
         langs = [k for k in (talker.get("codec_language_id") or {}) if k]
         spk = list((talker.get("spk_id") or {}).keys())
+        # a model with voice packs (Kokoro) names them by file
+        spk = spk or sorted(
+            f.stem for f in (model_path / "voices").glob("*.safetensors")
+        )
         return {
             "task": "speech_synthesis",
             "tts_model_type": config.get("tts_model_type"),
@@ -1239,6 +1246,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         ),
         audio=_audio(kind, p, config),
         image=_image(kind, p),
+        request_parameters=request_parameters(kind, p, config),
         speculative=_speculative(kind, p, config),
         prefix_cache=_prefix_cache(kind, config, text_cfg),
         support=_support(kind, p, config),

@@ -1,0 +1,90 @@
+"""What is announced for a picture, speech, recognition or embedding model comes from the engine that serves it,
+and the route takes it."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from yunshu_engine import media_facts
+from yunshu_engine.image_engine import ImageGenEngine
+from yunshu_engine.media_facts import request_parameters
+from yunshu_engine.qwen21_image_engine import Qwen21ImageEngine
+from yunshu_gateway.routers.audio import TTSRequest
+from yunshu_gateway.routers.images import ImageGenerateRequest
+
+SHAPES = {"enum": {"values"}, "range": {"min", "max"}, "boolean": set()}
+
+
+def _well_formed(params: dict) -> None:
+    for name, d in params.items():
+        assert SHAPES[d["type"]] <= set(d), name
+
+
+def _pipeline(tmp_path: Path, cls: str) -> Path:
+    path = tmp_path / cls
+    path.mkdir()
+    (path / "model_index.json").write_text(json.dumps({"_class_name": cls}))
+    return path
+
+
+@pytest.mark.parametrize(
+    "cls,engine",
+    [
+        ("ZImagePipeline", ImageGenEngine),
+        ("QwenImage21Pipeline", Qwen21ImageEngine),
+    ],
+)
+def test_pictures_announce_what_their_engine_does(tmp_path, cls, engine):
+    params = request_parameters("image", _pipeline(tmp_path, cls), {})
+    _well_formed(params)
+    assert params["num_inference_steps"]["default"] == engine.default_steps
+    assert ("mask" in params) == engine.supports_mask
+    assert ("transparent" in params["background"]["values"]) == (
+        engine.supports_transparency
+    )
+    assert params["input_references"]["max"] == engine.max_references
+    assert ("lora" in params) == engine.supports_lora
+    assert "negative_prompt" not in params  # the route refuses it for both
+    assert "control_image" not in params  # no ControlNet weights here
+    size = params["size"]
+    for side in (size["min"], size["max"]):
+        ImageGenerateRequest(prompt="p", size=f"{side}x{side}")
+    for background in params["background"]["values"]:
+        ImageGenerateRequest(prompt="p", background=background)
+
+
+def test_a_controlnet_beside_the_model_is_announced(tmp_path):
+    path = _pipeline(tmp_path, "ZImagePipeline")
+    (tmp_path / "my-controlnet.safetensors").write_bytes(b"x")  # beside it
+    assert "control_image" in request_parameters("image", path, {})
+
+
+def test_speech_formats_are_the_ones_the_route_takes(tmp_path):
+    params = request_parameters("tts", tmp_path, {"sample_rate": 24000})
+    _well_formed(params)
+    assert params["sample_rate"]["values"] == [24000]
+    for fmt in params["response_format"]["values"]:
+        TTSRequest(model="m", input="x", response_format=fmt)
+    for speed in (params["speed"]["min"], params["speed"]["max"]):
+        TTSRequest(model="m", input="x", speed=speed)
+
+
+def test_recognition_and_embeddings(tmp_path):
+    whisper = tmp_path / "whisper-x"
+    heard = request_parameters("asr", whisper, {"model_type": "whisper"})
+    _well_formed(heard)
+    assert "translate" in heard and media_facts.translates(str(whisper))
+    assert "translate" not in request_parameters(
+        "asr", tmp_path / "other", {"model_type": "qwen3_asr"}
+    )
+    vectors = request_parameters("embedding", tmp_path, {"hidden_size": 1024})
+    assert vectors["dimensions"] == {
+        "type": "range",
+        "min": 1,
+        "max": 1024,
+        "default": 1024,
+    }
+    assert request_parameters("chat", tmp_path, {}) == {}

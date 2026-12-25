@@ -13,6 +13,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
+from yunshu_engine.media_facts import IMAGE_SIDE_MAX, IMAGE_SIDE_MIN, IMAGE_SIDE_STEP
+
 from ..model_guards import wrong_modality_detail
 from ..streaming import run_with_disconnect_guard  # non-streaming cancel
 from ._limits import require_text
@@ -244,12 +246,15 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
         ) from None
 
     # Validate dimensions: multiples of 64, within 64–2048
-    if width < 64 or width > 2048 or height < 64 or height > 2048:
+    if not (
+        IMAGE_SIDE_MIN <= width <= IMAGE_SIDE_MAX
+        and IMAGE_SIDE_MIN <= height <= IMAGE_SIDE_MAX
+    ):
         raise HTTPException(
             status_code=400,
             detail=f"Image dimensions must be between 64 and 2048, got {width}x{height}",
         )
-    if width % 64 != 0 or height % 64 != 0:
+    if width % IMAGE_SIDE_STEP != 0 or height % IMAGE_SIDE_STEP != 0:
         raise HTTPException(
             status_code=400,
             detail=f"Image dimensions must be multiples of 64, got {width}x{height}",
@@ -408,12 +413,15 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
             status_code=400,
             detail=f"Invalid size '{req.size}': expected '<width>x<height>' (e.g. '1024x1024')",
         ) from None
-    if width < 64 or width > 2048 or height < 64 or height > 2048:
+    if not (
+        IMAGE_SIDE_MIN <= width <= IMAGE_SIDE_MAX
+        and IMAGE_SIDE_MIN <= height <= IMAGE_SIDE_MAX
+    ):
         raise HTTPException(
             status_code=400,
             detail=f"Image dimensions must be between 64 and 2048, got {width}x{height}",
         )
-    if width % 64 != 0 or height % 64 != 0:
+    if width % IMAGE_SIDE_STEP != 0 or height % IMAGE_SIDE_STEP != 0:
         raise HTTPException(
             status_code=400,
             detail=f"Image dimensions must be multiples of 64, got {width}x{height}",
@@ -657,12 +665,15 @@ async def create_image_variation(request: Request) -> JSONResponse:
         ) from None
 
     # Validate dimensions (same rules as /images/generations)
-    if width < 64 or width > 2048 or height < 64 or height > 2048:
+    if not (
+        IMAGE_SIDE_MIN <= width <= IMAGE_SIDE_MAX
+        and IMAGE_SIDE_MIN <= height <= IMAGE_SIDE_MAX
+    ):
         raise HTTPException(
             status_code=400,
             detail=f"Image dimensions must be between 64 and 2048, got {width}x{height}",
         )
-    if width % 64 != 0 or height % 64 != 0:
+    if width % IMAGE_SIDE_STEP != 0 or height % IMAGE_SIDE_STEP != 0:
         raise HTTPException(
             status_code=400,
             detail=f"Image dimensions must be multiples of 64, got {width}x{height}",
@@ -865,12 +876,15 @@ async def create_image_edit(request: Request) -> JSONResponse:
         ) from None
 
     # Validate dimensions
-    if width < 64 or width > 2048 or height < 64 or height > 2048:
+    if not (
+        IMAGE_SIDE_MIN <= width <= IMAGE_SIDE_MAX
+        and IMAGE_SIDE_MIN <= height <= IMAGE_SIDE_MAX
+    ):
         raise HTTPException(
             status_code=400,
             detail=f"Image dimensions must be between 64 and 2048, got {width}x{height}",
         )
-    if width % 64 != 0 or height % 64 != 0:
+    if width % IMAGE_SIDE_STEP != 0 or height % IMAGE_SIDE_STEP != 0:
         raise HTTPException(
             status_code=400,
             detail=f"Image dimensions must be multiples of 64, got {width}x{height}",

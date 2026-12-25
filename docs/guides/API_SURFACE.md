@@ -451,6 +451,12 @@ apply to a model is left out. LM Studio's and Ollama's routes speak their own vo
 | `model_type` | OpenRouter | `chat`, else the first of `output_modalities` (`image video speech transcription embeddings rerank decisions audio text`); absent for a classifier, which has no output word there |
 | `yunshu` | Yunshu | everything of ours (`kind`, `state`, `size_gb`, `stats`, endpoints, ...) |
 
+`yunshu.request_parameters` says what the route of a picture, speech, recognition or embedding model takes, read from
+the engine, in the descriptor shape of OpenRouter's [image models list](https://openrouter.ai/api/v1/images/models)
+(`{"type": "enum", "values"}`, `{"type": "range", "min", "max"}`, `{"type": "boolean"}`): size, steps, transparent
+background, ControlNet, LoRA; formats, speed, sample rate, languages, cloning (`ref_audio`); translation and
+timestamps; embedding `dimensions`.
+
 Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 `types/model.py`](https://github.com/openai/openai-python);
 Anthropic [anthropic-sdk-python 2.20.0 `types/model_info.py`](https://github.com/anthropics/anthropic-sdk-python);
 OpenRouter [models API](https://openrouter.ai/docs/guides/overview/models) and
