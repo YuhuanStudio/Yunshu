@@ -35,6 +35,7 @@ def _engine(nbytes: int):
 def _entry(model_id: str, model_type: ModelType, nbytes: int):
     return SimpleNamespace(
         model_id=model_id,
+        model_path=f"/models/{model_id}",
         model_type=model_type,
         engine=_engine(nbytes),
         is_loaded=True,
