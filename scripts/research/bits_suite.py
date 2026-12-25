@@ -149,6 +149,11 @@ def main() -> int:
     p.add_argument("--limit-gb", type=float, required=True)
     p.add_argument("--free-gb", type=float, required=True)
     p.add_argument("--prove", choices=("loading", "prompts", "swap"))
+    p.add_argument(
+        "--resume",
+        action="store_true",
+        help="keep the prompts a stopped run has written",
+    )
     p.add_argument("--answers", type=int, default=8)
     p.add_argument("--tokens", type=int, default=96)
     a = p.parse_args()
@@ -170,8 +175,14 @@ def main() -> int:
         guard.limit = mx.get_peak_memory() - 1
     if a.prove == "swap":
         guard.extra_swap = 0.6 * GB
-    rows = []
+    out = a.out / f"suite-bits-{a.name}{'-' + a.prove if a.prove else ''}.json"
+    rows = json.loads(out.read_text()) if a.resume else []
+    if [r["id"] for r in rows] != [q["id"] for q in suite[: len(rows)]]:
+        raise SystemExit("the file holds other prompts")
+    print(f"{len(rows)} prompts kept", flush=True)
     for i, q in enumerate(suite):
+        if i < len(rows):
+            continue  # every prompt has a seed of its own: the order does not matter
         ids = m.ids(q["tools"], q["question"])
         last, cache = m.prompt(ids)
         answers = [
@@ -192,9 +203,9 @@ def main() -> int:
             )
         )
         guard.step(f"after prompt {i + 1}, {q['id']}")
-        (
-            a.out / f"suite-bits-{a.name}{'-' + a.prove if a.prove else ''}.json"
-        ).write_text(json.dumps(rows, ensure_ascii=False))
+        out.write_text(json.dumps(rows, ensure_ascii=False))
+        if i % 10 == 9:  # gpuq ends a job that says nothing for ten minutes
+            print(f"{i + 1} of {len(suite)}", flush=True)
     print(
         f"{len(rows)} prompts, peak {mx.get_peak_memory() / GB:.1f} GB\nDONE",
         flush=True,
