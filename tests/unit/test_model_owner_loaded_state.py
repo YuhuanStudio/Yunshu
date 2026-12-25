@@ -33,7 +33,7 @@ def test_static_owner_gets_loaded_state_and_anonymous_does_not(monkeypatch, path
         resolve_model_id=lambda name: name,
     )
     monkeypatch.setattr(registry(), "model_manager", manager)
-    monkeypatch.setattr(model_cards, "entry_card", lambda _: object())
+    monkeypatch.setattr(model_cards, "entry_card", lambda *a: object())
     monkeypatch.setattr(model_cards, "find_card", lambda _r, _: object())
     monkeypatch.setattr(
         model_card_formats, "openai_model", lambda card, detailed: {"id": "embedding"}

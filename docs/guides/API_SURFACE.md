@@ -254,6 +254,8 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/yunshu/history` | Yunshu | extension | Status and observability; access: infer |
 | GET | `/v1/yunshu/host` | Yunshu | extension | Status and observability; access: infer |
 | GET | `/v1/yunshu/icons/{kind}/{name}` | Console | extension | Console backend, read-only; the cached icon of a Hugging Face owner (`hf`) or a site (`site`); access: infer |
+| GET | `/model/info` | Framework | extension | LiteLLM's model info list (`mode`, `supported_endpoints`); access: as `/v1/models` |
+| GET | `/v1/model/info` | Framework | extension | The same list under `/v1`; access: as `/v1/models` |
 | GET | `/v1/yunshu/key-help` | Console | extension | The command that makes an admin key for this server; access: public |
 | GET | `/v1/yunshu/keys` | Console | extension | Console backend; access: admin |
 | POST | `/v1/yunshu/keys` | Console | extension | Console backend; access: admin |
@@ -450,6 +452,21 @@ apply to a model is left out. LM Studio's and Ollama's routes speak their own vo
 | `publisher` | LM Studio | who made the model; left out when unknown |
 | `model_type` | OpenRouter | `chat`, else the first of `output_modalities` (`image video speech transcription embeddings rerank decisions audio text`); absent for a classifier, which has no output word there |
 | `yunshu` | Yunshu | everything of ours (`kind`, `state`, `size_gb`, `stats`, endpoints, ...) |
+
+`yunshu.request_parameters` says what the route of a picture, speech, recognition or embedding model takes, read from
+the engine, in the descriptor shape of OpenRouter's [image models list](https://openrouter.ai/api/v1/images/models)
+(`{"type": "enum", "values"}`, `{"type": "range", "min", "max"}`, `{"type": "boolean"}`): size, steps, transparent
+background, ControlNet, LoRA; formats, speed, sample rate, languages, cloning (`ref_audio`); translation and
+timestamps; embedding `dimensions`.
+
+`GET /model/info` and `/v1/model/info` answer as LiteLLM's proxy does (`model_name`, `litellm_params`, `model_info`
+with `mode` and `supported_endpoints`; [litellm 1.115.1](https://github.com/BerriAI/litellm), `proxy_server.py`
+`model_info_v1`, `types/utils.py`). Open WebUI tells picture models apart with it.
+
+**Clients that judge a model by its name only** (nothing a server says changes it): Cherry Studio 1.6 and Yunxin's
+`openai` provider type. Pick a connection type that reads the list: OpenRouter-style (reads `architecture`), vLLM
+(reads `model_type`) or LM Studio (`/api/v0/models`); for pictures in Open WebUI, an OpenAI image connection (it asks
+`/model/info`).
 
 Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 `types/model.py`](https://github.com/openai/openai-python);
 Anthropic [anthropic-sdk-python 2.20.0 `types/model_info.py`](https://github.com/anthropics/anthropic-sdk-python);

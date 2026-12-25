@@ -232,6 +232,13 @@ class ImageGenEngine(ModalityEngine):
     modality = "image"
     #: ``/v1/images/edits`` takes a ``mask``
     supports_mask = True
+    #: background="transparent" gives an alpha channel
+    supports_transparency = False
+    #: pictures an edit takes
+    max_references = 1
+    supports_control = True
+    supports_lora = True
+    supports_streaming = True
     #: classifier-free guidance and a negative prompt change the picture
     supports_guidance = False
     #: denoise steps a request without ``num_inference_steps`` gets (Z-Image Turbo: 4; Qwen-Image-2.1: 40)

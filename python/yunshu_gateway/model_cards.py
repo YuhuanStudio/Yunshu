@@ -7,7 +7,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from yunshu_engine.model_card import ModelCard, build_model_card
+from yunshu_engine import model_offer
+from yunshu_engine.model_card import ModelCard, build_model_card, with_state
 
 if TYPE_CHECKING:
     from .registry import EngineRegistry
@@ -32,19 +33,24 @@ def _safe_card(path: str, **kw) -> ModelCard:
         return card
 
 
-def entry_card(entry) -> ModelCard:
-    created = int(entry.load_time) if entry.load_time > 0 else 0
+def entry_card(entry, base: ModelCard | None = None) -> ModelCard:
+    """The card of a registry entry. With ``base`` (the kept disk part, ``model_offer``) nothing is read from disk."""
+    state = {
+        "loaded": entry.is_loaded,
+        "loading": entry.is_loading,
+        "pinned": entry.is_pinned,
+        "load_error": entry.load_error,
+        "estimated_bytes": entry.estimated_bytes,
+        "created": int(entry.load_time) if entry.load_time > 0 else 0,
+        "engine": entry.engine,
+    }
+    if base is not None:
+        return with_state(base, **state)
     return _safe_card(
         entry.model_path,
         model_id=entry.model_id,
         model_type_name=entry.model_type.name if entry.model_type else None,
-        loaded=entry.is_loaded,
-        loading=entry.is_loading,
-        pinned=entry.is_pinned,
-        load_error=entry.load_error,
-        estimated_bytes=entry.estimated_bytes,
-        created=created,
-        engine=entry.engine,
+        **state,
     )
 
 
@@ -86,7 +92,9 @@ def find_card(registry: EngineRegistry, model_id: str) -> ModelCard | None:
     manager = registry.model_manager
     if manager is not None:
         entry = manager.get_entry(manager.resolve_model_id(model_id) or model_id)
-        return entry_card(entry) if entry is not None else None
+        if entry is None:
+            return None
+        return entry_card(entry, model_offer.kept_card(manager, entry.model_id))
     engine = registry.get_engine()
     if not (engine and engine.is_loaded):
         return None

@@ -89,6 +89,7 @@ tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated ex
 covers = [
   "route:GET /v1/models", "route:GET /v1/models/{model_id:path}", "route:GET /health/ready", "route:GET /props", "route:GET /v1/props",
   "route:GET /v1/yunshu/status", "route:POST /v1/yunshu/warmup", "route:POST /v1/cancel",
+  "route:GET /model/info", "route:GET /v1/model/info",
 ]
 level = "L1"
 kind = "http_case"
@@ -98,6 +99,8 @@ est_s = 15
 step = [
   {method = "GET", path = "/v1/models", expect = [{status = 200}, {json = "object", eq = "list"}, {json = "data", len_eq = 1, each_has = ["id", "object"]}, {json = "data.0.object", eq = "model"}, {json = "data.0.id", eq = "${model}"}]},
   {method = "GET", path = "/v1/models/${model}", expect = [{status = 200}, {json = "id", eq = "${model}"}]},
+  {method = "GET", path = "/model/info", expect = [{status = 200}, {json = "data.0.model_name", eq = "${model}"}, {json = "data.0.model_info.mode", eq = "chat"}]},
+  {method = "GET", path = "/v1/model/info", expect = [{status = 200}, {json = "data.0.model_info.supported_endpoints", type = "list"}]},
   {method = "GET", path = "/v1/models/no-such-model", expect = [{status = 404}, {json = "error.code", eq = "model_not_found"}]},
   {method = "GET", path = "/health/ready", expect = [{status = 200}, {json = "ready", eq = true}, {json = "checks.model_loaded", eq = true}]},
   {method = "GET", path = "/props", expect = [{status = 200}, {json = "chat_template", nonempty = true}]},

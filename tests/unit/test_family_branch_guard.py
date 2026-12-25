@@ -108,6 +108,10 @@ ALLOW: dict[str, tuple[int, str]] = {
         3,
         "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and backend module; an image-engine choice, not an LLM arch branch",
     ),
+    "yunshu_engine/diffusion_adapters.py": (
+        2,
+        "file lookup for adapters and ControlNet weights names the image families whose files it tells apart",
+    ),
     "yunshu_engine/ane/native_embed.py": (
         1,
         "SPEC-31: the native ANE encoder program covers the BERT / XLM-R encoder layout only; the model_type check picks it (no MLX layer behind it)",

@@ -19,6 +19,8 @@ from yunshu_gateway.audit import log_operation, resolve_actor
 from ..auth_guard import check_permission as _check_permission
 
 router = APIRouter(tags=["models"])
+#: routes without the /v1 prefix (LiteLLM serves both spellings)
+litellm_router = APIRouter(tags=["models"])
 
 
 def check_model_access(request: Request, model: str | None) -> None:
@@ -121,7 +123,10 @@ async def list_models(request: Request) -> dict:
         for entry in entries:
             if entry.model_id in offer.left_out:
                 continue
-            card = entry_card(entry)
+            base = offer.cards.get(entry.model_id)
+            if base is None:  # the disk has not answered for this one yet
+                continue
+            card = entry_card(entry, base)
             if chat_only and card.kind not in model_offer.CHAT_KINDS:
                 continue
             item = _model_payload(card, entry, _authenticated)
@@ -129,7 +134,8 @@ async def list_models(request: Request) -> dict:
                 item.setdefault("yunshu", {})["unrecognised"] = True
             models.append(item)
     else:
-        models = [_model_payload(c, None, _authenticated) for c in all_cards(registry)]
+        cards = await asyncio.to_thread(all_cards, registry)
+        models = [_model_payload(c, None, _authenticated) for c in cards]
     result = {
         "object": "list",
         "data": models,
@@ -148,6 +154,68 @@ async def list_models(request: Request) -> dict:
     return result
 
 
+# LiteLLM's ``mode`` words (types/utils.py ModelInfoBase; ``rerank`` is its cost map's). A classifier has none.
+_LITELLM_MODES = {
+    "chat": "chat",
+    "vlm": "chat",
+    "omni": "chat",
+    "embedding": "embedding",
+    "reranker": "rerank",
+    "image": "image_generation",
+    "video": "video_generation",
+    "asr": "audio_transcription",
+    "tts": "audio_speech",
+    "ocr": "ocr",
+    "decision": "decisions",
+    "sts": "realtime",
+}
+
+
+def _litellm_row(item: dict) -> dict:
+    """One row of LiteLLM's ``/model/info``, from the listed entry and its card."""
+    card = item.get("yunshu") or {}
+    ins = card.get("input_modalities") or []
+    info = {
+        "id": item["id"],
+        "db_model": False,
+        "key": item["id"],
+        "litellm_provider": "openai",
+        "mode": _LITELLM_MODES.get(card.get("kind") or ""),
+        "supported_endpoints": (card.get("api") or {}).get("endpoints"),
+        "max_input_tokens": item.get("max_input_tokens"),
+        "max_output_tokens": item.get("max_tokens"),
+        "max_tokens": item.get("max_tokens"),
+        "input_cost_per_token": 0,
+        "output_cost_per_token": 0,
+        "supports_vision": "image" in ins and card.get("kind") in ("vlm", "omni"),
+        "supports_audio_input": "audio" in ins,
+        "supports_audio_output": "audio" in (card.get("output_modalities") or []),
+        "supports_function_calling": bool((card.get("tools") or {}).get("supported")),
+        "supports_reasoning": bool((card.get("reasoning") or {}).get("supported")),
+        "supports_response_schema": bool(
+            (card.get("structured_output") or {}).get("json_schema")
+        ),
+        "output_vector_size": (card.get("embeddings") or {}).get("dimensions")
+        if card.get("kind") == "embedding"
+        else None,
+    }
+    return {
+        "model_name": item["id"],
+        "litellm_params": {"model": item["id"]},
+        "model_info": {k: v for k, v in info.items() if v is not None},
+    }
+
+
+@litellm_router.get("/model/info")
+@litellm_router.get("/v1/model/info")
+async def model_info(request: Request, litellm_model_id: str | None = None) -> dict:
+    """LiteLLM's model info list, as other gateways and Open WebUI ask it. Same models and rules as ``/v1/models``."""
+    rows = [_litellm_row(m) for m in (await list_models(request))["data"]]
+    if litellm_model_id is not None:
+        rows = [r for r in rows if r["model_info"]["id"] == litellm_model_id]
+    return {"data": rows}
+
+
 @router.get("/models/{model_id:path}")
 async def get_model(model_id: str, request: Request) -> dict:
     """Get one model with its full card (404 when unknown)."""
@@ -155,7 +223,11 @@ async def get_model(model_id: str, request: Request) -> dict:
     from ..model_cards import find_card
 
     _check_permission(request, "can_infer")
-    card = find_card(registry, model_id)
+    if manager := registry.model_manager:
+        await model_offer.lists(manager)
+        card = find_card(registry, model_id)
+    else:
+        card = await asyncio.to_thread(find_card, registry, model_id)
     if card is None:
         raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
     manager = registry.model_manager
