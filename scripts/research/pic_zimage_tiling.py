@@ -44,7 +44,7 @@ def main(argv=None) -> int:
     model = ZImage(model_path=args.model)
     mx.eval(model.parameters())
 
-    def picture(size: int, tiled: bool):
+    def picture(size: int, tiled: bool, tag: str = ""):
         layer.TILE_ABOVE_PIXELS = 1024 * 1024 if tiled else 1 << 62
         mx.clear_cache()
         mx.reset_peak_memory()
@@ -57,7 +57,7 @@ def main(argv=None) -> int:
             )
         finally:
             mx.set_cache_limit(before)
-        name = f"{size}-{'tiled' if tiled else 'whole'}"
+        name = f"{size}-{'tiled' if tiled else 'whole'}{tag}"
         image.save(out / f"{name}.png")
         print(
             "RESULT",
@@ -74,15 +74,12 @@ def main(argv=None) -> int:
 
     picture(1024, tiled=False)
     for size in args.size:
-        tiled = picture(size, tiled=True)
-        if size <= WHOLE_UP_TO:
-            print(
-                "RESULT",
-                {
-                    "size": size,
-                    "tiled_against_whole": apart(tiled, picture(size, tiled=False)),
-                },
-            )
+        whole = picture(size, tiled=False) if size <= WHOLE_UP_TO else None
+        for overlap in (8, 16, 24):
+            layer.TILE_OVERLAP = overlap
+            tiled = picture(size, tiled=True, tag=f"-o{overlap}")
+            if whole is not None:
+                print("RESULT", {"size": size, "overlap": overlap, "against_whole": apart(tiled, whole)}, flush=True)
     return 0
 
 

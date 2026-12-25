@@ -291,6 +291,8 @@ def apply_adapters(
 
 #: above this the VAE decodes in tiles (and is run by mflux's plain decoder, which its block modes would ignore)
 TILE_ABOVE_PIXELS = 1024 * 1024
+#: overlap of two tiles in latent cells (mflux's unit: 8 cells are 64 px)
+TILE_OVERLAP = 8
 
 
 @contextlib.contextmanager
@@ -306,8 +308,9 @@ def _tiling(model: Any, width: int, height: int) -> Iterator[None]:
         "decode_mode", getattr(model.vae, "decode_mode", None)
     )
     before = model.tiling_config
-    # 64 px of overlap: mflux's default of 8 is one latent cell and leaves the tile grid visible
-    model.tiling_config = TilingConfig(vae_encode_tiled=False, vae_decode_overlap=64)
+    model.tiling_config = TilingConfig(
+        vae_encode_tiled=False, vae_decode_overlap=TILE_OVERLAP
+    )
     model.vae.decode_mode = VAEBlockDecoder.LEGACY
     try:
         yield
