@@ -70,11 +70,20 @@ def _weights_missing(path: Path) -> bool:
     return bool(shards) and not any((path / s).exists() for s in shards)
 
 
+def _is_pipeline_dir(path: Path) -> bool:
+    """A picture pipeline with nothing at its root: a ``transformer/`` and a ``vae/`` folder with weights, as
+    ``mflux-save`` writes it. Without this its parts are listed as models of their own and it is not listed."""
+    return all(
+        any((path / part).glob("*.safetensors")) for part in ("transformer", "vae")
+    )
+
+
 def is_model_dir(path: Path) -> bool:
     return (
         (path / "config.json").exists()
         or (path / "model_index.json").exists()
         or any(path.glob("*.safetensors"))
+        or _is_pipeline_dir(path)
     )
 
 
@@ -191,6 +200,7 @@ def _is_model_dir(path: Path) -> bool:
         (path / "config.json").exists()
         or any(path.glob("*.safetensors"))
         or (path / "model_index.json").exists()
+        or _is_pipeline_dir(path)
     )
 
 
