@@ -481,10 +481,11 @@ OpenAI's media fields. A field takes effect or is a `400` that names it; only th
 | images `moderation` `auto` / `low` | accepted: nothing is filtered |
 | images `style`, `input_fidelity`, `complexity`, `frame_*`, `markup`, `svg`, more pictures than the model takes | `400` |
 | speech `instructions` (also mlx-audio's `instruct`) | the voice description, for models that take one |
-| speech `stream_format: sse` | `speech.audio.delta` / `speech.audio.done`, sent when the file is made |
+| speech `stream_format: sse` | `speech.audio.delta` / `speech.audio.done` as the model makes the audio: Qwen3-TTS, Orpheus, CSM and Drama-3 (Fish) send a piece every `YUNSHU_TTS_STREAM_INTERVAL`, other models one per text segment; in the `response_format` asked for |
 | transcriptions `chunking_strategy: auto` | what happens to every file; a VAD object, `include`, `known_speaker_*` are `400` |
-| rerank `max_tokens_per_doc`, `priority`, `rank_fields` | `400` |
-| embeddings `user` | identifier, unused |
+| rerank `max_tokens_per_doc` | each document cut to that many tokens |
+| rerank `rank_fields` | the named fields of object documents, joined, are ranked |
+| rerank `priority`, embeddings `user` | accepted, changes nothing |
 
 Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 `types/model.py`](https://github.com/openai/openai-python);
 Anthropic [anthropic-sdk-python 2.20.0 `types/model_info.py`](https://github.com/anthropics/anthropic-sdk-python);

@@ -159,14 +159,82 @@ def test_speech_takes_openai_instructions_and_names_one_voice_description():
         TTSRequest(model="m", input="x", instructions="a", instruct="b")
 
 
+class Voice:
+    """A speech engine that yields two pieces for a segment, as a chunked family does."""
+
+    sample_rate = 24000
+    splits_long_text = False
+    takes_default_instruct = False
+
+    def text_language(self, *a):
+        return None
+
+    async def synthesize_stream(self, **kw):
+        from yunshu_engine.audio_wav import audio_to_wav_bytes
+
+        for i in range(2):
+            yield {
+                "audio": audio_to_wav_bytes([0.1] * 4800, 24000)
+                if i == 0
+                else b"\x10\x00" * 4800
+            }
+        yield {"is_final": True, "audio": b""}
+
+
 @pytest.mark.asyncio
-async def test_speech_sse_events_carry_the_file():
+@pytest.mark.parametrize("fmt", ["pcm", "wav", "mp3", "opus", "aac", "flac"])
+async def test_speech_sse_sends_each_piece_as_it_comes(fmt):
     import json
 
-    from yunshu_gateway.routers.audio import _speech_events
+    from yunshu_gateway.routers.audio import TTSRequest, _speech_events
 
-    audio = bytes(range(256)) * 300
-    events = [json.loads(e.split("data: ", 1)[1]) async for e in _speech_events(audio)]
+    class Client:
+        async def is_disconnected(self):
+            return False
+
+    req = TTSRequest(model="m", input="x", response_format=fmt, stream_format="sse")
+    events = [
+        json.loads(e.split("data: ", 1)[1])
+        async for e in _speech_events(Voice(), req, Client())
+        if "data: " in e
+    ]
     assert events[-1] == {"type": "speech.audio.done"}
-    deltas = [e for e in events if e["type"] == "speech.audio.delta"]
-    assert b"".join(base64.b64decode(e["audio"]) for e in deltas) == audio
+    data = [base64.b64decode(e["audio"]) for e in events[:-1]]
+    assert all(e["type"] == "speech.audio.delta" for e in events[:-1]) and data
+    if fmt == "pcm":
+        assert [len(d) for d in data] == [9600, 9600]
+    else:
+        import av
+
+        with av.open(io.BytesIO(b"".join(data))) as container:
+            samples = sum(f.samples for f in container.decode(audio=0))
+        assert samples >= 9600
+
+
+def test_rerank_cuts_documents_and_joins_fields():
+    from yunshu_gateway.routers.scoring import RerankRequest, _cut_tokens
+
+    class Words:
+        def encode(self, text, add_special_tokens=False):
+            return text.split()
+
+        def decode(self, ids):
+            return " ".join(ids)
+
+    engine = types.SimpleNamespace(_tokenizer=Words())
+    assert _cut_tokens(engine, ["a b c d", {"image": "x"}], 2) == [
+        "a b",
+        {"image": "x"},
+    ]
+    ok = RerankRequest(
+        model="m",
+        query="q",
+        documents=[{"title": "t", "body": "b"}],
+        rank_fields=["title", "body"],
+        priority=3,
+    )
+    assert ok.priority == 3
+    with pytest.raises(ValueError):
+        RerankRequest(
+            model="m", query="q", documents=[{"title": "t"}], rank_fields=["x"]
+        )

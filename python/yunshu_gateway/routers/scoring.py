@@ -220,16 +220,15 @@ class RerankRequest(BaseModel):
     # (Qwen3-VL-Reranker); ignored by the bi-encoder cosine fallback.
     instruction: str | None = Field(default=None, max_length=_MAX_INPUT_TEXT_LENGTH)
     use_activation: bool | None = None
-    # Cohere's / Jina's fields that nothing here does: a 400 rather than a ranking that looks as if it applied
-    max_tokens_per_doc: int | None = None
+    # Cohere's: each document is cut to this many tokens of the reranker's tokenizer
+    max_tokens_per_doc: int | None = Field(default=None, ge=1)
+    # Cohere's scheduling wish: accepted, changes nothing
     priority: int | None = None
+    # Cohere v1's / Jina's: the fields of an object document that are ranked, joined
     rank_fields: list[str] | None = None
 
     @model_validator(mode="after")
     def validate_request(self):
-        for name in ("max_tokens_per_doc", "priority", "rank_fields"):
-            if getattr(self, name) is not None:
-                raise ValueError(f"{name}: not supported here; leave it out")
         require_text("model", self.model)
         _validate_rerank_item("query", 0, self.query)
         if not self.documents:
@@ -240,6 +239,12 @@ class RerankRequest(BaseModel):
             if self.top_n > 2048:
                 raise ValueError("top_n: maximum 2048")
         for i, doc in enumerate(self.documents):
+            if self.rank_fields and isinstance(doc, dict):
+                if not any(str(doc.get(f) or "") for f in self.rank_fields):
+                    raise ValueError(
+                        f"documents[{i}]: none of rank_fields {self.rank_fields} has a value"
+                    )
+                continue
             _validate_rerank_item("documents", i, doc)
         if len(self.documents) > 2048:
             raise ValueError("documents: maximum 2048 documents per request")
@@ -595,6 +600,25 @@ async def _rerank_cross_encoder(
     )
 
 
+def _cut_tokens(engine: Any, documents: list, limit: int) -> list:
+    """Each text document cut to ``limit`` tokens of the reranker's tokenizer (Cohere's ``max_tokens_per_doc``)."""
+    tokenizer = getattr(engine, "_tokenizer", None) or getattr(
+        engine, "tokenizer", None
+    )
+    if tokenizer is None:
+        raise HTTPException(
+            400, "max_tokens_per_doc: this model's tokenizer cannot cut documents"
+        )
+    out = []
+    for doc in documents:
+        if isinstance(doc, str):
+            ids = tokenizer.encode(doc, add_special_tokens=False)
+            if len(ids) > limit:
+                doc = tokenizer.decode(ids[:limit])
+        out.append(doc)
+    return out
+
+
 @router.post("/rerank", response_model=None)
 @abandon_on_disconnect
 async def create_rerank(req: RerankRequest, request: Request):
@@ -607,6 +631,8 @@ async def create_rerank(req: RerankRequest, request: Request):
     # Truncate long text documents; {text/image} objects pass through untouched.
     truncated_docs: list[str | dict] = []
     for doc in req.documents:
+        if req.rank_fields and isinstance(doc, dict):
+            doc = "\n".join(str(doc[f]) for f in req.rank_fields if doc.get(f))
         if isinstance(doc, str) and len(doc) > _MAX_DOCUMENT_LENGTH:
             logger.debug(
                 "Truncating document from %d to %d chars",
@@ -620,6 +646,8 @@ async def create_rerank(req: RerankRequest, request: Request):
     engine = await _resolve_engine(registry, req.model)
     if engine is None:
         raise HTTPException(status_code=404, detail=f"Model '{req.model}' not found")
+    if req.max_tokens_per_doc is not None:
+        truncated_docs = _cut_tokens(engine, truncated_docs, req.max_tokens_per_doc)
 
     # True cross-encoder rerank: a dedicated Qwen3-VL-Reranker scores each
     # (query, document) PAIR jointly (yes/no token-logit gap), which is more

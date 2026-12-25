@@ -511,12 +511,91 @@ async def _parse_tts_request(request: Request) -> TTSRequest:
         ) from None
 
 
-async def _speech_events(audio: bytes, chunk: int = 32768):
-    """OpenAI's ``stream_format="sse"``: ``speech.audio.delta`` pieces of the file asked for, then ``.done``."""
-    for start in range(0, len(audio), chunk):
-        piece = base64.b64encode(audio[start : start + chunk]).decode("ascii")
-        yield f"data: {json.dumps({'type': 'speech.audio.delta', 'audio': piece})}\n\n"
-    yield f"data: {json.dumps({'type': 'speech.audio.done'})}\n\n"
+async def _speech_events(engine: Any, req: Any, request: Request):
+    """OpenAI's ``stream_format="sse"``: ``speech.audio.delta`` pieces of the file asked for as the model makes them,
+    then ``speech.audio.done``. A model that decodes while it generates (the chunked families of speech_traits) sends
+    a piece every ``YUNSHU_TTS_STREAM_INTERVAL``; the others send one per text segment."""
+    from yunshu_engine.audio_codec import StreamEncoder
+    from yunshu_engine.audio_wav import DEFAULT_SAMPLE_RATE
+
+    cancel = asyncio.Event()
+
+    def event(body: dict) -> str:
+        return f"data: {json.dumps(body)}\n\n"
+
+    def delta(data: bytes) -> str:
+        return event(
+            {
+                "type": "speech.audio.delta",
+                "audio": base64.b64encode(data).decode("ascii"),
+            }
+        )
+
+    def failed(message: str) -> str:
+        return event(
+            {"type": "error", "error": {"type": "server_error", "message": message}}
+        )
+
+    async def events():
+        rate = int(getattr(engine, "sample_rate", DEFAULT_SAMPLE_RATE))
+        encoder = StreamEncoder(req.response_format, rate)
+        text = req.input
+        if len(text) > req.segment_size and not getattr(
+            engine, "splits_long_text", False
+        ):
+            segments = _split_text_segments(text, req.segment_size)
+        else:
+            segments = [text]
+        whole = engine.text_language(text, req.voice, req.language)
+        spoken = {} if whole is None else {"lang_code": whole}
+        instruct = _speech_instruct(req, engine)
+        for segment in segments:
+            first = True
+            async for chunk in engine.synthesize_stream(
+                text=segment,
+                voice=req.voice,
+                speed=req.speed,
+                temperature=req.temperature,
+                instruct=instruct,
+                cancel_event=cancel,
+                top_k=req.top_k,
+                top_p=req.top_p,
+                repetition_penalty=req.repetition_penalty,
+                max_tokens=req.max_tokens,
+                ref_audio=req.ref_audio,
+                ref_text=req.ref_text,
+                language=req.language,
+                seed=req.seed,
+                **spoken,
+            ):
+                if chunk.get("error"):
+                    yield failed(chunk.get("missing_package") or "TTS synthesis failed")
+                    return
+                if chunk.get("is_final"):
+                    continue
+                audio = chunk["audio"]
+                if first:
+                    audio, first = _strip_leading_wav_header(audio), False
+                if data := encoder.feed(audio):
+                    yield delta(data)
+        if data := encoder.close():
+            yield delta(data)
+        yield event({"type": "speech.audio.done"})
+
+    from ..streaming import with_sse_keepalive
+
+    try:
+        async for piece in with_sse_keepalive(
+            events(), http_request=request, cancel_event=cancel
+        ):
+            yield piece
+    except MemoryError:
+        yield failed("Out of GPU memory")
+    except ValueError as e:
+        yield failed(str(e))
+    except Exception as e:  # noqa: BLE001 - said in the stream, logged here
+        logger.error("TTS streaming error: %s", e, exc_info=True)
+        yield failed("TTS synthesis failed")
 
 
 @router.post("/audio/speech", response_class=Response)
@@ -590,6 +669,22 @@ async def create_speech(request: Request) -> Response:
 
     with file_access_for(request):
         req = resolve_voice(req, tts_engine)
+    if req.stream_format == "sse":
+        try:  # what this model cannot do is a 400 before the stream starts
+            tts_engine.check_options(
+                temperature=req.temperature,
+                top_k=req.top_k,
+                top_p=req.top_p,
+                repetition_penalty=req.repetition_penalty,
+                max_tokens=req.max_tokens,
+            )
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from None
+        return StreamingResponse(
+            _speech_events(tts_engine, req, request),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
     try:
         instruct = _speech_instruct(req, tts_engine)
 
@@ -640,12 +735,6 @@ async def create_speech(request: Request) -> Response:
         wav_bytes, "cut", False
     ):  # the model ran out of tokens before the text ended
         headers["X-Yunshu-Audio-Truncated"] = "max_tokens"
-    if req.stream_format == "sse":
-        return StreamingResponse(
-            _speech_events(payload),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache"},
-        )
     return Response(content=payload, media_type=media_type, headers=headers)
 
 
