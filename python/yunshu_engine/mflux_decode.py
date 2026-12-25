@@ -46,7 +46,7 @@ def _in_rows(
     return joined
 
 
-def _qwen(vae: Any, latents: mx.array, tick: Callable[[], None]) -> mx.array:
+def _in_halo_rows(vae: Any, latents: mx.array, tick: Callable[[], None]) -> mx.array:
     x = vae._to_nhwc(latents)
     x = x * mx.array(vae._std, dtype=x.dtype) + mx.array(vae._mean, dtype=x.dtype)
     decoder = vae.decoder
@@ -62,19 +62,21 @@ def _qwen(vae: Any, latents: mx.array, tick: Callable[[], None]) -> mx.array:
 
         def up(rows: mx.array, before: mx.array, block: Any = block) -> mx.array:
             shortcut = block.avg_shortcut(before.transpose(0, 3, 1, 2))
-            return block.upsampler(rows) + shortcut.transpose(0, 2, 3, 1)
+            doubled: mx.array = block.upsampler(rows) + shortcut.transpose(0, 2, 3, 1)
+            return doubled
 
         x = _in_rows(up, [x, original], 1, 2, tick)
 
     def out(rows: mx.array) -> mx.array:
-        return decoder.conv_out(nn.silu(decoder.norm_out(rows)))
+        image: mx.array = decoder.conv_out(nn.silu(decoder.norm_out(rows)))
+        return image
 
     image = _in_rows(out, [x], 1, 1, tick)
     return mx.clip(image, -1, 1).transpose(0, 3, 1, 2)[:, :, None]
 
 
-def _z_image(vae: Any, latents: mx.array, tick: Callable[[], None]) -> mx.array:
-    """What mflux's Z-Image decode runs (``VAEBlockDecoder.decode`` with strips), with a ``tick`` after each layer."""
+def _by_strips(vae: Any, latents: mx.array, tick: Callable[[], None]) -> mx.array:
+    """For a VAE of the diffusers layout: what mflux's own decode of it runs (``VAEBlockDecoder.decode`` with strips), with a ``tick`` after each layer."""
     from mflux.models.common.config.model_config import ModelConfig
     from mflux.models.common.vae.block_decoder import VAEBlockDecoder as Blocks
 
@@ -101,7 +103,8 @@ def _z_image(vae: Any, latents: mx.array, tick: Callable[[], None]) -> mx.array:
     conv_out = Blocks._conv(decoder.conv_out)
 
     def last(source: Any, r0: int, r1: int, height: int) -> mx.array:
-        return Blocks._conv3x3_rows(conv_out, source, r0, r1, height)
+        rows: mx.array = Blocks._conv3x3_rows(conv_out, source, r0, r1, height)
+        return rows
 
     norm = Blocks._norm(decoder.conv_norm_out)
     x = done(Blocks._map_rows(x, norm, last, True, norm_fp32=True))
@@ -120,5 +123,5 @@ def in_parts(
             pause()
             since[0] = time.perf_counter()
 
-    walk = _z_image if hasattr(vae, "decode_mode") else _qwen
+    walk = _by_strips if hasattr(vae, "decode_mode") else _in_halo_rows
     return walk(vae, latents, tick)

@@ -912,7 +912,7 @@
   "yunshu_engine/telemetry/sampler.py:RETRY_MAX_S": "longest retry delay of a failed host sensor (observability, not an engine tunable)",
   "yunshu_engine/telemetry/sampler.py:READ_FAILURES_BEFORE_REOPEN": "failed reads in a row before a sensor is reopened (observability, not an engine tunable)",
   "yunshu_engine/mflux_layer.py:SLICE_SECONDS": "a chat waits at most about this for a picture step (lead, 12-25: target 0.5 s); not a user tunable",
-  "yunshu_engine/mflux_layer.py:TILE_OVERLAP": "tile overlap of the large decode, mflux's own default; measured by scripts/research/pic_zimage_tiling.py",
+  "yunshu_engine/mflux_decode.py:ROWS": "latent rows per part of a decode layer, as mflux's own strips; exact at any value, only the pause grain (scripts/research/pic_decode_exact.py)",
   "yunshu_engine/external_jobs.py:SHORT_S": "how long the Mac is short of memory before a job that kept its word is ended: a safety delay of the lease protocol, not an engine tunable",
   "yunshu_gateway/job_leases.py:GROW_TICK_S": "how often a growing job is looked at: must stay below the time a loading model needs to fill the reserve, a safety bound",
   "yunshu_engine/qwen21_image_engine.py:TURBO_STEPS": "Qwen-Image-2.1-Turbo's own step count (its saved sample_sigmas); a request overrides it",

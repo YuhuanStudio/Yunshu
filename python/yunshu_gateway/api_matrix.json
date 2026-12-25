@@ -5196,8 +5196,8 @@
      ],
      "tests": [
       [
-       "tests/unit/test_image_pipeline_behaviour.py",
-       "test_the_preview_stream_applies_inline_lora_tags_and_unloads_them"
+       "tests/unit/test_image_engine.py",
+       "test_the_preview_stream_applies_inline_lora_tags"
       ]
      ]
     },

@@ -429,7 +429,8 @@ class _Paused:
         def run(*a: Any, **kw: Any) -> Any:
             since = time.perf_counter()
             out = value(*a, **kw)
-            mx.eval([x for _, x in tree_flatten([out]) if isinstance(x, mx.array)])
+            leaves = [item[1] for item in tree_flatten([out])]
+            mx.eval([leaf for leaf in leaves if isinstance(leaf, mx.array)])
             self._spent[0] += time.perf_counter() - since
             if self._spent[0] >= SLICE_SECONDS:
                 _pause_between_blocks()
