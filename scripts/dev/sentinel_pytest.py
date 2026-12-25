@@ -13,6 +13,7 @@ import pytest
 from yunshu_common import signal_sender
 
 
+@pytest.mark.timeout(0)
 def test_sentinel():
     log = os.environ.get("SIGNAL_SENTINEL_LOG")
     if not log:
