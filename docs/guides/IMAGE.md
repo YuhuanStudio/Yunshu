@@ -17,6 +17,13 @@ picture (text encoding, each denoise step, the VAE) so that a chat model keeps a
 files found in the models directory, and a bounded buffer cache. A checkpoint in the former `Z-Image-Turbo-MLX-4bit`
 packing is refused at load with the name to pull instead.
 
+**Which copy.** Compared with the original bf16 weights over six prompts at one seed:
+
+| Copy | Size | Mean pixel difference (of 255) | Use it |
+|---|---|---|---|
+| 8-bit, made with `mflux-save --model Tongyi-MAI/Z-Image-Turbo --quantize 8 --path DIR` | 10 GB | 6.2: same composition and colours | the default |
+| `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 24.2: a good picture, often composed differently | Macs short of memory |
+
 Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
 
 - **Image to image**: `/v1/images/edits` (and `/variations`) start from the source picture; `denoise_strength` sets how far
