@@ -891,6 +891,22 @@ the teacher the same captures are 23 to 41 % closer on every path, and the way b
 A checkpoint whose teacher would need more than 96 GB (Flash-Next) keeps the older arm. The report says so in its second line, and a FAIL there is read
 by hand. The short prompts are left out. The noise check is kept per reference.
 
+### One model's verdict is not another's
+
+Qwen4-35B-A3B reacts to a change of arithmetic far more than the other models. Plain bf16 against exact float32, both with the stock mlx-vlm model, at the first answer token of 80 tool
+prompts with a checkpoint in the middle (2026-12-24/25):
+
+| model | mean KLD | the most likely token changes |
+| --- | --- | --- |
+| Qwen3.5-9B 4-bit | 0.0003 | 0 of 80 |
+| Gemma 4 E4B 4-bit | 0.0006 | 0 of 80 |
+| Qwen3.8-27B oQ4e | 0.0013 | 0 of 80 |
+| Qwen3.5-35B-A3B 4-bit | 0.0029 | 0 of 80 |
+| Qwen4-35B-A3B oQ4e | 0.26 to 0.30 | not counted |
+
+So a kernel, a dtype or another cut that shows on Qwen4 may be nothing on the others, and one that is quiet on the others may still move Qwen4's answers. Judge a shared change on Qwen4
+**and** on another family, and carry no number from one to the other. The table is about the models; it does not say how exactly the engine serves them.
+
 ### What a neutral arm is
 
 A neutral arm computes the same weights in another way: another order, width or kernel. The rule must not FAIL it. An arm with other weights is another model.
