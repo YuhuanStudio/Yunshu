@@ -247,3 +247,63 @@ def test_rerank_cuts_documents_and_joins_fields():
         RerankRequest(
             model="m", query="q", documents=[{"title": "t"}], rank_fields=["x"]
         )
+
+
+class Guided(Pictures):
+    supports_guidance = True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ["generations", "edits"])
+async def test_streamed_and_plain_ask_the_engine_the_same(served, monkeypatch, route):
+    client, _ = served
+    engine = Guided()
+    monkeypatch.setattr(images, "_select_image_engine", lambda *a: engine)
+    extra = {"seed": 5, "negative_prompt": "fog", "guidance_scale": 4.0}
+    common = dict(model="m", prompt="p", size="64x64", extra_body=extra)
+    if route == "edits":
+        common["image"] = ("i.png", _png(), "image/png")
+    call = getattr(client.images, "generate" if route == "generations" else "edit")
+    await call(**common)
+    [e async for e in await call(**common, stream=True)]
+    plain, streamed = [
+        {
+            k: v
+            for k, v in asked.items()
+            if k not in ("cancel_event", "preview_interval")
+        }
+        for asked in engine.asked
+    ]
+    assert plain == streamed
+    assert plain["negative_prompt"] == "fog" and plain["guidance_scale"] == 4.0
+
+
+@pytest.mark.asyncio
+async def test_a_slow_conversion_does_not_stop_a_neighbours_stream(served, monkeypatch):
+    import asyncio
+    import time
+
+    client, _ = served
+
+    def slow(png, opts):
+        time.sleep(0.5)  # a large picture to webp
+        return png
+
+    monkeypatch.setattr(image_openai, "encode", slow)
+    gaps: list[float] = []
+
+    async def neighbour():
+        last = time.monotonic()
+        while True:
+            await asyncio.sleep(0.01)
+            gaps.append(time.monotonic() - last)
+            last = time.monotonic()
+
+    ticking = asyncio.create_task(neighbour())
+    try:
+        common = dict(model="m", prompt="p", size="64x64", output_format="webp")
+        await client.images.generate(**common)
+        [e async for e in await client.images.generate(**common, stream=True)]
+    finally:
+        ticking.cancel()
+    assert max(gaps) < 0.3, max(gaps)

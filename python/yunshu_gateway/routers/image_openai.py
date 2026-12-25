@@ -6,6 +6,7 @@ A field either does something or is a 400 that names it. The one exception is th
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -121,6 +122,25 @@ def encode(png: bytes, opts: Options) -> bytes:
         return out.getvalue()
 
 
+_B64_PIECE = (
+    3 << 19
+)  # bytes encoded in one call, a multiple of 3: under 2 ms with the interpreter lock
+
+
+def b64(data: bytes) -> str:
+    """base64 in pieces: one call over a large picture keeps every other thread waiting."""
+    view = memoryview(data)
+    return b"".join(
+        base64.b64encode(view[i : i + _B64_PIECE])
+        for i in range(0, len(view), _B64_PIECE)
+    ).decode("ascii")
+
+
+async def encoded(png: bytes, opts: Options) -> str:
+    """``encode`` and base64, off the event loop."""
+    return await asyncio.to_thread(lambda: b64(encode(png, opts)))
+
+
 def auto_size(image: bytes, low: int, high: int, step: int) -> str:
     """``size="auto"`` of an edit: the source picture's size, on the grid the route takes."""
     from PIL import Image, UnidentifiedImageError
@@ -136,10 +156,11 @@ def auto_size(image: bytes, low: int, high: int, step: int) -> str:
 
 
 def event(kind: str, png: bytes, opts: Options, size: str, **extra: Any) -> bytes:
-    """One server-sent event in OpenAI's shape (``image_generation.partial_image``, ``image_edit.completed`` ...)."""
+    """One server-sent event in OpenAI's shape (``image_generation.partial_image``, ``image_edit.completed`` ...).
+
+    Call it off the event loop: it converts the picture."""
     body = {
         "type": kind,
-        "b64_json": base64.b64encode(encode(png, opts)).decode("ascii"),
         "created_at": int(time.time()),
         "size": size,
         "quality": opts.quality if opts.quality not in ("hd", "standard") else "auto",
@@ -147,7 +168,10 @@ def event(kind: str, png: bytes, opts: Options, size: str, **extra: Any) -> byte
         "output_format": opts.format,
         **extra,
     }
-    return f"event: {kind}\ndata: {json.dumps(body)}\n\n".encode()
+    # the picture is put in by hand: json.dumps would go through it once more, with the lock held
+    head = json.dumps(body)[:-1]
+    picture = b64(encode(png, opts))
+    return f'event: {kind}\ndata: {head}, "b64_json": "{picture}"}}\n\n'.encode()
 
 
 def failed(message: str) -> bytes:
@@ -172,10 +196,13 @@ async def stream_events(
         async for chunk in previews():
             picture = chunk.get("image")
             if chunk.get("is_final") and picture:
-                yield event(f"{prefix}.completed", picture, opts, size)
+                yield await asyncio.to_thread(
+                    event, f"{prefix}.completed", picture, opts, size
+                )
                 return
             if picture and sent < opts.partial_images:
-                yield event(
+                yield await asyncio.to_thread(
+                    event,
                     f"{prefix}.partial_image",
                     picture,
                     opts,
@@ -186,4 +213,4 @@ async def stream_events(
         return
     picture = await final()
     if picture:
-        yield event(f"{prefix}.completed", picture, opts, size)
+        yield await asyncio.to_thread(event, f"{prefix}.completed", picture, opts, size)

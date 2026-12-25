@@ -761,7 +761,10 @@ async def stream_speech(req: TTSRequest, request: Request):
     # single-model mode has no manager; _select_audio_engine resolves the global
     # engine, and a missing audio model 404s below.
 
-    from yunshu_engine.audio_wav import DEFAULT_SAMPLE_RATE, make_wav_header
+    from yunshu_engine.audio_wav import (
+        DEFAULT_SAMPLE_RATE,
+        streaming_wav_header,
+    )
     from yunshu_engine.tts_engine import TTSEngine
 
     # match by model_id (was: first loaded TTSEngine, ignoring req.model —
@@ -828,7 +831,7 @@ async def stream_speech(req: TTSRequest, request: Request):
         # Emit a WAV header in the first event so the client can construct
         # a playable stream.  data_size=0 signals "unknown length" which most
         # WAV players handle gracefully.
-        wav_hdr_b64 = base64.b64encode(make_wav_header(0, _sr)).decode("ascii")
+        wav_hdr_b64 = base64.b64encode(streaming_wav_header(_sr)).decode("ascii")
         yield f"data: {json.dumps({'type': 'header', 'wav_header': wav_hdr_b64, 'sample_rate': _sr})}\n\n"
         # The engine's synthesize_stream prepends its OWN WAV header to the first audio
         # chunk OF EACH segment (each segment is a separate synthesize_stream call); we
