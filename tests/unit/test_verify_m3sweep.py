@@ -230,7 +230,18 @@ def _fake_lane(monkeypatch, root, fail=(), no_record=(), infra=()):
         m, "clean_worktree", lambda top, sha, path: str(tmp_path / "tree")
     )
     monkeypatch.setattr(m, "route_coverage", lambda outputs, selected: [])
+    monkeypatch.setattr(m, "drop_models", lambda top, names: DROPPED.append(names))
     return sessions
+
+
+DROPPED: list[list[str]] = []
+
+
+def test_the_sweep_takes_its_checkpoints_off_the_helper(monkeypatch, tmp_path):
+    _fake_lane(monkeypatch, tmp_path)
+    DROPPED.clear()
+    m.run(only=["units"], results=str(tmp_path / "store"))
+    assert DROPPED == [["Qwen3.5-0.8B-MLX-bf16", "gemma-4-e4b-it-4bit"]]
 
 
 def test_one_session_per_key_and_store_cells(monkeypatch, tmp_path):

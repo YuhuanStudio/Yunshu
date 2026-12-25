@@ -718,13 +718,14 @@ class Remote:
             index.unlink(missing_ok=True)
         self.check_space(models)
         for source, dest in models.items():
-            # the same single copy and size limit as m3run; rsync writes through the link at dest
-            name = Path(source).name
-            real, link = m3run_guard.place_of(source, name)
-            script = m3run_guard.place_script(
-                self.repo, real, link, dir_bytes(source), m3run_guard.limit_gib()
-            )
-            self.call(self.ssh_cmd("/bin/bash -c " + q(script)))
+            # the same model cache as m3run; rsync writes through the link at dest
+            real, link = m3run_guard.place_of(source, Path(source).name)
+            code = Path(m3run_guard.__file__).read_text()
+            args = [
+                "place", "--repo", self.repo, "--real", real, "--link", link,
+                "--incoming", str(dir_bytes(source)), "--limit", str(m3run_guard.limit_gib()), "--job", self.job["id"],
+            ]  # fmt: skip
+            self.call(self.ssh_cmd(shlex.join(["python3", "-c", code, *args])))
             self.sync(source + "/", self.host + ":" + dest + "/")
         for source, dest in input_files(
             self.job["cmd"], self.job["env"], self.repo
