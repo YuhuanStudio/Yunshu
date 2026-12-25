@@ -420,6 +420,16 @@ def test_two_arms_that_share_nothing_are_not_identical(tmp_path):
             qrule.since(ref, dirs["base"], dirs["arm"], 60)
 
 
+def test_an_anchor_that_scored_other_windows_is_refused(tmp_path):
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    one, other = list(ref)[:2]
+    for name, w in (("anchor", one), ("cand", other)):
+        _write(tmp_path / name, "A", "id", "decode", {w: ref[w]}, 0.01, rng)
+    with pytest.raises(qjudge.RecordError, match="other windows"):
+        qrule.since(ref, tmp_path / "anchor", tmp_path / "cand", 60)
+
+
 def test_the_run_and_the_change_are_told_apart_on_concurrent_rows(tmp_path, monkeypatch):  # fmt: skip
     rng = np.random.default_rng(0)
     ref = _ref(rng)
@@ -726,7 +736,8 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     monkeypatch.setattr(quality, "untraced", lambda *a: [])
     monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.name)
     monkeypatch.setattr(quality.quality_teacher, "ensure", lambda ctx, suite: ctx.jobs.update({"main-1": "ref"}) or tmp_path)  # fmt: skip
-    monkeypatch.setattr(quality, "ensure", lambda *a: None)
+    asked: list = []
+    monkeypatch.setattr(quality, "ensure", lambda ctx, spec, only=(): asked.append((spec.name, spec.dir(ctx).name, only)))  # fmt: skip
     monkeypatch.setattr(quality.quality_short, "ensure", lambda ctx, *a: ctx.jobs.update({"short-1": "cand/I"}))  # fmt: skip
     monkeypatch.setattr(quality.quality_texts, "ensure", lambda ctx, arms: tmp_path)
     monkeypatch.setattr(quality.quality_short, "teacher_root", lambda ctx: tmp_path)
@@ -743,6 +754,8 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     assert quality.run(a) == 0
     assert seen["texts"] is True  # long_prefill is judged by text
     assert whole == ["base", "cand"]
+    # the concurrent rows of the base, a second time and in a place of their own
+    assert ("again", "again.again", ("rows",)) in asked  # the key is the name here
     for arm in ("base", "cand"):  # a failed capture of the texts is found
         assert quality.quality_texts.beside(tmp_path / arm) in looked
     assert len(seen["short_bad"]) == 1 and "0 checkpoints evicted" in seen["short_bad"][0]  # fmt: skip
