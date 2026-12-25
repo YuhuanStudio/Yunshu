@@ -30,6 +30,7 @@ import gc
 import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -106,6 +107,10 @@ async def _end_on_stop(events):
             if stop_budget.replies_must_end():
                 raise EngineStoppedError("the server is shutting down")
             yield event
+
+
+class _GaveWay(BaseException):
+    """A probe stops between two spans for work that waits (no ``Exception``: the probe's own guards let it through)."""
 
 
 class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
@@ -293,42 +298,93 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     async def _measure_when_idle(self, then_calibrate: bool = False) -> None:
         """The memory probe a load beside running replies put off, then the calibration. Never raises into anything
         that waits."""
-        from . import probe_memo, spec_calibrate
+        from . import spec_calibrate
 
-        pending, runner = self._probe_pending, self._batch_runner
-        if pending is not None and runner is not None:
-            await spec_calibrate.quiet_for(
-                self._other_work,
+        runner = self._batch_runner
+        if self._probe_pending is not None and runner is not None:
+            wanted = getattr(runner.memory_gate, "probe_wanted", None)
+            asked = wanted.is_set if wanted is not None else lambda: False
+
+            def busy() -> bool:
+                return not asked() and self._other_work()
+
+            idle_s = (
                 spec_calibrate.IDLE_S
                 if self._calibration_idle_s is None
-                else self._calibration_idle_s,
+                else self._calibration_idle_s
             )
-            measure, packed_chunk = pending
-
-            def probe_and_apply() -> None:
-                measured, workspace = self._probe_memory(measure, packed_chunk)
-                if measured is None or workspace is None:
-                    return
-                probe_memo.store(
-                    self._probe_key(measure, packed_chunk), measured, workspace
-                )
-                fresh = self._gate_from(measured, workspace, measure)
-                gate = runner.memory_gate
-                if fresh is None or gate is None:
-                    return
-                for attr in _GATE_MEASURED:  # in place: others hold the gate itself
-                    setattr(gate, attr, getattr(fresh, attr))
-
             try:
-                await asyncio.get_running_loop().run_in_executor(
-                    self._executor,  # type: ignore[arg-type]  # ScopedExecutor
-                    probe_and_apply,
-                )
-                self._probe_pending = None
+                while self._probe_pending is not None:
+                    await spec_calibrate.quiet_for(busy, idle_s)
+                    await asyncio.get_running_loop().run_in_executor(
+                        self._executor,  # type: ignore[arg-type]  # ScopedExecutor
+                        self._probe_and_apply,
+                        runner,
+                        busy,
+                    )
             except Exception:
                 logger.warning("the idle memory probe failed", exc_info=True)
         if then_calibrate:
             await self._calibrate_spec()
+
+    def _probe_and_apply(self, runner: Any, busy: Callable[[], bool]) -> None:
+        """On the MLX thread: the put-off probe, twice, the larger figures kept. It looks before it starts and before
+        every span, and gives way to work that waits; a figure measured while another model's files were read is
+        not kept (both leave the probe pending)."""
+        from . import probe_memo
+        from .memory_ledger import reads
+
+        def between() -> None:
+            if busy():
+                raise _GaveWay
+
+        measure, packed_chunk = self._probe_pending  # type: ignore[misc]
+        try:
+            between()
+            started, running = reads()
+            measured = workspace = None
+            for _ in range(2):
+                measured, workspace = self._probe_memory(measure, packed_chunk, between)
+                if measured is None or workspace is None:
+                    self._probe_pending = None  # it cannot be measured here
+                    return
+                if running or reads()[0] != started:
+                    return  # beside a read: measured again when idle
+                probe_memo.store(
+                    self._probe_key(measure, packed_chunk), measured, workspace
+                )
+        except _GaveWay:
+            return
+        key = self._probe_key(measure, packed_chunk)
+        if (found := probe_memo.recall(key)) is not None:
+            measured, workspace = self._remembered(found)
+        fresh = self._gate_from(measured, workspace, measure)
+        gate = runner.memory_gate
+        if fresh is not None and gate is not None:
+            for attr in _GATE_MEASURED:  # in place: others hold the gate itself
+                setattr(gate, attr, getattr(fresh, attr))
+            gate.unmeasured = False
+        self._probe_pending = None
+
+    @staticmethod
+    def _remembered(found: tuple) -> tuple[Any, tuple[int, int]]:
+        from .round_driver.generic import CacheCost
+
+        cost, workspace, fixed = found
+        measured = CacheCost(cost)
+        measured.fixed = fixed
+        return measured, workspace
+
+    def _has_prefill_only(self, measure: bool) -> bool:
+        """Prefill-only cache slots (GLM-5.x) count only when measured: such a model is probed at load."""
+        if not measure:
+            return False
+        from .round_driver.layer import build_layer
+
+        slots = build_layer(
+            self._model, "generic", model_type=self._config.get("model_type")
+        )
+        return bool(slots.state.prefill_only and slots.state.prefill_only.slots)
 
     def _other_work(self) -> bool:
         """Whether anything but a calibration pass runs: a request of this engine, or work or a load elsewhere."""
@@ -1267,16 +1323,13 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         found = probe_memo.recall(key) if key else None
         self._probe_pending = None
         if found is not None:
-            from .round_driver.generic import CacheCost
-
-            cost, workspace, fixed = found
-            measured = CacheCost(cost)
-            measured.fixed = fixed
+            measured, workspace = self._remembered(found)
             logger.info("Memory admission: the probe's remembered result is used")
         elif (
             key
             and getattr(self, "_load_beside_work", False)
             and kv_bytes_per_token(self._config) > 0
+            and not self._has_prefill_only(measure)
         ):
             # other replies are running: serve on a generous bound and measure when idle
             self._probe_pending = (measure, packed_chunk)
@@ -1286,10 +1339,18 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 workspace[0] / (1 << 30),
             )
         else:
+            from .memory_ledger import reads
+
+            started, running = reads()
             measured, workspace = self._probe_memory(measure, packed_chunk)
-            if key and measured is not None and workspace is not None:
+            clean = not running and reads()[0] == started
+            if key and measured is not None and workspace is not None and clean:
                 probe_memo.store(key, measured, workspace)
-        return self._gate_from(measured, workspace, measure)
+        gate = self._gate_from(measured, workspace, measure)
+        if gate is not None and self._probe_pending is not None:
+            gate.unmeasured = True
+            gate.probe_wanted = threading.Event()
+        return gate
 
     def _probe_key(self, measure: bool, packed_chunk: int | None) -> str:
         from . import probe_memo
@@ -1304,7 +1365,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             resident=self._estream_resident,
         )
 
-    def _probe_memory(self, measure: bool, packed_chunk: int | None):
+    def _probe_memory(
+        self,
+        measure: bool,
+        packed_chunk: int | None,
+        between: Callable[[], None] = lambda: None,
+    ):
         """``(cache cost, prefill workspace)`` measured on the model's own forward; None where a probe failed."""
         measured = None
         workspace = None
@@ -1324,11 +1390,11 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     slots.state.prefill_only.slots if slots.state.prefill_only else ()
                 )
                 try:
-                    measured = generic.measure_cache_cost(lm, only)
+                    measured = generic.measure_cache_cost(lm, only, between=between)
                 except Exception:
                     logger.warning("cache cost probe failed", exc_info=True)
                 try:
-                    workspace = generic.measure_prefill_workspace(lm)
+                    workspace = generic.measure_prefill_workspace(lm, between=between)
                 except Exception:
                     logger.warning("prefill workspace probe failed", exc_info=True)
             elif packed_chunk is not None:
@@ -1346,6 +1412,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         long_from,
                         LONG_CHUNK,
                         split=self._key_plan().split_invariant,
+                        between=between,
                     )
                 except Exception:
                     logger.warning("cache cost probe failed", exc_info=True)
@@ -1356,6 +1423,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         long_from,
                         LONG_CHUNK,
                         split=self._key_plan().split_invariant,
+                        between=between,
                     )
                 except Exception:
                     logger.warning("prefill workspace probe failed", exc_info=True)

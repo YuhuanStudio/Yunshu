@@ -896,6 +896,11 @@ class MemoryGate(HostAdmission):
         self.workspace = workspace
         # (bytes per context token, from this many context tokens): the family's declared long-context bound of the workspace slope (see chunk_workspace)
         self.workspace_bound: tuple[int, int] | None = None
+        # a load beside running replies: judged on a generous bound until probed (never "prompt too long")
+        self.unmeasured = False
+        self.probe_wanted: threading.Event | None = (
+            None  # set when the bound refuses: probe now
+        )
 
     def estimate(
         self, prompt_tokens: int, max_tokens: int, cached_tokens: int = 0

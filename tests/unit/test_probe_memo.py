@@ -33,7 +33,9 @@ def test_a_stored_result_is_found_under_the_same_limits_only(tmp_path):
     key = probe_memo.name(path, memory=64, kind="packed")
     assert probe_memo.recall(key) is None
     probe_memo.store(key, (65536, 0, 0), (2_300_000_000, 17612))
-    assert probe_memo.recall(key) == ((65536, 0, 0), (2_300_000_000, 17612), 0)
+    assert probe_memo.recall(key) is None  # one measurement is not enough
+    probe_memo.store(key, (65000, 0, 0), (2_200_000_000, 19000))
+    assert probe_memo.recall(key) == ((65536, 0, 0), (2_300_000_000, 19000), 0)
     assert probe_memo.recall(probe_memo.name(path, memory=128, kind="packed")) is None
 
 
@@ -70,6 +72,7 @@ def _engine(tmp_path, monkeypatch, *, beside: bool):
     monkeypatch.setattr(
         eng, "_probe_memory", lambda *a: probes.append(a) or ((65536, 0, 0), (1000, 2))
     )
+    monkeypatch.setattr(eng, "_has_prefill_only", lambda measure: False)
     monkeypatch.setattr(
         eng,
         "_gate_from",
@@ -87,9 +90,9 @@ def _engine(tmp_path, monkeypatch, *, beside: bool):
 
 def test_the_second_load_probes_nothing(tmp_path, monkeypatch):
     eng, probes = _engine(tmp_path, monkeypatch, beside=False)
-    assert eng._build_memory_gate(packed_chunk=512).workspace == (1000, 2)
-    assert eng._build_memory_gate(packed_chunk=512).workspace == (1000, 2)
-    assert len(probes) == 1
+    for _ in range(3):
+        assert eng._build_memory_gate(packed_chunk=512).workspace == (1000, 2)
+    assert len(probes) == 2  # measured twice, then remembered
 
 
 def test_a_load_beside_replies_serves_on_the_bound_and_measures_when_idle(
@@ -102,5 +105,91 @@ def test_a_load_beside_replies_serves_on_the_bound_and_measures_when_idle(
     monkeypatch.setattr(eng, "_other_work", lambda: busy.pop(0) if busy else False)
     eng._batch_runner, eng._executor = SimpleNamespace(memory_gate=gate), None
     asyncio.run(eng._measure_when_idle())
-    assert len(probes) == 1 and gate.workspace == (1000, 2)  # in place
+    assert len(probes) == 2 and gate.workspace == (1000, 2)  # in place
+    assert not gate.unmeasured
     assert eng._probe_pending is None
+
+
+# --- H119 -------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("work", [[0, 0], [-1, 5], [9 * 10**30, 1]])
+def test_an_impossible_figure_is_not_used(tmp_path, work):
+    key = probe_memo.name(str(tmp_path))
+    for _ in range(2):
+        gpu_probe.remember(
+            key, {"cost": [1, 0, 0], "workspace": work, "fixed": 0, "seen": 2}
+        )
+    assert probe_memo.recall(key) is None
+
+
+def test_a_probe_beside_a_read_is_not_kept(tmp_path, monkeypatch):
+    from yunshu_engine import memory_ledger
+
+    eng, probes = _engine(tmp_path, monkeypatch, beside=False)
+    states = iter([(0, 0), (1, 0)] * 2)  # a read started while each probe ran
+    monkeypatch.setattr(memory_ledger, "reads", lambda: next(states))
+    for _ in range(2):
+        eng._build_memory_gate(packed_chunk=512)
+    assert probe_memo.recall(eng._probe_key(False, 512)) is None
+
+
+def test_the_reading_thread_counts_its_reads():
+    from yunshu_engine import memory_ledger
+
+    started, _ = memory_ledger.reads()
+    seen = []
+    asyncio.run(
+        memory_ledger.run_read(lambda handed: seen.append(memory_ledger.reads()))
+    )
+    assert seen == [(started + 1, 1)] and memory_ledger.reads() == (started + 1, 0)
+
+
+def test_a_put_off_probe_gives_way_to_waiting_work(tmp_path, monkeypatch):
+    eng, probes = _engine(tmp_path, monkeypatch, beside=True)
+    gate = eng._build_memory_gate(packed_chunk=512)
+    runner = SimpleNamespace(memory_gate=gate)
+    eng._probe_and_apply(runner, lambda: True)  # a request is waiting: nothing runs
+    assert probes == [] and eng._probe_pending is not None and gate.unmeasured
+    spans = []
+
+    def probe(measure, chunk, between):
+        between()
+        spans.append(1)
+        between()  # the second span: the request arrived meanwhile
+        return (65536, 0, 0), (1000, 2)
+
+    monkeypatch.setattr(eng, "_probe_memory", probe)
+    waiting = iter([False, False, True])
+    eng._probe_and_apply(runner, lambda: next(waiting))
+    assert spans == [1] and eng._probe_pending is not None
+
+
+def test_a_model_with_prefill_only_slots_is_probed_at_load(tmp_path, monkeypatch):
+    eng, probes = _engine(tmp_path, monkeypatch, beside=True)
+    monkeypatch.setattr(eng, "_has_prefill_only", lambda measure: True)
+    eng._build_memory_gate(measure=True)
+    assert len(probes) == 1 and eng._probe_pending is None
+
+
+@pytest.mark.parametrize("content", ["[1, 2]", '"x"', "null", "{broken"])
+def test_a_certs_file_that_is_no_object_counts_as_empty(content):
+    gpu_probe._cert_file().write_text(content)
+    gpu_probe.remember("k", 1)
+    assert gpu_probe.recall("k") == 1
+
+
+def test_writers_beside_each_other_keep_every_entry():
+    import threading
+
+    threads = [
+        threading.Thread(
+            target=lambda i=i: [gpu_probe.remember(f"{i}.{n}", n) for n in range(30)]
+        )
+        for i in range(4)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert all(gpu_probe.recall(f"{i}.{n}") == n for i in range(4) for n in range(30))

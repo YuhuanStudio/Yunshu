@@ -178,6 +178,31 @@ current_load: contextvars.ContextVar[LoadLease | None] = contextvars.ContextVar(
 
 # the thread that reads weight files beside the MLX thread: one, so it keeps one MLX CPU stream for good
 _READER = ThreadPoolExecutor(1, thread_name_prefix="yunshu-weights")
+_reads = [
+    0,
+    0,
+]  # reads ever started, reads running: a probe beside a read measures that model's weights too
+_reads_lock = threading.Lock()
+
+
+def reads() -> tuple[int, int]:
+    """``(started, running)`` reads on the reading thread; a probe is clean when none ran and none started."""
+    with _reads_lock:
+        return _reads[0], _reads[1]
+
+
+def _counted(fn: Callable[..., Any]) -> Callable[..., Any]:
+    def run(*args: Any) -> Any:
+        with _reads_lock:
+            _reads[0] += 1
+            _reads[1] += 1
+        try:
+            return fn(*args)
+        finally:
+            with _reads_lock:
+                _reads[1] -= 1
+
+    return run
 
 
 async def run_read(fn: Callable[[Callable[[int], None] | None], Any]) -> Any:
@@ -186,10 +211,10 @@ async def run_read(fn: Callable[[Callable[[int], None] | None], Any]) -> Any:
     ``run_load``, the load keeps its promise until the job is over, even if the caller is cancelled."""
     load = current_load.get()
     if load is None:
-        return await asyncio.wrap_future(_READER.submit(fn, None))
+        return await asyncio.wrap_future(_READER.submit(_counted(fn), None))
     load.job_begins()
     try:
-        job = _READER.submit(fn, load.brought)
+        job = _READER.submit(_counted(fn), load.brought)
     except BaseException:
         load.job_ends()
         raise
