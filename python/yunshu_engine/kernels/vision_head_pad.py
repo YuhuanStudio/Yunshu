@@ -8,8 +8,8 @@ twice as slow as a call that arrives already 96 wide (B-590: a 7.7 MP picture, 3
 reproduces it).
 
 The added columns are zero and the caller's scale (from the true head_dim) is kept, so every score is the same sum;
-only the kernel that adds it up is another one. Short sequences (a window of a windowed tower) keep upstream's call:
-MLX does not pad them either.
+only the kernel that adds it up is another one. Sequences under 256 rows (a window of a windowed tower) keep
+upstream's call: the wider one gains nothing there.
 
 Upstream: Blaizzy/mlx-vlm (MIT), ``mlx_vlm.models.base.ensure_fused_sdpa``, registered in ``vendor.json`` (patches).
 """
@@ -26,8 +26,9 @@ from .patching import PatchSet
 
 PAD_TO = 96
 _PADDED_WIDTHS = (72, 80)
-# below this MLX's own call does not pad either (``pad_default`` of sdpa_full_self_attention_metal)
-MIN_ROWS = 512
+# from this many rows the wider call is the faster one in the server (B-590, ms a call on the M5, 80 as sent / 96: 128 rows
+# 0.21 / 0.21, 256 rows 0.40 / 0.35, 511 rows 0.80 / 0.46, 4096 rows 6.2 / 1.9); MLX itself pads from 512
+MIN_ROWS = 256
 
 _PATCHES = PatchSet()
 
