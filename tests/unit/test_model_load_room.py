@@ -819,3 +819,35 @@ def test_only_calls_the_client_runs_bring_it_back(path, ends, runs, stream):
     finally:
         current_request_info.reset(token)
     assert info.client_runs_tools is runs
+
+
+def test_a_load_takes_the_place_of_weights_that_stayed_wired(pool, monkeypatch):
+    """They are in no reading while they are wired: they are released first, and no model goes for what comes back."""
+    monkeypatch.setattr(model_manager, "UNWIRE_S", 0.05)
+    pool.add("chat", 40 * GB, loaded=True)
+    pool.add("other", 30 * GB)
+    pool.free["host"] = (
+        29 * GB
+    )  # of 128: 1 GB of the wired ones is needed too, macOS may compress that
+    let_go = []
+
+    def released():
+        let_go.append(time.monotonic())
+        asyncio.get_running_loop().call_later(
+            0.02, lambda: pool.free.update(host=69 * GB)
+        )
+        return len(let_go) == 1
+
+    monkeypatch.setattr(pool.ledger, "let_weights_go", released)
+    asyncio.run(pool.manager.get_engine("other"))
+    assert len(let_go) == 1 and pool.gone == []
+
+
+def test_a_load_that_fits_leaves_the_weights_wired(pool, monkeypatch):
+    pool.add("chat", 40 * GB, loaded=True)
+    pool.add("other", 30 * GB)
+    monkeypatch.setattr(
+        pool.ledger, "let_weights_go", lambda: pytest.fail("there was room")
+    )
+    asyncio.run(pool.manager.get_engine("other"))
+    assert pool.gone == []

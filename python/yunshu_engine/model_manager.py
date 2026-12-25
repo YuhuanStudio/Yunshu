@@ -38,7 +38,7 @@ import mlx.core as mx
 
 from .arch.formats import engine_kind
 from .footprint_sampler import return_freed_heap
-from .idle_memory import gpu_work
+from .idle_memory import GPU_KEEPS_S, gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
     GIB,
@@ -66,6 +66,8 @@ if TYPE_CHECKING:
 
 # how often a load that waits for room looks again (Ollama's convergence loop, server/sched.go)
 ROOM_POLL_S = 0.25
+# how long released weights of ours are still wired, and so in no reading of free memory
+UNWIRE_S = GPU_KEEPS_S + 0.5
 # a request held for memory asks for idle models this often at most
 SPARE_EVERY_S = 1.0
 # a load that goes on waiting says so in the log this often
@@ -448,6 +450,9 @@ class _RoomWait:
     ours: bool = True  # our own work holds the room (else: other programs)
     memory: bool = False  # memory is missing (else: a slot or the models' budget)
     released: bool = False  # our caches were asked once
+    unwired_at: float | None = (
+        None  # when idle weights were released for this load, once
+    )
     gave_up_on_others: bool = False
     hold: Any = None  # PRESENCE.hold while an interactive request waits for memory
 
@@ -1587,6 +1592,14 @@ class ModelManager:
         victims = order[:take]
         freed = sum(e.estimated_bytes for e in victims)
         short = self._ledger.load_shortfall(entry.estimated_bytes - freed)
+        now = time.monotonic()
+        if short > 0 and wait.unwired_at is None:
+            wait.unwired_at = now if self._ledger.let_weights_go() else float("-inf")
+        if short > 0 and now - (wait.unwired_at or now) < UNWIRE_S:
+            wait.memory = (
+                True  # what is still wired is in no reading: no model goes before it is
+            )
+            return "the idle models are being released"
         if short > 0 and not wait.released and self._ledger.evictable_bytes() > 0:
             wait.released = True  # once per wait: looking again must not empty the prefix cache entry by entry
             await self._ledger.areclaim(short)

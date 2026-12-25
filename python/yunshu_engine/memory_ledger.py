@@ -210,6 +210,9 @@ SETTLE_S = 1.0
 AGENT_TURN_S = 600.0
 
 
+# How long idle weights stay unwired after a load needed their place.
+WEIGHTS_OFF_S = 30.0
+
 # How long an eviction after a load waits for bytes the SSD writer still holds.
 RECLAIM_WAIT_S = 5.0
 
@@ -289,6 +292,8 @@ class MemoryLedger:
         footprint: Callable[[], int] = process_footprint,
     ) -> None:
         self._footprint = footprint
+        self._weights_off_until = float("-inf")
+        self._weights_kept = False
         self._model_left_at = float("-inf")
         self._lock = threading.RLock()
         self._leases: list[Lease] = []
@@ -887,6 +892,32 @@ class MemoryLedger:
         if host is None:
             return 0
         return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
+
+    def weights_may_stay_wired(self) -> bool:
+        """Whether this Mac has room to spare for idle weights that stay wired. Not on a Mac under pressure or one that swaps,
+        not with less than the reserve really free (twice that to begin again, so that it does not go back and forth), and not
+        for a while after something needed their place. What is wired is in no reading of free memory, and idle weights
+        that are not are left out of this one too: the answer does not depend on the state it decides."""
+        gate = self.admission()
+        host = gate.host()
+        calm = (
+            host is not None
+            and not gate.strained(host)
+            and gate.reserve > 0
+            and self._clock() >= self._weights_off_until
+        )
+        if calm:
+            assert host is not None
+            free = host.room(squeeze=False) + self.reclaimable_bytes()
+            calm = free >= gate.reserve * (1 if self._weights_kept else 2)
+        self._weights_kept = calm
+        return calm
+
+    def let_weights_go(self) -> bool:
+        """A load needs room: weights that are wired only because there was some are released. True when some were."""
+        self._weights_off_until = self._clock() + WEIGHTS_OFF_S
+        self._weights_kept = False
+        return self.idle().let_go()
 
     def reserve_left(self) -> float:
         """How much of what is kept free for macOS is really free now, no promise counted: 1.0 all of it or more. 1.0 too when
