@@ -13,6 +13,7 @@ import contextlib
 import io
 import json
 import logging
+import os
 import queue
 import secrets
 import struct
@@ -157,7 +158,9 @@ class ImageGenEngine(ModalityEngine):
         self._controlled: Any = (
             None  # the same weights with the ControlNet branch, built on first use
         )
-        self._adapters: list[tuple[str, float]] = []  # on the transformer now
+        self._adapters: list[
+            tuple
+        ] = []  # on the transformer now: (path, weight, mtime, size)
         self._restore_adapters: Callable[[], None] | None = None
         self._loaded_loras: list[
             tuple[str, float]
@@ -261,8 +264,13 @@ class ImageGenEngine(ModalityEngine):
         ]
 
     def _put_on(self, files: list[tuple[str, float]]) -> Generator[str]:
-        """Make the transformer wear exactly ``files``. What it wears stays for the next request that wants it."""
-        if files == self._adapters:
+        """Make the transformer wear exactly ``files``. What it wears stays for the next request that wants it (a file
+        written again under its name is read again)."""
+        wanted = [
+            (path, weight, os.stat(path).st_mtime_ns, os.stat(path).st_size)
+            for path, weight in files
+        ]
+        if wanted == self._adapters:
             return
         from mflux.models.z_image.weights.z_image_lora_mapping import ZImageLoRAMapping
 
@@ -272,11 +280,15 @@ class ImageGenEngine(ModalityEngine):
             self._restore_adapters()
             self._adapters, self._restore_adapters = [], None
         if files:
-            self._restore_adapters = apply_adapters(
+            restore = apply_adapters(
                 self._model.transformer, ZImageLoRAMapping.get_mapping(), files
             )
-            self._adapters = list(files)
-            mx.eval(self._model.transformer.parameters())
+            try:
+                mx.eval(self._model.transformer.parameters())
+            except BaseException:
+                restore()  # not put on: the next request reads it again
+                raise
+            self._restore_adapters, self._adapters = restore, wanted
             yield "adapters"
 
     # -- the picture -----------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@ CPU): without extras it makes mflux's own latents, and every extra does what it 
 from __future__ import annotations
 
 import importlib.util
+import os
 from types import SimpleNamespace
 
 import mlx.core as mx
@@ -14,6 +15,10 @@ from PIL import Image
 
 pytest.importorskip("greenlet")
 if importlib.util.find_spec("mflux") is None:
+    if os.environ.get("CI") or os.environ.get("YUNSHU_TEST_MFLUX_SRC"):
+        pytest.fail(
+            "mflux is not installed here: uv sync --extra imagegen", pytrace=False
+        )
     pytest.skip("mflux (the imagegen extra) is not installed", allow_module_level=True)
 
 from mflux.callbacks.callback_registry import CallbackRegistry  # noqa: E402
@@ -341,3 +346,129 @@ def test_kohya_flat_names_are_read(model, tmp_path, head):
     assert not mx.array_equal(
         _run(model, adapters=[(str(path), 1.0)])[2], _run(model)[2]
     )
+
+
+def _controlled(model, tmp_path):
+    from mflux.models.z_image.variants.controlnet.transformer_controlnet import (
+        ZImageControlNet,
+        ZImageControlNetConfig,
+    )
+
+    config = ZImageControlNetConfig(
+        control_layers_places=[0],
+        control_refiner_layers_places=[0],
+        control_in_dim=33,
+        add_control_noise_refiner="control_noise_refiner",
+        dim=64,
+        n_heads=2,
+        n_refiner_layers=1,
+    )
+    mx.random.seed(5)
+    weights = dict(tree_flatten(ZImageControlNet(config=config).parameters()))
+    path = tmp_path / "tiny-controlnet.safetensors"
+    mx.save_safetensors(
+        str(path),
+        {
+            k: mx.random.normal(v.shape) * 0.05
+            for k, v in weights.items()
+            if "rope" not in k
+        },
+    )
+    return layer.zimage_controlnet(model, path, config=config)
+
+
+def test_two_models_whose_control_pictures_overlap_keep_their_own_prompts(
+    model, tmp_path
+):
+    other = ZImage.__new__(ZImage)
+    nn.Module.__init__(other)
+    for key, value in model.items():
+        other[key] = value
+    other.__dict__.update(
+        {k: v for k, v in model.__dict__.items() if k not in other.__dict__}
+    )
+    other.callbacks = CallbackRegistry()
+    first, second = _controlled(model, tmp_path), _controlled(other, tmp_path)
+    second.callbacks = other.callbacks
+    lines = Image.new("RGB", (SIZE, SIZE), 0)
+    lines.paste((255, 255, 255), (8, 8, 56, 10))
+
+    def steps(controlled, prompt):
+        return layer.zimage_control_steps(
+            controlled,
+            prompt=prompt,
+            control=lines,
+            scale=1.0,
+            seed=3,
+            width=SIZE,
+            height=SIZE,
+            steps=3,
+        )
+
+    def finish(gen):
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                return stop.value.tobytes()
+
+    fox, house = finish(steps(first, "a fox")), finish(steps(second, "a green house"))
+    assert fox != house
+    a, b = steps(first, "a fox"), steps(second, "a green house")
+    next(a)
+    next(a)
+    next(b)
+    next(b)
+    assert (
+        finish(a) == fox and finish(b) == house
+    )  # b began inside a, and ended after it
+    assert finish(steps(first, "a green house")) == finish(
+        steps(second, "a green house")
+    )
+
+
+def test_word_weights_reach_the_control_picture(model, tmp_path):
+    controlled = _controlled(model, tmp_path)
+    lines = Image.new("RGB", (SIZE, SIZE), 0)
+
+    def run(prompt):
+        gen = layer.zimage_control_steps(
+            controlled,
+            prompt=prompt,
+            control=lines,
+            scale=1.0,
+            seed=3,
+            width=SIZE,
+            height=SIZE,
+            steps=3,
+        )
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                return stop.value.tobytes()
+
+    assert run("a (red:1.0) fox") == run("a red fox") != run("a (red:1.6) fox")
+
+
+def test_a_large_picture_is_decoded_in_tiles_and_the_setting_is_put_back(
+    model, monkeypatch
+):
+    monkeypatch.setattr(layer, "TILE_ABOVE_PIXELS", SIZE * SIZE - 1)
+    from mflux.models.common.vae.block_decoder import VAEBlockDecoder
+
+    # as mflux's loader leaves it: a block mode, which ignores tiling
+    monkeypatch.setattr(
+        model.vae, "decode_mode", VAEBlockDecoder.LOW_MEMORY, raising=False
+    )
+    with layer._tiling(model, SIZE, SIZE):
+        assert (
+            model.tiling_config is not None
+            and model.tiling_config.vae_encode_tiled is False
+        )
+        assert model.vae.decode_mode == VAEBlockDecoder.LEGACY
+    assert (
+        model.tiling_config is None
+        and model.vae.decode_mode == VAEBlockDecoder.LOW_MEMORY
+    )
+    assert _run(model)[0].size == (SIZE, SIZE)

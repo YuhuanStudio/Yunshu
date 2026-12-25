@@ -4,6 +4,7 @@ the text encoding comes from the model's own prompt cache)."""
 from __future__ import annotations
 
 import importlib.util
+import os
 
 import mlx.core as mx
 import mlx.nn as nn
@@ -12,6 +13,10 @@ from PIL import Image
 
 pytest.importorskip("greenlet")
 if importlib.util.find_spec("mflux") is None:
+    if os.environ.get("CI") or os.environ.get("YUNSHU_TEST_MFLUX_SRC"):
+        pytest.fail(
+            "mflux is not installed here: uv sync --extra imagegen", pytrace=False
+        )
     pytest.skip("mflux (the imagegen extra) is not installed", allow_module_level=True)
 
 from mflux.callbacks.callback_registry import CallbackRegistry  # noqa: E402

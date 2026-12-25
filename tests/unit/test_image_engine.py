@@ -8,6 +8,7 @@ import io
 import json
 import struct
 
+import mlx.core as mx
 import pytest
 from PIL import Image
 from test_mflux_layer import _adapter, model  # noqa: F401 - the tiny model fixture
@@ -179,3 +180,14 @@ def test_the_former_packing_is_refused_with_what_to_pull(tmp_path):
     with pytest.raises(ModelLoadError, match="filipstrand"):
         ie.ImageGenEngine(str(root))._load_sync()
     assert not ie.packed_by_yunshu(tmp_path)
+
+
+def test_a_file_written_again_under_its_name_is_read_again(engine, tmp_path):
+    _adapter(tmp_path, "warm", "lora")
+    first = _picture(engine, "a fox <lora:warm:1>")
+    mx.random.seed(99)
+    _adapter(tmp_path, "warm", "lora")
+    assert _picture(engine, "a fox <lora:warm:1>") != first
+    (tmp_path / "broken.safetensors").write_bytes(b"not a safetensors file")
+    with pytest.raises(ValueError, match="cannot read"):
+        _picture(engine, "a fox <lora:broken:1>")

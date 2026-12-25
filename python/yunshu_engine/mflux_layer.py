@@ -18,6 +18,7 @@ import contextlib
 import dataclasses
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import mlx.core as mx
@@ -250,7 +251,12 @@ def apply_adapters(
 
     mapping = with_kohya(with_lokr(mapping))
     for path, _ in files:
-        loaded: Any = mx.load(path)
+        try:
+            loaded: Any = mx.load(path)
+        except (RuntimeError, ValueError) as exc:
+            raise ValueError(
+                f"cannot read the adapter {Path(path).name}: {exc}"
+            ) from exc
         unknown = unmatched_keys(list(loaded), mapping)
         if unknown:
             raise ValueError(
@@ -281,17 +287,53 @@ def apply_adapters(
 # -- Z-Image -------------------------------------------------------------------------------------------------
 
 
-class _Creator:
-    """Stands in for mflux's ``LatentCreator.encode_image`` for one picture: ``source`` was encoded in its own slice
-    already, anything else goes to mflux."""
+#: above this the VAE decodes in tiles (and is run by mflux's plain decoder, which its block modes would ignore)
+TILE_ABOVE_PIXELS = 1024 * 1024
 
-    def __init__(self, real: Any, source: Any, encoded: mx.array) -> None:
-        self.real, self.source, self.encoded = real, source, encoded
 
-    def __call__(self, **kw: Any) -> mx.array:
-        if kw.get("image_path") is self.source:
+@contextlib.contextmanager
+def _tiling(model: Any, width: int, height: int) -> Iterator[None]:
+    """Tiled VAE decode for this picture when it is larger than a megapixel; the encode stays whole."""
+    if width * height <= TILE_ABOVE_PIXELS:
+        yield
+        return
+    from mflux.models.common.vae.block_decoder import VAEBlockDecoder
+    from mflux.models.common.vae.tiling_config import TilingConfig
+
+    mode = model.vae.__dict__.get(
+        "decode_mode", getattr(model.vae, "decode_mode", None)
+    )
+    before = model.tiling_config
+    model.tiling_config = TilingConfig(vae_encode_tiled=False)
+    model.vae.decode_mode = VAEBlockDecoder.LEGACY
+    try:
+        yield
+    finally:
+        model.tiling_config = before
+        model.vae.decode_mode = mode
+
+
+class _Vae:
+    """This picture's view of a VAE, set on the one model object that draws it: the decode starts a slice of its own,
+    and an encode is one too, or hands back what was encoded before the loop (``encoded``)."""
+
+    def __init__(self, real: Any, encoded: mx.array | None = None) -> None:
+        self.real, self.encoded = real, encoded
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.real, name)
+
+    def encode(self, image: mx.array) -> mx.array:
+        if self.encoded is not None:
             return self.encoded
-        return self.real(**kw)  # type: ignore[no-any-return]
+        out = self.real.encode(image)
+        mx.eval(out)
+        _switch_out("source")
+        return out  # type: ignore[no-any-return]
+
+    def decode(self, latents: mx.array) -> mx.array:
+        _switch_out("decode")
+        return self.real.decode(latents)  # type: ignore[no-any-return]
 
 
 def _in_model_precision(predict: Callable[[Any], Any]) -> Callable[[Any], Any]:
@@ -310,11 +352,11 @@ def _in_model_precision(predict: Callable[[Any], Any]) -> Callable[[Any], Any]:
     return build
 
 
-def _encode_weighted(
-    model: Any, prompt: str, negative_prompt: str | None, guidance: float
-) -> tuple[str, Any]:
-    """mflux's ``_encode_prompts`` of the prompt without its ``(word:1.2)`` marks, the weights then put on the tokens
-    they name; returns the plain prompt and the encodings."""
+def _weighted(
+    model: Any, prompt: str, encode: Callable[[str], mx.array]
+) -> tuple[str, mx.array]:
+    """``encode`` of the prompt without its ``(word:1.2)`` marks, the weights then put on the tokens they name;
+    returns the plain prompt and the encoding."""
     from .diffusion_features import (
         apply_prompt_weights,
         build_token_weights,
@@ -323,9 +365,7 @@ def _encode_weighted(
 
     parsed = parse_prompt_attention(prompt)
     clean = "".join(segment for segment, _ in parsed)
-    positive, negative = model._encode_prompts(
-        prompt=clean, negative_prompt=negative_prompt, guidance=guidance
-    )
+    encoded = encode(clean)
     if any(abs(weight - 1.0) > 1e-3 for _, weight in parsed):
         tok = model.tokenizers["z_image"]
         formatted = tok.tokenizer.apply_chat_template(
@@ -341,10 +381,12 @@ def _encode_weighted(
             add_special_tokens=tok.add_special_tokens,
             return_offsets_mapping=True,
         )["offset_mapping"]
-        valid = positive.shape[0]
-        weights = build_token_weights(parsed, clean, formatted, offsets, valid)
-        positive = apply_prompt_weights(positive, weights).astype(positive.dtype)
-    return clean, (positive, negative)
+        weights = build_token_weights(
+            parsed, clean, formatted, offsets, encoded.shape[0]
+        )
+        encoded = apply_prompt_weights(encoded, weights).astype(encoded.dtype)
+    mx.eval(encoded)
+    return clean, encoded
 
 
 def zimage_controlnet(base: Any, weights_file: str | Path, config: Any = None) -> Any:
@@ -400,17 +442,16 @@ def _latent_mask(mask: Image.Image, height: int, width: int) -> mx.array:
     return values.reshape(1, 1, height // 8, width // 8)
 
 
-class _Encoded:
-    """Stands in for mflux's ``PromptEncoder`` in the ControlNet class, which calls it directly (it has no method to
-    hand the encoding to): this model's text encoder gets what was computed in its own slice."""
+def _hand_back(encoded: mx.array) -> tuple[dict[str, Any], Callable[..., mx.array]]:
+    """A tokenizer and a text encoder that give mflux's ``PromptEncoder`` exactly ``encoded``: the ControlNet class
+    calls it with its own two and has no method to hand the encoding to."""
+    mask = mx.ones((1, encoded.shape[0]), dtype=mx.int32)
 
-    def __init__(self, real: Any, text_encoder: Any, encoded: mx.array) -> None:
-        self.real, self.text_encoder, self.encoded = real, text_encoder, encoded
+    class _Tokenizer:
+        def tokenize(self, _prompt: str) -> Any:
+            return SimpleNamespace(input_ids=mask, attention_mask=mask)
 
-    def encode_prompt(self, **kw: Any) -> mx.array:
-        if kw.get("text_encoder") is self.text_encoder:
-            return self.encoded
-        return self.real.encode_prompt(**kw)  # type: ignore[no-any-return]
+    return {"z_image": _Tokenizer()}, lambda *_a, **_kw: encoded[None]
 
 
 def zimage_control_steps(
@@ -428,8 +469,8 @@ def zimage_control_steps(
 ) -> Generator[Any, None, Image.Image]:
     """Text to picture steered by ``control``, a control map as it is (no preprocessing); ``controlled`` is
     ``zimage_controlnet``'s model."""
-    from mflux.models.z_image.variants.controlnet import (
-        z_image_turbo_controlnet as module,
+    from mflux.models.z_image.model.z_image_text_encoder.prompt_encoder import (
+        PromptEncoder,
     )
     from mflux.models.z_image.variants.controlnet.control_types import ControlSpec
     from mflux.models.z_image.weights.z_image_lora_mapping import ZImageLoRAMapping
@@ -440,14 +481,17 @@ def zimage_control_steps(
             controlled.transformer, ZImageLoRAMapping.get_mapping(), adapters
         )
     try:
-        real = module.PromptEncoder
-        encoded = real.encode_prompt(
-            prompt=prompt,
-            tokenizer=controlled.tokenizers["z_image"],
-            text_encoder=controlled.text_encoder,
+        prompt, encoded = _weighted(
+            controlled,
+            prompt,
+            lambda text: PromptEncoder.encode_prompt(
+                prompt=text,
+                tokenizer=controlled.tokenizers["z_image"],
+                text_encoder=controlled.text_encoder,
+            ),
         )
-        mx.eval(encoded)
         yield "encoded"
+        tokenizers, text_encoder = _hand_back(encoded)
 
         def call() -> Any:
             # no type: mflux then takes the picture as the map itself
@@ -465,7 +509,6 @@ def zimage_control_steps(
             )
 
         branch = controlled.controlnet
-        util, vae_util = module.ZImageControlnetUtil, module.VAEUtil
 
         class _Branch:
             config = branch.config
@@ -478,34 +521,15 @@ def zimage_control_steps(
                 )  # the transformer's part of the step is another slice
                 return out
 
-        class _Util:
-            @staticmethod
-            def encode_controls(**kw: Any) -> Any:
-                out = util.encode_controls(**kw)
-                mx.eval(out.control_latents)
-                _switch_out("source")
-                return out
-
-        class _Vae:
-            @staticmethod
-            def decode(**kw: Any) -> Any:
-                _switch_out("decode")
-                return vae_util.decode(**kw)
-
-        module.PromptEncoder = _Encoded(real, controlled.text_encoder, encoded)
-        module.ZImageControlnetUtil, module.VAEUtil = _Util, _Vae
-        try:
-            with (
-                _method(controlled, "controlnet", _Branch()),
-                _callbacks(controlled.callbacks, _StepPause(on_step)),
-            ):
-                generated = yield from drive(call)
-        finally:
-            module.PromptEncoder, module.ZImageControlnetUtil, module.VAEUtil = (
-                real,
-                util,
-                vae_util,
-            )
+        with (
+            _tiling(controlled, width, height),
+            _method(controlled, "controlnet", _Branch()),
+            _method(controlled, "tokenizers", tokenizers),
+            _method(controlled, "text_encoder", text_encoder),
+            _method(controlled, "vae", _Vae(controlled.vae)),
+            _callbacks(controlled.callbacks, _StepPause(on_step)),
+        ):
+            generated = yield from drive(call)
     finally:
         if restore is not None:
             restore()
@@ -551,9 +575,16 @@ def zimage_steps(
             mx.eval(model.transformer.parameters())
             yield "adapters"
         # the text encoder gets a slice of its own; the call is handed what it made
-        prompt, encoded = _encode_weighted(
-            model, prompt, negative_prompt, guidance or 0.0
-        )
+        positive: dict[str, Any] = {}
+
+        def encode(text: str) -> mx.array:
+            out, positive["negative"] = model._encode_prompts(
+                prompt=text, negative_prompt=negative_prompt, guidance=guidance or 0.0
+            )
+            return out  # type: ignore[no-any-return]
+
+        prompt, embeds = _weighted(model, prompt, encode)
+        encoded = (embeds, positive["negative"])
         mx.eval([e for e in encoded if e is not None])
         yield "encoded"
 
@@ -582,9 +613,12 @@ def zimage_steps(
 
         decode = model._decode_latents
 
+        real_vae = model.vae
+
         def decode_in_its_own_slice(**kw: Any) -> Any:
             _switch_out("decode")
-            return decode(**kw)
+            with _method(model, "vae", real_vae):
+                return decode(**kw)
 
         def call() -> Any:
             return model.generate_image(
@@ -599,19 +633,18 @@ def zimage_steps(
                 image_strength=image_strength,
             )
 
-        real_encode = LatentCreator.encode_image
-        if clean is not None:
-            LatentCreator.encode_image = _Creator(real_encode, source, clean)  # type: ignore[method-assign]
         with (
+            _tiling(model, width, height),
             _method(model, "_encode_prompts", lambda **_kw: encoded),
             _method(model, "_predict", _in_model_precision(model._predict)),
             _method(model, "_decode_latents", decode_in_its_own_slice),
+            # the source was encoded in its own slice: the call is handed that
+            _method(model, "vae", _Vae(model.vae, clean))
+            if clean is not None
+            else contextlib.nullcontext(),
             _callbacks(model.callbacks, *blend, _StepPause(on_step)),
         ):
-            try:
-                generated = yield from drive(call)
-            finally:
-                LatentCreator.encode_image = staticmethod(real_encode)  # type: ignore[assignment]
+            generated = yield from drive(call)
     finally:
         if restore is not None:
             restore()
