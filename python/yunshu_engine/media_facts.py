@@ -4,7 +4,9 @@ OpenRouter's image models list (``{"type": "enum", "values"}``, ``{"type": "rang
 
 from __future__ import annotations
 
-import inspect
+import ast
+import functools
+import importlib.util
 import logging
 from pathlib import Path
 from typing import Any
@@ -76,25 +78,74 @@ def _picture(path: Path) -> dict:
     return out
 
 
-def _audio_generate(path: Path, config: dict, category: str) -> Any:
-    """The ``generate`` of the mlx-audio family that would load this checkpoint (its module is imported, no weights
-    are read), or None."""
+def _package(name: str) -> Path | None:
+    """An installed package's directory, found without importing it."""
+    spec = importlib.util.find_spec(name)
+    return Path(spec.origin).parent if spec and spec.origin else None
+
+
+def _tree(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"))
+
+
+def _remapping(utils: Path) -> dict[str, str]:
+    for node in _tree(utils).body:
+        if isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(getattr(t, "id", "") == "MODEL_REMAPPING" for t in targets):
+                return dict(ast.literal_eval(node.value))  # type: ignore[arg-type]
+    return {}
+
+
+@functools.lru_cache(maxsize=64)
+def _generate_args(family: str) -> frozenset[str] | None:
+    """The parameter names of ``Model.generate`` in one mlx-audio family, read from its source: importing 150 modules
+    to list a model would keep them, and their libraries, in a server that never speaks."""
+    directory = Path(family)
+    for source in sorted(directory.rglob("*.py")):
+        for node in ast.walk(_tree(source)):
+            if not (isinstance(node, ast.ClassDef) and node.name == "Model"):
+                continue
+            for item in node.body:
+                if (
+                    isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
+                    and item.name == "generate"
+                ):
+                    a = item.args
+                    return frozenset(
+                        arg.arg for arg in (*a.posonlyargs, *a.args, *a.kwonlyargs)
+                    )
+    return None
+
+
+def _audio_generate(
+    path: Path, config: dict, category: str
+) -> tuple[frozenset[str], str] | None:
+    """``(parameters of generate, family)`` for the mlx-audio family that would load this checkpoint (the choice
+    ``mlx_audio.utils.get_model_class`` makes), or None."""
     try:
-        import importlib
-
         from mlx_audio.registry import model_type_from_config
-        from mlx_audio.utils import get_model_class
 
-        utils = importlib.import_module(f"mlx_audio.{category}.utils")
-        arch, family = get_model_class(
-            model_type_from_config(config) or path.name.split("-")[0].lower(),
-            path.name.lower().split("-"),
-            category,
-            utils.MODEL_REMAPPING,
-        )
-        model = getattr(arch, "Model", None)
-        return None if model is None else (model.generate, family)
-    except Exception:  # noqa: BLE001 - a family that cannot be resolved says nothing
+        root = _package("mlx_audio")
+        if root is None:
+            return None
+        remapping = _remapping(root / category / "utils.py")
+        models = root / category / "models"
+        family = model_type_from_config(config) or path.name.split("-")[0].lower()
+        if family in remapping:
+            family = remapping[family]
+        else:
+            for part in path.name.lower().split("-"):
+                if (models / part).is_dir():
+                    family = part
+                if part in remapping:
+                    family = remapping[part]
+                    break
+        if not (models / family).is_dir():
+            return None
+        has = _generate_args(str(models / family))
+        return None if has is None else (has, family)
+    except Exception:  # noqa: BLE001 - a family that cannot be read says nothing
         logger.debug("no mlx-audio family for %s", path, exc_info=True)
         return None
 
@@ -112,8 +163,7 @@ def _speech(path: Path, config: dict) -> dict:
     found = _audio_generate(path, config, "tts")
     if found is None:
         return out
-    generate, family = found
-    has = inspect.signature(generate).parameters
+    has, family = found
     from .speech_traits import speech_traits
 
     traits = speech_traits(family)
@@ -143,7 +193,7 @@ def _recognition(path: Path, config: dict) -> dict:
         out["language"] = _enum(languages)
     found = _audio_generate(path, config, "stt")
     if found is not None:
-        has = inspect.signature(found[0]).parameters
+        has = found[0]
         if "language" not in out and "language" in has:
             out["language"] = _BOOL
         out["timestamp_granularities"] = _enum(

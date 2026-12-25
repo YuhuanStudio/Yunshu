@@ -123,7 +123,10 @@ async def list_models(request: Request) -> dict:
         for entry in entries:
             if entry.model_id in offer.left_out:
                 continue
-            card = entry_card(entry)
+            base = offer.cards.get(entry.model_id)
+            if base is None:  # the disk has not answered for this one yet
+                continue
+            card = entry_card(entry, base)
             if chat_only and card.kind not in model_offer.CHAT_KINDS:
                 continue
             item = _model_payload(card, entry, _authenticated)
@@ -131,7 +134,8 @@ async def list_models(request: Request) -> dict:
                 item.setdefault("yunshu", {})["unrecognised"] = True
             models.append(item)
     else:
-        models = [_model_payload(c, None, _authenticated) for c in all_cards(registry)]
+        cards = await asyncio.to_thread(all_cards, registry)
+        models = [_model_payload(c, None, _authenticated) for c in cards]
     result = {
         "object": "list",
         "data": models,
@@ -219,7 +223,11 @@ async def get_model(model_id: str, request: Request) -> dict:
     from ..model_cards import find_card
 
     _check_permission(request, "can_infer")
-    card = find_card(registry, model_id)
+    if manager := registry.model_manager:
+        await model_offer.lists(manager)
+        card = find_card(registry, model_id)
+    else:
+        card = await asyncio.to_thread(find_card, registry, model_id)
     if card is None:
         raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
     manager = registry.model_manager

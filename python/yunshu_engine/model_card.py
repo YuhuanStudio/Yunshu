@@ -885,25 +885,14 @@ _STATIC_CACHE: dict[tuple[str, float, str], ModelCard] = {}
 _STATIC_LOCK = threading.Lock()
 
 
-def build_model_card(
+def static_card(
     model_path: str | Path,
     *,
     model_id: str | None = None,
     model_type_name: str | None = None,
-    loaded: bool = False,
-    loading: bool = False,
-    pinned: bool = False,
-    load_error: str | None = None,
-    estimated_bytes: int = 0,
-    created: int = 0,
-    engine: Any = None,
 ) -> ModelCard:
-    """Derive the card for the checkpoint at ``model_path``.
-
-    ``model_type_name`` is a ``ModelType`` member name (``"LLM"``, ``"VLM"``...); when omitted
-    the engine's own detector decides. The static part (everything read from files) is cached
-    by path + config mtime; load state is filled in per call.
-    """
+    """Everything read from the checkpoint's files (cached by path + config mtime), with no load state. It reads the
+    disk: lists work it out off the event loop and keep it (``model_offer``)."""
     p = Path(model_path)
     mid = model_id or p.name
     try:
@@ -923,12 +912,29 @@ def build_model_card(
             _STATIC_CACHE[key] = base
     from dataclasses import replace
 
-    # Not loaded yet: the checkpoint's own config timestamp keeps `created` stable across calls.
+    # the checkpoint's own config timestamp keeps `created` stable across calls
+    return replace(
+        base, id=mid, **_identity_fields(mid, base.family, p), created=int(mtime)
+    )
+
+
+def with_state(
+    base: ModelCard,
+    *,
+    loaded: bool = False,
+    loading: bool = False,
+    pinned: bool = False,
+    load_error: str | None = None,
+    estimated_bytes: int = 0,
+    created: int = 0,
+    engine: Any = None,
+) -> ModelCard:
+    """``base`` with what is true now; reads nothing from disk."""
+    from dataclasses import replace
+
     card = replace(
         base,
-        id=mid,
-        **_identity_fields(mid, base.family, p),
-        created=created or int(mtime) or int(time.time()),
+        created=created or base.created or int(time.time()),
         # replace() is shallow: runtime facts applied below must not reach the cache
         prefix_cache=dict(base.prefix_cache),
     )
@@ -955,6 +961,21 @@ def build_model_card(
     if loaded and engine is not None:
         _apply_engine(card, engine)
     return card
+
+
+def build_model_card(
+    model_path: str | Path,
+    *,
+    model_id: str | None = None,
+    model_type_name: str | None = None,
+    **state: Any,
+) -> ModelCard:
+    """The card for the checkpoint at ``model_path``. ``model_type_name`` is a ``ModelType`` member name (``"LLM"``,
+    ``"VLM"``...); when omitted the engine's own detector decides."""
+    return with_state(
+        static_card(model_path, model_id=model_id, model_type_name=model_type_name),
+        **state,
+    )
 
 
 def _apply_chat_profile(card: ModelCard, engine: Any) -> None:

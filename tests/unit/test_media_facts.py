@@ -94,3 +94,60 @@ def test_a_qwen_controlnet_is_not_announced_for_a_z_image_model(tmp_path):
     path = _pipeline(tmp_path, "ZImagePipeline")
     (tmp_path / "Qwen-Image-Controlnet-Union.safetensors").write_bytes(b"x")
     assert "control_image" not in request_parameters("image", path, {})
+
+
+def test_a_speech_signature_is_read_without_importing_its_family(tmp_path):
+    import sys
+
+    before = {m for m in sys.modules if m.startswith("mlx_audio.tts.models.")}
+    path = tmp_path / "Kokoro-82M"
+    params = request_parameters("tts", path, {"model_type": "kokoro"})
+    assert "language" in params
+    assert {m for m in sys.modules if m.startswith("mlx_audio.tts.models.")} == before
+
+
+async def test_a_hanging_disk_delays_no_list(tmp_path, monkeypatch):
+    """The card's disk part is read in the kept answer: once it is there, a list reads nothing."""
+    import asyncio
+    import time
+
+    import httpx
+    from fastapi import FastAPI
+
+    from yunshu_engine import model_card, model_offer
+    from yunshu_engine.model_manager import ModelManager
+    from yunshu_gateway.registry import _discover_models
+    from yunshu_gateway.routers import models
+
+    d = tmp_path / "m" / "chat"
+    d.mkdir(parents=True)
+    (d / "config.json").write_text('{"model_type": "llama"}')
+    (d / "model.safetensors").write_bytes(b"x")
+
+    class Registry:
+        model_manager = ModelManager()
+
+    _discover_models(Registry.model_manager, str(tmp_path / "m"))
+    app = FastAPI()
+    app.state.registry = Registry()
+    app.include_router(models.router, prefix="/v1")
+    app.include_router(models.litellm_router)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 1)),
+        base_url="http://127.0.0.1",
+    ) as c:
+        assert (await c.get("/v1/models")).json()["data"]
+
+        def hung(*a, **kw):
+            time.sleep(5)
+
+        monkeypatch.setattr(model_offer._Kept, "fresh_wait_s", 0.05)
+        monkeypatch.setattr(model_offer, "_compute", hung)
+        monkeypatch.setattr(model_card, "static_card", hung)
+        monkeypatch.setattr(model_card, "_identity_fields", hung)
+        started = time.monotonic()
+        for path in ("/v1/models", "/model/info", "/v1/models/chat"):
+            assert (await c.get(path)).status_code == 200
+        assert time.monotonic() - started < 2.0
+        await asyncio.sleep(0)
