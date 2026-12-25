@@ -904,5 +904,7 @@
   "yunshu_gateway/server_tools/responses_loop.py:KEEPALIVE_SECONDS": "longest silence of a server-tool stream before a real event is sent; must stay below the clients' idle timeouts (Codex 300 s), a protocol bound",
   "yunshu_engine/telemetry/sampler.py:RETRY_FIRST_S": "first retry delay of a host sensor that failed to open (observability, not an engine tunable)",
   "yunshu_engine/telemetry/sampler.py:RETRY_MAX_S": "longest retry delay of a failed host sensor (observability, not an engine tunable)",
-  "yunshu_engine/telemetry/sampler.py:READ_FAILURES_BEFORE_REOPEN": "failed reads in a row before a sensor is reopened (observability, not an engine tunable)"
+  "yunshu_engine/telemetry/sampler.py:READ_FAILURES_BEFORE_REOPEN": "failed reads in a row before a sensor is reopened (observability, not an engine tunable)",
+  "yunshu_engine/external_jobs.py:SHORT_S": "how long the Mac is short of memory before a job that kept its word is ended: a safety delay of the lease protocol, not an engine tunable",
+  "yunshu_gateway/job_leases.py:GROW_TICK_S": "how often a growing job is looked at: must stay below the time a loading model needs to fill the reserve, a safety bound"
 }
