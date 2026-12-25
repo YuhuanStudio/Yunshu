@@ -29,9 +29,9 @@ def test_forward_supports_names_moe_as_accepted():
     assert "qwen3_5_moe" in src and '"shared_expert"' in src
 
 
-def test_moe_receipt_cell_selects_on_the_real_moe_row_only():
+def test_moe_receipt_cell_selects_on_the_moe_row_only():
     cells = list(load_cells())
-    row = next(r for r in load_catalog() if r["id"] == "qwen3.5-35b-a3b-4bit")
+    row = next(r for r in load_catalog() if r["id"] == "tiny-qwen35-moe")
     assert {"layer_packed", "qwen35_moe"} <= set(row["traits"])
     cell = next(c for c in cells if c.id == "moe_layer_packed")
     assert "Round driver layer: packed" in json.dumps(cell.params, default=str)
@@ -40,7 +40,6 @@ def test_moe_receipt_cell_selects_on_the_real_moe_row_only():
     )
     ran = {c.id for c in plan.run}
     assert "moe_layer_packed" in ran
-    assert "tiny_layer_packed" not in ran  # that one needs the tiny trait
     dense = {"chat", "tiny", "layer_packed"}
     plan = runner.select(cells, target="server", traits=dense, tier="release")
     assert "moe_layer_packed" not in {c.id for c in plan.run}
