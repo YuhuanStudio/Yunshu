@@ -157,9 +157,8 @@ class ImageGenerateRequest(BaseModel):
     background: str = "auto"
     control_image: str | None = None
     control_scale: float = Field(default=0.8, ge=0.0, le=2.0)
-    # Note: guidance_scale and negative_prompt removed — Turbo models
-    # don't support classifier-free guidance. These params were accepted
-    # but silently ignored by the engine.
+    negative_prompt: str | None = None
+    guidance_scale: float | None = None
 
     @model_validator(mode="after")
     def validate_request(self):
@@ -181,6 +180,22 @@ class ImageGenerateRequest(BaseModel):
                 f"response_format: must be 'b64_json' or 'url', got '{self.response_format}'"
             )
         return self
+
+
+def _refuse_unused(engine, model: str, req) -> None:
+    """A parameter the model would ignore is a 400 that says so, never a picture that looks as if it applied."""
+    if getattr(engine, "supports_guidance", False):
+        return
+    if req.negative_prompt:
+        raise HTTPException(
+            status_code=400,
+            detail=f"negative_prompt: {model} runs without guidance and cannot use a negative prompt",
+        )
+    if req.guidance_scale is not None and req.guidance_scale > 1:
+        raise HTTPException(
+            status_code=400,
+            detail=f"guidance_scale: {model} runs without guidance; omit it",
+        )
 
 
 @router.post("/images/generations")
@@ -215,6 +230,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
             detail=wrong_modality_detail(registry, "image", req.model)
             or f"Image generation model '{req.model}' not found",
         )
+    _refuse_unused(img_engine, req.model, req)
 
     # Parse size — reject malformed values rather than silently fall back so
     # callers don't get a 1024x1024 image when they asked for "512x512" with a
@@ -381,6 +397,7 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
             detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation engine available",
         )
+    _refuse_unused(img_engine, req.model, req)
 
     # Parse and validate size — reject malformed values rather than silently
     # fall back so callers see an explicit 400 (consistent with /generations).
@@ -470,6 +487,11 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
         except MemoryError:
             yield f"data: {json.dumps({'error': {'message': 'Out of GPU memory', 'type': 'memory_error'}})}\n\n".encode()
             yield b"data: [DONE]\n\n"
+        except (
+            ValueError
+        ) as e:  # the request's own fault (a LoRA that does not fit): say which
+            yield f"data: {json.dumps({'error': {'message': str(e), 'type': 'invalid_request_error'}})}\n\n".encode()
+            yield b"data: [DONE]\n\n"
         except Exception as e:
             logger.error(f"Image streaming error: {e}", exc_info=True)
             yield f"data: {json.dumps({'error': {'message': 'Image generation failed', 'type': 'server_error'}})}\n\n".encode()
@@ -494,6 +516,8 @@ class ImageVariationsRequest(BaseModel):
     response_format: str = "b64_json"
     num_inference_steps: int = Field(default=4, ge=1, le=100)
     seed: int | None = None
+    negative_prompt: str | None = None
+    guidance_scale: float | None = None
     # Variations carry NO prompt, so the source image is the only signal. A high
     # denoise_strength + empty prompt destroys the subject and the unguided
     # denoise produces an unrelated image; keep it low so the subject is varied,
@@ -518,8 +542,7 @@ class ImageVariationsRequest(BaseModel):
 async def _image_request(request: Request, cls):
     """Body of an image edit / variation: multipart/form-data like the OpenAI API and its SDKs send
     (`image` file, `prompt`, `n`, `size`, ...), or JSON with a base64 `image` (Yunshu's original
-    shape). No served model inpaints with a ``mask``, so one is refused (400) rather than dropped:
-    the reply would change the parts it was meant to keep."""
+    shape). A ``mask`` belongs to edits; variations refuse it rather than drop it."""
     import base64
 
     from fastapi.exceptions import RequestValidationError
@@ -530,7 +553,14 @@ async def _image_request(request: Request, cls):
         data: dict = {}
         for key, val in (await request.form()).multi_items():
             if hasattr(val, "read"):
-                if key in ("image", "image[]"):
+                if key == "mask":
+                    raw = await val.read()
+                    if len(raw) > MAX_IMAGE_UPLOAD_BYTES:
+                        raise HTTPException(
+                            status_code=413, detail=f"Mask too large ({len(raw)} bytes)"
+                        )
+                    data["mask"] = base64.b64encode(raw).decode("ascii")
+                elif key in ("image", "image[]"):
                     raw = await val.read()
                     if len(raw) > MAX_IMAGE_UPLOAD_BYTES:
                         raise HTTPException(
@@ -551,13 +581,9 @@ async def _image_request(request: Request, cls):
             raise HTTPException(status_code=400, detail="invalid JSON body") from None
         if not isinstance(data, dict):
             raise HTTPException(status_code=400, detail="body must be a JSON object")
-    if data.get("mask") or (
-        ctype.startswith("multipart/form-data") and "mask" in await request.form()
-    ):
+    if data.get("mask") and "mask" not in cls.model_fields:
         raise HTTPException(
-            status_code=400,
-            detail="mask is not supported: this server edits the whole image and cannot keep "
-            "the parts outside a mask. Send the edit without it.",
+            status_code=400, detail="mask is a parameter of /v1/images/edits only"
         )
     try:
         return cls.model_validate(data)
@@ -620,6 +646,7 @@ async def create_image_variation(request: Request) -> JSONResponse:
             detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation model available",
         )
+    _refuse_unused(img_engine, req.model, req)
 
     try:
         width, height = map(int, req.size.split("x"))
@@ -723,6 +750,8 @@ class ImageEditsRequest(BaseModel):
         default=None, ge=1, le=100
     )  # None = the engine's default_steps
     seed: int | None = None
+    negative_prompt: str | None = None
+    guidance_scale: float | None = None
     denoise_strength: float = Field(
         default=0.8,
         ge=0.0,
@@ -733,6 +762,8 @@ class ImageEditsRequest(BaseModel):
         None  # more reference images (base64), Qwen-Image-2.1 takes up to 10 in all
     )
     # "transparent" asks an RGBA-capable model (Qwen-Image-2.1) for an alpha channel; "auto"/"opaque" return RGB.
+    # OpenAI: a PNG the size of the image whose transparent areas are edited; the rest is kept
+    mask: str | None = None
     background: str = "auto"
 
     @model_validator(mode="after")
@@ -748,6 +779,30 @@ class ImageEditsRequest(BaseModel):
                 f"response_format: must be 'b64_json' or 'url', got '{self.response_format}'"
             )
         return self
+
+
+def _checked_mask(image: bytes, mask_b64: str) -> bytes:
+    """The mask's bytes; 400 unless it is an image the size of ``image`` with transparency."""
+    import io
+
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        mask = _decode_image_b64(mask_b64)
+        with Image.open(io.BytesIO(mask)) as m, Image.open(io.BytesIO(image)) as src:
+            if m.size != src.size:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"mask is {m.size[0]}x{m.size[1]}, the image {src.size[0]}x{src.size[1]}: they must match",
+                )
+            if m.mode not in ("RGBA", "LA", "PA") and "transparency" not in m.info:
+                raise HTTPException(
+                    status_code=400,
+                    detail="mask needs transparency: its transparent areas are the ones to edit",
+                )
+    except (ValueError, UnidentifiedImageError):
+        raise HTTPException(status_code=400, detail="Invalid mask image") from None
+    return mask
 
 
 @router.post("/images/edits")
@@ -799,6 +854,7 @@ async def create_image_edit(request: Request) -> JSONResponse:
             detail=wrong_modality_detail(registry, "image", req.model)
             or "No image generation model available",
         )
+    _refuse_unused(img_engine, req.model, req)
 
     try:
         width, height = map(int, req.size.split("x"))
@@ -821,6 +877,21 @@ async def create_image_edit(request: Request) -> JSONResponse:
         )
 
     _edit_extra: dict = {}
+    _strength = req.denoise_strength
+    if req.mask:
+        if not getattr(img_engine, "supports_mask", False):
+            raise HTTPException(
+                status_code=400,
+                detail=f"mask is not supported by {req.model}; send the edit without it",
+            )
+        if req.images:
+            raise HTTPException(
+                status_code=400, detail="mask edits one image: send no reference images"
+            )
+        _edit_extra["mask"] = _checked_mask(image_bytes, req.mask)
+        # a masked area is painted anew unless the caller asks to keep some of it
+        if "denoise_strength" not in req.model_fields_set:
+            _strength = 1.0
     if req.images or req.background != "auto":
         try:
             _more = [_decode_image_b64(b) for b in (req.images or [])]
@@ -828,7 +899,7 @@ async def create_image_edit(request: Request) -> JSONResponse:
             raise HTTPException(
                 status_code=400, detail="Invalid base64 data in images"
             ) from None
-        _edit_extra = {"images": _more, "background": req.background}
+        _edit_extra |= {"images": _more, "background": req.background}
     # client-disconnect cancellation (see _register_image_cancel / the variation
     # route) — the engine's generate() honors cancel_event mid-diffusion.
     _img_cancel, _img_tracker, _img_id = _register_image_cancel(req.model)
@@ -850,7 +921,7 @@ async def create_image_edit(request: Request) -> JSONResponse:
                     image=image_bytes,
                     width=width,
                     height=height,
-                    denoise_strength=req.denoise_strength,
+                    denoise_strength=_strength,
                     cancel_event=_img_cancel,
                     **_edit_extra,
                 ),

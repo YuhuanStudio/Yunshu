@@ -60,10 +60,50 @@ def _stackable_layer(layer: Any) -> bool:
         or not getattr(block, "stackable", True)
     ):
         return False
+    if not _takes_rows(block):
+        return False
     inner = [m for _, m in layer.named_modules() if m is not layer]
     if any(hasattr(m, "router") and not moe_rows.is_sparse_moe(m) for m in inner):
         return False  # a router the batched MoE call does not cover (Gemma-4 26B Router / Experts)
     return all(moe_rows.row_cap(m) >= 2 for m in inner if moe_rows.is_sparse_moe(m))
+
+
+def _takes_rows(block: Any) -> bool:
+    """The block's stacked call can be built and its rotary takes one offset per row. A module called with more than the
+    block passes (HunYuan's shared KV states) has no staged form, and a rotary that reads its offset as one number
+    (InternLM3's dynamic NTK) cannot turn a vector of them: both keep one call per row."""
+    from ..blocks.attn_plain import PlainGQA
+    from ..blocks.attn_qk_norm import QKNormGQA
+    from ..blocks.attn_stages import StagedGQA, staged_for
+
+    if not isinstance(block, (StagedGQA, PlainGQA, QKNormGQA)):
+        return True
+    try:
+        staged = block if isinstance(block, StagedGQA) else staged_for(block)
+    except ValueError:
+        return False
+    return staged.rope is None or staged.mrope or _rope_takes_rows(staged)
+
+
+def _rope_takes_rows(staged: Any) -> bool:
+    """Two rows turned in one call equal each row turned alone; the second offset is past the rotary's trained length,
+    where a length-dependent base differs from row to row."""
+    import mlx.core as mx
+
+    offsets = [
+        0,
+        int(getattr(staged.rope, "max_position_embeddings", 0) or 0) + 5,
+    ]
+    # its own key: the sampler's random state is left alone
+    x = mx.random.normal((2, 1, 1, staged.head_dim), key=mx.random.key(0))
+    try:
+        together = staged._rope(x, mx.array(offsets), None)
+        alone = mx.concatenate(
+            [staged._rope(x[i : i + 1], o, None) for i, o in enumerate(offsets)]
+        )
+        return bool(mx.allclose(together, alone, atol=1e-4).item())
+    except (TypeError, ValueError):
+        return False
 
 
 @contextlib.contextmanager
@@ -149,6 +189,12 @@ def call_signature(layer: Any, args: tuple, kwargs: dict) -> Any:
     rowargs = {k: bound.pop(k) for k in list(bound) if k in ROW_ARGS}
     if "cache" not in rowargs:
         return _decline("no_cache")
+    # a cache of several parts is used by the layer itself (``cache[0]`` a recurrent state, ``cache[1]`` the K/V:
+    # Falcon-H1), and only the attention block knows how to take one row's cache out of ``Rows``
+    if isinstance(rowargs["cache"], (list, tuple)) or hasattr(
+        rowargs["cache"], "caches"
+    ):
+        return _decline("composite_cache")
     flat = moe_rows.flatten(bound)
     if flat is None:
         return _decline("unhashable_argument")

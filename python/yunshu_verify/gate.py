@@ -22,7 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from . import REPO_ROOT
+from . import REPO_ROOT, runner
 from .gpuq import MAIN_CHECKOUT, Gpuq, InfraError
 from .store import default_root
 
@@ -560,20 +560,31 @@ def run_gate(
         log(f"gate {name}: {'PASS' if ok else 'FAIL'} {'; '.join(reasons)[:300]}")
     failed = [r["name"] for r in results if r["status"] in ("FAIL", "NOT_RUN")]
     waived = [r for r in results if r["status"] == "WAIVED"]
-    overall = "FAIL" if failed else "PASS"
+    statuses = [r["status"] for r in results]
+    # every stage waived, or none asked for: nothing was checked
+    passed = "PASS" if "PASS" in statuses else runner.NOTHING
+    overall = "FAIL" if failed else passed
+    green = overall == "PASS"
     v: dict[str, Any] = {
         "schema": 1,
         "kind": "gate",
         "commit": commit,
         "overall": overall,
-        "exit_code": 1 if failed else 0,
+        "exit_code": 0 if green else 1,
+        "counts": runner.tally(statuses),
         "stages": results,
         "failed": failed,
         "waived": waived,
         "ended": time.time(),
     }
     write_json_atomic(rd.path / "verdict.json", v)
-    md = [f"# 發布關卡：{'通過' if not failed else '失敗'}（{commit[:12]}）", ""]
+    zh = "通過" if green else "失敗" if failed else "什麼都沒量到"
+    md = [
+        f"# 發布關卡：{zh}（{commit[:12]}）",
+        "",
+        runner.tally_line(statuses, "stages"),
+        "",
+    ]
     for r in results:
         md.append(
             f"- {r['name']}：{r['status']}"

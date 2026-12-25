@@ -766,6 +766,7 @@ CLASSIFIED: dict[str, str] = {
     "driver:RoundDriver._inline_caches": "deferred_capture_head",
     "driver:RoundDriver._capture_point": "reference_end",
     "driver:RoundDriver._restore_point": "restore_point",
+    "driver:RoundDriver._sample": "keeps the mirostat numbers from before a draw; no cache cell",
     "driver:RoundDriver._snapshot_tap.tap": "deferred_capture_head",
 }
 

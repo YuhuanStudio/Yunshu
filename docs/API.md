@@ -158,7 +158,7 @@ load on the first image / audio request (about 0.3 / 0.6 GB more), the text towe
 | POST | `/v1/score`, `/v1/pooling`, `/v1/classify` | Similarity / pooled embeddings / zero-shot classification (`classify` is embedding-cosine + softmax, not a trained classifier). |
 | POST | `/v1/ocr` | OCR (GLM-OCR via mlx-vlm). |
 | POST | `/v1/cancel` | Cancel a generation by request id (`cancel_all: true` is admin only). See [API_EXTENSIONS.md](guides/API_EXTENSIONS.md). |
-| GET/DELETE | `/v1/requests/{id}` | Poll one generation by the `X-Request-Id` the client sent, or cancel it. |
+| GET/PATCH/DELETE | `/v1/requests/{id}` | Poll one generation by the `X-Request-Id` the client sent, say whether it can wait (`{"class": "background"}`), or cancel it. |
 | GET | `/v1/requests`, `/v1/active-generations` | List the live generations. |
 | GET | `/v1/yunshu/status`, `/v1/yunshu/memory`, `/v1/yunshu/host`, `/v1/yunshu/spec-decode`, `/v1/yunshu/history` | Live status, the memory ledger, host telemetry, speculative-decode counters and the request history. |
 | POST | `/v1/yunshu/warmup` | Load a model, warm the kernels and seed the prefix cache with a prompt. |

@@ -1,7 +1,8 @@
 """A paused background row goes on exactly where it stopped, on real checkpoints.
 
 Each case runs one background request alone, then again with an interactive request arriving at a chosen point: in the
-middle of its prefill, or in its decode with a verify window (or a queued step) behind it. The background row must stand
+middle of its prefill, or in its decode with a verify window (or a queued step) behind it. "change": it began as an
+interactive request and is told to wait at that point, and is wanted again a few steps later. The background row must stand
 still while the other one runs, and its tokens must be those of the undisturbed run. Needs the tiny Qwen4 with its MTP
 head and Qwen3.5-0.8B (MTP head, or a small random DFlash2 drafter built here); each is skipped where absent.
 """
@@ -11,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,7 @@ mx = pytest.importorskip("mlx.core")
 
 from tests.support.dflash_dir import write_dflash_drafter
 from yunshu_engine import batch_runner as br
+from yunshu_engine.serving.work_scheduler import WorkClass
 from yunshu_verify import paths
 
 QWEN35, QWEN4 = "Qwen3.5-0.8B-MLX-bf16", "tiny/qwen4_moe"
@@ -35,7 +38,7 @@ def _checkpoint(name: str) -> Path | None:
 
 def _job(runner, ids, priority, **kw):
     event = threading.Event()
-    event.scheduling_priority = priority
+    event.work = WorkClass(priority)
     job = runner._new_job(ids, max_tokens=TOKENS, cancel_event=event, **kw)
     runner._submit(job)
     return job
@@ -54,7 +57,7 @@ def _tokens(job) -> list[int]:
 
 
 def _row(runner, job):
-    driver = runner._background_driver
+    driver = job.driver
     rows = driver.rows if driver is not None else []
     return next((r for r in rows if r.req.handle is job), None)
 
@@ -65,7 +68,7 @@ def _reached(runner, job, point: str) -> bool:
         return False
     if point == "prefill":
         return not job.stats.t_first and 0 < row.done < len(job.ids)
-    driver = runner._background_driver
+    driver = job.driver
     windows = driver.drafted > 0 or driver._open
     return bool(job.stats.generated >= 8 and windows)
 
@@ -105,7 +108,7 @@ def _prompts(tokenizer, length: int) -> tuple[list[int], list[int]]:
 
 def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[int]]:
     _forget_everything(runner)
-    background = _job(runner, ids, -1, **sampling)
+    background = _job(runner, ids, 0 if how == "change" else -1, **sampling)
     chat = None
     if point is not None:
         for _ in range(5000):
@@ -119,6 +122,11 @@ def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[i
             with br.PRESENCE.hold():
                 runner._drive_slice(resubmit=False)
             assert _row(runner, background) is None and not background.terminal
+        if how == "change":
+            background.cancel_event.work.lower("user")
+            chat = _job(runner, chat_ids, 0)
+            runner._drive_slice(resubmit=False)  # it moves, and does nothing else
+            assert background.driver is runner._background_driver
         driver = runner._background_driver
         before = (background.stats.generated, driver.steps)
         at = _row(runner, background)
@@ -126,12 +134,41 @@ def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[i
             f"{how} in {point}: {at.done if at else 0} of {len(ids)} prompt tokens, {before[0]} generated, "
             f"{driver.drafted} drafted, step queued: {driver._open}"
         )
-        chat = _job(runner, chat_ids, 0)
+        chat = chat or _job(runner, chat_ids, 0)
         _drive(runner, chat)
         assert (background.stats.generated, driver.steps) == before, "it was not paused"
+        if how == "change":
+            for _ in range(3):
+                runner._drive_slice(resubmit=False)
+            _comes_back(runner, background)
     _drive(runner, background)
     return _tokens(background), _tokens(chat) if chat is not None else []
 
+
+def _comes_back(runner, background) -> None:
+    """Wanted again, asked for once. One request changes sides once a second at most: until then its row goes on where it is,
+    and when the second is over it moves by itself. A small model would end its reply within that second, so the second passes
+    here after two slices (test_can_wait lets it pass by the clock)."""
+    background.moved_at = time.monotonic()
+    sent = background.stats.generated
+    background.cancel_event.work.change(0)
+    for _ in range(2):
+        runner._drive_slice(resubmit=False)
+        assert background.terminal or background.driver is runner._background_driver
+    background.moved_at -= br.MOVE_EVERY_S
+    if not background.terminal:
+        runner._drive_slice(resubmit=False)
+        assert background.terminal or background.driver is runner.driver, (
+            "it did not come back"
+        )
+    there = background.stats.generated
+    print(
+        f"wanted again: {there - sent} tokens before it was back, ended before: {background.terminal}"
+    )
+    BACK.append(not background.terminal and background.driver is runner.driver)
+
+
+BACK: list[bool] = []  # of each change: whether the row came back before it ended
 
 CASES = [
     (QWEN35, "mtp"),
@@ -150,6 +187,7 @@ def test_a_paused_row_continues_with_the_same_tokens(
         pytest.skip(f"{name} is not installed")
     from yunshu_engine.engine import Engine
 
+    BACK.clear()
     setting = draft
     if draft == "dflash":
         setting = str(write_dflash_drafter(model, tmp_path / "drafter"))
@@ -178,11 +216,15 @@ def test_a_paused_row_continues_with_the_same_tokens(
                     ("prefill", "pause"),
                     ("decode", "pause"),
                     ("prefill", "requeue"),
+                    ("decode", "requeue"),
+                    ("prefill", "change"),
+                    ("decode", "change"),
                 ):
                     got, reply = _run(runner, ids, chat_ids, point, how, sampling)
                     assert got == alone, (point, how, sampling)
                     replies.append(reply)
-                assert replies[0] == replies[1] == replies[2]
+                assert all(reply == replies[0] for reply in replies)
+            assert any(BACK), "no row came back before its end"
         finally:
             runner._executor = executor
 

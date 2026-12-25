@@ -11,8 +11,8 @@ import asyncio
 
 import httpx
 
-from yunshu_engine.request_tracker import current_priority, current_request_info
-from yunshu_engine.serving.work_scheduler import POLICY, PRESENCE
+from yunshu_engine.request_tracker import current_request_info
+from yunshu_engine.serving.work_scheduler import POLICY, WorkClass, current_class
 
 from .middleware.disconnect import SCOPE_KEY
 from .modality_metrics import MODALITY_PATHS
@@ -23,8 +23,8 @@ _HEADER = CLASS_HEADER.lower().encode()
 # Claude Code (after 2.1.336) names its requests ``main`` or ``subagent``. A hint about the order only: the main conversation waits
 # for its subagents, so they are interactive work that is never paused. Any other value says nothing.
 _CLAUDE_CODE_HEADER = b"x-claude-code-request-class"
-_IDLE_POLL_S = 0.05
 _RETRY_MIN_S = 1.0
+CLIP_PATHS = ("/v1/videos", "/videos")  # answered at once, made afterwards
 
 
 def named_class(headers: dict[bytes, bytes]) -> str | None:
@@ -68,7 +68,7 @@ class RequestClassMiddleware:
         if (
             scope["type"] != "http"
             or scope.get("method") != "POST"
-            or not (text or path in MODALITY_PATHS)
+            or not (text or path in MODALITY_PATHS or path in CLIP_PATHS)
         ):
             await self.app(scope, receive, send)
             return
@@ -91,29 +91,23 @@ class RequestClassMiddleware:
         )
         info = current_request_info.get()
         info = info if isinstance(info, RequestInfo) else None
-        if reason is None:
-            with PRESENCE.enter() as held:
-                if info is not None:
-                    info.presence = held
-                    info.subagent = is_subagent(headers)
-                await self.app(scope, receive, send)
-            return
+        work = info.work if info is not None else current_class.get() or WorkClass()
+        if reason is not None:
+            work.lower(reason)
         if info is not None:
-            info.lower_to_background(reason)
-            info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)
-        token = current_priority.set(POLICY.BACKGROUND_PRIORITY)
+            info.subagent = reason is None and is_subagent(headers)
+            if reason is not None:
+                info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)
+        gone: asyncio.Event | None = scope.get(SCOPE_KEY)
+        token = current_class.set(work)
         try:
-            if not text:
-                # a text row waits in its model's queue (and reports it); other modalities have no queue to wait in
-                await _until_idle(scope.get(SCOPE_KEY))
-            await self.app(scope, receive, send)
+            with work.served():
+                if path in MODALITY_PATHS:
+                    # a text row waits in its model's queue (and reports it), a clip in its own; the others here
+                    await work.turn(lambda: gone is not None and gone.is_set())
+                await self.app(scope, receive, send)
         finally:
-            current_priority.reset(token)
-
-
-async def _until_idle(gone: asyncio.Event | None) -> None:
-    while PRESENCE.interactive_present() and not (gone is not None and gone.is_set()):
-        await asyncio.sleep(_IDLE_POLL_S)
+            current_class.reset(token)
 
 
 def retry_delay(resp: httpx.Response) -> float | None:

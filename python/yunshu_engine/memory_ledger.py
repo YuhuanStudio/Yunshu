@@ -57,8 +57,7 @@ from .memory_admission import (
     read_host,
     working_set_bytes,
 )
-from .request_tracker import current_priority
-from .serving.work_scheduler import POLICY, PRESENCE
+from .serving.work_scheduler import PRESENCE, background_now
 
 logger = logging.getLogger(__name__)
 
@@ -682,7 +681,7 @@ class MemoryLedger:
             self.working(load=load),
             repeat=repeat,
             waited_s=waited_s,
-            person=load is None and not POLICY.is_background(current_priority.get()),
+            person=load is None and not background_now(),
         )
 
     @contextlib.asynccontextmanager
@@ -721,7 +720,7 @@ class MemoryLedger:
                     continue
                 if not held_logged:
                     held_logged = True
-                    if not POLICY.is_background(current_priority.get()):
+                    if not background_now():
                         wanting = PRESENCE.hold()  # background rows give memory up
                     held_at = self._clock()
                     self.holds += 1
@@ -779,7 +778,7 @@ class MemoryLedger:
         """A request is held. Models nobody uses are unloaded for it: at once if nothing of ours runs, else it would be
         refused; beside running work after ``IDLE_WAIT_S``, if they are enough, for that work may take minutes. ``waits``:
         whether the request still does."""
-        if background or POLICY.is_background(current_priority.get()):
+        if background or background_now():
             return
         short = decision.short_bytes
         if short <= 0 or not (
@@ -805,7 +804,7 @@ class MemoryLedger:
         the next chat with that model waits for it to come back. So idle models of which most is missing are unloaded
         instead, while the request already runs, and of the others it is noted that they may be slow at first. Nothing
         happens for a small amount. (While a leased job runs our models stay wired, and nothing is missing here.)"""
-        if background or POLICY.is_background(current_priority.get()):
+        if background or background_now():
             return
         missing = gate.missing_without_ours(
             int(estimate * (1 + ESTIMATE_MARGIN))

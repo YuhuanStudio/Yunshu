@@ -19,6 +19,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from yunshu_engine.serving.work_scheduler import WorkClass
+
 # Path -> modality, for the POST endpoints that run a non-text model.
 MODALITY_PATHS: dict[str, str] = {
     "/v1/embeddings": "embedding",
@@ -57,10 +59,17 @@ class Call:
     arrived: float = field(default_factory=time.perf_counter)
     arrived_wall: float = field(default_factory=time.time)
     model: str | None = None
+    work: WorkClass = field(default_factory=WorkClass)
     counters: dict[str, float] = field(default_factory=dict)
+    # the request's ASGI state: the auth layer writes ``actor`` into it after this record exists
+    scope_state: dict[str, Any] = field(default_factory=dict, repr=False)
     # seconds the request's closures ran on the MLX thread (engine_clock)
     engine_s: float = 0.0
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @property
+    def actor(self) -> str | None:
+        return self.scope_state.get("actor")
 
     def add_engine_s(self, seconds: float) -> None:
         with self._lock:
@@ -104,6 +113,11 @@ class _Ledger:
     def active_calls(self) -> list[Call]:
         with self._lock:
             return sorted(self._active.values(), key=lambda c: c.arrived)
+
+    def get(self, request_id: str) -> Call | None:
+        return next(
+            (c for c in self.active_calls() if c.request_id == request_id), None
+        )
 
     def observe(self, entry: dict[str, Any]) -> None:
         model = entry.get("model")

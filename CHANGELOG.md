@@ -26,11 +26,13 @@ beside it.
 - A maintenance pause can hold requests instead of refusing them: with `wait_s` they are answered as soon as serving is back.
 - Japanese speech with Kokoro is its own extra, `yunshu[audio-ja]` (about 250 MB installed).
 - Loading a second model that would push most of an idle one out of memory now unloads the idle one; before, macOS compressed it, and its next first token took up to 16 s. For a smaller part both stay loaded. When a model has to go, it is the smallest that makes enough room, not the one used longest ago. A request that lacks memory has idle models unloaded before it is refused. When a part of an idle model is left for macOS to move out, the log and `memory_taken` in `/v1/yunshu/status` say so.
+- A request can be told to wait while it runs, and to go on again: **Can wait** in the menu of a request on the console and beside the button in the Studio, or `PATCH /v1/requests/{id}` with `{"class": "background"}`. A reply stops at its last token and goes on from there; a picture, a speech reply or a clip stops between two steps. Background pictures, speech and clips now also pause for interactive requests after they have started, and the class of a key or header holds for `/v1/videos`.
 - A Realtime session (WebSocket or WebRTC) keeps all models it uses loaded while it is used: chat, transcription and voice. Ten minutes after the last reply or transcript they may be unloaded for others, and they are loaded again when the session goes on (`session.updated` with `x_yunshu_models`: `released`, `loading`, `ready`). A WebRTC call no longer ends after an hour; one whose peer is gone ends after about 30 s. `session.update` moves this to the new model. If they leave no memory for a reply, the session says so at once (`session_models_do_not_fit`).
 - A background response keeps its model loaded between two tool rounds.
 - While an agent runs its tools, its model is the last idle one to be unloaded, for up to 10 minutes after the reply, and a background load does not take its place.
 - The prefix caches of all loaded models share one RAM budget: `YUNSHU_APC_MEMORY_GB` is the total now, not an amount per model. Unset, each model keeps its 1 GiB in front of the SSD cache. A cache that no conversation of yours uses gives way first, and background work takes nothing from one that is in use.
 - A request that lacks memory is refused only if it would not fit without the other models either. Before, it could get a `507` although an idle model held the memory: now that model is unloaded for it, one in use is waited for, 2 minutes at most, and the answer after that is a `503` with the reason and `Retry-After`. Background work does not push models out.
+- When memory runs out while answers are being written, they go on instead of all ending with an error: the engine takes the step back, frees what it can and, if that is not enough, pauses one request (background work first, then the newest) until another has ended.
 - Loading a model no longer waits for itself: with room for the weights once but not twice (a smaller Mac, or a tight `--max-memory`), its own test request was held for 10 minutes and the load failed.
 - Loading a model that needs the place of one in use waits up to 2 minutes for it instead of failing at once, and what is free on the Mac now counts, not only the size of the models. If other programs hold the memory, the load starts up to 5 s later than before; while another model is working it waits, and after 2 minutes answers 503 with `Retry-After`. Batch lines on a model that has to go are stopped and sent again later.
 - Batches and evals are background work now: they progress only while no interactive request is served. The unused request field `priority` and the setting `YUNSHU_AUXILIARY_SCHEDULING` are gone.
@@ -116,6 +118,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Console: Diagnostics shows long waits, slower paths and memory lent to outside jobs, and a row with a problem links to where it is put right; a new admin key is used with one click; a console run from source says when its build is stale; download history survives a restart.
 - The request timeline shows media preparation and the decode up to the last token.
 - `YUNSHU_REPEAT_STOP_TOKENS` (off by default) ends a reply that keeps repeating one block, with `x_yunshu.stopped_by: repeat`.
+- `/v1/images/edits` takes `mask` for Z-Image: the transparent areas are painted anew, the rest is kept.
+- Picture LoRAs in PEFT / diffusers key names and LyCORIS LoKr files are read.
 
 ### Changed
 
@@ -136,10 +140,19 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
-- Qwen4: a short conversation answered at the same time as a long one (drafts on, the default) recorded part of its attention index twice, and if that same answer then grew past about 2,000 tokens it could read the wrong parts of its own text (the next turn starts from a clean state; we saw no damaged answer in our runs). In versions since 2026-12-07. Stored conversations with such an index are recognised and read once more by themselves; nothing has to be cleared by hand.
-- A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If you used 0.1.4 to 0.1.9 and the log has `APC deferred checkpoint flush failed`, `deferred decode-cache store failed` or `APC checkpoint store failed`, or if the log does not reach back to the first use of those versions, clear the cache once, the SSD part too: Clear on the console's cache page, or `curl -X POST http://127.0.0.1:8000/v1/yunshu/cache/tiers/clear -H "Authorization: Bearer <admin key>"`. Each conversation is then read once from the start.
-- An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
+- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 
+- `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
+- Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
+- SmolVLM and other models whose chat template writes only list content (Idefics3) were given an empty question: every
+  request rendered to the same few tokens. They get the message's text now.
+- A request with a large picture no longer stops all other replies while it arrives: the server wrote out and hashed the whole conversation twice for a cache nobody read, about half a second for a picture of 20 MB (0.1.1 to 0.1.9).
+- That cache also kept the text of up to 128 to 256 past requests, and the pictures sent as base64 to chat completions and Responses, until the model was unloaded: 26 MB for each request with a picture of 20 MB (0.1.1 to 0.1.9).
+- Qwen3.5 and Qwen3.8-27B (0.1.1 to 0.1.9): when the GPU failed, or the engine hit an error, just as a request that had read its prompt began to decode, the next request could be answered from the failed one's state, wrongly and without an error. The engine now clears that state. Rare: it needs a failure in the few milliseconds of that move.
+- A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If you used 0.1.4 to 0.1.9 and the log has `APC deferred checkpoint flush failed`, `deferred decode-cache store failed` or `APC checkpoint store failed`, or if the log does not reach back to the first use of those versions, clear the cache once, the SSD part too: Clear on the console's cache page, or `curl -X POST http://127.0.0.1:8000/v1/yunshu/cache/tiers/clear -H "Authorization: Bearer <admin key>"`. Each conversation is then read once from the start.
+- A picture no longer leaves tens of GB of MLX buffer cache in the process: the cache is bounded and emptied between
+  steps, and each picture's peak memory is logged.
+- An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 - Small Qwen3.5 checkpoints whose draft head stores fp32 norms (0.8B, 2B, 9B 4-bit) no longer copy the whole output layer for every drafted token: one short request on the 2B took 15.4 GiB extra and could run a 36 GB Mac out of memory, now 0.1 GiB. Stored conversations of these models are read once more after the update.
 - A long conversation no longer keeps a copy of its cache for every turn (20 turns to 171K tokens: 82 GB before, 43 GB after).
 - Two long conversations taking turns no longer lose each other's only SSD checkpoint.
@@ -155,35 +168,23 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - `yunshu service install --force`, `stop` and `uninstall` wait until launchd has let the old job go. An upgrade over a busy service could end with no service, because the new job was loaded while the old one was still draining.
 - `speed` now works on Qwen3-TTS (the audio is resampled).
 - Drafters, encoders, bare VAEs and depth estimators are listed with the kind `drafter` or `encoder` instead of `chat`, `vlm` or `image`, so pickers no longer offer them for a job they cannot do.
-
 - Messages with server tools: a citation is sent as soon as its mark closes, not at the end of the block. Responses: a stored thought that preceded a function call is replayed with that call.
 - A chat request with only system messages is answered; `size: "auto"`, transcription stream events and replies on the old MCP SSE transport behave like the reference API, and stream or format fields a route cannot honour are refused with an error.
 - A MiniMax-M3 tool call whose value contains the format's own element mark is dropped instead of running shortened or reshaped.
-
 - Long conversations with pictures are compacted again (the compaction was skipped): the summary request carries the picture, the newest one stays in the prompt after a compaction, and pictures and PDFs count towards the trigger at what they cost the model.
-
 - `yunshu tune spec` no longer waits half an hour when an auth token is configured, and refuses to load a second copy of the model into memory that cannot hold it (`--force` to try anyway).
-
 - `yunshu bench latency` / `throughput` send a new prompt each time (they repeated one, so they measured the prefix cache) after an unmeasured warm-up, and pick a model the server has. `bench memory` shows the server's memory, not the command's own; `diagnose gpu` no longer prints it.
-
 - `yunshu service restart` restarts the console as well as the engine (`--engine-only` for the old behaviour), so an upgrade reaches both; a Homebrew install's agents name the interpreter by its `opt` link, which survives `brew upgrade`.
 - `yunshu status` no longer says "Healthy" when the server would not tell it its state.
-
 - `complete`, `embed`, `rerank`, `transcribe`, `speak`, `ocr`, `image*`, `classify`, `score` and the tokenizer commands use a model the server has for the task when `--model` is not given (they sent `local` or one image checkpoint), and `speak` no longer sends a voice of its own.
 - `yunshu serve --workers N` (N other than 1) is refused: each worker loaded its own model. Error hints name commands that exist and install commands that work for the installed package.
 - Two hosted MCP servers whose label and tool names spell the same function name (`a` + `b__c`, `a__b` + `c`) now get two different names, so a call runs the tool the model asked for.
-
 - Prompt cache with Claude Code: a tool call it sends back with its keys reordered, `replace_all: false` added to `Edit`, or trailing blanks stripped from the text of a file tool is rendered as the model wrote it, so the reply is no longer prefilled again from that call on. The model then reads trailing blanks that are not in the file, so a later edit that quotes them may not match.
 - `yunshu eval` no longer reports the 5 to 20 bundled questions per set as MMLU / GSM8K / HumanEval accuracy: it is a smoke check that prints correct / total. `--quick` (which changed nothing) is gone and `eval all` honors `--sample 0`.
-
 - `yunshu config set` no longer prints a secret value.
-
 - `yunshu chat` keeps the conversation when the connection drops mid-answer or `/save` cannot write, and `chat` / `complete` say when the answer stopped at the token limit. Thinking off is now sent to the server, so a model whose template thinks by default stops thinking.
-
 - `yunshu status` reads `/v1/yunshu/status` (the debug routes it used are off by default), says when serving is paused instead of "Healthy", and says when the server refuses the key; `top` and the status line show the pause too.
-
 - `yunshu launch` and the other clients send the key from `YUNSHU_API_KEY` (or, to a server on this Mac, `YUNSHU_AUTH_TOKEN`), pick the loaded chat model when none is named, and pass the server's address on as given (`https`, proxy path, IPv6). A project's Claude Code status line is kept, and `launch pi --dry-run` prints the entry.
-
 - A config file that is not valid TOML: every `yunshu` command now says so in one line and exits 2 instead of printing a traceback, and a running server keeps the settings it has instead of failing a request while the file is being edited.
 - Stopping the server: the whole stop has one bound and the service definition allows for it (run `yunshu service install` again on an existing installation; `service status` and `doctor` say so); replies still running get a retryable 503; downloads and tuning jobs no longer keep the process alive or outlive it.
 - A request whose prompt was already almost entirely cached no longer waits in the queue as if it needed memory for all of it.
@@ -202,11 +203,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A stream that fails after the response has started ends with the protocol's error object instead of a cut connection.
 - Yunmo-Next replies no longer leak channel markers into the answer, and `reasoning_effort` reaches the prompt.
 - `yunshu launch claude` no longer switches Claude Code's automatic compaction off: a long session compacts below the served model's window instead of growing until the server refuses it. `launch pi` tells Pi the model's context window, output limit, reasoning and vision support.
-
 - `yunshu service install` no longer reports success for a service that cannot run: it saves the shell's `YUNSHU_*` settings (never secrets or ones that lower protection) to the config file, refuses an open network bind or a busy port, and waits for the engine to answer.
 - `yunshu transcribe` and `ocr` print the text (they printed an empty line); `complete`, `detokenize` and `rerank` print model text as it is, square brackets included.
 - `yunshu launch --dry-run` no longer prints the API key.
-
 - `yunshu launch` no longer rewrites other tools' config files: a file that failed to parse could be replaced with only Yunshu's keys, and a Codex section following `[model_providers.yunshu]` could be dropped. Pi's `models.json` is edited in place (comments kept, atomic, one backup, 0600 when it holds a key).
 - `yunshu service --instance dev-*` has its own console label and plist; installing, stopping or removing it no longer touches the main console service.
 - Prompt cache: a system or developer message that arrives after a user or assistant turn (Claude Code's reminders, for example) stays where the client put it instead of moving into the system prompt, so the conversation is no longer prefilled again. After a user turn the model reads it as a `<system-reminder>` block at the end of that turn, after an assistant turn as a `[System note]` user turn. After tool results it is placed as before (its own turn when the model answers next, else the system prompt). Chat, Responses, Messages and `count_tokens` share the rule, and `previous_response_id` chains keep developer items of earlier inputs.
@@ -216,9 +215,12 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A picture generation stops when its client leaves, a failed image stream says so, and a picture sent over Realtime reaches a vision model.
 - Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
 - An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
+- LoRA and ControlNet files are looked for in the models directory and beside the model, not in a `models` folder under the working directory.
+- A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
 
 ### Security
 
+- Text and base64 pictures of finished requests no longer stay in the server's memory. In 0.1.1 to 0.1.9 up to 256 entries stayed until the model was unloaded, also with `X-Yunshu-Cache-Store: off`. They were never written to disk and no answer used them.
 - The new icon fetcher only reaches public https addresses and accepts image types only (never SVG).
 
 [Full changelog: v0.1.9...main](https://github.com/YuhuanStudio/Yunshu/compare/v0.1.9...main)
@@ -354,6 +356,7 @@ differ between speculation on and off (logprob deltas 0.064 and 0.006); the same
 
 ### Fixed
 
+- Two requests at the same time both failed with a 500 on Falcon-H1, HunYuan and InternLM3 (one alone worked; also in 0.1.8 and 0.1.9).
 - **Image requests to GLM-OCR loaded as a chat model ran without the image.** The processor resolved to a tokenizer
   only. The family's processor is now registered before loading, and a request whose images the processor drops fails
   instead of being answered blind.

@@ -10,7 +10,7 @@ import {
   Textarea,
 } from "@yuhuanowo/yunui";
 import { Download, RotateCcw, Trash2, X } from "lucide-react";
-import type { Connection } from "../api";
+import { setRequestClass, type Connection } from "../api";
 import { t } from "../i18n/index.ts";
 import { saveBlob } from "../save-blob";
 import type { Engine } from "../ui";
@@ -27,6 +27,7 @@ import {
   useStudioHistory,
   useStudioModels,
 } from "./studio-parts";
+import { CanWaitSwitch, standsStill, useCanWait } from "./can-wait";
 import { clock, etaSeconds, parseVideoJob } from "./studio-lib";
 import { deleteJson, getBlob, getJson, postJson } from "./studio-net";
 import type { StudioEntry } from "./studio-history";
@@ -45,6 +46,8 @@ type JobMeta = {
   steps?: number;
   error?: string | null;
   startedAt: number;
+  /** The user said it can wait. */
+  waits?: boolean;
 };
 const metaOf = (e: StudioEntry) => e.meta as unknown as JobMeta;
 
@@ -65,6 +68,8 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
   const [now, setNow] = useState(() => Date.now());
   const [playing, setPlaying] = useState<string | null>(null);
   const run = useRun();
+  const wait = useCanWait(connection, run.busy);
+  const [paused, setPaused] = useState<ReadonlySet<string>>(new Set());
   const history = useStudioHistory("video");
   const urls = useBlobUrls(history.entries);
   const entriesRef = useRef(history.entries);
@@ -78,6 +83,17 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
       for (const e of entriesRef.current) {
         const m = metaOf(e);
         if (!ACTIVE.has(m.status)) continue;
+        if (m.waits) {
+          const still = await standsStill(connection, m.jobId);
+          if (!live) return;
+          setPaused((p) => {
+            if (p.has(m.jobId) === still) return p;
+            const next = new Set(p);
+            if (still) next.add(m.jobId);
+            else next.delete(m.jobId);
+            return next;
+          });
+        }
         try {
           const j = parseVideoJob(await getJson<unknown>(connection, `/videos/${encodeURIComponent(m.jobId)}`));
           if (!live) return;
@@ -115,15 +131,24 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
         ...(steps.trim() ? { num_inference_steps: Number(steps) } : {}),
         ...(seed.trim() ? { seed: Number(seed) } : {}),
       };
-      const j = parseVideoJob(await postJson<unknown>(connection, "/videos", { json: body }, signal));
+      const j = parseVideoJob(await postJson<unknown>(connection, "/videos", { json: body, headers: wait.headers() }, signal));
       await history.add({
         title: prompt,
         model,
-        meta: { jobId: j.id, status: j.status, progress: j.progress, seconds, size, turbo, steps: body.num_inference_steps, seed: body.seed, startedAt: Date.now() } satisfies JobMeta,
+        meta: { jobId: j.id, status: j.status, progress: j.progress, seconds, size, turbo, steps: body.num_inference_steps, seed: body.seed, startedAt: Date.now(), waits: wait.on } satisfies JobMeta,
         blob: null,
       });
     }, t("studio.video.failed"));
 
+  async function setWaits(e: StudioEntry, waits: boolean) {
+    try {
+      await setRequestClass(connection, metaOf(e).jobId, waits ? "background" : "interactive");
+    } catch (err) {
+      run.setError({ message: errText(err) || t("studio.canWaitFailed") });
+      return;
+    }
+    await history.update({ ...e, meta: { ...metaOf(e), waits } });
+  }
   async function stopJob(e: StudioEntry) {
     try {
       await deleteJson(connection, `/videos/${encodeURIComponent(metaOf(e).jobId)}`);
@@ -164,6 +189,7 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
         </div>
         <Switch checked={turbo} onCheckedChange={setTurbo} label={t("studio.video.turbo")} />
       </div>
+      <CanWaitSwitch wait={wait} />
       <Button className="w-full" disabled={!model || !prompt.trim() || run.busy} onClick={() => void submit()} data-testid="video-go">
         {t("studio.video.run")}
       </Button>
@@ -183,6 +209,7 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
         {history.entries.map((e) => {
           const m = metaOf(e);
           const active = ACTIVE.has(m.status);
+          const held = active && !!m.waits && paused.has(m.jobId);
           const elapsed = (now - m.startedAt) / 1000;
           const eta = etaSeconds(elapsed, m.progress);
           return (
@@ -190,6 +217,11 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
               <div className="flex items-start justify-between gap-2">
                 <p className="line-clamp-2 text-sm">{e.title}</p>
                 <span className="flex shrink-0 gap-1">
+                  {active && (
+                    <Button size="sm" variant="outline" onClick={() => void setWaits(e, !m.waits)} data-testid="video-can-wait">
+                      {t(m.waits ? "studio.wantNow" : "studio.letWait")}
+                    </Button>
+                  )}
                   {active ? (
                     <Button size="sm" variant="outline" onClick={() => void stopJob(e)} data-testid="studio-cancel">
                       <X className="size-4" />
@@ -219,12 +251,12 @@ export function VideoSection({ connection, engine }: { connection: Connection; e
               </p>
               {active && (
                 <div className="space-y-1">
-                  <Progress value={m.progress} indeterminate={m.progress <= 0} label={t("studio.progress")} />
+                  <Progress value={m.progress} indeterminate={m.progress <= 0 && !held} label={t("studio.progress")} />
                   <p className="text-xs tabular-nums text-muted-foreground">
-                    {m.status === "queued" ? t("studio.video.waiting") : m.progress <= 0 ? t("studio.video.preparing") : t("studio.video.percent", { p: Math.round(m.progress) })}
+                    {held ? t("studio.canWaitPaused") : m.status === "queued" ? t("studio.video.waiting") : m.progress <= 0 ? t("studio.video.preparing") : t("studio.video.percent", { p: Math.round(m.progress) })}
                     {" · "}
                     {t("studio.video.elapsed", { t: clock(elapsed) })}
-                    {eta != null ? ` · ${t("studio.video.left", { t: clock(eta) })}` : ""}
+                    {eta != null && !held ? ` · ${t("studio.video.left", { t: clock(eta) })}` : ""}
                   </p>
                 </div>
               )}
