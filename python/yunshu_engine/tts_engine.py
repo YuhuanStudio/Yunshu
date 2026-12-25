@@ -271,7 +271,8 @@ class TTSEngine(ModalityEngine):
     def takes_default_instruct(self) -> bool:
         """False for a model that rejects a voice description (Drama-3 takes delivery cues inside the text), so
         a route must not make one up for it."""
-        return _traits(self._model).instruct
+        traits = _traits(self._model)
+        return traits.instruct and traits.default_instruct
 
     @property
     def has_named_voices(self) -> bool:

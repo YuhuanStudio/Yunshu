@@ -28,3 +28,16 @@ def test_its_voice_argument_names_no_voice():
         config=types.SimpleNamespace(model_type="fish_qwen3_omni"),
     )
     assert engine.has_named_voices is False
+
+
+def test_no_voice_description_is_made_up_for_s2():
+    """The route writes one from the voice name unless the engine says no; S2 speaks such a description aloud."""
+    from types import SimpleNamespace
+
+    from yunshu_engine.tts_engine import TTSEngine
+
+    engine = TTSEngine.__new__(TTSEngine)
+    engine._model = SimpleNamespace(
+        config=SimpleNamespace(model_type="fish_qwen3_omni")
+    )
+    assert engine.takes_default_instruct is False
