@@ -11,12 +11,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
-import json
 import logging
 import os
 import queue
 import secrets
-import struct
 import time
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -35,6 +33,7 @@ from .diffusion_adapters import (
 from .diffusion_features import parse_lora_tags
 from .exceptions import ModelLoadError
 from .modality_engine import ModalityEngine
+from .model_offer import REASONS, packed_by_yunshu
 from .serving.one_at_a_time import OneAtATime
 from .types import EngineConfig
 
@@ -124,18 +123,6 @@ def repaint_mask(data: bytes) -> Any:
         return ImageOps.invert(im.convert("RGBA").getchannel("A"))
 
 
-def packed_by_yunshu(model_path: str | Path) -> bool:
-    """Whether the folder holds the 4-bit packing of Yunshu's own former Z-Image port, which mflux cannot read."""
-    root = Path(model_path)
-    if not (root / "quantize_config.json").is_file():
-        return False
-    for file in sorted((root / "transformer").glob("*.safetensors"))[:1]:
-        with file.open("rb") as f:
-            header = json.loads(f.read(struct.unpack("<Q", f.read(8))[0]))
-        return "mflux_version" not in (header.get("__metadata__") or {})
-    return True
-
-
 class ImageGenEngine(ModalityEngine):
     """Z-Image on mflux's model code."""
 
@@ -176,9 +163,7 @@ class ImageGenEngine(ModalityEngine):
         name = Path(self._model_path).name
         if packed_by_yunshu(self._model_path):
             raise ModelLoadError(
-                f"'{name}' is a 4-bit packing Yunshu no longer reads. Pull filipstrand/Z-Image-Turbo-mflux-4bit "
-                "(or the original Tongyi-MAI/Z-Image-Turbo) and serve that.",
-                model_name=name,
+                f"'{name}' is {REASONS['former_packing']}.", model_name=name
             )
         try:
             from mflux.models.common.config.model_config import ModelConfig

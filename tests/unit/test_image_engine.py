@@ -177,7 +177,7 @@ def test_the_former_packing_is_refused_with_what_to_pull(tmp_path):
         struct.pack("<Q", len(head)) + head + b"\0\0"
     )
     assert ie.packed_by_yunshu(root)
-    with pytest.raises(ModelLoadError, match="filipstrand"):
+    with pytest.raises(ModelLoadError, match="no engine reads"):
         ie.ImageGenEngine(str(root))._load_sync()
     assert not ie.packed_by_yunshu(tmp_path)
 
@@ -191,3 +191,41 @@ def test_a_file_written_again_under_its_name_is_read_again(engine, tmp_path):
     (tmp_path / "broken.safetensors").write_bytes(b"not a safetensors file")
     with pytest.raises(ValueError, match="cannot read"):
         _picture(engine, "a fox <lora:broken:1>")
+
+
+def test_the_former_packing_leaves_the_lists_and_its_name_goes_to_the_replacement(
+    tmp_path,
+):
+    from types import SimpleNamespace
+
+    from yunshu_engine import model_offer
+    from yunshu_engine.model_manager import ModelManager
+
+    root = tmp_path / "Z-Image-Turbo-MLX-4bit"
+    (root / "transformer").mkdir(parents=True)
+    for d in ("vae", "text_encoder"):
+        (root / d).mkdir()
+    (root / "quantize_config.json").write_text("{}")
+    head = json.dumps(
+        {"a": {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}}
+    ).encode()
+    (root / "transformer" / "m.safetensors").write_bytes(
+        struct.pack("<Q", len(head)) + head + b"\0\0"
+    )
+    assert model_offer.reason_left_out(root, "DIFFUSION") == "former_packing"
+    manager = ModelManager.__new__(ModelManager)
+    old = SimpleNamespace(model_path=str(root))
+    manager._entries = {"Z-Image-Turbo-MLX-4bit": old}
+    assert (
+        manager.resolve_model_id("Z-Image-Turbo-MLX-4bit") == "Z-Image-Turbo-MLX-4bit"
+    )  # nothing to take its place
+    manager._entries["Z-Image-Turbo-mflux-4bit"] = SimpleNamespace(
+        model_path=str(tmp_path)
+    )
+    assert (
+        manager.resolve_model_id("Z-Image-Turbo-MLX-4bit") == "Z-Image-Turbo-mflux-4bit"
+    )
+    del manager._entries["Z-Image-Turbo-MLX-4bit"]
+    assert (
+        manager.resolve_model_id("z-image-turbo-mlx-4bit") == "Z-Image-Turbo-mflux-4bit"
+    )
