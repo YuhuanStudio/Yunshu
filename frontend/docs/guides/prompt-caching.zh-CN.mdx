@@ -119,6 +119,10 @@ Chat Completions 与 Responses 都接受 OpenAI 风格的字段。
 
 `cache_salt` 值不同的请求不共用任何前缀缓存。同一台服务器上的两个用户不应从彼此的缓存时间推知内容时，请在 Chat Completions、Completions、Responses 或 Messages 带上它；没带的请求照旧共用。
 
+## 什么都不保留：`X-Yunshu-Cache-Store: off`
+
+带上这个标头，请求仍会使用已有的缓存，但不会在任何缓存中留下自己的内容：提示、媒体、工具结果与回复都不保留。没有写明 `store` 的 Responses 请求也不会保存；请求体写明 `store: true` 的仍会保存。日志不受影响。
+
 ## 哪些模型不支持
 
 前缀重用需要能在前缀边界恢复的检查点。batch runner 已有特定模型的精确窗口支持（Gemma 4 有具日期的命中／未命中一致性验证），但不代表所有 rotating cache 模型均支持。请查阅[模型支持](/docs/guides/model-support)及已加载模型的能力契约。纯文本快速路径的混合／循环与滑动窗口缓存仍无法重用已保存前缀。

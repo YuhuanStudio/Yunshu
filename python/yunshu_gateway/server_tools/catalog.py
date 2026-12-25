@@ -126,8 +126,6 @@ CATALOG: tuple[ProviderInfo, ...] = (
 
 def provider_rows() -> list[dict]:
     """One row per provider: configured / enabled / taking part in auto search, plus live health when it has run."""
-    health = metasearch.health_snapshot()
-    saved = (metasearch.read_health() or {}).get("providers") or {}
     off = search.disabled_providers()
     keyless_on = bool(settings.get("YUNSHU_WEB_KEYLESS"))
     rows = []
@@ -141,7 +139,12 @@ def provider_rows() -> list[dict]:
         optin = bool(settings.get(info.optin_setting)) if info.optin_setting else True
         enabled = info.id not in off and optin
         participates = configured and enabled
-        h = health.get(info.id) or saved.get(info.id)
+        provider = build_provider(info.id)
+        h = metasearch.health_of(provider) if provider else None
+        paused = max(
+            provider.paused() if provider else 0.0,
+            float((h or {}).get("backoff_seconds") or 0),
+        )
         rows.append(
             {
                 "id": info.id,
@@ -156,13 +159,17 @@ def provider_rows() -> list[dict]:
                 "enabled": enabled,
                 "active": participates,
                 "health": None
-                if not h
+                if not h and not paused
                 else {
-                    "requests": h.get("requests"),
-                    "success_rate": h.get("success_rate"),
-                    "latency_ms": h.get("latency_ms"),
-                    "last_error": h.get("last_error") or None,
-                    "backoff_seconds": h.get("backoff_seconds"),
+                    "requests": (h or {}).get("requests"),
+                    "success_rate": (h or {}).get("success_rate"),
+                    "latency_ms": (h or {}).get("latency_ms"),
+                    "last_error": (h or {}).get("last_error") or None,
+                    "last_reason": (h or {}).get("last_reason") or None,
+                    "last_status": (h or {}).get("last_status"),
+                    "last_at": (h or {}).get("last_at") or None,
+                    "last_test": bool((h or {}).get("last_test")),
+                    "backoff_seconds": paused,
                 },
             }
         )

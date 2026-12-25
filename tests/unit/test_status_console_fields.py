@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from tests.support.gateway_registry import registry
+from yunshu_engine.batch_runner import RunStats
 from yunshu_gateway import x_yunshu
 from yunshu_gateway.routers.yunshu import snapshot as yr
 
@@ -14,14 +15,15 @@ def test_decode_row_has_tokens_per_second():
     )
     info.gen = SimpleNamespace(
         model="m",
-        stats=SimpleNamespace(
-            phase="decode",
+        stats=RunStats(
             prompt_tokens=5,
             prefill_total=5,
             prefill_done=5,
             cached_tokens=0,
             cache_tier=None,
             generated=11,
+            t_submit=99.0,
+            t_admit=99.5,
             t_first=100.0,
             t_last=102.0,
         ),
@@ -35,14 +37,15 @@ def test_decode_row_without_two_tokens_has_no_rate():
     )
     info.gen = SimpleNamespace(
         model="m",
-        stats=SimpleNamespace(
-            phase="decode",
+        stats=RunStats(
             prompt_tokens=5,
             prefill_total=5,
             prefill_done=5,
             cached_tokens=0,
             cache_tier=None,
             generated=1,
+            t_submit=99.0,
+            t_admit=99.5,
             t_first=100.0,
             t_last=100.0,
         ),

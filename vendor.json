@@ -2972,7 +2972,7 @@
       "kind": "inspired",
       "path": "python/yunshu_engine/cohere_steps.py",
       "repo": "https://github.com/ninehills/cohere-asr-mlx",
-      "clone": "/Volumes/P5Plus/yunshu-build/k-ref/cohere-asr-mlx",
+      "clone": "reference/cohere-asr-mlx",
       "upstream_paths": [
         "src/cohere_asr_opt/mlx_model.py",
         "REPORT.md"
@@ -5171,6 +5171,16 @@
       ],
       "why": "Apache-2.0 checkpoint Python files used for the ATD streaming port",
       "commit": "3fd38d6f911f669452215168e4f97811acee70f7"
+    },
+    {
+      "repo": "https://github.com/ninehills/cohere-asr-mlx",
+      "clone": "reference/cohere-asr-mlx",
+      "globs": [
+        "src/cohere_asr_opt/*.py",
+        "REPORT.md"
+      ],
+      "why": "ideas for the Cohere speech recognition loop and its pause segmenter",
+      "commit": "0fabd5f9246a0a0a834774249a06990d0c6c61d3"
     }
   ],
   "packages": [

@@ -185,6 +185,74 @@ def test_exact_repeat_replays_the_final_block(tiny, draft):
     replay.clear()
 
 
+def test_a_request_that_is_not_to_be_stored_leaves_no_prompt_end(tiny):
+    """``X-Yunshu-Cache-Store: off``: its final block is not kept, an earlier one stays and is still used."""
+    from yunshu_engine.round_driver import replay
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    lm, _ = tiny
+    apc = _manager()
+
+    def ask(prompt, store):
+        d = RoundDriver(lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc)
+        d.add(Request(prompt, N, handle=0, cache_store=store))
+        out = []
+        while d.busy():
+            out += [e.token for e in d.step()]
+        return out
+
+    replay.clear()
+    secret = [(7 * i + 3) % 500 for i in range(len(DOC))]
+    ask(secret, False)
+    ask(secret, False)
+    assert not replay._STORE and replay.stats()["stored"] == 0
+    first = ask(DOC, True)
+    kept = dict(replay._STORE)
+    assert len(kept) == 1
+    ask(secret, False)
+    assert ask(DOC, False) == first and replay.stats()["replayed"] == 1
+    assert dict(replay._STORE) == kept
+    replay.clear()
+
+
+def test_prompts_that_are_not_to_be_stored_leave_the_shared_head_of_others_alone(tiny):
+    """Two sessions share 400 tokens; eight opted-out side calls between them change nothing of what the second one stores."""
+    from yunshu_engine.apc_manager import YunshuAPCManager
+    from yunshu_engine.round_driver.driver import Request, RoundDriver
+
+    lm, _ = tiny
+
+    def stored(side_calls):
+        apc = YunshuAPCManager(
+            num_blocks=64,
+            block_size=16,
+            prefill_alignment=64,
+            overrides={"memory_max_gb": 1, "checkpoint_interval_tokens": 1024},
+        )
+        apc._memory_headroom = lambda: 64 << 30
+        apc.exact_cache_min_tokens = 4
+
+        def ask(prompt, store):
+            d = RoundDriver(
+                lm, layer=layer_for(lm), stop_tokens=set(), chunk=128, apc=apc
+            )
+            d.add(Request(prompt, 2, handle=0, cache_store=store))
+            while d.busy():
+                d.step()
+            d.flush_checkpoints()
+
+        ask(DOC, True)
+        for i in range(side_calls):
+            ask([(11 * j + i) % 500 for j in range(600)], False)
+        ask(DOC[:400] + [7] * 300, True)
+        recent = [len(p) for p in apc.__dict__["_recent_prompts"]]
+        return sorted(len(e.token_ids) for e in apc._exact_cache.values()), recent
+
+    clean = stored(0)
+    assert 384 in clean[0], "the shared head is a checkpoint"
+    assert stored(8) == clean
+
+
 def test_lone_row_checkpoints_are_deferred_then_flushed(tiny):
     """A lone row's checkpoint stores are captured (not copied) inside its prefill step and
     published by flush_checkpoints; a request added afterwards hits them and matches a cold run;

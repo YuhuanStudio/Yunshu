@@ -45,7 +45,9 @@ test("a memory_busy refusal is waited out once", async ({ page }) => {
   await composer(page).fill("hello");
   await composer(page).press("Enter");
   await expect(page.getByTestId("memory-wait")).toContainText("正在等記憶體");
-  await expect(page.getByTestId("playground")).toContainText("word39");
+  await expect(page.getByTestId("playground")).toContainText("word39", {
+    timeout: 25_000, // the wait and the answer take 4 s at best
+  });
   await expect(page.getByTestId("memory-wait")).toHaveCount(0);
   expect(
     await page.evaluate(

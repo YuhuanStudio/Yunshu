@@ -174,7 +174,7 @@ for (const locale of ["en", "zh-TW"] as const)
           /20|20\.\d/,
         );
         await expect(page.getByTestId("request-itl")).toContainText(/412/);
-        await expect(page.getByTestId("turn-stages")).toContainText(/1\.2 s/);
+        await expect(page.getByTestId("turn-stages")).toContainText(/1\.2\ss/);
         await expect(page.getByTestId("request-pace")).not.toContainText("NaN");
         // No horizontal page scroll at phone width.
         const wide = await page.evaluate(

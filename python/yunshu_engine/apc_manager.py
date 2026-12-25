@@ -4220,7 +4220,7 @@ class _Coordinator(APCCoordinator):
             lengths.add(head)
             mgr.note_head(token_ids[:head])
         div = (
-            mgr.divergence_point(token_ids)
+            mgr.divergence_point(token_ids, self.__dict__.get("keep_prompt", True))
             if mgr.prefill_alignment and mgr.divergence_cuts
             else 0
         )
@@ -5592,7 +5592,7 @@ class YunshuAPCManager(APCManager):
                 cut = self._generation - _BORN_KEEP_GENERATIONS
                 self._born = {k: g for k, g in self._born.items() if g >= cut}
 
-    def divergence_point(self, token_ids) -> int:
+    def divergence_point(self, token_ids, keep: bool = True) -> int:
         """Aligned length of the longest prefix this prompt shares with a recent, different prompt.
 
         Two sessions of one client share a long head (instructions, tools) and then differ in a
@@ -5601,6 +5601,9 @@ class YunshuAPCManager(APCManager):
         from a recent prompt checkpoints the shared prefix for every later session. A prompt that
         extends a recent one (the next turn of one conversation) is not a divergence. The answer is
         fixed per prompt, so every checkpoint_lengths call of one request agrees.
+
+        ``keep`` is the row's ``cache_store``: a prompt that is not to be stored gets its answer and is not remembered as a
+        recent one, so it neither stays here nor pushes another out.
         """
 
         # the whole sequence is hashed: two prompts sharing length, head and tail (a changed
@@ -5610,11 +5613,15 @@ class YunshuAPCManager(APCManager):
             memo = self.__dict__.setdefault(
                 "_divergence_memo", collections.OrderedDict()
             )
-            if key in memo:
-                return int(memo[key])
             recent = self.__dict__.setdefault(
                 "_recent_prompts", collections.deque(maxlen=8)
             )
+            if key in memo:
+                best, kept = memo[key]
+                if keep and not kept:  # sent again, and now it may be kept
+                    recent.append(np.asarray(token_ids, dtype=np.int64))
+                    memo[key] = (best, True)
+                return int(best)
             cur = np.asarray(token_ids, dtype=np.int64)
             best = 0
             for prev in recent:
@@ -5623,8 +5630,9 @@ class YunshuAPCManager(APCManager):
                 n = int(diff[0]) if diff.size else m
                 if n < len(prev) and n < len(cur):
                     best = max(best, self.align_prefill_boundary(n))
-            recent.append(cur)
-            memo[key] = best
+            if keep:
+                recent.append(cur)
+            memo[key] = (best, keep)
             while len(memo) > 16:
                 memo.popitem(last=False)
             return best

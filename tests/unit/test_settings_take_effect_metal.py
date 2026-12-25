@@ -55,12 +55,12 @@ def test_orphan_grace_and_count(monkeypatch):
         if callable(v) and "orphan_adoption.run(" in __import__("inspect").getsource(v)
     ]
 
+    fake._orphan_key = lambda *_: "k"
+
     async def drain():
         fake._record_generation = lambda *a, **k: None
         try:
-            async for _ in stream(
-                fake, [{"role": "user", "content": "x"}], None, "k", {}
-            ):
+            async for _ in stream(fake, [{"role": "user", "content": "x"}], None, {}):
                 pass
         except AttributeError:
             pass  # the accounting after the stream needs a whole engine

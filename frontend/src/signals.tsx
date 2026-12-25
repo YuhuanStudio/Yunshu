@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { isCalm } from "./outage-view.ts";
 import { pushLive, subscribePush } from "./push.ts";
 import { connectionScope, useScopedState } from "./scoped-state.ts";
@@ -48,6 +49,8 @@ export interface Signals {
   ledger: MemoryLedgerData | null;
   /** The ledger poll itself (data, unsupported, error), shared with the pages that show it. */
   ledgerState: LedgerState;
+  /** The connection's server address. */
+  address: string;
   /** Finished requests (ring plus the console's recorded history), shared with Overview and Requests. */
   recent: Recent;
   verdict: Verdict;
@@ -62,6 +65,7 @@ export interface Signals {
 const quiet: Signals = {
   ledger: null,
   ledgerState: { data: null, unsupported: false, error: "" },
+  address: "",
   recent: { supported: null, rows: [], capacity: 512, missed: 0, error: null },
   verdict: { level: "ok", reasons: [] },
   notifications: [],
@@ -86,6 +90,7 @@ function useDownloadFacts(
     connectionScope(connection),
     null,
   );
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -142,7 +147,7 @@ function useDownloadFacts(
       controller.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [connection.baseUrl, connection.token, enabled]);
+  }, [connection.baseUrl, connection.token, enabled, keyEpoch]);
   return facts;
 }
 
@@ -316,6 +321,7 @@ export function useShellSignals(
     () => ({
       ledger,
       ledgerState,
+      address: connection.baseUrl,
       recent,
       verdict,
       notifications,
@@ -327,6 +333,7 @@ export function useShellSignals(
     [
       ledger,
       ledgerState,
+      connection.baseUrl,
       recent,
       verdict,
       notifications,

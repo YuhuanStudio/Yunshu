@@ -135,6 +135,21 @@ def _flashnext_kernels_stay_with_their_test():
             module.uninstall()
 
 
+@pytest.fixture(autouse=True)
+def _runners_are_forgotten_with_their_test():
+    """Every ``BatchRunner`` of the process is asked whether a request of its waits for memory. One a test left behind with stand-in
+    jobs in its queue (a cycle keeps it alive until the next collection) would answer in a later test's step."""
+    import sys
+
+    module = sys.modules.get("yunshu_engine.serving.work_scheduler")
+    was = set(module.PRESENCE._runners) if module else set()
+    yield
+    module = sys.modules.get("yunshu_engine.serving.work_scheduler")
+    if module is not None:
+        for runner in set(module.PRESENCE._runners) - was:
+            module.PRESENCE._runners.discard(runner)
+
+
 def _fake_originals() -> dict[str, list[str]]:
     """Registered PatchSets that still hold, as "the value to restore", a callable defined outside mlx / yunshu_engine (a test's fake
     that was monkeypatched onto the class the kernel then patched over): module name -> ["Class.attr (fake from tests.x)", ...]."""

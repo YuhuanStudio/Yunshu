@@ -3,8 +3,29 @@
  * the console asks for an admin key and sends it again. The key is kept for this browser tab (sessionStorage,
  * so a reload does not ask again), for that address only, until it is refused or the connection changes.
  */
+import { cleanKey } from "./key-text.ts";
+
 type Conn = { baseUrl: string; token: string };
-type Ask = { resolve: (key: string | null) => void; failed: boolean };
+type Ask = {
+  resolve: (key: string | null) => void;
+  base: string;
+  refusal: Refusal | null;
+};
+
+/** A refusal as the server worded it; `retry` when it answered a key typed here (see refusal-kind.ts). */
+export interface Refusal {
+  status: unknown;
+  text: string;
+  retry: boolean;
+}
+
+/** The server's sentence in a failed call, whichever client raised it. */
+export function serverMessage(error: unknown): string {
+  const detail = (error as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  const message = (detail as { message?: unknown } | null)?.message;
+  return typeof message === "string" ? message : "";
+}
 
 const keys = new Map<string, string>();
 const STORE = "yunshu.console.adminKey:";
@@ -62,13 +83,13 @@ export function answerKeyRequest(key: string | null) {
   const ask = asking;
   asking = null;
   emit();
-  ask?.resolve(key?.trim() || null);
+  ask?.resolve(key === null ? null : cleanKey(key) || null);
 }
 
 /** One question at a time: writes refused together share the answer. */
-function ask(failed: boolean): Promise<string | null> {
+function ask(base: string, refusal: Refusal | null): Promise<string | null> {
   answer ??= new Promise<string | null>((resolve) => {
-    asking = { resolve, failed };
+    asking = { resolve, base, refusal };
     emit();
   }).finally(() => (answer = null));
   return answer;
@@ -108,21 +129,48 @@ export async function withAdminKey<C extends Conn, T>(
       if (known) return await send(connection);
       throw error;
     }
-    for (let failed = false; ; failed = true) {
-      const key = await ask(failed);
+    let refusal = refusalFrom(error, false);
+    for (;;) {
+      const key = await ask(base, refusal);
       if (!key) throw error;
       try {
         const result = await send(as(key));
         keep(base, key);
         return result;
       } catch (again) {
-        if (!refused(again)) {
+        // a key that is only throttled has not been looked at: it is not this tab's key
+        if (
+          !refused(again) &&
+          !/Too many failed authentication/.test(serverMessage(again))
+        ) {
           keep(base, key);
           throw again;
         }
+        refusal = refusalFrom(again, true);
       }
     }
   }
+}
+
+const refusalFrom = (error: unknown, retry: boolean): Refusal => ({
+  status: (error as { status?: unknown } | null)?.status,
+  text: serverMessage(error),
+  retry,
+});
+
+let epoch = 0;
+/** Changes when a panel's reader typed a key: panels that read with admin rights load again. */
+export const adminKeyEpoch = () => epoch;
+
+/** Ask for a key, naming the server it is for. */
+export const askKey = (base: string, refusal: Refusal | null) =>
+  ask(base, refusal);
+
+/** A key the server accepted: it serves every panel, which load again. */
+export function acceptKey(base: string, key: string) {
+  keep(base, key);
+  epoch++;
+  emit();
 }
 
 /** For tests. */

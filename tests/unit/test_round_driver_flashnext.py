@@ -475,32 +475,27 @@ def test_device_walk_equals_the_host_walk():
         assert int(bonus.item()) == target[path[-1]]
 
 
-# ── tail replay carries the QSA indexer and PLE state ───────────────────────────────────────────
+# ── a repeated prompt computes its tail: a stored one would hold the numbers of whichever path came first ─
 @pytest.mark.parametrize("mode", ["mtp", "plain"])
-def test_tail_replay_gives_the_stream_of_a_real_forward(tiny, mode):
+def test_a_repeated_prompt_leaves_no_prompt_end(tiny, mode):
     from yunshu_engine.round_driver import replay
 
     lm, head = tiny
     replay.clear()
-    kinds = {"mtp": dict(head=head), "plain": {}}[mode]
-    ids = PROMPTS[0]  # 18 tokens on a grid of 8: a 2-row final block (replay-eligible)
 
     def go():
         driver = RoundDriver(
             SimpleNamespace(language_model=lm),
             layer=layer_for(SimpleNamespace(language_model=lm)),
-            drafter=kinds.get("head"),
-            dflash_drafter=kinds.get("dflash"),
-            plain_verify=not kinds,
+            drafter=head if mode == "mtp" else None,
+            plain_verify=mode == "plain",
             stop_tokens=set(),
             chunk=CHUNK,
             max_draft=1,
         )
-        driver.idle_budget = (
-            CHUNK  # one span a step, as a 2048-token grid span fills the real budget
-        )
+        driver.idle_budget = CHUNK  # one span a step: a 2-row final block of 18 tokens
         out = []
-        driver.add(Request(ids, 10, handle=0))
+        driver.add(Request(PROMPTS[0], 10, handle=0))
         for _ in range(200):
             if not driver.busy():
                 break
@@ -508,41 +503,21 @@ def test_tail_replay_gives_the_stream_of_a_real_forward(tiny, mode):
         return out
 
     first = go()
-    assert replay.stats()["stored"] >= 1
-    second = go()
-    assert replay.stats()["replayed"] >= 1, "the repeat did not replay its tail"
-    assert second == first
-    replay.clear()
+    assert go() == first and len(first) == 10
+    assert replay.stats()["stored"] == replay.stats()["replayed"] == 0
 
 
-def test_replay_entry_keeps_the_indexer_rows(tiny):
+def test_a_block_with_an_indexer_beside_its_kv_is_refused(tiny):
+    """Its K/V rows alone are not its state."""
     from yunshu_engine.round_driver import replay
 
     lm, _ = tiny
     cache = lm.make_cache()
-    lm(mx.array([PROMPTS[0][:12]]), cache=cache)
-    lm(mx.array([PROMPTS[0][12:18]]), cache=cache)
+    lm(mx.array([PROMPTS[0][:18]]), cache=cache)
     mx.eval([c.state for c in cache])
     replay.clear()
     replay.store("k", cache, 12, 18, mx.zeros((6, 4)), [])
-    entry = replay._STORE["k"]
-    tags = [tag for tag, _ in entry.slots]
-    assert "q" in tags and "a" in tags
-    fresh = lm.make_cache()
-    lm(mx.array([PROMPTS[0][:12]]), cache=fresh)
-    mx.eval([c.state for c in fresh])
-    assert replay.lookup("k", fresh, 12, 18) is entry
-    replay.restore(entry, "k", fresh)
-    for a, b in zip(cache, fresh, strict=True):
-        if getattr(a, "index_keys", None) is not None:
-            assert mx.array_equal(a.index_keys, b.index_keys).item()
-            assert mx.array_equal(a.keys[..., :18, :], b.keys[..., :18, :]).item()
-        elif hasattr(a, "cache"):
-            for x, y in zip(a.cache, b.cache, strict=True):
-                assert (x is None) == (y is None)
-                if x is not None:
-                    assert mx.array_equal(x, y).item()
-    replay.clear()
+    assert not replay._STORE
 
 
 # ── sampled + logprobs rows draft on MTP head rows: the report of a window equals plain steps ───

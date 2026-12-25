@@ -18,6 +18,11 @@ beside it.
 - `YUNSHU_TRUST_REMOTE_CODE` off now holds on every load path (tokenizers, processors, speech and vision loaders), so a checkpoint that needs its own code is refused everywhere.
 - PDFs are processed in a separate process with limits: a document past the text limit is a `413` instead of being cut without notice, and a busy server answers `503` with `Retry-After`.
 - Usage of a Responses request that ran server tools is the context held at the end, not the sum of its rounds; the sums are in `x_yunshu.server_tools`. The API key is charged for every round's prompt.
+- `yunshu keys create` prints only the secret on stdout (the note goes to stderr); `--copy` puts it on the clipboard.
+- A separately running console accepts exactly the admin keys of the engine it follows. Before, it judged them by its own key file, and with none of its own it showed metrics history to the network without a key.
+- The console's admin key dialog shows the command for the server in use, says why a key was refused, and every panel that needs admin rights has a button for it.
+- Search sources in the console say what happened (human check, rate limit with its retry time, our own pause, timeout, changed page) with the HTTP status. A test by hand asks the source really and ends its pause; a source that asks for a human check (DuckDuckGo, often) is left alone for an hour and costs searches no waiting. The health line of a source was never filled; it is now.
+- The console keeps the pinned engine across its own restarts, and on SIGTERM logs its parent and the programs that had just started.
 - New: `DELETE /v1/audio/voices/{id}` and `DELETE /v1/audio/voice_consents/{id}` remove a saved voice or consent and its recording.
 - Speech: `top_k`, `top_p`, `repetition_penalty` and `max_tokens` are no longer filled in by the server (the model's own values apply); one a model does not have, or a transcription `prompt` a model cannot take, is a `400` that says so.
 - `/v1/audio/speech` answers MP3 when no `response_format` is given (it was WAV), as the OpenAI API does. A format that cannot be produced is a `503` with the reason instead of WAV.
@@ -124,6 +129,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Changed
 
+- The first answer after a pause comes as fast as in the middle of a conversation: 0.07 s to the first token of Qwen4-35B after 45 s of rest on an M5 Max, 0.43 to 0.55 s before. The model stays ready in memory while the Mac has room for it, and lets go as soon as memory is needed.
 - A compaction, a tool run or a queue wait no longer leaves a server-tool stream silent: `response.in_progress` (Responses) or `ping` events (Messages) are sent while it waits.
 - Requests with `temperature` above 0 also draft from text that repeats in the prompt: +17.5 % decode speed on edits of existing text, with the same output distribution.
 - Qwen4: the expert router is computed in 32-bit floating point, which brings the output closer to the reference (mean KL divergence 23 to 41 % lower, first token about 0.5 % slower).
@@ -141,15 +147,27 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
+
+- A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
+  after the call was already complete: about one request in six on a small Qwen3.5.
+- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 - The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
+- `yunshu console --engine auto` no longer follows an engine that a test job started with a cleaned environment; it asked for an admin key there and refused the right one.
+- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
 - SmolVLM and other models whose chat template writes only list content (Idefics3) were given an empty question: every
   request rendered to the same few tokens. They get the message's text now.
+- Other replies keep coming while a request with a large picture is read: for a picture of 20 MB the longest stop was 75 to 160 ms (chat completions, Messages, Responses), and is now about 10 ms.
+- `X-Yunshu-Cache-Store: off` with Responses: the `instructions` and tool definitions are gone from memory with the reply; they could stay for up to a minute.
 - A request with a large picture no longer stops all other replies while it arrives: the server wrote out and hashed the whole conversation twice for a cache nobody read, about half a second for a picture of 20 MB (0.1.1 to 0.1.9).
 - That cache also kept the text of up to 128 to 256 past requests, and the pictures sent as base64 to chat completions and Responses, until the model was unloaded: 26 MB for each request with a picture of 20 MB (0.1.1 to 0.1.9).
+- Qwen4: a short conversation answered at the same time as a long one (drafts on, the default) recorded part of its attention index twice, and if that same answer then grew past about 2,000 tokens it could read the wrong parts of its own text (the next turn starts from a clean state; we saw no damaged answer in our runs). In versions since 2026-12-07. Stored conversations with such an index are recognised and read once more by themselves; nothing has to be cleared by hand.
+- The body of the last request, pictures included, no longer stays in memory after its reply until the next request comes (up to 32 MB; 26 MB for a picture of 20 MB).
 - Qwen3.5 and Qwen3.8-27B (0.1.1 to 0.1.9): when the GPU failed, or the engine hit an error, just as a request that had read its prompt began to decode, the next request could be answered from the failed one's state, wrongly and without an error. The engine now clears that state. Rare: it needs a failure in the few milliseconds of that move.
+- `X-Yunshu-Cache-Store: off` keeps nothing of the request. Only the prefix cache honoured it: the tokenized and rendered prompt, the end of the prompt, encoded images and audio, tool calls and results, searched and fetched pages, and a reply whose client had left stayed in memory. Earlier requests' entries are not touched either.
+- Qwen4 and Flash-Next: a prompt sent twice no longer repeats the numbers of its first run. If that run came from a partly cached prompt, its odds for the first answer token stuck for as long as the prompt was repeated. A repeat takes about 55 ms longer and up to 768 MB stay free.
 - A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If you used 0.1.4 to 0.1.9 and the log has `APC deferred checkpoint flush failed`, `deferred decode-cache store failed` or `APC checkpoint store failed`, or if the log does not reach back to the first use of those versions, clear the cache once, the SSD part too: Clear on the console's cache page, or `curl -X POST http://127.0.0.1:8000/v1/yunshu/cache/tiers/clear -H "Authorization: Bearer <admin key>"`. Each conversation is then read once from the start.
 - A picture no longer leaves tens of GB of MLX buffer cache in the process: the cache is bounded and emptied between
   steps, and each picture's peak memory is logged.

@@ -16,8 +16,10 @@ m3run_guard.py client-gone --recorded PPID --current PPID
 from __future__ import annotations
 
 import argparse
+import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -265,6 +267,173 @@ def client_gone(recorded_ppid: int | None, current_ppid: int | None) -> bool:
     return current_ppid <= 1 or current_ppid != recorded_ppid
 
 
+# Models on the helper are a cache (12-25: its disk was full, 155 GB of it ours, several checkpoints twice). One real copy
+# per checkpoint: a source under one of these folders is kept at <folder>/<name>, and <name> is a link to it, so a job that
+# names the basename and a test that reads the folder find the same bytes. The sync keeps the cache under the limit: a
+# missing checkpoint makes room first by removing the least recently used ones (the stamp a sync writes) that no job has
+# pinned. These functions run on the helper too (m3run sends this file to its python3), so: standard library only.
+MODEL_FOLDERS = ("tiny", "mlx-community")
+CACHE_LIMIT_GIB = 40.0  # the helper's models directory; M3_LIMIT_GB overrides
+KEEP_MODELS = ("Qwen3.5-0.8B-MLX-bf16",)  # never evicted, as nothing under tiny/ is
+WEIGHTS = (".safetensors", ".npz", ".gguf", ".bin")
+# unit tests read the tokenizer of these (no weights): only their weights leave the helper
+KEEP_TOKENIZERS = ("gemma-4-e2b-it-4bit", "Qwen2.5-3B-Instruct-4bit")
+PIN_S = 86400
+LIMIT_EXIT = 77
+
+
+def place_of(source: str, rel: str) -> tuple[str, str]:
+    """``(real, link)`` under the helper's models directory for ``source`` synced as ``rel`` (link may be empty)."""
+    path = Path(source)
+    folder, name = path.parent.name, path.name
+    if folder in MODEL_FOLDERS and rel in (name, f"{folder}/{name}"):
+        return f"{folder}/{name}", name
+    return rel, ""
+
+
+def tree_bytes(path) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            total += os.lstat(os.path.join(root, f)).st_size
+    return total
+
+
+def _stamp(models: Path, rel: str) -> Path:
+    return models / ".stamps" / rel.replace("/", "__")
+
+
+def _has_weights(d: Path) -> bool:
+    return any(f.name.endswith(WEIGHTS) for f in d.rglob("*"))
+
+
+def _evictable(models: Path) -> list[str]:
+    """Checkpoints with weights that may go, least recently used first."""
+    found = []
+    for d in [*models.iterdir(), *(models / "mlx-community").glob("*")]:
+        rel = d.relative_to(models).as_posix()
+        if d.is_symlink() or not d.is_dir() or rel in MODEL_FOLDERS:
+            continue
+        if rel.startswith(".") or d.name in KEEP_MODELS:
+            continue
+        if not _has_weights(d):
+            continue
+        stamp = _stamp(models, rel)
+        found.append(((stamp if stamp.exists() else d).stat().st_mtime, rel))
+    return [rel for _, rel in sorted(found)]
+
+
+def _pinned(pins: Path, now: float) -> set[str]:
+    names: set[str] = set()
+    for pin in pins.glob("*"):
+        if now - pin.stat().st_mtime < PIN_S:
+            names.update(pin.read_text().split())
+    return names
+
+
+def remove_model(models: Path, rel: str) -> None:
+    if rel in KEEP_TOKENIZERS:
+        for f in (models / rel).rglob("*"):
+            if f.name.endswith(WEIGHTS):
+                f.unlink()
+        _stamp(models, rel).unlink(missing_ok=True)
+        return
+    shutil.rmtree(models / rel)
+    for link in [p for p in models.iterdir() if p.is_symlink()]:
+        if os.readlink(link) == rel:
+            link.unlink()
+    _stamp(models, rel).unlink(missing_ok=True)
+
+
+def place(repo, real, link, incoming, limit_gib, job) -> int:
+    """Before a checkpoint is copied to ``real``: pin it for ``job``, move a plain ``link`` copy there, make room."""
+    models = Path(repo) / ".m3-home" / "models"
+    pins = Path(repo) / ".m3-home" / "pins"
+    (models / real).parent.mkdir(parents=True, exist_ok=True)
+    pins.mkdir(parents=True, exist_ok=True)
+    (models / ".stamps").mkdir(exist_ok=True)
+    with open(pins / job, "a") as pin:
+        pin.write(f"{real}\n")
+    if link:
+        plain = models / link
+        if plain.is_dir() and not plain.is_symlink():
+            if (models / real).is_dir():
+                shutil.rmtree(plain)
+            else:
+                plain.rename(models / real)
+    if not (models / real).is_dir() or not _has_weights(models / real):
+        pinned = _pinned(pins, time.time())
+        total, limit = tree_bytes(models), int(limit_gib * 2**30)
+        for rel in _evictable(models):
+            if total + incoming <= limit:
+                break
+            if rel in pinned:
+                continue
+            size = tree_bytes(models / rel)
+            remove_model(models, rel)
+            total -= size
+            print(
+                f"m3run: removed {rel} ({size / 2**30:.1f} GiB, least recently used) from the helper",
+                file=sys.stderr,
+            )
+        if total + incoming > limit and not real.startswith("tiny/"):
+            left = ", ".join(sorted(pinned)) or "nothing pinned"
+            print(
+                f"m3run: {real} ({incoming / 2**30:.1f} GiB) does not fit the helper's {limit_gib:g} GiB model cache "
+                f"({total / 2**30:.1f} GiB stay; in use: {left})",
+                file=sys.stderr,
+            )
+            return LIMIT_EXIT
+        (models / real).mkdir(parents=True, exist_ok=True)
+    if link:
+        if (models / link).is_symlink():
+            (models / link).unlink()
+        (models / link).symlink_to(real)
+    _stamp(models, real).touch()
+    return 0
+
+
+def drop(repo, names) -> None:
+    """Remove checkpoints a finished run will not need again (those a job has pinned stay)."""
+    models = Path(repo) / ".m3-home" / "models"
+    pinned = _pinned(Path(repo) / ".m3-home" / "pins", time.time())
+    for name in names:
+        path = models / name
+        rel = os.readlink(path) if path.is_symlink() else name
+        if (
+            rel in pinned
+            or name in KEEP_MODELS
+            or rel.startswith("tiny/")
+            or not (models / rel).is_dir()
+        ):
+            continue
+        remove_model(models, rel)
+        print(f"m3run: removed {rel} from the helper", file=sys.stderr)
+
+
+def limit_gib() -> float:
+    return float(os.environ.get("M3_LIMIT_GB") or CACHE_LIMIT_GIB)
+
+
+def _place_of_main(rest: list[str]) -> int:
+    source, rel = rest
+    real, link = place_of(source, rel)
+    print(real, link or "-", tree_bytes(source), limit_gib(), sep="\t")
+    return 0
+
+
+def _place_main(rest: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="m3run_guard.py place")
+    for flag in ("--repo", "--real", "--job"):
+        parser.add_argument(flag, required=True)
+    parser.add_argument("--link", default="")
+    parser.add_argument("--incoming", type=int, required=True)
+    parser.add_argument("--limit", type=float, required=True)
+    o = parser.parse_args(rest)
+    link = "" if o.link == "-" else o.link
+    return place(o.repo, o.real, link, o.incoming, o.limit, o.job)
+
+
 def _pid_arg(value: str) -> int | None:
     return int(value) if value.isdigit() else None
 
@@ -413,6 +582,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check_args_main(args[1:])
     if args and args[0] == "nothing-ran":
         return _nothing_ran_main(args[1:])
+    if args and args[0] == "place-of":
+        return _place_of_main(args[1:])
+    if args and args[0] == "place":
+        return _place_main(args[1:])
+    if args and args[0] == "drop":
+        drop(args[1], args[2:])
+        return 0
     if args and args[0] == "client-gone":
         return _client_gone_main(args[1:])
     print(__doc__, file=sys.stderr)
