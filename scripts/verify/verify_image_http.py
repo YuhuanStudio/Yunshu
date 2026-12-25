@@ -21,8 +21,8 @@ import io
 import os
 import sys
 
-MODEL_PATH = os.environ.get("YUNSHU_IMAGE_MODEL", "./models/Z-Image-Turbo-MLX-4bit")
-MODEL_ID = "Z-Image-Turbo-MLX-4bit"
+MODEL_PATH = os.environ.get("YUNSHU_IMAGE_MODEL", "./models/Z-Image-Turbo-mflux-4bit")
+MODEL_ID = "Z-Image-Turbo-mflux-4bit"
 
 
 async def main() -> int:

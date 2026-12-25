@@ -15,7 +15,7 @@ import io
 import os
 import sys
 
-MODEL = os.environ.get("YUNSHU_IMAGE_MODEL", "./models/Z-Image-Turbo-MLX-4bit")
+MODEL = os.environ.get("YUNSHU_IMAGE_MODEL", "./models/Z-Image-Turbo-mflux-4bit")
 
 
 def _find_lora() -> str | None:

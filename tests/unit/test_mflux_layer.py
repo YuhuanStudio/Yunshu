@@ -32,6 +32,9 @@ from mflux.models.z_image.model.z_image_transformer.transformer import (  # noqa
     ZImageTransformer,
 )
 from mflux.models.z_image.model.z_image_vae.vae import VAE  # noqa: E402
+from mflux.models.z_image.variants.controlnet.control_types import (  # noqa: E402
+    ControlSpec,
+)
 from mflux.models.z_image.variants.z_image import ZImage  # noqa: E402
 
 from yunshu_engine import mflux_layer as layer  # noqa: E402
@@ -557,3 +560,51 @@ def test_the_refiner_hints_reach_the_main_transformer_cut_or_not(
     monkeypatch.setattr(layer, "SLICE_SECONDS", 0.0)
     assert run(1.0) == with_hints
     assert "noise_refiner" not in controlled.transformer.__dict__
+
+
+def test_mflux_adds_no_refiner_hints_of_its_own(model, tmp_path):
+    """``_refiner_hints`` adds what mflux computes and leaves out. A release that adds it itself would add it
+    twice, without any error: this test is what says so (and why pyproject pins mflux below the next minor)."""
+    lines = Image.new("RGB", (SIZE, SIZE), 0)
+    lines.paste((255, 255, 255), (8, 8, 56, 10))
+    controlled = _controlled(model, tmp_path)
+    transformer = controlled.transformer
+    seen = {}
+
+    class _Spy:
+        def __init__(self, block, name):
+            self._block, self._name = block, name
+
+        @property
+        def __class__(self):
+            return self._block.__class__
+
+        def __call__(self, *a, **kw):
+            x = kw["x"] if "x" in kw else a[0]
+            out = self._block(*a, **kw)
+            seen.setdefault(self._name, (x, out))
+            return out
+
+    transformer.__dict__["noise_refiner"] = [
+        _Spy(b, "refiner") for b in transformer.noise_refiner
+    ]
+    first, *rest = transformer.layers
+    transformer.__dict__["layers"] = [_Spy(first, "layer"), *rest]
+    try:
+        controlled.generate_image(
+            seed=3,
+            prompt="a fox",
+            controls=[ControlSpec(type=None, image_path=lines, strength=1.0)],
+            num_inference_steps=1,
+            width=SIZE,
+            height=SIZE,
+            controlnet_strength=1.0,
+        )
+    finally:
+        transformer.__dict__.pop("noise_refiner", None)
+        transformer.__dict__.pop("layers")
+    refined, given = seen["refiner"][1], seen["layer"][0]
+    assert mx.array_equal(given[:, : refined.shape[1]], refined), (
+        "mflux now changes the picture tokens after its noise refiner, likely the ControlNet's refiner hints: "
+        "drop mflux_layer._refiner_hints (and its vendor.json entry) before raising the mflux pin"
+    )

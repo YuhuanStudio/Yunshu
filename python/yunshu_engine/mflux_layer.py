@@ -29,6 +29,8 @@ import mlx.nn as nn
 from mlx.utils import tree_flatten
 from PIL import Image
 
+from yunshu_engine import engagement
+
 # -- the greenlet driver -------------------------------------------------------------------------------------
 
 
@@ -379,12 +381,7 @@ class _Noted:
         return self._keep(self._block(*a, **kw))
 
     def __getattr__(self, name: str) -> Any:
-        value = getattr(self._block, name)
-        if "forward" in name and callable(
-            value
-        ):  # Qwen's blocks are run by method, not called
-            return lambda *a, **kw: self._keep(value(*a, **kw))
-        return value
+        return getattr(self._block, name)
 
 
 @contextlib.contextmanager
@@ -419,14 +416,63 @@ def _build_noted(module: Any, call: Callable[[], Any]) -> tuple[Any, list[Any]]:
     return out, sink
 
 
+def _pause_between_blocks() -> None:
+    engagement.count("image.block_pause")
+    _switch_out("blocks")
+
+
 def _evaluate_in_slices(sink: list[Any]) -> None:
     """Compute the noted blocks in order, pausing between them: the same graph, the same arithmetic."""
     since = time.perf_counter()
     while sink:
         mx.eval(*sink.pop(0))  # dropped at once: the next block holds what it needs
         if sink and time.perf_counter() - since >= SLICE_SECONDS:
-            _switch_out("blocks")
+            _pause_between_blocks()
             since = time.perf_counter()
+
+
+class _Paused:
+    """A block that mflux runs by method and evaluates itself (Qwen-Image): its output is computed here, and the
+    picture pauses once ``SLICE_SECONDS`` of block work have added up."""
+
+    def __init__(self, block: Any, spent: list[float]) -> None:
+        self.__dict__.update(_block=block, _spent=spent)
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self._block, name)
+        if "forward" not in name or not callable(value):
+            return value
+
+        def run(*a: Any, **kw: Any) -> Any:
+            since = time.perf_counter()
+            out = value(*a, **kw)
+            mx.eval([x for _, x in tree_flatten([out]) if isinstance(x, mx.array)])
+            self._spent[0] += time.perf_counter() - since
+            if self._spent[0] >= SLICE_SECONDS:
+                _pause_between_blocks()
+                self._spent[0] = 0.0
+            return out
+
+        return run
+
+
+@contextlib.contextmanager
+def pausing_blocks(*modules: Any) -> Iterator[None]:
+    """For transformers whose own loop evaluates block after block, so that the graph never holds more than one:
+    every block of ``modules`` pauses after its evaluation when enough time has passed."""
+    spent = [0.0]
+    changed: list[tuple[Any, str]] = []
+    try:
+        for module in modules:
+            for name in ("transformer_blocks", "control_blocks"):
+                blocks = getattr(module, name, None)
+                if isinstance(blocks, list):
+                    module.__dict__[name] = [_Paused(b, spent) for b in blocks]
+                    changed.append((module, name))
+        yield
+    finally:
+        for module, name in changed:
+            module.__dict__[name] = [b._block for b in module.__dict__[name]]
 
 
 class _Sliced:
@@ -622,6 +668,7 @@ def _refiner_hints(transformer: Any, branch: Any, scale: float) -> Iterator[None
     try:
         yield
     finally:
+        last.clear()  # the hints are 95 to 380 MB, and these classes hold them in a cycle
         branch.__dict__.pop("control_noise_refiner", None)
         transformer.__dict__.pop("noise_refiner", None)
 
@@ -829,65 +876,3 @@ def zimage_steps(
 
 
 # -- Qwen-Image-2.1 ------------------------------------------------------------------------------------------
-
-
-def qwen_steps(
-    model: Any,
-    *,
-    prompt: str,
-    seed: int,
-    width: int,
-    height: int,
-    steps: int,
-    guidance: float = 1.0,
-    negative_prompt: str | None = None,
-    source: Image.Image | None = None,
-    strength: float = 1.0,
-    adapters: list[tuple[str, float]] | None = None,
-) -> Generator[Any, None, Image.Image]:
-    """One picture of mflux's ``QwenImage21`` (text or picture to picture; edits and masks are its edit class)."""
-    from mflux.models.qwen21.weights.qwen21_lora_mapping import Qwen21LoRAMapping
-
-    if source is not None and strength <= 0:
-        return source.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
-    restore = None
-    if adapters:
-        restore = apply_adapters(
-            model.transformer, Qwen21LoRAMapping.get_mapping(), adapters
-        )
-    try:
-        # the model keeps what it encodes (``prompt_cache``): encoding here is its own slice and the call reuses it
-        encoded = [model._encode_prompt(prompt)]
-        if guidance > 1 and negative_prompt:
-            encoded.append(model._encode_prompt(negative_prompt))
-        mx.eval(encoded)
-        yield "encoded"
-        total, image_strength = (
-            comfy_img2img(steps, strength) if source is not None else (steps, None)
-        )
-
-        def call() -> Any:
-            return model.generate_image(
-                seed=seed,
-                prompt=prompt,
-                num_inference_steps=total,
-                width=width,
-                height=height,
-                guidance=guidance,
-                negative_prompt=negative_prompt,
-                image_path=source if image_strength is not None else None,
-                image_strength=image_strength,
-            )
-
-        cut = (
-            _method(model, "transformer", _Sliced(model.transformer))
-            if width * height > SLICE_ABOVE_PIXELS
-            else contextlib.nullcontext()
-        )
-        with cut, _callbacks(model.callbacks, _StepPause()):
-            generated = yield from drive(call)
-    finally:
-        if restore is not None:
-            restore()
-    picture: Image.Image = generated.image
-    return picture

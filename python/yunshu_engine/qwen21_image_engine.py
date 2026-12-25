@@ -367,16 +367,22 @@ class Qwen21ImageEngine(ImageGenEngine):
             restore = mflux_layer.apply_adapters(
                 model.transformer, Qwen21LoRAMapping.get_mapping(), loras
             )
-        # a long step is cut between its blocks, as for every model on the layer
-        large = height * width > mflux_layer.SLICE_ABOVE_PIXELS
-        cut = [(m, m.transformer) for m in (controlled or model,) if large]
-        for obj, transformer in cut:
-            obj.__dict__["transformer"] = mflux_layer._Sliced(transformer)
+        # a long step pauses between its blocks; mflux evaluates them one by one, with ControlNet out of its
+        # own loop over the same lists
+        modules = [model.transformer]
+        if controlled is not None:
+            modules.append(controlled.controlnet)
+        pauses = (
+            mflux_layer.pausing_blocks(*modules)
+            if height * width > mflux_layer.SLICE_ABOVE_PIXELS
+            else contextlib.nullcontext()
+        )
         try:
-            generated = yield from drive_stepped(_call, registry.register, _unregister)
+            with pauses:
+                generated = yield from drive_stepped(
+                    _call, registry.register, _unregister
+                )
         finally:
-            for obj, _ in cut:
-                obj.__dict__.pop("transformer", None)
             if restore is not None:
                 restore()
         png: bytes = encode_png(generated.image, transparent=transparent)

@@ -337,11 +337,11 @@ traits = ["embedding", "multimodal_embedding"]
 id = "z-image-turbo-mflux-4bit"
 nightly = true
 nightly_days = ["fri"]
-name = "Z-Image-Turbo-MLX-4bit"
+name = "Z-Image-Turbo-mflux-4bit"
 engine = "IMAGE_GEN"
 family = "z_image"
 devices = ["m5"]
-dir = "Z-Image-Turbo-MLX-4bit"
+dir = "Z-Image-Turbo-mflux-4bit"
 traits = ["image_gen"]
 note = "the one registered diffusion pipeline with a real checkpoint (image_pipeline.py)"
 

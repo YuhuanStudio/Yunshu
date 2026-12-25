@@ -22,7 +22,7 @@ packing is refused at load with the name to pull instead.
 
 | Copy | Size | Mean pixel difference (of 255) | Use it |
 |---|---|---|---|
-| 8-bit, made with `mflux-save --model Tongyi-MAI/Z-Image-Turbo --quantize 8 --path DIR` | 10 GB | 6.2: same composition and colours | the default |
+| 8-bit, made with `mflux-save --model Tongyi-MAI/Z-Image-Turbo --quantize 8 --path DIR` | 10 GB | 6.2: same composition and colours | closest to the original |
 | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 24.2: a good picture, often composed differently | Macs short of memory |
 
 **Sizes.** A side is at most 2048 px (the model card's range is 512 x 512 to 2048 x 2048; far beyond it the picture
@@ -42,7 +42,7 @@ Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 ar
 - **ControlNet**: put a `*controlnet*.safetensors` file (Z-Image-Turbo-Fun-Controlnet-Union) in the models directory (or
   its `controlnet/` subfolder) and send `control_image` to `/v1/images/generations`. The image is used as it is: draw or
   preprocess the control map (edges, depth, pose) yourself. `control_scale` defaults to 0.9 (the official Turbo example of
-  these weights; the model card names 0.65 to 1.00).
+  these weights; the model card names 0.65 to 1.00). 0.5 to 0.7 follows the prompt more closely.
 - **LoRA and LoKr**: put the `.safetensors` in the models directory or its `loras/` subfolder and name it in the prompt,
   `<lora:NAME:0.8>`, several times to stack. kohya / ComfyUI, PEFT / diffusers and LyCORIS LoKr key names are read.
   A name that matches no file, or a file that does not fit this model (every module has to match; text-encoder weights,
