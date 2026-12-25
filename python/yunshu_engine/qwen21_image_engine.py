@@ -377,8 +377,10 @@ class Qwen21ImageEngine(ImageGenEngine):
         return png
 
     def _validate(self, width: int, height: int, steps: int) -> None:
-        if width < 64 or height < 64 or width > 4096 or height > 4096:
-            raise ValueError(f"Dimensions must be 64..4096, got {width}x{height}")
+        if width < 64 or height < 64 or width > self.max_side or height > self.max_side:
+            raise ValueError(
+                f"Qwen-Image-2.1 draws sides of 64 to {self.max_side} px, got {width}x{height}"
+            )
         if width % 32 or height % 32:
             raise ValueError(
                 f"Qwen-Image-2.1 dimensions must be multiples of 32, got {width}x{height}"

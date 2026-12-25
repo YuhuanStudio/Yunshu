@@ -229,3 +229,8 @@ def test_the_former_packing_leaves_the_lists_and_its_name_goes_to_the_replacemen
     assert (
         manager.resolve_model_id("z-image-turbo-mlx-4bit") == "Z-Image-Turbo-mflux-4bit"
     )
+
+
+def test_a_side_past_the_models_largest_is_refused_with_the_limit(engine):
+    with pytest.raises(ValueError, match="2048 px"):
+        asyncio.run(engine.generate_image("a", width=2064, height=64))

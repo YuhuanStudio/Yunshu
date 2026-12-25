@@ -131,6 +131,8 @@ class ImageGenEngine(ModalityEngine):
     supports_mask = True
     #: denoise steps a request without ``num_inference_steps`` gets
     default_steps = 4
+    #: the largest side with a good picture: the model card's 512 x 512 to 2048 x 2048 (far beyond, mostly noise)
+    max_side = 2048
     turbo = True
     supports_guidance = False
 
@@ -354,8 +356,10 @@ class ImageGenEngine(ModalityEngine):
         if self._model is None:
             raise RuntimeError("Engine not started")
         steps = int(num_inference_steps or self.default_steps)
-        if width < 64 or height < 64 or width > 4096 or height > 4096:
-            raise ValueError(f"Dimensions must be 64..4096, got {width}x{height}")
+        if width < 64 or height < 64 or width > self.max_side or height > self.max_side:
+            raise ValueError(
+                f"Z-Image draws sides of 64 to {self.max_side} px, got {width}x{height}"
+            )
         if width % 16 or height % 16:
             raise ValueError(
                 f"Z-Image dimensions must be multiples of 16, got {width}x{height}"
