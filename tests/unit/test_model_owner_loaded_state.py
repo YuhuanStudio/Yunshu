@@ -20,6 +20,9 @@ def test_static_owner_gets_loaded_state_and_anonymous_does_not(monkeypatch, path
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "fixture-token")
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "0")
     entry = SimpleNamespace(
+        model_id="m",
+        model_path="m",
+        is_loading=False,
         is_loaded=True,
         estimated_bytes=1024,
         engine=SimpleNamespace(get_stats=lambda: {"requests": 0}),

@@ -1,3 +1,4 @@
+import parts from "./parts.ts";
 import core from "./core.ts";
 import agent from "./agent.ts";
 import logs from "./logs.ts";
@@ -10,6 +11,7 @@ import studio from "./studio.ts";
 // Complete dictionary for key types and the locale/registry validation gate.
 export default {
   ...core,
+  parts,
   agent,
   logs,
   playground,
