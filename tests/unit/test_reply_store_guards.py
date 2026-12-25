@@ -76,7 +76,6 @@ def test_the_engine_tells_the_orphan_rule_whose_request_it_is(monkeypatch):
         stream = engine._adoptable_stream(
             messages,
             None,
-            "key",
             {"lora_adapter": "adapter", "cache_salt": "salt"},
         )
         async for _ in stream:

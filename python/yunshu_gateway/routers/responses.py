@@ -24,8 +24,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
-from yunshu_engine.serving.lease_scope import lease_scope
+from yunshu_engine.serving.lease_scope import clear_with_request, lease_scope
 
+from ..large_body import LargeBodyRoute
 from ..wire import responses_dialect as rd
 from ..wire.errors import openai_error, public_failure, retry_headers
 from ..wire.parsers.responses import (
@@ -146,7 +147,7 @@ from ._chat_shared import (
 )
 from .tokenize import default_thinking_kwargs, prepared_messages
 
-router = APIRouter(tags=["responses"])
+router = APIRouter(tags=["responses"], route_class=LargeBodyRoute)
 
 
 _BG_STREAMS: OrderedDict[str, BgStream] = OrderedDict()
@@ -433,7 +434,9 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         return await run_stateful_response(req, request, create_response)
     from ..wire.encoders.responses import RESPONSES_ECHO
 
-    RESPONSES_ECHO.set(rd.config_echo(req))
+    echo = rd.config_echo(req)
+    RESPONSES_ECHO.set(echo)
+    clear_with_request(echo)
     req, refusal = rd.resolve_input_file_refs(req, lambda: file_access_for(request))
     if refusal is not None:
         return JSONResponse(status_code=refusal[0], content=refusal[1])
