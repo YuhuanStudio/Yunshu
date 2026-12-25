@@ -166,7 +166,7 @@ def test_a_playwright_suite_runs_a_background_rest_pass_then_the_timing_pass_as_
     gq,
 ):
     """The console full suite failed its frame-rate specs on E-cores (171-175 frames vs 300); polling for a gap starved (47+ min, timing jobs back to back):
-    the timing pass is a quiet 1 GB gpuq job at the caller's priority, so the scheduler slots it between timing jobs and it never overlaps one."""
+    the timing pass is a quiet 6 GB gpuq job at the caller's priority, so the scheduler slots it between timing jobs and it never overlaps one."""
     # a timing job is measuring: the rest pass does not care, the timing pass never polls for it
     job(gq, "t1")
     calls = []
@@ -200,7 +200,7 @@ def test_a_playwright_suite_runs_a_background_rest_pass_then_the_timing_pass_as_
     )
     assert (
         kw["quiet"] is True
-        and kw["mem_gb"] == 1
+        and kw["mem_gb"] == 6
         and kw["priority"] == 5
         and kw["timeout_min"] == 30.0
     )
