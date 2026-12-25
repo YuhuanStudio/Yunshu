@@ -35,6 +35,7 @@ from . import (
     REPO_ROOT,
     abkld,
     diffrun,
+    hermetic,
     paths,
     quality_hand,
     quality_short,
@@ -45,7 +46,7 @@ from . import (
 from .abrun import Arm, resolve_arm
 from .gpuq import Gpuq, InfraError
 
-TOOL_VERSION = "1"
+TOOL_VERSION = "2"  # 2: servers start from the environment of the installed one
 ROOT = paths.KLD_CACHE / "qgate"
 ANNOTATIONS = (
     "device",
@@ -209,6 +210,12 @@ class ArmSpec:
                 refcache.runtime_id(self.arm.python),
                 self.mode,
                 sorted(self.env.items()),
+                # what reaches the server besides: nothing, unless the installed server gets it too
+                sorted(
+                    (k, v)
+                    for k, v in hermetic.server_env().items()
+                    if k.startswith(hermetic.SWITCH_PREFIXES)
+                ),
                 ctx.corpus_sha,
                 ctx.plan_sha,
             ]
@@ -466,34 +473,38 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
     return bad, stats
 
 
-SHORT_OF_MEMORY_MB = (
-    5000.0  # a job's own swapped pages; the captures seen had under 100 or over 6,000
-)
-
-
-def other_conditions(gq: Gpuq, base: Path, arm: Path) -> list[str]:
-    """What the machine did differently for two arms, though their settings are the same. The place of Qwen4's n-gram table is chosen by the room there is at load. And
-    concurrent rows give other numbers when the job's pages do not stay resident (2026-12-25: ``de5f92db2`` beside production and in a test window)."""
+def other_conditions(base: ArmSpec, arm: ArmSpec, ctx: Ctx) -> list[str]:
+    """What two arms were captured with that their settings do not say: the switches the servers really had (``_env.json``), and the place of Qwen4's n-gram table,
+    which is chosen by the room there is at load."""
 
     def table(d: Path) -> set[str]:
         logs = (f.read_text(errors="replace") for f in d.glob("_server*.log"))
         return {w for x in logs for w in re.findall(r"n-gram table storage (\S+)", x)}
 
-    def short(d: Path) -> bool | None:
-        job = _job_of(gq, next(iter(sorted(d.glob("_done.*.json")))))
-        return job and float(job.get("job_swap_mb") or 0) > SHORT_OF_MEMORY_MB
+    def switches(spec: ArmSpec, d: Path) -> dict | None:
+        """Without what the arm asks for by name; None: a capture of an older tool."""
+        f = d / "_env.json"
+        got = json.loads(f.read_text()) if f.is_file() else None
+        return got and {k: v for k, v in got.items() if k.isupper() and k not in spec.env}  # fmt: skip
 
     out = []
-    for d in sorted(x for x in arm.glob("*") if any(x.glob("_done.*.json"))):
-        other = base / d.name
-        if not any(other.glob("_done.*.json")):
-            continue
-        a, b = table(other), table(d)
-        if a != b:
-            out.append(f"{d.relative_to(ROOT)}: the n-gram table was in {sorted(b)}, for the base in {sorted(a)}")  # fmt: skip
-        rows = all((x / "id" / "rows").is_dir() for x in (d, other))
-        if rows and short(d) != short(other):
-            out.append(f"{d.relative_to(ROOT)}: concurrent rows captured with another amount of free memory than the base's: capture both in a test window (--mem-gb 70 on Qwen4)")  # fmt: skip
+    roots = [(base.dir(ctx), arm.dir(ctx))]
+    roots += [tuple(quality_texts.beside(d) for d in roots[0])]
+    for a, b in roots:
+        for d in sorted(x for x in b.glob("*") if any(x.glob("_done.*.json"))):
+            other, name = a / d.name, d.relative_to(ROOT)
+            if not any(other.glob("_done.*.json")):
+                continue
+            x, y = switches(base, other), switches(arm, d)
+            if x is None or y is None:
+                out.append(f"{name}: no record of the switches its server or the base's had")  # fmt: skip
+            else:
+                asked = {*base.env, *arm.env}
+                differ = [k for k in sorted({*x, *y} - asked) if x.get(k) != y.get(k)]
+                if differ:
+                    out.append(f"{name}: other values than the base's: " + ", ".join(f"{k}={y.get(k)} ({x.get(k)})" for k in differ))  # fmt: skip
+            if table(other) != table(d):
+                out.append(f"{name}: the n-gram table was in {sorted(table(d))}, for the base in {sorted(table(other))}")  # fmt: skip
     return out
 
 
@@ -872,12 +883,8 @@ def run(a) -> int:
             return EXIT["INCONCLUSIVE"]
         for d in dirs.values():
             qjudge.check_whole(ref, d, qjudge.PATHS)
-        twice = [again(base).dir(ctx)] if cand else []
-        unlike = [
-            x
-            for d in (*dirs.values(), *twice)
-            for x in other_conditions(ctx.gq, dirs["base"], d)
-        ]
+        twice = [again(base)] if cand else []
+        unlike = [x for s in (*need, *twice) for x in other_conditions(base, s, ctx)]
         if unlike:
             print("INCONCLUSIVE: " + "; ".join(unlike))
             return EXIT["INCONCLUSIVE"]

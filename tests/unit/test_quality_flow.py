@@ -430,28 +430,31 @@ def test_an_anchor_that_scored_other_windows_is_refused(tmp_path):
         qrule.since(ref, tmp_path / "anchor", tmp_path / "cand", 60)
 
 
-def test_arms_captured_under_other_conditions_are_not_compared(tmp_path, monkeypatch):
-    """12-25: two rows captures of one commit, one beside production and one alone, looked like the scatter of the run."""
+def test_arms_whose_servers_had_other_switches_are_refused(tmp_path, monkeypatch):
+    """12-25: ``MLX_ENABLE_TF32=0`` of the teacher reached the capture servers through the environment and stood in no fingerprint."""
     monkeypatch.setattr(quality, "ROOT", tmp_path)
-    gq = SimpleNamespace(jobs_dir=tmp_path / "jobs")
-    gq.jobs_dir.mkdir()
+    monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.name)
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
 
-    def capture(name, swap, table="memory", rows=True):
+    def capture(name, env=None, table="memory", asked=None):
         d = tmp_path / name / "A"
-        (d / "id" / ("rows" if rows else "prefill")).mkdir(parents=True)
-        (d / "_done.A.0of1.json").write_text(json.dumps(dict(job=name)))
+        d.mkdir(parents=True)
+        (d / "_done.A.0of1.json").write_text("{}")
         (d / "_server.A.0of1.0.log").write_text(f"Qwen4 PLE: n-gram table storage {table} (auto)\n")  # fmt: skip
-        job = dict(state="done", rc=0, job_swap_mb=swap)
-        (gq.jobs_dir / f"{name}.json").write_text(json.dumps(job))
-        return d.parent
+        if env is not None:
+            (d / "_env.json").write_text(json.dumps(env))
+        return quality.ArmSpec(name, SimpleNamespace(key=name), env=asked or {})
 
-    base = capture("base", 0.0)
-    said = lambda d: quality.other_conditions(gq, base, d)  # noqa: E731
-    assert said(base) == [] and said(capture("alike", 40.0)) == []
-    (why,) = said(capture("beside", 17988.0))
-    assert "free memory" in why
-    assert said(capture("one-row", 17988.0, rows=False)) == []  # single rows are equal
-    (why,) = said(capture("ssd", 0.0, table="ssd-rows"))
+    usual = {"MLX_ENABLE_INT8_QMM": "0"}
+    base = capture("base", usual)
+    said = lambda s: quality.other_conditions(base, s, ctx)  # noqa: E731
+    assert said(base) == [] and said(capture("alike", usual)) == []
+    (why,) = said(capture("leak", usual | {"MLX_ENABLE_TF32": "0"}))
+    assert "MLX_ENABLE_TF32=0 (None)" in why
+    wanted = {"MLX_ENABLE_TF32": "0"}  # an arm that asks for it by name may have it
+    assert said(capture("asked", usual | wanted, asked=wanted)) == []
+    assert "no record" in said(capture("old"))[0]
+    (why,) = said(capture("ssd", usual, table="ssd-rows"))
     assert "n-gram table was in ['ssd-rows']" in why
 
 
@@ -789,7 +792,7 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
     a.level = "change"
     with monkeypatch.context() as m:
-        m.setattr(quality, "other_conditions", lambda gq, b, d: [d.name] * (d.name == "again.again"))  # fmt: skip
+        m.setattr(quality, "other_conditions", lambda b, s, ctx: [s.name] * (s.name == "again"))  # fmt: skip
         assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
 
     def short(*args):
@@ -915,10 +918,13 @@ def test_a_fail_of_the_older_reference_is_read_by_hand(capsys):
         assert ("READ THIS FAIL BY HAND" in capsys.readouterr().out) is hand
 
 
-def test_the_short_teacher_keeps_the_name_its_stored_captures_have():
+def test_the_short_teacher_keeps_the_name_its_stored_captures_have(monkeypatch):
     """Its key is what it was before the main paths had a teacher: jobs for it are stored and queued."""
     import hashlib
 
+    monkeypatch.setenv(
+        "MLX_ENABLE_TF32", "0"
+    )  # its import sets it: given back after the test
     from kldcap import qask, teacher
 
     from yunshu_verify import quality_teacher as qt

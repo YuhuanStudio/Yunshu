@@ -30,7 +30,7 @@ def shards(suite: str) -> int:
 
 
 def root(ctx: Ctx, suite: str) -> Path:
-    from kldcap import qask, qplan, teacher
+    from kldcap import qask, qplan
 
     from . import quality
 
@@ -44,7 +44,8 @@ def root(ctx: Ctx, suite: str) -> Path:
     else:  # what of the plan it reads; the paths of the arms may change without a new teacher
         used = (qplan.canonical, qplan.reference_requests, qplan.shard)
         key += [ctx.corpus_sha, *map(inspect.getsource, used), shards(suite)]
-    source = Path(teacher.__file__)
+    # by its path, never by import: the module sets MLX_ENABLE_TF32=0 for its own process, and gpuq hands this process's environment to every job
+    source = Path(qplan.__file__).with_name("teacher.py")
     h = hashlib.sha256(json.dumps(key).encode())
     for f in (source, source.with_name("capture.py"), source.with_name("exactgdn.py")):
         h.update(f.read_bytes())

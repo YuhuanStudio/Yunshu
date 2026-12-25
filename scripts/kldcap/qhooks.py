@@ -165,9 +165,25 @@ class Recorder:
                 tmp.write_text(json.dumps(self.engage))
                 tmp.rename(self.outdir / "_engage.json")
 
+    def note_switches(self) -> None:
+        """``_env.json``: every variable that can change the arithmetic, as this server has it once a prompt has run (its load sets some itself)."""
+        f = self.outdir / "_env.json"
+        got = {
+            k: v
+            for k, v in sorted(os.environ.items())
+            if k.startswith(("YUNSHU_", "MLX_", "METAL_", "MTL_", "AGX_"))
+            and not any(x in k for x in ("TOKEN", "KEY", "SECRET", "PASSWORD"))
+        }
+        if not f.is_file():
+            f.write_text(json.dumps(got, indent=1))
+        # gpuq adds fields of its own to the JSON files of a finished job
+        elif {k: v for k, v in json.loads(f.read_text()).items() if k.isupper()} != got:
+            raise RuntimeError("the capture servers of one arm had other switches")
+
     def write(self, path: str, wid: str, parts: dict) -> None:
         """``parts[variant]``: dict of lists (pos, ids, lp, next, tokens, width)."""
         self.note_counters()
+        self.note_switches()
         for v, p in parts.items():
             d = self.outdir / v / path
             d.mkdir(parents=True, exist_ok=True)

@@ -957,9 +957,14 @@ point is 2 x 0.01² = 0.0002. For scale: this gate's tool prompts can tell 3 to 
 rows are captured twice for every candidate, and the report puts the distance between these two beside that of the candidate. If the two captures of the base are identical and the candidate is not, it is the change. The verdict on the
 path is still the error times 1.6 and the margin.
 
-Such rows also give other numbers when the job's pages do not all stay in memory. `de5f92db2` captured beside the production model (18 GB of its pages swapped) differs from the same commit in a test window in every row, and no nearer or
-further from the teacher (KLD 0.0117 and 0.0119 beside production, 0.0120 to 0.0123 in a window). Single rows do not: 216,575 prefill positions captured both ways are identical. Why is not known; the n-gram table was in memory in both.
-So the tool refuses to compare arms whose concurrent rows were captured with and without that shortage, and arms whose n-gram table lay in different places. On Qwen4-35B-A3B `--mem-gb 70` makes a capture wait for a test window.
+### A capture server computes like the installed one
+
+It starts from the environment launchd gives the installed server (`yunshu_cli.service.launch_env`), not from that of the shell or the tool. Every `YUNSHU_*`, `MLX_*`, `METAL_*`, `MTL_*` and `AGX_*` variable the server has once a prompt
+has run is written to `_env.json` beside the records, and arms whose servers had other values are refused unless an arm asks for the value by name. The same goes for the place of Qwen4's n-gram table.
+
+**Captures before this are void as production's arithmetic.** From 2026-12-24 09:43 to 2026-12-25 (short, busy and handover captures from 12-23 14:02) every capture server ran with `MLX_ENABLE_TF32=0`. The exact teacher needs that; the tool
+imported the teacher's module and handed its own environment on. The arms compared with each other had the same value, so what was equal is equal, but the numbers in this chapter marked with those dates (neutral arms, planted losses, caps, the
+anchor's table) are not those of the installed server and are being measured again.
 
 ### Every number must be there
 
