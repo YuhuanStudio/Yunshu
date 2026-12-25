@@ -193,10 +193,10 @@ async def lower_title_request(body: dict[str, Any]) -> None:
     info = current_request_info.get()
     if (
         not isinstance(info, RequestInfo)
-        or POLICY.is_background(info.scheduling_priority)
+        or info.work.background
         or not title_request(body)
     ):
         return
-    info.lower_to_background("opencode_title")
+    info.work.lower("opencode_title")
     await asyncio.sleep(POLICY.TITLE_GRACE_S)
     info.queue_position, info.queue_est_wait_ms = queue_snapshot(info)

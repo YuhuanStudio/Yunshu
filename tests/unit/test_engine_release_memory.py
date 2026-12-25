@@ -22,7 +22,7 @@ def _small_dir(name: str) -> Path:
 
 
 MODELS = [
-    Path(os.environ.get("YUNSHU_REL_A", str(_small_dir("Qwen3.5-2B-MLX-bf16")))),
+    Path(os.environ.get("YUNSHU_REL_A", str(_small_dir("tiny/qwen35")))),
     Path(os.environ.get("YUNSHU_REL_B", str(_small_dir("Qwen3.5-0.8B-MLX-bf16")))),
 ]
 pytestmark = pytest.mark.skipif(

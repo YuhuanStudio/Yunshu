@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import quality_teacher
+from . import quality_hand, quality_teacher
 from .gpuq import InfraError
 
 if TYPE_CHECKING:
@@ -34,18 +34,31 @@ def teacher_root(ctx: Ctx) -> Path:
     return quality_teacher.root(ctx, "short")
 
 
+def places(directory: Path) -> list[Path]:
+    """Every directory of the suite's captures of an arm."""
+    from kldcap import qbusy
+
+    short = beside(directory)
+    return [short, qbusy.beside(short), quality_hand.beside(directory)]
+
+
 def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
     """Submit what is missing: the teacher of the conversations (once per checkpoint) and three servers per arm."""
     from . import quality
 
     qask, _ = modules()
     quality_teacher.ensure(ctx, "short")
-    asked = [(s, beside(s.dir(ctx)), tuple(qask.GROUPS)) for s in specs]
+    quality_hand.ensure(ctx, specs)
+    from kldcap import qbusy
+
+    asked = [(s, beside(s.dir(ctx)), qask.GROUPS) for s in specs]
+    asked += [
+        (s, qbusy.beside(beside(s.dir(ctx))), {qbusy.SERVER: qbusy.GROUPS})
+        for s in specs
+    ]
     for spec, root, servers in asked:
         for server in servers:
-            if quality._done(
-                root / server, server, "0of1", ("id",), qask.GROUPS[server]
-            ):
+            if quality._done(root / server, server, "0of1", ("id",), servers[server]):
                 continue
             quality.submit_once(
                 ctx,
@@ -95,7 +108,9 @@ def judge(ref_root: Path, dirs: dict[str, Path], boot: int) -> dict:
 def busy(directory: Path) -> dict:
     """What the busy server went through. ``pending_write``: prompts served
     from a checkpoint whose disk write had not finished. A tree without such a counter reads 0."""
-    f = directory / "I" / "_engage.json"
+    from kldcap import qbusy
+
+    f = qbusy.beside(directory) / qbusy.SERVER / "_engage.json"
     if not f.is_file():
         raise InfraError(f"no record of what the busy server did: {f}")
     d = json.loads(f.read_text())
@@ -103,7 +118,7 @@ def busy(directory: Path) -> dict:
         k: n for k, n in (d.get("yunshu_counters") or {}).items() if isinstance(n, int)
     }
     return dict(
-        cancelled=counts.get("cancel", 0),
+        cancelled=d.get("removed_in_reply", 0) + d.get("removed_in_prompt", 0),
         evicted=d.get("ram_evictions", 0),
         pending_write=counts.get("apc_lookup_served_inflight", 0),
     )
@@ -173,7 +188,7 @@ def lines(doc: dict) -> list[str]:
             )
         b = doc["busy"][arm]
         out.append(
-            f"  busy server: {b['cancelled']} requests cancelled, {b['evicted']} checkpoints evicted, {b['pending_write']} served from a write still queued"
+            f"  busy server: {b['cancelled']} rows dropped in the middle, {b['evicted']} checkpoints evicted, {b['pending_write']} served from a write still queued"
         )
     t = doc["teacher"]
     out.append(
@@ -220,17 +235,23 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
     bad = quality.collect(ctx)
     dirs = {s.name: beside(s.dir(ctx)) for s in arms}
     if not bad:
-        bad, _ = quality.capture_health(ctx.gq, [teacher_root(ctx), *dirs.values()])
+        bad, _ = quality.capture_health(
+            ctx.gq, [teacher_root(ctx), *(p for s in arms for p in places(s.dir(ctx)))]
+        )
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]
-    refused = 0
+    from kldcap import qjudge
+
+    refused = compared = 0
+    long_ref = qjudge.load_ref(quality_teacher.ensure(ctx, "main"))
     for name in ("again", "n-ulp1"):
         doc = judge(
             teacher_root(ctx), {"base": dirs["base"], "cand": dirs[name]}, a.boot
         )
         print(f"{name} against the base ({ctx.model.name}, {a.base})")
         for p, x in doc["paths"].items():
+            compared += 1
             refused += x["verdict"] != "PASS"
             k, t1 = (x["cmp"]["cells"].get(c) for c in ("kld", "top1"))
             kld = max(x["cmp"]["base"]["kld"], 1e-12)
@@ -246,8 +267,33 @@ def calibrate(a, ctx: Ctx, base: ArmSpec) -> int:
                 + f"  {'identical' if x['cmp']['identical'] else ''} {x['verdict']} {x['reason']}"
             )
         print("\n".join(lines(doc)))
-    print(f"{refused} comparisons of sound arms did not PASS")
-    return quality.EXIT["PASS" if not refused else "INCONCLUSIVE"]
+        # the handover cell of the same arms: its rule for single replies was set on other captures, so these are its test
+        hand = quality_hand.judge(
+            long_ref,
+            {
+                n: s.dir(ctx)
+                for n, s in (
+                    ("base", arms[0]),
+                    ("cand", next(s for s in arms if s.name == name)),
+                )
+            },
+            a.boot,
+        )
+        for p, x in hand["paths"].items():
+            compared += 1
+            refused += x["verdict"] != "PASS"
+            print(
+                f"  {p:22} n {x['cmp']['tokens']:6d}  t {x['judged']['t']:5.2f}  {x['verdict']} {x['reason']}"
+            )
+        print("\n".join(quality_hand.lines(hand)))
+    replies, false = quality_hand.false_alarms(long_ref, [s.dir(ctx) for s in arms])
+    print(
+        f"handover, single replies of {len(arms)} sound arms: {replies} judged, {len(false)} called broken"
+        + (": " + ", ".join(false) if false else "")
+    )
+    refused += len(false)
+    print(f"{refused} comparisons of sound arms did not PASS, {compared} made")
+    return quality.EXIT["PASS" if compared and not refused else "INCONCLUSIVE"]
 
 
 def alone(a, ctx: Ctx, specs: list[ArmSpec]) -> int:
@@ -261,7 +307,9 @@ def alone(a, ctx: Ctx, specs: list[ArmSpec]) -> int:
     dirs = {s.name: beside(s.dir(ctx)) for s in specs}
     bad = quality.collect(ctx)
     if not bad:
-        bad, _ = quality.capture_health(ctx.gq, [teacher_root(ctx), *dirs.values()])
+        bad, _ = quality.capture_health(
+            ctx.gq, [teacher_root(ctx), *(p for s in specs for p in places(s.dir(ctx)))]
+        )
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]

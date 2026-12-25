@@ -20,20 +20,19 @@ import mlx.core as mx
 
 from . import (
     answer_now,
-    engagement,
     next_turn,
 )
 from .engine_media import _request_temp_files
 from .exceptions import EngineStoppedError
 from .memory_admission import (
-    BackgroundYieldedError,
     MemoryAdmissionError,
     memory_limit_error,
     metal_oom_refusal,
     refusal_text,
 )
 from .request import RequestOutput
-from .serving.work_scheduler import POLICY
+from .request_tracker import current_actor
+from .serving.work_scheduler import event_background
 
 logger = logging.getLogger("yunshu_engine.engine")
 
@@ -181,7 +180,6 @@ class GenerateMixin:
     _default_enable_thinking: Callable[..., Any]
     _raw_prompt_text: Callable[..., Any]
     _request_template_extra: Callable[..., Any]
-    _track_pipeline: Callable[..., Any]
     _check_request_supported: Callable[..., Any]
     _settle_rehearsal_early: Callable[..., Any]
     _runner_kwargs: Callable[..., Any]
@@ -327,7 +325,7 @@ class GenerateMixin:
 
         if settings.get("YUNSHU_ORPHAN_GRACE_SECONDS") <= 0:
             return None
-        if POLICY.is_background(getattr(cancel_event, "scheduling_priority", 0)):
+        if event_background(cancel_event):
             # an interactive retry must not wait for a row that pauses for it
             params = {**params, "class": "background"}
         return orphan_adoption.request_key(self.model_name, messages, params)
@@ -351,31 +349,7 @@ class GenerateMixin:
             if orphan_key is _UNSET
             else orphan_key
         )
-        if getattr(cancel_event, "whole_reply", False) and POLICY.is_background(
-            getattr(cancel_event, "scheduling_priority", 0)
-        ):
-            return self._whole_background_reply(msgs, cancel_event, key, kwargs)
         return self._adoptable_stream(msgs, cancel_event, key, kwargs)
-
-    async def _whole_background_reply(
-        self, msgs, cancel_event, key, kwargs: dict
-    ) -> AsyncIterator[RequestOutput]:
-        """A background reply its client gets in one piece: nothing leaves before it is complete, so a run that gave its
-        memory to an interactive request starts again and the client (and its token account) sees one reply."""
-        while True:
-            outs: list[RequestOutput] = []
-            async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
-                self._adoptable_stream(msgs, cancel_event, key, kwargs)
-            ) as stream:
-                async for out in stream:
-                    outs.append(out)
-            failure = memory_limit_error(str(outs[-1].error or "")) if outs else None
-            if not isinstance(failure, BackgroundYieldedError):
-                break
-            engagement.count("background_reply_restarted")
-            self._num_requests_processed -= 1  # still the same request
-        for out in outs:
-            yield out
 
     async def _adoptable_stream(
         self, msgs, cancel_event, key, kwargs: dict
@@ -386,6 +360,19 @@ class GenerateMixin:
             return self._generate_stream_impl(
                 messages=msgs, cancel_event=real_cancel, **kwargs
             )
+
+        # a side call (title, suggestion: background, or kept out of the prefix cache) is not the conversation's
+        # next turn: it ends nobody's parked reply
+        side = event_background(cancel_event) or not getattr(
+            cancel_event, "cache_store", True
+        )
+
+        # whose conversation this is, read now: an orphan is detached after the request's context is gone
+        owner = (
+            current_actor.get(),
+            kwargs.get("lora_adapter"),
+            kwargs.get("cache_salt"),
+        )
 
         async with contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
             orphan_adoption.run(
@@ -398,6 +385,11 @@ class GenerateMixin:
                 parts=(lambda: orphan_adoption.key_parts(self.model_name, msgs, kwargs))
                 if key
                 else None,
+                history=None
+                if side
+                else (
+                    lambda: orphan_adoption.history_of(self.model_name, msgs, *owner)
+                ),
             )
         ) as stream:
             # Every request counts exactly once, however it ends (finished, error,
@@ -448,7 +440,7 @@ class GenerateMixin:
         if cancel_event is None:
             cancel_event = threading.Event()
 
-        # Extract images/audio once, reuse for both pipeline and generation.
+        # Extract images/audio once, reuse for the checks and the generation.
         # Per-request identity-based temp tracking (see generate()): avoids the
         # positional-offset race that deleted concurrent/n>1 requests' files.
         _req_temp_files: list[str] = []
@@ -470,7 +462,6 @@ class GenerateMixin:
                     constrained=constrains_initial_output(kwargs.get("json_schema")),
                 ),
             )
-            self._track_pipeline(kwargs, messages, image_paths, audio_paths)
             self._check_request_supported(image_paths, audio_paths, kwargs, videos)
             _raw_text = self._raw_prompt_text(messages, kwargs)
             await self._settle_rehearsal_early(

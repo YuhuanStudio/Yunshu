@@ -26,14 +26,14 @@ def test_empty_prompt_refusal_is_counted():
 
 
 def test_idle_trim_is_counted(monkeypatch):
-    from yunshu_engine import idle_memory, mlx_executor
+    from yunshu_engine import footprint_sampler, idle_memory, mlx_executor
     from yunshu_engine.kernels import buffer_cache
 
     monkeypatch.setattr(buffer_cache, "clear_restore_buffers", lambda: None)
     monkeypatch.setattr(idle_memory.gc, "collect", lambda: None)
     monkeypatch.setattr(idle_memory, "_gib", lambda: (1, 0))
     monkeypatch.setattr(mlx_executor, "sync_and_clear_cache", lambda: None)
-    monkeypatch.setattr(idle_memory, "_trim_host_allocator", lambda: 0)
+    monkeypatch.setattr(footprint_sampler, "return_freed_heap", lambda: 0)
     engagement.reset()
     idle_memory._trim()
     assert _count("idle_memory_return") == 1

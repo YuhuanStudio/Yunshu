@@ -28,8 +28,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 
-from yunshu_engine.request_tracker import current_priority
-from yunshu_engine.serving.work_scheduler import POLICY, PRESENCE
+from yunshu_engine.serving.one_at_a_time import OneAtATime
+from yunshu_engine.serving.work_scheduler import WorkClass
 
 from ..auth_guard import actor as _actor
 from ..auth_guard import check_permission as _check_permission
@@ -115,14 +115,8 @@ class VideoStore:
     def __init__(self, root: str | None = None) -> None:
         self._jobs: dict[str, VideoJob] = {}
         self._root = root
-        self._lock: asyncio.Lock | None = None
+        self.lock = OneAtATime()
         self._swept = False
-
-    @property
-    def lock(self) -> asyncio.Lock:
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        return self._lock
 
     def root(self) -> str:
         if self._root is None:
@@ -221,16 +215,22 @@ def _select_video_engine(registry: EngineRegistry, manager, model: str):
     return first if (first is not None and not registered) else None
 
 
+@contextlib.asynccontextmanager
+async def _served(work: WorkClass):
+    with work.served():
+        yield
+
+
 async def _run(
     job: VideoJob, engine, store: VideoStore, width: int, height: int
 ) -> None:
     from yunshu_engine.request_tracker import get_request_tracker
 
     tracker = get_request_tracker()
-    # the clip outlives its HTTP request; a background one is not work others must yield to
-    held = None if POLICY.is_background(current_priority.get()) else PRESENCE.enter()
+    work = getattr(job.cancel_event, "work", None) or WorkClass()
     try:
-        async with store.lock:  # one clip at a time
+        # the clip outlives its HTTP request: it is served until it is made; one clip at a time
+        async with _served(work), store.lock:
             if job.cancel_event is not None and job.cancel_event.is_set():
                 raise asyncio.CancelledError("cancelled before start")
             job.status = "in_progress"
@@ -273,8 +273,6 @@ async def _run(
         job.status = "failed"
         job.error = {"code": "generation_failed", "message": "Video generation failed."}
     finally:
-        if held is not None:
-            held.leave()
         with contextlib.suppress(Exception):
             tracker.unregister(job.id)
 

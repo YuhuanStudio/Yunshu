@@ -68,6 +68,8 @@ def test_flash_next_overrides_only_what_differs():
         "_commit_window",
         "__init__",
         "join",
+        "take",
+        "_open_copy_rows",
         "leave",
         "step",
         "_step_rows",

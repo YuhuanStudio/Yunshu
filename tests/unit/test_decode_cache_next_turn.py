@@ -111,6 +111,7 @@ def _runner():
 
     r = BatchRunner.__new__(BatchRunner)
     r._lock, r._pending, r._executor = threading.Lock(), [], None
+    r.driver = r._background_driver = None
     return r
 
 
@@ -161,6 +162,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
     row = SimpleNamespace(
         req=SimpleNamespace(
             ids=[1, 2, 3, 4],
+            key_ids=None,
             handle=_job([1, 2, 3, 4], [10, 11, 12]),
             cache_store=True,
             use_apc=True,
@@ -173,6 +175,7 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
         salt=5,
         finished=True,
         faulted=False,
+        broken=False,
         slot=None,
         hslot=None,
         drafting=False,
@@ -186,6 +189,8 @@ def test_round_driver_last_finished_row_defers_its_reply_cache():
     drv.rows, drv.head, drv.dflash = [], None, None
     drv._lazy_ids, drv._pending_heads = {}, {}
     drv.finish_hook = runner._driver_store_decode
+    drv.recovery = SimpleNamespace(room=0, late=None)
+    drv._lazy_ids, drv._pending_heads = {}, {}
     drv._release([row])
     assert runner._decode_pending_job() is row.req.handle  # held, not stored yet
     assert coord.calls == []
@@ -238,7 +243,12 @@ def test_int8_row_reply_cache_is_not_held_for_the_follow_up():
     job.driver = SimpleNamespace(kv_format="int8", dflash=None)
     row = SimpleNamespace(
         req=SimpleNamespace(
-            ids=[1, 2, 3, 4], handle=job, cache_store=True, use_apc=True, max_tokens=9
+            ids=[1, 2, 3, 4],
+            key_ids=None,
+            handle=job,
+            cache_store=True,
+            use_apc=True,
+            max_tokens=9,
         ),
         apc=coord,
         cache=[_KV(6)],

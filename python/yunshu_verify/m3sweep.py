@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from . import REPO_ROOT, paths
+from .runner import NOTHING, tally, tally_line
 
 MODELS = paths.MODELS_PRIMARY
 BUILD = paths.M3SWEEP
@@ -377,10 +378,13 @@ def run(commit="HEAD", only=None, results=None, dry_run=False) -> int:
         overall = "FAIL"
     elif "INFRA" in statuses:
         overall = "INFRA"
-    else:
+    elif "PASS" in statuses:
         overall = "PASS"
+    else:
+        overall = NOTHING
     v = {
-        "verdict": overall if overall in ("PASS", "INFRA") else "FAIL",
+        "verdict": overall if overall in ("PASS", "INFRA", NOTHING) else "FAIL",
+        "counts": tally(statuses),
         "sha": sha,
         "jobs": {
             k: {"label": f"m3run-{sha[:7]}-{k}", "status": s, "problems": p}
@@ -393,6 +397,7 @@ def run(commit="HEAD", only=None, results=None, dry_run=False) -> int:
     (outdir / "verdict.json").write_text(json.dumps(v, indent=1))
     store_run(results or None, sha, started, results_by_key, timing, overall, only)
     print(f"m3sweep {sha[:7]}: {v['verdict']}  ({outdir / 'verdict.json'})")
+    print(f"  {tally_line(statuses, 'keys')}")
     for g, info in v["known_gaps"].items():
         print(f"  known gap {g}: {info['what']} {info['jobs']}")
     for k, info in v["jobs"].items():
@@ -436,7 +441,7 @@ def store_run(results, sha, started, results_by_key, timing, overall, only) -> N
         run_id, cov.evaluate_repo(manifest.build()), by_cell
     ):
         store.append(run_id, e)
-    verdict = overall if overall in ("PASS", "INFRA", "NOT_RUN") else "FAIL"
+    verdict = overall if overall in ("PASS", "INFRA", "NOT_RUN", NOTHING) else "FAIL"
     store.append(
         run_id,
         runner.run_event(run_id, "m3", "m3", started, ended=time.time(), verdict=verdict,
