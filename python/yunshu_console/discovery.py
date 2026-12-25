@@ -49,11 +49,26 @@ GPUQ_JOB_ENV = "GPUQ_JOB_ID"
 
 def _is_gpuq_job(proc) -> bool:
     """True when the process runs under a gpuq job, or when its environment cannot be read: an
-    engine the console cannot inspect is skipped rather than polled (fails closed)."""
+    engine the console cannot inspect is skipped rather than polled (fails closed).
+
+    A job's script may start its engine with a cleaned environment, so its parents are asked too: on 2026-12-25 the
+    console followed such an engine, which refused the person's admin key. A parent that cannot be read says nothing."""
     try:
-        return GPUQ_JOB_ENV in proc.environ()
+        if GPUQ_JOB_ENV in proc.environ():
+            return True
     except Exception:  # psutil.Error, OSError, or a platform without environ()
         return True
+    try:
+        parents = proc.parents()
+    except Exception:
+        return False
+    for parent in parents:
+        try:
+            if GPUQ_JOB_ENV in parent.environ():
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def listeners() -> list[tuple[int, int, str]]:
