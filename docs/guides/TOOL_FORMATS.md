@@ -17,6 +17,13 @@ retain the existing unconstrained fallback (a parsed call is not a strict-schema
 New families without locally available checkpoints are tested with fixtures, not claimed
 as real-model validated.
 
+Without thinking a model sometimes answers a question that needs a tool in plain text. Two ways are dependable:
+thinking on, or `tool_choice: "required"` when the client knows that a call is needed (it then always calls).
+Qwen4-35B-A3B, one short question with one tool, 64 answers cold and 64 after a restored prefix (2026-12-25):
+128 of 128 with either, 64 + 57 with thinking off. A longer system line (63 + 57) or tool description (58 + 38) did not
+help. Over 160 prompts that need a tool, thinking off, it made no call in 10.5 % of the answers; exact float32
+arithmetic made none in 10.0 %, so this is the model, not the engine's precision.
+
 ```json
 {
   "response_format": {

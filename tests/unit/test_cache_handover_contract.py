@@ -522,7 +522,7 @@ def anchor_views(env, long):
 
 
 def replay_block(env, live):
-    """The prompt-end replay block (dense and Flash-Next layers): kept from one row, written into two later ones."""
+    """The prompt-end replay block: kept from one row, written into two later ones."""
     if any(
         type(c) not in (ArraysCache, KVCache, *apm._extra_defer_types()) for c in live
     ):
@@ -655,7 +655,7 @@ DECLINES: dict[str, set[str]] = {
     "merge_rows": _only("arrays"),
     "warm_demotion": NESTED,
     "anchor_views": _only(*PLAIN, "qsa", "qsa-spare"),
-    "replay_block": _only(*PLAIN, "arrays", "qsa", "qsa-spare", *HYBRID),
+    "replay_block": _only(*PLAIN, "arrays", "hybrid", "hybrid-spare"),
     "quantized_join": _only(*PLAIN),
     "quantized_join_q4": _only(*PLAIN),
     "int8_resume": _only(*INT8),

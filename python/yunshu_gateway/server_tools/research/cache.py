@@ -6,6 +6,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from urllib.parse import urlsplit, urlunsplit
 
+from yunshu_engine.request_tracker import may_keep
+
 from ..webfetch import FetchResult
 
 
@@ -36,6 +38,8 @@ class PageCache:
         return row.value
 
     def put(self, url: str, value: FetchResult, ttl: float = 900) -> None:
+        if not may_keep():
+            return
         key = normalized_url(url)
         fields = [
             value.text,
