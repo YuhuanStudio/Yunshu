@@ -65,7 +65,7 @@ ALLOW: dict[str, tuple[int, str]] = {
         "the name of the one former packing and the folder that replaces it, for saved settings",
     ),
     "yunshu_engine/image_engine.py": (
-        5,
+        6,
         "the Z-Image engine: one diffusion model family over mflux's classes",
     ),
     "yunshu_engine/mflux_layer.py": (

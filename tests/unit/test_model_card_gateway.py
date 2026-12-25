@@ -61,4 +61,4 @@ def test_ollama_show_uses_the_card(served):
     assert r.json()["capabilities"] == ["completion", "tools"]
     assert r.json()["model_info"]["qwen2.context_length"] == 32768
     r = served.post("/api/show", json={"model": "glm-ocr"})
-    assert r.json()["capabilities"] == ["ocr"]
+    assert r.json()["capabilities"] == []

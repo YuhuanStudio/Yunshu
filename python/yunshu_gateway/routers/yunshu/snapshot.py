@@ -9,6 +9,7 @@ import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from yunshu_engine import model_offer
 from yunshu_engine.model_discovery import model_type_of
 from yunshu_engine.model_manager import ModelType, model_kind
 from yunshu_engine.request_tracker import get_request_tracker
@@ -147,7 +148,7 @@ def _activity_by_model(
 
 
 def _identity_of(
-    model_id: str, path: str | None, model_type: ModelType | None
+    model_id: str, path: str | None, model_type: ModelType | None, kept: Any = None
 ) -> dict[str, Any]:
     """The human identity of a model for the console: display name, developer, family, parameters, quantisation and
     the modalities the checkpoint takes in and gives out (a card derived from config.json, cached per checkpoint)."""
@@ -197,7 +198,12 @@ def _models(
             if e.model_id in (left_out or {}):
                 continue
             ka = manager.effective_keep_alive(e)
-            who = _identity_of(e.model_id, getattr(e, "model_path", None), e.model_type)
+            who = _identity_of(
+                e.model_id,
+                getattr(e, "model_path", None),
+                e.model_type,
+                model_offer.kept_card(manager, e.model_id),
+            )
             kind = model_kind(e.model_type, e.engine if e.is_loaded else None)
             card_kind = who.pop("card_kind", None)
             if kind in ("llm", "vlm") and card_kind in ("embedding", "reranker"):

@@ -15,7 +15,7 @@ import logging
 import struct
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -252,6 +252,27 @@ class Lists:
 
     left_out: dict[str, tuple[str, str]]
     unknown: frozenset[str]
+    #: ``model_id`` -> the card's part that is read from disk (``model_card.static_card``)
+    cards: dict[str, Any] = field(default_factory=dict)
+
+
+def _cards(entries: list[Any]) -> dict[str, Any]:
+    from .model_card import ModelCard, static_card
+
+    cards: dict[str, Any] = {}
+    for e in entries:
+        try:
+            cards[e.model_id] = static_card(
+                e.model_path,
+                model_id=e.model_id,
+                model_type_name=e.model_type.name if e.model_type else None,
+            )
+        except Exception:  # noqa: BLE001 - one unreadable checkpoint never empties the list
+            logger.debug("no card for %s", e.model_path, exc_info=True)
+            cards[e.model_id] = ModelCard(
+                id=e.model_id, display_name=e.model_id, kind="chat"
+            )
+    return cards
 
 
 def _compute(entries: list[Any]) -> Lists:
@@ -263,6 +284,7 @@ def _compute(entries: list[Any]) -> Lists:
             for e in entries
             if e.model_id not in out and unrecognised(e.model_path)
         ),
+        _cards(entries),
     )
 
 
@@ -329,10 +351,24 @@ async def lists(manager: Any, *, fresh: bool = False) -> Lists:
                 await asyncio.shield(task)
         elif fresh:
             await asyncio.wait({task}, timeout=kept.fresh_wait_s)
+    if kept.value is not None and any(
+        e.model_id not in kept.value.cards for e in entries
+    ):  # a model registered since: its card is waited for, a bounded time
+        await asyncio.wait({kept.refresh(entries, key)}, timeout=kept.fresh_wait_s)
     value = kept.value or Lists({}, frozenset())
     held = {e.model_id for e in entries if _busy(e)}
     if not held & value.left_out.keys():
         return value
     return Lists(
-        {k: v for k, v in value.left_out.items() if k not in held}, value.unknown
+        {k: v for k, v in value.left_out.items() if k not in held},
+        value.unknown,
+        value.cards,
+    )
+
+
+def kept_card(manager: Any, model_id: str) -> Any:
+    """The kept disk part of one model's card, or None; never reads anything."""
+    kept: _Kept | None = getattr(manager, "_offer_lists", None)
+    return (
+        None if kept is None or kept.value is None else kept.value.cards.get(model_id)
     )

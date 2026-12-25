@@ -87,4 +87,4 @@ def test_models_route_size(monkeypatch):
     )
     entry = SimpleNamespace(estimated_bytes=TOTAL, is_loaded=False, engine=None)
     item = models._model_payload(Card(), entry, True)
-    assert item["size_gb"] == 128.0 and item["size_bytes"] == TOTAL
+    assert item["yunshu"]["size_gb"] == 128.0 and item["yunshu"]["size_bytes"] == TOTAL

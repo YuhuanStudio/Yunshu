@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from fastapi import HTTPException
 
+from yunshu_engine.context_budget import TemplateRefusalError
 from yunshu_engine.output_limits import SOURCE_REQUEST, default_source
 
 from .. import stored_responses
@@ -1191,9 +1192,12 @@ def abort_frames(enc, exc: Exception) -> list[bytes]:
             else "Insufficient GPU memory",
         )
     else:
+        refused = isinstance(exc, TemplateRefusalError)
         events = enc.abort(
-            "server_error",
-            str(exc) if isinstance(exc, EngineStreamError) else "Internal server error",
+            "invalid_request_error" if refused else "server_error",
+            str(exc)
+            if refused or isinstance(exc, EngineStreamError)
+            else "Internal server error",
         )
     return [to_sse(d).encode("utf-8") for d in events] + [b"data: [DONE]\n\n"]
 

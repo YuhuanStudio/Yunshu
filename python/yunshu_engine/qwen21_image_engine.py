@@ -197,6 +197,12 @@ class Qwen21ImageEngine(ImageGenEngine):
     modality = "image"
     default_steps = DEFAULT_STEPS
     supports_mask = True
+    supports_transparency = True
+    max_references = MAX_REFERENCES
+    supports_control = True
+    supports_lora = True
+    control_family = "qwen"
+    supports_streaming = False
 
     def __init__(
         self,

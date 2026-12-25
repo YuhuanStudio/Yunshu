@@ -129,12 +129,22 @@ class ImageGenEngine(ModalityEngine):
     modality = "image"
     #: ``/v1/images/edits`` takes a ``mask``
     supports_mask = True
-    #: denoise steps a request without ``num_inference_steps`` gets
+    #: background="transparent" gives an alpha channel
+    supports_transparency = False
+    #: pictures an edit takes
+    max_references = 1
+    supports_control = True
+    supports_lora = True
+    supports_streaming = True
+    #: classifier-free guidance and a negative prompt change the picture
+    supports_guidance = False
+    #: denoise steps a request without ``num_inference_steps`` gets (Z-Image Turbo: 4; Qwen-Image-2.1: 40, Turbo 8)
     default_steps = 4
     #: the largest side with a good picture: the model card's 512 x 512 to 2048 x 2048 (far beyond, mostly noise)
     max_side = 2048
     turbo = True
-    supports_guidance = False
+    #: which family's ControlNet weights (the file name says it)
+    control_family = "z-image"
 
     def __init__(self, model_path: str, config: EngineConfig | None = None) -> None:
         super().__init__(model_path)

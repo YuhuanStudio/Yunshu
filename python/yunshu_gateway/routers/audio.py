@@ -23,6 +23,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
 from yunshu_engine import settings
+from yunshu_engine.media_facts import translates
 from yunshu_engine.tts_engine import list_voices as _engine_list_voices
 
 from ..large_body import LargeBodyRoute
@@ -1125,7 +1126,7 @@ async def create_translation(
     # Gate on a translate-capable (Whisper-family) model — task="translate" is a Whisper
     # feature. Detect via the loaded model path / requested id.
     _mname = (getattr(asr_engine, "_model_path", "") or "").lower()
-    if "whisper" not in _mname and "whisper" not in (model or "").lower():
+    if not (translates(_mname) or translates(model or "")):
         raise HTTPException(
             status_code=501,
             detail=(
