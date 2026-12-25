@@ -44,6 +44,7 @@ from . import (
     hit_stages,
     media_keys,
     media_probe,
+    prompt_ids,
     settings,
     token_prefix,
 )
@@ -1804,6 +1805,7 @@ class BatchRunner(SliceHost):
                 )
                 self._emit(job, _DONE)
         if not self._driver_jobs:
+            prompt_ids.forget_others(())
             return
         events: list = []
         stepped: list = []
@@ -1835,6 +1837,7 @@ class BatchRunner(SliceHost):
         self._deliver(events)
         for driver in stepped:
             self._fail_rows(driver)  # behind the tokens the same step had sent
+        prompt_ids.forget_others(j.ids for j in self._driver_jobs.values())
 
     def _note_standing(self, driver: Any, stands: bool) -> None:
         """The time a row stands still for others is no speed of its own (``RunStats.stood_s``)."""
