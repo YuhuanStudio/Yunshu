@@ -116,8 +116,9 @@ def parser() -> argparse.ArgumentParser:
 def run(args: argparse.Namespace) -> None:
     import uvicorn
 
+    from yunshu_common import signal_sender
     from yunshu_common.keys import KeyFileReader
-    from yunshu_engine import settings
+    from yunshu_engine import paths, settings
 
     if args.config:
         settings.set_override(
@@ -157,6 +158,11 @@ def run(args: argparse.Namespace) -> None:
     drain = max(0, math.ceil(float(settings.get("YUNSHU_CONSOLE_DRAIN_TIMEOUT"))))
 
     class Server(uvicorn.Server):
+        async def startup(self, *a: Any, **kw: Any) -> None:
+            await super().startup(*a, **kw)
+            # after uvicorn's own handlers, which this one runs after it has written down the sender (B-605)
+            signal_sender.watch(paths.home() / "signal-senders.log")
+
         def handle_exit(self, sig: int, frame: Any) -> None:
             if not self.should_exit:
                 # macOS does not tell Python who sent a signal: say who is young enough to have (B-605)
