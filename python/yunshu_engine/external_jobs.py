@@ -219,6 +219,7 @@ class _Facts:
     promised: int = 0
     active: bool = False
     holding: bool = False
+    growing: bool = False
 
 
 @dataclass
@@ -249,6 +250,7 @@ class ExternalJobs:
         self._term_at: dict[str, float] = {}
         self._came_back = False  # a job was revoked: the user is at work, so grants wait ``regrant_s``
         self._short_since: float | None = None
+        self._growing: set[str] = set()
         self.version = 0  # grows with every change a waiting client may care about
         self._facts = _Facts()
         self._load()
@@ -361,6 +363,10 @@ class ExternalJobs:
         """A job holds memory it was granted, or is being ended for it."""
         return self._facts.holding
 
+    def growing(self) -> bool:
+        """A job took more memory since the last look: the next look comes sooner."""
+        return self._facts.growing
+
     def revoking(self) -> bool:
         with self._lock:
             return any(x.state == REVOKING for x in self._active())
@@ -376,6 +382,7 @@ class ExternalJobs:
             promised=sum(x.promise for x in active),
             active=bool(active),
             holding=any(x.state in (GRANTED, REVOKING) for x in active),
+            growing=any(x.state == GRANTED and x.id in self._growing for x in active),
         )
 
     def revoke_newest(self, reason: str) -> Lease | None:
@@ -407,7 +414,8 @@ class ExternalJobs:
 
     def _protect_host(self, host: Host, now: float) -> None:
         """The Mac runs out of memory and nobody has asked for anything: work that can wait goes before macOS swaps. A job over
-        its declaration at once, any other when the shortage lasts (a program of the user took the memory)."""
+        its declaration goes as soon as it lives on what is kept for the user and for macOS, any other when half of what is
+        kept for macOS is gone for a while (a program of the user took the memory)."""
         holding = [
             x
             for x in self._active()
@@ -415,20 +423,19 @@ class ExternalJobs:
         ]
         if not holding or host.short() <= 0:
             self._short_since = None
-            return
-        if self._short_since is None:
+        elif self._short_since is None:
             self._short_since = now
         if any(x.state == REVOKING for x in self._active()):
             return
         over = [x for x in holding if x.peak > x.bytes * OVERRUN]
-        if over:
+        if over and (self._short_since is not None or host.room() <= 0):
             lease = max(over, key=lambda x: x.peak - x.bytes)
             self._revoke(
                 lease,
                 f"this Mac has no memory left, and the job uses {lease.peak / 2**30:.1f} GiB, "
                 f"{lease.bytes / 2**30:.1f} declared",
             )
-        elif now - self._short_since >= SHORT_S:
+        elif self._short_since is not None and now - self._short_since >= SHORT_S:
             self._revoke(
                 max(holding, key=lambda x: x.granted_at or 0.0),
                 "this Mac has no memory left",
@@ -488,6 +495,10 @@ class ExternalJobs:
             self._end(lease, "revoked" if lease.state == REVOKING else "exited")
             return
         footprint = found.footprint
+        if footprint - found.swapped > lease.used + REVOKE_MIN_BYTES:
+            self._growing.add(lease.id)
+        else:
+            self._growing.discard(lease.id)
         lease.used = footprint - found.swapped
         lease.peak = max(lease.peak, footprint)
         if lease.state == GRANTED and footprint > lease.grant:
@@ -663,6 +674,7 @@ class ExternalJobs:
         lease.used = 0
         lease.stopped = False
         self._term_at.pop(lease.id, None)
+        self._growing.discard(lease.id)
         ended = [x.id for x in self._leases.values() if x.state == ENDED]
         for old in ended[: -self.keep_ended]:
             del self._leases[old]

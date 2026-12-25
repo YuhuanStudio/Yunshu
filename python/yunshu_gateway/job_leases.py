@@ -29,6 +29,8 @@ OWNER = "external-jobs"
 TICK_S = 2.0
 # while a request waits for a job's memory
 REVOKE_TICK_S = 0.25
+# while a job takes memory: one that loads a model grows by 10 GB in a second
+GROW_TICK_S = 0.5
 # background work without progress for this long is reported (lead/DESIGN_WORKSTATION_CORE.md, decision 2)
 LONG_WAIT_S = 3600.0
 REPORT_S = 60.0
@@ -171,7 +173,12 @@ class LeaseLoop:
             quick = PRESENCE.memory_wanted() and self.jobs.holding()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
-                    self._wake.wait(), REVOKE_TICK_S if quick else TICK_S
+                    self._wake.wait(),
+                    REVOKE_TICK_S
+                    if quick
+                    else min(TICK_S, GROW_TICK_S)
+                    if self.jobs.growing()
+                    else TICK_S,
                 )
             self._wake.clear()
             try:

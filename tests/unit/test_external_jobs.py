@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 
 import psutil
 import pytest
@@ -124,6 +125,21 @@ def test_an_overrun_raises_the_grant_to_the_measurement(book, start):
     assert lease.grant >= 64 * MB and lease.peak >= 64 * MB
     assert lease.promise < 1 * MB
     assert lease.public()["peak_bytes"] == lease.peak
+
+
+def test_a_job_that_takes_memory_is_looked_at_sooner(book, start):
+    p, _ = start(SLEEP)
+    lease = book.ask("loads", 1 * GB, p.pid, gpu=False)
+    book.tick(IDLE)
+    book.tick(IDLE)
+    assert not book.growing()
+    seen = book._look()
+    now = {lease.id: replace(seen[lease.id], footprint=600 * MB)}
+    book._look = lambda: now
+    book.tick(IDLE)
+    assert book.growing()
+    book.tick(IDLE)  # as large as before
+    assert not book.growing()
 
 
 def test_chat_stops_a_gpu_job_and_its_grant_still_counts(book, start, clock):
@@ -538,7 +554,10 @@ def test_a_job_over_its_declaration_goes_when_the_mac_runs_out(book, start, cloc
     )  # what counts is who went over, not who came last
     assert first.state == second.state == GRANTED
     book._look = lambda: {}
-    book.tick(_short())
+    full = Host(
+        room=lambda: 0, interactive=False
+    )  # what is kept for macOS is still there
+    book.tick(full)
     assert first.state == "revoking" and second.state == GRANTED
     assert "no memory left" in first.reason and "declared" in first.reason
     greedy.wait(5)
