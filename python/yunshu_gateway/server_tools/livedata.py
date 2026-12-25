@@ -433,6 +433,13 @@ class GoogleNews(SearchProvider):
             },
         )
         _raise_http(r, "Google News")
+        if "<rss" not in r.text[:2000]:
+            raise SearchError(
+                "unavailable",
+                "Google News did not answer with a feed",
+                reason="layout",
+                status=r.status_code,
+            )
         return parse_news(r.text, limit * 2)
 
 

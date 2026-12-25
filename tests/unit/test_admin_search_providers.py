@@ -71,19 +71,15 @@ def test_disabled_provider_leaves_auto_search(monkeypatch):
 
 
 def test_health_is_shown(client, monkeypatch):
-    monkeypatch.setattr(
-        metasearch,
-        "health_snapshot",
-        lambda: {
-            "ddg_html": {
-                "requests": 10,
-                "successes": 7,
-                "success_rate": 0.7,
-                "latency_ms": 812.0,
-                "last_error": "too_many_requests",
-                "backoff_seconds": 120.0,
-            }
-        },
+    monkeypatch.setenv("YUNSHU_WEB_DDG", "1")
+    # the table is keyed by the provider and its key or address, not by the bare name
+    metasearch._health[metasearch._identity(catalog.build_provider("ddg_html"))] = (
+        metasearch.Health(
+            requests=10,
+            successes=7,
+            latency_ms=812.0,
+            last_error="too_many_requests",
+        )
     )
     h = rows(client)["ddg_html"]["health"]
     assert h["success_rate"] == 0.7 and h["last_error"] == "too_many_requests"

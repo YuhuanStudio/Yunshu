@@ -87,5 +87,17 @@ const service: Shape<typeof zh> = {
   "network.bindUnknown": "未上报",
   "network.engineBind": "引擎监听 {host}",
   "network.consoleBind": "控制台监听 {host}",
+  "search.reason.ok": "回应正常",
+  "search.reason.human_check": "要求人机验证：它拒绝自动搜索",
+  "search.reason.rate_limited": "请求过于频繁",
+  "search.reason.cooling_down": "我们暂停中，还要 {s} 秒",
+  "search.reason.timeout": "超时",
+  "search.reason.network": "无法连接",
+  "search.reason.layout": "回应格式改变，读不出结果",
+  "search.reason.http": "服务器返回错误",
+  "search.reason.no_results": "没有结果",
+  "search.lastTest": "最近一次测试：{what}",
+  "search.lastAnswer": "最近一次回应：{what}",
+  "search.ddgNote": "DuckDuckGo 经常拒绝自动搜索。不花钱而较稳的做法是自建 SearXNG；也可以用带密钥的来源。",
 };
 export default service;

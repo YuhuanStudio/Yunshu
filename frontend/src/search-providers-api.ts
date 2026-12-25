@@ -13,6 +13,10 @@ export interface ProviderHealth {
   successRate: number | null;
   latencyMs: number | null;
   lastError: string | null;
+  /** What the source last said (`ok` or why not), its HTTP status, and whether a test by hand asked. */
+  lastReason: string | null;
+  lastStatus: number | null;
+  lastTest: boolean;
   backoffSeconds: number | null;
 }
 
@@ -37,6 +41,9 @@ export interface SearchTestResult {
   ms: number;
   rows: { title: string; url: string }[];
   error: string | null;
+  reason: string | null;
+  status: number | null;
+  retryAfter: number | null;
 }
 
 const num = (v: unknown): number | null =>
@@ -71,6 +78,9 @@ export function parseProviders(payload: unknown): SearchProviderRow[] | null {
             successRate: num(h.success_rate),
             latencyMs: num(h.latency_ms),
             lastError: str(h.last_error),
+            lastReason: str(h.last_reason),
+            lastStatus: num(h.last_status),
+            lastTest: h.last_test === true,
             backoffSeconds: num(h.backoff_seconds),
           }
         : null,
@@ -121,6 +131,9 @@ export async function testProvider(
         )
       : [],
     error: str(r.error),
+    reason: str(r.reason),
+    status: num(r.status),
+    retryAfter: num(r.retry_after),
   };
 }
 
