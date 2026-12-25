@@ -145,6 +145,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
   after the call was already complete: about one request in six on a small Qwen3.5.
 - A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
+- `yunshu console --engine auto` no longer follows an engine that a test job started with a cleaned environment; it asked for an admin key there and refused the right one.
+- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
