@@ -83,5 +83,17 @@ const service = {
   "network.bindUnknown": "未回報",
   "network.engineBind": "引擎監聽 {host}",
   "network.consoleBind": "主控台監聽 {host}",
+  "search.reason.ok": "回應正常",
+  "search.reason.human_check": "要求人機驗證：它拒絕自動搜尋",
+  "search.reason.throttled": "請求太頻繁",
+  "search.reason.cooling_down": "我們暫停中，還要 {s} 秒",
+  "search.reason.timeout": "逾時",
+  "search.reason.network": "連不上",
+  "search.reason.layout": "回應格式改變，讀不出結果",
+  "search.reason.http": "伺服器回報錯誤",
+  "search.reason.no_results": "沒有結果",
+  "search.lastTest": "最近一次測試：{what}",
+  "search.lastAnswer": "最近一次回應：{what}",
+  "search.ddgNote": "DuckDuckGo 經常拒絕自動搜尋。不花錢而較穩的做法是自架 SearXNG；也可以用有金鑰的來源。",
 };
 export default service;

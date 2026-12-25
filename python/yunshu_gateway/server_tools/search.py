@@ -78,10 +78,24 @@ SETUP_HINT = (
 
 
 class SearchError(Exception):
-    def __init__(self, code: str, message: str = ""):
+    """``code`` is what a client is told (Anthropic's codes). ``reason``, ``status`` and ``retry_after`` say what
+    really happened, for the console: human_check, throttled, cooling_down, layout, http."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str = "",
+        *,
+        reason: str = "",
+        status: int | None = None,
+        retry_after: float | None = None,
+    ):
         super().__init__(message or code)
         self.code = code
         self.message = message or code
+        self.reason = reason
+        self.status = status
+        self.retry_after = retry_after
 
 
 @dataclass
@@ -114,6 +128,10 @@ class SearchProvider:
     weight = 1.0
     capabilities = {"content": False, "freshness": False, "domain_filter": False}
 
+    def paused(self) -> float:
+        """Seconds this source is still being left alone (0: it is asked)."""
+        return 0.0
+
     def accepts(self, query: str) -> bool:
         """Whether this source answers this query at all (a live-data source declares its intent here)."""
         return True
@@ -132,11 +150,29 @@ class SearchProvider:
         raise NotImplementedError
 
 
+def _retry_after(resp: httpx.Response) -> float | None:
+    try:
+        return max(0.0, float(resp.headers.get("retry-after", "")))
+    except ValueError:
+        return None  # absent, or an HTTP date
+
+
 def _raise_http(resp: httpx.Response, who: str):
     if resp.status_code == 429:
-        raise SearchError("too_many_requests", f"{who} rate-limited the search")
+        raise SearchError(
+            "too_many_requests",
+            f"{who} rate-limited the search",
+            reason="throttled",
+            status=429,
+            retry_after=_retry_after(resp),
+        )
     if resp.status_code >= 400:
-        raise SearchError("unavailable", f"{who} returned HTTP {resp.status_code}")
+        raise SearchError(
+            "unavailable",
+            f"{who} returned HTTP {resp.status_code}",
+            reason="http",
+            status=resp.status_code,
+        )
 
 
 def _clean(s: str | None, n: int = 600) -> str:
@@ -389,11 +425,24 @@ class DuckDuckGo(SearchProvider):
     # Shared admission across requests: no retry loops, at most one request/second.
     _next = 0.0
     _blocked_until = 0.0
+    #: how long a source that asks for a human check is left alone
+    human_check_pause_s = 3600.0
+    #: a test the owner started: the source is asked although it is paused
+    by_hand = False
+
+    def paused(self) -> float:
+        return max(0.0, self._blocked_until - time.monotonic())
 
     async def search(self, query, *, limit, client, **kwargs):
         now = time.monotonic()
-        if now < self._blocked_until or now < self._next:
-            raise SearchError("too_many_requests", "DuckDuckGo cooling down")
+        if now < self._next or (now < self._blocked_until and not self.by_hand):
+            left = max(self._blocked_until if not self.by_hand else 0, self._next) - now
+            raise SearchError(
+                "too_many_requests",
+                "DuckDuckGo cooling down",
+                reason="cooling_down",
+                retry_after=left,
+            )
         type(self)._next = now + 1.0
         r = await client.get(
             "https://html.duckduckgo.com/html/",
@@ -409,19 +458,31 @@ class DuckDuckGo(SearchProvider):
                 "User-Agent": "YunshuSearch/1.0 (+https://github.com/YuhuanStudio/Yunshu)"
             },
         )
-        if r.status_code in (202, 403, 429) or "anomaly.js" in r.text:
-            type(self)._blocked_until = now + 300
+        if r.status_code in (202, 403) or "anomaly.js" in r.text:
+            # it refuses automated search, not this many searches: asking again soon changes nothing
+            type(self)._blocked_until = now + self.human_check_pause_s
             raise SearchError(
-                "too_many_requests", "DuckDuckGo blocked automated search"
+                "too_many_requests",
+                "DuckDuckGo asks for a human check",
+                reason="human_check",
+                status=r.status_code,
+                retry_after=self.human_check_pause_s,
             )
+        if r.status_code == 429:
+            pause = _retry_after(r) or 300.0
+            type(self)._blocked_until = now + pause
         _raise_http(r, "DuckDuckGo")
+        type(self)._blocked_until = 0.0
         parser = _DDGParser()
         parser.feed(r.text)
         if not parser.rows and not re.search(
             r"no results|no more results|no web results", r.text, re.I
         ):
             raise SearchError(
-                "unavailable", "DuckDuckGo layout yielded no parsed results"
+                "unavailable",
+                "DuckDuckGo layout yielded no parsed results",
+                reason="layout",
+                status=r.status_code,
             )
         for row in parser.rows:
             row.title, row.snippet = _clean(row.title, 300), _clean(row.snippet)

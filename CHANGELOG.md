@@ -21,6 +21,7 @@ beside it.
 - `yunshu keys create` prints only the secret on stdout (the note goes to stderr); `--copy` puts it on the clipboard.
 - A separately running console accepts exactly the admin keys of the engine it follows. Before, it judged them by its own key file, and with none of its own it showed metrics history to the network without a key.
 - The console's admin key dialog shows the command for the server in use, says why a key was refused, and every panel that needs admin rights has a button for it.
+- Search sources in the console say what happened (human check, rate limit with its retry time, our own pause, timeout, changed page) with the HTTP status. A test by hand asks the source really and ends its pause; a source that asks for a human check (DuckDuckGo, often) is left alone for an hour and costs searches no waiting. The health line of a source was never filled; it is now.
 - New: `DELETE /v1/audio/voices/{id}` and `DELETE /v1/audio/voice_consents/{id}` remove a saved voice or consent and its recording.
 - Speech: `top_k`, `top_p`, `repetition_penalty` and `max_tokens` are no longer filled in by the server (the model's own values apply); one a model does not have, or a transcription `prompt` a model cannot take, is a `400` that says so.
 - `/v1/audio/speech` answers MP3 when no `response_format` is given (it was WAV), as the OpenAI API does. A format that cannot be produced is a `503` with the reason instead of WAV.
