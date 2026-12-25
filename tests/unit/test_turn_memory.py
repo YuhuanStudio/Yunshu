@@ -92,7 +92,8 @@ def test_a_long_conversation_keeps_no_copy_per_turn(
                 )
                 unknown = mx.get_active_memory() - base - known
                 # and the other way: a cache that says it holds more than Metal does would hide a leak above
-                assert apc.resident_bytes() <= mx.get_active_memory() - base + (1 << 20)
+                # (8 MiB: a buffer of the test before this one may go after ``base`` was read; a checkpoint is far larger)
+                assert apc.resident_bytes() <= mx.get_active_memory() - base + (8 << 20)
                 assert apc.evictable_bytes() <= apc.resident_bytes()
                 seen.append((len(ids), int(unknown), len(ids) * per_token))
                 fresh = [rng.randrange(10, 900) for _ in range(STEP)]
