@@ -468,6 +468,24 @@ with `mode` and `supported_endpoints`; [litellm 1.115.1](https://github.com/Berr
 (reads `model_type`) or LM Studio (`/api/v0/models`); for pictures in Open WebUI, an OpenAI image connection (it asks
 `/model/info`).
 
+OpenAI's media fields. A field takes effect or is a `400` that names it; only the caller's identifier (`user`,
+`safety_identifier`) is accepted and unused.
+
+| Field | What happens |
+|---|---|
+| images `output_format` `png` / `jpeg` / `webp`, `output_compression` 0-100 | converted; compression is the encoder's quality, jpeg and webp only |
+| images `quality` | when no `num_inference_steps` is given: `low` half the model's steps, `medium` / `auto` its own, `high` 1.5x, `xhigh` / `max` 2x |
+| images `stream`, `partial_images` 0-3 | `image_generation.*` / `image_edit.*` events; partial pictures only from a model that decodes previews (fewer may come); one picture per stream |
+| images `size: auto` | generations 1024x1024; edits the source picture's size on the 64 px grid |
+| images `background: transparent` | only a model with an alpha channel |
+| images `moderation` `auto` / `low` | accepted: nothing is filtered |
+| images `style`, `input_fidelity`, `complexity`, `frame_*`, `markup`, `svg`, more pictures than the model takes | `400` |
+| speech `instructions` (also mlx-audio's `instruct`) | the voice description, for models that take one |
+| speech `stream_format: sse` | `speech.audio.delta` / `speech.audio.done`, sent when the file is made |
+| transcriptions `chunking_strategy: auto` | what happens to every file; a VAD object, `include`, `known_speaker_*` are `400` |
+| rerank `max_tokens_per_doc`, `priority`, `rank_fields` | `400` |
+| embeddings `user` | identifier, unused |
+
 Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 `types/model.py`](https://github.com/openai/openai-python);
 Anthropic [anthropic-sdk-python 2.20.0 `types/model_info.py`](https://github.com/anthropics/anthropic-sdk-python);
 OpenRouter [models API](https://openrouter.ai/docs/guides/overview/models) and

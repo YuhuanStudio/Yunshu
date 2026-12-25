@@ -350,7 +350,9 @@ class TTSRequest(BaseModel):
     # temperature was unbounded → NaN/Inf accepted, downstream
     # sampler produced garbage tokens / crashed. Match chat.py bounds.
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
-    instruct: str | None = None  # Voice description for VoiceDesign models
+    #: how to say it, OpenAI's name; ``instruct`` is mlx-audio's server's
+    instructions: str | None = None
+    instruct: str | None = None
     # Extended parameters
     # unset: the checkpoint's own sampling (Qwen3-TTS's generation_config says other values than any default here)
     top_k: int | None = Field(default=None, ge=0)
@@ -370,8 +372,12 @@ class TTSRequest(BaseModel):
     def validate_request(self):
         require_text("model", self.model)
         require_text("input", self.input)
-        if self.stream_format not in (None, "audio"):
-            raise ValueError("stream_format: only 'audio' is served; omit it")
+        if self.stream_format not in (None, "audio", "sse"):
+            raise ValueError("stream_format: 'audio' or 'sse'")
+        if self.instructions is not None:
+            if self.instruct not in (None, self.instructions):
+                raise ValueError("instructions and instruct differ: send one")
+            self.instruct = self.instructions
         # OpenAI TTS API limits input to 4096 chars; allow some slack for legitimate use
         if len(self.input) > 32768:
             raise ValueError(f"input: maximum 32768 characters, got {len(self.input)}")
@@ -465,6 +471,8 @@ async def _parse_tts_request(request: Request) -> TTSRequest:
             # OpenAI uses "response_format"; accept "format" as a permissive alias.
             "response_format": _f("response_format", "format", default="mp3"),
             "instruct": _f("instruct"),
+            "instructions": _f("instructions"),
+            "stream_format": _f("stream_format"),
             "ref_audio": _f("ref_audio"),
             "ref_text": _f("ref_text"),
             "language": _f("language"),
@@ -501,6 +509,14 @@ async def _parse_tts_request(request: Request) -> TTSRequest:
         raise HTTPException(
             status_code=400, detail=f"invalid TTS request: {exc}"
         ) from None
+
+
+async def _speech_events(audio: bytes, chunk: int = 32768):
+    """OpenAI's ``stream_format="sse"``: ``speech.audio.delta`` pieces of the file asked for, then ``.done``."""
+    for start in range(0, len(audio), chunk):
+        piece = base64.b64encode(audio[start : start + chunk]).decode("ascii")
+        yield f"data: {json.dumps({'type': 'speech.audio.delta', 'audio': piece})}\n\n"
+    yield f"data: {json.dumps({'type': 'speech.audio.done'})}\n\n"
 
 
 @router.post("/audio/speech", response_class=Response)
@@ -624,6 +640,12 @@ async def create_speech(request: Request) -> Response:
         wav_bytes, "cut", False
     ):  # the model ran out of tokens before the text ended
         headers["X-Yunshu-Audio-Truncated"] = "max_tokens"
+    if req.stream_format == "sse":
+        return StreamingResponse(
+            _speech_events(payload),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
     return Response(content=payload, media_type=media_type, headers=headers)
 
 
@@ -916,6 +938,13 @@ async def create_transcription(
     timestamp_granularities_bracket: list[str] | None = Form(
         None, alias="timestamp_granularities[]"
     ),
+    include: list[str] | None = Form(None),
+    include_bracket: list[str] | None = Form(None, alias="include[]"),
+    chunking_strategy: str | None = Form(None),
+    known_speaker_names: list[str] | None = Form(None, alias="known_speaker_names[]"),
+    known_speaker_references: list[str] | None = Form(
+        None, alias="known_speaker_references[]"
+    ),
 ) -> dict:
     """Transcribe audio file (OpenAI /v1/audio/transcriptions compatible)."""
     registry = request.app.state.registry
@@ -935,6 +964,17 @@ async def create_transcription(
 
     timestamp_granularities = timestamp_granularities or timestamp_granularities_bracket
     _check_permission(request, "can_infer")
+    # OpenAI's fields that nothing here does; "auto" chunking is what happens to every file
+    for name, value in (
+        ("include", include or include_bracket),
+        ("known_speaker_names", known_speaker_names),
+        ("known_speaker_references", known_speaker_references),
+        ("chunking_strategy", chunking_strategy not in (None, "auto")),
+    ):
+        if value:
+            raise HTTPException(
+                status_code=400, detail=f"{name}: not supported here; leave it out"
+            )
     if not model or not model.strip():
         raise HTTPException(
             status_code=400, detail="model: field is required and cannot be empty"

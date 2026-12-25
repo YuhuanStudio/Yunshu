@@ -220,9 +220,16 @@ class RerankRequest(BaseModel):
     # (Qwen3-VL-Reranker); ignored by the bi-encoder cosine fallback.
     instruction: str | None = Field(default=None, max_length=_MAX_INPUT_TEXT_LENGTH)
     use_activation: bool | None = None
+    # Cohere's / Jina's fields that nothing here does: a 400 rather than a ranking that looks as if it applied
+    max_tokens_per_doc: int | None = None
+    priority: int | None = None
+    rank_fields: list[str] | None = None
 
     @model_validator(mode="after")
     def validate_request(self):
+        for name in ("max_tokens_per_doc", "priority", "rank_fields"):
+            if getattr(self, name) is not None:
+                raise ValueError(f"{name}: not supported here; leave it out")
         require_text("model", self.model)
         _validate_rerank_item("query", 0, self.query)
         if not self.documents:

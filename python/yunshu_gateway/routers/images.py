@@ -17,6 +17,7 @@ from yunshu_engine.media_facts import IMAGE_SIDE_MAX, IMAGE_SIDE_MIN, IMAGE_SIDE
 
 from ..model_guards import wrong_modality_detail
 from ..streaming import run_with_disconnect_guard  # non-streaming cancel
+from . import image_openai
 from ._limits import require_text
 
 if TYPE_CHECKING:
@@ -133,17 +134,71 @@ def _unregister_image_cancel(tracker, _id) -> None:
             tracker.unregister(_id)
 
 
+def _picture_stream(
+    request: Request,
+    prefix: str,
+    model: str,
+    opts: image_openai.Options,
+    size: str,
+    final,
+    previews=None,
+) -> StreamingResponse:
+    """OpenAI's picture events, cancelled with the client."""
+    cancel, tracker, ident = _register_image_cancel(model)
+
+    async def events():
+        try:
+            async for chunk in image_openai.stream_events(
+                prefix,
+                opts,
+                size,
+                lambda: final(cancel),
+                (lambda: previews(cancel)) if previews else None,
+            ):
+                if await request.is_disconnected():
+                    if cancel is not None:
+                        cancel.set()
+                    return
+                yield chunk
+        except MemoryError:
+            yield image_openai.failed("Out of GPU memory")
+        except (ValueError, NotImplementedError) as e:
+            yield image_openai.failed(str(e))
+        except Exception as e:  # noqa: BLE001 - said in the stream, logged here
+            logger.error("Image stream error: %s", e, exc_info=True)
+            yield image_openai.failed("Image generation failed")
+        finally:
+            _unregister_image_cancel(tracker, ident)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
 class ImageGenerateRequest(BaseModel):
     prompt: str
     model: str = "Z-Image-Turbo-MLX-4bit"
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
-    # OpenAI fields: png is the only file written; no partial images are streamed
+    # OpenAI's fields (routers/image_openai.py says what each does)
     output_format: str | None = None
+    output_compression: int | None = None
     stream: bool | None = None
     partial_images: int | None = None
     quality: str | None = None
+    style: str | None = None
+    moderation: str | None = None
+    input_fidelity: str | None = None
+    complexity: str | None = None
+    frame_count: int | None = None
+    frame_duration_ms: int | None = None
+    markup: str | None = None
+    svg: dict | str | None = None
+    user: str | None = None
+    safety_identifier: str | None = None
     num_inference_steps: int | None = Field(
         default=None, ge=1, le=100
     )  # None = the engine's default_steps
@@ -167,12 +222,6 @@ class ImageGenerateRequest(BaseModel):
         require_text("prompt", self.prompt)
         if self.size == "auto":
             self.size = "1024x1024"
-        if self.stream:
-            raise ValueError("stream: image streaming is not supported; omit it")
-        if self.output_format not in (None, "png"):
-            raise ValueError(
-                f"output_format: only 'png' is written, got '{self.output_format}'"
-            )
         if self.background not in ("auto", "transparent", "opaque"):
             raise ValueError(
                 f"background: must be 'auto', 'transparent' or 'opaque', got '{self.background}'"
@@ -203,9 +252,6 @@ def _refuse_unused(engine, model: str, req) -> None:
 @router.post("/images/generations")
 async def create_image(req: ImageGenerateRequest, request: Request) -> JSONResponse:
     """Generate images from text prompt (OpenAI /v1/images/generations compatible)."""
-    from ..x_yunshu import note_ignored
-
-    note_ignored(req, ("quality", "partial_images"))
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
 
@@ -233,6 +279,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
             or f"Image generation model '{req.model}' not found",
         )
     _refuse_unused(img_engine, req.model, req)
+    opts = image_openai.options(req, img_engine, req.model)
 
     # Parse size — reject malformed values rather than silently fall back so
     # callers don't get a 1024x1024 image when they asked for "512x512" with a
@@ -275,7 +322,37 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
             status_code=400, detail="Invalid base64 control_image data"
         ) from None
     images_data = []
-    _steps = req.num_inference_steps or getattr(img_engine, "default_steps", 4)
+    _steps = opts.steps
+    if req.stream:
+        if control_bytes is not None:
+            raise HTTPException(400, "stream: not with control_image")
+        _seed = req.seed if req.seed is not None else _rand_seed()
+        _args = dict(
+            prompt=req.prompt,
+            width=width,
+            height=height,
+            num_inference_steps=_steps,
+            seed=_seed,
+        )
+        return _picture_stream(
+            request,
+            "image_generation",
+            req.model,
+            opts,
+            f"{width}x{height}",
+            lambda cancel: img_engine.generate_image(
+                **_args, background=opts.background, cancel_event=cancel
+            ),
+            (
+                lambda cancel: img_engine.generate_image_stream(
+                    **_args,
+                    preview_interval=max(1, _steps // (opts.partial_images + 1)),
+                    cancel_event=cancel,
+                )
+            )
+            if getattr(img_engine, "supports_streaming", False)
+            else None,
+        )
     # client-disconnect cancellation: a many-step model and ``n`` pictures are not computed for nobody.
     # Register once; unregister in finally.
     from ..modality_metrics import note
@@ -323,7 +400,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                 if png_bytes is None:  # client disconnected → stop the n-loop
                     break
 
-            b64 = base64.b64encode(png_bytes).decode("ascii")
+            b64 = base64.b64encode(image_openai.encode(png_bytes, opts)).decode("ascii")
             if req.response_format == "b64_json":
                 # OpenAI spec: only b64_json field populated
                 images_data.append(
@@ -338,7 +415,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                 # in url for backwards-compat with existing clients.
                 images_data.append(
                     {
-                        "url": f"data:image/png;base64,{b64}",
+                        "url": f"data:image/{opts.format};base64,{b64}",
                         "b64_json": b64,
                     }
                 )
@@ -776,6 +853,21 @@ class ImageEditsRequest(BaseModel):
     # OpenAI: a PNG the size of the image whose transparent areas are edited; the rest is kept
     mask: str | None = None
     background: str = "auto"
+    output_format: str | None = None
+    output_compression: int | None = None
+    stream: bool | None = None
+    partial_images: int | None = None
+    quality: str | None = None
+    style: str | None = None
+    moderation: str | None = None
+    input_fidelity: str | None = None
+    complexity: str | None = None
+    frame_count: int | None = None
+    frame_duration_ms: int | None = None
+    markup: str | None = None
+    svg: dict | str | None = None
+    user: str | None = None
+    safety_identifier: str | None = None
 
     @model_validator(mode="after")
     def validate_request(self):
@@ -866,6 +958,16 @@ async def create_image_edit(request: Request) -> JSONResponse:
             or "No image generation model available",
         )
     _refuse_unused(img_engine, req.model, req)
+    opts = image_openai.options(req, img_engine, req.model)
+    if req.images and 1 + len(req.images) > getattr(img_engine, "max_references", 1):
+        raise HTTPException(
+            400,
+            f"image: {req.model} takes {getattr(img_engine, 'max_references', 1)} picture(s) per edit",
+        )
+    if req.size == "auto":
+        req.size = image_openai.auto_size(
+            image_bytes, IMAGE_SIDE_MIN, IMAGE_SIDE_MAX, IMAGE_SIDE_STEP
+        )
 
     try:
         width, height = map(int, req.size.split("x"))
@@ -914,6 +1016,25 @@ async def create_image_edit(request: Request) -> JSONResponse:
                 status_code=400, detail="Invalid base64 data in images"
             ) from None
         _edit_extra |= {"images": _more, "background": req.background}
+    if req.stream:
+
+        async def edited(cancel):
+            result = await img_engine.generate(
+                prompt=req.prompt,
+                num_inference_steps=opts.steps,
+                seed=req.seed if req.seed is not None else _rand_seed(),
+                image=image_bytes,
+                width=width,
+                height=height,
+                denoise_strength=_strength,
+                cancel_event=cancel,
+                **_edit_extra,
+            )
+            return result[0] if isinstance(result, list) and result else result
+
+        return _picture_stream(
+            request, "image_edit", req.model, opts, f"{width}x{height}", edited
+        )
     # client-disconnect cancellation (see _register_image_cancel / the variation
     # route) — the engine's generate() honors cancel_event mid-diffusion.
     _img_cancel, _img_tracker, _img_id = _register_image_cancel(req.model)
@@ -929,8 +1050,7 @@ async def create_image_edit(request: Request) -> JSONResponse:
                 request,
                 img_engine.generate(
                     prompt=req.prompt,
-                    num_inference_steps=req.num_inference_steps
-                    or getattr(img_engine, "default_steps", 4),
+                    num_inference_steps=opts.steps,
                     seed=seed,
                     image=image_bytes,
                     width=width,
@@ -950,14 +1070,14 @@ async def create_image_edit(request: Request) -> JSONResponse:
 
         data = []
         for img in images:
-            b64 = base64.b64encode(img).decode("ascii")
+            b64 = base64.b64encode(image_openai.encode(img, opts)).decode("ascii")
             # honor response_format="url" (variations + edits validated it as a
             # legal value but always returned b64_json only, unlike /generations//inpaint/
             # /controlnet//depth-guided — a client keying on `url` got a 200 missing it).
             if req.response_format == "b64_json":
                 data.append({"b64_json": b64})
             else:
-                data.append({"url": f"data:image/png;base64,{b64}"})
+                data.append({"url": f"data:image/{opts.format};base64,{b64}"})
 
         _note_image(images=len(data))
         return JSONResponse(
