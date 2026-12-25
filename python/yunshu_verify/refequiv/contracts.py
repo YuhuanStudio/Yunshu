@@ -23,7 +23,8 @@ from . import trace_diff as td
 
 SCHEMA = 1
 # (catalog id, worker mode): the models the contract covers. qwen3-8b is not in the catalog and no checkpoint of it is on the bench disks; the
-# dense Qwen3 contract is carried by qwen3-1.7b-4bit (the same dense layer, a smaller width).
+# dense Qwen3 contract is carried by tiny-qwen3dense (the same dense layer and QK-norm, random weights, four layers: a
+# launch count is structural).
 ROWS: tuple[tuple[str, str], ...] = (
     ("qwen3.8-27b-oq4e-mtp", "mtp"),
     ("qwen3.8-27b-oq4e-mtp", "dflash"),
@@ -31,8 +32,8 @@ ROWS: tuple[tuple[str, str], ...] = (
     ("gemma-4-e4b-it-bf16", "plain"),
     ("glm-5.3", "plain"),
     ("deepseek-v4-flash", "plain"),
-    ("qwen2.5-7b-instruct-4bit", "plain"),
-    ("qwen3-1.7b-4bit", "plain"),
+    ("llama-3.1-8b-instruct-4bit", "plain"),
+    ("tiny-qwen3dense", "plain"),
 )
 # a launch count is exact: no slack. A deliberate change re-baselines with --write and says why in the commit
 DISPATCH_SLACK = 0.0
