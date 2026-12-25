@@ -35,7 +35,10 @@ MANIFEST: dict[F, Support] = {
         "install_split_prefill: stock quantized matmul with the step GDN kernel, 64-aligned checkpoints, the last "
         "checkpoint captured inside the final span (NAX devices; without NAX the spans keep the stock prefill)"
     ),
-    F.REPLAY_SLOTS: yes("indexer-aware"),
+    F.REPLAY_SLOTS: no(
+        "its prefill is not split-invariant: a stored tail holds the numbers of the path that came first (cold or restored), and a "
+        "repeat of a prompt is rare (about 1 % of real prompts over 1K tokens) and saves about 55 ms"
+    ),
     F.SLOT_DECODE: no("rows keep their own caches"),
     F.LAZY_HEAD: yes(),
     F.IDENTITY_LOGITS: no("the layer returns hidden rows; HC mix + head make logits"),

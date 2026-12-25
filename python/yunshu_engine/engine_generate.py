@@ -31,7 +31,7 @@ from .memory_admission import (
     refusal_text,
 )
 from .request import RequestOutput
-from .request_tracker import current_actor
+from .request_tracker import current_actor, keeping
 from .serving.work_scheduler import event_background
 
 logger = logging.getLogger("yunshu_engine.engine")
@@ -366,6 +366,8 @@ class GenerateMixin:
         side = event_background(cancel_event) or not getattr(
             cancel_event, "cache_store", True
         )
+        if not getattr(cancel_event, "cache_store", True):
+            key = None  # nothing of it is kept: a reply whose client left ends with it
 
         # whose conversation this is, read now: an orphan is detached after the request's context is gone
         owner = (
@@ -548,16 +550,17 @@ class GenerateMixin:
         def _prepare():
             _marks = getattr(_latency_info, "latency_marks", {})
             _marks["template_start"] = time.perf_counter()
-            ids, pkw, salt = self._runner_input(
-                messages,
-                image_paths,
-                audio_paths,
-                enable_thinking,
-                tpl_extra,
-                raw_text=_raw_text,
-                videos=videos,
-                staged=_staged,
-            )
+            with keeping(cancel_event):  # the MLX thread has no request context
+                ids, pkw, salt = self._runner_input(
+                    messages,
+                    image_paths,
+                    audio_paths,
+                    enable_thinking,
+                    tpl_extra,
+                    raw_text=_raw_text,
+                    videos=videos,
+                    staged=_staged,
+                )
             self._settle_rehearsal(ids)
             _marks["template_end"] = time.perf_counter()
             return _RunnerCall(
@@ -728,7 +731,12 @@ class GenerateMixin:
                     queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
-            if _ended_normally and not cancel_event.is_set():
+            # the rehearsal stores the conversation
+            if (
+                _ended_normally
+                and not cancel_event.is_set()
+                and getattr(cancel_event, "cache_store", True)
+            ):
                 self._maybe_rehearse(
                     messages,
                     next_turn.reply_text(_reply_parts),
