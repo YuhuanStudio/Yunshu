@@ -1,5 +1,5 @@
 # Patches upstream: Blaizzy/mlx-vlm (MIT) mlx_vlm/models/base.py ensure_fused_sdpa
-"""Vision attention of head_dim 72 / 80 is padded to 96 here, before MLX's fused attention.
+"""Vision attention of head_dim 72 is padded to 96 here, before MLX's fused attention.
 
 mlx-vlm's ``ensure_fused_sdpa`` pads 72 to 80, many towers call ``mx.fast`` themselves, and MLX pads 72 / 80 on to 96
 for its NAX kernel (``MLX_SDPA_PAD_HEAD_DIM``). In the server process that padding inside MLX made each call about
@@ -25,7 +25,8 @@ from . import install_registry
 from .patching import PatchSet
 
 PAD_TO = 96
-_PADDED_WIDTHS = (72, 80)
+# 72 only: no checkpoint with a head of 80 is here to compare its features against fp32, so that width stays MLX's
+_PADDED_WIDTHS = (72,)
 # MLX's own rule (``pad_default`` of sdpa_full_self_attention_metal: qL, kL >= 512): from here it pads to 96 itself,
 # so padding before the call changes no result, only where it is done
 MIN_ROWS = 512

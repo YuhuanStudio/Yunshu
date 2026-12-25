@@ -118,7 +118,7 @@ def test_install_rebinds_each_form_and_uninstall_puts_them_back(monkeypatch):
         assert {k: v for k, v in vars(module).items() if was.get(k) is not v} == {}
 
 
-@pytest.mark.parametrize("width", [72, 80])
+@pytest.mark.parametrize("width", [72])
 def test_the_mx_a_tower_sees_gives_the_same_scores(width):
     q, k, v = _qkv(width, mx.bfloat16)
     seen = vision_head_pad._Mx()
