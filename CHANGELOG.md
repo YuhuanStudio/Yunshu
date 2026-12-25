@@ -22,6 +22,12 @@ beside it.
 - A separately running console accepts exactly the admin keys of the engine it follows. Before, it judged them by its own key file, and with none of its own it showed metrics history to the network without a key.
 - The console's admin key dialog shows the command for the server in use, says why a key was refused, and every panel that needs admin rights has a button for it.
 - Search sources in the console say what happened (human check, rate limit with its retry time, our own pause, timeout, changed page) with the HTTP status. A test by hand asks the source really and ends its pause; a source that asks for a human check (DuckDuckGo, often) is left alone for an hour and costs searches no waiting. The health line of a source was never filled; it is now.
+- The console keeps the pinned engine across its own restarts, and on SIGTERM logs its parent and the programs that had just started.
+- The model lists (`/v1/models`, Ollama, Gemini and LM Studio routes, `yunshu model list`, the console) offer only what answers, each set of weights once: unfinished downloads, loose LoRA / ControlNet weights, pipeline parts, drafters and encoders are left out (the console and the CLI say which and why) and go on working where a model uses them. A request with the `anthropic-version` header (Claude Code's `/model`) gets chat models only. CSM, Parakeet and Orpheus are listed as speech models instead of chat.
+- **Breaking:** `GET /v1/models` carries only fields other servers define, with their values: `model_type` is `chat` or OpenRouter's output word (`image`, `speech`, `transcription`, `embeddings`, `rerank`, ...), `task`, `arch`, `quantization`, `state`, `max_context_length` and `compatibility_type` are gone (LM Studio's routes keep theirs), `loaded` / `size_gb` / `size_bytes` / `stats` are under `yunshu`, `capabilities` is Anthropic's object beside Mistral's booleans, OpenRouter's modality and parameter words are used, `publisher` is the model's maker, `lifecycle` and `permission` are sent, and a model without a context sends no context field.
+- `/v1/models` says under `yunshu.request_parameters` what each picture, speech, recognition and embedding model takes; speech models with voice packs list their voices.
+- New: `GET /model/info` and `/v1/model/info` in LiteLLM's shape, so Open WebUI and gateways that ask it tell picture, speech and embedding models apart. Picture cards name `/v1/images/edits`.
+- OpenAI's media fields do what they say: picture `output_format` jpeg / webp with `output_compression`, `quality`, `stream` with `partial_images`, `size: auto` on edits, speech `instructions` and `stream_format: sse`. Fields that were accepted and had no effect are a `400` that names them.
 - New: `DELETE /v1/audio/voices/{id}` and `DELETE /v1/audio/voice_consents/{id}` remove a saved voice or consent and its recording.
 - Speech: `top_k`, `top_p`, `repetition_penalty` and `max_tokens` are no longer filled in by the server (the model's own values apply); one a model does not have, or a transcription `prompt` a model cannot take, is a `400` that says so.
 - `/v1/audio/speech` answers MP3 when no `response_format` is given (it was WAV), as the OpenAI API does. A format that cannot be produced is a `503` with the reason instead of WAV.
@@ -80,6 +86,8 @@ beside it.
 - Console: the Playground is rebuilt on YunUI's chat components, and a new Agent page drives opencode, Codex, pi and DeepSeek Harness against this engine.
 
 ### Performance
+
+- A photo reaches its first token much sooner on Qwen4-35B and Qwen3.8-27B: on an M5 Max a 3200x2400 picture went from 13.4 to 7.6 s on Qwen4-35B and from 18.0 to 13.0 s on Qwen3.8-27B, a 1632x1248 one from 1.41 to 0.99 s and 2.83 to 2.42 s.
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
@@ -147,12 +155,13 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
   after the call was already complete: about one request in six on a small Qwen3.5.
 - A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 - The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 - `yunshu console --engine auto` no longer follows an engine that a test job started with a cleaned environment; it asked for an admin key there and refused the right one.
-- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
+- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
