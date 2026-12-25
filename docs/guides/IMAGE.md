@@ -41,7 +41,8 @@ Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 ar
   pixel blends. A mask without transparency, or of another size, is a `400`.
 - **ControlNet**: put a `*controlnet*.safetensors` file (Z-Image-Turbo-Fun-Controlnet-Union) in the models directory (or
   its `controlnet/` subfolder) and send `control_image` to `/v1/images/generations`. The image is used as it is: draw or
-  preprocess the control map (edges, depth, pose) yourself. `control_scale` defaults to 0.8.
+  preprocess the control map (edges, depth, pose) yourself. `control_scale` defaults to 0.9 (the official Turbo example of
+  these weights; the model card names 0.65 to 1.00).
 - **LoRA and LoKr**: put the `.safetensors` in the models directory or its `loras/` subfolder and name it in the prompt,
   `<lora:NAME:0.8>`, several times to stack. kohya / ComfyUI, PEFT / diffusers and LyCORIS LoKr key names are read.
   A name that matches no file, or a file that does not fit this model (every module has to match; text-encoder weights,

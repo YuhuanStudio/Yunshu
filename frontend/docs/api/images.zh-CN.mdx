@@ -29,7 +29,7 @@ description: OpenAI 风格的本地图像生成、编辑与变体端点，以及
 | `num_inference_steps` | integer | 否 | 1 到 100，默认 4（针对 Turbo 模型调整）。 | 扩展 |
 | `seed` | integer | 否 | 第 `i` 张使用 `seed + i`。未提供 seed 时，每张图各自使用新的随机 seed。 | 扩展 |
 | `control_image` | string | 否 | 作为控制信号的 base64 图片（可带 `data:` URL 前缀）。 | 扩展 |
-| `control_scale` | number | 否 | 0 到 2，默认 0.8。仅在有 `control_image` 时使用。 | 扩展 |
+| `control_scale` | number | 否 | 0 到 2；不设时用模型自己的值（Z-Image 0.9，Qwen-Image 0.8）。仅在有 `control_image` 时使用。 | 扩展 |
 | `preview_interval` | integer | 否 | 仅流式路由：每 N 步输出一张解码后的预览（0 表示关闭）。 | 扩展 |
 | `quality`、`style`、`background`、`output_format`、`moderation` | | 否 | 不在结构内的 OpenAI 字段，会被忽略。 | 接受但忽略 |
 

@@ -29,7 +29,7 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. Image generatio
 | `num_inference_steps` | integer | no | 1 to 100, default 4 (tuned for Turbo models). | extension |
 | `seed` | integer | no | Image `i` uses `seed + i`. Without a seed each image gets a fresh random seed. | extension |
 | `control_image` | string | no | Base64 image (a `data:` URL prefix is allowed) used as a control signal. | extension |
-| `control_scale` | number | no | 0 to 2, default 0.8. Only used with `control_image`. | extension |
+| `control_scale` | number | no | 0 to 2; unset, the model's own (Z-Image 0.9, Qwen-Image 0.8). Only used with `control_image`. | extension |
 | `preview_interval` | integer | no | Streaming route only: emit a decoded preview every N steps (0 = off). | extension |
 | `quality`, `style`, `background`, `output_format`, `moderation` | | no | OpenAI fields that are not part of the schema; ignored. | accepted and ignored |
 

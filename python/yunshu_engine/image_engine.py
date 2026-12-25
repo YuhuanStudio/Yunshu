@@ -507,7 +507,7 @@ class ImageGenEngine(ModalityEngine):
         prompt: str,
         control_image: bytes,
         *,
-        control_scale: float = 0.8,
+        control_scale: float | None = None,
         width: int = 1024,
         height: int = 1024,
         num_inference_steps: int | None = 8,
@@ -527,7 +527,11 @@ class ImageGenEngine(ModalityEngine):
         args = {
             k: v for k, v in args.items() if k not in ("guidance", "negative_prompt")
         }
-        control = (picture_of(control_image), float(control_scale))
+        # 0.9: what the official Turbo example of the Union 2.1 weights uses (the model card: 0.65 to 1.00)
+        control = (
+            picture_of(control_image),
+            0.9 if control_scale is None else float(control_scale),
+        )
         return await self._run(
             self._make(args, cancel_event, control=control), cancel_event
         )

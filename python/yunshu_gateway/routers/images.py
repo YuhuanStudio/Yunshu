@@ -157,7 +157,9 @@ class ImageGenerateRequest(BaseModel):
     # "transparent" asks an RGBA-capable model (Qwen-Image-2.1) for an alpha channel; "auto"/"opaque" return RGB.
     background: str = "auto"
     control_image: str | None = None
-    control_scale: float = Field(default=0.8, ge=0.0, le=2.0)
+    control_scale: float | None = Field(
+        default=None, ge=0.0, le=2.0
+    )  # unset: the model's own
     negative_prompt: str | None = None
     guidance_scale: float | None = None
 
@@ -301,7 +303,11 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                     img_engine.generate_controlled_image(
                         req.prompt,
                         control_bytes,
-                        control_scale=req.control_scale,
+                        **(
+                            {"control_scale": req.control_scale}
+                            if req.control_scale is not None
+                            else {}
+                        ),
                         width=width,
                         height=height,
                         num_inference_steps=_steps,

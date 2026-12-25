@@ -1,3 +1,5 @@
+# Upstream (Apache-2.0): aigc-apps/VideoX-Fun, the ControlNet hints of the refiner blocks in the main transformer
+# (tracked in vendor.json).
 """The one layer between a server and mflux's models: what a request needs, put on a model from outside.
 
 mflux owns the model code and the denoise loop. Nothing here copies either: a picture is mflux's own
@@ -365,7 +367,7 @@ class _Noted:
 
     @property  # type: ignore[misc]
     def __class__(self) -> type:
-        return type(self._block)  # mflux asks ``isinstance`` of some blocks
+        return self._block.__class__  # type: ignore[no-any-return]  # mflux asks ``isinstance`` of some blocks
 
     def _keep(self, out: Any) -> Any:
         self._sink.append(
@@ -389,13 +391,19 @@ class _Noted:
 def _noted_blocks(module: Any, sink: list[Any]) -> Iterator[None]:
     """While the graph of a call of ``module`` is built: every block's output goes into ``sink``."""
     names = [n for n in _BLOCK_LISTS if isinstance(getattr(module, n, None), list)]
+    before = {
+        name: module.__dict__.get(name) for name in names
+    }  # a list this picture set already
     for name in names:
         module.__dict__[name] = [_Noted(block, sink) for block in getattr(module, name)]
     try:
         yield
     finally:
         for name in names:
-            module.__dict__.pop(name, None)
+            if before[name] is None:
+                module.__dict__.pop(name, None)
+            else:
+                module.__dict__[name] = before[name]
 
 
 def _build_noted(module: Any, call: Callable[[], Any]) -> tuple[Any, list[Any]]:
@@ -562,6 +570,62 @@ def _hand_back(encoded: mx.array) -> tuple[dict[str, Any], Callable[..., mx.arra
     return {"z_image": _Tokenizer()}, lambda *_a, **_kw: encoded[None]
 
 
+def _view(module: Any) -> Any:
+    """``module`` again, over the same submodules and weights: what one picture sets on it stays its own."""
+    cls: Any = type(module)
+    out: Any = cls.__new__(cls)
+    nn.Module.__init__(out)
+    for key, value in module.items():
+        out[key] = value
+    out.__dict__.update(
+        {k: v for k, v in module.__dict__.items() if k not in out.__dict__}
+    )
+    return out
+
+
+@contextlib.contextmanager
+def _refiner_hints(transformer: Any, branch: Any, scale: float) -> Iterator[None]:
+    """The hints of the ControlNet's refiner blocks, also added after the main transformer's noise-refiner blocks.
+
+    The original does both (VideoX-Fun ``videox_fun/models/z_image_transformer2d_control.py``,
+    ``BaseZImageTransformerBlock.forward`` and the ``noise_refiner`` loop of ``ZImageControlTransformer2DModel.forward``,
+    ``kwargs["hints"] = refiner_hints``); mflux adds them only inside its control branch, and the picture then loses its
+    scene at the strengths the model card names."""
+    blocks = branch.control_noise_refiner
+    places = branch.config.control_refiner_layers_places
+    last: dict[str, Any] = {}
+
+    class _Record:
+        def __init__(self, block: Any) -> None:
+            self._block = block
+
+        @property  # type: ignore[misc]
+        def __class__(self) -> type:
+            return self._block.__class__  # type: ignore[no-any-return]
+
+        def __call__(self, *a: Any) -> Any:
+            last["stack"] = self._block(*a)
+            return last["stack"]
+
+    class _Add:
+        def __init__(self, layer: Any, hint: int) -> None:
+            self.layer, self.hint = layer, hint
+
+        def __call__(self, **kw: Any) -> Any:
+            return self.layer(**kw) + last["stack"][self.hint] * scale
+
+    main = list(transformer.noise_refiner)
+    for hint, place in enumerate(places[: len(blocks)]):
+        main[place] = _Add(main[place], hint)
+    branch.__dict__["control_noise_refiner"] = [*blocks[:-1], _Record(blocks[-1])]
+    transformer.__dict__["noise_refiner"] = main
+    try:
+        yield
+    finally:
+        branch.__dict__.pop("control_noise_refiner", None)
+        transformer.__dict__.pop("noise_refiner", None)
+
+
 def zimage_control_steps(
     controlled: Any,
     *,
@@ -616,7 +680,10 @@ def zimage_control_steps(
                 controlnet_strength=scale,
             )
 
-        branch = controlled.controlnet
+        branch, transformer = (
+            _view(controlled.controlnet),
+            _view(controlled.transformer),
+        )
 
         class _Branch:
             config = branch.config
@@ -632,8 +699,11 @@ def zimage_control_steps(
 
         with (
             _tiling(controlled, width, height),
+            _refiner_hints(transformer, branch, scale)
+            if branch.control_noise_refiner is not None
+            else contextlib.nullcontext(),
             _method(controlled, "controlnet", _Branch()),
-            _method(controlled, "transformer", _Sliced(controlled.transformer)),
+            _method(controlled, "transformer", _Sliced(transformer)),
             _method(controlled, "tokenizers", tokenizers),
             _method(controlled, "text_encoder", text_encoder),
             _method(controlled, "vae", _Vae(controlled.vae)),

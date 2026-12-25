@@ -3,6 +3,7 @@ CPU): without extras it makes mflux's own latents, and every extra does what it 
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import os
 from types import SimpleNamespace
@@ -515,3 +516,44 @@ def test_a_step_cut_between_blocks_makes_the_same_picture(model, tmp_path, monke
     gen.close()
     assert "layers" not in model.transformer.__dict__
     assert _run(model)[0].tobytes() == plain
+
+
+def test_the_refiner_hints_reach_the_main_transformer_cut_or_not(
+    model, tmp_path, monkeypatch
+):
+    lines = Image.new("RGB", (SIZE, SIZE), 0)
+    lines.paste((255, 255, 255), (8, 8, 56, 10))
+    controlled = _controlled(model, tmp_path)
+    added = []
+    real = layer._refiner_hints
+
+    def watched(transformer, branch, scale):
+        added.append(scale)
+        return real(transformer, branch, scale)
+
+    def run(scale):
+        gen = layer.zimage_control_steps(
+            controlled,
+            prompt="a fox",
+            control=lines,
+            scale=scale,
+            seed=3,
+            width=SIZE,
+            height=SIZE,
+            steps=3,
+        )
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                return stop.value.tobytes()
+
+    monkeypatch.setattr(layer, "_refiner_hints", watched)
+    with_hints = run(1.0)
+    monkeypatch.setattr(layer, "_refiner_hints", lambda *a: contextlib.nullcontext())
+    assert run(1.0) != with_hints and added == [1.0]
+    monkeypatch.setattr(layer, "_refiner_hints", watched)
+    monkeypatch.setattr(layer, "SLICE_ABOVE_PIXELS", 0)
+    monkeypatch.setattr(layer, "SLICE_SECONDS", 0.0)
+    assert run(1.0) == with_hints
+    assert "noise_refiner" not in controlled.transformer.__dict__
