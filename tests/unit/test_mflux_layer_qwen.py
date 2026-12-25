@@ -138,3 +138,12 @@ def test_cancel_unwinds(model):
     next(gen)
     gen.close()
     assert model.callbacks.in_loop == []
+
+
+def test_a_step_cut_between_blocks_makes_the_same_picture(model, monkeypatch):
+    plain = _run(model)[0].tobytes()
+    monkeypatch.setattr(layer, "SLICE_ABOVE_PIXELS", 0)
+    monkeypatch.setattr(layer, "SLICE_SECONDS", 0.0)
+    picture, yields = _run(model)
+    assert picture.tobytes() == plain
+    assert yields.count("blocks") >= 3  # at least one pause inside every step

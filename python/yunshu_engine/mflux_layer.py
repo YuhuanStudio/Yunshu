@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import time
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +24,7 @@ from typing import Any
 
 import mlx.core as mx
 import mlx.nn as nn
+from mlx.utils import tree_flatten
 from PIL import Image
 
 # -- the greenlet driver -------------------------------------------------------------------------------------
@@ -337,16 +339,118 @@ class _Vae:
         return self.real.decode(latents)  # type: ignore[no-any-return]
 
 
-def _in_model_precision(predict: Callable[[Any], Any]) -> Callable[[Any], Any]:
+#: a step longer than about a second is cut between its blocks: above this size the call is not compiled (a compiled
+#: graph hides the blocks)
+SLICE_ABOVE_PIXELS = 1024 * 1024
+#: blocks are evaluated in order; the picture pauses once this much time has passed since it went on
+SLICE_SECONDS = 0.5
+_BLOCK_LISTS = (
+    "noise_refiner",
+    "context_refiner",
+    "layers",
+    "transformer_blocks",
+    "control_noise_refiner",
+    "control_layers",
+)
+
+
+class _Noted:
+    """One block of a transformer, unchanged but for keeping its output array while the graph is built."""
+
+    def __init__(self, block: Any, sink: list[Any]) -> None:
+        self._block, self._sink = block, sink
+
+    @property  # type: ignore[misc]
+    def __class__(self) -> type:
+        return type(self._block)  # mflux asks ``isinstance`` of some blocks
+
+    def _keep(self, out: Any) -> Any:
+        self._sink.append(
+            [item[1] for item in tree_flatten([out]) if isinstance(item[1], mx.array)]
+        )
+        return out
+
+    def __call__(self, *a: Any, **kw: Any) -> Any:
+        return self._keep(self._block(*a, **kw))
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self._block, name)
+        if "forward" in name and callable(
+            value
+        ):  # Qwen's blocks are run by method, not called
+            return lambda *a, **kw: self._keep(value(*a, **kw))
+        return value
+
+
+@contextlib.contextmanager
+def _noted_blocks(module: Any, sink: list[Any]) -> Iterator[None]:
+    """While the graph of a call of ``module`` is built: every block's output goes into ``sink``."""
+    names = [n for n in _BLOCK_LISTS if isinstance(getattr(module, n, None), list)]
+    for name in names:
+        module.__dict__[name] = [_Noted(block, sink) for block in getattr(module, name)]
+    try:
+        yield
+    finally:
+        for name in names:
+            module.__dict__.pop(name, None)
+
+
+def _build_noted(module: Any, call: Callable[[], Any]) -> tuple[Any, list[Any]]:
+    """``call()`` with every block of ``module`` noted. Compile is off while the graph is built (a compiled function
+    hides its blocks, and their arrays cannot be evaluated one by one)."""
+    sink: list[Any] = []
+    with _noted_blocks(module, sink):
+        mx.disable_compile()
+        try:
+            out = call()
+        finally:
+            mx.enable_compile()
+    return out, sink
+
+
+def _evaluate_in_slices(sink: list[Any]) -> None:
+    """Compute the noted blocks in order, pausing between them: the same graph, the same arithmetic."""
+    since = time.perf_counter()
+    while sink:
+        mx.eval(*sink.pop(0))  # dropped at once: the next block holds what it needs
+        if sink and time.perf_counter() - since >= SLICE_SECONDS:
+            _switch_out("blocks")
+            since = time.perf_counter()
+
+
+class _Sliced:
+    """A transformer (or a ControlNet branch) whose call is computed a few blocks at a time."""
+
+    def __init__(self, module: Any) -> None:
+        self._module = module
+
+    def __call__(self, *a: Any, **kw: Any) -> Any:
+        out, sink = _build_noted(self._module, lambda: self._module(*a, **kw))
+        _evaluate_in_slices(sink)
+        return out
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._module, name)
+
+
+def _in_model_precision(
+    predict: Callable[[Any], Any], sliced: bool = False
+) -> Callable[[Any], Any]:
     """mflux's ``_predict`` with the latents in the precision of the weights. Picture to picture starts from a float32
-    interpolation and mflux keeps it, which runs every step in float32 (1.64 s against 0.90 s at 1024 px)."""
+    interpolation and mflux keeps it, which runs every step in float32 (1.64 s against 0.90 s at 1024 px). With
+    ``sliced`` the compiled call runs uncompiled and a few blocks at a time."""
     from mflux.models.common.config.model_config import ModelConfig
 
     def build(transformer: Any) -> Any:
         run = predict(transformer)
 
         def cast(*, latents: mx.array, **kw: Any) -> Any:
-            return run(latents=latents.astype(ModelConfig.precision), **kw)
+            latents = latents.astype(ModelConfig.precision)
+            if not sliced:
+                return run(latents=latents, **kw)
+            out, sink = _build_noted(transformer, lambda: run(latents=latents, **kw))
+            _evaluate_in_slices(sink)
+            return out
 
         return cast
 
@@ -513,9 +617,10 @@ def zimage_control_steps(
 
         class _Branch:
             config = branch.config
+            run = _Sliced(branch)
 
             def __call__(self, **kw: Any) -> Any:
-                out = branch(**kw)
+                out = self.run(**kw)
                 mx.eval(out)
                 _switch_out(
                     "control"
@@ -525,6 +630,7 @@ def zimage_control_steps(
         with (
             _tiling(controlled, width, height),
             _method(controlled, "controlnet", _Branch()),
+            _method(controlled, "transformer", _Sliced(controlled.transformer)),
             _method(controlled, "tokenizers", tokenizers),
             _method(controlled, "text_encoder", text_encoder),
             _method(controlled, "vae", _Vae(controlled.vae)),
@@ -612,15 +718,6 @@ def zimage_steps(
             mx.eval(packed, noise, latent_mask)
             blend = [MaskBlend(packed, noise, latent_mask)]
 
-        decode = model._decode_latents
-
-        real_vae = model.vae
-
-        def decode_in_its_own_slice(**kw: Any) -> Any:
-            _switch_out("decode")
-            with _method(model, "vae", real_vae):
-                return decode(**kw)
-
         def call() -> Any:
             return model.generate_image(
                 seed=seed,
@@ -637,12 +734,15 @@ def zimage_steps(
         with (
             _tiling(model, width, height),
             _method(model, "_encode_prompts", lambda **_kw: encoded),
-            _method(model, "_predict", _in_model_precision(model._predict)),
-            _method(model, "_decode_latents", decode_in_its_own_slice),
-            # the source was encoded in its own slice: the call is handed that
-            _method(model, "vae", _Vae(model.vae, clean))
-            if clean is not None
-            else contextlib.nullcontext(),
+            _method(
+                model,
+                "_predict",
+                _in_model_precision(
+                    model._predict, width * height > SLICE_ABOVE_PIXELS
+                ),
+            ),
+            # every part of a decode goes through this picture's view of the VAE: a slice of its own per tile
+            _method(model, "vae", _Vae(model.vae, clean)),
             _callbacks(model.callbacks, *blend, _StepPause(on_step)),
         ):
             generated = yield from drive(call)
@@ -706,7 +806,12 @@ def qwen_steps(
                 image_strength=image_strength,
             )
 
-        with _callbacks(model.callbacks, _StepPause()):
+        cut = (
+            _method(model, "transformer", _Sliced(model.transformer))
+            if width * height > SLICE_ABOVE_PIXELS
+            else contextlib.nullcontext()
+        )
+        with cut, _callbacks(model.callbacks, _StepPause()):
             generated = yield from drive(call)
     finally:
         if restore is not None:

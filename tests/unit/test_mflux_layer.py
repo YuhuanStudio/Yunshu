@@ -472,3 +472,46 @@ def test_a_large_picture_is_decoded_in_tiles_and_the_setting_is_put_back(
         and model.vae.decode_mode == VAEBlockDecoder.LOW_MEMORY
     )
     assert _run(model)[0].size == (SIZE, SIZE)
+
+
+def test_a_step_cut_between_blocks_makes_the_same_picture(model, tmp_path, monkeypatch):
+    plain = _run(model)[0].tobytes()
+    lines = Image.new("RGB", (SIZE, SIZE), 0)
+    lines.paste((255, 255, 255), (8, 8, 56, 10))
+    controlled = _controlled(model, tmp_path)
+
+    def control():
+        gen = layer.zimage_control_steps(
+            controlled,
+            prompt="a fox",
+            control=lines,
+            scale=1.0,
+            seed=3,
+            width=SIZE,
+            height=SIZE,
+            steps=3,
+        )
+        yields = []
+        while True:
+            try:
+                yields.append(next(gen))
+            except StopIteration as stop:
+                return stop.value.tobytes(), yields
+
+    steered = control()[0]
+    monkeypatch.setattr(layer, "SLICE_ABOVE_PIXELS", 0)
+    monkeypatch.setattr(layer, "SLICE_SECONDS", 0.0)
+    picture, yields, _ = _run(model)
+    assert picture.tobytes() == plain
+    assert yields.count("blocks") == 3 * 3  # four blocks a step, paused between them
+    cut, control_yields = control()
+    assert cut == steered and control_yields.count("blocks") > 6
+    assert "layers" not in model.transformer.__dict__
+    gen = layer.zimage_steps(
+        model, prompt="a fox", seed=1, width=SIZE, height=SIZE, steps=3
+    )
+    next(gen)
+    next(gen)  # inside a step
+    gen.close()
+    assert "layers" not in model.transformer.__dict__
+    assert _run(model)[0].tobytes() == plain
