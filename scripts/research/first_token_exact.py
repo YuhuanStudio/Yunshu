@@ -932,6 +932,7 @@ def start(model: str, tree: Path, out: Path, name: str):
         "YUNSHU_AUTH_DISABLED=1",
         "YUNSHU_APC_DISK=0",
         "YUNSHU_APC_MEMORY_GB=4",
+        *os.environ.get("FT_SET", "").split(),  # a planted defect
     ):
         argv += ["--set", kv]
     home = out / f"home-{name}"

@@ -926,7 +926,8 @@ BY HAND`.
 Both are captured on every path, the long cache paths too. Each must PASS on every path at the limits as they were on that day, and must move at least half of the tokens on most paths, or it proves
 nothing. If one fails, no limit is moved. Qwen3.8-27B has neither hyper-connections nor
 the sparse attention of `n-qsa-dense`. Its three arms, chosen on the same day and before any capture of them against the teacher: `n-chunk1024`, `n-prefill-lanemm` (the row-invariant matmul instead of MLX's) and
-`n-prefill-stock` (MLX's attention instead of our tile kernel).
+`n-prefill-stock` (MLX's attention instead of our tile kernel). Qwen3.5-9B, the second family for a shared change, has the same three (chosen
+2026-12-25, before any capture of them against the teacher).
 
 **Result** (2026-12-24). Both arms moved 99.8 % of the tokens. `n-chunk1024` passed every path (largest t 2.12). **`n-hc-stock` FAILed `long_prefill`** (t 3.71 at a limit of 3.5, KLD 4.4 % higher) and
 could not be decided on `long_decode` and `long_spec`; it passed the other eleven. The error estimate is not the reason: blocks of 128 to 8,192 tokens give t 3.5 to 4.1. So the noise check does not hold on this
