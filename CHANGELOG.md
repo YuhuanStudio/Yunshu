@@ -77,6 +77,8 @@ beside it.
 
 ### Performance
 
+- A photo reaches its first token sooner on the models whose vision tower has heads of width 72 (Qwen4, Qwen3.8-27B): the server now calls the attention at the width its kernel is built for.
+
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
 | M5 Max | Qwen4-35B-A3B-oQ4e-mtp, DFlash | decode, served: prose / code / 8K | +10.3% / +12.2% / +9.1% (math -1.6%, noise) | commit 1419bf9d2 |
