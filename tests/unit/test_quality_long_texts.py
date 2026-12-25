@@ -101,6 +101,8 @@ def test_a_loss_on_every_text_fails_and_the_same_arithmetic_passes(made):
     assert j.verdict == "PASS" and not cmp["identical"], j
     cmp, j = _judged(ref, base, arm("worse", every=1.05))  # KLD goes with its square
     assert j.verdict == "FAIL" and j.cell == "kld", j
+    said = float(j.reason.split("by ")[1].split()[0])  # per cent, not log points
+    assert said == pytest.approx(100 * (cmp["cand"]["kld"] / cmp["base"]["kld"] - 1), abs=0.1)  # fmt: skip
     assert cmp["cells"]["kld"]["diff"] == pytest.approx(np.log(1.05**2), abs=0.04)
     cmp, j = _judged(ref, base, base)
     assert j.verdict == "PASS" and cmp["identical"]

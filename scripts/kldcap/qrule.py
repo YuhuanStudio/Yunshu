@@ -152,7 +152,10 @@ def judge(
     if worst > C:
         x = cmp["cells"][cell]
         out.verdict = "FAIL"
-        out.reason = f"{cell} worse by {100 * size(cell, x['diff'], kld):.1f} %"
+        loss = size(cell, x["diff"], kld)
+        if by_text and cell == "kld":
+            loss = float(np.expm1(loss))
+        out.reason = f"{cell} worse by {100 * loss:.1f} %"
     elif upper[0] > margin[0] or upper[1] > margin[1]:
         out.verdict = "INCONCLUSIVE"
         out.reason = (

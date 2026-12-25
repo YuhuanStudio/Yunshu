@@ -966,6 +966,21 @@ What it can see, simulated on the stored captures of Qwen4-35B-A3B by adding an 
 
 The three neutral arms must PASS `long_prefill`.
 
+**Result** (the same day). None got through, and the noise check holds on Qwen4-35B-A3B:
+
+| arm | KLD on `long_prefill`, 14 texts | t | verdict | `prefill` |
+| --- | --- | --- | --- | --- |
+| `c-int8` | +42 % | 11.1 | FAIL | FAIL, +37 % |
+| `c-proj=5` | +34 % | 8.0 (top-1 9.3) | FAIL | FAIL, +28 % |
+| `c-proj=6` | +12 % | 6.7 | FAIL | FAIL, on the Chinese texts |
+| `n-ulp1` | +4.8 % | 4.3 | FAIL | PASS, t 3.2 |
+| `n-hc-stock`, `n-chunk1024`, `n-qsa-dense` | -1.3, -2.2, -1.9 % | -1.1, -1.8, -2.4 | PASS | PASS |
+
+The loss near 5 % turned out to be `n-ulp1`; `c-proj=6` is larger than expected. The agent transcripts react least: 3 to 17 % where the code texts lose 6 to 56 %.
+
+**The tool prompts do not see such losses.** With int8 activations on, 160 tool prompts gave no more missing and no more wrong calls than without (all four differences inside the margins of 5 and 3
+points). So "no worse on the tool prompts" says that decisions hold, not that the arithmetic is as exact; only the KLD paths say that.
+
 ### Short prompts: a restore against the same prompt in one span
 
 The other cache paths restore 832 tokens or more of plain text and compute about 1,000 behind the cut. An everyday turn restores a system prompt or a tool list and computes 1 to

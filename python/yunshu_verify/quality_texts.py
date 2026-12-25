@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -68,7 +69,7 @@ def lines(cmp: dict, qrule) -> list[str]:
     j = qrule.judge(cmp, JUDGED)
     k = cmp["cells"]["kld"]
     out = [
-        f"{JUDGED} is judged by text: {len(cmp['texts'])} texts of equal weight, log ratio of the KLD {100 * k['diff']:+.1f} (t {k['t']:+.2f}), {j.verdict}."
+        f"{JUDGED} is judged by text: {len(cmp['texts'])} texts of equal weight, KLD {100 * math.expm1(k['diff']):+.1f} % (t {k['t']:+.2f}), {j.verdict}."
         " Per text: change of the KLD in % / loss of top-1 in points",
         *qlong.lines(cmp),
     ]
