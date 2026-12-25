@@ -277,7 +277,6 @@ The descriptions below come straight from the settings registry and are in Engli
 
 | Setting | Type | Default | Default source | Applies | Description |
 |---|---|---|---|---|---|
-| `YUNSHU_DIFFUSION_SCHEDULER` | `''` \| `euler` | unset | card: unset = the image pipeline's own flow-matching schedule | reload | Image sigma schedule. '' = the pipeline's resolution-shifted flow-matching schedule. 'euler' = Karras-spaced sigmas mapped onto the flow-matching range by SNR, same Euler update. DDIM / DPM++ / ancestral / LMS samplers are not implemented, so those values are refused at startup instead of being accepted and ignored. |
 
 ### embeddings
 

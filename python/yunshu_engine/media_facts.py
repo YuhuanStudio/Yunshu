@@ -43,7 +43,7 @@ def _picture(path: Path) -> dict:
     out = {
         "size": _range(
             IMAGE_SIDE_MIN,
-            IMAGE_SIDE_MAX,
+            engine.max_side,
             step=IMAGE_SIDE_STEP,
             default="1024x1024",
         ),
@@ -72,7 +72,9 @@ def _picture(path: Path) -> dict:
         out["guidance_scale"] = _BOOL
     if engine.supports_control:
         try:
-            resolve_controlnet_file(model_file_dirs(path, "controlnet"))
+            resolve_controlnet_file(
+                model_file_dirs(path, "controlnet"), engine.control_family
+            )
         except (ValueError, OSError):
             pass
         else:

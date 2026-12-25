@@ -62,7 +62,7 @@ def _select_image_engine(registry: EngineRegistry, manager, model):
     (b) `model` was given but unmatched AND exactly one image engine is loaded.
 
     case (b) restores single-model deployments. req.model defaults to a hardcoded
-    "Z-Image-Turbo-MLX-4bit" on every image route, so an operator who loaded their image
+    "Z-Image-Turbo-mflux-4bit" on every image route, so an operator who loaded their image
     model under any other id (a custom alias, or a different model) and a client that omits
     `model` would 404 under the strict match even though exactly one image model is
     loaded and unambiguous. The wrong-model protection only matters when ≥2 are loaded
@@ -180,7 +180,7 @@ def _picture_stream(
 
 class ImageGenerateRequest(BaseModel):
     prompt: str
-    model: str = "Z-Image-Turbo-MLX-4bit"
+    model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
@@ -214,7 +214,9 @@ class ImageGenerateRequest(BaseModel):
     # "transparent" asks an RGBA-capable model (Qwen-Image-2.1) for an alpha channel; "auto"/"opaque" return RGB.
     background: str = "auto"
     control_image: str | None = None
-    control_scale: float = Field(default=0.8, ge=0.0, le=2.0)
+    control_scale: float | None = Field(
+        default=None, ge=0.0, le=2.0
+    )  # unset: the model's own
     negative_prompt: str | None = None
     guidance_scale: float | None = None
 
@@ -258,8 +260,18 @@ def _generation_args(engine, req, width: int, height: int, steps, seed: int) -> 
 
 
 def _edit_args(engine, req, image: bytes, width, height, steps, seed: int) -> dict:
-    """What the engine is asked for one edit, streamed or not (mask, references: the caller's ``extra``)."""
+    """What the engine is asked for one edit, streamed or not (mask, references: the caller's ``extra``).
+
+    A model that edits by reference keeps the whole source unless a strength is asked for; one that redraws the source
+    gets the route's default. A masked area is painted anew unless the caller asks to keep some of it."""
+    strength = {}
+    asked = "denoise_strength" in req.model_fields_set
+    if req.mask and not asked:
+        strength["denoise_strength"] = 1.0
+    elif asked or getattr(engine, "edit_mode", "image_to_image") != "instruction":
+        strength["denoise_strength"] = req.denoise_strength
     return dict(
+        **strength,
         prompt=req.prompt,
         image=image,
         width=width,
@@ -401,7 +413,11 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> Response:
                     img_engine.generate_controlled_image(
                         req.prompt,
                         control_bytes,
-                        control_scale=req.control_scale,
+                        **(
+                            {"control_scale": req.control_scale}
+                            if req.control_scale is not None
+                            else {}
+                        ),
                         width=width,
                         height=height,
                         num_inference_steps=_steps,
@@ -622,7 +638,7 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
 
 class ImageVariationsRequest(BaseModel):
     image: str  # base64 encoded image
-    model: str = "Z-Image-Turbo-MLX-4bit"
+    model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
@@ -855,7 +871,7 @@ async def create_image_variation(request: Request) -> JSONResponse:
 class ImageEditsRequest(BaseModel):
     image: str  # base64 encoded source image
     prompt: str  # edit instruction
-    model: str = "Z-Image-Turbo-MLX-4bit"
+    model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
     size: str = "1024x1024"
     response_format: str = "b64_json"
@@ -1017,7 +1033,6 @@ async def create_image_edit(request: Request) -> Response:
         )
 
     _edit_extra: dict = {}
-    _strength = req.denoise_strength
     if req.mask:
         if not getattr(img_engine, "supports_mask", False):
             raise HTTPException(
@@ -1029,9 +1044,6 @@ async def create_image_edit(request: Request) -> Response:
                 status_code=400, detail="mask edits one image: send no reference images"
             )
         _edit_extra["mask"] = _checked_mask(image_bytes, req.mask)
-        # a masked area is painted anew unless the caller asks to keep some of it
-        if "denoise_strength" not in req.model_fields_set:
-            _strength = 1.0
     if req.images or req.background != "auto":
         try:
             _more = [_decode_image_b64(b) for b in (req.images or [])]
@@ -1048,7 +1060,6 @@ async def create_image_edit(request: Request) -> Response:
                 **_edit_args(
                     img_engine, req, image_bytes, width, height, opts.steps, seed
                 ),
-                denoise_strength=_strength,
                 cancel_event=cancel,
                 **_edit_extra,
             )
@@ -1074,7 +1085,6 @@ async def create_image_edit(request: Request) -> Response:
                     **_edit_args(
                         img_engine, req, image_bytes, width, height, opts.steps, seed
                     ),
-                    denoise_strength=_strength,
                     cancel_event=_img_cancel,
                     **_edit_extra,
                 ),

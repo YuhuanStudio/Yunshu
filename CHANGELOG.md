@@ -13,6 +13,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Z-Image runs on mflux's model code: it needs the `imagegen` extra, and the old `Z-Image-Turbo-MLX-4bit` folder is no longer read (pull `filipstrand/Z-Image-Turbo-mflux-4bit` or `Tongyi-MAI/Z-Image-Turbo`). `YUNSHU_DIFFUSION_SCHEDULER` is removed. The same seed gives a different picture than before, and `denoise_strength` follows ComfyUI's `denoise`.
 - Each API key sees, lists and changes only its own batches, stored chat completions and videos, as it already did for files and conversations. The server token, admin keys and installs without keys see everything, and records written before this stay open.
 - A tool call cut off by the token limit, a timeout, the memory limit, a cancel or a stop string is dropped instead of being completed by guesswork, and the reply says `length` / `max_tokens` / `incomplete`. Complete calls are still delivered.
 - `YUNSHU_TRUST_REMOTE_CODE` off now holds on every load path (tokenizers, processors, speech and vision loaders), so a checkpoint that needs its own code is refused everywhere.
@@ -103,6 +104,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- Qwen-Image-2.1 and -2.1-Turbo: inpainting with `mask`, image to image with `denoise_strength`, negative prompt and
+  guidance (not Turbo), ControlNet-Union, and LoRA / LoKr adapters.
 - Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
 
 - LM Studio's REST API (`/api/v0/*`, `/api/v1/models`, `/api/v1/chat`) for clients written against it.
@@ -161,8 +164,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 - The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 - `yunshu console --engine auto` no longer follows an engine that a test job started with a cleaned environment; it asked for an admin key there and refused the right one.
-- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
-
+- Picture to picture and inpaint: `denoise_strength` is no longer rounded to the step grid, and every requested step
+  runs (ComfyUI's mapping). The same request gives a different picture than before.
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
 - SmolVLM and other models whose chat template writes only list content (Idefics3) were given an empty question: every
@@ -243,6 +246,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
 - An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
 - LoRA and ControlNet files are looked for in the models directory and beside the model, not in a `models` folder under the working directory.
+- A chat beside a 2048 px Qwen-Image picture stops for under a second (10 s before), and the picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
+- Z-Image ControlNet keeps the scene of the prompt at the strengths the model card names: the hints of the branch's refiner blocks now reach the main transformer too, as in the original; before, the background went flat grey. `control_scale` defaults to 0.9.
 - A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
 
 ### Security

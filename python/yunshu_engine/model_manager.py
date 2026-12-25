@@ -653,7 +653,7 @@ async def instantiate_engine(
 
     # positively not a model (used by name as a part of another): say so instead of failing inside a loader
     why = reason_left_out(model_path, model_type.name) if model_type else None
-    if why in ("part", "weights_only"):
+    if why in ("part", "weights_only", "former_packing"):
         raise RuntimeError(f"'{model_path}' cannot answer requests: {REASONS[why]}.")
     if model_type == ModelType.STS:
         raise RuntimeError(
@@ -2315,6 +2315,8 @@ class ModelManager:
 
     def resolve_model_id(self, model_id: str) -> str | None:
         """Resolve a model ID with case-insensitive + prefix stripping fallback."""
+        if replacement := self._replacement(model_id):
+            return replacement
         if model_id in self._entries:
             return model_id
 
@@ -2332,6 +2334,23 @@ class ModelManager:
                     return mid
 
         return self._resolve_alias(model_id)
+
+    def _replacement(self, model_id: str) -> str | None:
+        """The registered folder that stands for a former packing's name, so that a saved setting keeps working."""
+        from .model_offer import REPLACED, packed_by_yunshu
+
+        new = REPLACED.get(model_id.rsplit("/", 1)[-1].lower())
+        if new is None or new not in self._entries:
+            return None
+        old = next(
+            (
+                e
+                for m, e in self._entries.items()
+                if m.lower() == model_id.rsplit("/", 1)[-1].lower()
+            ),
+            None,
+        )
+        return None if old is not None and not packed_by_yunshu(old.model_path) else new
 
     def _resolve_alias(self, model_id: str) -> str | None:
         """``YUNSHU_MODEL_ALIASES``: agents ask for names like ``claude-sonnet-4-5``, ``opus`` or

@@ -5,12 +5,30 @@ depends on the checkpoint; the engine is chosen from the model directory (`image
 
 | Model | Weights | Routes | Steps (default) | Licence |
 |---|---|---|---|---|
-| Z-Image-Turbo (MLX 4-bit) | `Z-Image-Turbo-MLX-4bit` | generations, stream, edits / variations (img2img), inpaint (`mask`), ControlNet, LoRA / LoKr | 4 | Apache-2.0 |
-| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` (diffusers layout, 31 GB bf16) | generations, edits (up to 10 reference images), RGBA | 40 | Qwen Research License |
+| Z-Image-Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit` or `Tongyi-MAI/Z-Image-Turbo` | generations, stream, edits / variations (img2img), inpaint (`mask`), ControlNet, LoRA / LoKr | 4 | Apache-2.0 |
+| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` (diffusers layout, 31 GB bf16) or an mflux 8-bit copy (18.5 GB) | generations, edits (up to 10 reference images), RGBA, mask, img2img, ControlNet, LoRA / LoKr, negative prompt | 40 | Qwen Research License |
+| Qwen-Image-2.1-Turbo | `Qwen/Qwen-Image-2.1-Turbo` or an mflux 8-bit copy | as above without guidance | 8 | Qwen Research License |
 
-`num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1.
+`num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1, 8 for its Turbo.
 
 ## Z-Image-Turbo
+
+The model code is mflux's (`uv sync --extra imagegen`); Yunshu puts the server around it: one engine task per part of a
+picture (text encoding, each denoise step, the VAE) so that a chat model keeps answering, cancellation between parts,
+files found in the models directory, and a bounded buffer cache. A checkpoint in the former `Z-Image-Turbo-MLX-4bit`
+packing is refused at load with the name to pull instead.
+
+**Which copy.** Compared with the original bf16 weights over six prompts at one seed:
+
+| Copy | Size | Mean pixel difference (of 255) | Use it |
+|---|---|---|---|
+| 8-bit, made with `mflux-save --model Tongyi-MAI/Z-Image-Turbo --quantize 8 --path DIR` | 10 GB | 6.2: same composition and colours | closest to the original |
+| `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 24.2: a good picture, often composed differently | Macs short of memory |
+
+**Sizes.** A side is at most 2048 px (the model card's range is 512 x 512 to 2048 x 2048; far beyond it the picture
+is mostly noise); a larger request is a `400`. At 2048 px a denoise step is cut between its blocks and the decode between
+its layers, so a chat beside it waits under a second; one such picture takes about 33 s on an M5 Max (8-bit, 4 steps),
+6 s at 1024 px.
 
 Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
 
@@ -18,16 +36,17 @@ Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 ar
   redraw the source picture under the prompt: composition and colours stay, so "paint the house blue" leaves a red house
   red. Describe the whole picture you want, send a `mask` to change one area, or use Qwen-Image-2.1 to edit by
   instruction (the model card's `edit_mode` says which a model does). `denoise_strength` sets how far the result moves
-  (0 keeps the source; edits default 0.6, as diffusers' Z-Image img2img). At the default 4 steps every value from 0.51 to
-  0.99 starts at the same step and gives the same picture; 1.0 ignores the source. Use `num_inference_steps: 8` or more
-  for finer control.
+  (0 keeps the source, 1 ignores it; edits default 0.6). As ComfyUI's `denoise`: the steps you ask for all run, on the
+  tail of a schedule of `steps / strength` steps.
 - **Inpainting**: send `mask` to `/v1/images/edits`, a PNG the size of the image whose **transparent** areas are painted
   anew from the prompt (the OpenAI convention); the rest of the picture is kept pixel for pixel. A partly transparent
   pixel blends. A mask without transparency, or of another size, is a `400`.
 - **ControlNet**: put a `*controlnet*.safetensors` file (Z-Image-Turbo-Fun-Controlnet-Union) in the models directory (or
   its `controlnet/` subfolder) and send `control_image` to `/v1/images/generations`. The image is used as it is, and the
   model expects a control map, not a picture: an edge or depth map, **white on black** (or pose). Make it yourself;
-  Yunshu runs no preprocessor. A dark drawing on a light ground comes back nearly copied. `control_scale` defaults to 0.8.
+  Yunshu runs no preprocessor. A dark drawing on a light ground comes back nearly copied. `control_scale` defaults to
+  0.9 (the official Turbo example of these weights; the model card names 0.65 to 1.00). 0.5 to 0.7 follows the prompt
+  more closely.
 - **LoRA and LoKr**: put the `.safetensors` in the models directory or its `loras/` subfolder and name it in the prompt,
   `<lora:NAME:0.8>`, several times to stack. kohya / ComfyUI, PEFT / diffusers and LyCORIS LoKr key names are read.
   A name that matches no file, or a file that does not fit this model (every module has to match; text-encoder weights,
@@ -44,6 +63,9 @@ instruction editing. The model code is mflux's (`mflux.models.qwen21`, MIT): `uv
 stepping (one engine task per denoise step, so a decode round of the main LLM runs between two steps), cancellation at a
 step boundary, the engine lifecycle and the HTTP contract. See "Backend decision" below.
 
+Above 1 megapixel a step also pauses between transformer blocks and the VAE decodes in parts, with the same pixels as
+a whole decode, so a chat beside a 2048 px picture keeps answering.
+
 ```bash
 # text to image
 curl localhost:8000/v1/images/generations -H 'content-type: application/json' -d '{
@@ -59,8 +81,20 @@ curl localhost:8000/v1/images/edits -F model=Qwen-Image-2.1 -F image=@subject.pn
 ```
 
 Sizes are multiples of 32 (the route accepts multiples of 64 up to 2048). `background` is `auto` / `opaque` (RGB PNG) or
-`transparent` (RGBA PNG). ControlNet, inpainting masks, LoRA and the progress stream are not available for this model
-and answer 501 by name. Reference images are resized by mflux to a 1024-pixel budget.
+`transparent` (RGBA PNG). The progress stream and `/variations`-style img2img beyond what `edits` does are not available for
+this model and answer 501 by name. Reference images are resized by mflux to a 1024-pixel budget.
+
+- **Negative prompt and guidance** (not Turbo): `negative_prompt` and `guidance_scale` above 1. A negative prompt without
+  a `guidance_scale` runs at 4.0. Guidance runs the transformer twice a step.
+- **Mask**: `mask` on `/v1/images/edits`, the OpenAI convention (transparent areas are painted anew), one source image. The prompt of an
+  edit is an instruction ("add a blue ball"): a bare description of the wanted object may leave the masked area empty.
+- **Image to image**: `denoise_strength` on an edit starts from the source instead of from noise (without it the source
+  is only a reference and the picture is made from noise).
+- **ControlNet**: put `Qwen-Image-2.1-Fun-Controlnet-Union.safetensors` (7.6 GB, `alibaba-pai`, its own licence) in the
+  models directory or `controlnet/` under it and send `control_image` to `/v1/images/generations`. Its file name has to
+  say `qwen`. The branch is read on first use and shares the loaded model.
+- **LoRA and LoKr**: `<lora:NAME:0.8>` in the prompt, found as for Z-Image, or `load_lora_adapter`. Every key of the
+  file has to name a layer of the transformer, otherwise `400`.
 
 **Licence.** The Qwen Research License allows personal and research use; commercial use needs a separate licence from
 Alibaba. The weights are not redistributed by Yunshu.

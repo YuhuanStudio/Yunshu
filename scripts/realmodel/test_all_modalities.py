@@ -26,7 +26,7 @@ MODELS = {
     "vlm": f"{MODELS_DIR}/Qwen3-Omni-30B-A3B-Instruct-4bit",
     "tts": f"{MODELS_DIR}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
     "asr": f"{MODELS_DIR}/Qwen3-ASR-1.7B-bf16",
-    "image": f"{MODELS_DIR}/Z-Image-Turbo-MLX-4bit",
+    "image": f"{MODELS_DIR}/Z-Image-Turbo-mflux-4bit",
 }
 
 

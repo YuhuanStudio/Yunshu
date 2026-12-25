@@ -118,48 +118,6 @@ def test_tts_synthesize_sliced_equals_unsliced(monkeypatch):
     assert run(0) == run(40)
 
 
-def test_image_denoise_steps_yield_once_per_step_and_match_denoise():
-    from yunshu_engine.image_engine import ImageGenEngine
-
-    eng = ImageGenEngine.__new__(ImageGenEngine)
-
-    def step(row):
-        row.latents = row.latents + 1
-        row.step += 1
-
-    eng._step = step
-    g = eng._denoise_steps(10, [0] * 9, None, 4)
-    n = 0
-    try:
-        while True:
-            next(g)
-            n += 1
-    except StopIteration as stop:
-        assert stop.value == 14
-    assert n == 4
-    assert eng._denoise(10, [0] * 9, None, 4) == 14
-
-
-@pytest.mark.parametrize(
-    "name", ["_img2img_steps", "_inpaint_steps", "_controlnet_steps"]
-)
-def test_every_image_pipeline_is_a_step_generator(name):
-    import inspect
-
-    from yunshu_engine.image_engine import ImageGenEngine
-
-    assert inspect.isgeneratorfunction(getattr(ImageGenEngine, name))
-    assert not inspect.isgeneratorfunction(
-        getattr(
-            ImageGenEngine,
-            name.replace("_steps", "_pipeline")
-            .replace("_controlnet_pipeline", "_run_real_controlnet")
-            .replace("_img2img_pipeline", "_run_img2img_pipeline")
-            .replace("_inpaint_pipeline", "_run_inpaint_pipeline"),
-        )
-    )
-
-
 def _qwen3_tts_model(kind="voice_design"):
     """A model whose class lives under ``mlx_audio.tts.models.qwen3_tts`` with the attributes the step generator needs."""
     import types

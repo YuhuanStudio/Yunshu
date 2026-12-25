@@ -48,7 +48,29 @@ REASONS = {
     "drafter": "a drafter: it runs inside its target model",
     "encoder": "an encoder: it writes no text",
     "alias": "the same weights as a model already listed",
+    "former_packing": "a packed Z-Image copy no engine reads any more: use Z-Image-Turbo-mflux-4bit (filipstrand/Z-Image-Turbo-mflux-4bit)",
 }
+
+#: the name a former packing was served under -> the folder that replaces it
+REPLACED = {"z-image-turbo-mlx-4bit": "Z-Image-Turbo-mflux-4bit"}
+
+
+def packed_by_yunshu(model_path: str | Path) -> bool:
+    """Whether the folder holds the 4-bit packing of Yunshu's own former Z-Image port, which mflux cannot read."""
+    root = Path(model_path)
+    if (
+        not (root / "quantize_config.json").is_file()
+        or not (root / "transformer").is_dir()
+    ):
+        return False
+    for file in sorted((root / "transformer").glob("*.safetensors"))[:1]:
+        try:
+            with file.open("rb") as f:
+                header = json.loads(f.read(struct.unpack("<Q", f.read(8))[0]))
+        except (OSError, ValueError, struct.error):
+            return False
+        return "mflux_version" not in (header.get("__metadata__") or {})
+    return True
 
 
 def _mtime(path: Path) -> int:
@@ -80,6 +102,8 @@ def _reason(path: str, type_name: str, _dir_mtime: int, _cfg_mtime: int) -> str 
     if not p.is_dir():
         # a repository id (not yet downloaded) is not a directory that went away
         return "missing" if p.is_absolute() else None
+    if packed_by_yunshu(p):
+        return "former_packing"
     if type_name == "DRAFTER":
         return "drafter"
     config = _config(p)

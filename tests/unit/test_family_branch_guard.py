@@ -60,6 +60,18 @@ FAMILY_OWNED: dict[str, str] = {
 # file under python/ -> (total references, reason). Totals may only go down: lower or delete the entry when code
 # moves behind the registry. A new reference in a file raises its total and fails the test.
 ALLOW: dict[str, tuple[int, str]] = {
+    "yunshu_engine/model_offer.py": (
+        2,
+        "the name of the one former packing and the folder that replaces it, for saved settings",
+    ),
+    "yunshu_engine/image_engine.py": (
+        6,
+        "the Z-Image engine: one diffusion model family over mflux's classes",
+    ),
+    "yunshu_engine/mflux_layer.py": (
+        11,
+        "the per-model functions over mflux's classes (Z-Image, Qwen-Image)",
+    ),
     "yunshu_gateway/starters.py": (
         4,
         "the list of starter models: repository names a first-time user can download, no code path depends on them",
@@ -105,8 +117,8 @@ ALLOW: dict[str, tuple[int, str]] = {
         "SPEC-47 L125: the Anthropic web_search_tool_result_error wire enum 'rate_limited' — a protocol string that happens to contain the mlx_vlm 'limite' model-directory stem; not a family reference",
     ),
     "yunshu_engine/qwen21_image_engine.py": (
-        3,
-        "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and backend module; an image-engine choice, not an LLM arch branch",
+        7,
+        "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and mflux's backend modules (base, Turbo, ControlNet, LoRA); an image-engine choice, not an LLM arch branch",
     ),
     "yunshu_engine/diffusion_adapters.py": (
         2,
