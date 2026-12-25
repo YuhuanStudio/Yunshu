@@ -64,6 +64,9 @@ from .video_input import FrameGroup, LoadedVideo
 
 logger = logging.getLogger(__name__)
 
+# how far the second pass of the memory probe can read above the first (9B: 19,629 to 50,493 bytes per context token)
+ONE_PASS_SPREAD = 2.6
+
 # what a memory gate takes from the probe
 _GATE_MEASURED = (
     "kv_per_token", "expand_per_token", "retained_per_token", "workspace", "workspace_bound", "cache_fixed",
@@ -310,6 +313,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     #               yes
     #   failed      no               none     -       (the generous bound stays: the formula reads ten times too little)
     #   settled     no               none     -       (both passes applied)
+    # A first pass that measured and then an error or no figure: settled with the first figure (raised, _one_pass).
+    # Cancelled or unloaded: the task ends, nothing is waited for.
     # No "retry" for ever: asked only while unmeasured, and an asked pass cannot give way before it measured.
     async def _measure_when_idle(self, then_calibrate: bool = False) -> None:
         """The memory probe a load beside running replies put off, then the calibration. Never raises into anything
@@ -391,6 +396,15 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 if gate is not None and (measured is not None or not again):
                     gate.unmeasured = False
 
+    def _one_pass(self, workspace: tuple[int, int]) -> tuple[int, int]:
+        """One pass can read low (the per-token figure spread 2.6 times between passes on the 9B): until the second
+        it is raised by that, never past the generous bound of an unprobed model."""
+        from .memory_admission import unmeasured_workspace
+
+        fixed, per_token = workspace
+        cap = unmeasured_workspace(self._config)[1]
+        return fixed, max(per_token, min(int(per_token * ONE_PASS_SPREAD), cap))
+
     def _apply_probe(
         self,
         gate: Any,
@@ -404,6 +418,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         found = probe_memo.recall(self._probe_key(measure, packed_chunk))
         if found is not None:
             measured, workspace = self._remembered(found)
+        else:
+            workspace = self._one_pass(workspace)
         fresh = self._gate_from(measured, workspace, measure)
         if fresh is not None:
             for attr in _GATE_MEASURED:  # in place: others hold the gate itself

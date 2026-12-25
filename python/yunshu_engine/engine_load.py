@@ -500,7 +500,8 @@ class LoadMixin:
         stop = self._reading_stop
         for wf in glob.glob(str(model_path / "*.safetensors")):
             if stop is not None and stop.is_set():
-                return
+                # the load ends here: going on to ``load`` would read every file again
+                raise RuntimeError("Model load cancelled")
             if wf.endswith("consolidated.safetensors"):
                 continue
             part = cast("dict[str, Any]", mx.load(wf))

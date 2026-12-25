@@ -249,7 +249,7 @@ def test_a_first_pass_that_measured_is_used_when_the_second_did_not(
     results = iter([((65536, 0, 0), (1000, 2)), (None, None)])
     monkeypatch.setattr(eng, "_probe_memory", lambda *a: next(results))
     eng._probe_and_apply(runner, lambda: False)
-    assert not gate.unmeasured and gate.workspace == (1000, 2)
+    assert not gate.unmeasured and gate.workspace == (1000, 5)  # one pass, raised
 
 
 def test_a_read_that_starts_between_the_passes_of_an_idle_probe_keeps_it_pending(
@@ -356,7 +356,11 @@ def test_a_server_that_is_never_quiet_is_refused_once_and_then_judged(
         if gate.unmeasured:
             gate.probe_wanted.set()
             eng._probe_and_apply(runner, lambda: not gate.probe_wanted.is_set())
-    assert len(passes) == 1 and not gate.unmeasured and gate.workspace == (1000, 2)
+    assert len(passes) == 1 and not gate.unmeasured
+    assert gate.workspace == (
+        1000,
+        5,
+    )  # one pass only: raised by the spread between passes (B-615)
     assert eng._probe_pending is not None  # the second pass still to come
 
 

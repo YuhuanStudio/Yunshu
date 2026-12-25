@@ -115,7 +115,8 @@ def test_a_load_given_up_stops_reading_and_keeps_nothing(tmp_path, monkeypatch):
         read.append(n)
         eng._reading_stop.set()
 
-    eng.prefetch_weights(handed)
+    with pytest.raises(RuntimeError, match="cancelled"):
+        eng.prefetch_weights(handed)
     assert len(read) == 1 and eng._prefetched is None
 
 
@@ -148,7 +149,7 @@ def _reading_engine(tmp_path, monkeypatch, files):
 def test_a_stop_during_the_last_file_keeps_nothing(tmp_path, monkeypatch):
     eng = _reading_engine(tmp_path, monkeypatch, 1)
     eng.prefetch_weights(lambda n: eng._reading_stop.set())
-    assert eng._prefetched is None
+    assert eng._prefetched is None  # the last file: nothing is kept
 
 
 def test_a_cancelled_start_stops_the_reading_at_once(tmp_path, monkeypatch):
@@ -178,3 +179,37 @@ def test_a_cancelled_start_stops_the_reading_at_once(tmp_path, monkeypatch):
         return eng._reading_stop.is_set()
 
     assert asyncio.run(run())
+
+
+def test_a_load_given_up_by_the_manager_ends_at_the_next_file():
+    """Cancel or shutdown during the reading: the lease says so and the read raises (B-615)."""
+    from yunshu_engine.memory_ledger import MemoryLedger
+
+    ledger = MemoryLedger()
+    with ledger.loading("load:x", 100, lambda why: None) as load:
+        load.brought(10)
+        load.given_up.set()
+        with pytest.raises(RuntimeError, match="cancelled"):
+            load.brought(10)
+
+
+def test_cancel_and_shutdown_tell_the_running_load():
+    import asyncio
+
+    from yunshu_engine.model_manager import ModelManager
+
+    manager = ModelManager.__new__(ModelManager)
+    manager._cancelled_loads, manager._loads = set(), {}
+    entry = type("E", (), {"is_loading": True, "is_loaded": False})()
+    manager._entries, manager._room_waiters = {"x": entry}, {}
+    load = type("L", (), {"given_up": threading.Event()})()
+    manager._loads["x"] = load
+    manager._room_waiters = {"x": 0}
+    assert manager.cancel_load("x") and load.given_up.is_set()
+
+    load.given_up.clear()
+    manager._loading_events, manager._shutting_down = {}, False
+    manager._ledger = type("G", (), {"unload_idle_models": None})()
+    manager._entries = {"x": entry}
+    asyncio.run(manager.shutdown())
+    assert load.given_up.is_set()
