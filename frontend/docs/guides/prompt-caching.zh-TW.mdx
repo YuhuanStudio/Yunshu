@@ -119,6 +119,10 @@ Chat Completions 與 Responses 都接受 OpenAI 風格的欄位。
 
 `cache_salt` 值不同的請求不共用任何前綴快取。同一台伺服器上的兩個使用者不應從彼此的快取時間推知內容時，請在 Chat Completions、Completions、Responses 或 Messages 帶上它；沒帶的請求照舊共用。
 
+## 什麼都不保留：`X-Yunshu-Cache-Store: off`
+
+帶上這個標頭，請求仍會使用已有的快取，但不會在任何快取中留下自己的內容：提示、媒體、工具結果與回覆都不保留。沒有寫明 `store` 的 Responses 請求也不會儲存；請求內容寫明 `store: true` 的仍會儲存。日誌不受影響。
+
 ## 哪些模型不支援
 
 前綴重用需要能在前綴邊界還原的檢查點。batch runner 已有特定模型的精確視窗支援（Gemma 4 有具日期的命中／未命中一致性驗證），但不代表所有 rotating cache 模型皆支援。請查閱[模型支援](/docs/guides/model-support)及已載入模型的能力契約。純文字快速路徑的混合／循環與滑動視窗快取仍無法重用已儲存前綴。

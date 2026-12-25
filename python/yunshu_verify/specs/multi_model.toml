@@ -215,6 +215,8 @@ env = {VERIFY_MODELS = "tiny-generic"}
 est_s = 60
 # the advisory load/unload preview of a registered model: the same-shaped object for a loaded and an unloaded model (nothing is evicted by asking), an unknown model is a 404
 step = [
+  # the second model starts unloaded whatever an earlier cell of this server did (B-587's order dependence)
+  {method = "POST", path = "/v1/models/unload/${multi_b}", expect = [{status = [200, 400, 404, 409]}]},
   {method = "GET", path = "/v1/yunshu/models/impact", params = {model = "${multi_a}"}, expect = [{status = 200}, {json = "object", eq = "yunshu.model.impact"}, {json = "model", eq = "${multi_a}"}, {json = "unload.in_flight_policy", eq = "reject"}, {json = "unload.waits", eq = false}, {json = "load.advisory", eq = true}, {json = "load.would_evict", type = "list"}, {json = "load.blocked", type = "bool"}]},
   {method = "GET", path = "/v1/yunshu/models/impact", params = {model = "${multi_b}"}, expect = [{status = 200}, {json = "model", eq = "${multi_b}"}, {json = "load.post_load_pressure", eq = "rechecked_after_load"}]},
   {method = "GET", path = "/v1/yunshu/models/impact", params = {model = "no-such-model"}, expect = [{status = 404}]},

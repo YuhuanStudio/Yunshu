@@ -325,6 +325,8 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
     produced are discarded. The stored response carries no input and no output, so chaining onto it
     replays nothing.
     """
+    from yunshu_engine.request_tracker import may_keep
+
     messages_present = bool(req.input) and (
         isinstance(req.input, str) or len(req.input) > 0
     )
@@ -351,14 +353,15 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
         prefilled = {}
     rid = f"resp-{uuid.uuid4().hex[:24]}"
     obj = rd.prewarm_object(req, prefilled, rid)
-    stored_responses.store_response(
-        rid,
-        {
-            **obj,
-            "_input_messages": [],
-            "_owner": _resolve_owner(request),
-        },
-    )
+    if may_keep() or req.store:
+        stored_responses.store_response(
+            rid,
+            {
+                **obj,
+                "_input_messages": [],
+                "_owner": _resolve_owner(request),
+            },
+        )
     if not req.stream:
         return JSONResponse(obj)
 
@@ -385,6 +388,12 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     """Everything before generation: a ``_PreparedResponse``, or the response that answers the request early."""
     registry = request.app.state.registry
     from yunshu_engine.decode_tail_policy import chat_echoes_reasoning, set_request_echo
+    from yunshu_engine.request_tracker import may_keep
+
+    # storing is only the API's default when the body does not name it: X-Yunshu-Cache-Store: off overrules a default, not
+    # ``store: true``. A background response is kept until it is fetched, that is what was asked for
+    if "store" not in req.model_fields_set and not req.background and not may_keep():
+        req = req.model_copy(update={"store": False})
 
     from ..sampling_defaults import resolve_sampling
 
