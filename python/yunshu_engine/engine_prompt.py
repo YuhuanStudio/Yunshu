@@ -27,7 +27,7 @@ from . import (
 )
 from .arch import registry
 from .chat_profile import template_text as chat_template_text
-from .context_budget import TEMPLATE_REFUSAL, TemplateRefusalError
+from .context_budget import TemplateRefusalError
 from .request_tracker import may_keep
 from .special_tokens import neutralize_special_text
 
@@ -770,7 +770,7 @@ class PromptMixin:
                 # a template's raise_exception raises exactly this class; a broken template raises a subclass
                 if type(e) is not jinja2.exceptions.TemplateError:
                     raise
-                raise TemplateRefusalError(f"{TEMPLATE_REFUSAL}{e}") from e
+                raise TemplateRefusalError(f"{TemplateRefusalError.prefix}{e}") from e
             except (TypeError, ValueError) as e:
                 _es = str(e)
                 if "continue_final_message" in _es and tpl_kwargs.pop(

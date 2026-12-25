@@ -22,11 +22,11 @@ class EmptyPromptError(ValueError):
     """The request renders to zero prompt tokens (nothing to condition generation on)."""
 
 
-TEMPLATE_REFUSAL = "The model's chat template refused the request: "
-
-
 class TemplateRefusalError(ValueError):
     """The chat template rejected the messages (its own ``raise_exception``): a client error that carries its words."""
+
+    # opens the message, so that an engine error event, which carries the text alone, is still known as a refusal
+    prefix = "The model's chat template refused the request: "
 
 
 def require_non_empty_prompt(prompt_tokens) -> None:

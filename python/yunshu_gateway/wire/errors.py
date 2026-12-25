@@ -125,7 +125,7 @@ def caller_is_admin() -> bool:
 def engine_refusal(message: str) -> Exception:
     """The exception an engine error event becomes: a memory refusal keeps its memory error type, any
     other failure is an engine stream error (never a clean "stop")."""
-    from yunshu_engine.context_budget import TEMPLATE_REFUSAL, TemplateRefusalError
+    from yunshu_engine.context_budget import TemplateRefusalError
     from yunshu_engine.memory_admission import memory_limit_error
 
     from ..error_envelope import EngineStreamError
