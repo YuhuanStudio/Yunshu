@@ -107,7 +107,10 @@ def main():
             clips = []
             for i, text in enumerate(TURNS):
                 body = {"model": args.drama.name, "input": text, "seed": 11 + i}
-                r = client.post(f"{srv.url}/v1/audio/speech", json=body)
+                r = client.post(
+                    f"{srv.url}/v1/audio/speech",
+                    json={**body, "response_format": "wav"},
+                )
                 r.raise_for_status()
                 clips.append(as_bytes(trim_silence(pcm24(r.content))))
 
