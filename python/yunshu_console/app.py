@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import importlib.util
 import logging
 import re
@@ -149,49 +150,102 @@ def _key_reader():
     return _KEYS
 
 
-def check_access(request: Request) -> None:
-    """Console reads (history, requests, logs, the engine proxy): open when no token and no API key is
-    configured; otherwise the caller must present the token or an admin-scope key, or be this Mac's own
-    operator (a loopback peer with loopback Host / Origin). An infer-only key reads nothing here.
-    The console process shares the engine's settings and key file, so it knows both."""
-    from yunshu_common.token_compare import tokens_equal
-    from yunshu_engine import settings
+_VERDICT_TTL_S = 5.0
+_VERDICT_MAX = 256
 
-    token = settings.get("YUNSHU_AUTH_TOKEN")
-    if settings.get("YUNSHU_AUTH_DISABLED"):
-        return
-    keys = _key_reader()
-    if (token and str(token)) or keys.has_keys():
-        presented = _presented(request.headers)
-        if presented and (
-            (token and tokens_equal(presented, str(token)))
-            or keys.has_scope(presented, "admin")
-        ):
-            return
-        from yunshu_gateway.local_operator import local_operator
 
-        if local_operator(request):
-            return
-        if presented and keys.is_valid(presented):
-            raise HTTPException(
-                403, "This key cannot read the console: it needs the admin scope."
-            )
-        raise HTTPException(
-            401,
-            "Invalid or missing Authorization header",
-            headers={"WWW-Authenticate": "Bearer"},
+async def _ask_engine(
+    request: Request, presented: str | None
+) -> tuple[int, str] | None:
+    """What the engine this console follows says about the caller: ``(200, "")`` or ``(401|403|429, why)``;
+    None when it cannot be asked. With a credential: may it read the key list (admin only)? Without one: is the
+    engine open to this caller at all? A key is good only for the engine that answered."""
+    state = request.app.state
+    cache: dict = state.verdicts
+    slot = (
+        state.engine_url,
+        hashlib.sha256((presented or "").encode("utf-8", "surrogatepass")).hexdigest(),
+        request.client.host if request.client else "",
+        request.headers.get("x-forwarded-for", ""),
+    )
+    now = _time.monotonic()
+    held = cache.get(slot)
+    if held is not None and now < held[0]:
+        return held[1]
+    path = "v1/yunshu/keys" if presented else "v1/models"
+    try:
+        answer = await state.http.get(
+            proxy_url(state.engine_url, path),
+            headers=proxy_headers(request),
+            timeout=3.0,
         )
+    except (httpx.HTTPError, httpx.InvalidURL):
+        return None
+    if answer.status_code == 200:
+        verdict = (200, "")
+    elif answer.status_code in (401, 403, 429):
+        try:
+            why = str(answer.json()["error"]["message"])
+        except (ValueError, KeyError, TypeError):
+            why = "The engine refused this credential."
+        verdict = (answer.status_code, why)
+    else:
+        return None
+    if len(cache) >= _VERDICT_MAX:
+        cache.clear()
+    cache[slot] = (now + _VERDICT_TTL_S, verdict)
+    return verdict
 
 
-def _require_operator_when_open(request: Request) -> None:
-    """With no token and no key, changes and the request history (which the engine refuses to others) stay on
-    this Mac."""
+async def check_access(request: Request) -> str:
+    """Who may read the console's own routes (history, requests, the engine list): the person at this Mac, a
+    caller whose credential the followed engine accepts as admin, or anyone when that engine is open. The
+    console's own key file is not the authority (it may run with another HOME than the engine); it is used only
+    while the engine cannot be asked. Fails closed. Returns "disabled", "operator", "key" or "open"."""
+    from yunshu_common.token_compare import tokens_equal
     from yunshu_engine import settings
     from yunshu_gateway.local_operator import local_operator
 
-    if settings.get("YUNSHU_AUTH_DISABLED") or settings.get("YUNSHU_AUTH_TOKEN"):
-        return  # disabled on purpose, or check_access already asked for the credential
-    if not _key_reader().has_keys() and not local_operator(request):
+    if settings.get("YUNSHU_AUTH_DISABLED"):
+        return "disabled"
+    if local_operator(request):
+        return "operator"
+    token = str(settings.get("YUNSHU_AUTH_TOKEN") or "")
+    keys = _key_reader()
+    configured = bool(token) or keys.has_keys()
+    presented = _presented(request.headers)
+    bearer = {"WWW-Authenticate": "Bearer"}
+    if presented:
+        verdict = await _ask_engine(request, presented)
+        if verdict is not None:
+            if verdict[0] == 200:
+                return "key"
+            raise HTTPException(
+                verdict[0], verdict[1], headers=bearer if verdict[0] == 401 else None
+            )
+        if (token and tokens_equal(presented, token)) or keys.has_scope(
+            presented, "admin"
+        ):
+            return "key"
+        if keys.is_valid(presented):
+            raise HTTPException(
+                403, "This key cannot read the console: it needs the admin scope."
+            )
+    elif not configured:
+        verdict = await _ask_engine(request, None)
+        if verdict is not None and verdict[0] == 200:
+            return "open"
+    raise HTTPException(
+        401, "Invalid or missing Authorization header", headers=bearer
+    )
+
+
+def _require_operator_when_open(access: str, request: Request) -> None:
+    """On an open engine, changes and the request history (which the engine refuses to others) stay on this
+    Mac."""
+    from yunshu_gateway.local_operator import local_operator
+
+    if access == "open" and not local_operator(request):
         raise HTTPException(
             403, "Only the person at this Mac can do this without a key."
         )
@@ -367,6 +421,7 @@ def create_app(
     app.state.store = store
     app.state.poller = poller
     app.state.http = http
+    app.state.verdicts = {}
     app.state.engine_url = engine_url
     app.state.discovery = discovery
 
@@ -391,7 +446,7 @@ def create_app(
     # ── local answers (work with the engine down) ───────────────────────
     @app.get("/v1/yunshu/console")
     async def console_state(request: Request) -> dict:
-        check_access(request)
+        await check_access(request)
         state = poller.state() if poller is not None else {"up": None}
         return {
             "object": "yunshu.console",
@@ -428,7 +483,7 @@ def create_app(
         table that still covers ``since`` and is no finer than ``step``). Spans with no samples
         (the engine was down, or this process was) come back in ``gaps`` and ``events``; they are
         never interpolated."""
-        check_access(request)
+        await check_access(request)
         if since is not None and until is not None and until <= since:
             raise HTTPException(400, "until must be after since")
         if store is None:
@@ -453,8 +508,8 @@ def create_app(
         model: str | None = None,
     ) -> dict:
         """Finished requests, newest first, from the recorded log (metadata only)."""
-        check_access(request)
-        _require_operator_when_open(request)  # as the engine answers this path
+        access = await check_access(request)
+        _require_operator_when_open(access, request)  # as the engine answers this path
         if not 1 <= limit <= 512:
             raise HTTPException(400, "limit must be between 1 and 512")
         if store is None:
@@ -478,6 +533,21 @@ def create_app(
             **page,
         }
 
+    @app.get("/v1/yunshu/key-help")
+    async def key_help(request: Request) -> Response:
+        """The engine's answer plus the address it came from; public like the engine's."""
+        base = app.state.engine_url
+        try:
+            answer = await http.get(
+                proxy_url(base, "v1/yunshu/key-help"),
+                headers=proxy_headers(request),
+                timeout=3.0,
+            )
+            body = answer.json() if answer.status_code == 200 else {}
+        except (httpx.HTTPError, ValueError):
+            body = {}
+        return JSONResponse({**body, "engine": base})
+
     # ── engines (auto-follow) ───────────────────────────────────────────
     def _pause_state() -> dict | None:
         src = poller if poller is not None else discovery
@@ -487,7 +557,7 @@ def create_app(
     @app.get("/console/api/engines")
     @app.get("/v1/yunshu/console/engines")
     async def engines(request: Request) -> dict:
-        check_access(request)
+        await check_access(request)
         paused = _pause_state()
         if discovery is not None:
             return {**discovery.snapshot(), "pause": paused}
@@ -518,8 +588,8 @@ def create_app(
     async def pin_engine(request: Request) -> dict:
         """Body ``{"url": "http://127.0.0.1:18990"}`` (or ``{"port": 18990}``) pins that live
         engine; ``{"url": null}`` unpins and returns to automatic selection."""
-        check_access(request)
-        _require_operator_when_open(request)  # it changes where everyone's requests go
+        access = await check_access(request)
+        _require_operator_when_open(access, request)  # it changes where everyone's requests go
         if discovery is None:
             raise HTTPException(
                 409, "the console follows a fixed engine (not --engine auto)"
