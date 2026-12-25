@@ -31,6 +31,7 @@ def main(argv=None) -> int:
     ap.add_argument("--model", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--size", type=int, action="append", required=True)
+    ap.add_argument("--uncut-up-to", type=int, default=UNCUT_UP_TO)
     args = ap.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -73,7 +74,7 @@ def main(argv=None) -> int:
     picture(1024, cut=True)  # warm-up
     for size in args.size:
         cut = picture(size, cut=True)
-        if size <= UNCUT_UP_TO:
+        if size <= args.uncut_up_to:
             same = cut.tobytes() == picture(size, cut=False).tobytes()
             print("RESULT", {"size": size, "same_pixels": same}, flush=True)
     return 0
