@@ -621,10 +621,12 @@ export function Requests({
       ),
     [finished],
   );
-  // While requests run, and in the short gaps between them, it stays the one it was: it neither changes with every
-  // request that ends nor empties, which moved what is around it.
+  // While requests run, and in the short gaps between them, it stays what it was when they began (the newest of the
+  // record the page opened with, or nothing): it does not change, fill or empty in the middle of a burst.
   const resting = useRef<Row | null>(null);
-  if (!reserved || !resting.current) resting.current = newestFinished;
+  const opened = useRef(false);
+  if (!reserved || !opened.current) resting.current = newestFinished;
+  if (recent.supported != null) opened.current = true;
   const sample =
     (detail &&
       finished.find(
@@ -1641,16 +1643,18 @@ export function Requests({
                       : ""}
                   </p>
                 )}
-                {recent.supported === false ? (
-                  <ErrorNote
-                    tone="muted"
-                    className="min-w-0 max-w-3xl"
-                    message={t("requests.footer.unsupported")}
-                    detail={t("requests.footer.unsupportedDetail")}
-                  />
-                ) : (
-                  !recent.supported && <p>{t("requests.footer.loading")}</p>
-                )}
+                {/* An empty list says itself what it can hold. */}
+                {rows.length > 0 &&
+                  (recent.supported === false ? (
+                    <ErrorNote
+                      tone="muted"
+                      className="min-w-0 max-w-3xl"
+                      message={t("requests.footer.unsupported")}
+                      detail={t("requests.footer.unsupportedDetail")}
+                    />
+                  ) : (
+                    !recent.supported && <p>{t("requests.footer.loading")}</p>
+                  ))}
                 {recent.missed > 0 && (
                   <p data-testid="missed-requests">
                     {t("requests.footer.missed", {

@@ -119,7 +119,7 @@ export function ObservePanel({
     first: t("requests.debug.col.first"),
   } as const;
   return (
-    <Card data-testid="observe-panel" className="space-y-3 p-4">
+    <Card data-testid="observe-panel" className="space-y-3 px-4 py-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Bug size={16} aria-hidden />
