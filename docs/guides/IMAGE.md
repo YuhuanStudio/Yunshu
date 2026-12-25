@@ -25,6 +25,11 @@ packing is refused at load with the name to pull instead.
 | 8-bit, made with `mflux-save --model Tongyi-MAI/Z-Image-Turbo --quantize 8 --path DIR` | 10 GB | 6.2: same composition and colours | the default |
 | `filipstrand/Z-Image-Turbo-mflux-4bit` | 5.5 GB | 24.2: a good picture, often composed differently | Macs short of memory |
 
+**Large pictures.** Sizes up to 4096 px are accepted. A denoise step is cut between its blocks and a large decode
+between its tiles, so a chat beside it waits under a second at 2048 px. Measured on an M5 Max (8-bit, 4 steps):
+6 s at 1024 px, 33 s at 2048 px, about 5 minutes at 4096 px (there one block alone takes 2.4 s, which is what a
+chat waits).
+
 Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
 
 - **Image to image**: `/v1/images/edits` (and `/variations`) start from the source picture; `denoise_strength` sets how far
