@@ -226,15 +226,7 @@ def test_lane_tokens_per_round_uses_spec_rounds_like_the_driver():
 
 # -- validators of the probe evidence (moved from the deleted yv stages; same rules) ---------------------------------------
 def test_client_routes_validator_fails_closed(tmp_path):
-    names = (
-        "agent-custom-tools",
-        "agent-shell-search",
-        "agent-documents-citations",
-        "agent-anthropic-client-tools",
-        "agent-continuous-usage",
-        "agent-template-props",
-        "agent-http-video",
-    )
+    names = ("agent-template-props",)
     path = tmp_path / "routes.json"
     assert not probes.client_routes_valid(path)[0]
     data = {
@@ -244,9 +236,24 @@ def test_client_routes_validator_fails_closed(tmp_path):
     }
     path.write_text(json.dumps(data))
     assert probes.client_routes_valid(path)[0]
-    data["checks"]["agent-custom-tools"]["status"] = "fail"
+    data["checks"]["agent-template-props"]["status"] = "fail"
     path.write_text(json.dumps(data))
     assert not probes.client_routes_valid(path)[0]
+
+
+def test_client_compat_names_only_checks_and_cells_that_exist():
+    """The probe asked for six route checks that had moved to cells, and every run of it failed on its first job."""
+    import tomllib
+
+    from tests.support.harness_path import use_harness
+
+    use_harness()
+    import client_compat_routes as compat
+    import route_checks
+
+    assert set(compat.CHECKS) <= set(route_checks.REGISTRY)
+    spec = Path(probes.__file__).parent / "specs" / "legacy_routes_media.toml"
+    assert set(compat.CELLS) <= set(tomllib.loads(spec.read_text())["cell"])
 
 
 def test_qwen4_mtp_validator_rejects_incomplete_or_unengaged_evidence(tmp_path):

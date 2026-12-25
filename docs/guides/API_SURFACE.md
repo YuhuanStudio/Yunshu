@@ -988,13 +988,12 @@ HTTP(S) video fetches use DNS-pinned redirects, TLS verification, and
 loaded tokenizer's template; `GET /props` exposes minimal loaded-model properties.
 Both have `/v1` aliases.
 
-CPU regression evidence: `test_agent_client_compat.py`. Served probes are registered
-as `agent-custom-tools`, `agent-shell-search`, `agent-documents-citations`,
-`agent-anthropic-client-tools`, `agent-continuous-usage`, `agent-template-props`,
-and `agent-http-video` in `route_checks_agent_compat.py`. `scripts/research/client_compat_routes.py`
-runs on the M3 lane (`--device m3`) or the M5 (`--device m5`). Both run the 0.8B pilot before the
-3B text model, validate the commit-pinned source tree, and fail closed on missing
-or unsuccessful checks. Real-server evidence: the `client_compat` (M3 lane, `codexcompat-m3-1008u`) and `client_compat_m5` (`codexcompat-m5-tiny-short-1008x`) yv suites passed on 2026-10-08 at commit `0d427de7` with the 0.8B and 3B text models only; the probes have not been re-run on the 27B or on current main.
+CPU regression evidence: `test_agent_client_compat.py`. The served checks are the cells `agent_custom_tool_formats`,
+`agent_local_shell_tool_search`, `agent_anthropic_client_tools`, `agent_document_citations`,
+`agent_continuous_usage` and `agent_http_video_url` (`yunshu-verify run --model <id> --only 'agent_*'`) and the route
+check `agent-template-props`, which `yunshu-verify probe client_compat` runs on two small models on the M3, on the
+commit-pinned tree, failing closed on a missing or unsuccessful check.
+Real-server evidence: the `client_compat` (M3 lane, `codexcompat-m3-1008u`) and `client_compat_m5` (`codexcompat-m5-tiny-short-1008x`) yv suites passed on 2026-10-08 at commit `0d427de7` with the 0.8B and 3B text models only; the probes have not been re-run on the 27B or on current main.
 
 
 ### Responses computer and local voice enrollment
