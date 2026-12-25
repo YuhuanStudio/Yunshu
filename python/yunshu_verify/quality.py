@@ -593,6 +593,14 @@ def compare_arms(ref, dirs, base, a, va, b, vb, cache, qjudge, boot) -> dict:
         sa = _path_scores(ref, dirs, a, va, p, base, cache, qjudge)
         sb = _path_scores(ref, dirs, b, vb, p, base, cache, qjudge)
         if sa is not None and sb is not None:
+            if p.startswith("apc") and p.endswith("prefill"):
+                # an arm with another prefill can keep its checkpoints at other places and compute more or less behind a restore: what both computed counts
+                most = max(len(sa), len(sb))
+                sa, sb = qjudge.common(sa, sb)
+                if len(sa) < most:
+                    print(
+                        f"{b}/{p}: compared on the {len(sa)} of {most} tokens both arms computed"
+                    )
             out[p] = qjudge.compare_scores(sa, sb, boot=boot)
     return out
 

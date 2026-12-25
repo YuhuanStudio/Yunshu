@@ -119,6 +119,23 @@ def test_noise_check_and_controls_flow(tmp_path, capsys, monkeypatch):
     assert all(c["identical"] for c in cmp.values())
 
 
+def test_an_arm_that_restores_at_another_place_is_compared_on_what_both_computed(
+    tmp_path, capsys
+):
+    """n-prefill-stock and n-prefill-lanemm on Qwen3.5-9B (12-25) restored 895 tokens where the base restored 832. On any other path other positions are a fault."""
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    dirs = {n: _arm(tmp_path, n, ref, 0.01, i) for i, n in enumerate(("base", "arm"))}
+    for n, start in (("base", 100), ("arm", 164)):
+        _write(dirs[n], "C", "id", "apc_prefill", ref, 0.01, rng, positions=np.arange(start, N - 1))  # fmt: skip
+    got = quality.compare_arms(ref, dirs, "base", "base", "id", "arm", "id", {}, qjudge, 60)  # fmt: skip
+    assert got["apc_prefill"]["tokens"] == len(ref) * (N - 1 - 164)
+    assert "tokens both arms computed" in capsys.readouterr().out
+    _write(dirs["arm"], "A", "id", "prefill", ref, 0.01, rng, positions=np.arange(64, N - 1))  # fmt: skip
+    with pytest.raises(qjudge.RecordError, match="share only"):
+        quality.compare_arms(ref, dirs, "base", "base", "id", "arm", "id", {}, qjudge, 60)  # fmt: skip
+
+
 def test_an_arm_with_changed_weights_is_a_small_loss_and_not_noise(
     tmp_path, capsys, monkeypatch
 ):
