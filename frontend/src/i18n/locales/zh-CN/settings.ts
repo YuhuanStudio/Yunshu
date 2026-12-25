@@ -75,8 +75,7 @@ const settings: Shape<typeof zh> = {
   "admin.cancel": "取消",
   "admin.dismiss": "关闭",
   "admin.error.network": "连不上引擎，请确认服务仍在运行。",
-  "admin.error.denied":
-    "需要管理员令牌。请在“引擎连接”输入服务的 YUNSHU_AUTH_TOKEN。",
+  "admin.error.denied": "这个操作需要管理员密钥。",
   "admin.error.unsupported": "此引擎版本不支持这项管理功能。",
   "admin.error.conflict": "当前状态下无法执行这个操作。",
   "admin.error.invalid": "服务器拒绝了这些值。",

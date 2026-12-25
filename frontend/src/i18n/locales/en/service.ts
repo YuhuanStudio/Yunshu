@@ -10,9 +10,8 @@ const service: Shape<typeof zh> = {
   "unavailable.unsupported.title": "This engine has no service management",
   "unavailable.unsupported.description":
     "Upgrade Yunshu to see status and restart from here.",
-  "unavailable.denied.title": "Admin token required",
-  "unavailable.denied.description":
-    "Enter the server's YUNSHU_AUTH_TOKEN, or a key with admin scope, under Engine connection.",
+  "unavailable.denied.title": "Admin key required",
+  "unavailable.denied.description": "Admin rights are needed for this. Enter an admin key with the button below.",
   "unavailable.error.title": "Could not load",
   "unavailable.error.description":
     "Check that the server is running, then try again.",

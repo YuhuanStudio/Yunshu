@@ -103,7 +103,15 @@ async function adminOnce<T>(
   }
   if (!response.ok) {
     const raw = isRecord(payload) ? payload.detail : undefined;
-    const detail = isRecord(raw) ? raw : {};
+    // an authentication refusal comes as {error: {message}}: kept for the reason shown with the key dialog
+    const said = isRecord(payload) ? payload.error : undefined;
+    const detail = isRecord(raw)
+      ? raw
+      : isRecord(said)
+        ? { message: said.message }
+        : typeof raw === "string"
+          ? { message: raw }
+          : {};
     throw new AdminError(
       response.status,
       typeof detail.code === "string" ? detail.code : "",

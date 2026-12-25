@@ -1,3 +1,4 @@
+import { cleanKey } from "./key-text.ts";
 import { useState } from "react";
 import { PageHead } from "./PageHead";
 import { DocLink } from "./docs/DocLink";
@@ -69,9 +70,9 @@ export function Settings({
       )
         throw Error(t("settings.connection.invalid"));
       const baseUrl = url.trim().replace(/\/+$/, "");
-      save({ baseUrl, token: token.trim() });
+      save({ baseUrl, token: cleanKey(token) });
       if (remember && token.trim()) {
-        if (!setRememberedToken(baseUrl, token.trim())) {
+        if (!setRememberedToken(baseUrl, cleanKey(token))) {
           setError(t("settings.connection.rememberFailed"));
           return;
         }
