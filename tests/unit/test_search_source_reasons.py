@@ -79,7 +79,7 @@ def row(api, provider="ddg_html"):
         (
             "google_news",
             (429, "", {"retry-after": "7"}),
-            "rate_limited",
+            "throttled",
             429,
             "too_many_requests",
         ),
@@ -97,7 +97,7 @@ def test_the_test_says_what_happened(api, web, provider, answer, reason, status,
     web["answers"] = [answer]
     got = run(api, provider)
     assert (got["reason"], got["status"], got["error"]) == (reason, status, code)
-    if reason == "rate_limited":
+    if reason == "throttled":
         assert got["retry_after"] == 7
     shown = row(api, provider)["health"]
     assert shown["last_reason"] == reason and shown["last_status"] == status

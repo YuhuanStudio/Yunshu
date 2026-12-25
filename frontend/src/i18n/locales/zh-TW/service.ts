@@ -86,7 +86,7 @@ const service = {
   "network.consoleBind": "主控台監聽 {host}",
   "search.reason.ok": "回應正常",
   "search.reason.human_check": "要求人機驗證：它拒絕自動搜尋",
-  "search.reason.rate_limited": "請求太頻繁",
+  "search.reason.throttled": "請求太頻繁",
   "search.reason.cooling_down": "我們暫停中，還要 {s} 秒",
   "search.reason.timeout": "逾時",
   "search.reason.network": "連不上",

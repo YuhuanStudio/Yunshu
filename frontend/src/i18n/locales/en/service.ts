@@ -94,7 +94,7 @@ const service: Shape<typeof zh> = {
   "network.consoleBind": "the console on {host}",
   "search.reason.ok": "answered",
   "search.reason.human_check": "asks for a human check: it refuses automated search",
-  "search.reason.rate_limited": "too many requests",
+  "search.reason.throttled": "too many requests",
   "search.reason.cooling_down": "we are pausing it, {s} s left",
   "search.reason.timeout": "timed out",
   "search.reason.network": "could not connect",

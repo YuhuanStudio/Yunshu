@@ -52,7 +52,6 @@ logging.getLogger("httpx").addFilter(_QueryLogFilter())
 
 
 MAX_QUERY_LEN = 400
-HUMAN_CHECK_PAUSE_S = 3600.0
 PROVIDER_ORDER = (
     "brave",
     "searxng",
@@ -80,7 +79,7 @@ SETUP_HINT = (
 
 class SearchError(Exception):
     """``code`` is what a client is told (Anthropic's codes). ``reason``, ``status`` and ``retry_after`` say what
-    really happened, for the console: human_check, rate_limited, cooling_down, layout, http."""
+    really happened, for the console: human_check, throttled, cooling_down, layout, http."""
 
     def __init__(
         self,
@@ -163,7 +162,7 @@ def _raise_http(resp: httpx.Response, who: str):
         raise SearchError(
             "too_many_requests",
             f"{who} rate-limited the search",
-            reason="rate_limited",
+            reason="throttled",
             status=429,
             retry_after=_retry_after(resp),
         )
@@ -426,6 +425,8 @@ class DuckDuckGo(SearchProvider):
     # Shared admission across requests: no retry loops, at most one request/second.
     _next = 0.0
     _blocked_until = 0.0
+    #: how long a source that asks for a human check is left alone
+    human_check_pause_s = 3600.0
     #: a test the owner started: the source is asked although it is paused
     by_hand = False
 
@@ -459,13 +460,13 @@ class DuckDuckGo(SearchProvider):
         )
         if r.status_code in (202, 403) or "anomaly.js" in r.text:
             # it refuses automated search, not this many searches: asking again soon changes nothing
-            type(self)._blocked_until = now + HUMAN_CHECK_PAUSE_S
+            type(self)._blocked_until = now + self.human_check_pause_s
             raise SearchError(
                 "too_many_requests",
                 "DuckDuckGo asks for a human check",
                 reason="human_check",
                 status=r.status_code,
-                retry_after=HUMAN_CHECK_PAUSE_S,
+                retry_after=self.human_check_pause_s,
             )
         if r.status_code == 429:
             pause = _retry_after(r) or 300.0

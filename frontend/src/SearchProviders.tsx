@@ -31,7 +31,7 @@ type Load =
 const REASONS = [
   "ok",
   "human_check",
-  "rate_limited",
+  "throttled",
   "cooling_down",
   "timeout",
   "network",

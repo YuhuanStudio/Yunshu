@@ -89,7 +89,7 @@ const service: Shape<typeof zh> = {
   "network.consoleBind": "控制台监听 {host}",
   "search.reason.ok": "回应正常",
   "search.reason.human_check": "要求人机验证：它拒绝自动搜索",
-  "search.reason.rate_limited": "请求过于频繁",
+  "search.reason.throttled": "请求过于频繁",
   "search.reason.cooling_down": "我们暂停中，还要 {s} 秒",
   "search.reason.timeout": "超时",
   "search.reason.network": "无法连接",
