@@ -1,4 +1,4 @@
-"""The twelve long texts of the quality gate (scripts/kldcap/qlong.py): what they are, that they stand apart, and how a difference over them is read."""
+"""The forty long texts of the quality gate (scripts/kldcap/qlong.py): what they are, that they stand apart, and how a difference over them is read."""
 
 from __future__ import annotations
 
@@ -20,11 +20,12 @@ from kldcap import metrics, qhand, qjudge, qlong, qplan, qrule, qshort  # noqa: 
 from yunshu_verify import quality, quality_teacher, quality_texts  # noqa: E402
 
 
-def test_the_texts_are_twelve_by_use_and_share_nothing_with_the_main_corpus():
+def test_the_texts_are_eight_of_each_kind_and_share_nothing_with_the_main_corpus():
     rows = qlong.corpus()
     kinds = collections.Counter(r["kind"] for r in rows)
-    assert kinds == dict(code=4, agent=3, zh=2, prose=2, tables=1)
-    assert len({r["id"] for r in rows}) == 12 and all(r["source"] for r in rows)
+    assert kinds == dict.fromkeys(("code", "agent", "zh", "prose", "tables"), 8)
+    assert [r["id"] for r in rows] == [f"text-{i:02d}" for i in range(1, 41)]
+    assert all(r["source"] for r in rows)
     old = {x.strip() for r in qplan.corpus()[0] for x in r["text"].splitlines()}
     for r in rows:
         assert (
@@ -90,11 +91,11 @@ def _judged(ref, base, arm):
     return cmp, qrule.judge(cmp, "long_prefill")
 
 
-def test_long_prefill_is_judged_on_fourteen_texts_at_the_limits_of_every_prefill_path():
-    assert len(qlong.kinds()) == 14
+def test_long_prefill_is_judged_on_forty_two_texts_at_the_limits_of_every_prefill_path():
+    assert len(qlong.kinds()) == 42
     assert (qrule.C, qrule.FLOOR, qrule.MARGIN["prefill"]) == (3.5, 0.003, (0.10, 0.01))
-    # Student, 13 degrees of freedom, two-sided 95 %
-    assert pytest.approx(2.1604, abs=1e-3) == qrule.T_TEXTS
+    # Student, 41 degrees of freedom, two-sided 95 %
+    assert pytest.approx(2.0195, abs=1e-3) == qrule.T_TEXTS
 
 
 def test_a_loss_on_every_text_fails_and_the_same_arithmetic_passes(made):
@@ -153,7 +154,7 @@ def test_a_loss_only_at_the_end_of_the_prompts_does_not_pass(made):
     base, hurt = arm("base"), arm("hurt", every=1.15)
     ends = {w: r["pos"].max() + 1 for w, r in qlong.records(base).items()}
     cmp, j = _spliced(ref, base, hurt, lambda w, pos: pos >= ends[w] - qlong.END)
-    assert qlong.END == 2048 and cmp["parts"][qlong.LAST]["n"] == 14
+    assert qlong.END == 2048 and cmp["parts"][qlong.LAST]["n"] == 42
     assert cmp["parts"][qlong.LAST]["kld"] > 1.5 * cmp["cells"]["kld"]["diff"]
     assert any(qlong.LAST in why for why, _ in qrule.beyond_cap(cmp["parts"]))
     assert j.verdict == "FAIL"
@@ -292,7 +293,7 @@ def test_the_anchor_is_compared_by_text_kind_and_band(made, tmp_path, monkeypatc
     ref, arm = made
     old, sound = arm("old"), arm("sound")
     cmp, j = qrule.since(ref, old, sound, 200)["long_prefill"]
-    assert j.verdict == "PASS" and len(cmp["texts"]) == 14 and "above 16K" in cmp["parts"]  # fmt: skip
+    assert j.verdict == "PASS" and len(cmp["texts"]) == 42 and "above 16K" in cmp["parts"]  # fmt: skip
     agent = dict.fromkeys(("text_05", "text_06", "text_07"), 1.15)
     j = qrule.since(ref, old, arm("agent", **agent), 200)["long_prefill"][1]
     assert j.verdict == "FAIL" and "agent: KLD worse" in j.reason, j

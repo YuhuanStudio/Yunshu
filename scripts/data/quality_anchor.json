@@ -1,11 +1,10 @@
 {
  "Qwen4-35B-A3B-oQ4e-mtp": {
-  "name": "2026-12-25",
-  "commit": "048d49b9d",
+  "name": "2026-12-26",
+  "commit": "48ddd373d",
   "corpus": "4c64851190a718e7",
-  "records": "anchors/Qwen4-35B-A3B-oQ4e-mtp-20261225",
-  "digest": "a80c73b5da7f9287",
-  "texts": "b32f66756d7d2241",
+  "records": "anchors/Qwen4-35B-A3B-oQ4e-mtp-20261226",
+  "digest": "294a88214fc4e36d",
   "previous": [
    {
     "name": "2026-12-10",

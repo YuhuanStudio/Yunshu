@@ -15,7 +15,7 @@ Where the numbers come from (Qwen4-35B-A3B, stored captures, ``docs/guides/VERIF
   neutral pairs times a factor computed from that same largest pair: one ``rows`` capture counted twice, 4.81 x 1.79 = 8.63, for every path.
 * ``SE_SCALE``: which decode step the concurrent rows join varies from run to run. 101 captures that agree bit for bit on every other path hold 50
   different ``rows`` records, two source trees captured twice among them. The spread of their differences is up to 1.6 times the bootstrap SE.
-* ``long_prefill`` is judged by text (``qlong.compare``, 2026-12-25): 14 long texts give one value each, log(KLD arm / KLD base) and the change of top-1 agreement, and the
+* ``long_prefill`` is judged by text (``qlong.compare``, 2026-12-25; forty texts and the two windows since the night of that day): every long text gives one value, log(KLD arm / KLD base) and the change of top-1 agreement, and the
   error is the spread between texts (Student, ``T_TEXTS``). ``C``, ``FLOOR`` and ``MARGIN`` are the same. Two texts and an error taken inside them could not tell a loss of the
   arithmetic from what one text happens to do: ``n-hc-stock`` failed on them (+4.4 %, t 3.7) and is 1.3 % better over the 14.
 * ``NATS`` (2026-12-25, before the fresh neutral arms were captured): a share of a KLD of 0.001 is nothing, so a loss of KLD or regret also needs a size. By Pinsker's inequality a
@@ -40,13 +40,13 @@ import numpy as np
 
 from . import qjudge, qlong, qstats
 
-VERSION = "4"
+VERSION = "5"
 C = 3.5
 FLOOR = 0.003  # of the path's mean KLD (nats); see ``size`` for the other cells
 NATS = 2 * 0.01**2  # a loss of KLD or regret below it does not count (see above)
 Z_UPPER = 1.645  # one-sided 95 %
 Z_POWER = 0.84  # 80 % power
-T_TEXTS = 2.16  # two-sided 95 % of Student with 13 degrees of freedom: 14 long texts
+T_TEXTS = 2.02  # two-sided 95 % of Student with 41 degrees of freedom: 42 long texts
 SE_SCALE = {"rows": 1.6}
 MARGIN = {  # kind of path -> (share of the path's KLD, top-1 agreement) a PASS excludes losing
     "prefill": (0.10, 0.010),

@@ -1,4 +1,4 @@
-"""Twelve more long texts (``scripts/data/quality_long.jsonl``), a capture part of their own: server ``L``, one cold prefill of 16,000 tokens each (``long_texts``).
+"""Forty more long texts, eight of each kind (``scripts/data/quality_long.jsonl``), a capture part of their own: server ``L``, one cold prefill of 16,000 tokens each (``long_texts``).
 
 Together with the 17K and the 65K window they decide ``long_prefill``. Every text gives one value, log(KLD of the arm / KLD of the base), and weighs the same: a
 difference that belongs to the arithmetic shows as a mean over texts, one that belongs to a text as spread (``qrule.judge``). The part has its own directory and
@@ -21,7 +21,7 @@ GROUP = "longtexts"
 GROUPS = (GROUP,)
 PATH = "long_texts"
 RECORDED = {GROUP: (PATH,)}
-TEACHERS = 3
+TEACHERS = 8
 STRATA = [*qjudge.STRATA, "text"]
 WINDOWS = {
     "long-0": "17K window",

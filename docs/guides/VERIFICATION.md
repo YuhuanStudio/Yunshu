@@ -938,6 +938,23 @@ texts the arm is 1.6 % better. Twelve more long texts answered it (next section)
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
 
+### MLX's reduced float32 matmul
+
+An M5 computes a float32 matmul in a reduced precision (TF32) unless `MLX_ENABLE_TF32=0`. The installed server does not set it. Against the exact teacher it makes no clear difference (2026-12-26, `48ddd373d`): on Qwen3.5-9B not one of
+the recorded positions changes; on Qwen4-35B-A3B nearly all do, in both directions: with TF32 off `prefill` is 3.5 % worse (t 2.5), the two long windows 1.8 % better (t 1.7), the fourteen long texts of that day 0.7 % worse (t 0.7).
+
+### Forty texts, and what decides then
+
+**Eight texts of each kind since 2026-12-25**: code, agent transcripts, Chinese, prose, tables; the first twelve are among them unchanged. With the two windows `long_prefill` stands on 42 texts of equal weight (Student, 95 % factor 2.02). Every cap
+and limit stays: 10 % and 1.0 point for a kind and a band, 25 % and 2.0 for a single text, t 3.5, 0.0002 nats. The mean of eight texts varies by about 1.4 % between sound arms (prose 2 %), so a cap of 10 % is no longer near what they do.
+
+**Written down before any capture of these texts, in the arithmetic of the installed server** (Qwen4-35B-A3B; the earlier captures had `MLX_ENABLE_TF32=0`):
+
+* **Planted losses**: `c-int8`, `c-proj=5`, `c-proj=6` and `n-ulp1`, each in four forms: whole, only behind token 16,000, only in the last 2,048 tokens of every text, only in one kind of text (each of the five). The rule by text, with its caps and
+  bands and without the two windows, must FAIL every form that the two windows by blocks FAIL. Then the windows are only printed. If one slips through, they stay a second condition.
+* **Neutral arms**: `n-chunk768`, `n-chunk1536`, `n-gdn-chunked`, `n-hc-stock`, `n-qsa-dense`. Each must move at least half of the tokens, PASS `long_prefill` by text with no cap exceeded, as the candidate and as the base, and FAIL no other path either way.
+* If one of them does not come out so, no limit moves and the rule does not go in.
+
 ### A loss must have a size
 
 A share of a KLD says nothing when the KLD is next to nothing: on Qwen3.5-9B it is 0.001 nats, and 10 % of that is 0.0001. So on every path and every model a loss of KLD, or of the probability of the true next token, counts only
@@ -1191,26 +1208,25 @@ path to 10 % / 1 point. It costs about 15 GPU minutes per arm on Qwen4-35B-A3B i
 with one arm that does not move (`scripts/data/quality_anchor.json`), on the positions both scored, at no GPU cost: every path, and `long_prefill` by text, kind and position band. Worse than the anchor means
 no PASS. A release needs the comparison, and it must exclude a loss too. The anchor's records are checked against a digest; moving the anchor is a commit, and the file keeps the one before it.
 
-The anchor of Qwen4-35B-A3B oQ4e was moved on 2026-12-25 from 2026-12-10 (`b783ed4f9c84`) to `048d49b9d`, because the engine had become so much closer to the teacher that a loss of about 30 % would have fitted in
-between. A reset forgives what was lost until then, so this is what had changed. Nothing was lost on any path the old anchor has:
+The anchor of Qwen4-35B-A3B oQ4e was moved on 2026-12-26 from 2026-12-10 (`b783ed4f9c84`) to `48ddd373d`, the server installed that day, because the engine had become so much closer to the teacher that a loss of about 30 % would
+have fitted in between. (A first move, to `048d49b9d` on 12-25, held captures with `MLX_ENABLE_TF32=0`; it is undone.) A reset forgives what was lost until then, so this is what had changed. Nothing was lost on any path the old anchor has:
 
-| path | tokens | KLD 12-10 | KLD `048d49b9d` | change | top-1 % 12-10 | top-1 % `048d49b9d` |
+| path | tokens | KLD 12-10 | KLD `48ddd373d` | change | top-1 % 12-10 | top-1 % `48ddd373d` |
 |---|---|---|---|---|---|---|
-| `prefill` | 53,732 | 0.0205 | 0.0149 | -27 % | 94.6 | 95.3 |
-| `decode` | 3,584 | 0.0226 | 0.0150 | -34 % | 94.9 | 95.8 |
-| `rows` | 8,192 | 0.0173 | 0.0123 | -29 % | 95.4 | 96.2 |
-| `chunk` | 24,564 | 0.0185 | 0.0134 | -28 % | 95.3 | 95.9 |
-| `long_prefill`, the two windows | 80,462 | 0.0112 | 0.0077 | -31 % | 96.2 | 96.8 |
-| `long_decode` | 1,536 | 0.0191 | 0.0123 | -36 % | 92.5 | 94.1 |
-| `spec` | 4,608 | 0.0190 | 0.0123 | -35 % | 95.3 | 95.7 |
-| `apc_prefill` | 13,044 | 0.0166 | 0.0120 | -27 % | 95.7 | 96.4 |
-| `apc_decode` | 1,536 | 0.0213 | 0.0132 | -38 % | 94.3 | 95.8 |
-| `long_prefill`, 14 texts (geometric mean) | 272,449 | not captured | 0.0176 | | | 94.0 |
-| `long_spec` | 1,536 | not captured | 0.0123 | | | 94.1 |
+| `prefill` | 53,732 | 0.0205 | 0.0144 | -30 % | 94.6 | 95.6 |
+| `decode` | 3,584 | 0.0226 | 0.0133 | -41 % | 94.9 | 96.2 |
+| `rows` | 8,192 | 0.0173 | 0.0116 | -33 % | 95.4 | 96.3 |
+| `chunk` | 24,564 | 0.0185 | 0.0129 | -30 % | 95.3 | 95.9 |
+| `long_prefill`, the two windows | 80,462 | 0.0112 | 0.0079 | -30 % | 96.2 | 96.8 |
+| `long_decode` | 1,536 | 0.0191 | 0.0128 | -33 % | 92.5 | 93.9 |
+| `spec` | 4,608 | 0.0190 | 0.0124 | -35 % | 95.3 | 96.1 |
+| `apc_prefill` | 13,044 | 0.0166 | 0.0119 | -28 % | 95.7 | 96.5 |
+| `apc_decode` | 1,536 | 0.0213 | 0.0132 | -38 % | 94.3 | 96.0 |
+| `long_spec` | 1,536 | not captured | 0.0128 | | | 93.9 |
 | `apc_long_prefill`, `apc_ssd_prefill` | 40,462 | not captured | 0.0080 | | | 96.7 |
-| `apc_long_decode`, `apc_ssd_decode` | 1,536 | not captured | 0.0131 | | | 94.1 |
+| `apc_long_decode`, `apc_ssd_decode` | 1,536 | not captured | 0.0127 | | | 93.9 |
 
-Where the old anchor has no capture, nothing is known about what was lost before. No other model has an anchor. For scale, `048d49b9d` on Qwen3.5-9B 4-bit: KLD 0.0010 on `prefill` and `long_prefill`, 0.0013 on `chunk`, 0.0021 on
+Where the old anchor has no capture, nothing is known about what was lost before. No other model has an anchor. For scale, `48ddd373d` on Qwen3.5-9B 4-bit: KLD 0.0010 on `prefill` and `long_prefill`, 0.0013 on `chunk`, 0.0021 on
 `apc_prefill`, 0.0011 on the long restored prefills, 0.0005 to 0.0007 on the decode paths; top-1 97.6 to 98.7 %.
 
 | positive control | paths FAILed |

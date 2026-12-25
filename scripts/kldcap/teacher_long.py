@@ -1,4 +1,4 @@
-"""The exact teacher's records of the twelve long texts (``qlong.py``). A file of its own: ``teacher.py`` is part of the fingerprint of every stored teacher.
+"""The exact teacher's records of the long texts (``qlong.py``). A file of its own: ``teacher.py`` is part of the fingerprint of every stored teacher.
 
 python -m kldcap.teacher_long --model DIR --out DIR --shard K/N"""
 
