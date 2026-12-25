@@ -51,6 +51,7 @@ def main(argv=None) -> int:
         HOME=str(out / "home"),
         PYTHONPATH=f"{args.repo}/python:" + os.environ.get("YUNSHU_MFLUX_PATH", ""),
         YUNSHU_MODELS_DIR=args.models_dir,
+        YUNSHU_MULTI_MODEL="1",
         YUNSHU_AUTH_DISABLED="true",
         YUNSHU_CONSOLE="0",
         HF_HUB_OFFLINE="1",
