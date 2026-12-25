@@ -868,7 +868,7 @@ class LoadMixin:
         hooks.after_load(model)
         from .kernels import vision_head_pad
 
-        if padded := vision_head_pad.install():
+        if padded := vision_head_pad.install(model):
             logger.info("vision attention of head_dim 72/80 padded to 96: %s", padded)
         if resident > 0:
             # Before the eval below: the stacked expert tensors (still lazy) are replaced by slot arenas
