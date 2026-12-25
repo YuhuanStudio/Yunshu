@@ -141,6 +141,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The first-token figure on Overview and Requests is one median over the text requests the console holds, with the count and the start time; background requests and internal probes are not counted.
 
 ### Fixed
+- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
@@ -356,6 +357,7 @@ differ between speculation on and off (logprob deltas 0.064 and 0.006); the same
 
 ### Fixed
 
+- Two requests at the same time both failed with a 500 on Falcon-H1, HunYuan and InternLM3 (one alone worked; also in 0.1.8 and 0.1.9).
 - **Image requests to GLM-OCR loaded as a chat model ran without the image.** The processor resolved to a tokenizer
   only. The family's processor is now registered before loading, and a request whose images the processor drops fails
   instead of being answered blind.
