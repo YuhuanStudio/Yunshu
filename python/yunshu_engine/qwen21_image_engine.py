@@ -27,6 +27,7 @@ import mlx.nn as nn
 
 from yunshu_common.extras import install_hint
 
+from . import mflux_layer
 from .active_tracking import tracks_active
 from .diffusion_adapters import (
     model_file_dirs,
@@ -353,12 +354,23 @@ class Qwen21ImageEngine(ImageGenEngine):
 
         restore = None
         if loras:
-            from .qwen21_lora import apply_lora
+            from mflux.models.qwen21.weights.qwen21_lora_mapping import (
+                Qwen21LoRAMapping,
+            )
 
-            restore = apply_lora(model.transformer, loras)
+            restore = mflux_layer.apply_adapters(
+                model.transformer, Qwen21LoRAMapping.get_mapping(), loras
+            )
+        # a long step is cut between its blocks, as for every model on the layer
+        large = height * width > mflux_layer.SLICE_ABOVE_PIXELS
+        cut = [(m, m.transformer) for m in (controlled or model,) if large]
+        for obj, transformer in cut:
+            obj.__dict__["transformer"] = mflux_layer._Sliced(transformer)
         try:
             generated = yield from drive_stepped(_call, registry.register, _unregister)
         finally:
+            for obj, _ in cut:
+                obj.__dict__.pop("transformer", None)
             if restore is not None:
                 restore()
         png: bytes = encode_png(generated.image, transparent=transparent)

@@ -8,13 +8,13 @@ import mlx.nn as nn
 import pytest
 from PIL import Image
 
+from yunshu_engine.mflux_layer import restore_modules
 from yunshu_engine.qwen21_image_engine import (
     DEFAULT_GUIDANCE,
     Qwen21ImageEngine,
     guidance_args,
     mask_from_alpha,
 )
-from yunshu_engine.qwen21_lora import restore_modules
 
 
 def _png(mode="RGBA", color=(0, 0, 0, 255), size=(64, 64)):
