@@ -8,6 +8,7 @@ A new patch must be added here with a rule, or test_isolation_registry fails.
 OPEN: dict[str, str] = {}
 
 GATED: dict[str, str] = {
+    "kernels/vision_head_pad.py::install": "rebinds the helper of the loaded vision modules: a head other than 72 / 80, fp32 and a short sequence go to the upstream function",
     "arch/inkling2/attention.py::fuse_projections": "owned-module install on the Inkling-2 attention modules only (arch/inkling2 hooks, family-scoped load hook); the swap is per instance and the fused path is gated by the call shape (one token row, bf16), every other call runs the upstream body",
     "arch/inkling2/residual.py::install": "owned-module install on the Inkling-2 AttentionResidual instances only (family load hook); gated by the call shape (rows <= 8, fp32), every other call runs the upstream body",
     "arch/inkling2/moe.py::install": "owned-module install on the Inkling-2 SparseMoE instances only; built and tested but not installed by the family hook today (kld_ref_decode top-1); when installed it is gated by the call shape (one token row, NVFP4 experts)",
@@ -116,6 +117,10 @@ _VERIFIER = "the speculative verifier mlx-vlm keeps as ONE module-level singleto
 _QWEN4 = "Flash-Next (qwen4_exp) class patch: acts only on that family's classes, whose state is family-scoped (kernels/scope.py); per-model ownership waits for B5"
 
 COMPOSITION: dict[str, tuple[str, str]] = {
+    "kernels/vision_head_pad.py::install": (
+        STATELESS,
+        "rebinds ensure_fused_sdpa in vision modules; stateless in the shapes it gets, a second load rebinds nothing",
+    ),
     "arch/inkling2/attention.py::fuse_projections": (
         INSTANCE,
         "swaps the class of each Inkling-2 attention module instance (blocks.owned) and rewrites that instance's projection weights as slices of one buffer; no module-level state",

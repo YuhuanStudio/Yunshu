@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from yunshu_engine.media_facts import IMAGE_SIDE_MAX, IMAGE_SIDE_MIN, IMAGE_SIDE_STEP
 
+from ..large_body import LargeBodyRoute
 from ..model_guards import wrong_modality_detail
 from ..streaming import run_with_disconnect_guard  # non-streaming cancel
 from . import image_openai
@@ -26,7 +27,7 @@ from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["images"])
+router = APIRouter(tags=["images"], route_class=LargeBodyRoute)
 
 MAX_IMAGE_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
 

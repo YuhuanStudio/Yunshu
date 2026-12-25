@@ -22,6 +22,7 @@ beside it.
 - A separately running console accepts exactly the admin keys of the engine it follows. Before, it judged them by its own key file, and with none of its own it showed metrics history to the network without a key.
 - The console's admin key dialog shows the command for the server in use, says why a key was refused, and every panel that needs admin rights has a button for it.
 - Search sources in the console say what happened (human check, rate limit with its retry time, our own pause, timeout, changed page) with the HTTP status. A test by hand asks the source really and ends its pause; a source that asks for a human check (DuckDuckGo, often) is left alone for an hour and costs searches no waiting. The health line of a source was never filled; it is now.
+- The console keeps the pinned engine across its own restarts, and on SIGTERM logs its parent and the programs that had just started.
 - The model lists (`/v1/models`, Ollama, Gemini and LM Studio routes, `yunshu model list`, the console) offer only what answers, each set of weights once: unfinished downloads, loose LoRA / ControlNet weights, pipeline parts, drafters and encoders are left out (the console and the CLI say which and why) and go on working where a model uses them. A request with the `anthropic-version` header (Claude Code's `/model`) gets chat models only. CSM, Parakeet and Orpheus are listed as speech models instead of chat.
 - **Breaking:** `GET /v1/models` carries only fields other servers define, with their values: `model_type` is `chat` or OpenRouter's output word (`image`, `speech`, `transcription`, `embeddings`, `rerank`, ...), `task`, `arch`, `quantization`, `state`, `max_context_length` and `compatibility_type` are gone (LM Studio's routes keep theirs), `loaded` / `size_gb` / `size_bytes` / `stats` are under `yunshu`, `capabilities` is Anthropic's object beside Mistral's booleans, OpenRouter's modality and parameter words are used, `publisher` is the model's maker, `lifecycle` and `permission` are sent, and a model without a context sends no context field.
 - `/v1/models` says under `yunshu.request_parameters` what each picture, speech, recognition and embedding model takes; speech models with voice packs list their voices.
@@ -86,6 +87,8 @@ beside it.
 
 ### Performance
 
+- A photo reaches its first token much sooner on Qwen4-35B and Qwen3.8-27B: on an M5 Max a 3200x2400 picture went from 13.4 to 7.6 s on Qwen4-35B and from 18.0 to 13.0 s on Qwen3.8-27B, a 1632x1248 one from 1.41 to 0.99 s and 2.83 to 2.42 s.
+
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
 | M5 Max | Qwen4-35B-A3B-oQ4e-mtp, DFlash | decode, served: prose / code / 8K | +10.3% / +12.2% / +9.1% (math -1.6%, noise) | commit 1419bf9d2 |
@@ -133,6 +136,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Changed
 
+- The first answer after a pause comes as fast as in the middle of a conversation: 0.07 s to the first token of Qwen4-35B after 45 s of rest on an M5 Max, 0.43 to 0.55 s before. The model stays ready in memory while the Mac has room for it, and lets go as soon as memory is needed.
 - A compaction, a tool run or a queue wait no longer leaves a server-tool stream silent: `response.in_progress` (Responses) or `ping` events (Messages) are sent while it waits.
 - Requests with `temperature` above 0 also draft from text that repeats in the prompt: +17.5 % decode speed on edits of existing text, with the same output distribution.
 - Qwen4: the expert router is computed in 32-bit floating point, which brings the output closer to the reference (mean KL divergence 23 to 41 % lower, first token about 0.5 % slower).
@@ -151,17 +155,20 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
   after the call was already complete: about one request in six on a small Qwen3.5.
 - A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 - The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 - `yunshu console --engine auto` no longer follows an engine that a test job started with a cleaned environment; it asked for an admin key there and refused the right one.
-- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
+- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
 - SmolVLM and other models whose chat template writes only list content (Idefics3) were given an empty question: every
   request rendered to the same few tokens. They get the message's text now.
+- Other replies keep coming while a request with a large picture is read: for a picture of 20 MB the longest stop was 75 to 160 ms (chat completions, Messages, Responses), and is now about 10 ms.
+- `X-Yunshu-Cache-Store: off` with Responses: the `instructions` and tool definitions are gone from memory with the reply; they could stay for up to a minute.
 - A request with a large picture no longer stops all other replies while it arrives: the server wrote out and hashed the whole conversation twice for a cache nobody read, about half a second for a picture of 20 MB (0.1.1 to 0.1.9).
 - That cache also kept the text of up to 128 to 256 past requests, and the pictures sent as base64 to chat completions and Responses, until the model was unloaded: 26 MB for each request with a picture of 20 MB (0.1.1 to 0.1.9).
 - Qwen4: a short conversation answered at the same time as a long one (drafts on, the default) recorded part of its attention index twice, and if that same answer then grew past about 2,000 tokens it could read the wrong parts of its own text (the next turn starts from a clean state; we saw no damaged answer in our runs). In versions since 2026-12-07. Stored conversations with such an index are recognised and read once more by themselves; nothing has to be cleared by hand.

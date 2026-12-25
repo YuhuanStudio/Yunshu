@@ -214,9 +214,12 @@ def test_a_reply_whose_client_left_is_parked_only_for_a_request_that_may_be_kept
     async def main(monkeypatch):
         monkeypatch.setattr(orphan_adoption, "run", run)
         eng = SimpleNamespace(
-            model_name="m", _num_requests_processed=0, _total_reasoning_tokens=0
+            model_name="m",
+            _num_requests_processed=0,
+            _total_reasoning_tokens=0,
+            _orphan_key=lambda *_: "k",
         )
-        async for _ in GenerateMixin._adoptable_stream(eng, [], _event(store), "k", {}):
+        async for _ in GenerateMixin._adoptable_stream(eng, [], _event(store), {}):
             pass
 
     with pytest.MonkeyPatch.context() as mp:

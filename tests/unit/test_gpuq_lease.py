@@ -55,6 +55,7 @@ class Server:
             reserve_left=lambda: self.left,
             register_running_source=lambda *a: None,
             idle=lambda: SimpleNamespace(protect=lambda on: None),
+            keep_weights=lambda loaded, beside_job: None,
             unregister_running_source=lambda *a: None,
             admission=lambda: SimpleNamespace(
                 host=lambda: SimpleNamespace(total=128 * GB),

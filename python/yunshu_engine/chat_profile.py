@@ -360,7 +360,32 @@ def derive(tokenizer: Any, model_path: Any = None) -> ChatProfile:
     if p.frame is None and isinstance(declared, MessageFrame):
         p.frame = declared
         p.source["frame"] = "family chat encoder"
+    if p.frame is None and (harmony := _harmony_frame(tokens, text)) is not None:
+        p.frame = harmony
+        p.source["frame"] = "channel headers in the template"
     return p
+
+
+def _harmony_frame(tokens: list[str], text: str) -> MessageFrame | None:
+    """Harmony's channel headers (``<|start|>role<|channel|>LABEL<|message|>...<|end|>``), read from the template:
+    gpt-oss writes them in every reply and declares no ``response_template``."""
+    marks = ("<|start|>", "<|channel|>", "<|message|>", "<|end|>")
+    if not all(m in tokens and m in text for m in marks):
+        return None
+    if "analysis" not in text or "final" not in text:
+        return None
+    return MessageFrame(
+        header="<|start|>",
+        kinds={},
+        close="<|end|>",
+        channel="<|channel|>",
+        message="<|message|>",
+        labels={
+            "analysis": "reasoning_content",
+            "commentary": "content",
+            "final": "content",
+        },
+    )
 
 
 def template_text(*sources: Any) -> str:

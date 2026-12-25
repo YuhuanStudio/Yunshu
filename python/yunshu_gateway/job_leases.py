@@ -152,8 +152,8 @@ class LeaseLoop:
         self._protect()
 
     def _protect(self) -> None:
-        """Our idle models stay wired while a job holds memory beside them."""
-        self.ledger.idle().protect(self.jobs.holding() and self._loaded())
+        """Our idle models stay wired while the Mac has room, and while a job holds memory beside them."""
+        self.ledger.keep_weights(self._loaded(), beside_job=self.jobs.holding())
 
     def report(self) -> None:
         """One log line for each long wait, when it becomes one."""
