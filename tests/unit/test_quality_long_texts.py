@@ -284,12 +284,17 @@ def test_texts_with_a_large_kld_do_not_carry_the_verdict(made):
     assert j.verdict == "FAIL", (cmp["cells"], j)
 
 
-def test_a_missing_text_is_refused_and_the_control_must_fail(made):
+def test_a_missing_text_is_refused_and_the_control_must_fail(made, monkeypatch):
     ref, arm = made
     base, cand = arm("base"), arm("cand")
     controls = quality_texts.control(ref, base)
     assert set(controls) == {qlong.FLIPPED, qlong.DEEP}
     assert all(c["ok"] for c in controls.values())
+    flip = qrule.flip_top1
+    with monkeypatch.context() as m:  # a deep loss that comes out as a PASS is a miss
+        m.setattr(qrule, "flip_top1", lambda r, w, behind=0: r if behind else flip(r, w))  # fmt: skip
+        controls = quality_texts.control(ref, base)
+        assert controls[qlong.FLIPPED]["ok"] and not controls[qlong.DEEP]["ok"]
     both = {"base": base, "cand": cand}
     got = quality_texts.compare(ref, both, "cand", None)
     assert json.dumps(quality._slim(got)) and quality_texts.lines(got, qrule)

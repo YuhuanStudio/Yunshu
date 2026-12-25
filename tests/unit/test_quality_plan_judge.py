@@ -1,5 +1,6 @@
 """The request plan and the scoring of the quality gate (scripts/kldcap/qplan.py, qjudge.py): windows -> requests, records -> per-token scores."""
 
+import dataclasses
 import sys
 from pathlib import Path
 
@@ -252,6 +253,12 @@ def test_identical_means_every_recorded_field():
         else:
             rec[field][3] = np.nextafter(rec[field][3], np.float32(0))
         assert not a.identical(qjudge.scores(ref, {"prose-0": rec})), field
+    # a field no score sees: KLD, regret and top-1 agree and the records do not
+    assert a.mark is not None
+    other = dataclasses.replace(a, mark=a.mark.copy())
+    assert a.identical(other)
+    other.mark[7] ^= np.uint64(1)
+    assert not a.identical(other)
 
 
 def test_a_record_that_is_cut_short_in_both_arms_is_found(tmp_path):

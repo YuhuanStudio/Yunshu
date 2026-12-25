@@ -302,6 +302,14 @@ def test_first_tokens_ruined_in_a_few_prompts_do_not_pass(tmp_path, seed):
     assert got["short_cold:answer"][1].verdict == "PASS"
 
 
+def test_a_prompt_only_one_arm_answered_is_refused(tmp_path):
+    rng, ref, truth = _world()
+    a, b = (_arm(tmp_path / n, rng, truth) for n in ("a", "b"))
+    next((b / "X" / "id" / "short_restore").glob("*.npz")).unlink()
+    with pytest.raises(qjudge.RecordError, match="1 prompts have a record of one arm"):
+        qshort.against(ref, a, b, 200)
+
+
 def test_a_cell_in_which_nothing_changes_has_a_verdict(tmp_path):
     """H75 G2: the first choices are all the same, so that cell's error is 0."""
     rng, ref, truth = _world()
