@@ -52,6 +52,18 @@ class _Rusage(ctypes.Structure):  # rusage_info_v0
 _FOOTPRINT, _STARTED = 7, 8
 
 
+class _Short(ctypes.Structure):  # proc_bsdshortinfo
+    _fields_ = [
+        *((n, ctypes.c_uint32) for n in ("pid", "ppid", "pgid", "status")),
+        ("comm", ctypes.c_char * 16),
+        *((n, ctypes.c_uint32) for n in ("flags", "uid", "gid", "ruid", "rgid")),
+        *((n, ctypes.c_uint32) for n in ("svuid", "svgid", "rfu")),
+    ]
+
+
+_ALL_PIDS, _SHORT_INFO = 1, 13
+
+
 @dataclass(frozen=True)
 class Row:
     ppid: int
@@ -66,16 +78,22 @@ class Processes:
         self._lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
 
     def table(self) -> dict[int, Row]:
-        out = subprocess.run(
-            ["ps", "-axo", "pid=,ppid=,pgid=,uid="],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=True,
-            timeout=10,
-        ).stdout
-        rows = (tuple(map(int, line.split())) for line in out.splitlines())
-        return {pid: Row(ppid, pgid, uid) for pid, ppid, pgid, uid in rows}
+        """Every process that lives. Asked of the system directly: starting ``ps`` forks this process, and a fork of a server
+        with 40 GB mapped costs the chat that is being served."""
+        for _ in range(3):
+            room = self._lib.proc_listpids(_ALL_PIDS, 0, None, 0) // 4 + 256
+            pids = (ctypes.c_int32 * room)()
+            n = self._lib.proc_listpids(_ALL_PIDS, 0, pids, ctypes.sizeof(pids)) // 4
+            if 0 < n < room:
+                break
+        else:
+            raise OSError(ctypes.get_errno(), "the processes cannot be listed")
+        out, info = {}, _Short()
+        size, ref, ask = ctypes.sizeof(info), ctypes.byref(info), self._lib.proc_pidinfo
+        for pid in pids[:n]:
+            if pid > 0 and ask(pid, _SHORT_INFO, ctypes.c_uint64(0), ref, size) == size:
+                out[pid] = Row(info.ppid, info.pgid, info.uid)
+        return out
 
     def _usage(self, pid: int) -> _Rusage | None:
         usage = _Rusage()
@@ -96,11 +114,12 @@ class Processes:
         """The part of the footprint that is swapped or compressed: the process will pull it back."""
         try:
             out = subprocess.run(
-                ["footprint", "--swapped", "-f", "bytes", "-p", str(pid)],
+                ["/usr/bin/footprint", "--swapped", "-f", "bytes", "-p", str(pid)],
                 capture_output=True,
                 text=True,
                 check=True,
                 timeout=5,
+                close_fds=False,  # with the full path: spawned, not forked (``table``)
             ).stdout
             m = re.search(r"^\s*\d+ B\s+(\d+) B\s.*\sTOTAL\s*$", out, re.MULTILINE)
             return int(m[1]) if m else 0
@@ -462,8 +481,8 @@ class ExternalJobs:
 
     def tick(self, host: Host) -> None:
         """Measure every job, then stop, continue, end and grant as ``host`` demands."""
-        self.note(host.interactive, host.any_request)
-        seen = self._look()  # runs ``ps`` and ``footprint``: without the lock
+        self.give_way(host)
+        seen = self._look()  # may run ``footprint``: without the lock
         with self._lock:
             now = self.clock()
             self._take(seen)
@@ -471,6 +490,13 @@ class ExternalJobs:
             self._share_gpu(host, now)
             self._protect_host(host, now)
             self._grant(host, now)
+            self._publish()
+
+    def give_way(self, host: Host) -> None:
+        """What a request changes the moment it comes: the jobs on the GPU stop. No job is measured for it."""
+        self.note(host.interactive, host.any_request)
+        with self._lock:
+            self._share_gpu(host, self.clock())
             self._publish()
 
     def note(self, interactive: bool, any_request: bool) -> None:
