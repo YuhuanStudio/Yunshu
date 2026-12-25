@@ -58,8 +58,12 @@ def build_native_grammar(
         return "%json " + json.dumps(schema, ensure_ascii=False)
 
     text_rules: list[str] = []
+    # the root definitions of the tool being written: a property's own schema does not carry them
+    defs: dict[str, dict] = {}
 
     def value(schema: dict, close: str, *, python: bool = False) -> str:
+        if defs and isinstance(schema, dict) and '"$ref"' in json.dumps(schema):
+            schema = {**schema, **defs}
         kind = _schema_type(schema)
         if python and kind == "boolean":
             values = schema.get(
@@ -100,9 +104,44 @@ def build_native_grammar(
     rules: list[str] = []
     quote_tok = lit(QUOTE_TOKEN)
 
+    def any_value() -> str:
+        """Any value in Gemma's call syntax: what a schema that names no type the grammar writes allows."""
+        if "any_value: " not in "".join(rules):
+            string = value({"type": "string"}, QUOTE_TOKEN)
+            rules.extend(
+                [
+                    f'any_value: {quote_tok} {string} | /-?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?/ | "true" | "false" | "null" '
+                    "| any_object | any_array",
+                    'any_object: "{" (any_pair ("," any_pair)*)? "}"',
+                    'any_pair: /[^:{}<>,\\n\\[\\]"]+/ ":" any_value',
+                    'any_array: "[" (any_value ("," any_value)*)? "]"',
+                ]
+            )
+        return "any_value"
+
+    def definition(ref: Any) -> str:
+        """The rule of a local ``$ref`` (one per definition, so a recursive one refers to itself)."""
+        parts = str(ref).split("/")
+        target = defs.get(parts[1], {}).get(parts[-1]) if len(parts) == 3 else None
+        if parts[0] != "#" or not isinstance(target, dict):
+            return any_value()
+        key = f"def{len(definitions)}" if ref not in definitions else definitions[ref]
+        if ref not in definitions:
+            definitions[ref] = key
+            body = quoted_value(target, key)
+            rules.append(f"{key}: {body}")
+        return key
+
+    definitions: dict[str, str] = {}
+
     def quoted_value(schema: dict, path: str) -> str:
         """One value in Gemma's call syntax: <|"|>strings<|"|>, bare numbers / true / false / null,
-        {key:value,...} objects with sorted keys (the chat template's order) and [a,b] arrays."""
+        {key:value,...} objects with sorted keys (the chat template's order) and [a,b] arrays. A schema that names no
+        type (or several) is still a tool's to call: it takes any value of them."""
+        if not isinstance(schema, dict):
+            return any_value()
+        if "$ref" in schema:
+            return definition(schema["$ref"])
         union = schema.get("anyOf") or schema.get("oneOf")
         if union:
             return (
@@ -112,7 +151,28 @@ def build_native_grammar(
                 )
                 + ")"
             )
+        types = schema.get("type")
+        if isinstance(types, list) and len(types) > 1:
+            return (
+                "("
+                + " | ".join(
+                    quoted_value({**schema, "type": t}, f"{path}t{n}")
+                    for n, t in enumerate(types)
+                )
+                + ")"
+            )
         kind = _schema_type(schema)
+        if kind is None and isinstance(schema.get("enum"), list) and schema["enum"]:
+            return (
+                "("
+                + " | ".join(
+                    f"{quote_tok} {_q(v)} {quote_tok}"
+                    if isinstance(v, str)
+                    else _q(json.dumps(v))
+                    for v in schema["enum"]
+                )
+                + ")"
+            )
         if kind in ("string", "enum"):
             return f"{quote_tok} {value(schema, QUOTE_TOKEN)}"
         if kind == "integer":
@@ -124,12 +184,21 @@ def build_native_grammar(
         if kind == "null":
             return '"null"'
         if kind == "object":
+            if (
+                not schema.get("properties")
+                and schema.get("additionalProperties") is not False
+            ):
+                any_value()
+                return "any_object"
             return quoted_object(schema, path)
-        if kind == "array" and isinstance(schema.get("items"), dict):
+        if kind == "array":
+            if not isinstance(schema.get("items"), dict):
+                any_value()
+                return "any_array"
             item = quoted_value(schema["items"], path + "i")
             rules.append(f"{path}_item: {item}")
             return f'"[" ({path}_item ("," {path}_item)*)? "]"'
-        raise ValueError(f"Gemma tool parameter type is not supported: {kind}")
+        return any_value()
 
     def quoted_object(schema: dict, path: str) -> str:
         props = schema.get("properties") or {}
@@ -155,6 +224,15 @@ def build_native_grammar(
         if only is not None and spec.name != only:
             continue
         name, schema = spec.name, spec.parameters
+        defs.clear()
+        definitions.clear()
+        defs.update(
+            {
+                k: schema[k]
+                for k in ("$defs", "definitions")
+                if isinstance(schema.get(k), dict)
+            }
+        )
         key = f"call_{i}"
         family = fmt.name
         row = _row(family)
@@ -167,6 +245,7 @@ def build_native_grammar(
                 },
                 "required": ["name", "arguments"],
                 "additionalProperties": False,
+                **defs,
             }
             body = js(call_schema)
             envelope = (
@@ -184,6 +263,7 @@ def build_native_grammar(
                 },
                 "required": [meta["name_key"], meta["args_key"]],
                 "additionalProperties": False,
+                **defs,
             }
             envelope = (
                 (
@@ -203,6 +283,7 @@ def build_native_grammar(
                 "properties": {"name": {"const": name}, "arguments": schema},
                 "required": ["name", "arguments"],
                 "additionalProperties": False,
+                **defs,
             }
             envelope = js(call_schema)
         elif row["call"] == "section":
