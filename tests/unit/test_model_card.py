@@ -135,7 +135,7 @@ def test_zimage_card():
     assert c.image["pipeline"] == "ZImagePipeline"
     assert {"transformer", "vae", "text_encoder"} <= set(c.image["components"])
     assert c.quantization["bits"] == 4 and c.quantization["skip_components"] == ["vae"]
-    assert c.api["endpoints"] == ["/v1/images/generations"]
+    assert c.api["endpoints"] == ["/v1/images/generations", "/v1/images/edits"]
 
 
 def test_glm_ocr_card():

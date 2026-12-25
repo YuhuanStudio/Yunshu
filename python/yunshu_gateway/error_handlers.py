@@ -243,6 +243,27 @@ def install_error_handlers(app: FastAPI) -> None:
             }
         return JSONResponse(status_code=400, content=content)
 
+    from yunshu_engine.context_budget import TemplateRefusalError
+
+    @app.exception_handler(TemplateRefusalError)
+    async def template_refusal_handler(request: Request, exc: TemplateRefusalError):
+        """The chat template rejects the messages: a client error, with the template's words."""
+        if request.url.path in ANTHROPIC_PATHS:
+            content = {
+                "type": "error",
+                "error": {"type": "invalid_request_error", "message": str(exc)},
+            }
+        else:
+            content = {
+                "error": {
+                    "message": str(exc),
+                    "type": "invalid_request_error",
+                    "param": "messages",
+                    "code": "template_refusal",
+                }
+            }
+        return JSONResponse(status_code=400, content=content)
+
     @app.exception_handler(Exception)
     async def global_exception_handler(request: Request, exc: Exception):
         """Catch-all for unhandled exceptions — prevents stack trace leakage.
