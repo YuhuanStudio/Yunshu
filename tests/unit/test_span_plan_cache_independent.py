@@ -28,8 +28,9 @@ def _driver(manager, aligned_spans=True):
 
 
 def _row(ids):
-    req = SimpleNamespace(ids=ids, embeds=None, media=False, cache_plan=None)
-    return SimpleNamespace(req=req, ckpts=[])
+    from yunshu_engine.round_driver.driver import Request
+
+    return SimpleNamespace(req=Request(ids=ids, max_tokens=1), ckpts=[])
 
 
 def _ids(session, n=3000, shared=2300):

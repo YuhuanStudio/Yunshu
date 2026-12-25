@@ -19,6 +19,7 @@ from collections import OrderedDict
 from typing import Any
 
 from . import engagement
+from .request_tracker import may_keep
 
 
 def default_bytes(out_hidden_size: int, total_memory: int) -> int:
@@ -54,6 +55,8 @@ class FeatureStore:
         return None if value is None else _own(value)
 
     def put(self, key: tuple, value: Any) -> None:
+        if not may_keep():
+            return
         size = int(value.nbytes)
         old = self._entries.pop(key, None)
         if old is not None:

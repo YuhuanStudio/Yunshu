@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
+
+from yunshu_common.big_text import BODY_MIN, decode_base64
+from yunshu_engine.serving.lease_scope import clear_with_request
 
 from ...reasoning_token import reasoning_text_of
 
@@ -24,7 +26,9 @@ def _input_item_to_messages(item: dict, texts: dict | None = None) -> list[dict]
 
 # PDFs of this request's input, parsed once and off the event loop: the conversion below runs several
 # times per request, on the loop, and only looks them up.
-_PARSED: ContextVar[dict[bytes, str] | None] = ContextVar("input_pdfs", default=None)
+_PARSED: ContextVar[dict[tuple | None, str] | None] = ContextVar(
+    "input_pdfs", default=None
+)
 
 
 def _file_blocks(value: Any):
@@ -40,27 +44,37 @@ def _file_blocks(value: Any):
             yield from _file_blocks(v)
 
 
+def _pdf_key(block: dict) -> tuple | None:
+    """Names an inline PDF within one request, without reading it again (a string keeps its hash)."""
+    data = block.get("file_data")
+    if not isinstance(data, str) or not data.startswith("data:application/pdf"):
+        return None
+    return block.get("filename"), len(data), hash(data)
+
+
 async def extract_input_files(items: Any) -> None:
     """Parse the PDFs of a request's input before it is converted. Busy, too large and too slow are the
     client's errors; an unreadable file stays a note to the model."""
-    parsed = _PARSED.get()
-    if parsed is None:
-        parsed = {}
-        _PARSED.set(parsed)
+    # a dict of its own: a background response runs on after the request that started it has ended and emptied the first
+    parsed = dict(_PARSED.get() or {})
+    _PARSED.set(parsed)
+    clear_with_request(parsed)
     for block in _file_blocks(items):
-        decoded = _decode_input_file(block)
+        key = _pdf_key(block)
+        if key is None or key in parsed:
+            continue
+        if len(block["file_data"]) < BODY_MIN:
+            decoded = _decode_input_file(block)
+        else:
+            decoded = await asyncio.to_thread(_decode_input_file, block)
         if decoded and decoded[1] == "application/pdf":
-            key = hashlib.sha256(decoded[2]).digest()
-            if key not in parsed:
-                parsed[key] = await asyncio.to_thread(
-                    _pdf_input_text, decoded[0], decoded[2]
-                )
+            parsed[key] = await asyncio.to_thread(
+                _pdf_input_text, decoded[0], decoded[2]
+            )
 
 
 def _decode_input_file(block: dict) -> tuple[str, str, bytes] | None:
     """``(name, mime, bytes)`` of an ``input_file`` part that carries ``file_data``."""
-    import base64 as _b64
-
     data = block.get("file_data")
     if not isinstance(data, str) or not data:
         return None
@@ -70,7 +84,7 @@ def _decode_input_file(block: dict) -> tuple[str, str, bytes] | None:
         head, _, payload = data.partition(",")
         mime = head[5:].split(";")[0] or "text/plain"
     try:
-        raw = _b64.b64decode(payload)
+        raw = decode_base64(payload)
     except Exception:
         return None
     return block.get("filename") or "file", mime, raw
@@ -98,6 +112,8 @@ def input_file_text(block: dict) -> str:
     data = block.get("file_data")
     if not isinstance(data, str) or not data:
         return ""
+    if (done := (_PARSED.get() or {}).get(_pdf_key(block))) is not None:
+        return done
     decoded = _decode_input_file(block)
     if decoded is None:
         return ""
@@ -111,9 +127,7 @@ def input_file_text(block: dict) -> str:
 
         return f"[file: {name}]\n{text_of(raw)}"
     if mime == "application/pdf":
-        parsed = _PARSED.get()
-        done = None if parsed is None else parsed.get(hashlib.sha256(raw).digest())
-        return _pdf_input_text(name, raw) if done is None else done
+        return _pdf_input_text(name, raw)
     return f"[file: {name} ({mime}) cannot be read as text by this model]"
 
 

@@ -83,13 +83,14 @@ step = [
 [cell.admin_api_keys]
 tiers = ["quick", "merge", "release", "nightly"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
 covers = [
-  "route:GET /v1/yunshu/keys", "route:POST /v1/yunshu/keys", "route:PATCH /v1/yunshu/keys/{key_id}",
+  "route:GET /v1/yunshu/key-help", "route:GET /v1/yunshu/keys", "route:POST /v1/yunshu/keys", "route:PATCH /v1/yunshu/keys/{key_id}",
   "route:POST /v1/yunshu/keys/{key_id}/rotate", "route:DELETE /v1/yunshu/keys/{key_id}",
 ]
 level = "L1"
 kind = "http_case"
 est_s = 3
 step = [
+  {method = "GET", path = "/v1/yunshu/key-help", expect = [{status = 200}, {json = "command", type = "str"}, {json = "same_machine", type = "bool"}]},
   {method = "GET", path = "/v1/yunshu/keys", expect = [{status = 200}, {json = "data", len_eq = 0}]},
   {method = "POST", path = "/v1/yunshu/keys", json = {name = "verify", scopes = ["infer"]}, expect = [{status = 201}, {json = "scopes", contains = "infer"}, {json = "secret", type = "str"}], save = {kid = "id"}},
   {method = "GET", path = "/v1/yunshu/keys", expect = [{status = 200}, {json = "data", len_eq = 1}, {json = "data.0.id", eq = "${kid}"}, {json = "data.0.secret", absent = true}]},

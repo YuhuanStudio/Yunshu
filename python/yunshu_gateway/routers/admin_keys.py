@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import pwd
+import re
+import shlex
+import sys
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from yunshu_engine import paths
+
 from ..auth_guard import check_permission as _check_permission
+from ..local_operator import this_machine
 from ..security import key_store
 
 router = APIRouter(tags=["yunshu-keys"])
@@ -24,6 +33,55 @@ class KeyCreate(BaseModel):
     quotas: dict[str, int | None] | None = None
     expires: float | None = None  # epoch seconds
     request_class: str = Field(default="interactive", alias="class")
+
+
+def _account_home() -> Path:
+    """The account's home, whatever ``HOME`` this process was started with."""
+    try:
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (KeyError, OSError):
+        return Path.home()
+
+
+def _shell(path: str) -> str:
+    home = str(_account_home())
+    rest = path[len(home) :]
+    if path.startswith(home + os.sep) and shlex.quote(rest) == rest:
+        return "~" + rest
+    return shlex.quote(path)
+
+
+def _runs(script: Path) -> bool:
+    """The script exists and the interpreter it names does too (a renamed venv leaves a stale shebang)."""
+    try:
+        head = script.read_bytes()[:1024].decode("utf-8", "replace")
+    except OSError:
+        return False
+    named = re.findall(r"(/[^'\"\n ]*python[0-9.]*)", "\n".join(head.splitlines()[:3]))
+    return all(Path(p).exists() for p in named)
+
+
+def create_key_command() -> str:
+    """``yunshu keys create`` as it works in a Terminal on this Mac: this server's own install and state
+    directory, not whatever ``yunshu`` is first on the PATH."""
+    script = Path(sys.executable).with_name("yunshu")
+    cli = (
+        _shell(str(script))
+        if _runs(script)
+        else f"{_shell(sys.executable)} -m yunshu_cli"
+    )
+    env = []
+    source = [
+        p
+        for p in os.environ.get("PYTHONPATH", "").split(os.pathsep)
+        if p and (Path(p) / "yunshu_cli").is_dir()
+    ]
+    if source:
+        env.append(f"PYTHONPATH={_shell(str(Path(source[0]).resolve()))}")
+    state = paths.home()
+    if state.resolve() != (_account_home() / ".yunshu").resolve():
+        env.append(f"YUNSHU_HOME={_shell(str(state))}")
+    return " ".join([*env, cli, "keys create console --scope admin --copy"])
 
 
 def _admin(request: Request) -> key_store.KeyStore:
@@ -46,6 +104,17 @@ async def _write(fn: Callable[..., Any], *args: Any) -> Any:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except KeyError as exc:  # removed by another process meanwhile
         raise HTTPException(status_code=404, detail="API key not found") from exc
+
+
+@router.get("/yunshu/key-help")
+async def key_help(request: Request) -> dict:
+    """The command that makes an admin key for THIS server. Public: the console asks for it exactly when the
+    caller has no working key. Paths under the user's home are written with ``~``."""
+    return {
+        "object": "yunshu.key_help",
+        "command": await asyncio.to_thread(create_key_command),
+        "same_machine": this_machine(request),
+    }
 
 
 @router.get("/yunshu/keys")

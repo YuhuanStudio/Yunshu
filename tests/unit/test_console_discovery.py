@@ -505,6 +505,46 @@ def test_listeners_skip_gpuq_job_engines_and_unreadable_processes(monkeypatch):
     assert disc.listening_ports() == [8000]
 
 
+def test_a_job_that_cleans_its_engines_environment_is_still_a_job():
+    """2026-12-25: a job's script started its engine without the GPUQ_* variables; the console followed it."""
+    import os
+    import subprocess
+    import sys
+
+    import psutil
+
+    from yunshu_console import discovery as disc
+
+    child = "import time; print('up', flush=True); time.sleep(60)"
+    script = (
+        "import os, subprocess, sys;"
+        "env = {k: v for k, v in os.environ.items() if not k.startswith('GPUQ')};"
+        f"p = subprocess.Popen([sys.executable, '-c', {child!r}], env=env);"
+        "print(p.pid, flush=True); p.wait()"
+    )
+    for marked in (True, False):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GPUQ")}
+        if marked:
+            env["GPUQ_JOB_ID"] = "1225-115323-00-x"
+        job = subprocess.Popen(
+            [sys.executable, "-c", script], env=env, stdout=subprocess.PIPE, text=True
+        )
+        engine = None
+        try:
+            lines = {job.stdout.readline().strip(), job.stdout.readline().strip()}
+            engine = psutil.Process(int(next(x for x in lines if x.isdigit())))
+            assert "GPUQ_JOB_ID" not in engine.environ()
+            # run from inside a job, this test's own parents carry the marker
+            inside = "GPUQ_JOB_ID" in os.environ
+            assert disc._is_gpuq_job(engine) is (marked or inside)
+        finally:
+            if engine is not None:
+                engine.kill()
+            job.kill()
+            job.wait()
+            job.stdout.close()
+
+
 def test_build_scopes_implicit_engine_credentials(monkeypatch):
     from yunshu_common import keys
     from yunshu_console import app as console_app

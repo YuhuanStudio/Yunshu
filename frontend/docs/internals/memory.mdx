@@ -24,7 +24,8 @@ When the batch runner has no work left it calls `IdleMemory.drained()`; a new re
 
 - After `COLLECT_AFTER_S` = 2 s one `gc.collect()` runs. Arrays held only by reference cycles (the finished request's generator, closures, caches) would otherwise wait for Python's cyclic collector, which may not run for a long time on an idle server. The delay keeps back-to-back requests from paying for it.
 - After `IDLE_TRIM_S` = 30 s without a request the trim runs: restore buffers are cleared, MLX's allocator pool is released, and on macOS the large heap blocks that were freed go back to the system. The same is done after a model loads or unloads: macOS keeps the last 64 such blocks for the process and counts them as its memory. Live objects stay allocated.
-- Between those, a **keep-warm heartbeat** every `HEARTBEAT_S` = 1 s holds the Metal wired-memory limit at the device's recommended working set and runs a tiny matmul that touches no model array. Without it Metal stops keeping the weights resident after about 2 s and the next request re-pins them. The source records about 200 ms for the 27B (measured 2026-10-22: idle follow-up TTFT 0.23 s within 2 s, 0.44-0.66 s from 4 s on). The trim restores the previous wired limit.
+- Between those, a **keep-warm heartbeat** every `HEARTBEAT_S` = 1 s holds the Metal wired-memory limit at the device's recommended working set and runs a tiny matmul that touches no model array. Without it Metal stops keeping the weights resident after about 2 s and the next request re-pins them. The source records about 200 ms for the 27B (measured 2026-10-22: idle follow-up TTFT 0.23 s within 2 s, 0.44-0.66 s from 4 s on).
+- After the trim **the weights stay wired while the Mac has room**, and the heartbeat goes on. The gateway asks every 2 s: no memory pressure, no swap growth within a minute, and all of the memory kept for macOS really free (twice that to begin). Otherwise the previous wired limit is restored at once, and the rule rests for 5 minutes. A load or a request that lacks room releases the weights before any model is unloaded. Measured with Qwen4-35B on an M5 Max with 128 GB: the first token after 45 s of rest took 71 to 74 ms instead of 434 to 553 ms; ten minutes at rest showed no compression or swapping and an average GPU power of 0.03 W. On a Mac without that room the weights are released at the trim.
 
 The timer thread only submits work. Every MLX call runs on the serialized MLX executor, and each stage re-checks that the runner is still idle.
 
@@ -35,7 +36,7 @@ stateDiagram-v2
     [*] --> Busy
     Busy --> Draining: "runner drains"
     Draining --> Collected: "2 s: gc.collect"
-    Collected --> Trimmed: "30 s: release pool and wired limit"
+    Collected --> Trimmed: "30 s: release pool"
     Draining --> Busy: "new request"
     Collected --> Busy: "new request"
     Trimmed --> Busy: "new request"

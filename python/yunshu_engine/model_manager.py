@@ -447,6 +447,7 @@ class _RoomWait:
     since: float = 0.0
     ours: bool = True  # our own work holds the room (else: other programs)
     memory: bool = False  # memory is missing (else: a slot or the models' budget)
+    began: bool = False  # it has looked for room once
     released: bool = False  # our caches were asked once
     gave_up_on_others: bool = False
     hold: Any = None  # PRESENCE.hold while an interactive request waits for memory
@@ -1559,6 +1560,10 @@ class ModelManager:
         needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
         self._refuse_what_never_fits(entry, needed)
         wait.ours, wait.memory = True, False
+        if not wait.began:
+            # how a model is served may be chosen by what is free while it loads (its n-gram table, a draft head), and stays so
+            wait.began = True
+            self._ledger.let_weights_go()
         background = background_now()
         if background and PRESENCE.interactive_present():
             return "an interactive request is served"
@@ -1587,6 +1592,11 @@ class ModelManager:
         victims = order[:take]
         freed = sum(e.estimated_bytes for e in victims)
         short = self._ledger.load_shortfall(entry.estimated_bytes - freed)
+        if short > 0 and self._ledger.let_weights_go():
+            wait.memory = (
+                True  # what is still wired is in no reading: no model goes before it is
+            )
+            return "the idle models are being released"
         if short > 0 and not wait.released and self._ledger.evictable_bytes() > 0:
             wait.released = True  # once per wait: looking again must not empty the prefix cache entry by entry
             await self._ledger.areclaim(short)

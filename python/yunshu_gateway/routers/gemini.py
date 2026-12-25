@@ -17,6 +17,7 @@ from typing import Any, cast
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from ..large_body import LargeBodyRoute
 from ..streaming import fold_unless_disconnected
 from ..wire.encoders import gemini as enc
 from ..wire.errors import ErrorInfo, classify, google_error
@@ -27,7 +28,7 @@ from .chat import chat_round
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/v1beta", tags=["gemini"])
+router = APIRouter(prefix="/v1beta", tags=["gemini"], route_class=LargeBodyRoute)
 
 _CHAT_METHODS = ["generateContent", "streamGenerateContent", "countTokens"]
 _EMBED_METHODS = ["embedContent", "batchEmbedContents"]

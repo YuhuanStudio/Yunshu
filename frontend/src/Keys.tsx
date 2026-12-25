@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { useRouteAction } from "./useRouteAction";
 import { PageHead } from "./PageHead";
 import { DocLink } from "./docs/DocLink";
@@ -105,7 +106,8 @@ export default function Keys({
   /** Send this key from the console from now on (this session). */
   useHere?: (token: string) => void;
 }) {
-  const wide = useMinWidth(768);
+  const wide = useMinWidth(768),
+    keyEpoch = useAdminKeyEpoch();
   useLocale();
   const [keys, setKeys] = useState<ApiKey[]>([]),
     [problem, setProblem] = useState<KeyStoreProblem | null>(null),
@@ -164,7 +166,7 @@ export default function Keys({
         );
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, tick]);
+  }, [connection.baseUrl, connection.token, tick, keyEpoch]);
 
   async function act(run: () => Promise<void>) {
     setNotice("");
@@ -208,7 +210,7 @@ export default function Keys({
         <UnavailableNotice
           title={t(`keys.unavailable.${phase}.title`)}
           description={t(`keys.unavailable.${phase}.description`)}
-          toSettings={phase === "denied"}
+          adminKey={phase === "denied" ? connection.baseUrl : undefined}
         />
       )}
       {created && (

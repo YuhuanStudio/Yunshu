@@ -159,7 +159,9 @@ def _stopped(pid: int) -> bool:
         return False
 
 
-def start(ledger: Ledger, job: dict, path: Path, pid: int, need_gb: float) -> str | None:
+def start(
+    ledger: Ledger, job: dict, path: Path, pid: int, need_gb: float
+) -> str | None:
     """The lease of a job whose process has just been started and stops itself. None when it runs; else why not, with the
     process gone and nothing allocated."""
     why, lease = "server", None
@@ -211,6 +213,7 @@ class LeasePauser(Pauser):
         super().__init__(job, path)
         self.ledger = ledger
         self.ended: str | None = None  # why the job must be queued again
+        self.peak_gb = 0.0
         self.contended = False
         self._gone_since: float | None = None
         self._lost = 0
@@ -257,7 +260,10 @@ class LeasePauser(Pauser):
             lease = self.ledger.get(self.job["lease_id"])
         except ServerGoneError as e:
             self._gone_since = self._gone_since or time.monotonic()
-            if self.paused and time.monotonic() - self._gone_since >= ORPHAN_S:
+            # looked up, not remembered: the server may have died right after it stopped the job, before a poll saw that
+            if time.monotonic() - self._gone_since >= ORPHAN_S and (
+                self.paused or _stopped(self.job["pid"])
+            ):
                 print(f"gpuq: {self.job['id']} continued: {e}", file=sys.stderr)
                 self._continue()
                 self._record(now, False, "")
@@ -267,7 +273,7 @@ class LeasePauser(Pauser):
         self._gone_since = None
         state = lease["state"] if lease else "unknown"
         if state == "revoking" or (lease and lease["reason"] == "revoked"):
-            self.ended = "a request needed its memory"
+            self._end(lease)
             return
         if state != "granted":
             # its process may have ended a moment ago: then the caller sees that first
@@ -279,6 +285,11 @@ class LeasePauser(Pauser):
         self.contended = self.contended or bool(lease["contended_at"])
         self._record(now, lease["stopped"], "serving")
 
+    def _end(self, lease: dict) -> None:
+        self.ended = _revoked_for(lease)
+        # what the server measured to the last: our own samples are further apart
+        self.peak_gb = float(lease.get("peak_bytes") or 0) / 1e9
+
     def revoked(self) -> bool:
         """Asked once when the process is gone: whether the server ended it."""
         if self.ended:
@@ -287,9 +298,16 @@ class LeasePauser(Pauser):
             lease = self.ledger.get(self.job["lease_id"])
         except (ServerGoneError, ValueError):
             return False
-        return lease is not None and (
-            lease["state"] == "revoking" or lease["reason"] == "revoked"
-        )
+        if lease is None or (
+            lease["state"] != "revoking" and lease["reason"] != "revoked"
+        ):
+            return False
+        self._end(lease)
+        return True
+
+
+def _revoked_for(lease: dict) -> str:
+    return lease.get("revoked_for") or "its memory was needed"
 
 
 def pauser_for(job: dict, path: Path, gate: ServingGate) -> Pauser:

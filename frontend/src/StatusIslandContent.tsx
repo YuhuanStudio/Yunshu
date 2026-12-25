@@ -102,7 +102,9 @@ export function StatusIslandContent({
   const switcher = (
     <>
       <PauseNotice pause={pause} />
-      {(denied || unread) && <EnginesDenied unread={unread} />}
+      {(denied || unread) && (
+        <EnginesDenied unread={unread} baseUrl={connection?.baseUrl ?? ""} />
+      )}
       {connection && list ? <EngineSwitcher list={list} pin={pin} /> : null}
     </>
   );
@@ -377,7 +379,9 @@ function MachineCard({ host, now }: { host: HostState; now: number }) {
         label={t("shell.island.host.busy")}
         value={num(busy)}
         unit={unit(busy, "%")}
-        title={busy == null ? why("gpu.active_residency_ratio", "gpu") : undefined}
+        title={
+          busy == null ? why("gpu.active_residency_ratio", "gpu") : undefined
+        }
       />
       <StatusIslandMetric
         label={t("shell.island.host.power")}

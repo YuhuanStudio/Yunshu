@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
+from ..large_body import LargeBodyRoute
 from ..model_guards import wrong_modality_detail
 from ..streaming import run_with_disconnect_guard  # non-streaming cancel
 from ._limits import require_text
@@ -23,7 +24,7 @@ from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["images"])
+router = APIRouter(tags=["images"], route_class=LargeBodyRoute)
 
 MAX_IMAGE_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
 

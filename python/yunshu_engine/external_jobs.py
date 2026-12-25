@@ -35,6 +35,11 @@ QUEUED, GRANTED, REVOKING, ENDED = "queued", "granted", "revoking", "ended"
 SWAP_PROBE_MIN_BYTES = 1 << 30
 # a job that holds less is not worth ending for its memory
 REVOKE_MIN_BYTES = 256 << 20
+# a job this far over its declaration is the first to go when the Mac runs out of memory: a share of it, at least 1 GiB, and
+# for a job that declared next to nothing what such a job takes without harm
+OVERRUN, OVERRUN_MIN_BYTES, UNDECLARED_BYTES = 0.15, 1 << 30, 4 << 30
+# a Mac short of memory this long ends a job also when none has gone over its declaration (another program took it)
+SHORT_S = 10.0
 
 
 # ── processes ───────────────────────────────────────────────────────────
@@ -45,6 +50,18 @@ class _Rusage(ctypes.Structure):  # rusage_info_v0
 
 
 _FOOTPRINT, _STARTED = 7, 8
+
+
+class _Short(ctypes.Structure):  # proc_bsdshortinfo
+    _fields_ = [
+        *((n, ctypes.c_uint32) for n in ("pid", "ppid", "pgid", "status")),
+        ("comm", ctypes.c_char * 16),
+        *((n, ctypes.c_uint32) for n in ("flags", "uid", "gid", "ruid", "rgid")),
+        *((n, ctypes.c_uint32) for n in ("svuid", "svgid", "rfu")),
+    ]
+
+
+_ALL_PIDS, _SHORT_INFO = 1, 13
 
 
 @dataclass(frozen=True)
@@ -61,16 +78,22 @@ class Processes:
         self._lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
 
     def table(self) -> dict[int, Row]:
-        out = subprocess.run(
-            ["ps", "-axo", "pid=,ppid=,pgid=,uid="],
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=True,
-            timeout=10,
-        ).stdout
-        rows = (tuple(map(int, line.split())) for line in out.splitlines())
-        return {pid: Row(ppid, pgid, uid) for pid, ppid, pgid, uid in rows}
+        """Every process that lives. Asked of the system directly: starting ``ps`` forks this process, and a fork of a server
+        with 40 GB mapped costs the chat that is being served."""
+        for _ in range(3):
+            room = self._lib.proc_listpids(_ALL_PIDS, 0, None, 0) // 4 + 256
+            pids = (ctypes.c_int32 * room)()
+            n = self._lib.proc_listpids(_ALL_PIDS, 0, pids, ctypes.sizeof(pids)) // 4
+            if 0 < n < room:
+                break
+        else:
+            raise OSError(ctypes.get_errno(), "the processes cannot be listed")
+        out, info = {}, _Short()
+        size, ref, ask = ctypes.sizeof(info), ctypes.byref(info), self._lib.proc_pidinfo
+        for pid in pids[:n]:
+            if pid > 0 and ask(pid, _SHORT_INFO, ctypes.c_uint64(0), ref, size) == size:
+                out[pid] = Row(info.ppid, info.pgid, info.uid)
+        return out
 
     def _usage(self, pid: int) -> _Rusage | None:
         usage = _Rusage()
@@ -91,11 +114,12 @@ class Processes:
         """The part of the footprint that is swapped or compressed: the process will pull it back."""
         try:
             out = subprocess.run(
-                ["footprint", "--swapped", "-f", "bytes", "-p", str(pid)],
+                ["/usr/bin/footprint", "--swapped", "-f", "bytes", "-p", str(pid)],
                 capture_output=True,
                 text=True,
                 check=True,
                 timeout=5,
+                close_fds=False,  # with the full path: spawned, not forked (``table``)
             ).stdout
             m = re.search(r"^\s*\d+ B\s+(\d+) B\s.*\sTOTAL\s*$", out, re.MULTILINE)
             return int(m[1]) if m else 0
@@ -130,6 +154,7 @@ class Lease:
         0  # what it may reach: the declaration, or more once it was seen using more
     )
     used: int = 0  # resident bytes of the tree (footprint without what is swapped out)
+    size: int = 0  # footprint now, with what is swapped out
     peak: int = 0  # largest footprint
     stopped: bool = False
     held: bool = False  # its client wants it stopped (another job of the client runs)
@@ -140,6 +165,9 @@ class Lease:
     contended_at: float | None = None  # a quiet lease met a request
     granted_at: float | None = None
     revoked_at: float | None = None
+    revoked_for: str | None = (
+        None  # why the server ended it; ``reason`` says only that it did once it is gone
+    )
 
     @property
     def promise(self) -> int:
@@ -147,6 +175,19 @@ class Lease:
         if self.state not in (GRANTED, REVOKING):
             return 0
         return max(0, self.grant - self.used)
+
+    @property
+    def excess(self) -> int:
+        """Bytes it holds now beyond what an honest declaration may miss; 0 for a job within it."""
+        slack = max(OVERRUN_MIN_BYTES, int(self.bytes * OVERRUN))
+        return max(
+            0,
+            self.size
+            - max(
+                self.bytes + slack,
+                UNDECLARED_BYTES if self.bytes < OVERRUN_MIN_BYTES // 4 else 0,
+            ),
+        )
 
     def waits_since(self) -> float | None:
         """Since when (wall clock) the job makes no progress for others' sake; None: it runs or has ended."""
@@ -179,6 +220,7 @@ class Lease:
             "contended_at": self.contended_at,
             "asked_at": self.asked_at,
             "granted_at": self.granted_at,
+            "revoked_for": self.revoked_for,
         }
 
 
@@ -191,6 +233,8 @@ class Host:
     room: Callable[[], int]
     interactive: bool  # an interactive request is being served
     any_request: bool = False  # a request of any class is being served
+    # how much of what is kept free for macOS is really free now, no promise counted: 1.0 all of it (or more), 0.5 half
+    reserve_left: Callable[[], float] = lambda: 1.0
 
 
 @dataclass(frozen=True)
@@ -209,6 +253,7 @@ class _Facts:
     promised: int = 0
     active: bool = False
     holding: bool = False
+    growing: bool = False
 
 
 @dataclass
@@ -238,6 +283,8 @@ class ExternalJobs:
         self._interactive = False
         self._term_at: dict[str, float] = {}
         self._came_back = False  # a job was revoked: the user is at work, so grants wait ``regrant_s``
+        self._short_since: float | None = None
+        self._growing: set[str] = set()
         self.version = 0  # grows with every change a waiting client may care about
         self._facts = _Facts()
         self._load()
@@ -350,6 +397,10 @@ class ExternalJobs:
         """A job holds memory it was granted, or is being ended for it."""
         return self._facts.holding
 
+    def growing(self) -> bool:
+        """A job took more memory since the last look: the next look comes sooner."""
+        return self._facts.growing
+
     def revoking(self) -> bool:
         with self._lock:
             return any(x.state == REVOKING for x in self._active())
@@ -365,6 +416,7 @@ class ExternalJobs:
             promised=sum(x.promise for x in active),
             active=bool(active),
             holding=any(x.state in (GRANTED, REVOKING) for x in active),
+            growing=any(x.state == GRANTED and x.id in self._growing for x in active),
         )
 
     def revoke_newest(self, reason: str) -> Lease | None:
@@ -379,30 +431,72 @@ class ExternalJobs:
             if not granted:
                 return None
             lease = max(granted, key=lambda x: x.granted_at or 0.0)
-            lease.state, lease.reason = REVOKING, reason
-            lease.revoked_at = time.time()
-            self._term_at[lease.id] = self.clock()
             self._came_back = True
-            self._signal(lease, signal.SIGTERM)
-            # a stopped process sees SIGTERM only once it is continued
-            self._signal(lease, signal.SIGCONT)
-            lease.stopped = False
-            logger.info("Lease %s (%s) revoked: %s", lease.id, lease.label, reason)
-            self._changed()
+            self._revoke(lease, reason)
             return lease
+
+    def _revoke(self, lease: Lease, reason: str) -> None:
+        lease.state, lease.reason, lease.revoked_for = REVOKING, reason, reason
+        lease.revoked_at = time.time()
+        self._term_at[lease.id] = self.clock()
+        self._signal(lease, signal.SIGTERM)
+        # a stopped process sees SIGTERM only once it is continued
+        self._signal(lease, signal.SIGCONT)
+        lease.stopped = False
+        logger.info("Lease %s (%s) revoked: %s", lease.id, lease.label, reason)
+        self._changed()
+
+    def _protect_host(self, host: Host, now: float) -> None:
+        """The Mac runs out of memory and nobody has asked for anything: work that can wait goes before macOS swaps. Judged by
+        what is really free, never by promises. A job far over its declaration goes as soon as it lives on what is kept for
+        macOS; any other, the newest first, when half of that is gone for ``SHORT_S`` (a program of the user took it)."""
+        holding = [
+            x
+            for x in self._active()
+            if x.state == GRANTED and x.size >= REVOKE_MIN_BYTES
+        ]
+        left = host.reserve_left() if holding else 1.0
+        if left >= 0.5:
+            self._short_since = None
+        elif self._short_since is None:
+            self._short_since = now
+        if left >= 1.0 or any(x.state == REVOKING for x in self._active()):
+            return
+        over = [x for x in holding if x.excess > 0]
+        if over:
+            lease = max(over, key=lambda x: x.excess)
+            why = (
+                f"this Mac has no memory left, and the job uses {lease.size / 2**30:.1f} GiB, "
+                f"{lease.bytes / 2**30:.1f} declared"
+            )
+        elif self._short_since is not None and now - self._short_since >= SHORT_S:
+            lease = max(holding, key=lambda x: x.granted_at or 0.0)
+            why = "this Mac has no memory left"
+        else:
+            return
+        self._short_since = None  # one goes, and the time counts anew
+        self._revoke(lease, why)
 
     # -- time --------------------------------------------------------------------------------------------
 
     def tick(self, host: Host) -> None:
         """Measure every job, then stop, continue, end and grant as ``host`` demands."""
-        self.note(host.interactive, host.any_request)
-        seen = self._look()  # runs ``ps`` and ``footprint``: without the lock
+        self.give_way(host)
+        seen = self._look()  # may run ``footprint``: without the lock
         with self._lock:
             now = self.clock()
             self._take(seen)
             self._finish_revokes(now)
             self._share_gpu(host, now)
+            self._protect_host(host, now)
             self._grant(host, now)
+            self._publish()
+
+    def give_way(self, host: Host) -> None:
+        """What a request changes the moment it comes: the jobs on the GPU stop. No job is measured for it."""
+        self.note(host.interactive, host.any_request)
+        with self._lock:
+            self._share_gpu(host, self.clock())
             self._publish()
 
     def note(self, interactive: bool, any_request: bool) -> None:
@@ -444,7 +538,11 @@ class ExternalJobs:
             self._end(lease, "revoked" if lease.state == REVOKING else "exited")
             return
         footprint = found.footprint
-        lease.used = footprint - found.swapped
+        if footprint - found.swapped > lease.used + REVOKE_MIN_BYTES:
+            self._growing.add(lease.id)
+        else:
+            self._growing.discard(lease.id)
+        lease.used, lease.size = footprint - found.swapped, footprint
         lease.peak = max(lease.peak, footprint)
         if lease.state == GRANTED and footprint > lease.grant:
             if lease.grant == lease.bytes:
@@ -616,9 +714,10 @@ class ExternalJobs:
 
     def _end(self, lease: Lease, reason: str) -> None:
         lease.state, lease.reason = ENDED, reason
-        lease.used = 0
+        lease.used = lease.size = 0
         lease.stopped = False
         self._term_at.pop(lease.id, None)
+        self._growing.discard(lease.id)
         ended = [x.id for x in self._leases.values() if x.state == ENDED]
         for old in ended[: -self.keep_ended]:
             del self._leases[old]
@@ -635,7 +734,8 @@ class ExternalJobs:
         if self.path is None:
             return
         rows = [
-            {k: v for k, v in vars(x).items() if k != "used"} for x in self._active()
+            {k: v for k, v in vars(x).items() if k not in ("used", "size")}
+            for x in self._active()
         ]
         tmp = self.path.with_suffix(".tmp")
         try:

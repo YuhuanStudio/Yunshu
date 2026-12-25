@@ -31,7 +31,7 @@ from .parsers.anthropic import (
 )
 from .parsers.anthropic import parse as _parse_anthropic
 from .parsers.anthropic_messages import (
-    convert_messages,
+    convert_off_loop,
     extract_text,
     inline_staged,
     unlink_staged,
@@ -539,7 +539,7 @@ async def compact_context(
         m.role == "assistant" for m in covered
     ):
         return None  # nothing new since the last summary: compacting again cannot help
-    converted, staged = convert_messages(
+    converted, staged = await convert_off_loop(
         covered, has_images=any(has_image_blocks(m.content) for m in covered)
     )
     try:

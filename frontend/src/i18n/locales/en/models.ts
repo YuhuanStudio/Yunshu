@@ -288,8 +288,7 @@ const models: Shape<typeof zh> = {
   "options.description":
     "Engine-wide options, not per model. Lossless is the default; options marked as changing quality trade accuracy for memory and are only ever set by you.",
   "options.loading": "Reading engine settings…",
-  "options.forbidden":
-    "Engine settings need an admin key. Add one in the connection settings to see these options.",
+  "options.forbidden": "Engine settings need an admin key to be read.",
   "options.error": "Engine settings could not be read: {error}",
   "options.unsupported": "This server does not expose its settings.",
   "options.lossless": "Lossless",
