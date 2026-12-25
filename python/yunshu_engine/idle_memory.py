@@ -204,13 +204,13 @@ class IdleMemory:
             logger.debug("weights guard could not be scheduled", exc_info=True)
 
     def let_go(self) -> bool:
-        """Release weights that only ``protect`` keeps wired: something needs the room. False: nothing to release."""
+        """Something needs the room of weights that only ``protect`` keeps wired. True: they go now, or by themselves when a
+        request waits already, for the heartbeat has stopped for it. False: none are held, or the idle window holds them."""
         with self._lock:
             held = self._protected and self._timer is None
-        if not held or self._busy():
-            return False
-        self.protect(False)
-        return True
+        if held:
+            self.protect(False)
+        return held
 
     def _guard(self) -> None:
         if self._busy() or not self._protected:

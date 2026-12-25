@@ -545,14 +545,19 @@ def test_weights_that_only_the_room_keeps_wired_go_at_once():
     idle = _guarded(log, busy, held)
     assert not idle.let_go()  # nothing is held
     idle.protect(True)
-    assert held[0]
-    busy["busy"] = True
-    assert not idle.let_go() and held[0]  # a request needs them
-    busy["busy"] = False
     idle.drained()
     assert not idle.let_go()  # the idle window of a request, which has always held them
     assert _wait(lambda: "trim" in log)
     assert _wait(lambda: idle._timer is None)
     assert held[0] and "release" not in log
     assert idle.let_go() and log[-1] == "release" and not held[0]
+    assert not idle.let_go()
+    # a request that waits for room holds the limit itself: its own idle window gives it back
+    idle.protect(True)
+    busy["busy"] = True
+    idle.activity()
+    assert idle.let_go() and held[0]
+    busy["busy"] = False
+    idle.drained()
+    assert _wait(lambda: not held[0])
     idle.close()

@@ -38,7 +38,7 @@ import mlx.core as mx
 
 from .arch.formats import engine_kind
 from .footprint_sampler import return_freed_heap
-from .idle_memory import GPU_KEEPS_S, gpu_work
+from .idle_memory import gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
     GIB,
@@ -66,8 +66,6 @@ if TYPE_CHECKING:
 
 # how often a load that waits for room looks again (Ollama's convergence loop, server/sched.go)
 ROOM_POLL_S = 0.25
-# how long released weights of ours are still wired, and so in no reading of free memory
-UNWIRE_S = GPU_KEEPS_S + 0.5
 # a request held for memory asks for idle models this often at most
 SPARE_EVERY_S = 1.0
 # a load that goes on waiting says so in the log this often
@@ -449,6 +447,7 @@ class _RoomWait:
     since: float = 0.0
     ours: bool = True  # our own work holds the room (else: other programs)
     memory: bool = False  # memory is missing (else: a slot or the models' budget)
+    began: bool = False  # it has looked for room once
     released: bool = False  # our caches were asked once
     unwired_at: float | None = (
         None  # when idle weights were released for this load, once
@@ -1564,6 +1563,10 @@ class ModelManager:
         needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
         self._refuse_what_never_fits(entry, needed)
         wait.ours, wait.memory = True, False
+        if not wait.began:
+            # how a model is served may be chosen by what is free while it loads (its n-gram table, a draft head), and stays so
+            wait.began = True
+            self._ledger.let_weights_go()
         background = background_now()
         if background and PRESENCE.interactive_present():
             return "an interactive request is served"
@@ -1592,10 +1595,7 @@ class ModelManager:
         victims = order[:take]
         freed = sum(e.estimated_bytes for e in victims)
         short = self._ledger.load_shortfall(entry.estimated_bytes - freed)
-        now = time.monotonic()
-        if short > 0 and wait.unwired_at is None:
-            wait.unwired_at = now if self._ledger.let_weights_go() else float("-inf")
-        if short > 0 and now - (wait.unwired_at or now) < UNWIRE_S:
+        if short > 0 and self._ledger.let_weights_go():
             wait.memory = (
                 True  # what is still wired is in no reading: no model goes before it is
             )

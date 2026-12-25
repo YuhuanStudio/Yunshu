@@ -459,7 +459,17 @@ def test_idle_weights_stay_wired_while_the_mac_has_room(host):
     assert host(3600.0)  # however long nobody asks
     assert host(free=7 * GB)
     assert not host(free=5.9 * GB)  # the reserve is touched
-    assert not host(free=11 * GB)  # not back and forth
+
+
+def test_released_weights_do_not_come_back_at_once(host):
+    """They count as room again: 38 changes in ten minutes in a simulation (review H122, R2)."""
+    assert host()
+    assert not host(free=5 * GB)
+    changes = [host(free=40 * GB) for _ in range(149)]
+    assert not any(changes)
+    assert host(4.0)
+    assert not host(free=5 * GB) and not host(299.0, free=11 * GB)
+    assert not host()  # less than twice the reserve
     assert host(free=12 * GB)
 
 
@@ -470,7 +480,7 @@ def test_idle_weights_stay_wired_while_the_mac_has_room(host):
 def test_idle_weights_go_when_the_mac_is_short(host, bad, good):
     assert host()
     assert not host(**bad)
-    assert host(61.0, **good)  # calm again: the old swap stays, it no longer grows
+    assert host(301.0, **good)  # calm again: the old swap stays, it no longer grows
 
 
 def test_a_small_mac_keeps_the_rule_it_had(host):
@@ -487,7 +497,7 @@ def test_an_unreadable_mac_keeps_the_rule_it_had(monkeypatch, ledger):
 def test_after_a_load_needed_the_room_the_weights_wait(host, ledger, monkeypatch):
     monkeypatch.setattr(ledger, "idle", lambda: SimpleNamespace(let_go=lambda: True))
     assert host()
-    assert ledger.let_weights_go()
+    assert ledger.let_weights_go()  # not in the reading yet
     assert not host() and not host(20.0)
     assert host(10.0)
 
@@ -496,9 +506,9 @@ def test_the_gateways_tick_decides_without_any_job(running, host, ledger, monkey
     said = []
     monkeypatch.setattr(ledger, "idle", lambda: SimpleNamespace(protect=said.append))
     running._protect()
-    host(free=1 * GB)
-    running._protect()
     running._loaded = lambda: False
-    host(free=60 * GB)
+    running._protect()
+    running._loaded = lambda: True
+    host(free=1 * GB)
     running._protect()
     assert said == [True, False, False]
