@@ -25,7 +25,8 @@ Points = tuple[tuple[float, float], ...]
 # 1 MP (the engine's own rule, ``width * height > 1024 * 1024``) at a flat ~5.06 GiB, measured at 1280^2 / 1536^2 / 2048^2.
 IMAGE_UNTILED: Points = ((512 * 512, 5.055), (768 * 768, 7.479), (1024 * 1024, 13.298))
 # flat from 1280^2 to 2048^2 (b43-ws2-image)
-IMAGE_TILED: Points = ((2048 * 2048, 5.059),)
+# 4096^2 on mflux: MLX peak 14.7 GiB with 5.5 GiB of weights (job 1225-083910)
+IMAGE_TILED: Points = ((2048 * 2048, 5.059), (4096 * 4096, 9.3))
 IMAGE_TILE_ABOVE_PIXELS = 1024 * 1024
 
 # tts: key = characters of the text. Kokoro levels off at 2.8 GiB from 720 characters on (it splits long text);

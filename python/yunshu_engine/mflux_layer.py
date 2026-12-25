@@ -304,7 +304,8 @@ def _tiling(model: Any, width: int, height: int) -> Iterator[None]:
         "decode_mode", getattr(model.vae, "decode_mode", None)
     )
     before = model.tiling_config
-    model.tiling_config = TilingConfig(vae_encode_tiled=False)
+    # 64 px of overlap: mflux's default of 8 is one latent cell and leaves the tile grid visible
+    model.tiling_config = TilingConfig(vae_encode_tiled=False, vae_decode_overlap=64)
     model.vae.decode_mode = VAEBlockDecoder.LEGACY
     try:
         yield
