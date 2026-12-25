@@ -16,10 +16,17 @@ import hashlib
 import json
 from collections import OrderedDict
 
+from yunshu_common.big_text import compact, compacted, dump_body
 from yunshu_engine.sse_frames import SSEFramer
 
 from ..x_yunshu import CACHE_STORE_HEADER, cache_store_off
-from .body import BODY_KEY, ClientDisconnected, read_body, replay_receive
+from .body import (
+    BODY_KEY,
+    ClientDisconnected,
+    outline_of,
+    read_body,
+    replay_receive,
+)
 
 # A chat body can only carry tool history if one of these literal keys/values is present
 # (a JSON escape could spell them differently, so an escape forces the full parse).
@@ -27,7 +34,7 @@ _TOOL_MARKERS = (b'"tools"', b'"tool_calls"', b'"tool_use"', b'"function_call"')
 
 
 def _may_carry_tools(raw: bytes) -> bool:
-    return b"\\u" in raw or any(marker in raw for marker in _TOOL_MARKERS)
+    return any(marker in raw for marker in _TOOL_MARKERS) or b"\\u" in raw
 
 
 def _canonical_message(message):
@@ -98,19 +105,26 @@ def _response_messages(items) -> list[tuple[int, dict]]:
     return out
 
 
-def _identity_head(body, caller) -> bytes:
+def _identity_head(body, caller, memo=None) -> bytes:
     # The bytes json.dumps([caller, model, system, tools, [...]]) starts with; messages
     # follow one by one, so each prefix's digest extends the previous one (no re-dump).
     head = json.dumps(
-        [caller, body.get("model"), body.get("system"), body.get("tools"), []],
+        [
+            caller,
+            body.get("model"),
+            *compact([body.get("system"), body.get("tools")], memo),
+            [],
+        ],
         sort_keys=True,
         ensure_ascii=False,
     )
     return head[:-3].encode() + b"["
 
 
-def _message_piece(message, first: bool) -> bytes:
-    text = json.dumps(_canonical_message(message), sort_keys=True, ensure_ascii=False)
+def _message_piece(message, first: bool, memo=None) -> bytes:
+    # a picture stands in it by its digest; ``memo`` holds those of one request
+    message = compact(_canonical_message(message), memo)
+    text = json.dumps(message, sort_keys=True, ensure_ascii=False)
     return (text if first else ", " + text).encode()
 
 
@@ -121,17 +135,17 @@ class ToolReasoningCache:
         self.size = 0
 
     @staticmethod
-    def key(body, messages, caller):
-        digest = hashlib.sha256(_identity_head(body, caller))
+    def key(body, messages, caller, memo=None):
+        digest = hashlib.sha256(_identity_head(body, caller, memo))
         for i, message in enumerate(messages):
-            digest.update(_message_piece(message, i == 0))
+            digest.update(_message_piece(message, i == 0, memo))
         digest.update(b"]]")
         return digest.hexdigest()
 
-    def remember(self, body, message, reasoning, caller):
+    def remember(self, body, message, reasoning, caller, memo=None):
         if not reasoning or not isinstance(reasoning, str):
             return
-        key = self.key(body, [*body["messages"], message], caller)
+        key = self.key(body, [*body["messages"], message], caller, memo)
         # Identical visible trajectories with different hidden reasoning are ambiguous.
         if key in self.data and self.data[key] != reasoning:
             reasoning = ""
@@ -145,7 +159,7 @@ class ToolReasoningCache:
             _, old = self.data.popitem(last=False)
             self.size -= len(old.encode())
 
-    def remember_response(self, body, output, caller):
+    def remember_response(self, body, output, caller, memo=None):
         """Keep the reasoning items' text of a Responses reply that ends in function calls."""
         if body.get("previous_response_id"):
             return  # the stored chain replays it
@@ -163,17 +177,18 @@ class ToolReasoningCache:
                 reply[-1],
                 reasoning,
                 caller,
+                memo,
             )
 
-    def restore_response(self, body, caller):
+    def restore_response(self, body, caller, memo=None):
         """A Responses body whose replayed calls get their reasoning item back."""
         items = body.get("input")
         if not isinstance(items, list) or body.get("previous_response_id"):
             return body
-        digest = hashlib.sha256(_identity_head(body, caller))
+        digest = hashlib.sha256(_identity_head(body, caller, memo))
         add: dict[int, str] = {}
         for n, (i, message) in enumerate(_response_messages(items)):
-            digest.update(_message_piece(message, n == 0))
+            digest.update(_message_piece(message, n == 0, memo))
             if not message.get("tool_calls"):
                 continue
             if i and (items[i - 1].get("type") == "reasoning"):
@@ -196,13 +211,13 @@ class ToolReasoningCache:
             out.append(item)
         return {**body, "input": out}
 
-    def restore(self, body, caller):
+    def restore(self, body, caller, memo=None):
         """The body with cached reasoning added; the same object when nothing was added."""
         messages = body.get("messages", [])
-        digest = hashlib.sha256(_identity_head(body, caller))
+        digest = hashlib.sha256(_identity_head(body, caller, memo))
         out = None
         for i, message in enumerate(messages):
-            digest.update(_message_piece(message, i == 0))
+            digest.update(_message_piece(message, i == 0, memo))
             if message.get("role") != "assistant":
                 continue
             content = message.get("content")
@@ -396,10 +411,12 @@ class ToolReasoningMiddleware:
             raw, receive = await read_body(scope, receive)
         except ClientDisconnected:
             return
+        memo: dict = {}  # digests of this request's pictures, for its key now and at the end
         try:
-            if not _may_carry_tools(raw):
+            outline = outline_of(scope, raw)
+            if not _may_carry_tools(outline.skeleton):
                 raise ValueError("tool-free request")
-            original = json.loads(raw)
+            original = outline.parse()
             responses = scope["path"] == "/v1/responses"
             if not isinstance(original, dict) or not (
                 responses or isinstance(original.get("messages"), list)
@@ -432,13 +449,14 @@ class ToolReasoningMiddleware:
             store = not cache_store_off(
                 headers.get(CACHE_STORE_HEADER.lower().encode())
             )
+            await compacted(original, memo)
             body = (
-                self.cache.restore_response(original, caller)
+                self.cache.restore_response(original, caller, memo)
                 if responses
-                else self.cache.restore(original, caller)
+                else self.cache.restore(original, caller, memo)
             )
             if body is not original:
-                raw = json.dumps(body).encode()
+                raw = dump_body(body)
             # Request size accounting must see the rewritten size.
             scope = dict(
                 scope,
@@ -482,17 +500,17 @@ class ToolReasoningMiddleware:
                     response.clear()
                 if capture and not event.get("more_body"):
                     if responses:
-                        self._remember_items(body, bytes(response), caller)
+                        self._remember_items(body, bytes(response), caller, memo)
                     elif fold is not None:
-                        self._remember_stream(body, fold, caller)
+                        self._remember_stream(body, fold, caller, memo)
                     else:
-                        self._remember_response(body, bytes(response), caller)
+                        self._remember_response(body, bytes(response), caller, memo)
             await send(event)
 
         scope[BODY_KEY] = raw
         await self.app(scope, replay_receive(raw, wire_receive), observe)
 
-    def _remember_items(self, body, raw, caller):
+    def _remember_items(self, body, raw, caller, memo):
         try:
             if body.get("stream"):
                 for frame in SSEFramer().feed(raw + b"\n\n"):
@@ -500,15 +518,15 @@ class ToolReasoningMiddleware:
                         event = json.loads(frame.data)
                         if event.get("type") == "response.completed":
                             output = event["response"]["output"]
-                            self.cache.remember_response(body, output, caller)
+                            self.cache.remember_response(body, output, caller, memo)
                 return
             result = json.loads(raw)
             if result.get("status") == "completed":
-                self.cache.remember_response(body, result["output"], caller)
+                self.cache.remember_response(body, result["output"], caller, memo)
         except (ValueError, KeyError, TypeError, AttributeError):
             return  # malformed/incomplete responses never populate the cache
 
-    def _remember_stream(self, body, fold, caller):
+    def _remember_stream(self, body, fold, caller, memo):
         try:
             result = fold.finish()
             if result is None:
@@ -517,7 +535,7 @@ class ToolReasoningMiddleware:
             if kind == "chat":
                 for index in state["finished"]:
                     m = state["choices"][index]
-                    self.cache.remember(body, m, m["reasoning_content"], caller)
+                    self.cache.remember(body, m, m["reasoning_content"], caller, memo)
             elif state["complete"] and state["stopped"]:
                 blocks = state["blocks"]
                 for b in blocks.values():
@@ -529,11 +547,11 @@ class ToolReasoningMiddleware:
                     for b in blocks.values()
                     if b.get("type") == "thinking"
                 )
-                self.cache.remember(body, m, r, caller)
+                self.cache.remember(body, m, r, caller, memo)
         except (ValueError, KeyError, TypeError, AttributeError):
             return  # malformed/incomplete responses never populate the cache
 
-    def _remember_response(self, body, raw, caller):
+    def _remember_response(self, body, raw, caller, memo):
         try:
             text = raw.decode()
             if not body.get("stream"):
@@ -547,6 +565,7 @@ class ToolReasoningMiddleware:
                                 m,
                                 m.get("reasoning_content") or m.get("reasoning"),
                                 caller,
+                                memo,
                             )
                 elif result.get("stop_reason") == "tool_use":
                     m = {"role": "assistant", "content": result["content"]}
@@ -555,10 +574,10 @@ class ToolReasoningMiddleware:
                         for b in m["content"]
                         if b.get("type") == "thinking"
                     )
-                    self.cache.remember(body, m, r, caller)
+                    self.cache.remember(body, m, r, caller, memo)
                 return
             fold = StreamFold()
             fold.feed(text.encode())
-            self._remember_stream(body, fold, caller)
+            self._remember_stream(body, fold, caller, memo)
         except (ValueError, KeyError, TypeError, AttributeError):
             return  # malformed/incomplete responses never populate the cache

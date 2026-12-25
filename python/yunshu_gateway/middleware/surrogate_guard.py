@@ -10,12 +10,13 @@ surrogate escape are parsed.
 
 from __future__ import annotations
 
-import json
 import re
 from typing import Any
 
+from yunshu_common.big_text import Outline
+
 from ..error_envelope import format_error_response
-from .body import ClientDisconnected, read_body
+from .body import ClientDisconnected, outline_of, read_body
 
 _ESCAPE = re.compile(rb"\\u[dD][89a-fA-F]")
 _LONE = re.compile("[\ud800-\udfff]")
@@ -50,12 +51,13 @@ def find_lone_surrogate(value: Any, path: str = "") -> str | None:
     return None
 
 
-def lone_surrogate_field(raw: bytes) -> str | None:
+def lone_surrogate_field(raw: bytes | Outline) -> str | None:
     """The offending field of a JSON body, or None (clean, or not JSON: left to the router)."""
-    if not _ESCAPE.search(raw):
+    outline = raw if isinstance(raw, Outline) else Outline(raw)
+    if not _ESCAPE.search(outline.skeleton):
         return None
     try:
-        body = json.loads(raw)
+        body = outline.parse()
     except ValueError:
         return None
     return find_lone_surrogate(body)
@@ -75,7 +77,7 @@ class SurrogateGuardMiddleware:
             raw, receive = await read_body(scope, receive)
         except ClientDisconnected:
             return
-        field = lone_surrogate_field(raw)
+        field = lone_surrogate_field(outline_of(scope, raw))
         if field:
             response = format_error_response(
                 scope.get("path", ""),

@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, model_validator
 from yunshu_engine import settings
 from yunshu_engine.tts_engine import list_voices as _engine_list_voices
 
+from ..large_body import LargeBodyRoute
 from ..model_guards import wrong_modality_detail
 from ..streaming import run_with_disconnect_guard
 from ._limits import require_text
@@ -51,7 +52,7 @@ async def _cancellable_engine_call(request: Request, call):
     return out
 
 
-router = APIRouter(tags=["audio"])
+router = APIRouter(tags=["audio"], route_class=LargeBodyRoute)
 
 MAX_AUDIO_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
 

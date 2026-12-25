@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
+from yunshu_common.big_text import compact
+
 from . import (
     answer_now,
 )
@@ -101,7 +103,7 @@ class _VLMTextPromptCache:
         import json
 
         h = hashlib.blake2b(digest_size=16)
-        h.update(json.dumps(messages, ensure_ascii=False).encode())
+        h.update(json.dumps(compact(messages), ensure_ascii=False).encode())
         if enable_thinking is not None:
             h.update(str(enable_thinking).encode())
         return h.hexdigest()
@@ -884,7 +886,7 @@ class PromptMixin:
                 entries.
         """
         # Build cache key from messages + template kwargs, key order included: a template writes it
-        key_parts = [json.dumps(messages, ensure_ascii=False)]
+        key_parts = [json.dumps(compact(messages), ensure_ascii=False)]
         if enable_thinking is not None:
             key_parts.append(f"thinking={enable_thinking}")
         if num_audios > 0:

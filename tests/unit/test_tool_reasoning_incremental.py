@@ -37,7 +37,7 @@ def _drive(n):
     async def run():
         mw = tr.ToolReasoningMiddleware(None)
         remembered = []
-        mw.cache.remember = lambda body, m, r, caller: remembered.append((m, r))
+        mw.cache.remember = lambda body, m, r, caller, memo: remembered.append((m, r))
         chunks = list(_chat_stream(n))
 
         async def app(scope, receive, send):
