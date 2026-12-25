@@ -549,3 +549,28 @@ def test_blanks_inside_a_forced_call_end(json_tok):
         guide.feed(newline)
         allowed += 1
     assert allowed == 32
+
+
+def test_a_drafted_stop_token_after_a_forced_call_leaves_the_grammar_usable(xml_tok):
+    """B-598: at an accepting state the mask admits every stop token of the model, but llguidance consumes only its own.
+    A drafted ``<|endoftext|>`` was then rejected while a speculative window was planned, the matcher stayed in error,
+    and the next real token failed the request ("the grammar rejected the generated token")."""
+    grammar = tcg.compile_tool_grammar(
+        TOOLS, xml_tok, len(xml_tok) + 243, tool_choice="required"
+    )
+    ids = xml_tok.encode(
+        "<tool_call>\n<function=Ping>\n</function>\n</tool_call>",
+        add_special_tokens=False,
+    )
+    for eos in grammar.eos_ids:
+        guide = grammar.guide()
+        assert run_tokens(guide, ids) is None
+        assert allowed(guide.mask(), eos)
+        assert guide.plan([eos], 2) is not None
+        # the window is rejected at its first token: the reply goes on with another call
+        assert allowed(guide.mask(), grammar.start_id)
+        assert guide.feed(grammar.start_id), eos
+        assert not guide.broken and getattr(guide, "fault", None) is None
+        guide = grammar.guide()
+        assert run_tokens(guide, ids) is None
+        assert guide.feed(eos) and not guide.broken, eos

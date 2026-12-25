@@ -13,7 +13,7 @@ also counts niced CPU in a timing job's measurement (``niced_cpu_pct``). Every f
 
 A Playwright command (``playwright``, ``browser-shards.mjs`` or ``test:browser`` in the command) runs as TWO passes (``--no-split`` disables): the specs of
 ``frontend/browser/timing-specs.ts`` (frame counts, layout stability, motion: they record too few frames on E-cores, 171-175 against 300 required) run at
-NORMAL priority as a gpuq JOB (``PLAYWRIGHT_PASS=timing``): a quiet (``--quiet``) host-exclusive job of 1 GB declared memory, its own timeout
+NORMAL priority as a gpuq JOB (``PLAYWRIGHT_PASS=timing``): a quiet (``--quiet``) host-exclusive job of 6 GB declared memory, its own timeout
 (``--timing-timeout-min``, default 30) and the caller's priority (``--priority``, default 5), so the scheduler slots it BETWEEN timing jobs like any other quiet
 job and it never overlaps a measuring one. (Polling for a gap starved: the M5 runs timing jobs back to back, one pass waited 47+ min.) Everything else runs
 at background QoS right away (``PLAYWRIGHT_PASS=rest``), first, so the GPU never waits for it. If gpuq cannot be reached the timing pass falls back to the
@@ -166,14 +166,14 @@ def is_playwright(cmd: list[str]) -> bool:
 
 
 def run_timing_job(cmd: list[str], *, label: str, priority: int, timeout_min: float, gq=None) -> int:
-    """The timing pass as a gpuq job: quiet, 1 GB, the caller's priority. Returns the job's exit status (1 when it never produced one); a queue that cannot be
+    """The timing pass as a gpuq job: quiet, 6 GB (four shards peak at 4.4), the caller's priority. Returns the job's exit status (1 when it never produced one); a queue that cannot be
     reached raises ``OSError``/``RuntimeError`` for the caller's strict-wait fallback."""
     if gq is None:
         from yunshu_verify.gpuq import Gpuq
 
         gq = Gpuq()
     jid = gq.submit(
-        label, ["env", "PLAYWRIGHT_PASS=timing", *cmd], timeout_min=timeout_min, mem_gb=1, stall_min=15, priority=priority, quiet=True, cwd=Path.cwd(),
+        label, ["env", "PLAYWRIGHT_PASS=timing", *cmd], timeout_min=timeout_min, mem_gb=6, stall_min=15, priority=priority, quiet=True, cwd=Path.cwd(),
     )
     print(f"cpu-heavy: timing pass queued as {jid} (priority {priority}, quiet, timeout {timeout_min:g} min)", file=sys.stderr, flush=True)
     job = gq.wait(jid)

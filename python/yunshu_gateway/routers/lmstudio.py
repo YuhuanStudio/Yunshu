@@ -15,12 +15,14 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from yunshu_common.big_text import dump_body
 from yunshu_engine.sse_frames import SSEFramer
 
+from ..large_body import LargeBodyRoute
 from ..ws_transport import AsgiCall
 from ..x_yunshu import CACHE_STORE_HEADER, cache_store_off
 
-router = APIRouter()
+router = APIRouter(route_class=LargeBodyRoute)
 
 ALIASES = {
     "/api/v0/chat/completions": "/v1/chat/completions",
@@ -339,7 +341,7 @@ async def v1_chat(request: Request) -> Response:
         method="POST",
         path="/v1/responses",
         headers=headers,
-        body=json.dumps(payload).encode(),
+        body=dump_body(payload),
         client=request.scope.get("client"),
         server=request.scope.get("server"),
     )

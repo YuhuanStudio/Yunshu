@@ -150,6 +150,7 @@ const requests: Shape<typeof zh> = {
   "footer.counts": "显示 {shown} / 符合 {matched} / 共 {total} 条",
   "footer.since":
     "自 {time} 起 {count} 条请求，读取 {prompt} 个 prompt token（复用 {cached}）",
+  "footer.about": "关于这份记录",
   "footer.ring":
     "引擎保留最近 {capacity} 条；更早的来自控制台进程的记录，引擎重启或离线也不中断。记录只含统计，不含 prompt 与输出文字。",
   "footer.unsupported":
@@ -298,15 +299,13 @@ const requests: Shape<typeof zh> = {
     "引擎累计计数器：这个引擎没有提供（/debug 关闭，或此引擎不上报推测解码计数）。",
   "archive.label": "在此浏览器保存请求记录",
   "archive.help":
-    "引擎只在内存保留最近 {capacity} 条，重启后清空。开启后，此浏览器会另存已结束请求的数字记录（不含提示词与回复），最多 {rows} 条、{days} 天；默认关闭。",
+    "也存在此浏览器，最多 {rows} 条、{days} 天。引擎没有控制台进程时，重启后仍看得到。",
   "archive.count": "另有 {n} 条只保存在浏览器",
   "archive.export": "导出当前列表 (JSON)",
   "archive.exportDisabled": "当前列表没有可导出的请求。",
   "archive.clear": "清除浏览器记录",
   "archive.unavailable":
     "此浏览器不允许存储（隐私模式或已屏蔽网站数据），记录不会保留。",
-  "archive.engineGap":
-    "控制台进程（与引擎分开运行）持续记录已结束请求的数字，连引擎离线或重启的时段也不中断，所以这里会列出你没开着页面时完成的请求。",
   "tile.activeAway": "引擎未响应",
   "list.restarted": "引擎于 {time} 重新启动",
   "list.switched": "于 {time} 切换到另一个引擎",
@@ -335,12 +334,11 @@ const requests: Shape<typeof zh> = {
   "debug.observe": "观察模式",
   "debug.toggle": "显示调试数据",
   "debug.help":
-    "上为本页显示的值，下为引擎 /debug/requests 报告的值；两者不一致会标红。",
+    "斜线前是本页显示的值，后面是引擎 /debug/requests 报告的值；两者不一致会标红。",
   "debug.off":
     "引擎没有开启 /debug 路由（YUNSHU_DEBUG_ROUTES 或 yunshu serve --observe）。",
   "debug.failed": "无法读取 /debug/requests。",
   "debug.emptyTitle": "没有进行中的请求",
-  "debug.emptyBody": "请求进行时，这里会并排显示引擎与本页的数值。",
   "debug.col.id": "请求",
   "debug.col.phase": "阶段",
   "debug.col.prefill": "预填进度（token）",

@@ -189,6 +189,7 @@ class AuthMiddleware:
         "/health/live",
         "/health/ready",
         "/version",
+        "/v1/yunshu/key-help",  # how to make a key, asked by a caller who has none
         "/docs",
         "/openapi.json",
         "/redoc",

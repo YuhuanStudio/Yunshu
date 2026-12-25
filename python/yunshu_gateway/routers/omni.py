@@ -43,7 +43,9 @@ if TYPE_CHECKING:
     from ..registry import EngineRegistry
 
 logger = logging.getLogger(__name__)
-router = APIRouter(tags=["omni"])
+from ..large_body import LargeBodyRoute
+
+router = APIRouter(tags=["omni"], route_class=LargeBodyRoute)
 
 # Multimodal-input media (image/audio) for the omni endpoint may arrive as a local
 # path, a data: URI, or an http(s) URL. URL/base64 media is decoded to a temp file
