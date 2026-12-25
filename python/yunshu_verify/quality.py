@@ -84,12 +84,18 @@ NEUTRAL: tuple[tuple[Any, ...], ...] = (
     ("n-chunk768", "n-chunk=768", {}, ()),
     ("n-chunk1536", "n-chunk=1536", {}, ()),
     ("n-hc-stock", "n-hc-stock", {}, ()),
+    ("n-gdn-chunked", "base", {"YUNSHU_PREFILL_GDN": "chunked"}, ()),
     ("n-ulp1", "n-ulp=1", {}, ()),
     ("n-ulp2", "n-ulp=2", {}, ()),
     ("n-ulp3", "n-ulp=3", {}, ()),
     ("n-ulp4", "n-ulp=4", {}, ()),
 )
-EVERY_PATH = ("n-ragged", "n-chunk", "n-hc")  # captured on the long cache servers too
+EVERY_PATH = (
+    "n-ragged",
+    "n-chunk",
+    "n-hc",
+    "n-gdn",
+)  # captured on the long cache servers too
 ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-eps", "c-eps=1e-3", {}),
     ("c-layer", "c-layer=3", {}),

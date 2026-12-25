@@ -1022,6 +1022,12 @@ agent texts only. The review had already listed the largest differences between 
 committed have to confirm them: `n-chunk768`, `n-chunk1536` (prompts cut at other places) and `n-prefill-lanemm` (the row-invariant matmul in the place of MLX's). Each must move at least half of the tokens and
 must PASS `long_prefill`; if one does not, no cap is moved.
 
+**Two of the three confirm the caps, the third says nothing** (2026-12-25). `n-chunk768` and `n-chunk1536` moved 99.8 % of the tokens. On `long_prefill` they PASS as candidate and as base, by text, by the two windows and under every cap
+(largest difference of a kind or band +8.9 %, prose, at a cap of 10), and they FAIL no other path either way. `n-prefill-lanemm` moved nothing: the setting has no effect on Qwen4, whose prefill keeps MLX's matmul. An arm that does not
+move is no evidence, and the two others are of one kind. In its place, named before its capture: **`n-gdn-chunked`**, the recurrence of a prompt by MLX's `gated_delta_update` in the place of the per-token kernel. It is the same recurrence in
+float32; the MLX release 0.32.4 read its decay in bf16 and was wrong, which the pinned build no longer does. What must come out is the same: more than half of the tokens moved, PASS on `long_prefill` and no cap exceeded, both ways, no FAIL
+elsewhere. If it fails, the rule does not go in.
+
 The loss near 5 % turned out to be `n-ulp1`; `c-proj=6` is larger than expected. The agent transcripts react least: 3 to 17 % where the code texts lose 6 to 56 %.
 
 **The tool prompts do not see such losses.** With int8 activations on, 160 tool prompts gave no more missing and no more wrong calls than without (all four differences inside the margins of 5 and 3
