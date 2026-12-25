@@ -88,6 +88,7 @@ beside it.
 
 ### Performance
 
+- A model is ready sooner, and replies that are running keep going while it loads: its files are read beside them now. On an M5 Max, with a small model answering, a first load of Qwen3.5-9B went from 6.3 to 2.5 s and of Qwen3.8-27B from 10.1 to 3.4 s; the longest silence of the running reply went from 5.9 to 1.8 s and from 9.2 to 1.95 s (medians of three loads each, old and new in turns).
 - A photo reaches its first token much sooner on Qwen4-35B and Qwen3.8-27B: on an M5 Max a 3200x2400 picture went from 13.4 to 7.6 s on Qwen4-35B and from 18.0 to 13.0 s on Qwen3.8-27B, a 1632x1248 one from 1.41 to 0.99 s and 2.83 to 2.42 s.
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
