@@ -379,3 +379,33 @@ def test_the_idle_model_is_kept_wired_only_while_a_job_holds_memory(
     running.jobs.release(job.id)
     running._protect()
     assert said[-2:] == [True, False]
+
+
+def test_a_request_stops_the_jobs_and_measures_none(
+    running, ledger, presence, sleeper, monkeypatch
+):
+    """Three looks at every process for each chat were 20 ms of its first token. A look has its own time."""
+    from yunshu_gateway import job_leases
+
+    lease = running.jobs.ask("eval", 10 * GB, sleeper().pid, gpu=True)
+    running.step()
+    assert lease.state == "granted"
+    looks = []
+    real = running.jobs._look
+    monkeypatch.setattr(running.jobs, "_look", lambda: looks.append(1) or real())
+    monkeypatch.setattr(job_leases, "TICK_S", 0.8)
+
+    async def main():
+        task = running.start()
+        await asyncio.sleep(0.05)
+        with presence.enter():
+            for _ in range(5):
+                running.wake()
+                await asyncio.sleep(0.05)
+            assert lease.stopped and not looks
+            await asyncio.sleep(1.0)
+            assert 1 <= len(looks) <= 2  # its own time, requests or not
+        task.cancel()
+
+    asyncio.run(main())
+    running.stop()

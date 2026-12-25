@@ -670,3 +670,19 @@ def test_a_shortage_that_lasts_ends_one_job_after_the_other(mac):
     assert [x.state == GRANTED for x in leases] == [True, True, True, False]
     mac.look(1)
     assert [x.state == GRANTED for x in leases] == [True, True, False, False]
+
+
+def test_the_list_of_processes_starts_no_program(monkeypatch, start):
+    """``ps`` forked the server, with all it has mapped: 20 ms on the first token of every chat beside a job (12-25)."""
+    p, child = start(PARENT % True)
+
+    def refused(*a, **k):
+        raise AssertionError("a program was started")
+
+    monkeypatch.setattr("subprocess.Popen", refused)
+    table = Processes().table()
+    me = table[os.getpid()]
+    assert (me.ppid, me.pgid, me.uid) == (os.getppid(), os.getpgrp(), os.getuid())
+    assert table[int(child)].ppid == p.pid
+    assert table[int(child)].pgid == int(child)  # it leads a session of its own
+    assert len(table) > 20 and 1 in table

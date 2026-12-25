@@ -133,7 +133,7 @@ class LeaseLoop:
         return None if host is None else max(0, host.total - gate.reserve)
 
     def step(self) -> None:
-        """One look at the host and what follows from it (worker thread: it runs ``ps``)."""
+        """One look at the host and what follows from it (worker thread: it may run ``footprint``)."""
         self.jobs.tick(self.look())
         if (
             PRESENCE.memory_wanted()
@@ -169,16 +169,19 @@ class LeaseLoop:
 
     async def _run(self) -> None:
         assert self._wake is not None
+        looked = time.monotonic()
         while True:
             quick = PRESENCE.memory_wanted() and self.jobs.holding()
+            left = looked + (
+                REVOKE_TICK_S
+                if quick
+                else min(TICK_S, GROW_TICK_S)
+                if self.jobs.growing()
+                else TICK_S
+            )
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
-                    self._wake.wait(),
-                    REVOKE_TICK_S
-                    if quick
-                    else min(TICK_S, GROW_TICK_S)
-                    if self.jobs.growing()
-                    else TICK_S,
+                    self._wake.wait(), max(0.0, left - time.monotonic())
                 )
             self._wake.clear()
             try:
@@ -188,7 +191,16 @@ class LeaseLoop:
             if not self.jobs.active():
                 self.jobs.note(*self.served())
                 self._protect()
+                looked = time.monotonic()
                 continue
+            if time.monotonic() < left and not PRESENCE.memory_wanted():
+                # a request came or went: the jobs give way at once; they were measured a moment ago
+                try:
+                    await asyncio.to_thread(self.jobs.give_way, self.look())
+                except Exception:  # noqa: BLE001
+                    logger.warning("job leases did not give way", exc_info=True)
+                continue
+            looked = time.monotonic()
             try:
                 await asyncio.to_thread(self.step)
             except Exception:  # noqa: BLE001 - a failed look must not end the loop: jobs would stay stopped
