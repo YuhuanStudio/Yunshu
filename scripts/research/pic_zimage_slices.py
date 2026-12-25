@@ -67,6 +67,7 @@ def main(argv=None) -> int:
             "slices": len(slices),
             "longest_ms": longest(slices),
             "over_1s": [(n, ms) for n, ms in slices if ms > 1000][:8],
+            "tail": slices[-12:],
         }
         print("RESULT", row, flush=True)
         return image
