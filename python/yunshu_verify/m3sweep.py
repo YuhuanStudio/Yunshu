@@ -64,7 +64,7 @@ PLAN = {
     "omni-gemma": (
         "omni",
         [
-            "mlx-community/gemma-4-e4b-it-4bit",
+            "gemma-4-e2b-it-4bit",  # E4B 4 bit misses the spoken word here (B-595)
             "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
             "Qwen3-ASR-1.7B-bf16",
         ],
@@ -119,6 +119,7 @@ M3_MODELS = frozenset(
         "Qwen3-Embedding-0.6B",
         "embeddinggemma-2",
         "gemma-4-e4b-it-4bit",
+        "gemma-4-e2b-it-4bit",
         "Llama-3.1-8B-Instruct-4bit",
         "whisper-large-v3-mlx",
     }
