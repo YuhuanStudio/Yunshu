@@ -93,3 +93,23 @@ def test_the_http_answer_of_every_dialect_is_a_400():
         got = TestClient(app, raise_server_exceptions=False).post(path)
         assert got.status_code == 400, path
         assert "no" in got.text and "invalid_request_error" in got.text, path
+
+
+def test_a_refusal_in_a_started_stream_carries_the_words():
+    """Messages and Responses streams send their opening events before the engine renders: the error event still says
+    why, and that the request is at fault."""
+    from yunshu_gateway.wire.responses_dialect import abort_frames
+
+    class _Enc:
+        def abort(self, code, message):
+            return [
+                {"type": "response.failed", "error": {"code": code, "message": message}}
+            ]
+
+    exc = engine_refusal("The model's chat template refused the request: no tags")
+    out = b"".join(abort_frames(_Enc(), exc)).decode()
+    assert (
+        "invalid_request_error" in out
+        and "no tags" in out
+        and "Internal server error" not in out
+    )
