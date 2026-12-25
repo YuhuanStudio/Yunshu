@@ -96,6 +96,10 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- `YUNSHU_BF16_ACTIVATIONS` (off by default, lossy): a checkpoint that stores its norms in fp32 (the converted Fish
+  Thinker) runs its activations in bf16. Gain on an M5 Max: decoding 78 -> 123 tokens/s (4-bit) and 68 -> 104 (8-bit).
+  Loss: against an fp32 reference of the 8-bit copy, KL 0.0096 per token and top-1 0.954 (the 8-bit copy itself: 0.0084
+  and 0.957).
 - Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
 
 - LM Studio's REST API (`/api/v0/*`, `/api/v1/models`, `/api/v1/chat`) for clients written against it.
