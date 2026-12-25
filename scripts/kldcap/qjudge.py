@@ -21,6 +21,7 @@ class RecordError(RuntimeError):
     pass
 
 
+SHARED = 0.5  # of the smaller arm's tokens, where two arms may score different ones
 STRATA = [*DOMAINS, "long", "tools", "chat"]
 TEXT_STRIDE = 1_000_000  # ``ArmScores.text``: window index x this + block of positions
 
@@ -199,9 +200,13 @@ def align(
 def common(
     a: qstats.ArmScores, b: qstats.ArmScores
 ) -> tuple[qstats.ArmScores, qstats.ArmScores]:
-    """The tokens both arms scored, however few (two capture levels of one path)."""
+    """The tokens both arms scored. At least ``SHARED`` of the smaller arm: what two arms hardly share says nothing about either (H127 N1)."""
     assert a.keys is not None and b.keys is not None
     shared = np.intersect1d(a.keys, b.keys)
+    if not len(shared) or len(shared) < SHARED * min(len(a), len(b)):
+        raise RecordError(
+            f"the arms share only {len(shared)} of {len(a)} / {len(b)} scored tokens"
+        )
     out = []
     for s in (a, b):
         m = np.isin(s.keys, shared)
@@ -225,6 +230,8 @@ def compare_scores(
 ) -> dict:
     """The paired comparison of one path from two arms' scores: cells, tmax, identical, plus the arms' own mean numbers."""
     b, c = align(b, c)
+    if not len(b):
+        raise RecordError("no token to compare")
     out = qstats.compare(b, c, STRATA, boot=boot)
     out["base"] = dict(
         kld=float(b.kld.mean()), top1=float(b.top1.mean()), nll=float(b.reg.mean())

@@ -74,7 +74,7 @@ def made(tmp_path):
     names = list(qlong.kinds())
     usual = dict.fromkeys(names, 0.1) | {n: 0.55 for n in names[6:9]}
     long = {"long-1": 24_000}  # the one text that reaches behind token 16,384
-    truth = {w: rng.normal(size=(long.get(w, 1500), 60)) * 3 for w in names}
+    truth = {w: rng.normal(size=(long.get(w, 4500), 60)) * 3 for w in names}
     exact = qlong.records(_arm(tmp_path / "exact", rng, truth, dict.fromkeys(names, 0)))
     ref = {w: metrics.Window(r["ids"], r["lp"], r["next_lp"], r["tokens"]) for w, r in exact.items()}  # fmt: skip
 
@@ -147,9 +147,39 @@ def test_a_loss_only_behind_16k_or_only_in_one_kind_does_not_pass(made):
     assert j.verdict == "PASS" and cmp["identical"]
 
 
+def test_a_loss_only_at_the_end_of_the_prompts_does_not_pass(made):
+    """H127: int8 activations in the last 2,048 tokens of every text passed, 40 % worse there. Other kernels compute them and the answer comes from there."""
+    ref, arm = made
+    base, hurt = arm("base"), arm("hurt", every=1.15)
+    ends = {w: r["pos"].max() + 1 for w, r in qlong.records(base).items()}
+    cmp, j = _spliced(ref, base, hurt, lambda w, pos: pos >= ends[w] - qlong.END)
+    assert qlong.END == 2048 and cmp["parts"][qlong.LAST]["n"] == 14
+    assert cmp["parts"][qlong.LAST]["kld"] > 1.5 * cmp["cells"]["kld"]["diff"]
+    assert any(qlong.LAST in why for why, _ in qrule.beyond_cap(cmp["parts"]))
+    assert j.verdict == "FAIL"
+
+
+def test_a_loss_too_small_for_anybody_to_notice_does_not_count():
+    """0.0002 nats: what can cost no more than the 1 point of top-1 a PASS may lose (Pinsker). For all models alike."""
+    assert pytest.approx(2 * qrule.MARGIN["prefill"][1] ** 2) == qrule.NATS
+    ok = {c: dict(diff=0.0, se=0.001, t=0.0) for c in ("top1", "nll")}
+
+    def judge(kld, loss, t, part=0.0):
+        cell = dict(diff=float(np.log1p(loss)), se=float(np.log1p(loss)) / t, t=t)
+        parts = dict(zh=dict(of="kind", n=2, base=kld, kld=float(np.log1p(part)), kld_t=9.0, top1=0.0, top1_t=0.0))  # fmt: skip
+        cmp = dict(identical=False, cells=ok | dict(kld=cell), tmax=t, base=dict(kld=kld), texts={}, parts=parts)  # fmt: skip
+        return qrule.judge(cmp, "long_prefill").verdict
+
+    assert judge(0.001, 0.15, 9.0) == "PASS"  # 0.00015 nats
+    assert judge(0.001, 0.25, 9.0) == "FAIL"  # 0.00025 nats
+    assert judge(0.015, 0.05, 9.0) == "FAIL"  # Qwen4: as before
+    assert judge(0.001, 0.01, 9.0, part=0.15) == "PASS"
+    assert judge(0.001, 0.01, 9.0, part=0.25) == "FAIL"
+
+
 def test_the_caps_are_the_margins_that_were_there():
     assert dict(kind=(0.10, 0.010), band=(0.10, 0.010), text=(0.25, 0.020)) == qrule.CAP
-    part = dict(of="kind", n=2, kld=float(np.log(1.12)), kld_t=2.0, top1=0.0, top1_t=0.0)  # fmt: skip
+    part = dict(of="kind", n=2, base=0.01, kld=float(np.log(1.12)), kld_t=2.0, top1=0.0, top1_t=0.0)  # fmt: skip
     ok = {c: dict(diff=0.0, se=0.001, t=0.0) for c in ("kld", "top1", "nll")}
     cmp = dict(identical=False, cells=ok, tmax=0.0, base=dict(kld=0.01), texts={})
     judge = lambda **x: qrule.judge(cmp | dict(parts=dict(zh=part | x)), "long_prefill")  # noqa: E731
@@ -238,6 +268,24 @@ def test_a_pass_needs_the_two_windows_too_and_a_fail_does_not_come_from_them_alo
     got, out = _candidate(tmp_path, monkeypatch, capsys, ref, base, cand)
     assert got == "INCONCLUSIVE", out
     assert "the two rules disagree" in out and "alone by blocks: FAIL" in out
+
+
+def test_windows_that_are_only_undecided_take_a_pass_away_too():
+    ok = {c: dict(diff=0.0, se=0.001, t=0.0) for c in ("kld", "top1", "nll")}
+    cmp = dict(identical=False, cells=ok, tmax=0.0, base=dict(kld=0.01), texts={}, parts={})  # fmt: skip
+    wide = {c: dict(diff=0.0, se=0.01, t=0.0) for c in ("kld", "top1")}
+    windows = dict(identical=False, cells=wide, tmax=0.0, base=dict(kld=0.01))
+    assert qrule.judge(windows, "long_prefill").verdict == "INCONCLUSIVE"
+    assert qrule.judge(cmp, "long_prefill").verdict == "PASS"
+    got = qrule.judge(cmp | dict(windows=windows), "long_prefill")
+    assert got.verdict == "INCONCLUSIVE" and "disagree" in got.reason
+
+
+def test_other_long_texts_need_a_noise_check_of_their_own(monkeypatch):
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
+    before = quality.noise_file(ctx)
+    monkeypatch.setattr(qlong, "sha", lambda: "changed")
+    assert quality.noise_file(ctx) != before
 
 
 def test_the_anchor_is_compared_by_text_kind_and_band(made, tmp_path, monkeypatch):

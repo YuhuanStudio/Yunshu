@@ -164,6 +164,7 @@ def test_an_arm_with_changed_weights_is_a_small_loss_and_not_noise(
     out = capsys.readouterr().out
     assert code == 0 and doc["ok"], out
     assert "n-ulp1" in doc["changed_weights"] and "n-ulp1" not in doc["arms"]
+    assert "no PASS on 0 of 2 paths" in out  # said for every neutral arm
     assert "SMALL REAL LOSSES" in out and "FAIL on" in out.split("SMALL REAL LOSSES")[1]
     code, doc = check("n-qsa-dense")
     assert code == quality.EXIT["INCONCLUSIVE"] and not doc["ok"]
@@ -381,6 +382,65 @@ def _verdict(tmp_path, monkeypatch, capsys, entered: bool, sees=True, noise=True
         short_ref=tmp_path,
     )
     return code, capsys.readouterr().out, tmp_path / "cache" / "results" / "cand.json"
+
+
+def test_a_candidate_that_scored_other_positions_has_no_verdict_there(
+    tmp_path, monkeypatch, capsys
+):
+    """H127: what R2 closed must not come back: the shared positions of a candidate are no comparison. The other paths are judged."""
+    make = _arm
+
+    def other(tmp, name, ref, noise, seed, **kw):
+        root = make(tmp, name, ref, noise, seed, **kw)
+        start = 64 if name == "cand" else 0
+        _write(root, "A", "id", "prefill", ref, noise, np.random.default_rng(1), positions=np.arange(start, N - 1))  # fmt: skip
+        return root
+
+    monkeypatch.setitem(globals(), "_arm", other)
+    code, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    paths = _stored(result)["paths"]
+    assert code == quality.EXIT["INCONCLUSIVE"], out
+    assert paths["prefill"]["verdict"] == "INCONCLUSIVE"
+    assert "share only" in paths["prefill"]["reason"]
+    assert paths["decode"]["verdict"] == "PASS"
+
+
+def test_two_arms_that_share_nothing_are_not_identical(tmp_path):
+    """H127 N1: with no shared token the noise check and the anchor said PASS."""
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    half = (N - 1) // 2
+    for name, spans in (("none", (0, half, half, N - 1)), ("few", (0, half + 9, half, N - 1))):  # fmt: skip
+        dirs = {n: tmp_path / name / n for n in ("base", "arm")}
+        for n, (low, high) in zip(dirs, (spans[:2], spans[2:]), strict=True):
+            _write(dirs[n], "C", "id", "apc_prefill", ref, 0.01, rng, positions=np.arange(low, high))  # fmt: skip
+        with pytest.raises(qjudge.RecordError, match="share only"):
+            quality.compare_arms(ref, dirs, "base", "base", "id", "arm", "id", {}, qjudge, 60)  # fmt: skip
+        with pytest.raises(qjudge.RecordError, match="share only"):
+            qrule.since(ref, dirs["base"], dirs["arm"], 60)
+
+
+def test_the_run_and_the_change_are_told_apart_on_concurrent_rows(tmp_path, monkeypatch):  # fmt: skip
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.arm.key)
+    base = _spec("base", tmp_path / "tree")
+    dirs = {n: tmp_path / n for n in ("base", "cand")}
+    for n in dirs:
+        _write(dirs[n], "A", "id", "rows", ref, 0.01, rng)
+    scores = [qjudge.arm_scores(ref, dirs[n], "id", "rows") for n in dirs]
+    rows = dict(cmp=qjudge.compare_scores(*scores, boot=60))
+    say = lambda: quality.rows_spread(None, ref, base, dirs, rows, qjudge)[0]  # noqa: E731
+    assert "was not captured twice" in say()
+    second = quality.again(base).dir(None)
+    assert second == tmp_path / "base.again"
+    _write(second, "A", "id", "rows", ref, 0.01, rng)
+    assert "two captures of the base differ at 100 %" in say()
+    shutil.copytree(dirs["base"], second, dirs_exist_ok=True)
+    assert "IT IS THE CHANGE" in say()
+    rows["cmp"]["identical"] = True
+    assert quality.rows_spread(None, ref, base, dirs, rows, qjudge) == []
 
 
 def test_a_pass_needs_the_captures_to_have_run_the_change(

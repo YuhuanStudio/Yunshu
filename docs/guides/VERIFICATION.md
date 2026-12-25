@@ -938,16 +938,36 @@ texts the arm is 1.6 % better. Twelve more long texts answered it (next section)
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
 
+### A loss must have a size
+
+A share of a KLD says nothing when the KLD is next to nothing: on Qwen3.5-9B it is 0.001 nats, and 10 % of that is 0.0001. So on every path and every model a loss of KLD, or of the probability of the true next token, counts only
+from **0.0002 nats** per token. It then has to pass the shares as before; a margin or a cap below 0.0002 nats is raised to it.
+
+*Where the number comes from.* What a user notices is another decision: another word, a call that is not made. By Pinsker's inequality a KLD of *d* at a token changes the chance of anything decided there by at most
+the square root of *d* / 2, and a loss of *d* on top of any KLD adds at most that much. The gate already lets a prefill path PASS with up to 1.0 point less top-1 agreement. The KLD that can cost no more than this one
+point is 2 x 0.01² = 0.0002. For scale: this gate's tool prompts can tell 3 to 5 points apart, which would be 0.0018 to 0.005 nats.
+
+*What it does not say.* It is a mean over tokens: a loss that sits on few tokens can be larger there, which is what the bands, the kinds and the tails are for. And over a long answer small changes add up. The number was fixed on
+2026-12-25 before the three fresh neutral arms were captured, but after the Qwen3.5-9B arms had been read, and it was not fitted to them: single texts of `n-prefill-lanemm` there still go beyond it. On Qwen4-35B-A3B it changes next to nothing
+(1.3 % of the KLD on `prefill`).
+
+### Rows that decode together
+
+`rows` cannot be identical on Qwen4-35B-A3B: the four rows join the batch at another step in every run, and what one row gets depends a little on who decodes beside it (on Qwen3.5-9B it does not, and the path is identical there). So the base's
+rows are captured twice for every candidate, and the report puts the distance between these two beside that of the candidate. If the two captures of the base are identical and the candidate is not, it is the change. The verdict on the
+path is still the error times 1.6 and the margin.
+
 ### Every number must be there
 
 A capture with a missing number is refused, whichever arm it is in: NaN or inf in any record (only the last position of a text has no next token), a record with gaps, one that is shorter than its text or its
-forced reply, or two arms that scored different positions. Until 2026-12-25 such positions were left out, up to 2 % of them without a word, and both arms cut at the same place passed. "Bit-identical" now means every
+forced reply, or two arms that scored different positions (that path is INCONCLUSIVE, the others are judged). The noise check and the comparison with the anchor may compare what both arms
+computed, at least half of the smaller one. Until 2026-12-25 such positions were left out, up to 2 % of them without a word, and both arms cut at the same place passed. "Bit-identical" now means every
 recorded field: the listed tokens, their log-probabilities and that of the true next token.
 
 ### Long prompts are judged by text
 
 `long_prefill` was two texts, and its error came from blocks inside them. That error says how well the difference on *these two texts* is known, not whether another text would show it. So
-a sound arm failed. Since 2026-12-25 (rule 3) the path is judged by text:
+a sound arm failed. Since 2026-12-25 (rule 4; rule 3 was the same without caps) the path is judged by text:
 
 * **14 texts**: the 17K and the 65K window, and twelve of 16,000 tokens (`scripts/data/quality_long.jsonl`): four of code, three agent transcripts, two Chinese, two of prose, one of tables.
 * **One value per text**, log(KLD of the candidate / KLD of the base), and the change of its top-1 agreement. Every text weighs the same. By a mean over tokens the three agent transcripts would
@@ -955,11 +975,11 @@ a sound arm failed. Since 2026-12-25 (rule 3) the path is judged by text:
 * **The error is the spread between the texts** (Student, 14 texts). FAIL: worse by at least 0.3 % with t above 3.5. PASS: no FAIL, and the 95 % range stays under 10 % KLD and 1.0 top-1 point. No limit
   changed.
 * **A cap on every part.** A mean over 14 texts hides a loss that sits in one kind of text, or behind token 16,384, where one text alone reaches. So no part may be measured worse by more than its
-  cap: 10 % KLD and 1.0 top-1 point for a kind of text (code, agent, Chinese, prose, tables, the two windows) and for a position band (below 4K, 4K to 16K, above 16K), 25 % and 2.0 points for a
+  cap: 10 % KLD and 1.0 top-1 point for a kind of text (code, agent, Chinese, prose, tables, the two windows) and for a position band (below 4K, 4K to 16K, above 16K, and the last 2,048 tokens of every text, which other kernels compute and where answers come from), 25 % and 2.0 points for a
   single text. These are the margins of the prefill and of the decode paths, no new numbers. Beyond the cap the path does not PASS; it is a FAIL when the loss is also above t 3.5 by blocks inside
   the texts, else INCONCLUSIVE. A loss below the cap in one part alone passes. Every verdict checks this on the base's records: another first choice on 2 % of the tokens behind 16,384 only must not PASS.
 * **The probability of the true next token** is a third value per text beside KLD and top-1. It can FAIL the path and has no margin.
-* **The report prints every text beside the mean**, by kind, and the three bands.
+* **The report prints every text beside the mean**, by kind, and the bands.
 * **The two windows by blocks are a second condition**, until there are more texts of each kind. A PASS needs both. When the rule by text passes and the windows do not, the path is INCONCLUSIVE and the
   report says that the two rules disagree: a sound arm (`n-hc-stock`) fails the windows, so they take a PASS away but give no FAIL.
 * **What still passes: a loss under 10 % in one kind of text alone.** `c-proj=5` in the three agent transcripts only (+8 % there) and `c-proj=6` (+3 %) PASS. The second condition does not catch them either: the

@@ -36,6 +36,8 @@ BANDS = {  # position bands of the long prompts
     "4K to 16K": (4096, 16384),
     "above 16K": (16384, 1 << 40),
 }
+END = 2048  # the last tokens of a prompt: other kernels compute them, and the answer comes from there
+LAST = "last 2,048"
 BAND_TOKENS = 1000  # a text with fewer positions in a band has no value there
 
 
@@ -117,7 +119,8 @@ def compare(
         parts.setdefault(kind, dict(of="kind", texts=[]))["texts"] += [_part(b, a)]
         assert b.keys is not None
         pos = b.keys % 10_000_000
-        for band, (low, high) in BANDS.items():
+        ends = pos.max() + 1
+        for band, (low, high) in (BANDS | {LAST: (ends - END, ends)}).items():
             inside = (pos >= low) & (pos < high)
             if inside.sum() >= BAND_TOKENS:
                 parts.setdefault(band, dict(of="band", texts=[]))["texts"] += [
@@ -168,7 +171,7 @@ def _check_whole(ref, name: str, recs: dict[str, dict]) -> None:
 
 
 def _part(b: qstats.ArmScores, a: qstats.ArmScores, inside=None) -> tuple:
-    """(log ratio of the KLD, its error, loss of top-1, its error) of one text or of a band of it. The errors come from blocks inside the text: they say
+    """(log ratio of the KLD, its error, loss of top-1, its error, KLD of the base) of one text or of a band of it. The errors come from blocks inside the text: they say
     how well this text's difference is known, not what another text would show."""
     m = np.ones(len(b), bool) if inside is None else inside
     _, at = np.unique(b.block[m], return_inverse=True)
@@ -183,14 +186,15 @@ def _part(b: qstats.ArmScores, a: qstats.ArmScores, inside=None) -> tuple:
     lost = b.top1[m] - a.top1[m]
     one = np.ones(len(lost))
     top1 = float(lost.mean())
-    return float(np.log(ratio)), error(ka, kb, ratio) / ratio, top1, error(lost, one, top1)  # fmt: skip
+    return float(np.log(ratio)), error(ka, kb, ratio) / ratio, top1, error(lost, one, top1), float(kb.mean())  # fmt: skip
 
 
 def _joined(of: str, texts: list[tuple]) -> dict:
     v = np.array(texts)
     kld, top1 = float(v[:, 0].mean()), float(v[:, 2].mean())
     se = [max(float(np.sqrt((v[:, i] ** 2).sum()) / len(v)), qstats.SE_FLOOR) for i in (1, 3)]  # fmt: skip
-    return dict(of=of, n=len(v), kld=kld, kld_t=kld / se[0], top1=top1, top1_t=top1 / se[1])  # fmt: skip
+    base = float(np.exp(np.log(v[:, 4]).mean()))
+    return dict(of=of, n=len(v), base=base, kld=kld, kld_t=kld / se[0], top1=top1, top1_t=top1 / se[1])  # fmt: skip
 
 
 def _kld(x: qstats.ArmScores) -> float:

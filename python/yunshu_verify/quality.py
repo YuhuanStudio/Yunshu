@@ -773,6 +773,8 @@ def run(a) -> int:
     )
     for spec in need:
         ensure(ctx, spec, only)
+    if cand and (not only or "rows" in only):
+        ensure(ctx, again(base), ("rows",))
     texts = quality_texts.ensure(ctx, need) if quality_texts.wanted(ctx, only) else None
     short = (
         cand is not None
@@ -910,6 +912,7 @@ def check_noise(
         bad = [p for p, j in arm["paths"].items() if j["verdict"] == "FAIL"]
         print(
             f"  {name:18} moves {100 * arm['moved']:5.1f} % of the tokens   largest t {t:5.2f}   {'FAIL on ' + ','.join(bad) if bad else 'ok'}"
+            f"   no PASS on {len(arm['undecided'])} of {len(arm['paths'])} paths {','.join(arm['undecided'])}"
         )
     for name, arm in doc["arms"].items():
         for line in near_limits(arm["paths"], "change", qrule):
@@ -959,6 +962,29 @@ def controls_report(ref, dirs, controls, cache, qjudge, qrule, boot) -> None:
         )
 
 
+def again(base: ArmSpec) -> ArmSpec:
+    """The base a second time, its concurrent rows only."""
+    return ArmSpec("again", base.arm, env=base.env, suffix=".again")
+
+
+def rows_spread(ctx, ref, base: ArmSpec, dirs, rows: dict | None, qjudge) -> list[str]:
+    """Rows that decode together join at another step in every run, and a model whose rows are not independent then gives other numbers. How far two captures of the
+    base lie apart stands beside the candidate. It decides nothing (``qrule.SE_SCALE`` does)."""
+    if not rows or "cmp" not in rows or rows["cmp"]["identical"]:
+        return []
+    line = "rows: the candidate differs from the base at {:.0f} % of the tokens, KLD {:+.1f} %"  # fmt: skip
+    say = lambda c: (100 * c["moved"], 100 * (c["cand"]["kld"] / c["base"]["kld"] - 1))  # noqa: E731
+    out = line.format(*say(rows["cmp"]))
+    first = qjudge.arm_scores(ref, dirs["base"], "id", "rows")
+    second = qjudge.arm_scores(ref, again(base).dir(ctx), "id", "rows")
+    if second is None:
+        return [out + "; the base was not captured twice: nothing says whether this is the change or the run"]  # fmt: skip
+    cmp = qjudge.compare_scores(first, second)
+    if cmp["identical"]:
+        return [out + "; two captures of the base are identical: IT IS THE CHANGE"]
+    return [out + "; two captures of the base differ at {:.0f} %, KLD {:+.1f} %".format(*say(cmp))]  # fmt: skip
+
+
 def judge_candidate(
     a,
     ctx: Ctx,
@@ -992,7 +1018,11 @@ def judge_candidate(
                 reason="no records captured" + (" (path not run)" if a.paths else ""),
             )
             continue
-        cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
+        try:
+            cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
+        except qjudge.RecordError as exc:  # it scored other positions: that path has no verdict, the others have
+            per[p] = dict(verdict="INCONCLUSIVE", reason=str(exc))
+            continue
         pairs[p] = (sb, sc)
         if texts and p == quality_texts.JUDGED:
             cmp = quality_texts.compare(ref, dirs, "cand", cmp)
@@ -1130,6 +1160,7 @@ def judge_candidate(
     if overall == "PASS" and reasons:
         overall = "INCONCLUSIVE"
     report(a, ctx, per | brief_per, overall, eng_c, controls, qrule)
+    print("\n".join(rows_spread(ctx, ref, base, dirs, per.get("rows"), qjudge)))
     if texts and "cmp" in per[quality_texts.JUDGED]:
         cmp = per[quality_texts.JUDGED]["cmp"]
         print("\n".join(quality_texts.lines(cmp, qrule)))

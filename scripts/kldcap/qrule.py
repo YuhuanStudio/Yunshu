@@ -18,6 +18,9 @@ Where the numbers come from (Qwen4-35B-A3B, stored captures, ``docs/guides/VERIF
 * ``long_prefill`` is judged by text (``qlong.compare``, 2026-12-25): 14 long texts give one value each, log(KLD arm / KLD base) and the change of top-1 agreement, and the
   error is the spread between texts (Student, ``T_TEXTS``). ``C``, ``FLOOR`` and ``MARGIN`` are the same. Two texts and an error taken inside them could not tell a loss of the
   arithmetic from what one text happens to do: ``n-hc-stock`` failed on them (+4.4 %, t 3.7) and is 1.3 % better over the 14.
+* ``NATS`` (2026-12-25, before the fresh neutral arms were captured): a share of a KLD of 0.001 is nothing, so a loss of KLD or regret also needs a size. By Pinsker's inequality a
+  KLD of d at a token changes the chance of whatever is decided there by at most sqrt(d / 2), and a loss of d on top of any KLD adds at most that. The gate already lets a
+  PASS lose 1.0 point of top-1 agreement on a prefill path; the KLD that can cost no more than this 1 point is 2 x 0.01^2 = 0.0002 nats. The same for every model.
 * ``CAP`` (2026-12-25, review H124): a mean over 14 texts hides a loss that sits in one kind of text or behind token 16,000, where only one text reaches. So no
   part may be measured worse by more than its cap. The caps are the margins that were there: a kind of text and a position band have the margin of the path, a
   single text that of a decode path, because one text moves more. Beyond the cap and above ``C`` by blocks inside the texts it is a FAIL, else INCONCLUSIVE.
@@ -37,9 +40,10 @@ import numpy as np
 
 from . import qjudge, qlong, qstats
 
-VERSION = "3"
+VERSION = "4"
 C = 3.5
 FLOOR = 0.003  # of the path's mean KLD (nats); see ``size`` for the other cells
+NATS = 2 * 0.01**2  # a loss of KLD or regret below it does not count (see above)
 Z_UPPER = 1.645  # one-sided 95 %
 Z_POWER = 0.84  # 80 % power
 T_TEXTS = 2.16  # two-sided 95 % of Student with 13 degrees of freedom: 14 long texts
@@ -135,10 +139,16 @@ def judge(
     scale = SE_SCALE.get(path, 1.0)
     kld = 1.0 if by_text else max(cmp["base"]["kld"], 1e-12)
     z = T_TEXTS if by_text else Z_UPPER
+    least = NATS / max(cmp["base"]["kld"], 1e-12)  # as a share of the path's KLD
     worst, cell = 0.0, ""
     for name, x in cmp["cells"].items():
-        t = x["t"] / scale
-        if t > worst and size(name, x["diff"], kld) >= FLOOR:
+        t, loss = x["t"] / scale, size(name, x["diff"], kld)
+        if name.split("[")[0] in ("kld", "nll"):  # in nats
+            loss = share_of(loss) if by_text and name == "kld" else loss
+            floor = max(FLOOR, least)
+        else:
+            floor = FLOOR
+        if t > worst and loss >= floor:
             worst, cell = t, name
     k, t1 = cmp["cells"].get("kld"), cmp["cells"].get("top1")
     if k is None or t1 is None:
@@ -152,17 +162,16 @@ def judge(
     upper = (k["diff"] / kld + z * se[0], t1["diff"] + z * se[1])
     detects = tuple((C + Z_POWER) * s for s in se)
     if by_text:
-        upper, detects = (
-            (float(np.expm1(min(x[0], 50.0))), x[1]) for x in (upper, detects)
-        )
+        upper, detects = ((share_of(x[0]), x[1]) for x in (upper, detects))
     out = Judged("PASS", "", worst, cell, upper, detects)
     margin = margin or (RELEASE_MARGIN if level == "release" else MARGIN)[kind(path)]
+    margin = (max(margin[0], least), margin[1])
     if worst > C:
         x = cmp["cells"][cell]
         out.verdict = "FAIL"
         loss = size(cell, x["diff"], kld)
         if by_text and cell == "kld":
-            loss = float(np.expm1(loss))
+            loss = share_of(loss)
         out.reason = f"{cell} worse by {100 * loss:.1f} %"
     elif upper[0] > margin[0] or upper[1] > margin[1]:
         out.verdict = "INCONCLUSIVE"
@@ -185,12 +194,17 @@ def judge(
     return out
 
 
+def share_of(log_ratio: float) -> float:
+    return float(np.expm1(min(log_ratio, 50.0)))
+
+
 def beyond_cap(parts: dict[str, dict]) -> list[tuple[str, float]]:
     """(what, t) of every part of ``long_prefill`` measured worse than its cap."""
     out = []
     for name, x in parts.items():
         kld, top1 = CAP[x["of"]]
-        loss = float(np.expm1(min(x["kld"], 50.0)))
+        kld = max(kld, NATS / x["base"])
+        loss = share_of(x["kld"])
         if loss > kld:
             out.append((f"{name}: KLD worse by {100 * loss:.0f} % (cap {100 * kld:.0f})", x["kld_t"]))  # fmt: skip
         if x["top1"] > top1:
@@ -316,8 +330,10 @@ def since(
     for path in qjudge.PATHS:
         a, c = (qjudge.load_path(d, "id", path) for d in (anchor, cand))
         shared = set(a) & set(c)
+        if not a or not c:
+            continue  # not captured
         if not shared:
-            continue
+            raise qjudge.RecordError(f"{path}: the anchor scored other windows")
         x, y = (
             qjudge.scores(ref, {w: r for w, r in recs.items() if w in shared})
             for recs in (a, c)
@@ -357,6 +373,7 @@ def noise_check(comparisons: dict[str, dict[str, dict]]) -> dict:
             moving.append(arm)
         arms[arm] = dict(
             moved=float(np.median(moved)) if moved else 0.0,
+            undecided=[p for p, j in verdicts.items() if j.verdict == "INCONCLUSIVE"],
             paths={p: j.doc() for p, j in verdicts.items()},
         )
     return dict(
