@@ -16,6 +16,7 @@ from mlx_vlm.models.cache import ArraysCache, CacheList, KVCache  # noqa: E402
 from mlx_vlm.models.minimax_m3_vl.language import MiniMaxM3KVCache  # noqa: E402
 
 from tests.support.apc_manager_support import _mgr  # noqa: E402
+from tests.support.failed_step_support import no_recovery  # noqa: E402
 from yunshu_engine.apc_manager import (  # noqa: E402
     SpillDiskStore,
     UnownedCacheError,
@@ -132,6 +133,7 @@ def test_a_row_of_a_failed_step_keeps_no_point_and_no_cache(failed):
         rows=[row],
         _deferred_apcs=[],
         _pending_join=[],
+        recovery=no_recovery(),
         dflash=None,
         _drop_ahead=lambda gone: None,
         _release=lambda gone: released.extend(gone),
@@ -317,6 +319,7 @@ def test_a_finished_slot_row_of_a_failed_step_is_not_stored_by_the_real_release(
         rows=[row],
         _deferred_apcs=[],
         _pending_join=[],
+        recovery=no_recovery(),
         dflash=None,
         head=None,
         copy_rows=SimpleNamespace(drop=lambda rows: None),

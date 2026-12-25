@@ -2092,7 +2092,16 @@ def overall(rows: list[dict]) -> tuple[str, list[str]]:
             if r["verdict"] == "inconclusive"
         ]
     )
-    return ("INCONCLUSIVE", inc) if inc else ("PASS", [])
+    if inc:
+        return "INCONCLUSIVE", inc
+    if rows and all(r.get("na") for r in rows):
+        # no cell applies to this model: not a pass, and not a measurement that failed either
+        return "N/A", [f"{r['metric']}: {r.get('why', 'not applicable')}" for r in rows]
+    if not any(r["verdict"] in ("ok", "improvement") for r in rows):
+        return "INCONCLUSIVE", [
+            f"nothing measured: {len(rows)} cell(s), none with a paired result"
+        ]
+    return "PASS", []
 
 
 REPS_MAX = 8  # a cheap workload takes at most this many pairs per block

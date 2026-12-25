@@ -14,6 +14,7 @@ from collections.abc import Collection, Iterable
 from typing import Any, cast
 
 from .executors import golden
+from .runner import tally_line
 
 # a speed verdict needs every metric's noise at or below this (percent of the median)
 NOISE_MAX_PCT = 5.0
@@ -858,6 +859,7 @@ def render_md(v: dict) -> str:
         "",
         "```",
         f"verify {v['label']}: base {v['base']['key']} vs cand {v['cand']['key']} on {v['model']}, suite {v['suite']} -> {v['overall']}",
+        "  " + tally_line([s["status"] for s in v["stages"]], "stages"),
     ]
     if v["cand_env"] or v["env"] or v["base_env"]:
         lines.append(

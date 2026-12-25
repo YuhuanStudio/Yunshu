@@ -124,3 +124,14 @@ def apply_int8_qmm() -> str | None:
     if not _int8_applied:
         _int8_applied.append(value)
     return value
+
+
+def serving_env() -> dict[str, str]:
+    """The MLX switches that change numbers or batching, as a model load sets them: for a test or probe that calls MLX
+    without loading an engine (``os.environ.update(serving_env())`` before the first GPU op; MLX reads each once).
+    Without them such a run measures MLX's defaults, among them the int8 activation path the engine turns off."""
+    env = {_MB_VAR: str(int(settings.get(f"YUNSHU_{_MB_VAR}") or DEFAULT_MB_CAP))}
+    mode = settings.get("YUNSHU_MLX_INT8_QMM")
+    if mode != "auto":
+        env[_INT8_VAR] = "1" if mode == "on" else "0"
+    return env

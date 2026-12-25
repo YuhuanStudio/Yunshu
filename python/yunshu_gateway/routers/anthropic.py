@@ -33,7 +33,6 @@ import contextlib
 import os
 
 from yunshu_engine.media_tokens import make_media_token_counter
-from yunshu_engine.request_tracker import whole_reply
 from yunshu_engine.tool_call_streamer import ToolCallStreamer
 from yunshu_engine.tool_format import tool_formats
 
@@ -150,7 +149,6 @@ async def _prepare_message(
     from ..sampling_defaults import resolve_sampling
 
     resolve_sampling(registry, req)
-    whole_reply.set(not req.stream)
     _check_permission(request, "can_infer")
     from ..x_yunshu import reserve_quota
 

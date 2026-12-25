@@ -37,6 +37,7 @@ import anyio
 import mlx.core as mx
 
 from .arch.formats import engine_kind
+from .footprint_sampler import return_freed_heap
 from .idle_memory import gpu_work
 from .memory_admission import (
     COMPRESS_FREELY_BYTES,
@@ -48,7 +49,7 @@ from .memory_admission import (
     process_footprint,
 )
 from .memory_ledger import SETTLE_S, Kind, Lease, get_ledger, plan_fit
-from .request_tracker import current_priority, current_request_info
+from .request_tracker import current_request_info
 from .serving.lease_scope import (
     LeaseScope as LeaseScope,
 )
@@ -56,7 +57,7 @@ from .serving.lease_scope import (
     lease_scope as lease_scope,
 )
 from .serving.lease_scope import lease_scope_now
-from .serving.work_scheduler import POLICY, PRESENCE
+from .serving.work_scheduler import PRESENCE, background_now
 from .types import EngineConfig
 
 if TYPE_CHECKING:
@@ -947,7 +948,7 @@ class ModelManager:
         the others stay for now, False when all of them would not be enough."""
         self._end_if_given_up(entry)
         order = self._eviction_order(exclude_model_id=entry.model_id)
-        if POLICY.is_background(current_priority.get()):
+        if background_now():
             order = [e for e in order if not self.expected_back_s(e)]
         gone = []
         for e in self._spare(order, max(1, short), must=True):
@@ -1159,7 +1160,7 @@ class ModelManager:
                 loop = asyncio.get_running_loop()
                 await loop.run_in_executor(
                     self._get_mlx_executor(),
-                    lambda: (mx.synchronize(), mx.clear_cache()),
+                    lambda: (mx.synchronize(), mx.clear_cache(), return_freed_heap()),
                 )
 
                 # Post-load memory pressure check:
@@ -1465,6 +1466,7 @@ class ModelManager:
                     logger.warning("restoring upstream patches failed", exc_info=True)
             mx.synchronize()
             mx.clear_cache()
+            return_freed_heap()
 
         await loop.run_in_executor(self._get_mlx_executor(), _release_gpu_state)
 
@@ -1557,7 +1559,7 @@ class ModelManager:
         needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
         self._refuse_what_never_fits(entry, needed)
         wait.ours, wait.memory = True, False
-        background = POLICY.is_background(current_priority.get())
+        background = background_now()
         if background and PRESENCE.interactive_present():
             return "an interactive request is served"
         order = self._eviction_order(exclude_model_id=entry.model_id)
@@ -1722,7 +1724,7 @@ class ModelManager:
         if not wait.since:
             wait.since = now
         entry.waits(why)
-        if not wait.memory or POLICY.is_background(current_priority.get()):
+        if not wait.memory or background_now():
             if wait.hold is not None:
                 wait.hold.leave()
                 wait.hold = None
@@ -1733,7 +1735,7 @@ class ModelManager:
         if not wait.ours and waited >= IDLE_WAIT_S:
             wait.gave_up_on_others = True
         # a background load waits for the user's work without a bound, as its rows do
-        paused = POLICY.is_background(current_priority.get()) and (
+        paused = background_now() and (
             PRESENCE.interactive_present() or self._agent_away(entry.model_id)
         )
         if paused:

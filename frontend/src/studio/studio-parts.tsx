@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Button, Card, Label, Spinner } from "@yuhuanowo/yunui";
-import { Trash2, X } from "lucide-react";
+import { Hourglass, Trash2, X } from "lucide-react";
 import { ApiError, loadModel, type Connection } from "../api";
 import { ModelPicker } from "../LazyModelPicker";
 import { MediaGallery, type MediaResult } from "@yuhuanowo/yunui/patterns";
@@ -202,6 +202,7 @@ export function StudioLayout({
 export function ResultSlot({
   children,
   busy,
+  held = false,
   filled = false,
   status,
   onCancel,
@@ -212,6 +213,8 @@ export function ResultSlot({
 }: {
   children: ReactNode;
   busy: boolean;
+  /** The run stands still for other requests: nothing on the card may move. */
+  held?: boolean;
   filled?: boolean;
   status?: ReactNode;
   onCancel?: () => void;
@@ -236,7 +239,7 @@ export function ResultSlot({
       {header && (
         <div className="flex min-h-8 items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
-            {busy && <Spinner />}
+            {busy && (held ? <Hourglass size={16} className="shrink-0" aria-hidden /> : <Spinner />)}
             <span className="truncate">{busy ? status : t("studio.cancelled")}</span>
           </div>
           {busy && onCancel && (

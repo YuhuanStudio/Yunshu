@@ -24,7 +24,6 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
-from yunshu_engine.request_tracker import whole_reply
 from yunshu_engine.serving.lease_scope import lease_scope
 
 from ..wire import responses_dialect as rd
@@ -223,10 +222,14 @@ async def _start_background_response(req: ResponsesRequest, request: Request):
     if key_id:
         request.state.slot_moved = True
 
+    from yunshu_engine.serving.work_scheduler import WorkClass, current_class
+
     from ..x_yunshu import RequestInfo, begin_background_charges, stamp_body
 
     # not the settled HTTP request, but a record of its own, so the stored reply has its stats
-    info = RequestInfo(response_id, "POST", "/v1/responses")
+    info = RequestInfo(
+        response_id, "POST", "/v1/responses", work=current_class.get() or WorkClass()
+    )
     info.registry = getattr(
         getattr(getattr(request, "app", None), "state", None), "registry", None
     )
@@ -389,7 +392,6 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     set_request_echo(chat_echoes_reasoning(convert_to_messages(req)))
 
     resolve_sampling(registry, req)
-    whole_reply.set(not req.stream)
     _check_permission(request, "can_infer")
     from ..x_yunshu import reserve_quota
 
