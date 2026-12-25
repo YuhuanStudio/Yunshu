@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel, model_validator
 
-from yunshu_engine import settings
+from yunshu_engine import model_offer, settings
 from yunshu_engine.exceptions import ServingPausedError
 from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_gateway.audit import log_operation, resolve_actor
@@ -113,8 +113,22 @@ async def list_models(request: Request) -> dict:
     manager = registry.model_manager
     models = []
     if manager is not None:
-        for entry in manager.list_entries():
-            models.append(_model_payload(entry_card(entry), entry, _authenticated))
+        entries = manager.list_entries()
+        hidden = await asyncio.to_thread(model_offer.left_out, entries)
+        # Anthropic clients (Claude Code's /model) offer what they list for chat
+        chat_only = "anthropic-version" in request.headers
+        for entry in entries:
+            if entry.model_id in hidden:
+                continue
+            card = entry_card(entry)
+            if chat_only and card.kind not in model_offer.CHAT_KINDS:
+                continue
+            item = _model_payload(card, entry, _authenticated)
+            if getattr(card, "kind", "") == "chat" and model_offer.unrecognised(
+                entry.model_path
+            ):
+                item.setdefault("yunshu", {})["unrecognised"] = True
+            models.append(item)
     else:
         models = [_model_payload(c, None, _authenticated) for c in all_cards(registry)]
     result = {

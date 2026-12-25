@@ -9,6 +9,7 @@ import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from yunshu_engine import model_offer
 from yunshu_engine.model_discovery import model_type_of
 from yunshu_engine.model_manager import ModelType, model_kind
 from yunshu_engine.request_tracker import get_request_tracker
@@ -191,7 +192,11 @@ def _models(
     active = active if active is not None else []
     if manager is not None:
         now = time.monotonic()
-        for e in manager.list_entries():
+        entries = manager.list_entries()
+        hidden = model_offer.left_out(entries)
+        for e in entries:
+            if e.model_id in hidden:
+                continue
             ka = manager.effective_keep_alive(e)
             who = _identity_of(e.model_id, getattr(e, "model_path", None), e.model_type)
             kind = model_kind(e.model_type, e.engine if e.is_loaded else None)

@@ -299,6 +299,9 @@ def _detect_model_type(model_path: str) -> ModelType:
         if "depth_anything" in _model_name or "depth_anything" in _config_str:
             return ModelType.ENCODER
 
+    if kind := engine_kind.audio_kind_from_config(model_type, config, name_lower):
+        return ModelType[kind]
+
     # Image gen: known diffusion model types
     if engine_kind.is_diffusion_type(model_type):
         return ModelType.IMAGE_GEN
@@ -645,6 +648,12 @@ async def instantiate_engine(
             else "an encoder that does not generate text (a masked language model or an RL agent's encoder)"
         )
         raise RuntimeError(f"'{model_path}' is {what}.")
+    from .model_offer import REASONS, reason_left_out
+
+    # positively not a model (used by name as a part of another): say so instead of failing inside a loader
+    why = reason_left_out(model_path, model_type.name) if model_type else None
+    if why in ("part", "weights_only"):
+        raise RuntimeError(f"'{model_path}' cannot answer requests: {REASONS[why]}.")
     if model_type == ModelType.STS:
         raise RuntimeError(
             f"'{model_path}' is a {model_type.name.lower()} model; speech-to-speech is "

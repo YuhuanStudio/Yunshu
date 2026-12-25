@@ -8,7 +8,7 @@ import time
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from yunshu_engine import engagement, fallbacks, settings
+from yunshu_engine import engagement, fallbacks, model_offer, settings
 from yunshu_engine.version import yunshu_version
 
 from ...auth_guard import actor as _caller
@@ -95,6 +95,15 @@ async def status(request: Request) -> dict:
         "observe": _observe_on(),
         "load_error": getattr(request.app.state, "load_error", None),
         "models": _models(engine_registry, reqs),
+        # directories no list shows, and why (the console's model page says so)
+        "left_out": [
+            {"id": name, "reason": reason, "detail": detail}
+            for name, (reason, detail) in sorted(
+                model_offer.left_out(manager.list_entries()).items()
+            )
+        ]
+        if manager is not None
+        else [],
         "memory": _memory(),
         "requests": {
             "active": len(reqs),

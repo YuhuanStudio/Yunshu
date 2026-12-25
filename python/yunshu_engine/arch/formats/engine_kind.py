@@ -335,6 +335,27 @@ def kind_from_model_type(model_type: str) -> str | None:
     return None
 
 
+def audio_kind_from_config(
+    model_type: str, config: dict, name_lower: str
+) -> str | None:
+    """Speech checkpoints whose ``model_type`` misleads, read from what mlx-audio itself reads: CSM calls itself
+    ``sam`` (a segmenter the chat libraries have), NeMo exports name no type, Orpheus is a llama with an audio
+    vocabulary that only its name tells apart."""
+    if {"audio_num_codebooks", "audio_vocab_size", "backbone_flavor"} <= set(config):
+        return "TTS"
+    if not model_type and str(config.get("target", "")).startswith(
+        "nemo.collections.asr"
+    ):
+        return "ASR"
+    if (
+        model_type == "llama"
+        and "orpheus" in name_lower.replace("_", "-").split("-")
+        and int(config.get("vocab_size") or 0) >= 150_000
+    ):
+        return "TTS"
+    return None
+
+
 def is_video_name(name_lower: str) -> bool:
     return any(k in name_lower for k in VIDEO_NAME_HINTS)
 
