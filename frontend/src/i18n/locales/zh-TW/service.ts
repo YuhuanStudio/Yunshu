@@ -6,7 +6,7 @@ const service = {
   "unavailable.unsupported.title": "此引擎版本沒有服務管理",
   "unavailable.unsupported.description":
     "升級 Yunshu 後即可在此檢視與重新啟動。",
-  "unavailable.denied.title": "需要管理員權杖",
+  "unavailable.denied.title": "需要管理員金鑰",
   "unavailable.denied.description": "這裡需要管理員權限。請用下方按鈕輸入管理員金鑰。",
   "unavailable.error.title": "無法讀取",
   "unavailable.error.description": "請確認服務仍在運行，稍後再試。",

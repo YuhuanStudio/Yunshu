@@ -9,7 +9,7 @@ const keys: Shape<typeof zh> = {
   "unavailable.unsupported.title": "此引擎版本没有密钥管理",
   "unavailable.unsupported.description":
     "请升级 Yunshu；在那之前仍可使用服务启动时设置的 YUNSHU_AUTH_TOKEN。",
-  "unavailable.denied.title": "需要管理员令牌",
+  "unavailable.denied.title": "需要管理员密钥",
   "unavailable.denied.description": "这里需要管理员权限。请用下方按钮输入管理员密钥。",
   "unavailable.error.title": "无法读取密钥",
   "unavailable.error.description": "请确认服务仍在运行，稍后再试。",
