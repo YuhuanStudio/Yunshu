@@ -43,3 +43,19 @@ def test_a_draft_head_with_fp32_norms_hands_bf16_to_the_vocabulary_head():
     load_quantized_head(head, weights, lambda *_: False, "test head")
     assert head.norm.weight.dtype == mx.float32
     assert head(mx.ones((1, 8), dtype=mx.bfloat16)).dtype == mx.bfloat16
+
+
+def test_the_norm_before_the_vocabulary_head_can_stay_wide():
+    with mx.stream(mx.cpu):
+
+        class Model(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.layers = [nn.RMSNorm(8)]
+                self.norm = nn.RMSNorm(8)
+
+        model = Model()
+        assert keep_input_dtype(model, keep_final=True) == 1
+        x = mx.ones((1, 8), dtype=mx.bfloat16)
+        assert model.layers[0](x).dtype == mx.bfloat16
+        assert model.norm(x).dtype == mx.float32

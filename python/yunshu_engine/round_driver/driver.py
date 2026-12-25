@@ -1163,7 +1163,10 @@ class RoundDriver:
         if drafting and norm_dtype.narrowed(getattr(self.head, "drafter", None)):
             # head K/V an earlier version stored in fp32 cannot be appended to in bf16
             arith += ":head-bf16"
-        if norm_dtype.narrowed(getattr(self, "lm", None)):
+        narrowed = getattr(self, "_narrowed", None)
+        if narrowed is None:  # asked once: it walks every module
+            narrowed = self._narrowed = norm_dtype.narrowed(getattr(self, "lm", None))
+        if narrowed:
             # the target's fp32 norms now hand on bf16: its K/V and numerics are not those of earlier entries
             arith += ":narrow-norms"
         if ngram:

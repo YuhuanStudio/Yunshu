@@ -19,10 +19,14 @@ class _KeepsDtype(nn.RMSNorm):
         return y.astype(x.dtype) if y.dtype != x.dtype else y
 
 
-def keep_input_dtype(model: Any) -> int:
-    """Mark every fp32-weight ``nn.RMSNorm`` of ``model``; the count."""
+def keep_input_dtype(model: Any, *, keep_final: bool = False) -> int:
+    """Mark every fp32-weight ``nn.RMSNorm`` of ``model``; the count. ``keep_final``: not the norm before the
+    vocabulary head (the one outside the layers), whose wide output costs one head product and keeps the logits'
+    precision."""
     found = 0
-    for _, module in model.named_modules():
+    for name, module in model.named_modules():
+        if keep_final and name.split(".")[-1] == "norm" and "layers" not in name:
+            continue
         if type(module) is nn.RMSNorm and module.weight.dtype == mx.float32:
             module.__class__ = _KeepsDtype
             found += 1
