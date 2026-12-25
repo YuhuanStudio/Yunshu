@@ -165,7 +165,8 @@ for (const width of [390, 1440])
     await page.getByRole("tab", { name: "進行中", exact: true }).click();
     await expect(page.locator("tr[data-request-id]")).toHaveCount(1);
     await page.waitForTimeout(1500);
-    for (const running of [6, 2, 9, 0]) {
+    // the room the list keeps holds eight of the phone's taller rows
+    for (const running of [6, 2, width < 768 ? 8 : 9, 0]) {
       await page.evaluate(() => {
         (window as unknown as { __cls: number; __moved: string[] }).__cls = 0;
       });

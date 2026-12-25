@@ -1643,18 +1643,18 @@ export function Requests({
                       : ""}
                   </p>
                 )}
-                {/* An empty list says itself what it can hold. */}
-                {rows.length > 0 &&
-                  (recent.supported === false ? (
-                    <ErrorNote
-                      tone="muted"
-                      className="min-w-0 max-w-3xl"
-                      message={t("requests.footer.unsupported")}
-                      detail={t("requests.footer.unsupportedDetail")}
-                    />
-                  ) : (
-                    !recent.supported && <p>{t("requests.footer.loading")}</p>
-                  ))}
+                {/* An engine without the record says so on an empty list too: nothing else tells why it stays empty. */}
+                {recent.supported === false ? (
+                  <ErrorNote
+                    tone="muted"
+                    className="min-w-0 max-w-3xl"
+                    message={t("requests.footer.unsupported")}
+                    detail={t("requests.footer.unsupportedDetail")}
+                  />
+                ) : (
+                  rows.length > 0 &&
+                  !recent.supported && <p>{t("requests.footer.loading")}</p>
+                )}
                 {recent.missed > 0 && (
                   <p data-testid="missed-requests">
                     {t("requests.footer.missed", {
