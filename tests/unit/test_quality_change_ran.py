@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
@@ -528,6 +529,20 @@ def test_a_trace_reads_back_after_gpuq_has_stamped_it(tmp_path):
         tmp_path, tree, "cache.serve([1])\n"
     )  # a second server adds to a stamped file
     assert diffrun.Ran.read(arm).counters == {"served_inflight": 2}
+
+
+def test_the_tracer_outlives_a_half_imported_engine(tmp_path, monkeypatch):
+    """The module is in ``sys.modules`` from the first line of its import; ``snapshot`` comes near its end."""
+    import types
+
+    name = "yunshu_engine.engagement"
+    monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
+    tracer = ran.Tracer(tmp_path, tmp_path)
+    threading.Thread(target=tracer._serve, daemon=True).start()
+    ran.ask(tmp_path, timeout=5.0, phase="apc")
+    sys.modules[name].snapshot = lambda: {"hits": {"count": 3}}
+    ran.ask(tmp_path, timeout=5.0, flush=True)
+    assert ran.load(tmp_path / ran.FILE)["apc"]["counters"] == {"hits": 3}
 
 
 def test_one_of_several_new_counters_at_zero_needs_a_named_test(tmp_path):
