@@ -60,3 +60,15 @@ def test_a_second_copy_becomes_a_link_and_a_dropped_model_takes_its_link(tmp_pat
     (tmp_path / ".m3-home/pins/j").unlink()
     g.drop(str(tmp_path), ["L"])
     assert not (models / "L").is_symlink() and not (models / "mlx-community/L").exists()
+
+
+def test_a_tokenizer_the_tests_read_stays_and_its_weights_come_back(tmp_path):
+    d = _model(tmp_path, g.KEEP_TOKENIZERS[0], mb=8, age=100)
+    (d / "tokenizer.json").write_text("{}")
+    g.drop(str(tmp_path), [d.name])
+    assert (d / "tokenizer.json").exists() and not (d / "model.safetensors").exists()
+    used = _model(tmp_path, "used", mb=4, age=50)
+    assert (
+        _place(tmp_path, d.name, mb=8) == 0
+    )  # missing without its weights: room is made
+    assert not used.exists() and d.exists()
