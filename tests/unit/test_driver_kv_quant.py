@@ -144,7 +144,9 @@ def _finished_row(quantized):
         driver=SimpleNamespace(kv_format="q4", dflash=None), overflowed=False
     )
     return SimpleNamespace(
-        req=SimpleNamespace(handle=job, use_apc=True, cache_store=True, ids=[1, 2]),
+        req=SimpleNamespace(
+            handle=job, use_apc=True, cache_store=True, ids=[1, 2], key_ids=None
+        ),
         apc=object(),
         cache=[object()],
         drafting=False,

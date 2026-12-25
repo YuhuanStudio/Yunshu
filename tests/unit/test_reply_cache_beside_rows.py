@@ -218,24 +218,33 @@ def test_two_replies_that_end_in_one_step_are_both_stored(layer, monkeypatch):
 
 @pytest.mark.parametrize("layer", sorted(MODELS))
 def test_the_prompt_asked_again_after_two_talks_is_still_cached(layer, monkeypatch):
-    """A reply stored after another request must not take its own prompt's checkpoint with it (H91 N1)."""
+    """A reply stored after another request must not take its own prompt's checkpoint with it (H91 N1). What an
+    identical re-ask restores depends on the machine (the split-invariant layers of an M5 keep 64-aligned points
+    only: 768 of 812 tokens, the others the prompt less one), so the reference is the same talk with no other."""
     model = _model(layer)
     monkeypatch.setenv("YUNSHU_MTP", "0")
 
-    async def body(engine):
+    async def body(engine, beside):
         # the second talk joins after the first one's prompt is in: the first reply is stored when the second ends,
         # by then a later request
         talk = asyncio.ensure_future(_ask(engine, A, 100))
         while not any(r.generated for r in engine._batch_runner.driver.rows):
             await asyncio.sleep(0.002)
-        other = asyncio.ensure_future(_ask(engine, B, 400))
-        first = await talk
-        await other
-        again = await _ask(engine, A)
-        return first, again
+        other = asyncio.ensure_future(_ask(engine, B, 400)) if beside else None
+        await talk
+        if other is not None:
+            await other
+        else:
+            await _ask(engine, B, 400)
+        return await _ask(engine, A)
 
-    first, again = _on_engine(model, body, monkeypatch=monkeypatch)
-    assert again["cached_tokens"] >= first["prompt_tokens"] - 1, again["cached_tokens"]
+    alone = _on_engine(model, lambda e: body(e, False), monkeypatch=monkeypatch)
+    again = _on_engine(model, lambda e: body(e, True), monkeypatch=monkeypatch)
+    assert alone["cached_tokens"] >= 700, alone["cached_tokens"]
+    assert again["cached_tokens"] >= alone["cached_tokens"], (
+        again["cached_tokens"],
+        alone["cached_tokens"],
+    )
 
 
 def test_the_copy_is_refused_when_long_or_memory_is_promised(monkeypatch):

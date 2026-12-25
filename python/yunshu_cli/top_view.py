@@ -202,7 +202,9 @@ def _engine(snap: top_data.Snapshot, st: ViewState, width: int) -> list[Text]:
     line1.append(f"  peak {max(snap.series, default=0.0):.0f}")
     line2 = Text(
         f"        active {_dash(reqs.get('active'))} (queued {_dash(reqs.get('queued'))}, "
-        f"prefill {_dash(reqs.get('prefill'))}, decode {_dash(reqs.get('decode'))})  "
+        f"prefill {_dash(reqs.get('prefill'))}, decode {_dash(reqs.get('decode'))}"
+        + (f", waiting {reqs['waiting']}" if reqs.get("waiting") else "")
+        + ")  "
         f"prefill {_dash(thr.get('cold_prefill_tps'))} tok/s"
     )
     p50, p95 = top_data.ttft_percentiles(snap.recent, snap.t)

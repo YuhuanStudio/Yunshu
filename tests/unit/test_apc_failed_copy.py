@@ -166,6 +166,26 @@ def test_a_store_evaluates_everything_before_the_entry_is_in_the_table(monkeypat
     assert evals.fired and not manager._exact_cache
 
 
+@pytest.mark.parametrize("text", [FAILED, "disk gone"])
+def test_a_device_failure_while_a_write_is_queued_goes_up(tmp_path, monkeypatch, text):
+    """The entry was written before; the rows whose work was queued beside the writer's copy must hear of the failure."""
+    manager = _disk_mgr(tmp_path, persist_on_store=True)
+
+    def write_now(*a):
+        raise RuntimeError(text)
+
+    monkeypatch.setattr(manager.disk, "write_now", write_now)
+    store = lambda: manager.store_exact_cache(ALL[:1024], cells(1024), extra_hash=7)  # noqa: E731
+    if text == FAILED:
+        with pytest.raises(RuntimeError, match="GPU Timeout"):
+            store()
+    else:
+        assert store()
+    (entry,) = manager._exact_cache.values()
+    assert not wrong(entry.token_ids, entry.prompt_cache)
+    manager.close()
+
+
 def test_the_writer_waits_for_a_checkpoint_whose_new_rows_are_not_proved(tmp_path):
     manager = _disk_mgr(tmp_path, persist_on_store=False)
     assert manager.store_exact_cache(ALL[:1024], cells(1024), extra_hash=7)

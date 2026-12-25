@@ -87,7 +87,14 @@ export interface Activity {
   phase: ActivityPhase;
   /** Every phase that has requests right now, so the strip can light them all. */
   lit: ActivityPhase[];
-  counts: { queued: number; prefill: number; decode: number; active: number };
+  /** `active` runs or waits its turn; `waiting` stands still for others and is not in it. */
+  counts: {
+    queued: number;
+    prefill: number;
+    decode: number;
+    active: number;
+    waiting: number;
+  };
   /** The request whose progress is shown (first one prefilling). */
   prefilling: RequestRow | null;
   /** True when the prefilling request is still `starting` (準備中). */
@@ -102,8 +109,14 @@ export interface Activity {
   generated: number | null;
 }
 
+/** " · 等待 2" behind the other counts; nothing while no request waits for others. */
+export const waitingPart = (n: number): string =>
+  n > 0 ? t("shell.waitingPart", { n }) : "";
+
 export function activity(status: EngineStatus): Activity {
-  const { queued, prefill, decode, active } = status.requests;
+  const { queued, prefill, decode } = status.requests;
+  const waiting = status.requests.waiting ?? 0;
+  const active = Math.max(0, status.requests.active - waiting);
   const items = status.requests.items;
   const prefilling = items.find(isPrefillRow) ?? null;
   const decoding = items.find((r) => r.phase === "decode");
@@ -132,7 +145,7 @@ export function activity(status: EngineStatus): Activity {
   return {
     phase,
     lit,
-    counts: { queued, prefill, decode: nDecode, active },
+    counts: { queued, prefill, decode: nDecode, active, waiting },
     prefilling,
     preparing: prefilling?.phase === "starting",
     progress: prefilling ? prefillPercent(prefilling) : null,

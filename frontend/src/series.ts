@@ -75,7 +75,7 @@ export function pointFromStatus(at: number, status: EngineStatus): SeriesPoint {
       (status.requests.decode === 0 ? 0 : null),
     prefill:
       livePrefillTps(status) ?? (status.requests.prefill === 0 ? 0 : null),
-    active: status.requests.active,
+    active: status.requests.active - (status.requests.waiting ?? 0),
     queued: status.requests.queued,
     prefillRequests: status.requests.prefill,
     decodeRequests: status.requests.decode,

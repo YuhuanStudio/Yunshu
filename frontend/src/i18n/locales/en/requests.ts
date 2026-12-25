@@ -88,7 +88,7 @@ const requests: Shape<typeof zh> = {
   "detail.closeSheet": "Close request details",
   "detail.emptyTitle": "No request selected",
   "detail.emptyBody":
-    "Choose Details in the list to see its stages and token breakdown here.",
+    "Click a row in the list: its stages and token breakdown show here.",
   "detail.idMismatch": "The server returned a different request ID",
   "detail.ended":
     "This request has finished or left the active list; the latest sample is kept below.",
@@ -117,10 +117,10 @@ const requests: Shape<typeof zh> = {
   "detail.rounds": "Rounds",
   "list.classAria": "Filter by who waits",
   "list.classAll": "All requests",
-  "list.classPerson": "A person waits",
-  "list.classBackground": "Background",
+  "list.classPerson": "Normal",
+  "list.classBackground": "Can wait",
   "list.waitMemory": "waiting for memory",
-  "list.waitPerson": "waiting for a person's requests",
+  "list.waitPerson": "waits until other requests are done",
   "list.search": "Search requests",
   "list.searchPlaceholder": "Request ID or model",
   "list.scope": "Scope",
@@ -144,6 +144,8 @@ const requests: Shape<typeof zh> = {
   "list.moreActions": "More actions",
   "list.details": "Details",
   "list.cancel": "Cancel",
+  "list.setCanWait": "Let it wait",
+  "list.setNormal": "Back to normal",
   "list.noMatch": "No requests match the search",
   "list.noActive": "No active requests",
   "list.noneFiltered":

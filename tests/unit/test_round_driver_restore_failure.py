@@ -6,10 +6,12 @@ from types import SimpleNamespace
 import mlx.core as mx  # noqa: F401
 
 from yunshu_engine.round_driver.driver import RoundDriver
+from yunshu_engine.round_driver.recovery import Recovery
 
 
 def test_restore_failure_after_warm_apply_goes_cold():
     d = object.__new__(RoundDriver)
+    d.recovery = Recovery(d)
     warm = ["w0", "w1"]
 
     class Apc:
@@ -66,6 +68,7 @@ def test_restore_failure_after_warm_apply_goes_cold():
 
 def test_restore_failure_after_seed_clears_the_drafter_window_and_the_count():
     d = object.__new__(RoundDriver)
+    d.recovery = Recovery(d)
     stats = SimpleNamespace(restored_tokens=0)
 
     class Apc:

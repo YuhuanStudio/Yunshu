@@ -113,7 +113,12 @@ class HistoryRing:
 def sample_row() -> dict[str, float | None]:
     """One row of numbers from counters only (no engine calls)."""
     from . import memory_ledger as ml
-    from .x_yunshu import live_decode_rate, prefill_began, registry
+    from .x_yunshu import (
+        live_decode_rate,
+        prefill_began,
+        registry,
+        waits_for_interactive,
+    )
 
     row: dict[str, float | None] = {}
     mlx = ml.mlx_counters()
@@ -140,6 +145,8 @@ def sample_row() -> dict[str, float | None]:
             queued += 1
             continue
         phase = st.phase
+        if waits_for_interactive(info.work):
+            continue
         if phase == "queued":
             queued += 1
         elif phase == "prefill" and prefill_began(st) and st.prefill_done > 0:

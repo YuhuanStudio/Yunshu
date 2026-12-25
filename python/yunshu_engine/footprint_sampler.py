@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 import threading
 from collections.abc import Callable
 
@@ -53,6 +54,27 @@ def self_footprint_bytes() -> int:
         return int(info.phys_footprint)
     except (OSError, AttributeError):
         return 0
+
+
+# macOS keeps the last 64 large heap blocks a process freed, with their pages, for the next allocation, and counts them for the
+# process: 0.6 to 1 GiB after a load. No call returns them (``malloc_zone_pressure_relief`` gives 0 on macOS 27.2). Blocks that
+# were never written to push them out of that list, and have no pages of their own.
+_PUSH_OUT_BLOCKS, _PUSH_OUT_BYTES = 256, 4 << 20
+
+
+def return_freed_heap() -> int:
+    """Give the pages of large freed heap blocks back to macOS: at moments of rest, since the next allocation gets new pages (60 ms
+    a GiB). The bytes the process holds less."""
+    if sys.platform != "darwin":
+        return 0
+    before = self_footprint_bytes()
+    libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    libc.malloc.restype, libc.malloc.argtypes = ctypes.c_void_p, [ctypes.c_size_t]
+    libc.free.restype, libc.free.argtypes = None, [ctypes.c_void_p]
+    blocks = [libc.malloc(_PUSH_OUT_BYTES) for _ in range(_PUSH_OUT_BLOCKS)]
+    for block in blocks:
+        libc.free(block)
+    return max(0, before - self_footprint_bytes())
 
 
 _TASK_VM_INFO = (

@@ -9,7 +9,7 @@ description: 后台请求（批量、评测、后台代理、标题生成）如�
 
 | 来源 | 方式 |
 |---|---|
-| API 密钥 | 在控制台“密钥”页把请求等级设为“后台”，或用 `yunshu keys create NAME --background` 创建，或在[密钥 API](/docs/guides/auth-and-keys) 设置 `"class": "background"`。 |
+| API 密钥 | 在控制台“密钥”页把请求等级设为“可以等”，或用 `yunshu keys create NAME --background` 创建，或在[密钥 API](/docs/guides/auth-and-keys) 设置 `"class": "background"`。 |
 | 单个请求 | 发送 `X-Yunshu-Class: background`。 |
 | 批量与评测 | 一律是后台。 |
 | opencode 的标题请求 | 按截取到的完整文本识别。 |
@@ -20,11 +20,19 @@ Claude Code 的子代理（`x-claude-code-request-class: subagent`）属于交�
 
 请求的等级会出现在 `x_yunshu.class`、`GET /v1/yunshu/status` 与服务日志中。
 
+## 运行中改等级
+
+`PATCH /v1/requests/{id}` 发送 `{"class": "background"}` 或 `{"class": "interactive"}`，可以更改正在等待或运行的请求；`{id}` 是你发送的 `X-Request-Id`。在控制台上：请求页每一行菜单里的“设为可以等”与“改回普通”，以及工作室生成按钮上方的“可以等”开关（图像、语音或视频制作途中也能切换）。
+
+更改立刻生效。可以等的回复停在最后一个 token，等没有交互请求时从那里接下去，文本完全相同，中途让出过内存也一样；如果没有空间复制它的状态，它会先继续运行，等有空间再停。图像、语音与视频会停在两个步骤之间。没有“插到最前面”：让另一个请求等就好。
+
+密钥可以更改自己的请求。因为密钥等级、请求头或管理员而成为后台的请求，只有管理员能改回交互。同一个请求每秒最多切换一次。
+
 ## 在 GPU 上
 
 - 后台文本请求在模型的队列中等待。流式客户端会收到带有 `"queue_reason": "background"` 的进度注释。
 - 后台请求在自己的驱动程序上运行，只有当进程中没有任何模型在服务交互请求时才前进。新来的交互请求只需等 GPU 上正在执行的那一步，不必等后台回复完成。
-- 后台的图像、语音与嵌入请求，会等到没有交互请求时才开始。
+- 后台的图像、视频、语音与嵌入请求，会等到没有交互请求时才开始；中途有交互请求进来，就在两个步骤之间暂停。如果有交互请求正在等它（同一个模型一次只做一张图，或内存不足），它会继续做完。
 - 如果交互请求接连不断，后台工作不会前进，也没有为它保留份额。
 
 ## 内存
@@ -32,8 +40,9 @@ Claude Code 的子代理（`x-claude-code-request-class: subagent`）属于交�
 暂停的后台请求仍占着内存。交互请求因内存而等待时，最新的后台请求会先让出内存，一次一个，直到放得下：
 
 - 还没发送任何内容的请求回到队列，之后从最后保存的检查点重新开始；
-- 一次发送整段回复的请求（非流式：批量、评测）会自行重新开始，客户端只看到一份回复，也只计费一次；
-- 已发送 token 的流式回复会以可重试的错误结束。
+- 进行中的回复（不论是否流式）会暂停并让出内存；有空间时，它重新读一次提示与自己已生成的 token，从最后一个接下去，文本相同。客户端只会感觉到停顿。
+
+只有两种情况会以可重试的错误（`503`）结束：它的模型必须让位给另一个模型，或是内容无法重读（omni 模型的语音输出）。
 
 后台请求和其他请求一样使用前缀缓存，但它保存的内容不会被当成进行中的对话保护，内存不足时会比你的对话先被清除。
 
@@ -41,4 +50,4 @@ Claude Code 的子代理（`x-claude-code-request-class: subagent`）属于交�
 
 ## 代码位置
 
-规则（`POLICY`）与全进程状态（`PRESENCE`）在 `serving/work_scheduler.py`，等级判定在 `yunshu_gateway/request_class.py`，执行在 `batch_runner.py`。测试：`test_background_scheduling.py`、`test_request_class.py`、`test_interactive_only_unchanged.py`。
+规则（`POLICY`）与全进程状态（`PRESENCE`）在 `serving/work_scheduler.py`，等级判定在 `yunshu_gateway/request_class.py`，执行在 `batch_runner.py`。测试：`test_background_scheduling.py`、`test_request_class.py`、`test_interactive_only_unchanged.py`、`test_can_wait.py`、`test_row_hand_over.py`。

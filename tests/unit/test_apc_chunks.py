@@ -251,9 +251,10 @@ def test_the_admission_probe_counts_the_qsa_indexer():
         mx.zeros((1, 8, 16), mx.bfloat16), mx.arange(8, dtype=mx.int32)[None, :]
     )
     got = cache_arrays([qsa])
-    assert any(a is qsa.index_keys for a in got) and any(
-        a is qsa.index_position_ids for a in got
-    )
+    # by shape and type: once a Qwen4 model was loaded in the process, ``index_keys`` is a new view at each look
+    seen = [(a.shape, a.dtype) for a in got]
+    for want in (qsa.index_keys, qsa.index_position_ids):
+        assert (want.shape, want.dtype) in seen
 
 
 # --- chunk lineage (SPEC-16): a later turn reuses chunk ids without hashing their bytes ---
