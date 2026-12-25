@@ -57,6 +57,7 @@ from .memory_admission import (
     MemoryBusyError,
 )
 from .reasoning_parser import get_reasoning_parser
+from .request_tracker import keeping
 from .types import EngineConfig
 from .video_input import FrameGroup, LoadedVideo
 
@@ -894,8 +895,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             state.cancel_event.set()
             return
         try:
-            ids = await asyncio.get_running_loop().run_in_executor(
-                None, self._peek_prompt_ids, messages, enable_thinking, tpl_extra
+            # to_thread carries the request's context: the peek keeps a token prefix only if the request may be kept
+            ids = await asyncio.to_thread(
+                self._peek_prompt_ids, messages, enable_thinking, tpl_extra
             )
         except Exception:
             logger.debug("rehearsal peek failed; cancelling", exc_info=True)
@@ -2545,20 +2547,25 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         ):
             return None
         loop = asyncio.get_running_loop()
-        prompt = await loop.run_in_executor(
-            self._executor,
-            lambda: self._apply_vlm_template_with_cache(
-                messages,
-                enable_thinking=enable_thinking,
-                num_audios=0,
-                max_images=len(image_paths),
-                template_extra=template_extra,
-                frame_counts=None,
-            ),
-        )
+
+        def render():
+            with keeping(cancel_event):
+                return self._apply_vlm_template_with_cache(
+                    messages,
+                    enable_thinking=enable_thinking,
+                    num_audios=0,
+                    max_images=len(image_paths),
+                    template_extra=template_extra,
+                    frame_counts=None,
+                )
+
+        prompt = await loop.run_in_executor(self._executor, render)
+        keep = bool(getattr(cancel_event, "cache_store", True))
         return await run_stepped(
             self,
-            lambda: runner.vision_feature_steps(prompt, image_paths, slice_ms / 1000.0),
+            lambda: runner.vision_feature_steps(
+                prompt, image_paths, slice_ms / 1000.0, keep
+            ),
             cancel_event=cancel_event,
         )
 

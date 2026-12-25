@@ -9,7 +9,9 @@ Two things stay behind after a request ends:
 - MLX's freed-buffer pool (bounded, kept on purpose so the next request's cache restore
   and prefill reuse buffers) is released after ``IDLE_TRIM_S`` without a request.
 
-Until that trim the weights also stay wired: generation raises the wired limit for every model
+Until that trim, and after it for as long as the Mac has room (``MemoryLedger.weights_may_stay_wired``, asked by the
+gateway's own tick), the weights also stay wired: the first chat after a rest had to wire them again, 0.3 to 0.6 s for the
+34 GB of Qwen4-35B (12-25). Generation raises the wired limit for every model
 (``hold_wired_for_generation``, parity row 74 — the stock mlx-lm BatchGenerator did this while it
 lived) and the trim gives it back. The hold is not gated on the model's size: measured 2026-12-16
 (S49 AB, Qwen4-35B-A3B-oQ4e-mtp), a follow-up after ~1 s+ idle costs 0.40 s TTFT without it and
@@ -112,7 +114,7 @@ class IdleMemory:
         self._beats_open = False
         self._beat_timer: threading.Timer | None = None
         self._closed = False
-        # a job outside the server holds memory beside our idle models (``protect``)
+        # the weights stay wired past the idle trim (``protect``)
         self._protected = False
         self.collections = 0
         self.trims = 0
@@ -186,10 +188,11 @@ class IdleMemory:
             self._timer = self._beat_timer = None
 
     def protect(self, on: bool) -> None:
-        """While a job outside the server holds memory, the weights of our idle models stay wired: macOS compresses what is
-        not wired when that job, or any other program, needs more than was thought, and the next chat then waits for
-        all of it to come back (16 s, 12-23). The limit is raised once and the heartbeat, which does the wiring, goes on
-        past the idle trim; the memory is the models' in any case, so nothing is taken from anybody."""
+        """The weights of our idle models stay wired past the idle trim. While the Mac has room, so that the next chat finds
+        them there; and while a job outside the server holds memory: macOS compresses what is not wired when that job, or
+        any other program, needs more than was thought, and the next chat then waits for all of it to come back (16 s,
+        12-23). The limit is raised once and the heartbeat, which does the wiring, goes on. ``False`` releases them at once,
+        unless a request or its idle window still holds them."""
         with self._lock:
             if self._closed or on == self._protected:
                 return
@@ -199,6 +202,15 @@ class IdleMemory:
             self._submit(self._guard if on else self._unguard)
         except Exception:  # noqa: BLE001
             logger.debug("weights guard could not be scheduled", exc_info=True)
+
+    def let_go(self) -> bool:
+        """Something needs the room of weights that only ``protect`` keeps wired. True: they go now, or by themselves when a
+        request waits already, for the heartbeat has stopped for it. False: none are held, or the idle window holds them."""
+        with self._lock:
+            held = self._protected and self._timer is None
+        if held:
+            self.protect(False)
+        return held
 
     def _guard(self) -> None:
         if self._busy() or not self._protected:

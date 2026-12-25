@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import mlx.core as mx
 
+from yunshu_common.big_text import compacted
+
 from . import (
     answer_now,
     next_turn,
@@ -31,7 +33,7 @@ from .memory_admission import (
     refusal_text,
 )
 from .request import RequestOutput
-from .request_tracker import current_actor
+from .request_tracker import current_actor, keeping
 from .serving.work_scheduler import event_background
 
 logger = logging.getLogger("yunshu_engine.engine")
@@ -53,9 +55,6 @@ def _completion_count(stats) -> int:
         int(getattr(stats, "consumed", 0) or stats.generated)
         - int(getattr(stats, "stop_dropped_tokens", 0) or 0),
     )
-
-
-_UNSET: Any = object()  # "argument not given" (None is a real value for an orphan key)
 
 
 class _ThreadSafeQueue:
@@ -231,15 +230,9 @@ class GenerateMixin:
         )
         # one generation core: the reply is the fold of the stream (a retry that arrives non-streaming can adopt a
         # streamed orphan and the reverse, instead of recomputing it)
-        return await self._generate_collect(
-            messages,
-            _params,
-            self._orphan_key(messages, _params, _params.get("cancel_event")),
-        )
+        return await self._generate_collect(messages, _params)
 
-    async def _generate_collect(
-        self, messages, params: dict, key: Any = _UNSET
-    ) -> dict[str, Any]:
+    async def _generate_collect(self, messages, params: dict) -> dict[str, Any]:
         """Non-streaming result assembled from the streaming core (same shape as the
         direct path: reasoning wrapped in think tags, exact counts)."""
         parts: list[str] = []
@@ -266,7 +259,7 @@ class GenerateMixin:
             async with (
                 deadline,
                 contextlib.aclosing(  # type: ignore[type-var]  # an async generator at runtime
-                    self.generate_stream(messages=messages, orphan_key=key, **params)
+                    self.generate_stream(messages=messages, **params)
                 ) as stream,
             ):
                 async for out in stream:
@@ -331,7 +324,7 @@ class GenerateMixin:
         return orphan_adoption.request_key(self.model_name, messages, params)
 
     def generate_stream(
-        self, prompt=None, messages=None, cancel_event=None, orphan_key=_UNSET, **kwargs
+        self, prompt=None, messages=None, cancel_event=None, **kwargs
     ) -> AsyncIterator[RequestOutput]:
         """Streaming generation. A client that vanishes mid-way parks the generation
         for ``YUNSHU_ORPHAN_GRACE_SECONDS``; an identical request adopts it (see
@@ -342,17 +335,10 @@ class GenerateMixin:
             msgs = prompt if prompt is not None else (messages or [])
         if cancel_event is None:
             cancel_event = threading.Event()
-        # ``generate`` already derived the key of the identical request: hash the
-        # conversation once, not once per layer.
-        key = (
-            self._orphan_key(msgs, kwargs, cancel_event)
-            if orphan_key is _UNSET
-            else orphan_key
-        )
-        return self._adoptable_stream(msgs, cancel_event, key, kwargs)
+        return self._adoptable_stream(msgs, cancel_event, kwargs)
 
     async def _adoptable_stream(
-        self, msgs, cancel_event, key, kwargs: dict
+        self, msgs, cancel_event, kwargs: dict
     ) -> AsyncIterator[RequestOutput]:
         from . import orphan_adoption, settings
 
@@ -366,6 +352,11 @@ class GenerateMixin:
         side = event_background(cancel_event) or not getattr(
             cancel_event, "cache_store", True
         )
+        # the conversation as its keys see it, pictures by their digest
+        keep = getattr(cancel_event, "cache_store", True)
+        brief = await compacted(msgs) if keep else msgs
+        # nothing of a request that opted out is kept: a reply whose client left ends with it
+        key = self._orphan_key(brief, kwargs, cancel_event) if keep else None
 
         # whose conversation this is, read now: an orphan is detached after the request's context is gone
         owner = (
@@ -382,13 +373,15 @@ class GenerateMixin:
                 float(settings.get("YUNSHU_ORPHAN_GRACE_SECONDS")),
                 int(settings.get("YUNSHU_ORPHAN_MAX")),
                 # only read to log why a request did not match an orphan
-                parts=(lambda: orphan_adoption.key_parts(self.model_name, msgs, kwargs))
+                parts=(
+                    lambda: orphan_adoption.key_parts(self.model_name, brief, kwargs)
+                )
                 if key
                 else None,
                 history=None
                 if side
                 else (
-                    lambda: orphan_adoption.history_of(self.model_name, msgs, *owner)
+                    lambda: orphan_adoption.history_of(self.model_name, brief, *owner)
                 ),
             )
         ) as stream:
@@ -548,16 +541,17 @@ class GenerateMixin:
         def _prepare():
             _marks = getattr(_latency_info, "latency_marks", {})
             _marks["template_start"] = time.perf_counter()
-            ids, pkw, salt = self._runner_input(
-                messages,
-                image_paths,
-                audio_paths,
-                enable_thinking,
-                tpl_extra,
-                raw_text=_raw_text,
-                videos=videos,
-                staged=_staged,
-            )
+            with keeping(cancel_event):  # the MLX thread has no request context
+                ids, pkw, salt = self._runner_input(
+                    messages,
+                    image_paths,
+                    audio_paths,
+                    enable_thinking,
+                    tpl_extra,
+                    raw_text=_raw_text,
+                    videos=videos,
+                    staged=_staged,
+                )
             self._settle_rehearsal(ids)
             _marks["template_end"] = time.perf_counter()
             return _RunnerCall(
@@ -728,7 +722,12 @@ class GenerateMixin:
                     queue.get_nowait()
                 except asyncio.QueueEmpty:
                     break
-            if _ended_normally and not cancel_event.is_set():
+            # the rehearsal stores the conversation
+            if (
+                _ended_normally
+                and not cancel_event.is_set()
+                and getattr(cancel_event, "cache_store", True)
+            ):
                 self._maybe_rehearse(
                     messages,
                     next_turn.reply_text(_reply_parts),

@@ -7,6 +7,7 @@ caller unlinks the rest with ``unlink_staged`` when the request ends.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
 
+from yunshu_common.big_text import BODY_MIN, big_characters, decode_base64
 from yunshu_engine.paths import stage_media_file
 
 from ... import tool_echo
@@ -83,6 +85,27 @@ def extract_text(content: str | list[dict] | None) -> str:
             parts.append(str(clean) + block.get("_yunshu_cache_marker", ""))
 
     return "\n".join(parts)
+
+
+async def convert_off_loop(
+    messages_input: list[AnthropicMessage],
+    has_images: bool = False,
+    temp_files: list[str] | None = None,
+) -> tuple[list[dict], list[str]]:
+    """``convert_messages`` for the event loop: large pictures are decoded and written in a thread."""
+    if big_characters([m.content for m in messages_input]) < BODY_MIN:
+        return convert_messages(messages_input, has_images, temp_files)
+    job = asyncio.ensure_future(
+        asyncio.to_thread(convert_messages, messages_input, has_images, temp_files)
+    )
+    try:
+        return await asyncio.shield(job)
+    except asyncio.CancelledError:
+        # the caller unlinks what was staged: wait until all of it is
+        await asyncio.wait([job])
+        if temp_files is None and not job.exception():
+            unlink_staged(job.result()[1])
+        raise
 
 
 def convert_messages(
@@ -309,16 +332,14 @@ def _convert_impl(
                     source_type = source.get("type", "")
                     data = source.get("data")
                     if data and source_type == "base64":
-                        import base64 as _b64
-
                         try:
-                            raw = _b64.b64decode(data, validate=False)
+                            raw = decode_base64(data)
                         except Exception:
                             logger.debug(
                                 "base64 decode failed, trying with padding",
                                 exc_info=True,
                             )
-                            raw = _b64.b64decode(data + "==", validate=False)
+                            raw = decode_base64(data + "==")
                         ext_map = {
                             "image/png": "png",
                             "image/jpeg": "jpg",
@@ -416,12 +437,10 @@ def _convert_image_block(
     source_type = source.get("type", "")
     data = source.get("data")
     if data and source_type == "base64":
-        import base64 as _b64
-
         try:
-            raw = _b64.b64decode(data, validate=False)
+            raw = decode_base64(data)
         except Exception:
-            raw = _b64.b64decode(data + "==", validate=False)
+            raw = decode_base64(data + "==")
         ext_map = {
             "image/png": "png",
             "image/jpeg": "jpg",

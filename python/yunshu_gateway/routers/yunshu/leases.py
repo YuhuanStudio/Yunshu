@@ -96,7 +96,7 @@ async def ask_lease(body: LeaseRequest, request: Request) -> dict:
         )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
-    request.app.state.job_leases.wake()
+    request.app.state.job_leases.look_now()
     return lease.public()
 
 

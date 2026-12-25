@@ -27,7 +27,7 @@ drift from the code. An unsupported entry always carries its reason.
 | `copy_draft` | yes | yes | yes | yes | yes | yes |
 | `kv_int8` | yes | no | yes | yes | yes | yes |
 | `split_invariant_prefill` | yes | yes | no | no | no | no |
-| `replay_slots` | yes | yes | no | no | no | no |
+| `replay_slots` | yes | no | no | no | no | no |
 | `slot_decode` | yes | no | no | no | no | no |
 | `lazy_head` | yes | yes | no | no | no | no |
 | `identity_logits` | no | no | yes | yes | yes | yes |
@@ -57,7 +57,7 @@ drift from the code. An unsupported entry always carries its reason.
 - `copy_draft`: yes, MTP head rows and DFlash rows, chains of at most COPY_DEPTH (the width the chain verify is certified for)
 - `kv_int8`: no, Flash-Next serves bf16 KV only (FlashNextBatch rejects other formats)
 - `split_invariant_prefill`: yes, install_split_prefill: stock quantized matmul with the step GDN kernel, 64-aligned checkpoints, the last checkpoint captured inside the final span (NAX devices; without NAX the spans keep the stock prefill)
-- `replay_slots`: yes, indexer-aware
+- `replay_slots`: no, its prefill is not split-invariant: a stored tail holds the numbers of the path that came first (cold or restored), and a repeat of a prompt is rare (about 1 % of real prompts over 1K tokens) and saves about 55 ms
 - `slot_decode`: no, rows keep their own caches
 - `identity_logits`: no, the layer returns hidden rows; HC mix + head make logits
 - `row_adapters`: no, Flash-Next rows share one forward; LoRA is rejected for this layer

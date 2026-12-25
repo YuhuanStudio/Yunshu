@@ -75,7 +75,7 @@ class _StubMgr:
         self.turn_value = kw.get("turn_value", 0)
         self.div_value = kw.get("div_value", 0)
 
-    def divergence_point(self, ids):
+    def divergence_point(self, ids, keep=None):
         return self.div_value
 
     def tail_cut(self, ids, after=0):

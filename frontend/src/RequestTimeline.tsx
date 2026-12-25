@@ -104,6 +104,7 @@ export function RequestTimeline({ row }: { row: Row }) {
     });
   return (
     <TraceTimeline
+      className="request-trace"
       label={t("requests.timeline.label", { id: row.id })}
       tracks={[{ id: "t", label: t("requests.timeline.track") }]}
       spans={spans}

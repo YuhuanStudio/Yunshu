@@ -8,7 +8,10 @@ A layer that rewrites the body sets ``scope["yunshu.body"]`` on the scope it han
 
 from __future__ import annotations
 
+from yunshu_common.big_text import Outline
+
 BODY_KEY = "yunshu.body"
+_OUTLINE_KEY = "yunshu.body.outline"
 
 
 class ClientDisconnected(Exception):  # noqa: N818
@@ -39,6 +42,14 @@ def replay_receive(body: bytes, original_receive):
         return await original_receive()
 
     return receive
+
+
+def outline_of(scope, raw: bytes) -> Outline:
+    """The body without its long strings, made once for all layers that look into it."""
+    known: Outline | None = scope.get(_OUTLINE_KEY)
+    if known is None or known.raw is not raw:
+        known = scope[_OUTLINE_KEY] = Outline(raw)
+    return known
 
 
 async def read_body(scope, receive, max_size: int | None = None):
