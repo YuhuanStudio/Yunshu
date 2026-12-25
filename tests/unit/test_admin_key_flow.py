@@ -3,6 +3,9 @@ server says which command makes one, and the command's output can be pasted."""
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -192,9 +195,7 @@ def test_the_command_names_this_install_and_a_state_directory_of_its_own(
     assert "-m yunshu_cli" in admin_keys.create_key_command()
 
 
-def test_create_prints_only_the_secret_on_stdout_and_can_copy_it(
-    tmp_path, monkeypatch
-):
+def test_create_prints_only_the_secret_on_stdout_and_can_copy_it(tmp_path, monkeypatch):
     from yunshu_cli import keys as cli_keys
 
     monkeypatch.setattr(
@@ -211,3 +212,21 @@ def test_create_prints_only_the_secret_on_stdout_and_can_copy_it(
     assert r.stdout.strip().startswith("ysk-") and len(r.stdout.split()) == 1
     assert "shown once" in r.stderr
     assert copied == [r.stdout.strip()]
+
+
+def test_the_console_names_the_reasons_in_the_words_the_server_uses():
+    """refusal-kind.ts matches sentences of the gateway: each pattern must still be one."""
+    root = Path(__file__).resolve().parents[2]
+    patterns = re.findall(
+        r'\[/(.+?)/, "\w+"\]',
+        (root / "frontend/src/refusal-kind.ts").read_text(),
+    )
+    assert len(patterns) == 8
+    source = "".join(
+        p.read_text()
+        for base in ("python/yunshu_gateway", "python/yunshu_common")
+        for p in (root / base).rglob("*.py")
+    )
+    said = " ".join(re.findall(r'"([^"\n]*)"', source))
+    for pattern in patterns:
+        assert re.search(pattern, said), pattern

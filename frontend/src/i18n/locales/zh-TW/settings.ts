@@ -71,8 +71,7 @@ const settings = {
   "admin.cancel": "取消",
   "admin.dismiss": "關閉",
   "admin.error.network": "連不到引擎，請確認服務仍在運行。",
-  "admin.error.denied":
-    "需要管理員權杖。請在「引擎連線」輸入服務的 YUNSHU_AUTH_TOKEN。",
+  "admin.error.denied": "這個操作需要管理員金鑰。",
   "admin.error.unsupported": "此引擎版本不支援這項管理功能。",
   "admin.error.conflict": "目前的狀態無法執行這個操作。",
   "admin.error.invalid": "伺服器拒絕了這些值。",

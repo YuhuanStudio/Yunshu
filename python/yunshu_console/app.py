@@ -235,9 +235,7 @@ async def check_access(request: Request) -> str:
         verdict = await _ask_engine(request, None)
         if verdict is not None and verdict[0] == 200:
             return "open"
-    raise HTTPException(
-        401, "Invalid or missing Authorization header", headers=bearer
-    )
+    raise HTTPException(401, "Invalid or missing Authorization header", headers=bearer)
 
 
 def _require_operator_when_open(access: str, request: Request) -> None:
@@ -589,7 +587,9 @@ def create_app(
         """Body ``{"url": "http://127.0.0.1:18990"}`` (or ``{"port": 18990}``) pins that live
         engine; ``{"url": null}`` unpins and returns to automatic selection."""
         access = await check_access(request)
-        _require_operator_when_open(access, request)  # it changes where everyone's requests go
+        _require_operator_when_open(
+            access, request
+        )  # it changes where everyone's requests go
         if discovery is None:
             raise HTTPException(
                 409, "the console follows a fixed engine (not --engine auto)"

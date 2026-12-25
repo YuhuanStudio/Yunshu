@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { FRESH_ROW, useFreshIds } from "./fresh-rows";
 import { PageHead } from "./PageHead";
 import {
@@ -206,6 +207,7 @@ export default function Logs({ connection }: { connection: Connection }) {
   );
 
   // First page (and every filter change): one query, newest records last.
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     const controller = new AbortController();
     setLoad("loading");
@@ -243,7 +245,15 @@ export default function Logs({ connection }: { connection: Connection }) {
         );
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, level, query, sinceFor, range]);
+  }, [
+    connection.baseUrl,
+    connection.token,
+    level,
+    query,
+    sinceFor,
+    range,
+    keyEpoch,
+  ]);
 
   // Live tail: SSE with the bearer header; polls the same cursor when streaming is not offered.
   const streaming = load === "ready" && !paused && !windowed;
@@ -438,7 +448,7 @@ export default function Logs({ connection }: { connection: Connection }) {
           data-testid="logs-unavailable"
           title={t(`logs.state.${kind}Title`)}
           description={t(`logs.state.${kind}Body`)}
-          toSettings={kind === "denied"}
+          adminKey={kind === "denied" ? connection.baseUrl : undefined}
         />
       </DashboardPage>
     );

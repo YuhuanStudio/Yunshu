@@ -11,8 +11,7 @@ const keys: Shape<typeof zh> = {
   "unavailable.unsupported.description":
     "Upgrade Yunshu. Until then, the YUNSHU_AUTH_TOKEN set at startup still works.",
   "unavailable.denied.title": "Admin token required",
-  "unavailable.denied.description":
-    "Key management is for admins. Enter the server's YUNSHU_AUTH_TOKEN, or a key with admin scope, in Settings.",
+  "unavailable.denied.description": "Admin rights are needed for this. Enter an admin key with the button below.",
   "unavailable.error.title": "Could not load keys",
   "unavailable.error.description":
     "Check that the server is running, then try again.",

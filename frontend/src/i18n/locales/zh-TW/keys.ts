@@ -7,8 +7,7 @@ const keys = {
   "unavailable.unsupported.description":
     "請升級 Yunshu；在那之前仍可用服務啟動時設定的 YUNSHU_AUTH_TOKEN。",
   "unavailable.denied.title": "需要管理員權杖",
-  "unavailable.denied.description":
-    "金鑰管理只開放給管理員。請在「設定」輸入服務的 YUNSHU_AUTH_TOKEN 或具管理權限的金鑰。",
+  "unavailable.denied.description": "這裡需要管理員權限。請用下方按鈕輸入管理員金鑰。",
   "unavailable.error.title": "無法讀取金鑰",
   "unavailable.error.description": "請確認服務仍在運行，稍後再試。",
   "secret.titleCreate": "金鑰「{name}」已建立",

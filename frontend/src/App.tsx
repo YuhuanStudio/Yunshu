@@ -80,6 +80,7 @@ import {
   loadQaMessages,
   LOCALE_NAMES,
   has,
+  loadAdminKeyMessages,
   setLocale,
   t,
   tr,
@@ -128,7 +129,14 @@ const ModelRail = lazyPart(() =>
 const Dashboard = lazyPage(() =>
   import("./Dashboard").then((m) => ({ default: m.Dashboard })),
 );
-const AdminKeyDialog = lazyPart(() => import("./AdminKeyDialog"));
+// its sentences load with it, out of the entry chunk
+const AdminKeyDialog = lazyPart(async () => {
+  const [dialog] = await Promise.all([
+    import("./AdminKeyDialog"),
+    loadAdminKeyMessages(),
+  ]);
+  return dialog;
+});
 /** The dialog's code is fetched when a change is first refused. */
 function AdminKeyPrompt() {
   const request = useSyncExternalStore(subscribeKeyRequest, pendingKeyRequest);

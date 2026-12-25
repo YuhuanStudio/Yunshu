@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { Suspense } from "react";
 import { lazyPart } from "./lazy-page";
 const LocalProviderIcon = lazyPart(() => import("./LocalProviderIcon"));
@@ -99,7 +100,9 @@ function ProviderRow({
         divider={false}
         title={
           <span className="flex flex-wrap items-center gap-2">
-            <Suspense fallback={null}><LocalProviderIcon id={row.id} /></Suspense>
+            <Suspense fallback={null}>
+              <LocalProviderIcon id={row.id} />
+            </Suspense>
             {row.label}
             <Badge variant="secondary">
               {row.keyless
@@ -140,9 +143,7 @@ function ProviderRow({
               label={t("settings.search.enabled")}
               checked={row.enabled && row.configured}
               disabled={busy || !row.configured}
-              onCheckedChange={(on) =>
-                void write(() => toggle(row.id, on))
-              }
+              onCheckedChange={(on) => void write(() => toggle(row.id, on))}
             />
           </div>
         }
@@ -234,6 +235,7 @@ function ProviderRow({
 export function SearchProviders({ connection }: { connection: Connection }) {
   const [load, setLoad] = useState<Load>({ state: "loading" }),
     [tick, setTick] = useState(0);
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     const controller = new AbortController();
     getProviders(connection, controller.signal)
@@ -254,7 +256,7 @@ export function SearchProviders({ connection }: { connection: Connection }) {
         });
       });
     return () => controller.abort();
-  }, [connection, tick]);
+  }, [connection, tick, keyEpoch]);
   const rows = load.state === "ok" ? load.rows : undefined;
   const toggle = useMemo(
     () => providerToggles(connection, rows ?? []),
@@ -281,7 +283,7 @@ export function SearchProviders({ connection }: { connection: Connection }) {
         <UnavailableNotice
           title={t(`service.unavailable.${load.state}.title`)}
           description={t(`service.unavailable.${load.state}.description`)}
-          toSettings={load.state === "denied"}
+          adminKey={load.state === "denied" ? connection.baseUrl : undefined}
         />
       )}
       {load.state === "ok" && (

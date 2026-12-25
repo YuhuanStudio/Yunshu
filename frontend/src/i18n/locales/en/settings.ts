@@ -78,8 +78,7 @@ const settings: Shape<typeof zh> = {
   "admin.dismiss": "Dismiss",
   "admin.error.network":
     "Could not reach the engine. Check that the server is running.",
-  "admin.error.denied":
-    "An admin token is required. Enter the server's YUNSHU_AUTH_TOKEN under Engine connection.",
+  "admin.error.denied": "An admin key is needed for this.",
   "admin.error.unsupported":
     "This engine version does not support this action.",
   "admin.error.conflict": "This cannot be done in the current state.",

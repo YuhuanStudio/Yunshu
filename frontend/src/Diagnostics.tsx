@@ -1,3 +1,5 @@
+import { AdminKeyButton } from "./AdminKeyButton";
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { activity, waitingPart } from "./engineView";
 import { MemoryTakenNotice } from "./MemoryTakenNotice";
 import { RestartControl } from "./Service";
@@ -385,6 +387,7 @@ export function Diagnostics({
     [systemReason, setSystemReason] = useState<string | null>(null),
     /** The engine answered while the last read of /debug/system ran: only then does its failure say anything. */
     [readUp, setReadUp] = useState(false);
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     const controller = new AbortController();
     setSystemState("pending");
@@ -406,7 +409,7 @@ export function Diagnostics({
         );
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, refresh]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [connection.baseUrl, connection.token, refresh, keyEpoch]); // eslint-disable-line react-hooks/exhaustive-deps
   const outdated = systemState === "error" && !readUp && !!status;
   useEffect(() => {
     // the read failed while the engine was away: read again now that it is back
@@ -456,7 +459,14 @@ export function Diagnostics({
       }
     });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, group, refresh, systemState]);
+  }, [
+    connection.baseUrl,
+    connection.token,
+    group,
+    refresh,
+    systemState,
+    keyEpoch,
+  ]);
   /** The counters of the last read, for the tabs that do not read them. */
   const lastCounters = useRef<unknown>(undefined);
   const system = overviewSystem,
@@ -637,6 +647,7 @@ export function Diagnostics({
           />
         </StatGrid>
       )}
+      {refused && <AdminKeyButton baseUrl={connection.baseUrl} />}
       <SectionCard
         icon={HeartPulse}
         title={t("diagnostics.health.title")}
