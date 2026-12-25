@@ -134,7 +134,8 @@ class StreamEncoder:
             if self.fmt == "wav" and not self._started:
                 from .audio_wav import make_wav_header
 
-                head = make_wav_header(0, self.rate)
+                # length unknown: the largest there is, so a reader takes it all (a size of 0 reads as no audio)
+                head = make_wav_header(0xFFFFFFFF - 36, self.rate)
             self._started = True
             return head + pcm
         if not pcm:

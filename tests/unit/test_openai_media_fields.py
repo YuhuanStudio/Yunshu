@@ -204,6 +204,11 @@ async def test_speech_sse_sends_each_piece_as_it_comes(fmt):
     if fmt == "pcm":
         assert [len(d) for d in data] == [9600, 9600]
     else:
+        if fmt == "wav":
+            import wave
+
+            with wave.open(io.BytesIO(b"".join(data))) as w:  # obeys the header
+                assert len(w.readframes(w.getnframes())) == 19200
         import av
 
         with av.open(io.BytesIO(b"".join(data))) as container:
