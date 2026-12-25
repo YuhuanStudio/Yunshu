@@ -16,8 +16,10 @@ m3run_guard.py client-gone --recorded PPID --current PPID
 from __future__ import annotations
 
 import argparse
+import os
 import queue
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -265,6 +267,81 @@ def client_gone(recorded_ppid: int | None, current_ppid: int | None) -> bool:
     return current_ppid <= 1 or current_ppid != recorded_ppid
 
 
+# Models on the helper (12-25: its disk was full, 155 GB of it ours, several checkpoints twice). One real copy per
+# checkpoint: a source under one of these folders is kept at <folder>/<name>, and <name> is a link to it, so a job that
+# names the basename and a test that reads the folder find the same bytes.
+MODEL_FOLDERS = ("tiny", "mlx-community")
+CHECKOUT_LIMIT_GIB = 45.0  # our whole checkout on the helper; M3_LIMIT_GB overrides
+LIMIT_EXIT = 77
+
+
+def place_of(source: str, rel: str) -> tuple[str, str]:
+    """``(real, link)`` under the helper's models directory for ``source`` synced as ``rel`` (link may be empty)."""
+    path = Path(source)
+    folder, name = path.parent.name, path.name
+    if folder in MODEL_FOLDERS and rel in (name, f"{folder}/{name}"):
+        return f"{folder}/{name}", name
+    return rel, ""
+
+
+def place_script(
+    repo: str, real: str, link: str, incoming: int, limit_gib: float
+) -> str:
+    """Shell run on the helper before a model is copied: refuse a new checkpoint that would take our checkout over the
+    limit (naming the largest), move a plain ``link`` copy to ``real``, and make the link."""
+    q = shlex.quote
+    real_q, link_q = q(real), q(link)
+    present = f"[ -d {real_q} ]" + (f" || [ -d {link_q} ]" if link else "")
+    limit = int(limit_gib * 1048576)
+    need = (incoming + 1023) // 1024
+    lines = [
+        "set -e",
+        f"cd {q(repo)}",
+        "mkdir -p .m3-home/models",
+        "cd .m3-home/models",
+        f"if ! {{ {present}; }}; then",
+        "  used=$(du -sk ../.. 2>/dev/null | cut -f1)",
+        f"  if [ $((used + {need})) -gt {limit} ]; then",
+        f'    echo "m3run: {real} ({need // 1048576} GiB) would take our checkout on the helper past {limit_gib:g} GiB '
+        '($((used / 1048576)) GiB now); largest:" >&2',
+        "    du -sk ./* ./tiny/* ../../.uv-cache 2>/dev/null | sort -rn | head -6 >&2",
+        f"    exit {LIMIT_EXIT}",
+        "  fi",
+        "fi",
+    ]
+    if link:
+        lines += [
+            f"mkdir -p {q(str(Path(real).parent))}",
+            f"if [ -d {link_q} ] && [ ! -L {link_q} ]; then",
+            f"  if [ -d {real_q} ]; then rm -rf -- {link_q}; else mv -- {link_q} {real_q}; fi",
+            "fi",
+            f"mkdir -p {real_q}",
+            f"ln -sfn {real_q} {link_q}",
+        ]
+    else:
+        lines.append(f"mkdir -p {q(str(Path(real).parent))}")
+    return "\n".join(lines) + "\n"
+
+
+def limit_gib() -> float:
+    return float(os.environ.get("M3_LIMIT_GB") or CHECKOUT_LIMIT_GIB)
+
+
+def _place_main(rest: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="m3run_guard.py place")
+    parser.add_argument("--repo", required=True)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--rel", required=True)
+    opts = parser.parse_args(rest)
+    real, link = place_of(opts.source, opts.rel)
+    incoming = sum(
+        f.stat().st_size for f in Path(opts.source).rglob("*") if f.is_file()
+    )
+    print(real)
+    print(place_script(opts.repo, real, link, incoming, limit_gib()), end="")
+    return 0
+
+
 def _pid_arg(value: str) -> int | None:
     return int(value) if value.isdigit() else None
 
@@ -413,6 +490,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _check_args_main(args[1:])
     if args and args[0] == "nothing-ran":
         return _nothing_ran_main(args[1:])
+    if args and args[0] == "place":
+        return _place_main(args[1:])
     if args and args[0] == "client-gone":
         return _client_gone_main(args[1:])
     print(__doc__, file=sys.stderr)

@@ -217,7 +217,10 @@ i=0
 for m in "${models[@]+"${models[@]}"}"; do
   m=${m%/}
   rel=${rels[$i]}; i=$((i + 1))
-  "${SSH[@]}" "mkdir -p $(q1 "$REPO/.m3-home/models/$(dirname "$rel")")"
+  # one real copy per checkpoint and a size limit for our checkout on the helper (m3run_guard.py place)
+  placed=$(python3 "$guard" place --repo "$REPO" --source "$m" --rel "$rel")
+  rel=${placed%%$'\n'*}
+  "${SSH[@]}" "/bin/bash -c $(q "${placed#*$'\n'}")"
   rsync -a --delete -e "ssh -i $KEY -o BatchMode=yes" "$m/" "$HOST:$REPO/.m3-home/models/$rel/"
 done
 [ $nocache = 0 ] && [ ${#models[@]} -eq 0 ] || fp=$(helper_models "$@")   # what this run will see
@@ -294,7 +297,7 @@ run() {
   jtmp=\$PWD/.m3-home/tmp/$job
   top=\$PWD
   gonemark=\$top/.m3-home/tmp/$job.gone
-  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; $extra_rm git worktree prune; for i in 1 2 3 4 5; do chmod -R u+w "\$jtmp" 2>/dev/null; rm -rf -- "\$jtmp" 2>/dev/null; [ -e "\$jtmp" ] || break; sleep 2; done; rm -f -- "\$gonemark"; git update-ref -d $(q1 "$ref") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
+  trap 'kill "\$wpid" 2>/dev/null; cd "\$top"; git worktree remove --force "\$wt" >/dev/null 2>&1 || rm -rf -- "\$wt"; $extra_rm git worktree prune; for i in 1 2 3 4 5; do chmod -R u+w "\$jtmp" 2>/dev/null; rm -rf -- "\$jtmp" 2>/dev/null; [ -e "\$jtmp" ] || break; sleep 2; done; rm -f -- "\$gonemark"; [ $lock = 0 ] || rm -rf -- "\$top"/.m3-home/.yunshu/* 2>/dev/null; git update-ref -d $(q1 "$ref") 2>/dev/null; rm -f -- "\$M3RUN_REC"' EXIT
   mkdir -p "\$jtmp"
   # 11-25 the helper's disk filled again (136 GB in 711 leftover per-job temp dirs: a test child still writing when the
   # EXIT trap ran made rm fail "Directory not empty"); besides the retrying trap, every job sweeps temp dirs older than 6 h.

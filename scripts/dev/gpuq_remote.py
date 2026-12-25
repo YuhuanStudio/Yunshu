@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+import m3run_guard  # noqa: E402
 from gpuq_contention import job_lock  # noqa: E402
 from gpuq_process import proc_start  # noqa: E402
 
@@ -717,6 +718,13 @@ class Remote:
             index.unlink(missing_ok=True)
         self.check_space(models)
         for source, dest in models.items():
+            # the same single copy and size limit as m3run; rsync writes through the link at dest
+            name = Path(source).name
+            real, link = m3run_guard.place_of(source, name)
+            script = m3run_guard.place_script(
+                self.repo, real, link, dir_bytes(source), m3run_guard.limit_gib()
+            )
+            self.call(self.ssh_cmd("/bin/bash -c " + q(script)))
             self.sync(source + "/", self.host + ":" + dest + "/")
         for source, dest in input_files(
             self.job["cmd"], self.job["env"], self.repo
