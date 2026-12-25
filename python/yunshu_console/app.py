@@ -169,7 +169,7 @@ async def _ask_engine(
         request.headers.get("x-forwarded-for", ""),
     )
     now = _time.monotonic()
-    held = cache.get(slot)
+    held: tuple[float, tuple[int, str]] | None = cache.get(slot)
     if held is not None and now < held[0]:
         return held[1]
     path = "v1/yunshu/keys" if presented else "v1/models"
