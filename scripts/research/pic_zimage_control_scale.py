@@ -35,6 +35,10 @@ def refiner_hints_in_main(controlled, scale: float):
         def __init__(self, block):
             self.block = block
 
+        @property
+        def __class__(self):
+            return type(self.block)  # mflux asks isinstance of the block
+
         def __call__(self, *a):
             seen["stack"] = self.block(*a)
             return seen["stack"]
