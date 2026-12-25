@@ -290,7 +290,7 @@ def build(name: str, tree: Path, model: str, work: Path) -> list[Job]:
         return [
             Job(m, [_py(), str(s / "client_compat_routes.py"), "--model", str(paths.MODELS_PRIMARY / m), "--tree-sha", tree_sha, "--device", "m3", "--out", "{out}"],
                 client_routes_valid, 8, 35, 10, device="m3", extra={"tree_sha": tree_sha})
-            for m in ("Qwen3.5-0.8B-MLX-bf16", "Qwen2.5-3B-Instruct-4bit")
+            for m in ("Qwen3.5-0.8B-MLX-bf16", "mlx-community/Llama-3.1-8B-Instruct-4bit")
         ]  # fmt: skip
     raise KeyError(name)
 
