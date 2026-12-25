@@ -254,6 +254,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/yunshu/history` | Yunshu | extension | Status and observability; access: infer |
 | GET | `/v1/yunshu/host` | Yunshu | extension | Status and observability; access: infer |
 | GET | `/v1/yunshu/icons/{kind}/{name}` | Console | extension | Console backend, read-only; the cached icon of a Hugging Face owner (`hf`) or a site (`site`); access: infer |
+| GET | `/v1/yunshu/key-help` | Console | extension | The command that makes an admin key for this server; access: public |
 | GET | `/v1/yunshu/keys` | Console | extension | Console backend; access: admin |
 | POST | `/v1/yunshu/keys` | Console | extension | Console backend; access: admin |
 | DELETE | `/v1/yunshu/keys/{key_id}` | Console | extension | Console backend; access: admin |

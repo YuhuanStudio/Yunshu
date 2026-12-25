@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { connectionScope, useScopedState } from "./scoped-state.ts";
 import { createSingleFlight } from "./single-flight.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -35,6 +36,8 @@ export type Polled<T> = {
   data: T | null;
   unsupported: boolean;
   error: string;
+  /** Refused (401 / 403): an admin key would open it. */
+  denied?: boolean;
   /** Fetch now, outside the schedule. */
   refresh: () => void;
 };
@@ -64,6 +67,7 @@ export function usePolled<T>(
     intervalRef = useRef(intervalMs);
   loadRef.current = load;
   intervalRef.current = intervalMs;
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -94,6 +98,7 @@ export function usePolled<T>(
           setState((s) => ({
             ...s,
             error: e instanceof Error ? e.message : String(e),
+            denied: needsToken(e),
           }));
           if (needsToken(e)) stop = true;
         }
@@ -118,7 +123,7 @@ export function usePolled<T>(
       controller.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [connection.baseUrl, connection.token, enabled, key]);
+  }, [connection.baseUrl, connection.token, enabled, key, keyEpoch]);
   const refresh = useCallback(() => kick.current(), []);
   return { ...state, refresh };
 }

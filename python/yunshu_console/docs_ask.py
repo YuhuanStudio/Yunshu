@@ -433,7 +433,7 @@ def router_for(
 
     @router.get("/state")
     async def state(request: Request) -> dict:
-        check_access(request)
+        await check_access(request)
         limits = {
             "question": min(16000, int(settings.get("YUNSHU_DOCS_ASK_MAX_QUESTION"))),
             "history": min(32, int(settings.get("YUNSHU_DOCS_ASK_MAX_HISTORY"))),
@@ -448,7 +448,7 @@ def router_for(
 
     @router.post("/ask")
     async def ask(body: Ask, request: Request):
-        check_access(request)
+        await check_access(request)
         question_limit = int(settings.get("YUNSHU_DOCS_ASK_MAX_QUESTION"))
         if (
             not body.question.strip()
@@ -559,7 +559,7 @@ def router_for(
 
     @router.post("/feedback")
     async def feedback(body: Feedback, request: Request) -> dict:
-        check_access(request)
+        await check_access(request)
         store = app.state.store
         if store is None:
             raise failure("history_disabled", 409)

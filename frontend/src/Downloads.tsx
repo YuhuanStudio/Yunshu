@@ -1,3 +1,4 @@
+import { AdminKeyButton } from "./AdminKeyButton";
 import { isEmptyValue, pairText } from "./pair-text.ts";
 import { useEffect, useState, type ReactNode } from "react";
 import { PageHead } from "./PageHead";
@@ -692,6 +693,7 @@ export default function Downloads({
           {t("downloads.pollError")}
         </p>
       )}
+      {polled.denied && <AdminKeyButton baseUrl={connection.baseUrl} />}
     </DashboardPage>
   );
 }
