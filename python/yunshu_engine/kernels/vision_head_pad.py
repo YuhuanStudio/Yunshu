@@ -8,8 +8,8 @@ twice as slow as a call that arrives already 96 wide (B-590: a 7.7 MP picture, 3
 reproduces it).
 
 The added columns are zero and the caller's scale (from the true head_dim) is kept, so every score is the same sum;
-only the kernel that adds it up is another one. Sequences under 256 rows (a window of a windowed tower) keep
-upstream's call: the wider one gains nothing there.
+and from 512 rows on the kernel is the one MLX's own padding reaches. Shorter sequences (a window of a windowed tower)
+keep upstream's call.
 
 Upstream: Blaizzy/mlx-vlm (MIT), ``mlx_vlm.models.base.ensure_fused_sdpa``, registered in ``vendor.json`` (patches).
 """
@@ -26,9 +26,9 @@ from .patching import PatchSet
 
 PAD_TO = 96
 _PADDED_WIDTHS = (72, 80)
-# from this many rows the wider call is the faster one in the server (B-590, ms a call on the M5, 80 as sent / 96: 128 rows
-# 0.21 / 0.21, 256 rows 0.40 / 0.35, 511 rows 0.80 / 0.46, 4096 rows 6.2 / 1.9); MLX itself pads from 512
-MIN_ROWS = 256
+# MLX's own rule (``pad_default`` of sdpa_full_self_attention_metal: qL, kL >= 512): from here it pads to 96 itself,
+# so padding before the call changes no result, only where it is done
+MIN_ROWS = 512
 
 _PATCHES = PatchSet()
 
@@ -135,10 +135,18 @@ class _Mx:
         return getattr(mx, name)
 
 
-def install(model: Any) -> list[str]:
-    """Rebind the attention in the modules that define ``model``'s towers; return the modules rebound.
+def _in_a_tower(name: str) -> bool:
+    """A path of ``named_modules`` below a vision tower: a segment that names one (``vision_tower``, ``visual``,
+    ``vision_model``). Language, speech and drafter modules are none."""
+    return any(
+        part.startswith("vision") or part == "visual" for part in name.split(".")
+    )
 
-    Every mlx-vlm module that defines a layer of ``model`` outside its language model: the attention helpers it took
+
+def install(model: Any) -> list[str]:
+    """Rebind the attention in the modules that define ``model``'s vision towers; return the modules rebound.
+
+    Every mlx-vlm module that defines a layer of a vision tower of ``model``: the attention helpers it took
     from ``mlx_vlm.models.base``, and its ``mx`` when it calls ``mx.fast`` itself (Qwen2-VL, Qwen2.5-VL, Granite and
     many others do). No list of families: a tower mlx-vlm gains is covered by the same walk
     (``tests/unit/test_vision_head_pad.py`` holds every tower file to these forms). Only where MLX has a NAX kernel to reach. Calling again rebinds nothing twice.
@@ -147,10 +155,20 @@ def install(model: Any) -> list[str]:
 
     if not caps().nax:
         return []
+    config = getattr(getattr(model, "config", None), "vision_config", None)
+    width = getattr(config, "head_dim", None)
+    hidden = getattr(config, "hidden_size", None)
+    heads = getattr(config, "num_heads", None) or getattr(
+        config, "num_attention_heads", None
+    )
+    if width is None and isinstance(hidden, int) and isinstance(heads, int) and heads:
+        width = hidden // heads
+    if isinstance(width, int) and width not in _PADDED_WIDTHS:
+        return []  # nothing of this tower is ever padded (an unknown width rebinds: the call decides)
     names = {
         type(module).__module__
         for name, module in model.named_modules()
-        if not name.startswith("language_model")
+        if _in_a_tower(name)
     }
     base = sys.modules.get("mlx_vlm.models.base")
     helpers = {h: getattr(base, h, None) for h in _HELPERS}

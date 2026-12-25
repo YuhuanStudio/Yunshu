@@ -68,15 +68,23 @@ def test_a_window_shorter_than_mlx_pads_is_upstreams_call():
     assert calls == [q.shape]
 
 
-def _tower(*modules):
+def _tower(*modules, under="vision_tower", width=None):
     """A model whose layers are defined in ``modules`` (mlx-vlm module names)."""
 
+    class Vision:
+        head_dim = width
+
+    class Config:
+        vision_config = Vision()
+
     class Model:
+        config = Config()
+
         def named_modules(self):
             out = []
             for i, name in enumerate(modules):
                 layer = type(f"Layer{i}", (), {"__module__": name})()
-                out.append((f"vision_tower.{i}", layer))
+                out.append((f"{under}.{i}", layer))
             return out
 
     return Model()
@@ -118,6 +126,25 @@ def test_the_mx_a_tower_sees_gives_the_same_scores(width):
     plain = mx.fast.scaled_dot_product_attention(q, k, v, scale=width**-0.5)
     ours = seen.fast.scaled_dot_product_attention(q, k, v, scale=width**-0.5)
     assert ours.shape == plain.shape and _distance(ours, plain) < 0.02
+
+
+@pytest.mark.parametrize(
+    "under", ["language_model.layers", "audio_tower", "talker.model", "drafter"]
+)
+def test_only_vision_towers_are_rebound(monkeypatch, under):
+    _caps(monkeypatch, True)
+    assert (
+        vision_head_pad.install(_tower("mlx_vlm.models.qwen3_vl.vision", under=under))
+        == []
+    )
+
+
+def test_a_tower_of_another_width_is_left_alone(monkeypatch):
+    _caps(monkeypatch, True)
+    assert (
+        vision_head_pad.install(_tower("mlx_vlm.models.qwen3_vl.vision", width=64))
+        == []
+    )
 
 
 def test_nothing_is_rebound_without_nax(monkeypatch):

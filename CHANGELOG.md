@@ -83,7 +83,7 @@ beside it.
 
 ### Performance
 
-- A photo reaches its first token much sooner on models whose vision tower has heads of width 72 or 80 (Qwen4, Qwen3.8-27B, Qwen2.5-VL and others): on an M5 Max a 3200x2400 picture went from 13.4 to 7.6 s on Qwen4-35B and from 18.0 to 13.0 s on Qwen3.8-27B, a 1632x1248 one from 1.41 to 0.99 s and 2.83 to 2.42 s.
+- A photo reaches its first token much sooner on Qwen4-35B and Qwen3.8-27B: on an M5 Max a 3200x2400 picture went from 13.4 to 7.6 s on Qwen4-35B and from 18.0 to 13.0 s on Qwen3.8-27B, a 1632x1248 one from 1.41 to 0.99 s and 2.83 to 2.42 s.
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|

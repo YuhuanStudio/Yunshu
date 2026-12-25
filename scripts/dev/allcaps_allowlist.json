@@ -1,6 +1,6 @@
 {
   "yunshu_engine/kernels/vision_head_pad.py:PAD_TO": "the width of MLX's NAX attention instantiation next above 72 / 80; a kernel fact, not a choice",
-  "yunshu_engine/kernels/vision_head_pad.py:MIN_ROWS": "measured in the server: below 256 rows the 96-wide call gains nothing, from there it is faster",
+  "yunshu_engine/kernels/vision_head_pad.py:MIN_ROWS": "MLX's own pad_default bound (qL, kL >= 512) of sdpa_full_self_attention_metal",
   "yunshu_engine/repeat_watch.py:WINDOW": "B-139: tokens whose earlier place names a long block's period",
   "yunshu_engine/repeat_watch.py:LONG_PERIOD_MAX": "B-139: longest block looked for",
   "yunshu_engine/apc_chunks.py:DATA_HASH": "name of a header field of the cache file format; not a tunable",
