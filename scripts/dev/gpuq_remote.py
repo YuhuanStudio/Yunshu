@@ -26,9 +26,7 @@ MODEL_ROOTS = host.MODEL_ROOTS
 M3_MODELS = frozenset(
     {
         "Qwen3.5-0.8B-MLX-bf16",
-        "Qwen3.5-2B-MLX-bf16",
         "Qwen3.5-9B-MLX-4bit",
-        "Qwen2.5-3B-Instruct-4bit",
         # one smallest checkpoint per modality, so speech / ASR / OCR / image generation /
         # embeddings are verified on a real server (user 2026-10-06), ~17 GB together
         "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
@@ -43,7 +41,9 @@ M3_MODELS = frozenset(
         # 3.3 GB 4-bit, so audio / image / video input and the Realtime voice cascade
         # (with the ASR + TTS above) run on a real server (user 2026-10-06). No speech-out
         # omni checkpoint is small enough: Qwen3-Omni is 20 GB and stays on the M5.
+        "gemma-4-e4b-it-4bit",
         "gemma-4-e2b-it-4bit",
+        "Llama-3.1-8B-Instruct-4bit",
         "whisper-large-v3-mlx",  # /v1/audio/translations: only Whisper translates (2.9 GB)
     }
 )

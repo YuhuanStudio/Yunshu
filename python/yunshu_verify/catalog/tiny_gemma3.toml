@@ -6,6 +6,6 @@ engine = "LLM"
 family = "gemma3_text"
 devices = ["m3", "m5"]
 dir = "tiny/gemma3"
-traits = ["chat", "text_engine", "tiny", "apc_prefix", "layer_generic", "generic_layer"]
+traits = ["chat", "text_engine", "tiny", "apc_prefix", "layer_generic", "generic_layer", "kv_int8", "constrained"]
 mem_gb = 2
 note = "T1: the real classes and tensor layout (tinyckpt.py); structural identity checks, never quality or speed"
