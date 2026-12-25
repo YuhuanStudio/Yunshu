@@ -491,8 +491,10 @@ JOB_SPEC = [
 RUN_STATE = ["id", "remote_host", "rc", "pid", "contended", "submitted", "state"]
 
 
-def _requeue(job: dict, path: Path, reason: str = "memory for p>=0 work") -> str:
-    """Stop a backlog job (through the cancel path) and queue a fresh copy of it."""
+def _requeue(
+    job: dict, path: Path, reason: str = "memory for p>=0 work", **changed
+) -> str:
+    """Stop a backlog job (through the cancel path) and queue a fresh copy of it, with the fields that are to differ."""
     raw = _read(path)
     clone = {k: raw[k] for k in JOB_SPEC if k in raw}
     cmd = list(clone.get("cmd") or [])
@@ -515,6 +517,7 @@ def _requeue(job: dict, path: Path, reason: str = "memory for p>=0 work") -> str
         state="pending",
         requeue_of=raw["id"],
         requeues=raw.get("requeues", 0) + 1,
+        **changed,
     )
     _write(paths.jobs / f"{jid}.json", clone)
     note = dict(requeued_as=jid, cancel_reason=reason)
@@ -807,13 +810,12 @@ def _requeue_ended(pauser: Pauser) -> None:
                 f", {times} times now: it needs a time without requests, or less memory"
             )
             print(f"gpuq: {pauser.job['id']} was ended because {why}", file=sys.stderr)
-        jid = _requeue(pauser.job, pauser.path, why)
-        again = {"server_ends": times}
-        # the copy asks for what the job took
+        again: dict = {"server_ends": times}
+        # the copy asks for what the job took, from its first line on: a dispatcher may read it at once
         need = getattr(pauser, "peak_gb", 0.0) * gpuq_overrun.OVERRUN_MARGIN
         if need > gpuq_overrun.declared_of(pauser.job) * gpuq_overrun.OVERRUN_MARGIN:
             again["mem_gb"] = again["mem_requested_gb"] = round(need, 1)
-        _patch_job(paths.jobs / f"{jid}.json", **again)
+        _requeue(pauser.job, pauser.path, why, **again)
 
 
 def _server_ended(pauser: Pauser) -> bool:

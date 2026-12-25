@@ -48,11 +48,11 @@ class Server:
         self.presence = Presence()
         monkeypatch.setattr(job_leases, "PRESENCE", self.presence)
         monkeypatch.setattr(job_leases, "TICK_S", 0.05)
-        self.requests, self.room, self.short = [], 100 * GB, 0
+        self.requests, self.room, self.left = [], 100 * GB, 1.0
         monkeypatch.setattr(job_leases, "any_request", lambda: bool(self.requests))
         ledger = SimpleNamespace(
             background_room=lambda standing=True: self.room,
-            host_shortfall=lambda: self.short,
+            reserve_left=lambda: self.left,
             register_running_source=lambda *a: None,
             idle=lambda: SimpleNamespace(protect=lambda on: None),
             unregister_running_source=lambda *a: None,
@@ -274,14 +274,18 @@ def test_a_server_that_dies_right_after_it_stopped_a_job_leaves_it_to_gpuq(
     assert read(q, "unseen")["state"] == "cancelled"
 
 
-def test_a_job_that_outgrows_a_full_mac_comes_back_with_what_it_needs(q, server):
+def test_a_job_that_outgrows_a_full_mac_comes_back_with_what_it_needs(
+    q, server, monkeypatch
+):
     """0.1 GB declared, 0.6 used, no request anywhere: the server ends it, and its copy asks for what it took."""
+    monkeypatch.setattr("yunshu_engine.external_jobs.UNDECLARED_BYTES", 0)
+    monkeypatch.setattr("yunshu_engine.external_jobs.OVERRUN_MIN_BYTES", 100 << 20)
     hold = "b = bytearray(600 << 20); b[::4096] = b'x' * len(b[::4096]); print('up', flush=True); import time; time.sleep(60)"
     t = run(q, job(q, "greedy", [sys.executable, "-c", hold], mem_gb=0.1))
     until(lambda: up(q, "greedy"))
     (lease,) = server.jobs.leases()
     until(lambda: lease.used > 500 << 20)
-    server.short = GB
+    server.left = 0.4
     t.join(20)
     ended = read(q, "greedy")
     assert ended["state"] == "cancelled" and "declared" in ended["cancel_reason"]

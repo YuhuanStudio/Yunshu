@@ -35,8 +35,9 @@ QUEUED, GRANTED, REVOKING, ENDED = "queued", "granted", "revoking", "ended"
 SWAP_PROBE_MIN_BYTES = 1 << 30
 # a job that holds less is not worth ending for its memory
 REVOKE_MIN_BYTES = 256 << 20
-# a job this far over its declaration is the first to go when the Mac runs out of memory
-OVERRUN = 1.15
+# a job this far over its declaration is the first to go when the Mac runs out of memory: a share of it, at least 1 GiB, and
+# for a job that declared next to nothing what such a job takes without harm
+OVERRUN, OVERRUN_MIN_BYTES, UNDECLARED_BYTES = 0.15, 1 << 30, 4 << 30
 # a Mac short of memory this long ends a job also when none has gone over its declaration (another program took it)
 SHORT_S = 10.0
 
@@ -134,6 +135,7 @@ class Lease:
         0  # what it may reach: the declaration, or more once it was seen using more
     )
     used: int = 0  # resident bytes of the tree (footprint without what is swapped out)
+    size: int = 0  # footprint now, with what is swapped out
     peak: int = 0  # largest footprint
     stopped: bool = False
     held: bool = False  # its client wants it stopped (another job of the client runs)
@@ -154,6 +156,19 @@ class Lease:
         if self.state not in (GRANTED, REVOKING):
             return 0
         return max(0, self.grant - self.used)
+
+    @property
+    def excess(self) -> int:
+        """Bytes it holds now beyond what an honest declaration may miss; 0 for a job within it."""
+        slack = max(OVERRUN_MIN_BYTES, int(self.bytes * OVERRUN))
+        return max(
+            0,
+            self.size
+            - max(
+                self.bytes + slack,
+                UNDECLARED_BYTES if self.bytes < OVERRUN_MIN_BYTES // 4 else 0,
+            ),
+        )
 
     def waits_since(self) -> float | None:
         """Since when (wall clock) the job makes no progress for others' sake; None: it runs or has ended."""
@@ -199,8 +214,8 @@ class Host:
     room: Callable[[], int]
     interactive: bool  # an interactive request is being served
     any_request: bool = False  # a request of any class is being served
-    # bytes missing for what macOS itself needs: more than nothing means that it has begun to swap or is about to
-    short: Callable[[], int] = lambda: 0
+    # how much of what is kept free for macOS is really free now, no promise counted: 1.0 all of it (or more), 0.5 half
+    reserve_left: Callable[[], float] = lambda: 1.0
 
 
 @dataclass(frozen=True)
@@ -413,33 +428,35 @@ class ExternalJobs:
         self._changed()
 
     def _protect_host(self, host: Host, now: float) -> None:
-        """The Mac runs out of memory and nobody has asked for anything: work that can wait goes before macOS swaps. A job over
-        its declaration goes as soon as it lives on what is kept for the user and for macOS, any other when half of what is
-        kept for macOS is gone for a while (a program of the user took the memory)."""
+        """The Mac runs out of memory and nobody has asked for anything: work that can wait goes before macOS swaps. Judged by
+        what is really free, never by promises. A job far over its declaration goes as soon as it lives on what is kept for
+        macOS; any other, the newest first, when half of that is gone for ``SHORT_S`` (a program of the user took it)."""
         holding = [
             x
             for x in self._active()
-            if x.state == GRANTED and x.used >= REVOKE_MIN_BYTES
+            if x.state == GRANTED and x.size >= REVOKE_MIN_BYTES
         ]
-        if not holding or host.short() <= 0:
+        left = host.reserve_left() if holding else 1.0
+        if left >= 0.5:
             self._short_since = None
         elif self._short_since is None:
             self._short_since = now
-        if any(x.state == REVOKING for x in self._active()):
+        if left >= 1.0 or any(x.state == REVOKING for x in self._active()):
             return
-        over = [x for x in holding if x.peak > x.bytes * OVERRUN]
-        if over and (self._short_since is not None or host.room() <= 0):
-            lease = max(over, key=lambda x: x.peak - x.bytes)
-            self._revoke(
-                lease,
-                f"this Mac has no memory left, and the job uses {lease.peak / 2**30:.1f} GiB, "
-                f"{lease.bytes / 2**30:.1f} declared",
+        over = [x for x in holding if x.excess > 0]
+        if over:
+            lease = max(over, key=lambda x: x.excess)
+            why = (
+                f"this Mac has no memory left, and the job uses {lease.size / 2**30:.1f} GiB, "
+                f"{lease.bytes / 2**30:.1f} declared"
             )
         elif self._short_since is not None and now - self._short_since >= SHORT_S:
-            self._revoke(
-                max(holding, key=lambda x: x.granted_at or 0.0),
-                "this Mac has no memory left",
-            )
+            lease = max(holding, key=lambda x: x.granted_at or 0.0)
+            why = "this Mac has no memory left"
+        else:
+            return
+        self._short_since = None  # one goes, and the time counts anew
+        self._revoke(lease, why)
 
     # -- time --------------------------------------------------------------------------------------------
 
@@ -499,7 +516,7 @@ class ExternalJobs:
             self._growing.add(lease.id)
         else:
             self._growing.discard(lease.id)
-        lease.used = footprint - found.swapped
+        lease.used, lease.size = footprint - found.swapped, footprint
         lease.peak = max(lease.peak, footprint)
         if lease.state == GRANTED and footprint > lease.grant:
             if lease.grant == lease.bytes:
@@ -671,7 +688,7 @@ class ExternalJobs:
 
     def _end(self, lease: Lease, reason: str) -> None:
         lease.state, lease.reason = ENDED, reason
-        lease.used = 0
+        lease.used = lease.size = 0
         lease.stopped = False
         self._term_at.pop(lease.id, None)
         self._growing.discard(lease.id)
@@ -691,7 +708,8 @@ class ExternalJobs:
         if self.path is None:
             return
         rows = [
-            {k: v for k, v in vars(x).items() if k != "used"} for x in self._active()
+            {k: v for k, v in vars(x).items() if k not in ("used", "size")}
+            for x in self._active()
         ]
         tmp = self.path.with_suffix(".tmp")
         try:
