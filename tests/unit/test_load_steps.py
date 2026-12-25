@@ -117,3 +117,64 @@ def test_a_load_given_up_stops_reading_and_keeps_nothing(tmp_path, monkeypatch):
 
     eng.prefetch_weights(handed)
     assert len(read) == 1 and eng._prefetched is None
+
+
+def _reading_engine(tmp_path, monkeypatch, files):
+    from yunshu_engine.engine import Engine
+
+    eng = Engine.__new__(Engine)
+    (tmp_path / "config.json").write_text("{}")
+    for i in range(files):
+        mx.save_safetensors(str(tmp_path / f"m{i}.safetensors"), {f"w{i}": mx.ones(4)})
+    eng._model_path = str(tmp_path)
+    eng._reading_stop = threading.Event()
+    monkeypatch.setattr(eng, "_resolve_estream_resident", lambda p: 0.0, raising=False)
+    monkeypatch.setattr(eng, "_preflight_memory", lambda p: None, raising=False)
+
+    class Hooks:
+        max_ops_per_buffer = None
+
+        def ple_from_files(self, config, path):
+            return False
+
+    monkeypatch.setattr(
+        "yunshu_engine.engine_load.registry.load_hooks", lambda c: Hooks()
+    )
+    monkeypatch.setattr("mlx_vlm.utils.load_config", lambda p: {})
+    monkeypatch.setattr("mlx_lm.utils.load_config", lambda p: {})
+    return eng
+
+
+def test_a_stop_during_the_last_file_keeps_nothing(tmp_path, monkeypatch):
+    eng = _reading_engine(tmp_path, monkeypatch, 1)
+    eng.prefetch_weights(lambda n: eng._reading_stop.set())
+    assert eng._prefetched is None
+
+
+def test_a_cancelled_start_stops_the_reading_at_once(tmp_path, monkeypatch):
+    import asyncio
+
+    from yunshu_engine import memory_ledger
+    from yunshu_engine.engine import Engine
+
+    eng = Engine.__new__(Engine)
+    eng._model, eng._model_path = None, str(tmp_path)
+
+    async def never(*a):
+        await asyncio.sleep(60)
+
+    async def disposed(*a, **k):
+        return None
+
+    monkeypatch.setattr(memory_ledger, "run_read", never)
+    monkeypatch.setattr(eng, "_dispose_failed_start", disposed)
+
+    async def run():
+        task = asyncio.ensure_future(eng.start())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return eng._reading_stop.is_set()
+
+    assert asyncio.run(run())

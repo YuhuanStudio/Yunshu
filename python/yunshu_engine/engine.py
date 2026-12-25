@@ -297,6 +297,20 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     _probe_pending: tuple[bool, int | None] | None = None
     _load_beside_work = False
 
+    # The put-off probe (a load beside running replies). Every state ends:
+    #   state       gate.unmeasured  pending  asked   leaves it by
+    #   unmeasured  yes              set      no      quiet for idle_s -> measuring; a request over the generous
+    #                                                 bound is refused "retry" and sets asked
+    #   asked       yes              set      yes     no file being read -> measuring at once (no idle wait)
+    #   reading     yes              set      either  the pass does not start; next try a tick later
+    #   measuring   yes              set      either  pass 1 measured (asked is cleared) -> pass 2; _GaveWay or a
+    #                                                 read: gave way; an error or no figure: failed
+    #   gave way    no if a pass     set      no      figures of the passes that measured are applied; next try a
+    #               measured, else                    tick later, then when quiet (asked again while unmeasured)
+    #               yes
+    #   failed      no               none     -       (the generous bound stays: the formula reads ten times too little)
+    #   settled     no               none     -       (both passes applied)
+    # No "retry" for ever: asked only while unmeasured, and an asked pass cannot give way before it measured.
     async def _measure_when_idle(self, then_calibrate: bool = False) -> None:
         """The memory probe a load beside running replies put off, then the calibration. Never raises into anything
         that waits."""
@@ -324,6 +338,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         runner,
                         busy,
                     )
+                    if self._probe_pending is not None:
+                        # "asked" skips the wait above: without this a file read makes it a spin on the MLX thread
+                        await asyncio.sleep(spec_calibrate.TICK_S)
             except Exception:
                 logger.warning("the idle memory probe failed", exc_info=True)
         if then_calibrate:
@@ -362,23 +379,35 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 probe_memo.store(self._probe_key(measure, packed_chunk), one, two)
                 if wanted is not None:
                     wanted.clear()  # asked for one pass at once: the next gives way again
-            if measured is not None:
-                found = probe_memo.recall(self._probe_key(measure, packed_chunk))
-                if found is not None:
-                    measured, workspace = self._remembered(found)
-                fresh = self._gate_from(measured, workspace, measure)
-                if fresh is not None and gate is not None:
-                    for attr in _GATE_MEASURED:  # in place: others hold the gate itself
-                        setattr(gate, attr, getattr(fresh, attr))
         except _GaveWay:
             again = True
         finally:
-            if not again:
-                # every way out that will not come back: never "retry" for a figure that will not come. With nothing
-                # measured the generous bound stays (the formula reads ten times too little).
-                if gate is not None:
+            try:
+                if measured is not None and gate is not None:
+                    self._apply_probe(gate, measure, packed_chunk, measured, workspace)
+            finally:
+                if not again:
+                    self._probe_pending = None
+                if gate is not None and (measured is not None or not again):
                     gate.unmeasured = False
-                self._probe_pending = None
+
+    def _apply_probe(
+        self,
+        gate: Any,
+        measure: bool,
+        packed_chunk: int | None,
+        measured: Any,
+        workspace: Any,
+    ) -> None:
+        from . import probe_memo
+
+        found = probe_memo.recall(self._probe_key(measure, packed_chunk))
+        if found is not None:
+            measured, workspace = self._remembered(found)
+        fresh = self._gate_from(measured, workspace, measure)
+        if fresh is not None:
+            for attr in _GATE_MEASURED:  # in place: others hold the gate itself
+                setattr(gate, attr, getattr(fresh, attr))
 
     @staticmethod
     def _remembered(found: tuple) -> tuple[Any, tuple[int, int]]:
@@ -632,8 +661,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     self._executor,  # type: ignore[arg-type]  # ScopedExecutor
                     lambda: None,
                 )
-        if self._reading_stop is not None:
-            self._reading_stop.set()
         self._prefetched = None
         try:
             await self.stop()

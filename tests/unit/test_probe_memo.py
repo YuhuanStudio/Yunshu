@@ -334,3 +334,49 @@ def test_the_packed_probe_asks_between_its_spans(monkeypatch):
     with pytest.raises(Stop):
         probe.measure_prefill_workspace(layer, 8, 512, 8, step=8, between=between)
     assert len(asked) == 2
+
+
+# --- H130 G1, G2 ------------------------------------------------------------------------------------------------
+
+
+def test_a_server_that_is_never_quiet_is_refused_once_and_then_judged(
+    tmp_path, monkeypatch
+):
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    monkeypatch.setattr(eng, "_other_work", lambda: True)
+    passes = []
+
+    def probe(measure, chunk, between):
+        between()
+        passes.append(1)
+        return (65536, 0, 0), (1000, 2)
+
+    monkeypatch.setattr(eng, "_probe_memory", probe)
+    for _ in range(8):  # a refused request each time the gate is still on the bound
+        if gate.unmeasured:
+            gate.probe_wanted.set()
+            eng._probe_and_apply(runner, lambda: not gate.probe_wanted.is_set())
+    assert len(passes) == 1 and not gate.unmeasured and gate.workspace == (1000, 2)
+    assert eng._probe_pending is not None  # the second pass still to come
+
+
+def test_a_read_that_lasts_is_no_spin_on_the_mlx_thread(tmp_path, monkeypatch):
+    from yunshu_engine import memory_ledger, spec_calibrate
+
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    eng._batch_runner, eng._executor = runner, None
+    monkeypatch.setattr(eng, "_other_work", lambda: False)
+    monkeypatch.setattr(spec_calibrate, "TICK_S", 0.05)
+    monkeypatch.setattr(memory_ledger, "reads", lambda: (1, 1))
+    gate.probe_wanted.set()
+    tries = []
+    real = eng._probe_and_apply
+    monkeypatch.setattr(eng, "_probe_and_apply", lambda *a: (tries.append(1), real(*a)))
+
+    async def run():
+        task = asyncio.ensure_future(eng._measure_when_idle())
+        await asyncio.sleep(0.5)
+        task.cancel()
+
+    asyncio.run(run())
+    assert 1 <= len(tries) <= 0.5 / 0.05 + 2
