@@ -1,4 +1,5 @@
 {
+  "yunshu_engine/probe_memo.py:PREFILL_REVISION": "H119 L5: not a tunable; raised when the probed prefill changes within one release, so an old measurement is not used",
   "yunshu_engine/repeat_watch.py:WINDOW": "B-139: tokens whose earlier place names a long block's period",
   "yunshu_engine/repeat_watch.py:LONG_PERIOD_MAX": "B-139: longest block looked for",
   "yunshu_engine/apc_chunks.py:DATA_HASH": "name of a header field of the cache file format; not a tunable",
