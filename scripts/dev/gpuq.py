@@ -463,7 +463,31 @@ def _sample_peak(job: dict, path: Path, pid: int | None, now: float) -> None:
 
 # What a job IS, as opposed to what happened to it: a requeued copy carries all of it. Every key ``submit`` writes is in one of these two
 # (tests/unit/test_gpuq_job_record.py), so a new option cannot be lost silently (gate, short, workload and the request were: Q9).
-JOB_SPEC = ["device", "requested_device", "m3_refused", "label", "cmd", "cwd", "env", "timeout_s", "timeout_note", "stall_s", "priority", "priority_requested", "own_priority", "gate", "short", "serving_ok", "mem_gb", "mem_requested_gb", "workload", "outputs", "expect_complete", "quiet", "contention_config"]
+JOB_SPEC = [
+    "device",
+    "requested_device",
+    "m3_refused",
+    "label",
+    "cmd",
+    "cwd",
+    "env",
+    "timeout_s",
+    "timeout_note",
+    "stall_s",
+    "priority",
+    "priority_requested",
+    "own_priority",
+    "gate",
+    "short",
+    "serving_ok",
+    "mem_gb",
+    "mem_requested_gb",
+    "workload",
+    "outputs",
+    "expect_complete",
+    "quiet",
+    "contention_config",
+]
 RUN_STATE = ["id", "remote_host", "rc", "pid", "contended", "submitted", "state"]
 
 
@@ -768,7 +792,9 @@ def _run_one(job: dict, path: Path, gate: ServingGate | None = None) -> None:
     _stamp_local_outputs(job)
 
 
-SERVER_ENDS_SAID = 3  # a job ended for requests this often is not getting anywhere: say so
+SERVER_ENDS_SAID = (
+    3  # a job ended for requests this often is not getting anywhere: say so
+)
 
 
 def _requeue_ended(pauser: Pauser) -> None:
@@ -777,16 +803,23 @@ def _requeue_ended(pauser: Pauser) -> None:
     if why and not pauser.job.get("requeued_as"):
         times = int(pauser.job.get("server_ends") or 0) + 1
         if times >= SERVER_ENDS_SAID:
-            why += f", {times} times now: it needs a time without requests, or less memory"
+            why += (
+                f", {times} times now: it needs a time without requests, or less memory"
+            )
             print(f"gpuq: {pauser.job['id']} was ended because {why}", file=sys.stderr)
         jid = _requeue(pauser.job, pauser.path, why)
-        _patch_job(paths.jobs / f"{jid}.json", server_ends=times)
+        again = {"server_ends": times}
+        # the copy asks for what the job took
+        need = getattr(pauser, "peak_gb", 0.0) * gpuq_overrun.OVERRUN_MARGIN
+        if need > gpuq_overrun.declared_of(pauser.job) * gpuq_overrun.OVERRUN_MARGIN:
+            again["mem_gb"] = again["mem_requested_gb"] = round(need, 1)
+        _patch_job(paths.jobs / f"{jid}.json", **again)
 
 
 def _server_ended(pauser: Pauser) -> bool:
     if not isinstance(pauser, gpuq_lease.LeasePauser) or not pauser.revoked():
         return False
-    pauser.ended = pauser.ended or "a request needed its memory"
+    pauser.ended = pauser.ended or "its memory was needed"
     if not _read(pauser.path).get("cancel"):
         _requeue_ended(pauser)
     return True
@@ -1307,9 +1340,7 @@ def hold_until(text: str, now: float, tomorrow: bool = False) -> float:
     return at
 
 
-def hold(
-    until: str, reason: str = "", owner: str = "", tomorrow: bool = False
-) -> int:
+def hold(until: str, reason: str = "", owner: str = "", tomorrow: bool = False) -> int:
     """Start nothing new until the given time. What runs keeps running and is named; paused jobs stay paused or continue as
     production allows. A second hold replaces the first; `release` or the time ends it. A script names itself as ``owner``: it can
     neither replace nor release a hold that is not its own (exit code 3)."""

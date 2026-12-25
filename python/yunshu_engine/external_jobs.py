@@ -35,6 +35,10 @@ QUEUED, GRANTED, REVOKING, ENDED = "queued", "granted", "revoking", "ended"
 SWAP_PROBE_MIN_BYTES = 1 << 30
 # a job that holds less is not worth ending for its memory
 REVOKE_MIN_BYTES = 256 << 20
+# a job this far over its declaration is the first to go when the Mac runs out of memory
+OVERRUN = 1.15
+# a Mac short of memory this long ends a job also when none has gone over its declaration (another program took it)
+SHORT_S = 10.0
 
 
 # ── processes ───────────────────────────────────────────────────────────
@@ -140,6 +144,9 @@ class Lease:
     contended_at: float | None = None  # a quiet lease met a request
     granted_at: float | None = None
     revoked_at: float | None = None
+    revoked_for: str | None = (
+        None  # why the server ended it; ``reason`` says only that it did once it is gone
+    )
 
     @property
     def promise(self) -> int:
@@ -179,6 +186,7 @@ class Lease:
             "contended_at": self.contended_at,
             "asked_at": self.asked_at,
             "granted_at": self.granted_at,
+            "revoked_for": self.revoked_for,
         }
 
 
@@ -191,6 +199,8 @@ class Host:
     room: Callable[[], int]
     interactive: bool  # an interactive request is being served
     any_request: bool = False  # a request of any class is being served
+    # bytes missing for what macOS itself needs: more than nothing means that it has begun to swap or is about to
+    short: Callable[[], int] = lambda: 0
 
 
 @dataclass(frozen=True)
@@ -238,6 +248,7 @@ class ExternalJobs:
         self._interactive = False
         self._term_at: dict[str, float] = {}
         self._came_back = False  # a job was revoked: the user is at work, so grants wait ``regrant_s``
+        self._short_since: float | None = None
         self.version = 0  # grows with every change a waiting client may care about
         self._facts = _Facts()
         self._load()
@@ -379,17 +390,49 @@ class ExternalJobs:
             if not granted:
                 return None
             lease = max(granted, key=lambda x: x.granted_at or 0.0)
-            lease.state, lease.reason = REVOKING, reason
-            lease.revoked_at = time.time()
-            self._term_at[lease.id] = self.clock()
             self._came_back = True
-            self._signal(lease, signal.SIGTERM)
-            # a stopped process sees SIGTERM only once it is continued
-            self._signal(lease, signal.SIGCONT)
-            lease.stopped = False
-            logger.info("Lease %s (%s) revoked: %s", lease.id, lease.label, reason)
-            self._changed()
+            self._revoke(lease, reason)
             return lease
+
+    def _revoke(self, lease: Lease, reason: str) -> None:
+        lease.state, lease.reason, lease.revoked_for = REVOKING, reason, reason
+        lease.revoked_at = time.time()
+        self._term_at[lease.id] = self.clock()
+        self._signal(lease, signal.SIGTERM)
+        # a stopped process sees SIGTERM only once it is continued
+        self._signal(lease, signal.SIGCONT)
+        lease.stopped = False
+        logger.info("Lease %s (%s) revoked: %s", lease.id, lease.label, reason)
+        self._changed()
+
+    def _protect_host(self, host: Host, now: float) -> None:
+        """The Mac runs out of memory and nobody has asked for anything: work that can wait goes before macOS swaps. A job over
+        its declaration at once, any other when the shortage lasts (a program of the user took the memory)."""
+        holding = [
+            x
+            for x in self._active()
+            if x.state == GRANTED and x.used >= REVOKE_MIN_BYTES
+        ]
+        if not holding or host.short() <= 0:
+            self._short_since = None
+            return
+        if self._short_since is None:
+            self._short_since = now
+        if any(x.state == REVOKING for x in self._active()):
+            return
+        over = [x for x in holding if x.peak > x.bytes * OVERRUN]
+        if over:
+            lease = max(over, key=lambda x: x.peak - x.bytes)
+            self._revoke(
+                lease,
+                f"this Mac has no memory left, and the job uses {lease.peak / 2**30:.1f} GiB, "
+                f"{lease.bytes / 2**30:.1f} declared",
+            )
+        elif now - self._short_since >= SHORT_S:
+            self._revoke(
+                max(holding, key=lambda x: x.granted_at or 0.0),
+                "this Mac has no memory left",
+            )
 
     # -- time --------------------------------------------------------------------------------------------
 
@@ -402,6 +445,7 @@ class ExternalJobs:
             self._take(seen)
             self._finish_revokes(now)
             self._share_gpu(host, now)
+            self._protect_host(host, now)
             self._grant(host, now)
             self._publish()
 

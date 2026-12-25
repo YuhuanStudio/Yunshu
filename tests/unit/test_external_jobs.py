@@ -520,3 +520,57 @@ def test_the_room_is_read_after_the_look_at_the_processes(tmp_path, clock, start
     jobs.tick(Host(room=lambda: free[0], interactive=False))
     assert lease.state == "queued" and "20.0 GiB" in lease.reason
     assert jobs.promised_bytes() == 0
+
+
+def _short(nbytes=1 * GB) -> Host:
+    return Host(room=lambda: 0, interactive=False, short=lambda: nbytes)
+
+
+def test_a_job_over_its_declaration_goes_when_the_mac_runs_out(book, start, clock):
+    """Nobody has asked for anything: before this rule nothing ended it, and macOS swapped."""
+    (greedy, _), (honest, _) = start(HOLD), start(HOLD)
+    first = book.ask("greedy", 1 * MB, greedy.pid, gpu=False)
+    second = book.ask("honest", 400 * MB, honest.pid, gpu=False)
+    book.tick(IDLE)
+    book.tick(IDLE)
+    first.used = second.used = (
+        300 * MB
+    )  # what counts is who went over, not who came last
+    assert first.state == second.state == GRANTED
+    book._look = lambda: {}
+    book.tick(_short())
+    assert first.state == "revoking" and second.state == GRANTED
+    assert "no memory left" in first.reason and "declared" in first.reason
+    greedy.wait(5)
+    del book._look
+    book.tick(IDLE)
+    assert first.state == ENDED and alive(honest)
+    # nobody of the user's came back: the next grant does not wait a minute for that
+    book.tick(IDLE)
+    assert not book._came_back
+
+
+def test_a_shortage_that_lasts_ends_the_newest_job_and_a_short_one_none(
+    book, start, clock
+):
+    """A program of the user took the memory; no job is at fault."""
+    leases = []
+    for i in range(2):
+        leases.append(book.ask(str(i), 400 * MB, start(HOLD)[0].pid, gpu=False))
+        book.tick(IDLE)
+        time.sleep(0.01)
+    book.tick(IDLE)
+    for x in leases:
+        x.used = 300 * MB
+    book._look = lambda: {}
+    book.tick(_short())
+    clock.now += 5
+    book.tick(IDLE)  # it was over
+    clock.now += 6
+    book.tick(_short())
+    assert [x.state for x in leases] == [GRANTED, GRANTED]
+    clock.now += 11
+    book.tick(_short())
+    assert [x.state for x in leases] == [GRANTED, "revoking"]
+    book.tick(_short())  # one at a time: its memory may be enough
+    assert leases[0].state == GRANTED

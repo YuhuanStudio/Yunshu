@@ -48,10 +48,11 @@ class Server:
         self.presence = Presence()
         monkeypatch.setattr(job_leases, "PRESENCE", self.presence)
         monkeypatch.setattr(job_leases, "TICK_S", 0.05)
-        self.requests, self.room = [], 100 * GB
+        self.requests, self.room, self.short = [], 100 * GB, 0
         monkeypatch.setattr(job_leases, "any_request", lambda: bool(self.requests))
         ledger = SimpleNamespace(
             background_room=lambda standing=True: self.room,
+            host_shortfall=lambda: self.short,
             register_running_source=lambda *a: None,
             idle=lambda: SimpleNamespace(protect=lambda on: None),
             unregister_running_source=lambda *a: None,
@@ -252,6 +253,41 @@ def test_a_stopped_job_is_not_left_behind_by_a_dead_server(q, server, monkeypatc
     q._patch_job(q.paths.jobs / "orphan.json", cancel=True)
     t.join(20)
     assert read(q, "orphan")["state"] == "cancelled"
+
+
+def test_a_server_that_dies_right_after_it_stopped_a_job_leaves_it_to_gpuq(
+    q, server, monkeypatch
+):
+    """No poll had seen the job stopped: it slept until a new server came (124 s in the run of 12-25)."""
+    monkeypatch.setattr(q.gpuq_lease, "ORPHAN_S", 0.5)
+    t = run(q, job(q, "unseen", SLEEP))
+    until(lambda: up(q, "unseen"))
+    pid = read(q, "unseen")["pid"]
+    monkeypatch.setattr(q.gpuq_lease.Ledger, "_call", _dead)
+    with server.presence.enter():
+        until(lambda: stopped(pid))
+        monkeypatch.setattr(server.jobs, "close", lambda: None)
+        assert not read(q, "unseen").get("paused")
+        until(lambda: not stopped(pid))
+    q._patch_job(q.paths.jobs / "unseen.json", cancel=True)
+    t.join(20)
+    assert read(q, "unseen")["state"] == "cancelled"
+
+
+def test_a_job_that_outgrows_a_full_mac_comes_back_with_what_it_needs(q, server):
+    """0.1 GB declared, 0.6 used, no request anywhere: the server ends it, and its copy asks for what it took."""
+    hold = "b = bytearray(600 << 20); b[::4096] = b'x' * len(b[::4096]); print('up', flush=True); import time; time.sleep(60)"
+    t = run(q, job(q, "greedy", [sys.executable, "-c", hold], mem_gb=0.1))
+    until(lambda: up(q, "greedy"))
+    (lease,) = server.jobs.leases()
+    until(lambda: lease.used > 500 << 20)
+    server.short = GB
+    t.join(20)
+    ended = read(q, "greedy")
+    assert ended["state"] == "cancelled" and "declared" in ended["cancel_reason"]
+    again = read(q, ended["requeued_as"])
+    assert again["state"] == "pending"
+    assert q.gpuq_policy._admit_gb(again, 8.0) > 0.5
 
 
 def _dead(self, *a, **k):

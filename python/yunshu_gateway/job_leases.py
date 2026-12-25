@@ -117,7 +117,12 @@ class LeaseLoop:
             return self.ledger.background_room(standing=not self._off())
 
         interactive, any_one = self.served()
-        return Host(room=room, interactive=interactive, any_request=any_one)
+        return Host(
+            room=room,
+            interactive=interactive,
+            any_request=any_one,
+            short=self.ledger.host_shortfall,
+        )
 
     def most_bytes(self) -> int | None:
         """The largest job this Mac could ever hold beside nothing else; None when the host cannot be read."""
