@@ -21,6 +21,7 @@ mx = pytest.importorskip("mlx.core")
 
 from tests.support.dflash_dir import write_dflash_drafter
 from yunshu_engine import batch_runner as br
+from yunshu_engine import memory_admission
 from yunshu_engine.serving.work_scheduler import WorkClass
 from yunshu_verify import paths
 
@@ -147,8 +148,9 @@ def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[i
 
 def _comes_back(runner, background) -> None:
     """Wanted again, asked for once. One request changes sides once a second at most: until then its row goes on where it is,
-    and when the second is over it moves by itself. A small model would end its reply within that second, so the second passes
-    here after two slices (test_can_wait lets it pass by the clock)."""
+    and when the second is over it moves by itself. A small model would end its reply within that second, and on a busy machine
+    two slices take longer than it (12-25, load 80), so here it is an hour that passes after two slices (``mac``; test_can_wait lets
+    the real second pass by the clock)."""
     background.moved_at = time.monotonic()
     sent = background.stats.generated
     background.cancel_event.work.change(0)
@@ -178,15 +180,60 @@ CASES = [
 ]
 
 
+class Mac:
+    """The memory reading and the pace the engine gets: a Mac with room, whatever the machine of the test is doing. Several workers with a
+    model each make a 36 GB one swap; requests are then held, as they should be, and a test that counts slices saw rows
+    that did not move and requests that did not end (12-25). ``swapping``: it is that machine."""
+
+    swapping = False
+
+    def __init__(self, monkeypatch):
+        def host(admission):
+            admission._swap_floor = 0
+            used = (1 << 30) if self.swapping else 0
+            return memory_admission.HostMemory(64 << 30, 40 << 30, used)
+
+        monkeypatch.setattr(memory_admission.HostAdmission, "host", host)
+        monkeypatch.setattr(br, "MOVE_EVERY_S", 3600.0)
+
+
+@pytest.fixture
+def mac(monkeypatch):
+    return Mac(monkeypatch)
+
+
+def _with_engine(model, work) -> None:
+    """``work(runner, tokenizer)`` on the engine's thread, which drives the slices itself."""
+    from yunshu_engine.engine import Engine
+
+    def alone(runner, tokenizer):
+        executor, runner._executor = runner._executor, None
+        try:
+            work(runner, tokenizer)
+        finally:
+            runner._executor = executor
+
+    async def main():
+        engine = Engine(str(model))
+        await engine.start()
+        try:
+            runner = engine._batch_runner
+            await asyncio.get_running_loop().run_in_executor(
+                runner._executor, alone, runner, engine._tokenizer
+            )
+        finally:
+            await engine.stop()
+
+    asyncio.run(main())
+
+
 @pytest.mark.parametrize("name,draft", CASES, ids=[f"{n[:7]}-{d}" for n, d in CASES])
 def test_a_paused_row_continues_with_the_same_tokens(
-    name, draft, tmp_path, monkeypatch
+    name, draft, tmp_path, monkeypatch, mac
 ):
     model = _checkpoint(name)
     if model is None:
         pytest.skip(f"{name} is not installed")
-    from yunshu_engine.engine import Engine
-
     BACK.clear()
     setting = draft
     if draft == "dflash":
@@ -197,47 +244,81 @@ def test_a_paused_row_continues_with_the_same_tokens(
     monkeypatch.setattr(br.PRESENCE, "YIELD_EVERY_S", 0.0)
 
     def all_runs(runner, tokenizer):
-        executor, runner._executor = runner._executor, None  # slices are driven here
-        try:
-            ids, chat_ids = _prompts(tokenizer, 2 * runner.driver.idle_budget + 77)
-            for sampling in ({}, {"temperature": 0.8, "top_p": 0.95, "seed": 5}):
-                alone, _ = _run(runner, ids, chat_ids, None, "", sampling)
-                again, _ = _run(runner, ids, chat_ids, None, "", sampling)
-                assert alone == again, "the run does not repeat itself: no baseline"
-                assert len(alone) >= 16 and len(set(alone)) >= 8, (
-                    "a reply that proves little"
-                )
-                driver = runner._background_driver
-                assert (driver.head is not None) == (draft == "mtp")
-                assert (driver.dflash is not None) == (draft == "dflash")
-                assert (driver.drafted > 0) == (draft != "off")
-                replies = []
-                for point, how in (
-                    ("prefill", "pause"),
-                    ("decode", "pause"),
-                    ("prefill", "requeue"),
-                    ("decode", "requeue"),
-                    ("prefill", "change"),
-                    ("decode", "change"),
-                ):
-                    got, reply = _run(runner, ids, chat_ids, point, how, sampling)
-                    assert got == alone, (point, how, sampling)
-                    replies.append(reply)
-                assert all(reply == replies[0] for reply in replies)
-            assert any(BACK), "no row came back before its end"
-        finally:
-            runner._executor = executor
-
-    async def main():
-        engine = Engine(str(model))
-        await engine.start()
-        try:
-            runner = engine._batch_runner
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(
-                runner._executor, all_runs, runner, engine._tokenizer
+        ids, chat_ids = _prompts(tokenizer, 2 * runner.driver.idle_budget + 77)
+        for sampling in ({}, {"temperature": 0.8, "top_p": 0.95, "seed": 5}):
+            alone, _ = _run(runner, ids, chat_ids, None, "", sampling)
+            again, _ = _run(runner, ids, chat_ids, None, "", sampling)
+            assert alone == again, "the run does not repeat itself: no baseline"
+            assert len(alone) >= 16 and len(set(alone)) >= 8, (
+                "a reply that proves little"
             )
-        finally:
-            await engine.stop()
+            driver = runner._background_driver
+            assert (driver.head is not None) == (draft == "mtp")
+            assert (driver.dflash is not None) == (draft == "dflash")
+            assert (driver.drafted > 0) == (draft != "off")
+            replies = []
+            for point, how in (
+                ("prefill", "pause"),
+                ("decode", "pause"),
+                ("prefill", "requeue"),
+                ("decode", "requeue"),
+                ("prefill", "change"),
+                ("decode", "change"),
+            ):
+                got, reply = _run(runner, ids, chat_ids, point, how, sampling)
+                assert got == alone, (point, how, sampling)
+                replies.append(reply)
+            assert all(reply == replies[0] for reply in replies)
+        assert any(BACK), "no row came back before its end"
 
-    asyncio.run(main())
+    _with_engine(model, all_runs)
+
+
+@pytest.mark.parametrize("name,draft", CASES, ids=[f"{n[:7]}-{d}" for n, d in CASES])
+def test_a_row_held_for_memory_ends_with_the_same_tokens(
+    name, draft, tmp_path, monkeypatch, mac
+):
+    """The Mac swaps for a moment while a running row is told to wait and a person asks: whoever is held goes on when it is over,
+    and the row's tokens are those of the undisturbed run."""
+    model = _checkpoint(name)
+    if model is None:
+        pytest.skip(f"{name} is not installed")
+    setting = draft
+    if draft == "dflash":
+        setting = str(write_dflash_drafter(model, tmp_path / "drafter"))
+    monkeypatch.setenv("YUNSHU_DRAFT", setting)
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    monkeypatch.setattr(br.PRESENCE, "YIELD_EVERY_S", 0.0)
+
+    def to_the_end(runner, job):
+        end = time.monotonic() + 30  # a held request looks again by the clock
+        while not job.terminal:
+            assert time.monotonic() < end, "the request did not end"
+            runner._drive_slice(resubmit=False)
+
+    def held(runner, tokenizer):
+        ids, chat_ids = _prompts(tokenizer, 2 * runner.driver.idle_budget + 77)
+        alone, _ = _run(runner, ids, chat_ids, None, "", {})
+        for point in ("prefill", "decode"):
+            _forget_everything(runner)
+            row = _job(runner, ids, 0)
+            while not _reached(runner, row, point):
+                assert not row.terminal
+                runner._drive_slice(resubmit=False)
+            mac.swapping = True
+            row.cancel_event.work.lower("user")
+            chat = _job(runner, chat_ids, 0)
+            until = time.monotonic() + 0.5
+            waited = False
+            while time.monotonic() < until:
+                runner._drive_slice(resubmit=False)
+                waited = waited or bool(chat.mem_held_at or row.mem_held_at)
+            assert waited, "nothing was held: this proves nothing"
+            mac.swapping = False
+            to_the_end(runner, chat)
+            to_the_end(runner, row)
+            assert _tokens(chat)
+            assert _tokens(row) == alone, point
+
+    _with_engine(model, held)

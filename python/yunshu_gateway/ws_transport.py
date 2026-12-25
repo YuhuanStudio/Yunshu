@@ -31,7 +31,7 @@ from yunshu_engine import settings
 from yunshu_engine.sse_frames import SSEFramer
 
 from .security import outward
-from .x_yunshu import sanitize_request_id
+from .x_yunshu import CACHE_STORE_HEADER, cache_store_off, sanitize_request_id
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,7 @@ _FORWARD_HEADERS = (
     "anthropic-beta",
     "openai-organization",
     "user-agent",
+    "x-yunshu-cache-store",
 )
 MAX_STREAM_IDS = 32
 _anon = itertools.count(1)
@@ -444,6 +445,14 @@ class Connection:
         # OpenAI's WebSocket mode keeps the latest response of the connection in a local cache even
         # with ``store: false``, so the next ``response.create`` can chain through
         # ``previous_response_id`` (an unknown id is a 404 since fd670b87). Store it for the socket.
+        if (
+            self.dialect == "responses"
+            and api == "responses"
+            and "store" not in body
+            and not body.get("background")  # kept until it is fetched, as over HTTP
+            and cache_store_off(self.ws.headers.get(CACHE_STORE_HEADER))
+        ):
+            body["store"] = False
         ephemeral = (
             self.dialect == "responses"
             and api == "responses"

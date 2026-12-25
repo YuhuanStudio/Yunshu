@@ -119,6 +119,10 @@ The OpenAI-style fields are accepted on Chat Completions and Responses.
 
 Requests with different `cache_salt` values share no prefix-cache entry. Send it on Chat Completions, Completions, Responses or Messages when two users of one server must not learn from each other's cache timing; requests without it share as before.
 
+## Keep nothing: `X-Yunshu-Cache-Store: off`
+
+With this header a request still reuses what is cached, but leaves nothing of itself behind in any cache: not its prompt, media, tool results or reply. A Responses request that does not name `store` is not stored either; `store: true` in the body still is. Logs are not affected.
+
 ## Which models are excluded
 
 Prefix reuse requires a restorable checkpoint at a prefix boundary. The batch runner has checkpoint-specific exact-window support (Gemma 4 has dated hit/miss parity receipts); this does not certify every rotating-cache model. See [model support](/docs/guides/model-support) and the loaded model contract. On the text fast path, hybrid/recurrent and sliding-window cache layouts cannot reuse a stored prefix.

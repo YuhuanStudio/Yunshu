@@ -155,6 +155,7 @@ const requests: Shape<typeof zh> = {
   "footer.counts": "Showing {shown} / {matched} matching / {total} total",
   "footer.since":
     "Since {time}: {count} requests, {prompt} prompt tokens read ({cached} reused)",
+  "footer.about": "About this record",
   "footer.ring":
     "The engine keeps the last {capacity}; older ones come from the console process's record, which carries on while the engine restarts or is offline. Statistics only, never prompts or outputs.",
   "footer.unsupported":
@@ -316,15 +317,13 @@ const requests: Shape<typeof zh> = {
     "Engine counters: this engine does not provide them (/debug is off, or it does not report speculation counters).",
   "archive.label": "Keep request history in this browser",
   "archive.help":
-    "The engine keeps only the last {capacity} in memory and forgets them on restart. When on, this browser also stores the numeric record of finished requests (no prompts or replies), up to {rows} rows and {days} days; off by default.",
+    "Also kept in this browser, up to {rows} requests and {days} days. Without a console process they stay visible after the engine restarts.",
   "archive.count": "{n} more kept only in this browser",
   "archive.export": "Export current list (JSON)",
   "archive.exportDisabled": "The current list has no requests to export.",
   "archive.clear": "Clear browser history",
   "archive.unavailable":
     "This browser blocks storage (private mode or blocked site data), so nothing is kept.",
-  "archive.engineGap":
-    "The console process (separate from the engine) records finished requests' numbers all the time, engine outages and restarts included, so requests that finished while no page was open are listed here.",
   "tile.activeAway": "Engine not answering",
   "list.restarted": "Engine restarted {time}",
   "list.switched": "Switched to another engine {time}",
@@ -353,13 +352,11 @@ const requests: Shape<typeof zh> = {
   "debug.observe": "Observe mode",
   "debug.toggle": "Show debug data",
   "debug.help":
-    "Top: what this page displays. Bottom: what the engine's /debug/requests reports. A mismatch is marked red.",
+    "Before the slash: what this page displays. After it: what the engine's /debug/requests reports. A mismatch is marked red.",
   "debug.off":
     "The engine has no /debug routes (YUNSHU_DEBUG_ROUTES or yunshu serve --observe).",
   "debug.failed": "Could not read /debug/requests.",
   "debug.emptyTitle": "No request in flight",
-  "debug.emptyBody":
-    "While a request runs, the engine's numbers and this page's are shown side by side.",
   "debug.col.id": "Request",
   "debug.col.phase": "Phase",
   "debug.col.prefill": "Prefill progress (tokens)",

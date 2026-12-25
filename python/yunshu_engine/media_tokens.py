@@ -17,10 +17,13 @@ framing so the budget can be checked against it.
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import math
 from collections.abc import Callable
 from typing import Any
+
+from yunshu_common.big_text import decode_base64
 
 DEFAULT_IMAGE_TOKENS = 576
 DEFAULT_VIDEO_FRAMES = 16
@@ -118,6 +121,9 @@ class MediaTokenModel:
         return per * math.ceil(frames / max(1, int(self.temporal)))
 
 
+_HEAD = 256 << 10  # base64 characters, a multiple of 4
+
+
 def _decode_dims(ref: str) -> tuple[int, int] | None:
     try:
         from PIL import Image  # lazy: header-only read
@@ -125,8 +131,15 @@ def _decode_dims(ref: str) -> tuple[int, int] | None:
         return None
     try:
         if ref.startswith("data:"):
-            raw = base64.b64decode(ref.split(",", 1)[1], validate=False)
-            return Image.open(io.BytesIO(raw)).size
+            data = ref.split(",", 1)[1]
+            if len(data) > _HEAD:
+                # the size stands at the front of these; a format that needs its end is read whole below
+                with contextlib.suppress(Exception):
+                    image = Image.open(io.BytesIO(base64.b64decode(data[:_HEAD])))
+                    if image.format in ("PNG", "JPEG", "GIF", "BMP"):
+                        width, height = image.size
+                        return width, height
+            return Image.open(io.BytesIO(decode_base64(data))).size
         path = ref[7:] if ref.startswith("file://") else ref
         if path.startswith(("http://", "https://")):
             return None

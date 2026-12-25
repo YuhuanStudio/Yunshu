@@ -1009,3 +1009,24 @@ def test_batch_rejects_non_utf8_input_line(env):
     assert result["errors"]["data"][0]["code"] == "invalid_utf8"
     drain()
     assert not calls
+
+
+def test_a_cancel_while_the_runner_takes_the_batch_up_is_kept(env, monkeypatch):
+    """The check of 12-25: a batch cancelled right after its creation ran every line and ended "completed". The runner
+    reads the input off the loop first, then marked the batch in progress over the cancel."""
+    client, calls, _state = env
+    bid = create(
+        client, upload_batch_file(client, jsonl(chat_line("a"), chat_line("b")))
+    ).json()["id"]
+    store = files_store.get_store()
+    read = type(store).read_lines
+
+    def cancelled_while_reading(self, batch_id, kind):
+        if kind == "in":
+            self.change_batch(batch_id, batches_router._cancel_fields)
+        return read(self, batch_id, kind)
+
+    monkeypatch.setattr(type(store), "read_lines", cancelled_while_reading)
+    asyncio.run(batches_router.runner.process(bid))
+    assert client.get(f"/v1/batches/{bid}").json()["status"] == "cancelled"
+    assert calls == []

@@ -6,11 +6,11 @@ the WebSocket transport and the context builder read it without importing a rout
 
 from __future__ import annotations
 
-import json
 import threading
 from collections import OrderedDict
 from typing import cast
 
+from yunshu_common.big_text import json_size
 from yunshu_engine import settings
 
 from .auth_guard import is_admin, resolve_owner
@@ -45,12 +45,8 @@ register_host_structure("stored_responses", _probe)
 
 def _payload_bytes(payload: dict) -> int:
     try:
-        return len(
-            json.dumps(
-                payload, default=str, ensure_ascii=False, separators=(",", ":")
-            ).encode()
-        )
-    except (TypeError, ValueError):
+        return json_size(payload)
+    except (TypeError, ValueError, RecursionError):
         return 0
 
 

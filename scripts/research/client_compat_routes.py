@@ -11,14 +11,16 @@ import json
 import subprocess
 from pathlib import Path
 
-CHECKS = (
-    "agent-custom-tools",
-    "agent-shell-search",
-    "agent-documents-citations",
-    "agent-anthropic-client-tools",
-    "agent-continuous-usage",
-    "agent-template-props",
-    "agent-http-video",
+# The other client-compatibility routes are cells of yunshu-verify (CELLS); a name in CHECKS must be in the route
+# registry (tests/unit/test_verify_probe.py).
+CHECKS = ("agent-template-props",)
+CELLS = (
+    "agent_custom_tool_formats",
+    "agent_local_shell_tool_search",
+    "agent_anthropic_client_tools",
+    "agent_document_citations",
+    "agent_continuous_usage",
+    "agent_http_video_url",
 )
 
 

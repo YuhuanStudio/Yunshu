@@ -274,18 +274,6 @@ def split_view(self):
     return self._k[..., :prefix, :], self._v[..., :prefix, :], tk, tv, t
 
 
-def kv_rows(self, start: int, end: int):
-    """Rows ``[start, end)`` of K and V (each ``[1, H, end - start, D]``), read from the segment that holds them: a window
-    inside the tail never touches (or merges with) the prefix."""
-    prefix = int(self.offset) - self._seg_t
-    if self._seg_t and start >= prefix:
-        a, b = start - prefix, end - prefix
-        return self._tk[..., a:b, :], self._tv[..., a:b, :]
-    if self._seg_t and end > prefix:
-        return self.keys[..., start:end, :], self.values[..., start:end, :]
-    return self._k[..., start:end, :], self._v[..., start:end, :]
-
-
 def _nbytes_get(self) -> int:
     """Upstream's size (K, V and the indexer arrays), counting a tail's rows without merging them."""
     if self._k is None:
@@ -428,7 +416,6 @@ def install() -> None:
         ("_seg_t", 0),
         ("split_view", split_view),
         ("kv_nbytes", kv_nbytes),
-        ("kv_rows", kv_rows),
         ("nbytes", property(_nbytes_get)),
         ("keys", property(_kv_get, _kv_set)),
         ("values", property(_vv_get, _vv_set)),

@@ -40,6 +40,13 @@ def ids_array(token_ids, remember: bool = True) -> np.ndarray | None:
     return arr
 
 
+def forget_others(serving) -> None:
+    """Empty the slot unless its ids belong to one of ``serving`` (the id sequences of the requests still running): it saves
+    conversions within a request, and an idle server would hold the last prompt until the next one."""
+    if _SLOT[0] is not None and not any(_SLOT[0] is ids for ids in serving):
+        _SLOT[0] = _SLOT[1] = None
+
+
 def head_boundary_index(arr: np.ndarray, a: int, b: int) -> int:
     """First i in [1, n-2] with ids[i] == a and ids[i+1] == b; 0 when ids start with (a, b)
     or there is none (the unaligned index; the caller aligns it)."""

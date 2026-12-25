@@ -29,6 +29,8 @@ OWNER = "external-jobs"
 TICK_S = 2.0
 # while a request waits for a job's memory
 REVOKE_TICK_S = 0.25
+# while a job takes memory: one that loads a model grows by 10 GB in a second
+GROW_TICK_S = 0.5
 # background work without progress for this long is reported (lead/DESIGN_WORKSTATION_CORE.md, decision 2)
 LONG_WAIT_S = 3600.0
 REPORT_S = 60.0
@@ -84,6 +86,7 @@ class LeaseLoop:
         self._reported: set[str] = set()
         self._report_at = 0.0
         self._wake: asyncio.Event | None = None
+        self._due = False
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def start(self) -> asyncio.Task:
@@ -94,7 +97,13 @@ class LeaseLoop:
         registry.add_listener(self.wake)  # an arriving request stops GPU jobs at once
         return asyncio.create_task(self._run(), name="yunshu-job-leases")
 
+    def look_now(self) -> None:
+        """The next look is due: a job has asked, or its client has done something with it."""
+        self._due = True
+        self.wake()
+
     def wake(self) -> None:
+        """A request came or went."""
         if self._loop is not None and self._wake is not None:
             with contextlib.suppress(
                 RuntimeError
@@ -117,7 +126,12 @@ class LeaseLoop:
             return self.ledger.background_room(standing=not self._off())
 
         interactive, any_one = self.served()
-        return Host(room=room, interactive=interactive, any_request=any_one)
+        return Host(
+            room=room,
+            interactive=interactive,
+            any_request=any_one,
+            reserve_left=self.ledger.reserve_left,
+        )
 
     def most_bytes(self) -> int | None:
         """The largest job this Mac could ever hold beside nothing else; None when the host cannot be read."""
@@ -126,7 +140,7 @@ class LeaseLoop:
         return None if host is None else max(0, host.total - gate.reserve)
 
     def step(self) -> None:
-        """One look at the host and what follows from it (worker thread: it runs ``ps``)."""
+        """One look at the host and what follows from it (worker thread: it may run ``footprint``)."""
         self.jobs.tick(self.look())
         if (
             PRESENCE.memory_wanted()
@@ -162,11 +176,19 @@ class LeaseLoop:
 
     async def _run(self) -> None:
         assert self._wake is not None
+        looked = time.monotonic()
         while True:
             quick = PRESENCE.memory_wanted() and self.jobs.holding()
+            left = looked + (
+                REVOKE_TICK_S
+                if quick
+                else min(TICK_S, GROW_TICK_S)
+                if self.jobs.growing()
+                else TICK_S
+            )
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(
-                    self._wake.wait(), REVOKE_TICK_S if quick else TICK_S
+                    self._wake.wait(), max(0.0, left - time.monotonic())
                 )
             self._wake.clear()
             try:
@@ -176,7 +198,17 @@ class LeaseLoop:
             if not self.jobs.active():
                 self.jobs.note(*self.served())
                 self._protect()
+                looked = time.monotonic()
                 continue
+            due, self._due = self._due, False
+            if time.monotonic() < left and not due and not PRESENCE.memory_wanted():
+                # a request came or went: the jobs give way at once; they were measured a moment ago
+                try:
+                    await asyncio.to_thread(self.jobs.give_way, self.look())
+                except Exception:  # noqa: BLE001
+                    logger.warning("job leases did not give way", exc_info=True)
+                continue
+            looked = time.monotonic()
             try:
                 await asyncio.to_thread(self.step)
             except Exception:  # noqa: BLE001 - a failed look must not end the loop: jobs would stay stopped

@@ -947,7 +947,7 @@ def test_client_route_probe_cpu_parser_and_verdict(monkeypatch, capsys):
         "checks": {k: {"status": "pass"} for k in probe.CHECKS},
     }
     assert probe.judge(good)[0]
-    good["checks"]["agent-custom-tools"]["status"] = "fail"
+    good["checks"]["agent-template-props"]["status"] = "fail"
     assert not probe.judge(good)[0]
 
 

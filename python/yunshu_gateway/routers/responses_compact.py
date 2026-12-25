@@ -8,9 +8,10 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from ..auth_guard import check_permission as _check_permission
+from ..large_body import LargeBodyRoute
 from ..responses_context import ContextError, compact_endpoint, error_json
 
-router = APIRouter(tags=["responses"])
+router = APIRouter(tags=["responses"], route_class=LargeBodyRoute)
 
 
 @router.post("/responses/compact")

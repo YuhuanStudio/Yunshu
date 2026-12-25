@@ -917,6 +917,17 @@ class MemoryLedger:
             return 0
         return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
 
+    def reserve_left(self) -> float:
+        """How much of what is kept free for macOS is really free now, no promise counted: 1.0 all of it or more. 1.0 too when
+        the host cannot be read: nothing is ended on a guess."""
+        gate = self.admission()
+        gate.forget()
+        host = gate.host()
+        if host is None or gate.reserve <= 0:
+            return 1.0
+        free = host.room(squeeze=False) + self.reclaimable_bytes()
+        return min(1.0, free / gate.reserve)
+
     def reply_shortfall(self, nbytes: int, scope: Any) -> int:
         """What would still be missing for a reply of ``nbytes`` with every other model gone: the models ``scope`` holds do not
         fit together with it. Other requests' work does not count, it ends."""

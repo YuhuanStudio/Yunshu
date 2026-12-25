@@ -147,6 +147,7 @@ const requests = {
   "footer.counts": "顯示 {shown} / 符合 {matched} / 共 {total} 筆",
   "footer.since":
     "自 {time} 起 {count} 筆請求，讀取 {prompt} 個 prompt token（重用 {cached}）",
+  "footer.about": "關於這份紀錄",
   "footer.ring":
     "引擎保留最近 {capacity} 筆；更早的來自控制台程序的紀錄，引擎重新啟動或離線也不中斷。記錄只含統計，不含 prompt 與輸出文字。",
   "footer.unsupported":
@@ -296,15 +297,13 @@ const requests = {
     "引擎累計計數器：這個引擎沒有提供（/debug 關閉，或此引擎不回報推測解碼計數）。",
   "archive.label": "在這個瀏覽器保存請求紀錄",
   "archive.help":
-    "引擎只在記憶體保留最近 {capacity} 筆，重新啟動就清空。開啟後，這個瀏覽器會另存已結束請求的數字紀錄（不含提示詞與回覆），最多 {rows} 筆、{days} 天；預設關閉。",
+    "也存在這個瀏覽器，最多 {rows} 筆、{days} 天。引擎沒有控制台程序時，重新啟動後仍看得到。",
   "archive.count": "另有 {n} 筆只在瀏覽器保存",
   "archive.export": "匯出目前列表 (JSON)",
   "archive.exportDisabled": "目前列表沒有可匯出的請求。",
   "archive.clear": "清除瀏覽器紀錄",
   "archive.unavailable":
     "這個瀏覽器不允許儲存（私密模式或已封鎖網站資料），紀錄不會保留。",
-  "archive.engineGap":
-    "控制台程序（與引擎分開執行）持續記錄已結束請求的數字，連引擎離線或重新啟動的時段也不中斷，所以這裡會列出你沒開著頁面時完成的請求。",
   "tile.activeAway": "引擎未回應",
   "list.restarted": "引擎於 {time} 重新啟動",
   "list.switched": "於 {time} 切換到另一個引擎",
@@ -333,12 +332,11 @@ const requests = {
   "debug.observe": "觀察模式",
   "debug.toggle": "顯示除錯資料",
   "debug.help":
-    "上為本頁顯示的值，下為引擎 /debug/requests 回報的值；兩者不一致會標紅。",
+    "斜線前是本頁顯示的值，後面是引擎 /debug/requests 回報的值；兩者不一致會標紅。",
   "debug.off":
     "引擎沒有開啟 /debug 路由（YUNSHU_DEBUG_ROUTES 或 yunshu serve --observe）。",
   "debug.failed": "無法讀取 /debug/requests。",
   "debug.emptyTitle": "沒有進行中的請求",
-  "debug.emptyBody": "請求進行時，這裡會並排顯示引擎與本頁的數值。",
   "debug.col.id": "請求",
   "debug.col.phase": "階段",
   "debug.col.prefill": "預填進度（token）",

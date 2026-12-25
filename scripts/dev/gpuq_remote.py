@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+import m3run_guard  # noqa: E402
 from gpuq_contention import job_lock  # noqa: E402
 from gpuq_process import proc_start  # noqa: E402
 
@@ -26,9 +27,7 @@ MODEL_ROOTS = host.MODEL_ROOTS
 M3_MODELS = frozenset(
     {
         "Qwen3.5-0.8B-MLX-bf16",
-        "Qwen3.5-2B-MLX-bf16",
         "Qwen3.5-9B-MLX-4bit",
-        "Qwen2.5-3B-Instruct-4bit",
         # one smallest checkpoint per modality, so speech / ASR / OCR / image generation /
         # embeddings are verified on a real server (user 2026-10-06), ~17 GB together
         "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
@@ -43,7 +42,9 @@ M3_MODELS = frozenset(
         # 3.3 GB 4-bit, so audio / image / video input and the Realtime voice cascade
         # (with the ASR + TTS above) run on a real server (user 2026-10-06). No speech-out
         # omni checkpoint is small enough: Qwen3-Omni is 20 GB and stays on the M5.
+        "gemma-4-e4b-it-4bit",
         "gemma-4-e2b-it-4bit",
+        "Llama-3.1-8B-Instruct-4bit",
         "whisper-large-v3-mlx",  # /v1/audio/translations: only Whisper translates (2.9 GB)
     }
 )
@@ -717,6 +718,14 @@ class Remote:
             index.unlink(missing_ok=True)
         self.check_space(models)
         for source, dest in models.items():
+            # the same model cache as m3run; rsync writes through the link at dest
+            real, link = m3run_guard.place_of(source, Path(source).name)
+            code = Path(m3run_guard.__file__).read_text()
+            args = [
+                "place", "--repo", self.repo, "--real", real, "--link", link,
+                "--incoming", str(dir_bytes(source)), "--limit", str(m3run_guard.limit_gib()), "--job", self.job["id"],
+            ]  # fmt: skip
+            self.call(self.ssh_cmd(shlex.join(["python3", "-c", code, *args])))
             self.sync(source + "/", self.host + ":" + dest + "/")
         for source, dest in input_files(
             self.job["cmd"], self.job["env"], self.repo
