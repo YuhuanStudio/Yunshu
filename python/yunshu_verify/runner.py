@@ -20,6 +20,28 @@ from .executors._heartbeat import heartbeat
 from .spec import Cell
 
 GREEN = ("PASS", "N/A", "EXCLUDED")
+# no FAIL and no PASS: nothing was measured, so nothing passed (every verdict of the tool that could say PASS says this instead)
+NOTHING = "NOTHING MEASURED"
+
+
+def tally(statuses: Sequence[str]) -> dict[str, int]:
+    """How many parts of a verdict ran (were judged), did not apply, were skipped (never ran), or broke before judging."""
+    of = {
+        "ran": ("PASS", "FAIL", "INCONCLUSIVE"),
+        "na": ("N/A",),
+        "skipped": ("NOT_RUN", "EXCLUDED", "WAIVED"),
+        "infra": ("INFRA",),
+    }
+    return {k: sum(s in v for s in statuses) for k, v in of.items()}
+
+
+def tally_line(statuses: Sequence[str], what: str = "cells") -> str:
+    t = tally(statuses)
+    return f"{what}: {t['ran']} ran, {t['na']} N/A, {t['skipped']} skipped" + (
+        f", {t['infra']} infra" if t["infra"] else ""
+    )
+
+
 DRIFT = 1.5  # a cell slower than est_s * DRIFT + SLACK_S is reported as budget drift
 SLACK_S = 2.0
 
@@ -82,7 +104,8 @@ def select(
 
 
 def verdict(statuses: list[str], sessions: Sequence[str] = ()) -> str:
-    """The run's verdict from its cell (and session) statuses; nothing ran is NOT_RUN, never PASS."""
+    """The run's verdict from its cell (and session) statuses; no cell at all is NOT_RUN, only N/A / excluded ones are
+    NOTHING MEASURED, never PASS."""
     allst = [
         *statuses,
         *("INFRA" for s in sessions if s != "done"),
@@ -92,7 +115,9 @@ def verdict(statuses: list[str], sessions: Sequence[str] = ()) -> str:
     for bad in ("FAIL", "INFRA", "INCONCLUSIVE", "NOT_RUN"):
         if bad in allst:
             return bad
-    return "PASS" if all(s in GREEN for s in statuses) else "INCONCLUSIVE"
+    if not all(s in GREEN for s in statuses):
+        return "INCONCLUSIVE"
+    return "PASS" if "PASS" in statuses else NOTHING
 
 
 PROCESS_SWAP_KINDS = (

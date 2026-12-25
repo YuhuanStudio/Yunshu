@@ -777,6 +777,7 @@
   "yunshu_verify/refequiv/worker.py:COUNT_STEPS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/refequiv/worker.py:TEXT": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/runner.py:DRIFT": "unreviewed: PM-SWEEP-411 baseline",
+  "yunshu_verify/runner.py:NOTHING": "B-589: the verdict word of a run that measured nothing; a label, not a tunable",
   "yunshu_verify/runner.py:PROCESS_SWAP_LIMIT_MIB": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/runner.py:SLACK_S": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/serverlaunch.py:POLL_S": "unreviewed: PM-SWEEP-411 baseline",

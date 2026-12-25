@@ -1,7 +1,7 @@
 """SPEC-36 data fetch (network + CPU only, no MLX): LibriSpeech test-clean (100 utterances + a >= 5 min concatenation)
 and FLEURS cmn_hans_cn test (100 utterances), as 16 kHz mono WAV + refs.jsonl, through the Hugging Face datasets-server.
 
-Usage: python s36_data.py OUT_DIR
+Usage: python fetch_asr_clips.py OUT_DIR
 """
 
 from __future__ import annotations

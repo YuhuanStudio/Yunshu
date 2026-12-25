@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .coverage import Report
+from .runner import tally_line
 
 WORST = ("FAIL", "INFRA", "INCONCLUSIVE", "NOT_RUN", "PASS", "N/A")
 
@@ -43,6 +44,7 @@ def summary(
     lines = [
         f"run {run_id}  tier={tier}  verdict={verdict}  wall={wall_s:.1f}s",
         "  " + "  ".join(f"{k}={v}" for k, v in sorted(counts.items())),
+        "  " + tally_line([c["status"] for c in cells]),
     ]
     for c in cells:
         if c["status"] not in ("PASS", "N/A"):
