@@ -914,6 +914,8 @@ def build_from_settings(
 
     url = engine_url or settings.get("YUNSHU_CONSOLE_ENGINE") or "http://127.0.0.1:8000"
     auto = url.strip().lower() == "auto"
+    from yunshu_engine import paths
+
     configured = None
     if auto:
         url = "http://127.0.0.1:8000"
@@ -960,6 +962,7 @@ def build_from_settings(
             ),
             port_source=listening_ports if every_port else None,
             skip_port=skip,
+            pin_file=paths.home() / "console-pinned-engine",
             default_url=url,
             token=collector,
             pause=pause,
