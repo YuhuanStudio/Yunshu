@@ -133,6 +133,9 @@ class ImageGenEngine(ModalityEngine):
     supports_transparency = False
     #: pictures an edit takes
     max_references = 1
+    #: what ``/v1/images/edits`` does with the prompt: "image_to_image" redraws the source (``denoise_strength``), it
+    #: does not follow an instruction; "instruction" edits what the prompt says
+    edit_mode = "image_to_image"
     supports_control = True
     supports_lora = True
     supports_streaming = True

@@ -2989,6 +2989,25 @@
       ]
     },
     {
+      "kind": "derived",
+      "path": "python/yunshu_engine/mflux_decode.py",
+      "repo": "https://github.com/mflux-community/mflux",
+      "clone": "reference/mflux",
+      "upstream_paths": [
+        "src/mflux/models/common/vae/block_decoder.py",
+        "src/mflux/models/qwen21/model/qwen21_vae/vae.py"
+      ],
+      "commit": "8a7fd0a486635f670ef90e02efe1c051ed3f133c",
+      "license": "MIT",
+      "local_changes": [
+        "the two decode walks with a pause between layers; the Qwen layers are computed in rows with a halo"
+      ],
+      "tests": [
+        "tests/unit/test_mflux_layer.py",
+        "tests/unit/test_mflux_layer_qwen.py"
+      ]
+    },
+    {
       "kind": "inspired",
       "path": "python/yunshu_engine/mflux_layer.py",
       "repo": "https://github.com/aigc-apps/VideoX-Fun",

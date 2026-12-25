@@ -199,6 +199,7 @@ class Qwen21ImageEngine(ImageGenEngine):
     supports_mask = True
     supports_transparency = True
     max_references = MAX_REFERENCES
+    edit_mode = "instruction"
     supports_control = True
     supports_lora = True
     control_family = "qwen"
@@ -378,7 +379,7 @@ class Qwen21ImageEngine(ImageGenEngine):
             else contextlib.nullcontext()
         )
         try:
-            # the decode in tiles above a megapixel: whole, 2048 px peaked at 98 GB and held a chat for 8 s
+            # the decode in parts above a megapixel: whole, 2048 px peaked at 98 GB and held a chat for 8 s
             with pauses, mflux_layer.large_decode(controlled or model, width, height):
                 generated = yield from drive_stepped(
                     _call, registry.register, _unregister

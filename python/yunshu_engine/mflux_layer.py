@@ -29,7 +29,7 @@ import mlx.nn as nn
 from mlx.utils import tree_flatten
 from PIL import Image
 
-from yunshu_engine import engagement
+from yunshu_engine import engagement, mflux_decode
 
 # -- the greenlet driver -------------------------------------------------------------------------------------
 
@@ -293,42 +293,18 @@ def apply_adapters(
 # -- Z-Image -------------------------------------------------------------------------------------------------
 
 
-#: above this the VAE decodes in tiles (and is run by mflux's plain decoder, which its block modes would ignore)
-TILE_ABOVE_PIXELS = 1024 * 1024
-#: overlap of two tiles in latent cells (mflux's unit: 8 cells are 64 px)
-TILE_OVERLAP = 8
-
-
-@contextlib.contextmanager
-def _tiling(model: Any, width: int, height: int) -> Iterator[None]:
-    """Tiled VAE decode for this picture when it is larger than a megapixel; the encode stays whole."""
-    if width * height <= TILE_ABOVE_PIXELS:
-        yield
-        return
-    from mflux.models.common.vae.block_decoder import VAEBlockDecoder
-    from mflux.models.common.vae.tiling_config import TilingConfig
-
-    mode = model.vae.__dict__.get(
-        "decode_mode", getattr(model.vae, "decode_mode", None)
-    )
-    before = model.tiling_config
-    model.tiling_config = TilingConfig(
-        vae_encode_tiled=False, vae_decode_overlap=TILE_OVERLAP
-    )
-    model.vae.decode_mode = VAEBlockDecoder.LEGACY
-    try:
-        yield
-    finally:
-        model.tiling_config = before
-        model.vae.decode_mode = mode
+#: above this the VAE decode runs in parts with pauses between them (the same picture: mflux_decode)
+DECODE_IN_PARTS_ABOVE_PIXELS = 1024 * 1024
 
 
 class _Vae:
     """This picture's view of a VAE, set on the one model object that draws it: the decode starts a slice of its own,
     and an encode is one too, or hands back what was encoded before the loop (``encoded``)."""
 
-    def __init__(self, real: Any, encoded: mx.array | None = None) -> None:
-        self.real, self.encoded = real, encoded
+    def __init__(
+        self, real: Any, encoded: mx.array | None = None, large: bool = False
+    ) -> None:
+        self.real, self.encoded, self.large = real, encoded, large
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.real, name)
@@ -343,7 +319,9 @@ class _Vae:
 
     def decode(self, latents: mx.array) -> mx.array:
         _switch_out("decode")
-        return self.real.decode(latents)  # type: ignore[no-any-return]
+        if not self.large:
+            return self.real.decode(latents)  # type: ignore[no-any-return]
+        return mflux_decode.in_parts(self.real, latents, SLICE_SECONDS, _pause_decode)
 
 
 #: a step longer than about a second is cut between its blocks: above this size the call is not compiled (a compiled
@@ -419,6 +397,11 @@ def _build_noted(module: Any, call: Callable[[], Any]) -> tuple[Any, list[Any]]:
 def _pause_between_blocks() -> None:
     engagement.count("image.block_pause")
     _switch_out("blocks")
+
+
+def _pause_decode() -> None:
+    engagement.count("image.decode_pause")
+    _switch_out("decode")
 
 
 def _evaluate_in_slices(sink: list[Any]) -> None:
@@ -748,7 +731,6 @@ def zimage_control_steps(
                 return out
 
         with (
-            _tiling(controlled, width, height),
             _refiner_hints(transformer, branch, scale)
             if branch.control_noise_refiner is not None
             else contextlib.nullcontext(),
@@ -756,7 +738,13 @@ def zimage_control_steps(
             _method(controlled, "transformer", _Sliced(transformer)),
             _method(controlled, "tokenizers", tokenizers),
             _method(controlled, "text_encoder", text_encoder),
-            _method(controlled, "vae", _Vae(controlled.vae)),
+            _method(
+                controlled,
+                "vae",
+                _Vae(
+                    controlled.vae, large=width * height > DECODE_IN_PARTS_ABOVE_PIXELS
+                ),
+            ),
             _callbacks(controlled.callbacks, _StepPause(on_step)),
         ):
             generated = yield from drive(call)
@@ -855,7 +843,6 @@ def zimage_steps(
             )
 
         with (
-            _tiling(model, width, height),
             _method(model, "_encode_prompts", lambda **_kw: encoded),
             _method(
                 model,
@@ -864,8 +851,12 @@ def zimage_steps(
                     model._predict, width * height > SLICE_ABOVE_PIXELS
                 ),
             ),
-            # every part of a decode goes through this picture's view of the VAE: a slice of its own per tile
-            _method(model, "vae", _Vae(model.vae, clean)),
+            # the decode goes through this picture's view of the VAE: a slice of its own, in parts when large
+            _method(
+                model,
+                "vae",
+                _Vae(model.vae, clean, width * height > DECODE_IN_PARTS_ABOVE_PIXELS),
+            ),
             _callbacks(model.callbacks, *blend, _StepPause(on_step)),
         ):
             generated = yield from drive(call)
@@ -883,10 +874,9 @@ def zimage_steps(
 
 @contextlib.contextmanager
 def large_decode(model: Any, width: int, height: int) -> Iterator[None]:
-    """For a picture above a megapixel on a model whose own call decodes it: the VAE decode in tiles, each a slice."""
-    with _tiling(model, width, height):
-        if width * height > TILE_ABOVE_PIXELS:
-            with _method(model, "vae", _Vae(model.vae)):
-                yield
-        else:
-            yield
+    """For a picture above a megapixel on a model whose own call decodes it: the VAE decode in parts, with pauses."""
+    if width * height <= DECODE_IN_PARTS_ABOVE_PIXELS:
+        yield
+        return
+    with _method(model, "vae", _Vae(model.vae, large=True)):
+        yield

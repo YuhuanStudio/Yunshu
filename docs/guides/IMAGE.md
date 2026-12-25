@@ -27,22 +27,26 @@ packing is refused at load with the name to pull instead.
 
 **Sizes.** A side is at most 2048 px (the model card's range is 512 x 512 to 2048 x 2048; far beyond it the picture
 is mostly noise); a larger request is a `400`. At 2048 px a denoise step is cut between its blocks and the decode between
-its tiles, so a chat beside it waits under a second; one such picture takes about 33 s on an M5 Max (8-bit, 4 steps),
+its layers, so a chat beside it waits under a second; one such picture takes about 33 s on an M5 Max (8-bit, 4 steps),
 6 s at 1024 px.
 
 Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
 
-- **Image to image**: `/v1/images/edits` (and `/variations`) start from the source picture; `denoise_strength` sets how far
-  the result moves from it (0 keeps it, 1 ignores it). As ComfyUI's `denoise`: the steps you ask for all run, on the tail
-  of a schedule of `steps / strength` steps. Turbo is distilled to settle style and layout in its first steps, so
-  restyling a photograph needs a strength near 1; an edit model or ControlNet keeps the layout better.
+- **Image to image, not instructions**: Z-Image-Turbo is a text-to-image model. `/v1/images/edits` (and `/variations`)
+  redraw the source picture under the prompt: composition and colours stay, so "paint the house blue" leaves a red house
+  red. Describe the whole picture you want, send a `mask` to change one area, or use Qwen-Image-2.1 to edit by
+  instruction (the model card's `edit_mode` says which a model does). `denoise_strength` sets how far the result moves
+  (0 keeps the source, 1 ignores it; edits default 0.6). As ComfyUI's `denoise`: the steps you ask for all run, on the
+  tail of a schedule of `steps / strength` steps.
 - **Inpainting**: send `mask` to `/v1/images/edits`, a PNG the size of the image whose **transparent** areas are painted
   anew from the prompt (the OpenAI convention); the rest of the picture is kept pixel for pixel. A partly transparent
   pixel blends. A mask without transparency, or of another size, is a `400`.
 - **ControlNet**: put a `*controlnet*.safetensors` file (Z-Image-Turbo-Fun-Controlnet-Union) in the models directory (or
-  its `controlnet/` subfolder) and send `control_image` to `/v1/images/generations`. The image is used as it is: draw or
-  preprocess the control map (edges, depth, pose) yourself. `control_scale` defaults to 0.9 (the official Turbo example of
-  these weights; the model card names 0.65 to 1.00). 0.5 to 0.7 follows the prompt more closely.
+  its `controlnet/` subfolder) and send `control_image` to `/v1/images/generations`. The image is used as it is, and the
+  model expects a control map, not a picture: an edge or depth map, **white on black** (or pose). Make it yourself;
+  Yunshu runs no preprocessor. A dark drawing on a light ground comes back nearly copied. `control_scale` defaults to
+  0.9 (the official Turbo example of these weights; the model card names 0.65 to 1.00). 0.5 to 0.7 follows the prompt
+  more closely.
 - **LoRA and LoKr**: put the `.safetensors` in the models directory or its `loras/` subfolder and name it in the prompt,
   `<lora:NAME:0.8>`, several times to stack. kohya / ComfyUI, PEFT / diffusers and LyCORIS LoKr key names are read.
   A name that matches no file, or a file that does not fit this model (every module has to match; text-encoder weights,
@@ -59,8 +63,8 @@ instruction editing. The model code is mflux's (`mflux.models.qwen21`, MIT): `uv
 stepping (one engine task per denoise step, so a decode round of the main LLM runs between two steps), cancellation at a
 step boundary, the engine lifecycle and the HTTP contract. See "Backend decision" below.
 
-Above 1 megapixel a step also pauses between transformer blocks and the VAE decodes in tiles, so a chat beside a
-2048 px picture stops for under a second (M5 Max, 8-bit Turbo: longest stop 0.8 s, peak memory 29 GB).
+Above 1 megapixel a step also pauses between transformer blocks and the VAE decodes in parts, with the same pixels as
+a whole decode, so a chat beside a 2048 px picture keeps answering.
 
 ```bash
 # text to image

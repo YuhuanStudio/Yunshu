@@ -40,9 +40,11 @@ from mflux.models.qwen21.variants.edit.qwen_image_21_edit import (  # noqa: E402
     QwenImage21Edit,
 )
 
-from yunshu_engine import engagement, mflux_layer  # noqa: E402
+from yunshu_engine import engagement, mflux_decode, mflux_layer  # noqa: E402
 from yunshu_engine.qwen21_image_engine import (  # noqa: E402
     Qwen21ImageEngine,
+    encode_png,
+    guidance_args,
     share_components,
 )
 
@@ -202,10 +204,98 @@ def test_an_adapter_changes_the_picture_and_is_taken_off(engine, tmp_path, kind)
 
 
 @pytest.mark.parametrize("control", [False, True])
-def test_a_large_picture_is_decoded_in_tiles(engine, monkeypatch, control):
-    monkeypatch.setattr(mflux_layer, "TILE_ABOVE_PIXELS", 0)
+def test_a_large_picture_is_decoded_in_parts(engine, monkeypatch, control):
+    monkeypatch.setattr(mflux_layer, "DECODE_IN_PARTS_ABOVE_PIXELS", 0)
     vae = engine._model.vae
     _, yields = _run(engine, control=control)
     assert "decode" in yields
     assert engine._model.vae is vae and engine._model.tiling_config is None
     assert "vae" not in engine._model.__dict__
+
+
+def test_parts_of_the_qwen_decode_are_the_whole_decode(engine, monkeypatch):
+    """With the real number of layers and rows cut small: each layer's halo is what keeps it the same."""
+    monkeypatch.setattr(mflux_decode, "ROWS", 3)
+    vae = engine._model.vae
+    latents = mx.random.normal((1, 64, 1, 11, 7)) * 0.3
+    pauses = []
+    parts = mflux_decode.in_parts(vae, latents, 0.0, lambda: pauses.append(1))
+    whole = vae.decode(latents)
+    assert parts.shape == whole.shape
+    # float32 rounding of convolutions over another number of rows, nothing else
+    assert mx.allclose(parts, whole, rtol=0, atol=1e-5)
+    assert len(pauses) > 20
+
+
+def _served(engine, extra, references=()):
+    gen = engine._steps(
+        prompt="a fox",
+        width=SIZE,
+        height=SIZE,
+        num_inference_steps=3,
+        seed=3,
+        references=list(references),
+        transparent=False,
+        loras=[],
+        extra=dict(extra),
+    )
+    while True:
+        try:
+            next(gen)
+        except StopIteration as stop:
+            return stop.value
+
+
+def _own(engine, **kw):
+    """mflux's own call for the same request."""
+    out = engine._model.generate_image(
+        seed=3,
+        prompt="a fox",
+        num_inference_steps=3,
+        width=SIZE,
+        height=SIZE,
+        **kw,
+    )
+    return encode_png(out.image, transparent=False)
+
+
+@pytest.fixture
+def two_prompts(engine, monkeypatch):
+    """A negative prompt the model has "encoded" too."""
+    cache = engine._model.prompt_cache
+    embeds, mask = cache["a fox"]
+    monkeypatch.setitem(cache, "a tree", (-embeds, mask))
+
+
+def test_the_served_picture_is_mflux_own_call(engine):
+    assert _served(engine, {}) == _own(engine)
+
+
+def test_guidance_reaches_the_model(engine, two_prompts):
+    asked = guidance_args(3.0, "a tree")
+    guided = _served(engine, asked)
+    assert guided == _own(engine, guidance=3.0, negative_prompt="a tree")
+    assert guided != _served(engine, {})
+
+
+def test_image_to_image_follows_the_strength(engine, monkeypatch):
+    model = engine._model
+    monkeypatch.setattr(
+        model.processor.image_processor,
+        "size",
+        {"shortest_edge": 0, "longest_edge": 10**9},
+    )
+    # a prompt with one picture: its slots are a quarter of its latent cells (1024 px: 64 x 64)
+    slots = mx.concatenate(
+        [mx.zeros((1, 5), dtype=mx.int32), mx.ones((1, 1024), dtype=mx.int32)], axis=1
+    )
+    embeds = model.prompt_cache["a fox"][0]
+    monkeypatch.setitem(
+        model.__dict__,
+        "_encode_prompt",
+        lambda prompt, images: (embeds, slots),
+    )
+    source = Image.new("RGBA", (SIZE, SIZE), (200, 30, 90, 255))
+    low = _served(engine, {"strength": 0.4}, [source])
+    assert low == _own(engine, image_paths=[source], strength=0.4)
+    assert low != _served(engine, {"strength": 1.0}, [source])

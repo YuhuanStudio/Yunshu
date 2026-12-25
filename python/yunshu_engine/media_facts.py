@@ -50,7 +50,10 @@ def _picture(path: Path) -> dict:
         "n": _range(1, 10, default=1),
         "num_inference_steps": _range(1, 100, default=engine.default_steps),
         "seed": _BOOL,
-        "output_format": _enum(["png"]),
+        "output_format": _enum(["png", "jpeg", "webp"], default="png"),
+        "output_compression": _range(0, 100, default=100),  # jpeg and webp
+        "quality": _enum(["auto", "low", "medium", "high"], default="auto"),
+        "stream": _BOOL,
         "background": _enum(
             ["auto", "opaque", "transparent"]
             if engine.supports_transparency
@@ -58,7 +61,10 @@ def _picture(path: Path) -> dict:
         ),
         # pictures /v1/images/edits takes
         "input_references": _range(1, engine.max_references),
+        "edit_mode": _enum([engine.edit_mode]),
     }
+    if engine.edit_mode == "image_to_image":
+        out["denoise_strength"] = _range(0, 1, default=0.6)
     if engine.supports_mask:
         out["mask"] = _BOOL
     if engine.supports_guidance:
@@ -76,7 +82,7 @@ def _picture(path: Path) -> dict:
     if engine.supports_lora:
         out["lora"] = _BOOL  # <lora:name:weight> in the prompt
     if engine.supports_streaming:
-        out["stream"] = _BOOL  # /v1/images/generations/stream
+        out["partial_images"] = _range(0, 3, default=0)
     return out
 
 

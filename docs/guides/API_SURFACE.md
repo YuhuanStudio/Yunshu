@@ -468,6 +468,25 @@ with `mode` and `supported_endpoints`; [litellm 1.115.1](https://github.com/Berr
 (reads `model_type`) or LM Studio (`/api/v0/models`); for pictures in Open WebUI, an OpenAI image connection (it asks
 `/model/info`).
 
+OpenAI's media fields. A field takes effect or is a `400` that names it; only the caller's identifier (`user`,
+`safety_identifier`) is accepted and unused.
+
+| Field | What happens |
+|---|---|
+| images `output_format` `png` / `jpeg` / `webp`, `output_compression` 0-100 | converted; compression is the encoder's quality, jpeg and webp only |
+| images `quality` | when no `num_inference_steps` is given: `low` half the model's steps, `medium` / `auto` its own, `high` 1.5x, `xhigh` / `max` 2x |
+| images `stream`, `partial_images` 0-3 | `image_generation.*` / `image_edit.*` events; partial pictures only from a model that decodes previews (fewer may come); one picture per stream |
+| images `size: auto` | generations 1024x1024; edits the source picture's size on the 64 px grid |
+| images `background: transparent` | only a model with an alpha channel |
+| images `moderation` `auto` / `low` | accepted: nothing is filtered |
+| images `style`, `input_fidelity`, `complexity`, `frame_*`, `markup`, `svg`, more pictures than the model takes | `400` |
+| speech `instructions` (also mlx-audio's `instruct`) | the voice description, for models that take one |
+| speech `stream_format: sse` | `speech.audio.delta` / `speech.audio.done` as the model makes the audio: Qwen3-TTS, Orpheus, CSM and Drama-3 (Fish) send a piece every `YUNSHU_TTS_STREAM_INTERVAL`, other models one per text segment; in the `response_format` asked for |
+| transcriptions `chunking_strategy: auto` | what happens to every file; a VAD object, `include`, `known_speaker_*` are `400` |
+| rerank `max_tokens_per_doc` | each document cut to that many tokens |
+| rerank `rank_fields` | the named fields of object documents, joined, are ranked |
+| rerank `priority`, embeddings `user` | accepted, changes nothing |
+
 Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 `types/model.py`](https://github.com/openai/openai-python);
 Anthropic [anthropic-sdk-python 2.20.0 `types/model_info.py`](https://github.com/anthropics/anthropic-sdk-python);
 OpenRouter [models API](https://openrouter.ai/docs/guides/overview/models) and
@@ -604,7 +623,7 @@ Request fields beyond the specs, implemented on the route named:
 | Route | Fields |
 |---|---|
 | `POST /v1/audio/speech`, `/v1/audio/speech/stream` | `instruct` (voice description for VoiceDesign models), `repetition_penalty` (0 - 2, default 1.0), `top_k` (50), `top_p` (0.95), `max_tokens` (4096), `ref_audio` / `ref_text` (voice cloning), `language`, `seed`, `segment_size` (50 - 2000 characters, default 300: long input is synthesised in segments) |
-| `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.8), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), inline `<lora:name:weight>` in the prompt |
+| `POST /v1/images/generations`, `/edits`, `/variations` | `num_inference_steps` (1 - 100, default 4), `seed`, `denoise_strength` (edits / variations, 0 - 1, default 0.6 for edits, image-to-image models only; see the Images guide), `preview_interval` (generations: decode a preview every N steps, 0 = off), `control_image` / `control_scale` (0 - 2, default 0.8; ControlNet), inline `<lora:name:weight>` in the prompt |
 | `POST /v1/score` | `scoring_type` (`cosine` default, `dot`, `euclidean`), `use_activation`, `instruction` |
 | `POST /detokenize` | `skip_special_tokens` (default true) |
 | `POST /v1/omni/speech/stream` | `thinker_max_new_tokens` (0 - 512), `history` (earlier text turns), `temperature` / `top_p` / `top_k` / `min_p` / `seed` (the Thinker row's sampler; greedy when absent) |

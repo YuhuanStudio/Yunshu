@@ -455,29 +455,6 @@ def test_word_weights_reach_the_control_picture(model, tmp_path):
     assert run("a (red:1.0) fox") == run("a red fox") != run("a (red:1.6) fox")
 
 
-def test_a_large_picture_is_decoded_in_tiles_and_the_setting_is_put_back(
-    model, monkeypatch
-):
-    monkeypatch.setattr(layer, "TILE_ABOVE_PIXELS", SIZE * SIZE - 1)
-    from mflux.models.common.vae.block_decoder import VAEBlockDecoder
-
-    # as mflux's loader leaves it: a block mode, which ignores tiling
-    monkeypatch.setattr(
-        model.vae, "decode_mode", VAEBlockDecoder.LOW_MEMORY, raising=False
-    )
-    with layer._tiling(model, SIZE, SIZE):
-        assert (
-            model.tiling_config is not None
-            and model.tiling_config.vae_encode_tiled is False
-        )
-        assert model.vae.decode_mode == VAEBlockDecoder.LEGACY
-    assert (
-        model.tiling_config is None
-        and model.vae.decode_mode == VAEBlockDecoder.LOW_MEMORY
-    )
-    assert _run(model)[0].size == (SIZE, SIZE)
-
-
 def test_a_step_cut_between_blocks_makes_the_same_picture(model, tmp_path, monkeypatch):
     plain = _run(model)[0].tobytes()
     lines = Image.new("RGB", (SIZE, SIZE), 0)
@@ -608,3 +585,19 @@ def test_mflux_adds_no_refiner_hints_of_its_own(model, tmp_path):
         "mflux now changes the picture tokens after its noise refiner, likely the ControlNet's refiner hints: "
         "drop mflux_layer._refiner_hints (and its vendor.json entry) before raising the mflux pin"
     )
+
+
+def test_a_large_decode_in_parts_is_the_picture_of_the_whole_decode(model, monkeypatch):
+    from mflux.models.common.vae.block_decoder import VAEBlockDecoder
+
+    from yunshu_engine import mflux_decode
+
+    monkeypatch.setattr(VAEBlockDecoder, "STRIP_ROWS", 4)
+    latents = mx.random.normal((1, 16, 16, 12)).astype(mx.bfloat16)
+    pauses = []
+    parts = mflux_decode.in_parts(model.vae, latents, 0.0, lambda: pauses.append(1))
+    whole = VAEBlockDecoder.decode(
+        model.vae, latents, strips=True, resnet_norm_fp32=False
+    )[:, :, None]
+    assert mx.array_equal(parts, whole)
+    assert len(pauses) > 10
