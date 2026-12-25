@@ -83,7 +83,7 @@ beside it.
 
 ### Performance
 
-- A photo reaches its first token sooner on the models whose vision tower has heads of width 72 (Qwen4, Qwen3.8-27B): the server now calls the attention at the width its kernel is built for.
+- A photo reaches its first token much sooner on models whose vision tower has heads of width 72 or 80 (Qwen4, Qwen3.8-27B, Qwen2.5-VL and others): on an M5 Max a 3200x2400 picture went from 13.4 to 7.6 s on Qwen4-35B and from 18.0 to 13.0 s on Qwen3.8-27B, a 1632x1248 one from 1.41 to 0.99 s and 2.83 to 2.42 s.
 
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
@@ -156,7 +156,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 - The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 - `yunshu console --engine auto` no longer follows an engine that a test job started with a cleaned environment; it asked for an admin key there and refused the right one.
-- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
+- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
