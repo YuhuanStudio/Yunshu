@@ -22,8 +22,7 @@ def is_safe_image_url(url: str) -> bool:
         return True
     _SAFE_SCHEMES = ("http", "https", "data")
     url_stripped = url.strip()
-    url_lower = url_stripped.lower()
-    if url_lower.startswith("data:"):
+    if url_stripped[:5].lower() == "data:":
         return True  # data: URLs are inline, no network fetch
     from urllib.parse import urlparse
 

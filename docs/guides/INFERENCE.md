@@ -105,7 +105,8 @@ KV and prefill workspace; `YUNSHU_APC_RESERVE_GB` overrides). On GLM-5.3 oQ2e th
 A request whose prompt is exactly a prompt the cache already holds to its end (a client re-sending the same
 request, an agent retry) skips the last prefill position too: the cache keeps that prompt end's logits and
 recurrent state and hands them out (prompt-end replay; `tests/unit/test_round_driver_apc.py` asserts the replayed
-run equals the cold one). Measured on
+run equals the cold one). Only the packed Qwen3.5 family does this: its prefill gives the same numbers whichever way
+a prompt is cut; Qwen4 and Flash-Next compute the last position again. Measured on
 Qwen3.8-27B oQ4e-mtp + DFlash2: warm TTFT 1K 0.093 -> 0.011 s, 32K 0.166 -> 0.044 s, 128K 0.570 -> 0.275 s
 (at 128K the remaining time is the cache restore). The stored entries are dropped by the idle memory trim.
 
@@ -175,10 +176,11 @@ grid and a hit equals a cold run at those cuts. Cold outputs may differ from
 `YUNSHU_PREFILL_MATMUL`, `YUNSHU_PREFILL_GDN`, `YUNSHU_PREFILL_ATTENTION`.
 
 Idle keep-warm: after a request a 1 Hz heartbeat (a tiny matmul touching no model array) keeps
-Metal keeping the weights resident for up to 30 s. Without it Metal stops keeping the weights
+Metal keeping the weights resident: for 30 s, and for as long after that as the Mac has room (no memory pressure, no swap
+growth, the memory kept for macOS really free). Without it Metal stops keeping the weights
 resident after about 2 s and the next request re-pins them (measured 2026-12-16: a follow-up after
 1 s+ idle costs 0.40 s TTFT without the raised wired-memory limit, 0.066 s with it). The raised
-limit is held by generation — every model generates under it and the idle trim gives it back; the
+limit is held by generation — every model generates under it, and it is given back when the Mac lacks room; the
 heartbeat never raises it, because a request arriving inside the raise would wait for admission
 (100-260 ms measured, 2026-12-16). SSD restore reads checkpoints with MLX's native safetensors
 reader.

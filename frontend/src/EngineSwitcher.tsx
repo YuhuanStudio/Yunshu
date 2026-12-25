@@ -1,3 +1,4 @@
+import { AdminKeyButton } from "./AdminKeyButton";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@yuhuanowo/yunui";
 import { StatusIslandCard } from "@yuhuanowo/yunui/patterns";
@@ -160,7 +161,13 @@ export function EngineSwitcher({
 }
 
 /** Shown when the console may not list engines with this credential: not the same as having none. */
-export function EnginesDenied({ unread = false }: { unread?: boolean }) {
+export function EnginesDenied({
+  unread = false,
+  baseUrl,
+}: {
+  unread?: boolean;
+  baseUrl: string;
+}) {
   return (
     <StatusIslandCard
       title={t("shell.engines.title")}
@@ -169,6 +176,7 @@ export function EnginesDenied({ unread = false }: { unread?: boolean }) {
       <div className="text-[13px] text-muted-foreground" role="status">
         {unread ? t("shell.engines.unread") : t("shell.engines.denied")}
       </div>
+      {!unread && <AdminKeyButton baseUrl={baseUrl} />}
     </StatusIslandCard>
   );
 }

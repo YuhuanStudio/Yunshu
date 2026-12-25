@@ -101,6 +101,7 @@ OPS = {
     "absent": lambda got, want: (got is MISSING) is bool(want),
     "joined_matches": lambda got, want: isinstance(got, list)
     and re.search(want, "".join(map(_text, got))) is not None,
+    "json_valid": lambda got, want: _json_valid(got, want),
     "all_null": lambda got, want: isinstance(got, list) and all(x is None for x in got) is bool(want),
     "null_except_last": lambda got, want: isinstance(got, list) and bool(got)
     and (all(x is None for x in got[:-1]) and got[-1] is not None) is bool(want),
@@ -235,6 +236,20 @@ def validate(exp: dict, where: str) -> None:
             re.compile(exp["matches"])
         except re.error as exc:
             raise ValueError(f"{where}: bad regular expression: {exc}") from exc
+
+
+def _json_valid(got: Any, schema: dict) -> bool:
+    """``got`` (a value, a JSON text, or the pieces of one as a stream sends them) is valid against ``schema``."""
+    from .executors.quality_eval import schema_problems
+
+    if isinstance(got, list):
+        got = _pieces(got)
+    if isinstance(got, str):
+        try:
+            got = json.loads(got)
+        except ValueError:
+            return False
+    return not schema_problems(got, schema)
 
 
 def _pieces(v) -> str:

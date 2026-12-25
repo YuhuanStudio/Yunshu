@@ -8,12 +8,12 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import gc
-import time
 import weakref
 
 import pytest
 
 from tests.support.cpu_models import qwen_vocab_gguf
+from tests.support.still_alive import alive_ids, alive_text, soon_gone
 from tests.unit.test_cpu_gateway_hybrid_e2e import (  # noqa: F401
     WARM,
     model_dir,
@@ -117,58 +117,168 @@ def test_whether_the_client_left_is_still_known_afterwards(leave):
 # ── the whole gateway ──────────────────────────────────────────────────────────────────────
 
 
-def _alive_with(mark: str) -> list[str]:
-    """What still holds a string or bytes with ``mark``. The collector does not list a dict that has only strings in it, so
-    those are entered from what refers to them."""
-    gc.collect()
-    found, seen, todo = [], set(), [(o, "") for o in gc.get_objects()]
-    while todo:
-        o, by = todo.pop()
-        if isinstance(o, (str, bytes, bytearray)):
-            if (
-                len(o) > len(mark)
-                and (mark if isinstance(o, str) else mark.encode()) in o
-            ):
-                found.append(f"{by}: {type(o).__name__} of {len(o)}")
-        elif id(o) not in seen:
-            seen.add(id(o))
-            todo += [
-                (r, type(o).__name__)
-                for r in gc.get_referents(o)
-                if isinstance(r, (str, bytes, bytearray)) or not gc.is_tracked(r)
-            ]
-    return found
-
-
 @pytest.mark.skipif(qwen_vocab_gguf() is None, reason="no tokenizer to build from")
 @pytest.mark.parametrize("store", [None, "off"])
 @pytest.mark.parametrize("path", ["chat/completions", "messages", "responses"])
-def test_nothing_of_a_finished_request_stays_in_the_server(model_dir, path, store):
+def test_nothing_of_a_finished_request_stays_in_the_server(
+    model_dir, path, store, monkeypatch
+):
     """Its text was kept in the engine for up to 256 requests by a coordinator nobody read (B-587)."""
     from tests.support.cpu_serve import serve
+    from yunshu_engine import memory_admission
+
+    # a busy test machine is short of memory and refuses requests, rightly: here it has room
+    room = memory_admission.HostMemory(1 << 40, 1 << 40, 0)
+    monkeypatch.setattr(memory_admission.HostAdmission, "host", lambda _: room)
 
     mark = "zq" + path[:3] + "body"
     headers = {} if store is None else {"X-Yunshu-Cache-Store": store}
 
     def body(text):
         if path == "responses":
-            return {"model": "x", "max_output_tokens": 4, "store": False, "input": text}
+            # with the header it need not say that it is not to be stored
+            named = {} if store else {"store": False}
+            tool = {"type": "function", "name": "f", "description": f"{mark} tool"}
+            return {
+                "model": "x",
+                "max_output_tokens": 4,
+                "input": text,
+                "instructions": f"{mark} system",
+                "tools": [tool],
+                **named,
+            }
         return {
             "model": "x",
             "max_tokens": 4,
             "messages": [{"role": "user", "content": text}],
         }
 
-    with serve(model_dir, **WARM) as (client, _engine):
-        text = "word and more " * 300
+    with serve(model_dir, **WARM) as (client, engine):
+        text = "word and more " * 20
+        # numbers that no other prompt has in this order
+        text += " ".join(str(7919 * k % 9973) for k in range(60))
         for k in range(3):
             reply = client.post(
                 f"/v1/{path}", json=body(f"{mark} {k} {text}"), headers=headers
             )
             assert reply.status_code == 200, reply.text[:300]
         del reply
-        for _ in range(40):  # the last step of the request may still be ending
-            if not (left := _alive_with(mark)):
-                break
-            time.sleep(0.05)
-        assert left == []
+        numbers = engine._tokenizer.encode(text[-200:], add_special_tokens=False)[8:72]
+        assert len(numbers) == 64
+        if store is None:
+            # an ordinary prompt leaves its ids in the prefix cache and its text in the token-prefix cache, and nowhere else
+            assert alive_ids(numbers), "the search finds what is there"
+            engine._text_prompt_cache.clear()
+        assert soon_gone(lambda: alive_text(mark)) == []
+        if store == "off":
+            assert soon_gone(lambda: alive_ids(numbers)) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "draft"),
+    [
+        ("Qwen3.5-0.8B-MLX-bf16", "mtp"),
+        ("Qwen3.5-0.8B-MLX-bf16", "off"),
+        ("tiny/qwen4_moe", "mtp"),
+    ],
+)
+def test_nothing_of_an_opted_out_request_stays_in_the_engine_of_a_real_model(
+    name, draft, monkeypatch
+):
+    """The packed Qwen3.5 layer and the Qwen4 one keep other things between steps than the generic one above."""
+    import threading
+
+    from tests.unit.test_background_pause_real_model import _checkpoint
+    from yunshu_engine import memory_admission
+    from yunshu_engine.engine import Engine
+
+    model = _checkpoint(name)
+    if model is None:
+        pytest.skip(f"{name} is not installed")
+    room = memory_admission.HostMemory(1 << 40, 1 << 40, 0)
+    monkeypatch.setattr(memory_admission.HostAdmission, "host", lambda _: room)
+    monkeypatch.setenv("YUNSHU_DRAFT", draft)
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    mark = "zq" + "engine"  # not in one piece: the source of this test is in memory too
+    text = "word and more " * 100
+    text += " ".join(str(7919 * k % 9973) for k in range(60))
+
+    async def ask(engine, k, keep):
+        event = threading.Event()
+        event.cache_store = keep  # type: ignore[attr-defined]
+        stream = engine.generate_stream(
+            messages=[{"role": "user", "content": f"{mark} {k} {text}"}],
+            cancel_event=event,
+            max_tokens=12,
+            temperature=0.0,
+        )
+        assert [o async for o in stream]
+
+    async def main():
+        engine = Engine(str(model))
+        await engine.start()
+        try:
+            numbers = engine._tokenizer.encode(text[-200:], add_special_tokens=False)
+            numbers = numbers[8:72]
+            for k in range(2):
+                await ask(engine, k, False)
+            await asyncio.sleep(0.2)
+            assert soon_gone(lambda: alive_text(mark)) == []
+            assert soon_gone(lambda: alive_ids(numbers)) == []
+            await ask(engine, 2, True)
+            assert alive_ids(numbers), "the search finds what is there"
+        finally:
+            await engine.stop()
+
+    asyncio.run(main())
+
+
+def test_what_a_request_gave_away_is_emptied_with_it_and_not_before():
+    """A background response runs on after the request that started it: with a dict, and a scope, of its own."""
+    from yunshu_engine.serving.lease_scope import clear_with_request, lease_scope
+
+    first, second = {"instructions": "a"}, {"instructions": "b"}
+    clear_with_request({"no": "request"})  # nothing to wait for
+    with lease_scope() as outer:
+        clear_with_request(first)
+        with lease_scope():
+            clear_with_request(second)
+            assert first and second
+        assert first and not second
+    assert not first and not outer.held
+    with lease_scope() as scope:
+        pass
+    assert scope.closed and not scope.held
+
+
+def test_the_pdfs_of_a_background_response_outlive_its_request(monkeypatch):
+    import base64
+
+    from yunshu_engine.serving.lease_scope import lease_scope
+    from yunshu_gateway.wire.parsers import responses_messages as rm
+
+    read = []
+    monkeypatch.setattr(
+        rm, "_pdf_input_text", lambda name, raw: read.append(name) or "text of it"
+    )
+    data = "data:application/pdf;base64," + base64.b64encode(b"%PDF").decode()
+    block = {"type": "input_file", "filename": "a.pdf", "file_data": data}
+
+    async def main():
+        with lease_scope():
+            await rm.extract_input_files([block])
+
+            async def runner():
+                with lease_scope():
+                    await rm.extract_input_files([block])
+                    await asyncio.sleep(0.05)  # the request has ended by now
+                    return rm.input_file_text(block)
+
+            job = asyncio.create_task(runner())
+            await asyncio.sleep(0)
+        assert not rm._PARSED.get()
+        return await job
+
+    assert asyncio.run(main()) == "text of it"
+    assert read == ["a.pdf"]

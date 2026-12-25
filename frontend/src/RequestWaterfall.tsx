@@ -148,6 +148,7 @@ export function Waterfall({
       </p>
       {end > 0 ? (
         <TraceTimeline
+          className="request-trace"
           label={t("requests.waterfall.label", { id: requestId })}
           tracks={latency.spans.map((s) => ({
             id: s.id,

@@ -1,11 +1,12 @@
 from types import SimpleNamespace
 
+from yunshu_engine.batch_runner import RunStats
 from yunshu_gateway.x_yunshu import RequestInfo, live_decode_rate
 
 
 def _info(generated, t_first=0.0, t_last=100.0):
     info = RequestInfo(request_id="r", method="POST", path="/v1/chat/completions")
-    st = SimpleNamespace(generated=generated, t_first=t_first or 0.001, t_last=t_last)
+    st = RunStats(generated=generated, t_first=t_first or 0.001, t_last=t_last)
     info.gen = SimpleNamespace(stats=st)
     return info
 

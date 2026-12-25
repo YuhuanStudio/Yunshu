@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   answerKeyRequest,
+  adminKeyEpoch,
   forgetAdminKeys,
   isAdminWrite,
   keepMadeKey,
@@ -9,6 +10,8 @@ import {
   signOutAdminKeys,
   withAdminKey,
 } from "../src/admin-key.ts";
+import { refusalKind } from "../src/refusal-kind.ts";
+import { requestAdminKey } from "../src/request-admin-key.ts";
 
 const conn = { baseUrl: "http://x.test", token: "infer" };
 const refuse = () => Object.assign(new Error("no"), { status: 403 });
@@ -25,10 +28,10 @@ test("a refused change asks for a key and is sent again with it", async () => {
   const sent: string[] = [];
   const result = withAdminKey(conn, true, server(sent));
   await tick();
-  assert.equal(pendingKeyRequest()?.failed, false);
+  assert.equal(pendingKeyRequest()?.refusal?.retry, false);
   answerKeyRequest("wrong");
   await tick();
-  assert.equal(pendingKeyRequest()?.failed, true);
+  assert.equal(pendingKeyRequest()?.refusal?.retry, true);
   answerKeyRequest("admin");
   assert.equal(await result, "done");
   assert.deepEqual(sent, ["infer", "wrong", "admin"]);
@@ -95,7 +98,7 @@ test("signing out drops every kept key", async () => {
   const again: string[] = [];
   const asked = withAdminKey(conn, true, server(again));
   await tick();
-  assert.equal(pendingKeyRequest()?.failed, false);
+  assert.equal(pendingKeyRequest()?.refusal?.retry, false);
   answerKeyRequest(null);
   await assert.rejects(asked);
   assert.deepEqual(again, ["infer"]);
@@ -123,4 +126,122 @@ test("an admin key just made here is not asked for", async () => {
   assert.equal(await withAdminKey(conn, true, server(sent)), "done");
   assert.deepEqual(sent, ["admin"]);
   assert.equal(pendingKeyRequest(), null);
+});
+
+const said = (status: number, message: string) =>
+  Object.assign(new Error("no"), { status, detail: { message } });
+
+test("the refusal says which of the server's reasons it is", () => {
+  const kind = (status: number, text: string) => refusalKind(status, text);
+  assert.equal(kind(401, "Invalid or missing API key"), "unknown");
+  assert.equal(
+    kind(403, "This API key lacks the 'admin' scope required"),
+    "scope",
+  );
+  assert.equal(
+    kind(429, "Too many failed authentication attempts"),
+    "throttled",
+  );
+  assert.equal(
+    kind(401, "No authentication configured, and this request"),
+    "noauth",
+  );
+  assert.equal(
+    kind(
+      403,
+      "Refused: this page was not served from the address it is writing to",
+    ),
+    "origin",
+  );
+});
+
+test("an engine without auth is named before any key is typed", async () => {
+  forgetAdminKeys();
+  const result = withAdminKey(conn, true, async () => {
+    throw said(
+      401,
+      "No authentication configured, and this request does not come from this machine.",
+    );
+  });
+  await tick();
+  assert.equal(
+    refusalKind(
+      pendingKeyRequest()?.refusal?.status,
+      pendingKeyRequest()!.refusal!.text,
+    ),
+    "noauth",
+  );
+  answerKeyRequest(null);
+  await assert.rejects(result);
+});
+
+test("a pasted key loses the note that came with it", async () => {
+  forgetAdminKeys();
+  const key = "ysk-" + "a".repeat(43);
+  const sent: string[] = [];
+  const result = withAdminKey(conn, true, async (c) => {
+    sent.push(c.token);
+    if (c.token !== key) throw refuse();
+    return "done";
+  });
+  await tick();
+  answerKeyRequest(`${key}\n(shown once; id k_123)`);
+  assert.equal(await result, "done");
+  assert.equal(sent.at(-1), key);
+});
+
+test("a key that is only throttled is not kept", async () => {
+  forgetAdminKeys();
+  let calls = 0;
+  const result = withAdminKey(conn, true, async () => {
+    throw ++calls === 1
+      ? refuse()
+      : said(429, "Too many failed authentication attempts");
+  });
+  await tick();
+  answerKeyRequest("guess");
+  await tick();
+  assert.equal(
+    refusalKind(
+      pendingKeyRequest()?.refusal?.status,
+      pendingKeyRequest()!.refusal!.text,
+    ),
+    "throttled",
+  );
+  answerKeyRequest(null);
+  await assert.rejects(result);
+});
+
+test("a panel's button takes a key the server accepts, once for all panels", async () => {
+  forgetAdminKeys();
+  const before = adminKeyEpoch();
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) =>
+    new Headers(init?.headers).get("authorization") === "Bearer admin"
+      ? new Response("{}")
+      : new Response(
+          JSON.stringify({ error: { message: "Invalid or missing API key" } }),
+          { status: 401 },
+        )) as typeof fetch;
+  try {
+    const done = requestAdminKey(conn.baseUrl);
+    await tick();
+    answerKeyRequest("wrong");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(
+      refusalKind(
+        pendingKeyRequest()?.refusal?.status,
+        pendingKeyRequest()!.refusal!.text,
+      ),
+      "unknown",
+    );
+    answerKeyRequest("admin");
+    assert.equal(await done, true);
+  } finally {
+    globalThis.fetch = real;
+  }
+  assert.equal(adminKeyEpoch(), before + 1);
+  const sent: string[] = [];
+  await withAdminKey(conn, false, server(sent));
+  assert.deepEqual(sent, ["admin"]);
 });

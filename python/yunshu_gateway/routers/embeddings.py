@@ -24,6 +24,7 @@ from yunshu_engine import settings
 
 from ..auth_guard import check_permission as _check_permission
 from ..embedding_backend import engine_run_on_mlx
+from ..large_body import LargeBodyRoute
 from ..streaming import abandon_on_disconnect
 from ._limits import require_text
 from .models import check_model_access
@@ -34,7 +35,7 @@ from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["embeddings"])
+router = APIRouter(tags=["embeddings"], route_class=LargeBodyRoute)
 
 _VALID_ENCODING_FORMATS = {"float", "base64"}
 _MAX_INPUT_TEXT_LENGTH = (

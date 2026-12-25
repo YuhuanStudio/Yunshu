@@ -92,6 +92,8 @@ A model that does not accept the modality of a part answers `400` naming the par
 
 When the model's chat template renders tools natively, Yunshu hands the tools to the template; otherwise it injects a tool prompt and parses the calls from the output. `yunshu.contract.tools.mode` on the model card says which (`template` or `prompt`). Calls come back in `message.tool_calls` with `finish_reason: "tool_calls"`. After generation the server enforces `tool_choice: "none"` (no calls are returned), a named function (calls to other functions are dropped) and `parallel_tool_calls: false` (only the first call is kept). A call the model did not make is never invented. String argument values are coerced to the types in your `parameters` schema. On a VLM, tools cannot be combined with `response_format` or `grammar`; that request is a `400`.
 
+Without thinking, a model sometimes answers a question that needs a tool in plain text. Two ways are dependable: leave thinking on, or send `tool_choice: "required"` when you know that a call is needed (it then always calls). Measured on Qwen4-35B-A3B with one short question and one tool: 128 of 128 answers called with either, 121 of 128 with thinking off.
+
 ### Structured output
 
 | Parameter | Description | Status |

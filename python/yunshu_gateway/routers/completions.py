@@ -26,6 +26,7 @@ from yunshu_engine.tracing import get_inference_tracer, get_structured_logger
 
 from ..continuous_usage import update_usage, with_continuous_usage
 from ..error_envelope import server_error_body
+from ..large_body import LargeBodyRoute
 from ..usage_shapes import openai_usage
 from ..wire.encoders.completions import (
     CompletionBody,
@@ -64,7 +65,7 @@ from ..streaming import (
 from ..x_yunshu import apply_keep_alive
 from ._chat_shared import per_choice_seed, validate_sampling_params
 
-router = APIRouter(tags=["completions"])
+router = APIRouter(tags=["completions"], route_class=LargeBodyRoute)
 
 
 # Token spellings are declared by the tokenizer, not inferred from a model name.

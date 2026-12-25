@@ -271,6 +271,7 @@ def _auth(c: Ctx):
 
 @check(
     "api_keys",
+    "GET /v1/yunshu/key-help",
     "GET /v1/yunshu/keys",
     "POST /v1/yunshu/keys",
     "PATCH /v1/yunshu/keys/{key_id}",
@@ -280,6 +281,11 @@ def _auth(c: Ctx):
     served=True,
 )
 def _api_keys(c: Ctx):
+    h = c.http.get("/v1/yunshu/key-help")
+    expect(
+        h.status_code == 200 and "keys create" in h.json().get("command", ""),
+        f"key-help {h.status_code} {h.text[:120]}",
+    )
     r = c.req(
         "POST",
         "/v1/yunshu/keys",

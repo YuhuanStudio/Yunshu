@@ -20,23 +20,23 @@ use_harness()
 
 from yunshu_verify import m3sweep as m  # noqa: E402
 
-# The argv of each key's job as the retired scripts/dev/m3sweep built it (its dry-run plan, before deletion):
+# The argv of each key's job as the retired scripts/dev/m3sweep built it, on the checkpoints that stay (B-577) (its dry-run plan, before deletion):
 # the kind and arguments after the script, with the --out path removed. Local checkpoint paths.
 GOLDEN = {
     "env": "env --sync",
-    "wire-q25-3b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
+    "wire-q25-3b": f"wire --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit",
     "wire-q35-08b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
     "wire-q35-9b": f"wire --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-9B-MLX-4bit",
-    "routes": f"routes --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit --multi {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --multi {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
+    "routes": f"routes --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --model {_vpaths.MODELS_PRIMARY}/mlx-community/Llama-3.1-8B-Instruct-4bit --multi {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16 --multi {_vpaths.MODELS_PRIMARY}/mlx-community/Llama-3.1-8B-Instruct-4bit",
     "omni-gemma": f"omni --mode small --model {_vpaths.MODELS_PRIMARY}/gemma-4-e2b-it-4bit --tts {_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --asr {_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16",
     "routes-speech": f"routes --media tts={_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --media asr={_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16 --media translate={_vpaths.MODELS_PRIMARY}/whisper-large-v3-mlx",
     "routes-ocr": f"routes --media ocr={_vpaths.MODELS_PRIMARY}/GLM-OCR-bf16",
     "routes-image": f"routes --media image={_vpaths.MODELS_PRIMARY}/Z-Image-Turbo-MLX-4bit",
     "routes-embed": f"routes --media embed={_vpaths.MODELS_PRIMARY}/Qwen3-Embedding-0.6B",
     "routes-embed2": f"routes --media embed2={_vpaths.MODELS_PRIMARY}/google/embeddinggemma-2",
-    "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-2B-MLX-bf16",
-    "agent-q25-3b": f"agent --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit",
-    "units": f"units --model {_vpaths.MODELS_PRIMARY}/Qwen2.5-3B-Instruct-4bit --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
+    "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-9B-MLX-4bit",
+    "agent-q25-3b": f"agent --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit",
+    "units": f"units --model {_vpaths.MODELS_PRIMARY}/mlx-community/gemma-4-e4b-it-4bit --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-0.8B-MLX-bf16",
 }  # fmt: skip
 
 
@@ -230,7 +230,18 @@ def _fake_lane(monkeypatch, root, fail=(), no_record=(), infra=()):
         m, "clean_worktree", lambda top, sha, path: str(tmp_path / "tree")
     )
     monkeypatch.setattr(m, "route_coverage", lambda outputs, selected: [])
+    monkeypatch.setattr(m, "drop_models", lambda top, names: DROPPED.append(names))
     return sessions
+
+
+DROPPED: list[list[str]] = []
+
+
+def test_the_sweep_takes_its_checkpoints_off_the_helper(monkeypatch, tmp_path):
+    _fake_lane(monkeypatch, tmp_path)
+    DROPPED.clear()
+    m.run(only=["units"], results=str(tmp_path / "store"))
+    assert DROPPED == [["Qwen3.5-0.8B-MLX-bf16", "gemma-4-e4b-it-4bit"]]
 
 
 def test_one_session_per_key_and_store_cells(monkeypatch, tmp_path):

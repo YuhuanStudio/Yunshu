@@ -1,3 +1,5 @@
+import { AdminKeyButton } from "./AdminKeyButton";
+import { cleanKey } from "./key-text.ts";
 import { lazyPart } from "./lazy-page";
 import { nameOf } from "./model-directory";
 import {
@@ -86,7 +88,7 @@ export function TokenPrompt({
 }) {
   const [token, setToken] = useState(""),
     [remember, setRemember] = useState(false);
-  const submit = () => token.trim() && onToken(token.trim(), remember);
+  const submit = () => token.trim() && onToken(cleanKey(token), remember);
   return (
     <form
       className="flex flex-wrap items-center gap-2"
@@ -384,16 +386,20 @@ export function UnavailableNotice({
   description,
   "data-testid": testId,
   toSettings,
+  adminKey,
 }: {
   title: string;
   description: string;
   "data-testid"?: string;
   /** Add a link to the connection settings (the token lives there). */
   toSettings?: boolean;
+  /** The server address: add the button that takes an admin key (the panel needs admin rights to read). */
+  adminKey?: string;
 }) {
   return (
     <Alert variant="neutral" title={title} data-testid={testId}>
       {description}
+      {adminKey !== undefined && <AdminKeyButton baseUrl={adminKey} />}
       {toSettings && (
         <a
           href="#/settings"

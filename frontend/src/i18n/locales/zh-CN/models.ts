@@ -272,7 +272,7 @@ const models: Shape<typeof zh> = {
   "options.description":
     "引擎级的选项，不是每个模型各自设置。默认为无损；标注“改变质量”的选项以精度换内存，只会由你手动开启。",
   "options.loading": "正在读取引擎设置…",
-  "options.forbidden": "引擎设置需要管理密钥。请在连接设置中添加后即可查看。",
+  "options.forbidden": "读取引擎设置需要管理员密钥。",
   "options.error": "无法读取引擎设置：{error}",
   "options.unsupported": "此服务没有提供设置读取。",
   "options.lossless": "无损",
