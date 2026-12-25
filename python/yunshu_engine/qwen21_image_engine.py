@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-"""Qwen-Image-2.1 image engine: text-to-image, reference edits (up to 10 images) and RGBA output.
+"""Qwen-Image-2.1 and -2.1-Turbo image engine: text-to-image, reference edits (up to 10 images), RGBA output,
+mask inpainting, img2img strength, negative prompt and guidance (not Turbo), inline and loaded LoRA / LoKr.
 
 Backend decision (SPEC-37, ``docs/IMAGE.md``): the model code is upstream's, not ours. mflux
 (``mflux.models.qwen21``, an optional ``imagegen`` extra) owns the 7.1B block-causal transformer, the 64-channel
@@ -22,12 +23,19 @@ from pathlib import Path
 from typing import Any, cast
 
 import mlx.core as mx
+import mlx.nn as nn
 
 from yunshu_common.extras import install_hint
 
 from .active_tracking import tracks_active
+from .diffusion_adapters import (
+    model_file_dirs,
+    resolve_controlnet_file,
+    resolve_lora_file,
+)
+from .diffusion_features import parse_lora_tags
 from .exceptions import ModelLoadError
-from .image_engine import ImageGenEngine, _seed_or_random
+from .image_engine import ImageGenEngine, _seed_or_random, picture_steps
 from .types import EngineConfig
 
 logger = logging.getLogger(__name__)
@@ -35,7 +43,9 @@ logger = logging.getLogger(__name__)
 QWEN21_PIPELINE_CLASS = "QwenImage21Pipeline"
 MAX_REFERENCES = 10
 DEFAULT_STEPS = 40
-#: Qwen-Image-2.1 is trained without guidance; the engine does not expose true CFG.
+TURBO_STEPS = 8
+#: guidance for a negative prompt sent without ``guidance_scale`` (the value the model card uses for CFG)
+DEFAULT_GUIDANCE = 4.0
 RGBA_PROMPT_PREFIX = (
     "This is an RGBA image with transparency. {prompt} "
     "The image has alpha channel and the background is transparent."
@@ -57,6 +67,60 @@ def is_qwen21_checkpoint(model_path: str | Path) -> bool:
         )
     except (OSError, ValueError):
         return False
+
+
+def is_qwen21_turbo(model_path: str | Path) -> bool:
+    """The Turbo checkpoint saves its 8 sigma nodes as ``sample_sigmas`` in ``model_index.json``."""
+    import json
+
+    try:
+        return "sample_sigmas" in json.loads(
+            (Path(model_path) / "model_index.json").read_text()
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def guidance_args(
+    guidance_scale: float | None, negative_prompt: str | None
+) -> dict[str, Any]:
+    """mflux's ``guidance`` / ``negative_prompt`` for one request; {} when it runs without guidance."""
+    guidance = float(guidance_scale or 0.0)
+    if guidance == 0.0:
+        guidance = DEFAULT_GUIDANCE if negative_prompt else 1.0
+    if guidance < 1:
+        raise ValueError(f"guidance_scale must be at least 1, got {guidance_scale}")
+    if guidance == 1:
+        if negative_prompt:
+            raise ValueError("negative_prompt needs guidance_scale above 1")
+        return {}
+    return {"guidance": guidance, "negative_prompt": negative_prompt or ""}
+
+
+def mask_from_alpha(mask: bytes) -> Any:
+    """OpenAI's mask (transparent = edit) as mflux's (white = repaint)."""
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(mask)) as im:
+        im = ImageOps.exif_transpose(im)
+        if "A" not in im.getbands() and "transparency" not in im.info:
+            raise ValueError(
+                "mask needs transparency: its transparent areas are the ones to edit"
+            )
+        return ImageOps.invert(im.convert("RGBA").getchannel("A"))
+
+
+def share_components(base: Any, cls: type) -> Any:
+    """An instance of ``cls`` (an mflux model class) over every component and attribute ``base`` holds. Key by key:
+    ``Module.update`` refuses what is not a parameter (the prompt cache)."""
+    model: Any = cls.__new__(cls)  # type: ignore[call-overload]
+    nn.Module.__init__(model)
+    for key, value in base.items():
+        model[key] = value
+    model.__dict__.update(
+        {k: v for k, v in base.__dict__.items() if k not in model.__dict__}
+    )
+    return model
 
 
 def drive_stepped(
@@ -127,11 +191,11 @@ def encode_png(image: Any, *, transparent: bool) -> bytes:
 
 
 class Qwen21ImageEngine(ImageGenEngine):
-    """``ImageGenEngine`` interface over mflux's Qwen-Image-2.1 (no Z-Image weights, LoRA or ControlNet)."""
+    """``ImageGenEngine`` interface over mflux's Qwen-Image-2.1 (none of the Z-Image weights)."""
 
     modality = "image"
     default_steps = DEFAULT_STEPS
-    supports_mask = False
+    supports_mask = True
 
     def __init__(
         self,
@@ -142,7 +206,14 @@ class Qwen21ImageEngine(ImageGenEngine):
     ) -> None:
         super().__init__(model_path, config)
         self._model: Any = None
+        self._controlled: Any = None  # the same weights with the ControlNet branch beside them (built on first use)
         self._quantize = quantize
+        self.turbo = is_qwen21_turbo(model_path)
+        self.default_steps = TURBO_STEPS if self.turbo else DEFAULT_STEPS
+        self.supports_guidance = not self.turbo  # Turbo is distilled to run without CFG
+        self._loaded_loras: list[
+            tuple[str, float]
+        ] = []  # load_lora_adapter: applied to every picture
 
     # -- lifecycle -------------------------------------------------------------------------------------------
 
@@ -177,7 +248,9 @@ class Qwen21ImageEngine(ImageGenEngine):
         self._model = QwenImage21Edit(
             quantize=self._quantize,
             model_path=self._model_path,
-            model_config=ModelConfig.qwen_image_21(),
+            model_config=ModelConfig.qwen_image_21_turbo()
+            if self.turbo
+            else ModelConfig.qwen_image_21(),
         )
         # mflux maps the weights lazily: read them now, so the first request is not one 15-20 s engine task that
         # stalls the main LLM's decode rounds while the checkpoint is paged in.
@@ -185,6 +258,31 @@ class Qwen21ImageEngine(ImageGenEngine):
 
     def _release(self) -> None:
         self._model = None
+        self._controlled = None
+
+    def _controlnet_model(self) -> Any:
+        """mflux's ControlNet class over the loaded components (no second copy of them); only the branch is read."""
+        if self._controlled is not None:
+            return self._controlled
+        from mflux.models.qwen21.qwen_image21_initializer import QwenImage21Initializer
+        from mflux.models.qwen21.variants.controlnet.qwen_image21_controlnet_transformer import (
+            QwenImage21ControlNet,
+        )
+        from mflux.models.qwen21.variants.controlnet.qwen_image_21_controlnet import (
+            QwenImage21Controlnet,
+        )
+
+        dirs = model_file_dirs(self._model_path, "controlnet", "ControlNet")
+        path = resolve_controlnet_file(dirs, "qwen")
+        base = self._model
+        model = share_components(base, QwenImage21Controlnet)
+        model.controlnet = QwenImage21ControlNet(
+            model._component_configs["transformer"]
+        )
+        QwenImage21Initializer._load_original_controlnet(model, str(path))
+        mx.eval(model.controlnet.parameters())
+        self._controlled = model
+        return model
 
     def _release_idle(self) -> int:
         return 0
@@ -211,6 +309,8 @@ class Qwen21ImageEngine(ImageGenEngine):
         seed: int,
         references: list[Any],
         transparent: bool,
+        loras: list[tuple[str, float]],
+        extra: dict[str, Any],
     ) -> Generator[int, None, bytes]:
         model = self._model
         if model is None:
@@ -218,7 +318,21 @@ class Qwen21ImageEngine(ImageGenEngine):
         if transparent:
             prompt = RGBA_PROMPT_PREFIX.format(prompt=prompt.strip())
 
+        control = extra.pop("control", None)
+        controlled = self._controlnet_model() if control is not None else None
+
         def _call():
+            if controlled is not None:
+                return controlled.generate_image(
+                    seed=seed,
+                    prompt=prompt,
+                    controlnet_image_path=control[0],
+                    controlnet_strength=control[1],
+                    num_inference_steps=num_inference_steps,
+                    height=height,
+                    width=width,
+                    **extra,
+                )
             return model.generate_image(
                 seed=seed,
                 prompt=prompt,
@@ -226,9 +340,10 @@ class Qwen21ImageEngine(ImageGenEngine):
                 height=height,
                 width=width,
                 image_paths=references or None,
+                **extra,
             )
 
-        registry = model.callbacks
+        registry = (controlled or model).callbacks
 
         def _unregister(
             cb,
@@ -236,7 +351,16 @@ class Qwen21ImageEngine(ImageGenEngine):
             if cb in registry.in_loop:
                 registry.in_loop.remove(cb)
 
-        generated = yield from drive_stepped(_call, registry.register, _unregister)
+        restore = None
+        if loras:
+            from .qwen21_lora import apply_lora
+
+            restore = apply_lora(model.transformer, loras)
+        try:
+            generated = yield from drive_stepped(_call, registry.register, _unregister)
+        finally:
+            if restore is not None:
+                restore()
         png: bytes = encode_png(generated.image, transparent=transparent)
         return png
 
@@ -258,7 +382,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         width: int = 1024,
         height: int = 1024,
         num_inference_steps: int | None = None,
-        guidance_scale: float = 0.0,
+        guidance_scale: float | None = None,
         seed: int | None = None,
         **kwargs,
     ) -> bytes:
@@ -270,8 +394,45 @@ class Qwen21ImageEngine(ImageGenEngine):
             raise ValueError(
                 f"Qwen-Image-2.1 supports at most {MAX_REFERENCES} reference images."
             )
-        steps = int(num_inference_steps or DEFAULT_STEPS)
+        steps = int(num_inference_steps or self.default_steps)
         self._validate(width, height, steps)
+        extra: dict[str, Any] = {}
+        if self.turbo:
+            if negative_prompt or (guidance_scale or 0) > 1:
+                raise ValueError(
+                    "Qwen-Image-2.1-Turbo runs without guidance: omit guidance_scale and negative_prompt"
+                )
+        else:
+            extra |= guidance_args(guidance_scale, negative_prompt)
+        mask = kwargs.get("mask")
+        strength = kwargs.get("strength")
+        if (mask is not None or strength is not None) and not images:
+            raise ValueError("mask and denoise_strength need a source image")
+        if mask is not None:
+            if len(images) > 1:
+                raise ValueError("mask edits one image: send no reference images")
+            extra["mask_image"] = mask_from_alpha(mask)
+        if strength is not None:
+            if not 0 < strength <= 1:
+                raise ValueError(f"denoise_strength must be in (0, 1], got {strength}")
+            extra["strength"] = float(strength)
+        control = kwargs.get("control_image")
+        if control is not None:
+            if images:
+                raise ValueError(
+                    "control_image guides text-to-image: send no reference images"
+                )
+            extra["control"] = (
+                _load_reference_images([control])[0],
+                float(kwargs.get("control_scale", 0.8)),
+            )
+        prompt, tags = parse_lora_tags(prompt)
+        dirs = (
+            model_file_dirs(self._model_path, "loras", "lora", "Lora") if tags else []
+        )
+        loras = self._loaded_loras + [
+            (str(resolve_lora_file(name, dirs)), weight) for name, weight in tags
+        ]
         transparent = kwargs.get("background") == "transparent"
         refs = _load_reference_images(images)
         cancel_event = kwargs.get("cancel_event")
@@ -279,19 +440,25 @@ class Qwen21ImageEngine(ImageGenEngine):
 
         from .engine_work import run_stepped
 
-        png: bytes = await run_stepped(
-            self,
-            lambda: self._steps(
-                prompt=prompt,
-                width=width,
-                height=height,
-                num_inference_steps=steps,
-                seed=_seed_or_random(seed),
-                references=refs,
-                transparent=transparent,
-            ),
-            cancel_event=cancel_event,
-        )
+        # one picture at a time: a request's LoRA is wrapped into the shared transformer for all of its steps
+        async with self._picture_lock:
+            png: bytes = await run_stepped(
+                self,
+                lambda: picture_steps(
+                    self._steps(
+                        prompt=prompt,
+                        width=width,
+                        height=height,
+                        num_inference_steps=steps,
+                        seed=_seed_or_random(seed),
+                        references=refs,
+                        transparent=transparent,
+                        loras=loras,
+                        extra=extra,
+                    )
+                ),
+                cancel_event=cancel_event,
+            )
         logger.info(
             "Qwen-Image-2.1: %.2fs, %d bytes, %d refs",
             time.monotonic() - t0,
@@ -307,10 +474,10 @@ class Qwen21ImageEngine(ImageGenEngine):
         width: int = 1024,
         height: int = 1024,
         num_inference_steps: int | None = None,
-        guidance_scale: float = 0.0,
+        guidance_scale: float | None = None,
         seed: int | None = None,
         image: bytes | None = None,
-        denoise_strength: float = 0.8,
+        denoise_strength: float | None = None,
         **kwargs,
     ) -> list[bytes]:
         """``/v1/images/edits``: ``image`` (and ``images``) are reference images, edited by the prompt."""
@@ -319,6 +486,10 @@ class Qwen21ImageEngine(ImageGenEngine):
             refs.insert(0, image)
         png = await self.generate_image(
             prompt=prompt,
+            negative_prompt=negative_prompt,
+            guidance_scale=guidance_scale,
+            mask=kwargs.get("mask"),
+            strength=denoise_strength,
             width=width,
             height=height,
             num_inference_steps=num_inference_steps,
@@ -329,20 +500,51 @@ class Qwen21ImageEngine(ImageGenEngine):
         )
         return [png]
 
-    # Z-Image-only features: a named refusal (the routers map NotImplementedError to 501).
+    async def generate_controlled_image(  # type: ignore[override]
+        self,
+        prompt: str,
+        control_image: bytes,
+        *,
+        control_scale: float = 0.8,
+        width: int = 1024,
+        height: int = 1024,
+        num_inference_steps: int | None = None,
+        seed: int | None = None,
+        **kwargs,
+    ) -> bytes:
+        """Text-to-image steered by a control image (canny, depth, pose, ...; the Fun ControlNet-Union weights)."""
+        png: bytes = await self.generate_image(
+            prompt,
+            width=width,
+            height=height,
+            num_inference_steps=num_inference_steps,
+            seed=seed,
+            control_image=control_image,
+            control_scale=control_scale,
+            **kwargs,
+        )
+        return png
+
+    # Not available for this family: a named refusal (the routers map NotImplementedError to 501).
     async def generate_image_stream(self, *a, **kw):  # type: ignore[override]
         raise NotImplementedError("Qwen-Image-2.1 has no progress-stream endpoint yet.")
         yield b""  # pragma: no cover - makes this an async generator like the base method
 
-    async def generate_controlled_image(self, *a, **kw):  # type: ignore[override]
-        raise NotImplementedError("ControlNet is not available for Qwen-Image-2.1.")
-
     async def inpaint(self, *a, **kw):  # type: ignore[override]
         raise NotImplementedError(
-            "Mask inpainting is not available for Qwen-Image-2.1 yet."
+            "Qwen-Image-2.1 inpaints through images/edits with a mask."
         )
 
-    def load_lora_adapter(self, *a, **kw):  # type: ignore[override]
-        raise NotImplementedError(
-            "LoRA adapters are not available for Qwen-Image-2.1 yet."
-        )
+    def load_lora_adapter(
+        self, adapter_path: str, rank: int = 8, scale: float = 1.0
+    ) -> bool:  # type: ignore[override]
+        """Apply a LoRA / LoKr ``.safetensors`` file to every following picture (its keys are checked by the first)."""
+        if not Path(adapter_path).is_file():
+            return False
+        self._loaded_loras = [(adapter_path, 1.0)]
+        return True
+
+    def unload_lora_adapter(self) -> bool:
+        had = bool(self._loaded_loras)
+        self._loaded_loras = []
+        return had

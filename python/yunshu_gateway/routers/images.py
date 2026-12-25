@@ -183,6 +183,16 @@ class ImageGenerateRequest(BaseModel):
         return self
 
 
+def _guidance_kwargs(engine, req) -> dict:
+    """``guidance_scale`` / ``negative_prompt`` for a model that uses them (``_refuse_unused`` 400s the others)."""
+    if not getattr(engine, "supports_guidance", False):
+        return {}
+    return {
+        "guidance_scale": req.guidance_scale,
+        "negative_prompt": req.negative_prompt or "",
+    }
+
+
 def _refuse_unused(engine, model: str, req) -> None:
     """A parameter the model would ignore is a 400 that says so, never a picture that looks as if it applied."""
     if getattr(engine, "supports_guidance", False):
@@ -297,6 +307,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                         num_inference_steps=_steps,
                         seed=_seed,
                         cancel_event=_img_cancel,
+                        **_guidance_kwargs(img_engine, req),
                     ),
                     cancel_event=_img_cancel,
                 )
@@ -313,6 +324,7 @@ async def create_image(req: ImageGenerateRequest, request: Request) -> JSONRespo
                         seed=_seed,
                         background=req.background,
                         cancel_event=_img_cancel,
+                        **_guidance_kwargs(img_engine, req),
                     ),
                     cancel_event=_img_cancel,
                 )
@@ -893,6 +905,10 @@ async def create_image_edit(request: Request) -> JSONResponse:
         # a masked area is painted anew unless the caller asks to keep some of it
         if "denoise_strength" not in req.model_fields_set:
             _strength = 1.0
+    # a model that edits by reference keeps the whole source unless a strength is asked for
+    if req.mask or "denoise_strength" in req.model_fields_set:
+        _edit_extra["denoise_strength"] = _strength
+    _edit_extra |= _guidance_kwargs(img_engine, req)
     if req.images or req.background != "auto":
         try:
             _more = [_decode_image_b64(b) for b in (req.images or [])]
@@ -922,7 +938,6 @@ async def create_image_edit(request: Request) -> JSONResponse:
                     image=image_bytes,
                     width=width,
                     height=height,
-                    denoise_strength=_strength,
                     cancel_event=_img_cancel,
                     **_edit_extra,
                 ),

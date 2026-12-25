@@ -6,9 +6,10 @@ depends on the checkpoint; the engine is chosen from the model directory (`image
 | Model | Weights | Routes | Steps (default) | Licence |
 |---|---|---|---|---|
 | Z-Image-Turbo | `filipstrand/Z-Image-Turbo-mflux-4bit` or `Tongyi-MAI/Z-Image-Turbo` | generations, stream, edits / variations (img2img), inpaint (`mask`), ControlNet, LoRA / LoKr | 4 | Apache-2.0 |
-| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` (diffusers layout, 31 GB bf16) | generations, edits (up to 10 reference images), RGBA | 40 | Qwen Research License |
+| Qwen-Image-2.1 | `Qwen/Qwen-Image-2.1` (diffusers layout, 31 GB bf16) or an mflux 8-bit copy (18.5 GB) | generations, edits (up to 10 reference images), RGBA, mask, img2img, ControlNet, LoRA / LoKr, negative prompt | 40 | Qwen Research License |
+| Qwen-Image-2.1-Turbo | `Qwen/Qwen-Image-2.1-Turbo` or an mflux 8-bit copy | as above without guidance | 8 | Qwen Research License |
 
-`num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1.
+`num_inference_steps` defaults to the engine's own (`default_steps`): 4 for Z-Image Turbo, 40 for Qwen-Image-2.1, 8 for its Turbo.
 
 ## Z-Image-Turbo
 
@@ -27,7 +28,9 @@ packing is refused at load with the name to pull instead.
 Turbo runs without guidance: `negative_prompt` and a `guidance_scale` above 1 are refused with `400`.
 
 - **Image to image**: `/v1/images/edits` (and `/variations`) start from the source picture; `denoise_strength` sets how far
-  the result moves from it (0 keeps it).
+  the result moves from it (0 keeps it, 1 ignores it). As ComfyUI's `denoise`: the steps you ask for all run, on the tail
+  of a schedule of `steps / strength` steps. Turbo is distilled to settle style and layout in its first steps, so
+  restyling a photograph needs a strength near 1; an edit model or ControlNet keeps the layout better.
 - **Inpainting**: send `mask` to `/v1/images/edits`, a PNG the size of the image whose **transparent** areas are painted
   anew from the prompt (the OpenAI convention); the rest of the picture is kept pixel for pixel. A partly transparent
   pixel blends. A mask without transparency, or of another size, is a `400`.
@@ -65,8 +68,20 @@ curl localhost:8000/v1/images/edits -F model=Qwen-Image-2.1 -F image=@subject.pn
 ```
 
 Sizes are multiples of 32 (the route accepts multiples of 64 up to 2048). `background` is `auto` / `opaque` (RGB PNG) or
-`transparent` (RGBA PNG). ControlNet, inpainting masks, LoRA and the progress stream are not available for this model
-and answer 501 by name. Reference images are resized by mflux to a 1024-pixel budget.
+`transparent` (RGBA PNG). The progress stream and `/variations`-style img2img beyond what `edits` does are not available for
+this model and answer 501 by name. Reference images are resized by mflux to a 1024-pixel budget.
+
+- **Negative prompt and guidance** (not Turbo): `negative_prompt` and `guidance_scale` above 1. A negative prompt without
+  a `guidance_scale` runs at 4.0. Guidance runs the transformer twice a step.
+- **Mask**: `mask` on `/v1/images/edits`, the OpenAI convention (transparent areas are painted anew), one source image. The prompt of an
+  edit is an instruction ("add a blue ball"): a bare description of the wanted object may leave the masked area empty.
+- **Image to image**: `denoise_strength` on an edit starts from the source instead of from noise (without it the source
+  is only a reference and the picture is made from noise).
+- **ControlNet**: put `Qwen-Image-2.1-Fun-Controlnet-Union.safetensors` (7.6 GB, `alibaba-pai`, its own licence) in the
+  models directory or `controlnet/` under it and send `control_image` to `/v1/images/generations`. Its file name has to
+  say `qwen`. The branch is read on first use and shares the loaded model.
+- **LoRA and LoKr**: `<lora:NAME:0.8>` in the prompt, found as for Z-Image, or `load_lora_adapter`. Every key of the
+  file has to name a layer of the transformer, otherwise `400`.
 
 **Licence.** The Qwen Research License allows personal and research use; commercial use needs a separate licence from
 Alibaba. The weights are not redistributed by Yunshu.

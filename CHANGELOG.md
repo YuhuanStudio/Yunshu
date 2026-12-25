@@ -97,6 +97,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- Qwen-Image-2.1 and -2.1-Turbo: inpainting with `mask`, image to image with `denoise_strength`, negative prompt and
+  guidance (not Turbo), ControlNet-Union, and LoRA / LoKr adapters.
 - Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
 
 - LM Studio's REST API (`/api/v0/*`, `/api/v1/models`, `/api/v1/chat`) for clients written against it.
@@ -155,6 +157,11 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 - `yunshu console --engine auto` no longer follows an engine that a test job started with a cleaned environment; it asked for an admin key there and refused the right one.
 - A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
+- Picture to picture and inpaint: `denoise_strength` is no longer rounded to the step grid, and every requested step
+  runs (ComfyUI's mapping). The same request gives a different picture than before.
+- A picture no longer leaves tens of GB of MLX buffer cache in the process: the cache is bounded and emptied between
+  steps, and each picture's peak memory is logged.- A prefix-cache checkpoint whose copy failed on the GPU (a timeout, memory ran out) no longer leaves older checkpoints of the same conversation pointing at data that was never written; a later request that restored one was answered wrongly, without an error. If you used 0.1.4 to 0.1.9 and the log has `APC deferred checkpoint flush failed`, `deferred decode-cache store failed` or `APC checkpoint store failed`, or if the log does not reach back to the first use of those versions, clear the cache once, the SSD part too: Clear on the console's cache page, or `curl -X POST http://127.0.0.1:8000/v1/yunshu/cache/tiers/clear -H "Authorization: Bearer <admin key>"`. Each conversation is then read once from the start.
+- An unload whose request is cancelled while the engine stops (its client left) goes on to its end. Before, the model counted as not loaded while its weights stayed in memory, until it was loaded again or the server restarted.
 
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.

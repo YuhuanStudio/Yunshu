@@ -113,8 +113,12 @@ ALLOW: dict[str, tuple[int, str]] = {
         "SPEC-47 L125: the Anthropic web_search_tool_result_error wire enum 'rate_limited' — a protocol string that happens to contain the mlx_vlm 'limite' model-directory stem; not a family reference",
     ),
     "yunshu_engine/qwen21_image_engine.py": (
-        3,
-        "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and backend module; an image-engine choice, not an LLM arch branch",
+        7,
+        "SPEC-37: the Qwen-Image-2.1 engine names its own pipeline class and mflux's backend modules (base, Turbo, ControlNet, LoRA); an image-engine choice, not an LLM arch branch",
+    ),
+    "yunshu_engine/diffusion_adapters.py": (
+        2,
+        "file lookup for adapters and ControlNet weights names the image families whose files it tells apart",
     ),
     "yunshu_engine/ane/native_embed.py": (
         1,
