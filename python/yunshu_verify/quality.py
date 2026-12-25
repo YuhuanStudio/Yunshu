@@ -622,6 +622,10 @@ def anchor_of(ctx: Ctx, qrule) -> tuple[dict, Path] | str:
         return f"the anchor's records are gone: {records}"
     if qrule.digest(records) != entry["digest"]:
         return f"the anchor's records changed: {records}"
+    if "texts" in entry:
+        beside = quality_texts.beside(records)
+        if not beside.is_dir() or qrule.digest(beside) != entry["texts"]:
+            return f"the anchor's long texts are gone or changed: {beside}"
     return entry, records
 
 

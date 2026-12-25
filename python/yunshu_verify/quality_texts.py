@@ -84,6 +84,6 @@ def lines(cmp: dict, qrule) -> list[str]:
     if cmp.get("windows"):
         w = qrule.judge(cmp["windows"], JUDGED)
         out.append(
-            f"  the 17K and 65K window alone under the block rule (does not decide): {w.verdict} t {w.t:.2f} {w.reason}"
+            f"  second condition, the 17K and 65K window alone by blocks: {w.verdict} t {w.t:.2f} {w.reason}"
         )
     return out

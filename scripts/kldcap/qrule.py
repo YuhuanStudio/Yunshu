@@ -35,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import qjudge, qstats
+from . import qjudge, qlong, qstats
 
 VERSION = "3"
 C = 3.5
@@ -176,6 +176,12 @@ def judge(
             sure = [why for why, t in over if t > C]
             out.verdict = "FAIL" if sure else "INCONCLUSIVE"
             out.reason = "; ".join(sure or [why for why, _ in over])
+    if by_text and out.verdict == "PASS" and cmp.get("windows"):
+        # the second condition: the two long windows by blocks. A sound arm can miss it (``n-hc-stock``), so it takes a PASS away and gives no FAIL
+        w = judge(cmp["windows"], path, level, margin)
+        if w.verdict != "PASS":
+            out.verdict = "INCONCLUSIVE"
+            out.reason = f"the two rules disagree, read it by hand: PASS by text, {w.verdict} on the 17K and 65K window alone (t {w.t:.1f}, {w.reason})"
     return out
 
 
@@ -305,7 +311,7 @@ def since(
 ) -> dict[str, tuple[dict, Judged]]:
     """The candidate against a fixed old arm: path -> comparison and verdict, over the positions both scored (another capture level scores more), the
     decode paths together included. Each merge is compared with the one before it, so losses under the detection limit could add up; against an arm that
-    does not move they cannot."""
+    does not move they cannot. ``long_prefill`` is judged by text, kind and band where both have the long texts."""
     pairs = {}
     for path in qjudge.PATHS:
         a, c = (qjudge.load_path(d, "id", path) for d in (anchor, cand))
@@ -320,6 +326,10 @@ def since(
     out = {}
     for path, (x, y) in pairs.items():
         cmp = qjudge.compare_scores(x, y, boot=boot)
+        if path == "long_prefill":
+            a, c = qlong.records(anchor), qlong.records(cand)
+            if set(qlong.kinds()) <= set(a) and set(qlong.kinds()) <= set(c):
+                cmp = qlong.compare(ref, a, c, shared=True) | {"windows": cmp}
         out[path] = (cmp, judge(cmp, path))
     together = pooled(pairs, boot=boot)
     if together is not None:

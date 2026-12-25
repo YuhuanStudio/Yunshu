@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -216,7 +217,7 @@ def test_the_verdict_on_a_candidate_is_the_one_by_text(made, tmp_path, monkeypat
     ref, arm = made
     names = {n.replace("-", "_"): 1.1 for n in qlong.kinds() if n not in qlong.WINDOWS}
     got, out = _candidate(tmp_path, monkeypatch, capsys, ref, arm("base"), arm("cand", **names))  # fmt: skip
-    assert got == "FAIL" and "(does not decide): PASS" in out, out
+    assert got == "FAIL" and "alone by blocks: PASS" in out, out
 
 
 @pytest.mark.parametrize("where", ["long", "longtexts", "nowhere"])
@@ -224,6 +225,46 @@ def test_the_captures_of_the_texts_are_evidence_that_the_change_ran(made, tmp_pa
     ref, arm = made
     got, out = _candidate(tmp_path, monkeypatch, capsys, ref, arm("base"), arm("cand"), where)  # fmt: skip
     assert got == ("INCONCLUSIVE" if where == "nowhere" else "PASS"), out
+
+
+def test_a_pass_needs_the_two_windows_too_and_a_fail_does_not_come_from_them_alone(made, tmp_path, monkeypatch, capsys):  # fmt: skip
+    """Lead, 12-25: until there are more texts of each kind. A sound arm can fail the windows, so a disagreement is read by hand."""
+    ref, arm = made
+    base = arm("base")
+    cand = arm("cand", long_0=1.02, long_1=1.035)
+    b, c = (qlong.records(x) for x in (base, cand))
+    cmp = qlong.compare(ref, b, c)
+    assert qrule.judge(cmp, "long_prefill").verdict == "PASS", cmp["parts"]
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, base, cand)
+    assert got == "INCONCLUSIVE", out
+    assert "the two rules disagree" in out and "alone by blocks: FAIL" in out
+
+
+def test_the_anchor_is_compared_by_text_kind_and_band(made, tmp_path, monkeypatch):
+    ref, arm = made
+    old, sound = arm("old"), arm("sound")
+    cmp, j = qrule.since(ref, old, sound, 200)["long_prefill"]
+    assert j.verdict == "PASS" and len(cmp["texts"]) == 14 and "above 16K" in cmp["parts"]  # fmt: skip
+    agent = dict.fromkeys(("text_05", "text_06", "text_07"), 1.15)
+    j = qrule.since(ref, old, arm("agent", **agent), 200)["long_prefill"][1]
+    assert j.verdict == "FAIL" and "agent: KLD worse" in j.reason, j
+    # an anchor without the texts is compared on the windows it has
+    shutil.rmtree(qlong.beside(old))
+    cmp, j = qrule.since(ref, old, sound, 200)["long_prefill"]
+    assert j.verdict == "PASS" and "texts" not in cmp
+
+
+def test_an_anchor_whose_long_texts_changed_is_refused(made, tmp_path, monkeypatch):
+    _, arm = made
+    old = arm("old")
+    entry = dict(name="x", commit="c", corpus="k", records="old", digest=qrule.digest(old), texts=qrule.digest(qlong.beside(old)))  # fmt: skip
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    monkeypatch.setattr(quality, "ANCHORS", tmp_path / "anchors.json")
+    (tmp_path / "anchors.json").write_text(json.dumps({"m": entry}))
+    ctx = SimpleNamespace(model=Path("/x/m"), corpus_sha="k")
+    assert quality.anchor_of(ctx, qrule) == (entry, old)
+    next(qlong.beside(old).glob("*/id/*/*.npz")).unlink()
+    assert "long texts are gone or changed" in quality.anchor_of(ctx, qrule)
 
 
 def test_a_missed_control_by_text_is_not_a_pass(made, tmp_path, monkeypatch, capsys):

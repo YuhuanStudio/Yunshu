@@ -89,9 +89,12 @@ def records(arm: Path) -> dict[str, dict]:
     )
 
 
-def compare(ref, base: dict[str, dict], arm: dict[str, dict]) -> dict:
+def compare(
+    ref, base: dict[str, dict], arm: dict[str, dict], shared: bool = False
+) -> dict:
     """The comparison of ``long_prefill`` by text, in the shape ``qrule.judge`` reads: the cell ``kld`` is the mean of log(KLD arm / KLD base) over the texts, ``top1``
-    the mean loss of top-1 agreement, their errors come from the spread between texts. The arms' own KLD is the geometric mean over texts."""
+    the mean loss of top-1 agreement, their errors come from the spread between texts. The arms' own KLD is the geometric mean over texts. ``shared``: the arms may
+    be of two capture levels, whose windows end at different places; what both have is compared."""
     names, rows, same, moved, tokens = kinds(), [], [], [], 0
     parts: dict[str, dict] = {}
     for name in names:
@@ -103,7 +106,8 @@ def compare(ref, base: dict[str, dict], arm: dict[str, dict]) -> dict:
             raise qjudge.RecordError(f"long_prefill: {name} was not captured")
         for recs in mine:
             _check_whole(ref, name, recs)
-        b, a = qjudge.align(*(qjudge.scores(ref, m, STRATA) for m in mine))
+        same_tokens = qjudge.common if shared else qjudge.align
+        b, a = same_tokens(*(qjudge.scores(ref, m, STRATA) for m in mine))
         if not (b.kld.any() and a.kld.any()):
             raise qjudge.RecordError(f"long_prefill: {name} is the reference itself")
         rows.append([f(x) for x in (b, a) for f in (_kld, _top1, _nll)])

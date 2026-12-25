@@ -960,7 +960,11 @@ a sound arm failed. Since 2026-12-25 (rule 3) the path is judged by text:
   the texts, else INCONCLUSIVE. A loss below the cap in one part alone passes. Every verdict checks this on the base's records: another first choice on 2 % of the tokens behind 16,384 only must not PASS.
 * **The probability of the true next token** is a third value per text beside KLD and top-1. It can FAIL the path and has no margin.
 * **The report prints every text beside the mean**, by kind, and the three bands.
-* The two windows alone under the block rule are printed below them and decide nothing. The comparison with the long-term anchor still uses the two windows, because the anchor has no other long text.
+* **The two windows by blocks are a second condition**, until there are more texts of each kind. A PASS needs both. When the rule by text passes and the windows do not, the path is INCONCLUSIVE and the
+  report says that the two rules disagree: a sound arm (`n-hc-stock`) fails the windows, so they take a PASS away but give no FAIL.
+* **What still passes: a loss under 10 % in one kind of text alone.** `c-proj=5` in the three agent transcripts only (+8 % there) and `c-proj=6` (+3 %) PASS. The second condition does not catch them either: the
+  two windows hold no agent text and are identical there. More texts would: sound arms differ by about 4 % from text to text inside a kind (prose 6 %, agent 2 %), so eight texts of each kind, 40 in place
+  of 12, would fail a loss of about 6 % in one kind four times in five (prose about 9 %). It would cost about 3.5 GPU minutes more per arm. Proposed, not built.
 * On a checkpoint without an exact teacher (Flash-Next) the path keeps the two windows and the block rule.
 
 What it can see, simulated on the stored captures of Qwen4-35B-A3B by adding an **even** loss: 3 % fails in about 36 % of cases, 5 % in 79 %, 8 % in 98 %. The others PASS: about 64 % of the cases at 3 %
@@ -1144,8 +1148,30 @@ lowers the decode rows of this table.
 path to 10 % / 1 point. It costs about 15 GPU minutes per arm on Qwen4-35B-A3B instead of 7; the reference serves both levels.
 
 **The long-term anchor.** Each change is compared with the one before it, so losses under the limit could add up. Every verdict therefore also compares the candidate
-with one arm that does not move (`scripts/data/quality_anchor.json`: 2026-12-10, `b783ed4f9c84`), on the positions both scored, at no GPU cost. Worse than the anchor means
-no PASS. A release needs the comparison, and it must exclude a loss too. The anchor's records are checked against a digest; moving the anchor is a commit.
+with one arm that does not move (`scripts/data/quality_anchor.json`), on the positions both scored, at no GPU cost: every path, and `long_prefill` by text, kind and position band. Worse than the anchor means
+no PASS. A release needs the comparison, and it must exclude a loss too. The anchor's records are checked against a digest; moving the anchor is a commit, and the file keeps the one before it.
+
+The anchor of Qwen4-35B-A3B oQ4e was moved on 2026-12-25 from 2026-12-10 (`b783ed4f9c84`) to `048d49b9d`, because the engine had become so much closer to the teacher that a loss of about 30 % would have fitted in
+between. A reset forgives what was lost until then, so this is what had changed. Nothing was lost on any path the old anchor has:
+
+| path | tokens | KLD 12-10 | KLD `048d49b9d` | change | top-1 % 12-10 | top-1 % `048d49b9d` |
+|---|---|---|---|---|---|---|
+| `prefill` | 53,732 | 0.0205 | 0.0149 | -27 % | 94.6 | 95.3 |
+| `decode` | 3,584 | 0.0226 | 0.0150 | -34 % | 94.9 | 95.8 |
+| `rows` | 8,192 | 0.0173 | 0.0123 | -29 % | 95.4 | 96.2 |
+| `chunk` | 24,564 | 0.0185 | 0.0134 | -28 % | 95.3 | 95.9 |
+| `long_prefill`, the two windows | 80,462 | 0.0112 | 0.0077 | -31 % | 96.2 | 96.8 |
+| `long_decode` | 1,536 | 0.0191 | 0.0123 | -36 % | 92.5 | 94.1 |
+| `spec` | 4,608 | 0.0190 | 0.0123 | -35 % | 95.3 | 95.7 |
+| `apc_prefill` | 13,044 | 0.0166 | 0.0120 | -27 % | 95.7 | 96.4 |
+| `apc_decode` | 1,536 | 0.0213 | 0.0132 | -38 % | 94.3 | 95.8 |
+| `long_prefill`, 14 texts (geometric mean) | 272,449 | not captured | 0.0176 | | | 94.0 |
+| `long_spec` | 1,536 | not captured | 0.0123 | | | 94.1 |
+| `apc_long_prefill`, `apc_ssd_prefill` | 40,462 | not captured | 0.0080 | | | 96.7 |
+| `apc_long_decode`, `apc_ssd_decode` | 1,536 | not captured | 0.0131 | | | 94.1 |
+
+Where the old anchor has no capture, nothing is known about what was lost before. No other model has an anchor. For scale, `048d49b9d` on Qwen3.5-9B 4-bit: KLD 0.0010 on `prefill` and `long_prefill`, 0.0013 on `chunk`, 0.0021 on
+`apc_prefill`, 0.0011 on the long restored prefills, 0.0005 to 0.0007 on the decode paths; top-1 97.6 to 98.7 %.
 
 | positive control | paths FAILed |
 |---|---|
