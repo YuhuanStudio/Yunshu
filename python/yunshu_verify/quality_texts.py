@@ -54,13 +54,21 @@ def compare(ref, dirs: dict[str, Path], arm: str, windows: dict | None) -> dict:
 
 
 def control(ref, base: Path) -> dict[str, dict]:
-    """The rule by text must FAIL another first choice on 2 % of the tokens. (Logits scaled down are no loss on every text: they stay with the block rule.)"""
+    """The rule by text must FAIL another first choice on 2 % of the tokens, and must not PASS one that sits only where a single text reaches. (Logits scaled down are no loss on every text: they stay with the block rule.)"""
     from kldcap import qlong, qrule
 
     recs = qlong.records(base)
     hurt = {w: qrule.flip_top1(r, w) for w, r in recs.items()}
     bad = qrule.judge(qlong.compare(ref, recs, hurt), JUDGED).verdict == "FAIL"
-    return {qlong.FLIPPED: dict(failed=[JUDGED] if bad else [], need=1, ok=bad)}
+    deep = {
+        w: qrule.flip_top1(r, w, behind=qlong.BANDS["above 16K"][0])
+        for w, r in recs.items()
+    }
+    seen = qrule.judge(qlong.compare(ref, recs, deep), JUDGED).verdict != "PASS"
+    return {
+        name: dict(failed=[JUDGED] if ok else [], need=1, ok=ok)
+        for name, ok in ((qlong.FLIPPED, bad), (qlong.DEEP, seen))
+    }
 
 
 def lines(cmp: dict, qrule) -> list[str]:

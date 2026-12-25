@@ -653,7 +653,10 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     monkeypatch.setattr(quality.quality_short, "ensure", lambda ctx, *a: ctx.jobs.update({"short-1": "cand/I"}))  # fmt: skip
     monkeypatch.setattr(quality.quality_texts, "ensure", lambda ctx, arms: tmp_path)
     monkeypatch.setattr(quality.quality_short, "teacher_root", lambda ctx: tmp_path)
-    monkeypatch.setattr(quality, "capture_health", lambda gq, d: ([], dict(jobs=1, contended=0, max_job_swap_mb=0.0)))  # fmt: skip
+    looked: list = []
+    monkeypatch.setattr(quality, "capture_health", lambda gq, d: looked.extend(d) or ([], dict(jobs=1, contended=0, max_job_swap_mb=0.0)))  # fmt: skip
+    whole: list = []
+    monkeypatch.setattr(qjudge, "check_whole", lambda ref, d, paths: whole.append(d.name))  # fmt: skip
     monkeypatch.setattr(qjudge, "load_ref", lambda d: {})
     monkeypatch.setattr(quality, "judge_candidate", lambda *a, **k: seen.update(k) or 0)
     a = N(
@@ -662,9 +665,19 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     )  # fmt: skip
     assert quality.run(a) == 0
     assert seen["texts"] is True  # long_prefill is judged by text
+    assert whole == ["base", "cand"]
+    for arm in ("base", "cand"):  # a failed capture of the texts is found
+        assert quality.quality_texts.beside(tmp_path / arm) in looked
     assert len(seen["short_bad"]) == 1 and "0 checkpoints evicted" in seen["short_bad"][0]  # fmt: skip
     a.level = "release"
     seen.clear()
+    assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
+    a.level = "change"
+
+    def short(*args):
+        raise qjudge.RecordError("decode/x holds 5 steps")
+
+    monkeypatch.setattr(qjudge, "check_whole", short)
     assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
 
 

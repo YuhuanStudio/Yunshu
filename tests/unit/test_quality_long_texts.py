@@ -6,6 +6,7 @@ import collections
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -71,7 +72,8 @@ def made(tmp_path):
     rng = np.random.default_rng(1)
     names = list(qlong.kinds())
     usual = dict.fromkeys(names, 0.1) | {n: 0.55 for n in names[6:9]}
-    truth = {w: rng.normal(size=(1500, 60)) * 3 for w in names}
+    long = {"long-1": 24_000}  # the one text that reaches behind token 16,384
+    truth = {w: rng.normal(size=(long.get(w, 1500), 60)) * 3 for w in names}
     exact = qlong.records(_arm(tmp_path / "exact", rng, truth, dict.fromkeys(names, 0)))
     ref = {w: metrics.Window(r["ids"], r["lp"], r["next_lp"], r["tokens"]) for w, r in exact.items()}  # fmt: skip
 
@@ -111,11 +113,125 @@ def test_a_loss_on_every_text_fails_and_the_same_arithmetic_passes(made):
 def test_one_bad_text_is_no_pass_and_stands_beside_the_mean(made):
     ref, arm = made
     cmp, j = _judged(ref, arm("base"), arm("odd", text_08=2.0))
-    assert j.verdict == "INCONCLUSIVE", j
+    assert j.verdict == "FAIL" and "text-08: KLD worse by" in j.reason, j
     worst = max(cmp["texts"], key=lambda n: cmp["texts"][n]["kld"])
     assert worst == "text-08" and cmp["texts"][worst]["kld"] > 2
     (line,) = [x for x in qlong.lines(cmp) if "text-08" in x]
     assert line.split()[0] == "zh" and "text-09" in line
+
+
+def _spliced(ref, base, hurt, where):
+    """The records of ``base`` with those of ``hurt`` where ``where(name, positions)`` says so (the reviewer's arms, H124)."""
+    b, h = qlong.records(base), qlong.records(hurt)
+    out = {}
+    for w, r in b.items():
+        at = where(w, r["pos"])
+        out[w] = {k: np.where(at.reshape(-1, *[1] * (v.ndim - 1)), h[w][k], v) for k, v in r.items()}  # fmt: skip
+    cmp = qlong.compare(ref, b, out)
+    return cmp, qrule.judge(cmp, "long_prefill")
+
+
+def test_a_loss_only_behind_16k_or_only_in_one_kind_does_not_pass(made):
+    """H124 R1: rule 3 passed int8 activations behind token 16,000 (t 0.1) and in the three agent texts (t 0.7), because a mean over 14 texts dilutes them."""
+    ref, arm = made
+    base, hurt = arm("base"), arm("hurt", every=1.15)  # +32 % KLD
+    cmp, j = _spliced(ref, base, hurt, lambda w, pos: pos >= 16_384)
+    assert cmp["cells"]["kld"]["t"] < qrule.C  # the mean does not see it
+    assert j.verdict == "FAIL" and "above 16K: KLD worse by" in j.reason, j
+    agent = ("text-05", "text-06", "text-07")
+    cmp, j = _spliced(ref, base, hurt, lambda w, pos: np.full(len(pos), w in agent))
+    assert cmp["cells"]["kld"]["t"] < qrule.C
+    assert j.verdict == "FAIL" and "agent: KLD worse by" in j.reason, j
+    cmp, j = _spliced(ref, base, hurt, lambda w, pos: np.zeros(len(pos), bool))
+    assert j.verdict == "PASS" and cmp["identical"]
+
+
+def test_the_caps_are_the_margins_that_were_there():
+    assert dict(kind=(0.10, 0.010), band=(0.10, 0.010), text=(0.25, 0.020)) == qrule.CAP
+    part = dict(of="kind", n=2, kld=float(np.log(1.12)), kld_t=2.0, top1=0.0, top1_t=0.0)  # fmt: skip
+    ok = {c: dict(diff=0.0, se=0.001, t=0.0) for c in ("kld", "top1", "nll")}
+    cmp = dict(identical=False, cells=ok, tmax=0.0, base=dict(kld=0.01), texts={})
+    judge = lambda **x: qrule.judge(cmp | dict(parts=dict(zh=part | x)), "long_prefill")  # noqa: E731
+    assert judge().verdict == "INCONCLUSIVE"  # beyond the cap, not sure
+    assert judge(kld_t=4.0).verdict == "FAIL"
+    assert judge(kld=float(np.log(1.09)), kld_t=9.0).verdict == "PASS"
+    assert judge(kld=0.0, top1=0.011).verdict == "INCONCLUSIVE"
+
+
+def test_another_probability_of_the_true_token_is_neither_identical_nor_a_pass(made):
+    """H124 R3: every ``next_lp`` half a nat worse was "bit-identical on every scored token"."""
+    ref, arm = made
+    base = qlong.records(arm("base"))
+    cand = {w: {**r, "next_lp": r["next_lp"] - 0.5} for w, r in base.items()}
+    cmp = qlong.compare(ref, base, cand)
+    assert not cmp["identical"] and cmp["cells"]["kld"]["diff"] == 0
+    j = qrule.judge(cmp, "long_prefill")
+    assert j.verdict == "FAIL" and j.cell == "nll", j
+    # one text the same does not make the arm the same
+    cand["text-01"] = base["text-01"]
+    assert not qlong.compare(ref, base, cand)["identical"]
+
+
+def test_both_arms_cut_short_or_equal_to_the_reference_are_refused(made):
+    ref, arm = made
+    base = qlong.records(arm("base"))
+    short = {w: {k: v[:1000] for k, v in r.items()} for w, r in base.items()}
+    with pytest.raises(qjudge.RecordError, match="holds 1000 of"):
+        qlong.compare(ref, short, short)
+    exact = {w: {**base[w], "ids": r.ids, "lp": r.lp, "next_lp": r.next_lp} for w, r in ref.items()}  # fmt: skip
+    with pytest.raises(qjudge.RecordError, match="is the reference itself"):
+        qlong.compare(ref, base, exact)
+
+
+def _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, where="long"):
+    """The whole of ``judge_candidate`` on ``long_prefill``; the engine gained one function, which the capture ``where`` ran."""
+    tree = {n: tmp_path / f"tree-{n}" for n in ("base", "cand")}
+    for t in tree.values():
+        (t / "python" / "yunshu_engine").mkdir(parents=True)
+    new = "yunshu_engine/new.py"
+    (tree["cand"] / "python" / new).write_text("def added(x):\n    return x + 1\n")
+    for place, group in ((cand / "B", "long"), (qlong.beside(cand) / "L", "longtexts")):
+        ran = {"lines": {new: [2] if group == where else []}, "counters": {}}
+        load = {"lines": {new: [1]}, "counters": {}}
+        (place / "_ran.json").write_text(json.dumps({"load": load, group: ran}))
+    monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
+    monkeypatch.setattr(qjudge, "PATHS", ("long_prefill",))
+    monkeypatch.setattr(qrule, "positive_controls", lambda *a, **k: {})
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="p")
+    f = quality.noise_file(ctx)
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps(dict(ok=True, failed=[])))
+    specs = {
+        n: quality.ArmSpec(n, SimpleNamespace(key=n, path=t, commit=n, dirty="", python=None))
+        for n, t in tree.items()
+    }  # fmt: skip
+    a = SimpleNamespace(boot=60, paths="", base="b", cand="c", cand_mode="base", model="m")  # fmt: skip
+    code = quality.judge_candidate(a, ctx, ref, dict(base=base, cand=cand), qjudge, qrule, **specs, texts=True)  # fmt: skip
+    names = {v: k for k, v in quality.EXIT.items()}
+    return names[code], capsys.readouterr().out
+
+
+def test_the_verdict_on_a_candidate_is_the_one_by_text(made, tmp_path, monkeypatch, capsys):  # fmt: skip
+    """The two windows are sound, every text is worse: only the rule by text can see it."""
+    ref, arm = made
+    names = {n.replace("-", "_"): 1.1 for n in qlong.kinds() if n not in qlong.WINDOWS}
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, arm("base"), arm("cand", **names))  # fmt: skip
+    assert got == "FAIL" and "(does not decide): PASS" in out, out
+
+
+@pytest.mark.parametrize("where", ["long", "longtexts", "nowhere"])
+def test_the_captures_of_the_texts_are_evidence_that_the_change_ran(made, tmp_path, monkeypatch, capsys, where):  # fmt: skip
+    ref, arm = made
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, arm("base"), arm("cand"), where)  # fmt: skip
+    assert got == ("INCONCLUSIVE" if where == "nowhere" else "PASS"), out
+
+
+def test_a_missed_control_by_text_is_not_a_pass(made, tmp_path, monkeypatch, capsys):
+    ref, arm = made
+    missed = {qlong.DEEP: dict(failed=[], need=1, ok=False)}
+    monkeypatch.setattr(quality_texts, "control", lambda *a: missed)
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, arm("base"), arm("cand"))
+    assert got == "INCONCLUSIVE" and "could not see a loss" in out
 
 
 def test_texts_with_a_large_kld_do_not_carry_the_verdict(made):
@@ -130,7 +246,9 @@ def test_texts_with_a_large_kld_do_not_carry_the_verdict(made):
 def test_a_missing_text_is_refused_and_the_control_must_fail(made):
     ref, arm = made
     base, cand = arm("base"), arm("cand")
-    assert quality_texts.control(ref, base)[qlong.FLIPPED]["ok"]
+    controls = quality_texts.control(ref, base)
+    assert set(controls) == {qlong.FLIPPED, qlong.DEEP}
+    assert all(c["ok"] for c in controls.values())
     both = {"base": base, "cand": cand}
     got = quality_texts.compare(ref, both, "cand", None)
     assert json.dumps(quality._slim(got)) and quality_texts.lines(got, qrule)

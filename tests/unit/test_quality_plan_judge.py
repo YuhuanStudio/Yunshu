@@ -205,17 +205,87 @@ def test_positions_outside_the_reference_are_refused():
         qjudge.scores(ref, {"prose-0": rec})
 
 
-def test_two_arms_with_different_token_sets_are_aligned_on_the_common_ones():
+def test_two_arms_with_different_token_sets_are_not_compared():
     rng = np.random.default_rng(3)
     ref = {"prose-0": _window(rng, 600)}
     a = qjudge.scores(ref, {"prose-0": _record(ref["prose-0"], np.arange(0, 500))})
     b = qjudge.scores(
         ref, {"prose-0": _record(ref["prose-0"], np.arange(5, 505), 0.05, rng)}
     )
-    a2, b2 = qjudge.align(a, b)
+    with pytest.raises(qjudge.RecordError, match="share only 495 of 500 / 500"):
+        qjudge.compare_scores(a, b, boot=50)
+    a2, b2 = qjudge.common(a, b)  # what two capture levels share: asked for by name
     assert len(a2) == len(b2) == 495
-    c = qjudge.compare_scores(a, b, boot=50)
-    assert not c["identical"] and c["cand"]["kld"] > c["base"]["kld"]
+
+
+def test_a_number_that_is_missing_is_a_fault_and_never_left_out():
+    """H124 R2: NaN on 2 % of the positions, or on the same positions of both arms, was dropped and passed."""
+    rng = np.random.default_rng(4)
+    ref = {"prose-0": _window(rng, 600)}
+    ref["prose-0"].next_lp[-1] = np.nan  # the text ends there
+    whole = _record(ref["prose-0"], np.arange(600))
+    assert len(qjudge.scores(ref, {"prose-0": whole})) == 599
+    for field, value in (("next_lp", np.nan), ("next_lp", np.inf), ("lp", np.nan)):
+        rec = {k: v.copy() for k, v in whole.items()}
+        rec[field][7] = value
+        with pytest.raises(qjudge.RecordError, match="NaN or inf at 1 positions, the first 7"):  # fmt: skip
+            qjudge.scores(ref, {"prose-0": rec})
+    ref["prose-0"].next_lp[9] = np.nan
+    with pytest.raises(qjudge.RecordError, match="the reference holds NaN"):
+        qjudge.scores(ref, {"prose-0": whole})
+    empty = {k: v[:0] for k, v in whole.items()}
+    with pytest.raises(qjudge.RecordError, match="empty"):
+        qjudge.scores(ref, {"prose-0": empty})
+
+
+def test_identical_means_every_recorded_field():
+    """H124 R3: another order of tied tokens and another probability of the true token were called bit-identical."""
+    rng = np.random.default_rng(5)
+    ref = {"prose-0": _window(rng, 600)}
+    base = _record(ref["prose-0"], np.arange(500), 0.05, rng)
+    a = qjudge.scores(ref, {"prose-0": base})
+    assert a.identical(qjudge.scores(ref, {"prose-0": {k: v.copy() for k, v in base.items()}}))  # fmt: skip
+    for field in ("ids", "lp", "next_lp"):
+        rec = {k: v.copy() for k, v in base.items()}
+        if field == "ids":  # two of the least likely tokens change places
+            rec["ids"][3, [-1, -2]] = rec["ids"][3, [-2, -1]]
+        else:
+            rec[field][3] = np.nextafter(rec[field][3], np.float32(0))
+        assert not a.identical(qjudge.scores(ref, {"prose-0": rec})), field
+
+
+def test_a_record_that_is_cut_short_in_both_arms_is_found(tmp_path):
+    rng = np.random.default_rng(6)
+    n = 1200
+    ref = {w: _window(rng, n) for w in ("prose-0", "code-0")}
+    steps = qplan.STEPS["plain"]
+    spans = {"prefill": (0, n - 1 - steps), "decode": (n - 1 - steps, n - 1), "chunk": (0, n)}  # fmt: skip
+
+    def write(path, low, high, only=None):
+        d = tmp_path / "A" / "id" / path
+        d.mkdir(parents=True, exist_ok=True)
+        for w in ref:
+            if only in (None, w):
+                np.savez(d / f"{w}.npz", **_record(ref[w], np.arange(low, high)))
+
+    for path, span in spans.items():
+        write(path, *span)
+    qjudge.check_whole(ref, tmp_path, tuple(spans))
+    for path, span, why in (
+        ("chunk", (0, 1000), "ends at 999"),
+        ("prefill", (0, 1000), "not where the reply begins"),
+        ("prefill", (64, n - 1 - steps), "starts at 64"),
+        ("decode", (n - 1 - steps, n - 40), "of 1198"),
+        ("decode", (n - 60, n - 1), "holds 59 steps"),
+    ):
+        write(path, *span, only="code-0")
+        with pytest.raises(qjudge.RecordError, match=why):
+            qjudge.check_whole(ref, tmp_path, (path,))
+        write(path, *spans[path])
+    at = np.delete(np.arange(n), 5)
+    np.savez(tmp_path / "A" / "id" / "chunk" / "code-0.npz", **_record(ref["code-0"], at))  # fmt: skip
+    with pytest.raises(qjudge.RecordError, match="gaps"):
+        qjudge.check_whole(ref, tmp_path, tuple(spans))
 
 
 def test_long_apc_cells_restore_a_prefix_past_the_shared_threshold_from_the_long_windows():

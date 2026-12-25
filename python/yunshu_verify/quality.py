@@ -80,6 +80,8 @@ NEUTRAL: tuple[tuple[Any, ...], ...] = (
     ("n-lanesk8", "n-lanesk=8", {}, ()),
     ("n-qsa-dense", "base", {"YUNSHU_QSA_SPARSE_PREFILL": "0"}, ()),
     ("n-chunk1024", "n-chunk=1024", {}, ()),
+    ("n-chunk768", "n-chunk=768", {}, ()),
+    ("n-chunk1536", "n-chunk=1536", {}, ()),
     ("n-hc-stock", "n-hc-stock", {}, ()),
     ("n-ulp1", "n-ulp=1", {}, ()),
     ("n-ulp2", "n-ulp=2", {}, ()),
@@ -486,7 +488,10 @@ def noise_file(ctx: Ctx) -> Path:
     """Whether the verdict rule holds on this checkpoint (``qrule.noise_check``). The older ``calibration-*.json`` files hold a critical value
     derived from one outlier; they are neither read nor changed."""
     _, _, qrule = _modules()
-    of = "" if ctx.older_ref else "-teacher"  # the reference it was checked with
+    from kldcap import qlong
+
+    # the reference it was checked with, and the long texts
+    of = "" if ctx.older_ref else f"-teacher-{qlong.sha()}"
     return ROOT / f"noise-{ctx.ident}-{ctx.corpus_sha}-r{qrule.VERSION}{of}.json"
 
 
@@ -813,6 +818,8 @@ def run(a) -> int:
                 + " (delete that directory to capture it again)"
             )
             return EXIT["INCONCLUSIVE"]
+        for d in dirs.values():
+            qjudge.check_whole(ref, d, qjudge.PATHS)
         print(
             f"capture jobs: {health['jobs']}, contended {health['contended']}, largest job swap {health['max_job_swap_mb']:.0f} MB"
         )

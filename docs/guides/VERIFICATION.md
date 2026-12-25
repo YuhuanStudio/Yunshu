@@ -938,6 +938,12 @@ texts the arm is 1.6 % better. Twelve more long texts answered it (next section)
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
 
+### Every number must be there
+
+A capture with a missing number is refused, whichever arm it is in: NaN or inf in any record (only the last position of a text has no next token), a record with gaps, one that is shorter than its text or its
+forced reply, or two arms that scored different positions. Until 2026-12-25 such positions were left out, up to 2 % of them without a word, and both arms cut at the same place passed. "Bit-identical" now means every
+recorded field: the listed tokens, their log-probabilities and that of the true next token.
+
 ### Long prompts are judged by text
 
 `long_prefill` was two texts, and its error came from blocks inside them. That error says how well the difference on *these two texts* is known, not whether another text would show it. So
@@ -948,11 +954,17 @@ a sound arm failed. Since 2026-12-25 (rule 3) the path is judged by text:
   decide alone: their KLD is about 0.36, that of the others 0.003 to 0.016.
 * **The error is the spread between the texts** (Student, 14 texts). FAIL: worse by at least 0.3 % with t above 3.5. PASS: no FAIL, and the 95 % range stays under 10 % KLD and 1.0 top-1 point. No limit
   changed.
-* **The report prints every text beside the mean**, by kind. A loss in one kind of text alone gives INCONCLUSIVE at most, never FAIL: read these lines.
+* **A cap on every part.** A mean over 14 texts hides a loss that sits in one kind of text, or behind token 16,384, where one text alone reaches. So no part may be measured worse by more than its
+  cap: 10 % KLD and 1.0 top-1 point for a kind of text (code, agent, Chinese, prose, tables, the two windows) and for a position band (below 4K, 4K to 16K, above 16K), 25 % and 2.0 points for a
+  single text. These are the margins of the prefill and of the decode paths, no new numbers. Beyond the cap the path does not PASS; it is a FAIL when the loss is also above t 3.5 by blocks inside
+  the texts, else INCONCLUSIVE. A loss below the cap in one part alone passes. Every verdict checks this on the base's records: another first choice on 2 % of the tokens behind 16,384 only must not PASS.
+* **The probability of the true next token** is a third value per text beside KLD and top-1. It can FAIL the path and has no margin.
+* **The report prints every text beside the mean**, by kind, and the three bands.
 * The two windows alone under the block rule are printed below them and decide nothing. The comparison with the long-term anchor still uses the two windows, because the anchor has no other long text.
 * On a checkpoint without an exact teacher (Flash-Next) the path keeps the two windows and the block rule.
 
-What it can see, simulated on the stored captures of Qwen4-35B-A3B by adding an even loss: 3 % fails in 33 % of cases, 5 % in 82 %, 8 % in 99 %.
+What it can see, simulated on the stored captures of Qwen4-35B-A3B by adding an **even** loss: 3 % fails in about 36 % of cases, 5 % in 79 %, 8 % in 98 %. The others PASS: about 64 % of the cases at 3 %
+and 21 % at 5 %. The report's "smallest loss this run would have failed" holds for even losses only; for a loss in one part the cap is the limit.
 
 `apc_long_prefill` and `apc_ssd_prefill` still stand on the two windows and the block rule. They have the same weakness; the neutral arms pass there today.
 
@@ -964,9 +976,7 @@ What it can see, simulated on the stored captures of Qwen4-35B-A3B by adding an 
 | `n-ulp1` | one unit in 1/64 of the unpacked weights, 6 to 10 % on the two windows | no PASS on `long_prefill` |
 | `c-proj=6`, `c-proj=5` | the mixer's output projection of every fourth layer, its scales and biases rounded a second time to 6 or 5 bits (bf16 has 7). Two strengths, because the size of the loss is not known; one should lie near 5 % | no PASS on `long_prefill` when the measured loss is 5 % or more. Below that the verdict shows the power and decides nothing |
 
-The three neutral arms must PASS `long_prefill`.
-
-**Result** (the same day). None got through, and the noise check holds on Qwen4-35B-A3B:
+**Result** (the same day, before the caps). None got through, and the noise check holds on Qwen4-35B-A3B:
 
 | arm | KLD on `long_prefill`, 14 texts | t | verdict | `prefill` |
 | --- | --- | --- | --- | --- |
@@ -975,6 +985,14 @@ The three neutral arms must PASS `long_prefill`.
 | `c-proj=6` | +12 % | 6.7 | FAIL | FAIL, on the Chinese texts |
 | `n-ulp1` | +4.8 % | 4.3 | FAIL | PASS, t 3.2 |
 | `n-hc-stock`, `n-chunk1024`, `n-qsa-dense` | -1.3, -2.2, -1.9 % | -1.1, -1.8, -2.4 | PASS | PASS |
+
+**What this does not show.** The three neutral arms were captured before the rule was fixed, so their PASS confirms nothing; only the four FAILs do. All three are better than the base. Compared the other way
+round, with a neutral arm as the base, t reaches 2.4, so the room to the limit of 3.5 is about 1.1.
+
+The caps came later the same day, after a review: with `c-int8` behind token 16,000 only, the rule without caps gave a PASS (t 0.1) where the two windows are 34 % worse, and the same with `c-int8` in the three
+agent texts only. The review had already listed the largest differences between sound arms by kind of text (up to 9.2 %), so the caps were not chosen blind. Three neutral arms captured after the caps were
+committed have to confirm them: `n-chunk768`, `n-chunk1536` (prompts cut at other places) and `n-prefill-lanemm` (the row-invariant matmul in the place of MLX's). Each must move at least half of the tokens and
+must PASS `long_prefill`; if one does not, no cap is moved.
 
 The loss near 5 % turned out to be `n-ulp1`; `c-proj=6` is larger than expected. The agent transcripts react least: 3 to 17 % where the code texts lose 6 to 56 %.
 

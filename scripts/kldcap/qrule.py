@@ -18,6 +18,9 @@ Where the numbers come from (Qwen4-35B-A3B, stored captures, ``docs/guides/VERIF
 * ``long_prefill`` is judged by text (``qlong.compare``, 2026-12-25): 14 long texts give one value each, log(KLD arm / KLD base) and the change of top-1 agreement, and the
   error is the spread between texts (Student, ``T_TEXTS``). ``C``, ``FLOOR`` and ``MARGIN`` are the same. Two texts and an error taken inside them could not tell a loss of the
   arithmetic from what one text happens to do: ``n-hc-stock`` failed on them (+4.4 %, t 3.7) and is 1.3 % better over the 14.
+* ``CAP`` (2026-12-25, review H124): a mean over 14 texts hides a loss that sits in one kind of text or behind token 16,000, where only one text reaches. So no
+  part may be measured worse by more than its cap. The caps are the margins that were there: a kind of text and a position band have the margin of the path, a
+  single text that of a decode path, because one text moves more. Beyond the cap and above ``C`` by blocks inside the texts it is a FAIL, else INCONCLUSIVE.
 * ``MARGIN`` is a decision, not a measurement: what a PASS promises. The engine control ``c-layer`` (one layer's scales rounded to 3 mantissa bits), a
   loss nobody would ship, costs 22 to 43 % KLD and 0.3 to 1.4 top-1 points.
 
@@ -46,6 +49,11 @@ MARGIN = {  # kind of path -> (share of the path's KLD, top-1 agreement) a PASS 
     "decode": (0.25, 0.020),
     "rows": (0.15, 0.015),
     "pooled": (0.10, 0.010),
+}
+CAP = {  # part of ``long_prefill`` -> (KLD, top-1) it may be measured worse by
+    "kind": MARGIN["prefill"],
+    "band": MARGIN["prefill"],
+    "text": MARGIN["decode"],
 }
 # the release level scores enough tokens to hold every single decode path to the pooled margin (``qlevel``)
 RELEASE_MARGIN = {**MARGIN, "decode": MARGIN["pooled"]}
@@ -121,7 +129,7 @@ def judge(
     """One path's comparison under the rule, at the margins of a capture level (or at ``margin``)."""
     if cmp["identical"]:
         return Judged("PASS", upper=(0.0, 0.0), detects=(0.0, 0.0))
-    if not cmp["cells"] or cmp["tmax"] != cmp["tmax"]:
+    if not cmp["cells"] or not np.isfinite(cmp["tmax"]):
         return Judged("INCONCLUSIVE", "too few tokens for any cell")
     by_text = "texts" in cmp  # its KLD cell is a log ratio already
     scale = SE_SCALE.get(path, 1.0)
@@ -162,6 +170,25 @@ def judge(
             f"a loss of up to {100 * upper[0]:.0f} % KLD / {100 * upper[1]:.1f} points top-1 is not excluded"
             f" (margin {100 * margin[0]:.0f} % / {100 * margin[1]:.1f})"
         )
+    if by_text and out.verdict != "FAIL":
+        over = beyond_cap(cmp["parts"])
+        if over:
+            sure = [why for why, t in over if t > C]
+            out.verdict = "FAIL" if sure else "INCONCLUSIVE"
+            out.reason = "; ".join(sure or [why for why, _ in over])
+    return out
+
+
+def beyond_cap(parts: dict[str, dict]) -> list[tuple[str, float]]:
+    """(what, t) of every part of ``long_prefill`` measured worse than its cap."""
+    out = []
+    for name, x in parts.items():
+        kld, top1 = CAP[x["of"]]
+        loss = float(np.expm1(min(x["kld"], 50.0)))
+        if loss > kld:
+            out.append((f"{name}: KLD worse by {100 * loss:.0f} % (cap {100 * kld:.0f})", x["kld_t"]))  # fmt: skip
+        if x["top1"] > top1:
+            out.append((f"{name}: top-1 worse by {100 * x['top1']:.1f} points (cap {100 * top1:.1f})", x["top1_t"]))  # fmt: skip
     return out
 
 
@@ -218,10 +245,10 @@ def scale_record(rec: dict, s: float) -> dict:
     }
 
 
-def flip_top1(rec: dict, wid: str, share: float = TOP1_FLIPS) -> dict:
+def flip_top1(rec: dict, wid: str, share: float = TOP1_FLIPS, behind=0) -> dict:
     """The record with the two most likely tokens exchanged at a random ``share`` of the positions: another first choice, almost the same distribution."""
     rng = np.random.default_rng(int.from_bytes(wid.encode()[-8:], "big"))
-    hit = rng.random(len(rec["pos"])) < share
+    hit = (rng.random(len(rec["pos"])) < share) & (rec["pos"] >= behind)
     ids, lp = rec["ids"].copy(), rec["lp"].copy()
     ids[hit, 0], ids[hit, 1] = rec["ids"][hit, 1], rec["ids"][hit, 0]
     return {**rec, "ids": ids, "lp": lp}

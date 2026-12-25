@@ -30,6 +30,13 @@ WINDOWS = {
 FLIPPED = (
     "top-1 changed on 2 % of the long texts"  # the positive control of the rule by text
 )
+DEEP = "top-1 changed on 2 % behind token 16,384 only"  # must not PASS
+BANDS = {  # position bands of the long prompts
+    "below 4K": (0, 4096),
+    "4K to 16K": (4096, 16384),
+    "above 16K": (16384, 1 << 40),
+}
+BAND_TOKENS = 1000  # a text with fewer positions in a band has no value there
 
 
 def corpus() -> list[dict]:
@@ -85,7 +92,8 @@ def records(arm: Path) -> dict[str, dict]:
 def compare(ref, base: dict[str, dict], arm: dict[str, dict]) -> dict:
     """The comparison of ``long_prefill`` by text, in the shape ``qrule.judge`` reads: the cell ``kld`` is the mean of log(KLD arm / KLD base) over the texts, ``top1``
     the mean loss of top-1 agreement, their errors come from the spread between texts. The arms' own KLD is the geometric mean over texts."""
-    names, rows, moved, tokens = kinds(), [], [], 0
+    names, rows, same, moved, tokens = kinds(), [], [], [], 0
+    parts: dict[str, dict] = {}
     for name in names:
         mine = [
             {w: r for w, r in recs.items() if qplan.ref_wid(w) == name}
@@ -93,24 +101,45 @@ def compare(ref, base: dict[str, dict], arm: dict[str, dict]) -> dict:
         ]
         if not all(mine):
             raise qjudge.RecordError(f"long_prefill: {name} was not captured")
+        for recs in mine:
+            _check_whole(ref, name, recs)
         b, a = qjudge.align(*(qjudge.scores(ref, m, STRATA) for m in mine))
+        if not (b.kld.any() and a.kld.any()):
+            raise qjudge.RecordError(f"long_prefill: {name} is the reference itself")
         rows.append([f(x) for x in (b, a) for f in (_kld, _top1, _nll)])
+        same.append(b.identical(a))
+        kind = "windows" if name in WINDOWS else names[name]
+        parts[name] = dict(of="text", texts=[_part(b, a)])
+        parts.setdefault(kind, dict(of="kind", texts=[]))["texts"] += [_part(b, a)]
+        assert b.keys is not None
+        pos = b.keys % 10_000_000
+        for band, (low, high) in BANDS.items():
+            inside = (pos >= low) & (pos < high)
+            if inside.sum() >= BAND_TOKENS:
+                parts.setdefault(band, dict(of="band", texts=[]))["texts"] += [
+                    _part(b, a, inside)
+                ]
         moved.append(float(np.mean(b.kld != a.kld)))
         tokens += len(b)
     v = np.array(rows)
-    loss = dict(kld=np.log(v[:, 3] / v[:, 0]), top1=v[:, 1] - v[:, 4])
+    loss = dict(
+        kld=np.log(v[:, 3] / v[:, 0]),
+        top1=v[:, 1] - v[:, 4],
+        nll=(v[:, 5] - v[:, 2]) / v[:, 0],  # of the true next token, in KLDs
+    )
     cells = {}
     for cell, x in loss.items():
         se = max(float(x.std(ddof=1) / np.sqrt(len(x))), qstats.SE_FLOOR)
         cells[cell] = dict(diff=float(x.mean()), se=se, t=float(x.mean()) / se)
     return dict(
-        identical=not any(moved),
+        identical=all(same),
         cells=cells,
         tmax=max(c["t"] for c in cells.values()),
         tokens=tokens,
         moved=float(np.median(moved)),
         base=_means(v[:, :3]),
         cand=_means(v[:, 3:]),
+        parts={n: _joined(**p) for n, p in parts.items()},
         texts={
             n: dict(
                 kind=k,
@@ -121,6 +150,43 @@ def compare(ref, base: dict[str, dict], arm: dict[str, dict]) -> dict:
             for i, ((n, k), r) in enumerate(zip(names.items(), v, strict=True))
         },
     )
+
+
+def _check_whole(ref, name: str, recs: dict[str, dict]) -> None:
+    """The record of a text holds all of it; that of a window all but the forced reply."""
+    n = len(ref[name].ids) if name in ref else 0
+    missing = 0 if name not in WINDOWS else 2 * qplan.STEPS["long"]
+    pos = np.sort(recs[name]["pos"]) if name in recs else np.zeros(0)
+    if len(pos) < max(n - missing, 1) or not np.array_equal(pos, np.arange(len(pos))):
+        raise qjudge.RecordError(
+            f"long_prefill: {name} holds {len(pos)} of {n} positions"
+        )
+
+
+def _part(b: qstats.ArmScores, a: qstats.ArmScores, inside=None) -> tuple:
+    """(log ratio of the KLD, its error, loss of top-1, its error) of one text or of a band of it. The errors come from blocks inside the text: they say
+    how well this text's difference is known, not what another text would show."""
+    m = np.ones(len(b), bool) if inside is None else inside
+    _, at = np.unique(b.block[m], return_inverse=True)
+
+    def error(x: np.ndarray, base: np.ndarray, ratio: float) -> float:
+        rest = np.bincount(at, x) - ratio * np.bincount(at, base)
+        k = len(rest)
+        return float(np.sqrt(k / max(k - 1, 1) * (rest**2).sum()) / base.sum())
+
+    kb, ka = (np.maximum(x.kld[m], 1e-300) for x in (b, a))
+    ratio = float(ka.sum() / kb.sum())
+    lost = b.top1[m] - a.top1[m]
+    one = np.ones(len(lost))
+    top1 = float(lost.mean())
+    return float(np.log(ratio)), error(ka, kb, ratio) / ratio, top1, error(lost, one, top1)  # fmt: skip
+
+
+def _joined(of: str, texts: list[tuple]) -> dict:
+    v = np.array(texts)
+    kld, top1 = float(v[:, 0].mean()), float(v[:, 2].mean())
+    se = [max(float(np.sqrt((v[:, i] ** 2).sum()) / len(v)), qstats.SE_FLOOR) for i in (1, 3)]  # fmt: skip
+    return dict(of=of, n=len(v), kld=kld, kld_t=kld / se[0], top1=top1, top1_t=top1 / se[1])  # fmt: skip
 
 
 def _kld(x: qstats.ArmScores) -> float:
@@ -159,4 +225,9 @@ def lines(cmp: dict) -> list[str]:
             f"  {kind:11} KLD base {base:.4f}  mean {100 * mean:+5.1f} %   "
             + "  ".join(texts)
         )
+    for name, x in cmp["parts"].items():
+        if x["of"] == "band":
+            out.append(
+                f"  {name:11} mean {100 * np.expm1(x['kld']):+5.1f} %  top-1 {100 * x['top1']:+.2f}   over {x['n']} text{'s' if x['n'] > 1 else ''}"
+            )
     return out
