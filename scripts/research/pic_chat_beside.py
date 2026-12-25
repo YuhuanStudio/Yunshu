@@ -19,6 +19,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from prompt_len import check_served_length  # noqa: E402
+
 
 def stops(times: list[float], start: float, end: float) -> tuple[float, float]:
     """``(longest, median)`` gap in ms between chunks that ends inside ``start``..``end``."""
@@ -99,6 +102,8 @@ def main(argv=None) -> int:
         )  # both models are loaded before the measured part
         if warm.status_code != 200:
             raise SystemExit(f"chat: {warm.status_code} {warm.text[:600]}")
+        # the chat beside the picture starts from a short prompt (the template and one line): 16 +- 16 tokens
+        check_served_length(16, warm.json().get("usage"), tol=16)
         picture(512)
         times: list[float] = []
         stop = threading.Event()

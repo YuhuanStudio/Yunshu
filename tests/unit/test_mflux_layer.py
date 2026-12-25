@@ -601,3 +601,27 @@ def test_a_large_decode_in_parts_is_the_picture_of_the_whole_decode(model, monke
     )[:, :, None]
     assert mx.array_equal(parts, whole)
     assert len(pauses) > 10
+
+
+def test_the_attention_output_key_of_comfyui_and_peft_files_is_read(model, tmp_path):
+    """``attention.to_out.0``: every DiT layer's output projection; a loader that drops it keeps half of a LoRA."""
+    path = tmp_path / "to-out.safetensors"
+    base = "diffusion_model.layers.0.attention.to_out.0"
+    mx.save_safetensors(
+        str(path),
+        {
+            f"{base}.lora_A.weight": mx.random.normal((2, 64)),
+            f"{base}.lora_B.weight": mx.random.normal((64, 2)),
+        },
+    )
+    before = _run(model)[2]
+    assert not mx.array_equal(_run(model, adapters=[(str(path), 2.0)])[2], before)
+    assert mx.array_equal(_run(model)[2], before)
+
+
+def test_composite_keeps_the_source_outside_the_mask():
+    source = Image.new("RGB", (8, 8), (200, 30, 90))
+    painted = Image.new("RGB", (8, 8), (1, 2, 3))
+    for value, want in ((0, (200, 30, 90)), (255, (1, 2, 3))):
+        out = layer.composite(source, painted, Image.new("L", (8, 8), value))
+        assert out.getpixel((4, 4)) == want

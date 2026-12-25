@@ -234,3 +234,55 @@ def test_the_former_packing_leaves_the_lists_and_its_name_goes_to_the_replacemen
 def test_a_side_past_the_models_largest_is_refused_with_the_limit(engine):
     with pytest.raises(ValueError, match="2048 px"):
         asyncio.run(engine.generate_image("a", width=2064, height=64))
+
+
+def test_the_preview_stream_applies_inline_lora_tags(engine, tmp_path):
+    _adapter(tmp_path, "warm", "lora")
+    plain = _picture(engine)
+    worn = _picture(engine, "a fox <lora:warm:1>")
+    assert _picture(engine) == plain != worn
+
+    async def run():
+        return [
+            e
+            async for e in engine.generate_image_stream(
+                "a fox <lora:warm:1>",
+                width=64,
+                height=64,
+                num_inference_steps=3,
+                seed=3,
+                preview_interval=2,
+            )
+        ]
+
+    assert asyncio.run(run())[-1]["image"] == worn
+    assert _picture(engine) == plain  # the next request does not wear it
+
+
+def test_a_loaded_adapter_is_on_every_picture_until_unloaded(engine, tmp_path):
+    path = _adapter(tmp_path, "warm", "lora")
+    plain = _picture(engine)
+    assert not engine.load_lora_adapter(str(tmp_path / "missing.safetensors"))
+    assert engine.load_lora_adapter(path)
+    assert _picture(engine) != plain
+    assert engine.unload_lora_adapter() and not engine.unload_lora_adapter()
+    assert _picture(engine) == plain
+
+
+def test_a_masked_edit_at_strength_zero_keeps_the_source(engine):
+    alpha = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    buf = io.BytesIO()
+    alpha.save(buf, "PNG")
+    out = asyncio.run(
+        engine.generate(
+            "a fox",
+            image=_png(),
+            mask=buf.getvalue(),
+            width=64,
+            height=64,
+            num_inference_steps=3,
+            seed=3,
+            denoise_strength=0.0,
+        )
+    )[0]
+    assert Image.open(io.BytesIO(out)).convert("RGB").getpixel((5, 5)) == (200, 30, 90)
