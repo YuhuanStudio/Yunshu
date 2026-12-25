@@ -20,6 +20,9 @@ def test_static_owner_gets_loaded_state_and_anonymous_does_not(monkeypatch, path
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "fixture-token")
     monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "0")
     entry = SimpleNamespace(
+        model_id="m",
+        model_path="m",
+        is_loading=False,
         is_loaded=True,
         estimated_bytes=1024,
         engine=SimpleNamespace(get_stats=lambda: {"requests": 0}),
@@ -30,7 +33,7 @@ def test_static_owner_gets_loaded_state_and_anonymous_does_not(monkeypatch, path
         resolve_model_id=lambda name: name,
     )
     monkeypatch.setattr(registry(), "model_manager", manager)
-    monkeypatch.setattr(model_cards, "entry_card", lambda _: object())
+    monkeypatch.setattr(model_cards, "entry_card", lambda *a: object())
     monkeypatch.setattr(model_cards, "find_card", lambda _r, _: object())
     monkeypatch.setattr(
         model_card_formats, "openai_model", lambda card, detailed: {"id": "embedding"}
@@ -44,12 +47,13 @@ def test_static_owner_gets_loaded_state_and_anonymous_does_not(monkeypatch, path
         assert response.status_code == 200
         body = response.json()
         item = body["data"][0] if path == "/v1/models" else body
-        assert item["loaded"] is True and item["size_gb"] >= 0
+        assert item["yunshu"]["loaded"] is True and item["yunshu"]["size_gb"] >= 0
         assert client.get(path).status_code == 401
         monkeypatch.delenv("YUNSHU_AUTH_TOKEN")
         public = client.get(path)
         assert public.status_code == 200
         public_body = public.json()
         public_item = public_body["data"][0] if path == "/v1/models" else public_body
-        assert "loaded" not in public_item and "size_gb" not in public_item
+        own = public_item.get("yunshu") or {}
+        assert "loaded" not in own and "size_gb" not in own
     settings.clear_overrides()

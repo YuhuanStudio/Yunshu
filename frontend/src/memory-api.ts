@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { BYTES_PER_GB, binaryGb, readGb } from "./byte-format.ts";
 import { pushLive, subscribePush } from "./push.ts";
 import { connectionScope, useScopedState } from "./scoped-state.ts";
@@ -191,6 +192,8 @@ export type LedgerState = {
   data: MemoryLedgerData | null;
   unsupported: boolean;
   error: string;
+  /** Refused (401 / 403): an admin key would open it. */
+  denied?: boolean;
 };
 
 /** Polls the ledger every `intervalMs` while visible; stops polling once unsupported. */
@@ -203,6 +206,7 @@ export function useMemoryLedger(
     connectionScope(connection),
     { data: null, unsupported: false, error: "" },
   );
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -225,6 +229,7 @@ export function useMemoryLedger(
           setState((s) => ({
             ...s,
             error: e instanceof Error ? e.message : String(e),
+            denied: needsToken(e),
           }));
           if (needsToken(e)) return;
         }
@@ -242,7 +247,7 @@ export function useMemoryLedger(
       controller.abort();
       if (timer) clearTimeout(timer);
     };
-  }, [connection.baseUrl, connection.token, enabled, intervalMs]);
+  }, [connection.baseUrl, connection.token, enabled, intervalMs, keyEpoch]);
   return state;
 }
 

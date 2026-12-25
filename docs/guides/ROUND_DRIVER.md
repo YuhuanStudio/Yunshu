@@ -265,6 +265,9 @@ It ends: a row that fails alone twice without a new token gets the error, and ev
 one row. A failure of another kind (a bug) ends the step as before. Not brought back: a speech row whose Talker has read its
 prompt rows, and a row with a logits processor that keeps its own count and cannot go back (`restart`).
 Counters: `failed_step_recovered`, `row_paused`; fallback `decode_step_failed`. The cost is the reply so far, run once more.
+A paused answer that had to give its memory back goes on with the same quality; on Qwen4 (and on layouts without the
+split-invariant prefill kernels) not necessarily with the same bits: its prompt's tail is computed in other pieces than
+the first time, so where two tokens were nearly equally likely the other one may follow.
 
 ## Bounded prompt-span window (every family)
 

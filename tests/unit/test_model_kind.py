@@ -83,6 +83,7 @@ def test_status_row_names_a_retrieval_checkpoint_by_what_it_is(monkeypatch, tmp_
             }
         )
     )
+    (d / "model.safetensors").write_bytes(b"x")
     entry = SimpleNamespace(
         model_id="Qwen3-Embedding-0.6B",
         model_path=str(d),

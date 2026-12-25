@@ -361,11 +361,12 @@ def test_a_paused_server_gives_the_machine_to_the_jobs(
     assert job.stopped
 
 
-def test_the_idle_model_is_kept_wired_only_while_a_job_holds_memory(
+def test_the_idle_model_stays_wired_while_a_job_holds_memory_whatever_the_room(
     running, ledger, sleeper, monkeypatch
 ):
     said = []
     monkeypatch.setattr(ledger, "idle", lambda: SimpleNamespace(protect=said.append))
+    monkeypatch.setattr(ledger, "weights_may_stay_wired", lambda: False)
     running.step()
     assert said == [False]
     job = running.jobs.ask("job", 1 * GB, sleeper().pid, gpu=False)
@@ -433,3 +434,81 @@ def test_a_job_that_asks_does_not_wait_for_the_next_look(running, sleeper):
 
     asyncio.run(main())
     running.stop()
+
+
+@pytest.fixture
+def host(monkeypatch, ledger):
+    """What the ledger reads of the Mac; 6 GiB are the reserve."""
+    now = SimpleNamespace(free=60 * GB, swap=0, level=1)
+    monkeypatch.setattr(
+        ledger.admission(),
+        "_read",
+        lambda: HostMemory(128 * GB, now.free, now.swap, now.level, unclaimed=now.free),
+    )
+
+    def look(seconds: float = 2.0, **change) -> bool:
+        vars(now).update(change)
+        ledger.now.t += seconds
+        return ledger.weights_may_stay_wired()
+
+    return look
+
+
+def test_idle_weights_stay_wired_while_the_mac_has_room(host):
+    assert host()
+    assert host(3600.0)  # however long nobody asks
+    assert host(free=7 * GB)
+    assert not host(free=5.9 * GB)  # the reserve is touched
+
+
+def test_released_weights_do_not_come_back_at_once(host):
+    """They count as room again: 38 changes in ten minutes in a simulation (review H122, R2)."""
+    assert host()
+    assert not host(free=5 * GB)
+    changes = [host(free=40 * GB) for _ in range(149)]
+    assert not any(changes)
+    assert host(4.0)
+    assert not host(free=5 * GB) and not host(299.0, free=11 * GB)
+    assert not host()  # less than twice the reserve
+    assert host(free=12 * GB)
+
+
+@pytest.mark.parametrize(
+    "bad, good",
+    [({"level": 2}, {"level": 1}), ({"swap": 1 * GB}, {"swap": 1 * GB})],
+)
+def test_idle_weights_go_when_the_mac_is_short(host, bad, good):
+    assert host()
+    assert not host(**bad)
+    assert host(301.0, **good)  # calm again: the old swap stays, it no longer grows
+
+
+def test_a_small_mac_keeps_the_rule_it_had(host):
+    """16 GB, 9 of them a model, 5 the user's programs: less than twice the reserve is free, so the idle trim decides."""
+    assert not host(free=2 * GB)
+    assert not host(free=7 * GB)
+
+
+def test_an_unreadable_mac_keeps_the_rule_it_had(monkeypatch, ledger):
+    monkeypatch.setattr(ledger.admission(), "_read", lambda: None)
+    assert not ledger.weights_may_stay_wired()
+
+
+def test_after_a_load_needed_the_room_the_weights_wait(host, ledger, monkeypatch):
+    monkeypatch.setattr(ledger, "idle", lambda: SimpleNamespace(let_go=lambda: True))
+    assert host()
+    assert ledger.let_weights_go()  # not in the reading yet
+    assert not host() and not host(20.0)
+    assert host(10.0)
+
+
+def test_the_gateways_tick_decides_without_any_job(running, host, ledger, monkeypatch):
+    said = []
+    monkeypatch.setattr(ledger, "idle", lambda: SimpleNamespace(protect=said.append))
+    running._protect()
+    running._loaded = lambda: False
+    running._protect()
+    running._loaded = lambda: True
+    host(free=1 * GB)
+    running._protect()
+    assert said == [True, False, False]

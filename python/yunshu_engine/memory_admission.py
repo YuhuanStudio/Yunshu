@@ -712,6 +712,13 @@ class HostAdmission:
         host = self.host()
         return self._bounded(None if host is None else host.room(squeeze=True))
 
+    def strained(self, host: HostMemory) -> bool:
+        """macOS reports memory pressure, or swap has grown within the last minute."""
+        return host.level > LEVEL_NORMAL or (
+            self._swap_floor is not None
+            and host.swap_used - self._swap_floor > SWAP_GROWTH_BYTES
+        )
+
     def missing_without_ours(self, need: int) -> int:
         """Bytes of ``need`` that macOS would take from our own idle memory (at most)."""
         host = self.host()

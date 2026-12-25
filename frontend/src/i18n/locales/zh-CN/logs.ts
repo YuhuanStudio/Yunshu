@@ -48,8 +48,7 @@ const logs: Shape<typeof zh> = {
   "state.missingBody":
     "需要较新的引擎版本；在此之前请从终端或服务的日志文件查看。",
   "state.deniedTitle": "需要管理权限",
-  "state.deniedBody":
-    "日志只对具有管理权限的密钥开放；请到设置确认连接所用的密钥。",
+  "state.deniedBody": "这里需要管理员权限。请用下方按钮输入管理员密钥。",
   "state.errorTitle": "暂时无法读取日志",
   "state.errorBody": "引擎没有响应；连接恢复后会自动重试，或调整筛选再试一次。",
   "state.emptyTitle": "没有日志",

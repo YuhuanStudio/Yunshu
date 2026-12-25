@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { Suspense } from "react";
 import { lazyPart } from "./lazy-page";
 const LocalProviderIcon = lazyPart(() => import("./LocalProviderIcon"));
@@ -28,20 +29,55 @@ type Load =
   | { state: "ok"; rows: SearchProviderRow[] }
   | { state: "unsupported" | "denied" | "error" };
 
+const REASONS = [
+  "ok",
+  "human_check",
+  "throttled",
+  "cooling_down",
+  "timeout",
+  "network",
+  "layout",
+  "http",
+  "no_results",
+] as const;
+
+/** One source's answer in the reader's language, with the HTTP status when there was one. */
+function reasonText(
+  reason: string | null,
+  status: number | null,
+  seconds: number | null = null,
+): string {
+  const known = REASONS.find((r) => r === reason);
+  const text = known
+    ? // i18n-keys: service.search.reason.
+      t(`service.search.reason.${known}`, {
+        s: number(Math.ceil(seconds ?? 0)),
+      })
+    : (reason ?? "-");
+  return status ? `${text} (HTTP ${status})` : text;
+}
+
 function healthLine(row: SearchProviderRow): string {
   const h = row.health;
-  if (!h || !h.requests) return t("settings.search.healthNone");
-  const parts = [
-    t("settings.search.health", {
-      n: h.requests,
-      rate: h.successRate == null ? "-" : `${Math.round(h.successRate * 100)}%`,
-      ms: Math.round(h.latencyMs ?? 0),
-    }),
-  ];
-  if (h.today != null)
+  if (!h) return t("settings.search.healthNone");
+  const parts = h.requests
+    ? [
+        t("settings.search.health", {
+          n: h.requests,
+          rate:
+            h.successRate == null ? "-" : `${Math.round(h.successRate * 100)}%`,
+          ms: Math.round(h.latencyMs ?? 0),
+        }),
+      ]
+    : [t("settings.search.healthNone")];
+  if (h.requests && h.today != null)
     parts.push(t("settings.search.today", { n: number(h.today) }));
-  if (h.lastError)
-    parts.push(t("settings.search.healthError", { error: h.lastError }));
+  if (h.lastReason)
+    parts.push(
+      t(h.lastTest ? "service.search.lastTest" : "service.search.lastAnswer", {
+        what: reasonText(h.lastReason, h.lastStatus),
+      }),
+    );
   if (h.backoffSeconds && h.backoffSeconds > 0)
     parts.push(
       t("settings.search.backoff", { s: number(Math.ceil(h.backoffSeconds)) }),
@@ -90,8 +126,17 @@ function ProviderRow({
     try {
       setTest(await testProvider(connection, row.id, "Taipei weather"));
     } catch {
-      setTest({ ok: false, ms: 0, rows: [], error: "request" });
+      setTest({
+        ok: false,
+        ms: 0,
+        rows: [],
+        error: "request",
+        reason: null,
+        status: null,
+        retryAfter: null,
+      });
     }
+    onChanged();
   }
   return (
     <div data-testid={`search-provider-${row.id}`}>
@@ -99,7 +144,9 @@ function ProviderRow({
         divider={false}
         title={
           <span className="flex flex-wrap items-center gap-2">
-            <Suspense fallback={null}><LocalProviderIcon id={row.id} /></Suspense>
+            <Suspense fallback={null}>
+              <LocalProviderIcon id={row.id} />
+            </Suspense>
             {row.label}
             <Badge variant="secondary">
               {row.keyless
@@ -119,6 +166,9 @@ function ProviderRow({
             <span className="block" data-testid="search-health">
               {healthLine(row)}
             </span>
+            {row.id === "ddg_html" && (
+              <span className="block">{t("service.search.ddgNote")}</span>
+            )}
             {row.id === "mwmbl" && (
               <span className="block">{t("settings.search.mwmblNote")}</span>
             )}
@@ -140,9 +190,7 @@ function ProviderRow({
               label={t("settings.search.enabled")}
               checked={row.enabled && row.configured}
               disabled={busy || !row.configured}
-              onCheckedChange={(on) =>
-                void write(() => toggle(row.id, on))
-              }
+              onCheckedChange={(on) => void write(() => toggle(row.id, on))}
             />
           </div>
         }
@@ -223,7 +271,13 @@ function ProviderRow({
                   n: test.rows.length,
                   ms: test.ms,
                 })
-              : t("settings.search.testFail", { error: test.error ?? "-" })}
+              : t("settings.search.testFail", {
+                  error: reasonText(
+                    test.reason ?? test.error,
+                    test.status,
+                    test.retryAfter,
+                  ),
+                })}
           </p>
         )}
       </div>
@@ -234,6 +288,7 @@ function ProviderRow({
 export function SearchProviders({ connection }: { connection: Connection }) {
   const [load, setLoad] = useState<Load>({ state: "loading" }),
     [tick, setTick] = useState(0);
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     const controller = new AbortController();
     getProviders(connection, controller.signal)
@@ -254,7 +309,7 @@ export function SearchProviders({ connection }: { connection: Connection }) {
         });
       });
     return () => controller.abort();
-  }, [connection, tick]);
+  }, [connection, tick, keyEpoch]);
   const rows = load.state === "ok" ? load.rows : undefined;
   const toggle = useMemo(
     () => providerToggles(connection, rows ?? []),
@@ -281,7 +336,7 @@ export function SearchProviders({ connection }: { connection: Connection }) {
         <UnavailableNotice
           title={t(`service.unavailable.${load.state}.title`)}
           description={t(`service.unavailable.${load.state}.description`)}
-          toSettings={load.state === "denied"}
+          adminKey={load.state === "denied" ? connection.baseUrl : undefined}
         />
       )}
       {load.state === "ok" && (

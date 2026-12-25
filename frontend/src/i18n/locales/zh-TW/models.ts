@@ -269,7 +269,7 @@ const models = {
   "options.description":
     "引擎層級的選項，不是每個模型各自設定。預設為無損；標示「改變品質」的選項以精度換記憶體，只會由你手動開啟。",
   "options.loading": "正在讀取引擎設定…",
-  "options.forbidden": "引擎設定需要管理金鑰。請在連線設定中加入後即可查看。",
+  "options.forbidden": "讀取引擎設定需要管理員金鑰。",
   "options.error": "無法讀取引擎設定：{error}",
   "options.unsupported": "此服務沒有提供設定讀取。",
   "options.lossless": "無損",

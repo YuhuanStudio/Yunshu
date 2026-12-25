@@ -1,3 +1,4 @@
+import { AdminKeyButton } from "./AdminKeyButton";
 import { useState } from "react";
 import { Button } from "@yuhuanowo/yunui";
 import { SettingRow } from "@yuhuanowo/yunui/patterns";
@@ -107,6 +108,9 @@ export function SupportBundle({
                     ? t("diagnostics.bundle.done", { name: bundle.name ?? "" })
                     : t(`diagnostics.bundle.${bundle.state}`)}
                 </span>
+              )}
+              {bundle.state === "denied" && (
+                <AdminKeyButton baseUrl={connection.baseUrl} />
               )}
               {open && (
                 <Contents

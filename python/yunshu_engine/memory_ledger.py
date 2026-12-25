@@ -264,6 +264,13 @@ SETTLE_S = 1.0
 AGENT_TURN_S = 600.0
 
 
+# How long idle weights stay unwired after somebody needed their place, and after the Mac was short of room by itself.
+WEIGHTS_OFF_S = 30.0
+WEIGHTS_REST_S = 300.0
+# How long released weights are in no reading of free memory: wired for a second, then on the active list. On the M5 1.4 of
+# 16 GiB were back after 2.5 s, 4.9 after 3.5 (gpuq 1225-115343). Less than ``IDLE_WAIT_S``, or the request is refused before.
+UNWIRE_S = 4.0
+
 # How long an eviction after a load waits for bytes the SSD writer still holds.
 RECLAIM_WAIT_S = 5.0
 
@@ -343,6 +350,10 @@ class MemoryLedger:
         footprint: Callable[[], int] = process_footprint,
     ) -> None:
         self._footprint = footprint
+        self._weights_off_until = float("-inf")
+        self._weights_kept = False
+        self._unwired_at = float("-inf")
+        self._beside_job = False
         self._model_left_at = float("-inf")
         self._lock = threading.RLock()
         self._leases: list[Lease] = []
@@ -769,6 +780,11 @@ class MemoryLedger:
                     idle_at = None
                 elif idle_at is None:
                     idle_at = self._clock()
+                if not background_now() and self.let_weights_go():
+                    # idle weights that were wired are room for it before anything of ours is dropped
+                    await asyncio.sleep(self.HOLD_POLL_S)
+                    self.admission().forget()
+                    continue
                 if not decision.models and await self.areclaim(int(estimate)) > 0:
                     self.admission().forget()
                     continue
@@ -840,6 +856,8 @@ class MemoryLedger:
             or (held_s >= IDLE_WAIT_S and self.other_models(asking)[0] >= short)
         ):
             return
+        if self.let_weights_go():
+            return  # idle weights that were wired are room for it first: a little compressed is better than a model gone
         # a part of the model that goes may have been counted as room already; not under the ceiling, which counts all of it
         ours = (gate or self.admission()).perhaps_ours()
         sure = short + (0 if decision.limit_bytes is not None else ours)
@@ -941,6 +959,43 @@ class MemoryLedger:
         if host is None:
             return 0
         return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
+
+    def keep_weights(self, loaded: bool, beside_job: bool) -> None:
+        """The gateway's tick: whether idle weights stay wired. ``beside_job``: a job outside the server holds memory, and what
+        is not wired would be compressed for it, so they stay whatever the room is."""
+        self._beside_job = beside_job
+        # asked in any case: it remembers what it saw
+        room = self.weights_may_stay_wired()
+        self.idle().protect(loaded and (beside_job or room))
+
+    def weights_may_stay_wired(self) -> bool:
+        """Whether this Mac has room to spare for idle weights that stay wired. Not on a Mac under pressure or one that swaps,
+        and not with less than the reserve really free (twice that to begin). Released weights come back into the
+        reading as room that macOS could take, so after a release by this rule it does not begin again for ``WEIGHTS_REST_S``:
+        each change is a call on the MLX thread that an arriving request waits for."""
+        gate = self.admission()
+        host = gate.host()
+        now = self._clock()
+        calm = host is not None and gate.reserve > 0 and not gate.strained(host)
+        if calm:
+            assert host is not None
+            free = host.room(squeeze=False) + self.reclaimable_bytes()
+            calm = free >= gate.reserve * (1 if self._weights_kept else 2)
+        if self._weights_kept and not calm:
+            self._weights_off_until = now + WEIGHTS_REST_S
+        self._weights_kept = calm and now >= self._weights_off_until
+        return self._weights_kept
+
+    def let_weights_go(self) -> bool:
+        """Somebody needs room, a load or a request: weights that are wired only because there was some are released. True while
+        what was released is not in the reading yet: until then nothing else should go for it, no model of ours first."""
+        now = self._clock()
+        if not self._beside_job:
+            self._weights_off_until = max(self._weights_off_until, now + WEIGHTS_OFF_S)
+            self._weights_kept = False
+            if self.idle().let_go():
+                self._unwired_at = now + UNWIRE_S
+        return now < self._unwired_at
 
     def reserve_left(self) -> float:
         """How much of what is kept free for macOS is really free now, no promise counted: 1.0 all of it or more. 1.0 too when

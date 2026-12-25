@@ -140,6 +140,47 @@ class Health:
     # calls on the local day ``day`` (YYYY-MM-DD): the paid-provider daily cap and the console's usage column
     day: str = ""
     today: int = 0
+    # the last thing this source said, to a search or to a test by hand
+    last_reason: str = ""
+    last_status: int | None = None
+    last_at: float = 0
+    last_test: bool = False
+
+    def answered(self, reason: str, status: int | None, *, test: bool) -> None:
+        self.last_reason, self.last_status = reason, status
+        self.last_at, self.last_test = time.time(), test
+
+
+def failure(exc: BaseException) -> tuple[str, int | None]:
+    """``(reason, HTTP status)`` of a failed search, for people."""
+    if isinstance(exc, SearchError):
+        return exc.reason or exc.code, exc.status
+    if isinstance(exc, (TimeoutError, httpx.TimeoutException)):
+        return "timeout", None
+    if isinstance(exc, httpx.HTTPError):
+        return "network", None
+    return "layout", None  # the answer could not be read
+
+
+def record_test(
+    provider, error: BaseException | None, status: int | None = None
+) -> None:
+    """A test by hand is not counted as a request; a success ends the pause."""
+    state = _health.setdefault(_identity(provider), Health())
+    if error is None:
+        state.answered("ok", status, test=True)
+        state.disabled_until, state.consecutive_failures, state.last_error = 0, 0, ""
+    else:
+        state.answered(*failure(error), test=True)
+    save_health()
+
+
+def health_of(provider) -> dict | None:
+    """This provider's row (by its current key or address), from memory else from the saved file."""
+    ident = _identity(provider)
+    return health_snapshot().get(ident) or (read_health().get("providers") or {}).get(
+        ident
+    )
 
 
 _health: dict[str, Health] = {}
@@ -333,7 +374,7 @@ class Metasearch(FallbackChain):
                 return provider.name, [], _SKIPPED
             state = _health.setdefault(identity, Health())
             now = time.time()
-            if state.disabled_until > now or state.probing:
+            if state.disabled_until > now or state.probing or provider.paused() > 0:
                 return provider.name, [], SearchError("unavailable", "circuit open")
             half_open = state.consecutive_failures >= 3
             if half_open:
@@ -364,6 +405,7 @@ class Metasearch(FallbackChain):
                 state.consecutive_failures = 0
                 state.disabled_until = 0
                 state.last_error = ""
+                state.answered("ok", None, test=False)
                 rows = _filter(
                     rows, kwargs.get("allowed_domains"), kwargs.get("blocked_domains")
                 )
@@ -379,13 +421,16 @@ class Metasearch(FallbackChain):
                 state.last_error = (
                     exc.code if isinstance(exc, SearchError) else type(exc).__name__
                 )
+                state.answered(*failure(exc), test=False)
                 if (
                     state.consecutive_failures >= 3
                     or isinstance(exc, SearchError)
                     and exc.code == "too_many_requests"
                 ):
-                    state.disabled_until = time.time() + min(
-                        3600, 30 * 2 ** min(7, state.consecutive_failures)
+                    asked_for = getattr(exc, "retry_after", None) or 0
+                    state.disabled_until = time.time() + max(
+                        asked_for,
+                        min(3600, 30 * 2 ** min(7, state.consecutive_failures)),
                     )
                 rows, error = [], exc
             finally:
