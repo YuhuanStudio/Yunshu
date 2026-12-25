@@ -205,7 +205,7 @@ def test_qwen3_embedding_card(tmp_path):
     assert c.api["endpoints"] == ["/v1/embeddings", "/pooling"]
     assert c.supported_parameters == [] and not c.reasoning["supported"]
     assert openai_model(c)["capabilities"]["embedding"] is True
-    assert openai_model(c)["model_type"] == "embedding"
+    assert openai_model(c)["model_type"] == "embeddings"
 
 
 def test_missing_checkpoint_still_yields_a_card():

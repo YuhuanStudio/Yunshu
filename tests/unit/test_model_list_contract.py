@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openai.types import Model
 
-from yunshu_engine.model_card import ModelCard
+from yunshu_engine.model_card import ModelCard, _modalities
 from yunshu_engine.model_manager import ModelManager
 from yunshu_gateway.model_card_formats import (
     OPENROUTER_PARAMETERS,
@@ -50,7 +50,7 @@ OWNERS = {
     "max_model_len": "vLLM",
     "permission": "vLLM",
     "publisher": "LM Studio",
-    "model_type": "shared words",
+    "model_type": "OpenRouter",
     "yunshu": "Yunshu",
 }
 # null by the owner's own definition
@@ -86,22 +86,6 @@ MISTRAL_CAPABILITIES = {
     "audio_transcription_realtime",
     "audio_speech",
 }
-MODEL_TYPES = {
-    "chat",
-    "stt",
-    "tts",
-    "image_generation",
-    "video_generation",
-    "embedding",
-    "rerank",
-    "realtime",
-    # no common word
-    "ocr",
-    "classifier",
-    "decision",
-    "drafter",
-    "encoder",
-}
 OR_INPUT = {"text", "image", "audio", "file", "video"}
 OR_OUTPUT = {
     "text",
@@ -132,7 +116,13 @@ def check(entry: dict) -> None:
     assert set(arch["input_modalities"]) <= OR_INPUT
     assert set(arch.get("output_modalities", [])) <= OR_OUTPUT
     assert set(entry["supported_parameters"]) <= OPENROUTER_PARAMETERS
-    assert entry["model_type"] in MODEL_TYPES
+    # model_type follows from the output modalities: chat, else OpenRouter's first output word
+    outputs = arch.get("output_modalities", [])
+    if entry.get("model_type") == "chat":
+        assert outputs[0] == "text"
+    else:
+        assert entry.get("model_type") == (outputs[0] if outputs else None)
+        assert entry.get("model_type") in OR_OUTPUT | {None}
     # no contradiction between two fields
     assert caps["image_input"]["supported"] == ("image" in arch["input_modalities"])
     assert caps["function_calling"] <= ("tools" in entry["supported_parameters"])
@@ -216,9 +206,17 @@ def test_the_real_list_of_every_kind_keeps_the_contract(tmp_path):
     assert {m["id"] for m in listed["data"]} == set(KINDS)
     for entry in listed["data"]:
         check(entry)
-    words = {m["id"]: m["model_type"] for m in listed["data"]}
-    assert words["vlm"] == "chat" and words["stt"] == "stt"
-    assert words["pictures"] == "image_generation" and words["rerank"] == "rerank"
+    words = {m["id"]: m.get("model_type") for m in listed["data"]}
+    assert words == {
+        "chat": "chat",
+        "vlm": "chat",
+        "stt": "transcription",
+        "tts": "speech",
+        "pictures": "image",
+        "embed": "embeddings",
+        "rerank": "rerank",
+        "ocr": "text",
+    }
 
 
 @pytest.mark.parametrize(
@@ -243,7 +241,7 @@ def test_the_real_list_of_every_kind_keeps_the_contract(tmp_path):
 )
 def test_every_kind_keeps_the_contract(kind):
     card = ModelCard(id="m", display_name="M", kind=kind, created=1)
-    card.input_modalities, card.output_modalities = ["text"], ["text"]
+    card.input_modalities, card.output_modalities = _modalities(kind, ROOT, {})
     check(openai_model(card))
 
 

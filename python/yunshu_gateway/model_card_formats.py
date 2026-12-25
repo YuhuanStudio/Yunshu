@@ -65,24 +65,18 @@ _ROUTE_PARAMETERS = {
     "asr": ["temperature", "seed", "response_format"],
 }
 
-# ``model_type``: the words other servers and gateways use (LiteLLM ``mode``, OpenRouter, Yunxin), one
-# per kind; our finer kind (vlm, omni, ...) is ``yunshu.kind`` and the modalities say what it sees and hears.
-# ``ocr`` (served by /v1/ocr only), ``classifier``, ``decision``, ``drafter`` and ``encoder`` have no common word.
-MODEL_TYPE_WORDS = {
-    "chat": "chat",
-    "vlm": "chat",
-    "omni": "chat",
-    "asr": "stt",
-    "tts": "tts",
-    "image": "image_generation",
-    "video": "video_generation",
-    "sts": "realtime",
-    "reranker": "rerank",
-}
+# ``model_type``: ``chat`` for what chat serves, else the model's first output word in OpenRouter's vocabulary
+# (image, video, speech, transcription, embeddings, rerank, decisions, audio, text), so it cannot disagree with
+# ``architecture.output_modalities``. A model whose output has no word there (classifier) or that answers nothing
+# (drafter, encoder) has neither.
+_CHAT_KINDS = ("chat", "vlm", "omni")
+_NO_OUTPUT = ("classifier", "drafter", "encoder")
 
 
-def model_type_word(kind: str) -> str:
-    return MODEL_TYPE_WORDS.get(kind, kind)
+def model_type_word(kind: str, outputs: list[str]) -> str | None:
+    if kind in _CHAT_KINDS:
+        return "chat"
+    return outputs[0] if outputs else None
 
 
 # Ollama's capability words for the other kinds (types/model/capability.go). It has none for speech to text (its
@@ -99,7 +93,7 @@ def _or_modalities(card: ModelCard) -> tuple[list[str], list[str]]:
     outs = [own.get(x, _OR_OUTPUT.get(x, x)) for x in card.output_modalities]
     return (
         [x for x in card.input_modalities if x in _OR_INPUT],
-        [x for x in outs if x != "classification"],
+        [] if card.kind in _NO_OUTPUT else outs,
     )
 
 
@@ -196,8 +190,8 @@ def openai_model(card: ModelCard, *, detailed: bool = False) -> dict[str, Any]:
             "permission": [_permission(card.id, created)],
             # LM Studio: who made it
             "publisher": card.developer,
-            # the shared word (LiteLLM ``mode``, Yunxin)
-            "model_type": model_type_word(card.kind),
+            # follows from architecture.output_modalities
+            "model_type": model_type_word(card.kind, outs),
         }
     )
     # ``parent`` and ``default_parameters`` are null by their owners' own definition

@@ -319,7 +319,7 @@ async def _embed(action: str, body: dict, model: str, request: Request):
 def _model_resource(item: dict) -> dict:
     mid = item["id"]
     ctx = item.get("context_length") or (item.get("yunshu") or {}).get("context_length")
-    embed = item.get("model_type") == "embedding"
+    embed = (item.get("yunshu") or {}).get("kind") == "embedding"
     out: dict[str, Any] = {
         "name": f"models/{mid}",
         "baseModelId": mid,

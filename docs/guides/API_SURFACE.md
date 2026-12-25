@@ -448,7 +448,7 @@ apply to a model is left out. LM Studio's and Ollama's routes speak their own vo
 | `supported_voices` | OpenRouter | speech models that name their voices |
 | `root`, `parent`, `max_model_len`, `permission` | vLLM | as vLLM sends them |
 | `publisher` | LM Studio | who made the model; left out when unknown |
-| `model_type` | shared words | `chat stt tts image_generation video_generation embedding rerank realtime`; `ocr classifier decision drafter encoder` have no common word |
+| `model_type` | OpenRouter | `chat`, else the first of `output_modalities` (`image video speech transcription embeddings rerank decisions audio text`); absent for a classifier, which has no output word there |
 | `yunshu` | Yunshu | everything of ours (`kind`, `state`, `size_gb`, `stats`, endpoints, ...) |
 
 Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 `types/model.py`](https://github.com/openai/openai-python);
@@ -459,10 +459,8 @@ OpenRouter [models API](https://openrouter.ai/docs/guides/overview/models) and
 Mistral [mistralai 3.14.0 `ModelCapabilities`](https://pypi.org/project/mistralai/3.14.0/); LM Studio
 [REST v0](https://lmstudio.ai/docs/developer/rest/endpoints) and [v1](https://lmstudio.ai/docs/developer/rest/list);
 Ollama [`types/model/capability.go`](https://github.com/ollama/ollama/blob/main/types/model/capability.go).
-Other servers' words that agree with `model_type`: LiteLLM `mode` (`chat`, `embedding`, `image_generation`,
-`realtime`; speech is `audio_speech` / `audio_transcription`), Yunxin `ModelType` (all of ours), Xinference
-`model_type` (`embedding`, `rerank`; it says `LLM`, `image`, `audio` where we say `chat`, `image_generation`,
-`tts` / `stt`). vLLM and SGLang define no type field.
+Other servers' words for the same thing: LiteLLM `mode` and Yunxin `ModelType` say `tts`, `stt`, `embedding` and
+`image_generation`; Xinference `model_type` says `LLM`, `image`, `audio`. vLLM and SGLang define no type field.
 
 ### Capability contract (`yunshu.contract`)
 
