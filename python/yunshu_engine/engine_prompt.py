@@ -24,6 +24,7 @@ from . import (
 )
 from .arch import registry
 from .chat_profile import template_text as chat_template_text
+from .request_tracker import may_keep
 from .special_tokens import neutralize_special_text
 
 logger = logging.getLogger("yunshu_engine.engine")
@@ -118,6 +119,8 @@ class _VLMTextPromptCache:
 
     def put_token_ids(self, cache_key: str, token_ids: list[int]) -> None:
         """Store token IDs for a prompt."""
+        if not may_keep():
+            return
         if len(token_ids) > self._max_total_tokens:
             return  # one prompt larger than the whole budget is not worth keeping
         packed = array.array("i", token_ids)
@@ -148,7 +151,7 @@ class _VLMTextPromptCache:
 
     def put_template_text(self, cache_key: str, template_text: str) -> None:
         """Store chat template text for VLM vision path."""
-        if len(template_text) > self._max_total_chars:
+        if not may_keep() or len(template_text) > self._max_total_chars:
             return
         with self._lock:
             old = self._template_cache.pop(cache_key, None)

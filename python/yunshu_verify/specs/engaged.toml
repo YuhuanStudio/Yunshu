@@ -423,7 +423,7 @@ kind = "engagement_case"
 target = ["server"]
 requires = ["draft_lm_host"]
 tiers = ["release", "bringup"]
-env = {YUNSHU_DRAFT_MODEL = "${models:Qwen2.5-3B-Instruct-4bit}"}
+env = {YUNSHU_DRAFT_MODEL = "${models:mlx-community/Llama-3.1-8B-Instruct-4bit}"}
 est_s = 90
 counters = ["draftlm_spec"]
 # a draft checkpoint with the target's tokenizer drafts greedily for a row that asks for speculation (the target's own 4-bit weights stand in as the draft: only the engagement is judged here)

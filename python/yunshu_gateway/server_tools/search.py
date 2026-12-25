@@ -24,6 +24,7 @@ import httpx
 
 from yunshu_engine import settings
 from yunshu_engine.netguard import domain_matches
+from yunshu_engine.request_tracker import may_keep
 
 from ..memory_ledger import register_host_structure
 from ..security import outward
@@ -785,7 +786,7 @@ async def run_search(
     from .livedata import intent_rows
 
     out = intent_rows(query, out)[:limit]
-    if _override is None and out and ttl > 0:
+    if _override is None and out and ttl > 0 and may_keep():
         _search_cache[cache_key] = (
             time.monotonic() + ttl,
             prov.name,

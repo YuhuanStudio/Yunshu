@@ -6,6 +6,7 @@ Maintains a registry of in-progress generations that can be cancelled
 via the /v1/cancel endpoint. Tracks request_id → cancellation Event mapping.
 """
 
+import contextlib
 import logging
 import threading
 import time
@@ -31,6 +32,28 @@ current_request_id: ContextVar[str | None] = ContextVar(
 current_request_info: ContextVar[object | None] = ContextVar(
     "yunshu_current_request_info", default=None
 )
+_kept: ContextVar[bool | None] = ContextVar("yunshu_request_kept", default=None)
+
+
+def may_keep() -> bool:
+    """False while the current request said ``X-Yunshu-Cache-Store: off``: every store that outlives a request and holds
+    something of it (its text, tokens, media, state or reply) asks this before it writes. Reading a store is never refused.
+
+    On another thread the request's context is missing: enter ``keeping`` there."""
+    here = _kept.get()
+    if here is not None:
+        return here
+    return bool(getattr(current_request_info.get(), "cache_store", True))
+
+
+@contextlib.contextmanager
+def keeping(cancel_event):
+    """Work for the request of ``cancel_event`` on a thread without its context (the MLX thread)."""
+    token = _kept.set(bool(getattr(cancel_event, "cache_store", True)))
+    try:
+        yield
+    finally:
+        _kept.reset(token)
 
 
 @dataclass

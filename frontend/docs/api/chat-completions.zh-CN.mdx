@@ -92,6 +92,8 @@ description: OpenAI Chat Completions 端点，支持 tools、结构化输出、l
 
 模型的聊天模板若原生支持 tools，Yunshu 会把 tools 交给模板；否则会注入一段工具提示并从输出解析调用。模型卡上的 `yunshu.contract.tools.mode` 会告诉你是哪一种（`template` 或 `prompt`）。调用会出现在 `message.tool_calls`，并带 `finish_reason: "tool_calls"`。生成之后，服务器会强制执行 `tool_choice: "none"`（不返回任何调用）、指定函数（丢弃其他函数的调用）以及 `parallel_tool_calls: false`（只保留第一个调用）。模型没有发出的调用不会被凭空捏造。字符串类型的参数值会按你 `parameters` 模式中的类型转换。在 VLM 上，tools 不能与 `response_format` 或 `grammar` 并用，否则返回 `400`。
 
+关闭思考时，模型有时会用文字回答需要工具的问题。有两种可靠的做法：保持思考开启；或在确定需要调用时发送 `tool_choice: "required"`（此时一定会调用）。在 Qwen4-35B-A3B 上以一个简短问题和一个工具测量：两种做法都是 128 次回答调用 128 次，关闭思考时为 121 次。
+
 ### 结构化输出
 
 | 参数 | 说明 | 状态 |

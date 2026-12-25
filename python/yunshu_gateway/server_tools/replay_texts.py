@@ -15,7 +15,7 @@ import threading
 from collections import OrderedDict
 from typing import Any, NamedTuple
 
-from yunshu_engine.request_tracker import current_actor
+from yunshu_engine.request_tracker import current_actor, may_keep
 
 MAX_ENTRIES = 4096
 MAX_BYTES = 32 * 1024 * 1024
@@ -62,6 +62,8 @@ def actor() -> str:
 
 def put(owner: str, key: str, entry: Replay) -> None:
     global _bytes
+    if not may_keep():
+        return
     with _lock:
         old = _entries.pop((owner, key), None)
         _bytes += _size(entry) - (_size(old) if old else 0)
