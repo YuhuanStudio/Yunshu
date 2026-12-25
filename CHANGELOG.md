@@ -150,6 +150,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
 - SmolVLM and other models whose chat template writes only list content (Idefics3) were given an empty question: every
   request rendered to the same few tokens. They get the message's text now.
+- Other replies keep coming while a request with a large picture is read: for a picture of 20 MB the longest stop was 75 to 160 ms (chat completions, Messages, Responses), and is now about 10 ms.
+- `X-Yunshu-Cache-Store: off` with Responses: the `instructions` and tool definitions are gone from memory with the reply; they could stay for up to a minute.
 - A request with a large picture no longer stops all other replies while it arrives: the server wrote out and hashed the whole conversation twice for a cache nobody read, about half a second for a picture of 20 MB (0.1.1 to 0.1.9).
 - That cache also kept the text of up to 128 to 256 past requests, and the pictures sent as base64 to chat completions and Responses, until the model was unloaded: 26 MB for each request with a picture of 20 MB (0.1.1 to 0.1.9).
 - Qwen3.5 and Qwen3.8-27B (0.1.1 to 0.1.9): when the GPU failed, or the engine hit an error, just as a request that had read its prompt began to decode, the next request could be answered from the failed one's state, wrongly and without an error. The engine now clears that state. Rare: it needs a failure in the few milliseconds of that move.
