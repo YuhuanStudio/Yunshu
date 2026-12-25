@@ -1109,6 +1109,7 @@ class ToolCallProcessor:
 
     def __init__(self, guide: ToolCallGuide):
         self.guide = guide
+        self._fed = self._ahead = 0  # tokens fed; those of them that come once more
         # A shared batch row sets ``isolate``: a grammar dead end is recorded in ``fault``
         # (the runner fails that one request) instead of raising out of the batch step.
         self.isolate = False
@@ -1131,7 +1132,15 @@ class ToolCallProcessor:
     def __call__(self, tokens, logits):
         return self._apply(logits)
 
+    def restart(self, fed) -> None:
+        """Go on after ``fed`` generated tokens (``round_driver/recovery.py``): what the guide has beyond them is not fed twice."""
+        self._ahead = max(0, self._fed - len(fed))
+
     def process_last_token(self, token, logits):
+        if self._ahead:
+            self._ahead -= 1
+            return self._apply(logits)
+        self._fed += 1
         self.guide.feed(int(token))
         return self._apply(logits)
 

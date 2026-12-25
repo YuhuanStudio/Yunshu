@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from yunshu_engine.sse_frames import SSEFramer
 
 from ..ws_transport import AsgiCall
+from ..x_yunshu import CACHE_STORE_HEADER, cache_store_off
 
 router = APIRouter()
 
@@ -325,6 +326,8 @@ async def v1_chat(request: Request) -> Response:
     except ValueError:
         raise _bad("the body is not JSON") from None
     payload = responses_request(body)
+    if "store" not in body and cache_store_off(request.headers.get(CACHE_STORE_HEADER)):
+        payload["store"] = False  # a default does not overrule the header
     headers = [
         (k, v)
         for k, v in request.scope["headers"]

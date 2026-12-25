@@ -24,6 +24,7 @@ from . import (
 )
 from .arch import registry
 from .chat_profile import template_text as chat_template_text
+from .request_tracker import may_keep
 from .special_tokens import neutralize_special_text
 
 logger = logging.getLogger("yunshu_engine.engine")
@@ -118,6 +119,8 @@ class _VLMTextPromptCache:
 
     def put_token_ids(self, cache_key: str, token_ids: list[int]) -> None:
         """Store token IDs for a prompt."""
+        if not may_keep():
+            return
         if len(token_ids) > self._max_total_tokens:
             return  # one prompt larger than the whole budget is not worth keeping
         packed = array.array("i", token_ids)
@@ -148,7 +151,7 @@ class _VLMTextPromptCache:
 
     def put_template_text(self, cache_key: str, template_text: str) -> None:
         """Store chat template text for VLM vision path."""
-        if len(template_text) > self._max_total_chars:
+        if not may_keep() or len(template_text) > self._max_total_chars:
             return
         with self._lock:
             old = self._template_cache.pop(cache_key, None)
@@ -668,6 +671,41 @@ class PromptMixin:
         """Public form of ``_template_messages`` (routers must not read the private one)."""
         return self._template_messages(messages)
 
+    _parts_by_template: tuple[Any, bool] | None = None
+
+    def _template_wants_parts(self, apply: Callable[..., Any]) -> bool:
+        """Whether the chat template writes a message's text properly only when its content is a list of parts, the
+        form the processors hand it. A string content is printed as nothing by some (Idefics3 / SmolVLM: the model was
+        asked nothing at all) and behind the template's own indentation by others (Granite vision)."""
+        owner = getattr(apply, "__self__", apply)
+        # only a template that tells a part's type can want parts; a processor keeps its template on its tokenizer
+        source = getattr(owner, "chat_template", None) or getattr(
+            getattr(owner, "tokenizer", None), "chat_template", None
+        )
+        if not isinstance(source, str) or "type" not in source:
+            return False
+        if self._parts_by_template is not None and self._parts_by_template[0] is owner:
+            return self._parts_by_template[1]
+        mark = "yunshu-template-probe"
+        wants = False
+        try:
+            options = {"tokenize": False, "add_generation_prompt": True}
+            plain = apply([{"role": "user", "content": mark}], **options)
+            content = [{"type": "text", "text": mark}]
+            listed = apply([{"role": "user", "content": content}], **options)
+            wants = mark in listed and (
+                mark not in plain
+                # the same prompt but for white space the string form adds
+                or (
+                    len(listed) < len(plain)
+                    and "".join(listed.split()) == "".join(plain.split())
+                )
+            )
+        except Exception:  # noqa: BLE001 - a template that needs more than this renders as before
+            logger.debug("chat template probe failed", exc_info=True)
+        self._parts_by_template = (owner, wants)
+        return wants
+
     def _render_chat(
         self,
         apply: Callable[..., Any],
@@ -689,6 +727,13 @@ class PromptMixin:
             and isinstance(_last.get("content"), str)
             and _last["content"] != ""
         )
+        if self._template_wants_parts(apply):
+            clean = [
+                {**m, "content": [{"type": "text", "text": m["content"]}]}
+                if isinstance(m.get("content"), str)
+                else m
+                for m in clean
+            ]
         tpl_kwargs: dict = {"tokenize": False}
         if _is_prefill:
             tpl_kwargs["continue_final_message"] = True

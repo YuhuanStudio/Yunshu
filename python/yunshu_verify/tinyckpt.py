@@ -148,6 +148,39 @@ PROFILES: dict[str, dict] = {
             "dspark_target_layer_ids": [5, 6, 7],
         },
     },
+    # Qwen3.5 MoE (routed experts + shared expert) on the packed Qwen3.5 layer, 4-bit; the checkpoint carries no MTP head
+    "qwen35_moe": {
+        "source": str(paths.MODELS_SECONDARY) + "/Qwen3.5-35B-A3B-4bit",
+        "hf_repo": "mlx-community/Qwen3.5-35B-A3B-4bit",
+        "revision": "1e20fd8d42056f870933bf98ca6211024744f7ec",
+        "vision": {"depth": 2},
+        "mirror_dtypes": True,
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "final_norm_key": "language_model.model.norm.weight",
+        "text": {"num_hidden_layers": 8, "num_experts": 16},
+    },
+    # Gemma 3 text (mlx-lm): sliding-window layers with a full one every sixth, so twelve keep two full layers
+    "gemma3": {
+        "source": str(paths.MODELS_SECONDARY) + "/gemma-3-1b-it-4bit",
+        "hf_repo": "mlx-community/gemma-3-1b-it-4bit",
+        "revision": "2d44e83dc9e80843d22fb941d3d699a0b1351aa6",
+        "builder": "text",
+        "mirror_dtypes": True,
+        "logit_gain": 40.0,
+        "gain_via": "final_norm",
+        "final_norm_key": "model.norm.weight",
+        "text": {"num_hidden_layers": 12},
+    },
+    # Idefics3 (SmolVLM): a bf16 vision-language model on the generic layer
+    "idefics3": {
+        "source": str(paths.MODELS_PRIMARY)
+        + "/mlx-community/SmolVLM-256M-Instruct-bf16",
+        "hf_repo": "mlx-community/SmolVLM-256M-Instruct-bf16",
+        "revision": "cfe17933371986666073f450510d9e40d6157b13",
+        "vision": {"num_hidden_layers": 2},
+        "text": {"num_hidden_layers": 4},
+    },
     "clef": {
         "source": str(paths.MODELS_PRIMARY) + "/Clef-MLX/Clef-MLX-4bit",
         "hf_repo": "mlx-community/clef-4bit",
@@ -453,6 +486,29 @@ def _quantize(model, prefix: str, realq: set, quant: dict) -> None:
     )
 
 
+_FLOATS = {"F16": "float16", "BF16": "bfloat16", "F32": "float32"}
+
+
+def mirrored_dtypes(tiny: dict[str, str], real: dict) -> dict[str, str]:
+    """``{key: dtype}`` of the tiny floating tensors whose real tensor has another floating dtype."""
+    out = {}
+    for key, dtype in tiny.items():
+        want = real.get(key, (None,))[0]
+        if want in _FLOATS and dtype in _FLOATS.values() and _FLOATS[want] != dtype:
+            out[key] = _FLOATS[want]
+    return out
+
+
+def _mirror_dtypes(weights: dict, real: dict) -> None:
+    """Cast in place to the real header's floating dtypes: a model class built at bf16 would otherwise store an fp16
+    checkpoint, or an fp32 state tensor, in another dtype than the one the engine reads."""
+    import mlx.core as mx
+
+    now = {k: str(v.dtype).rsplit(".", 1)[-1] for k, v in weights.items()}
+    for key, dtype in mirrored_dtypes(now, real).items():
+        weights[key] = weights[key].astype(getattr(mx, dtype))
+
+
 def _sharpen(weights: dict, profile: dict) -> None:
     """Random weights give near-uniform logits: every argmax is a near-tie and any last-bit difference flips it, while speculative drafts are
     never accepted. Scaling the head's quantization scales and biases (``lm_head``) or the final norm weight (``final_norm``: a tied head, or a
@@ -661,6 +717,8 @@ def build_quantized_vlm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
         if key not in weights:
             weights[key] = mx.ones((1,), dtype=mx.bfloat16)
     real_header = model.sanitize(real) if profile.get("sanitize_header") else real
+    if profile.get("mirror_dtypes"):
+        _mirror_dtypes(weights, real_header)
     report = _write(profile, cfg, weights, out, real_header=real_header)
     if profile.get("separate_joint_head"):
         from yunshu_engine.decision_engine import expected_head_shapes
@@ -702,6 +760,8 @@ def build_text_lm(profile: dict, out: Path, *, seed: int = SEED) -> dict:
     _quantize(model, "", realq, cfg.get("quantization") or {})
     weights = dict(tree_flatten(model.parameters()))
     _sharpen(weights, profile)
+    if profile.get("mirror_dtypes"):
+        _mirror_dtypes(weights, real)
     report = _write(profile, cfg, weights, out)
     if shapes:
         _write_adapter(profile["adapter"], shapes, out, seed)

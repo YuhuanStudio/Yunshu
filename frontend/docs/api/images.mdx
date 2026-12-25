@@ -62,7 +62,7 @@ The streaming route produces a single image; `n` and `control_image` are not use
 
 ## Edits and variations
 
-`POST /v1/images/edits` and `POST /v1/images/variations` accept either `multipart/form-data` (what the OpenAI SDKs send: an `image` file plus text fields) or JSON with a base64 `image`. Only the first `image` file is read; a `mask` or additional files are ignored. Images larger than 25 MB return `413`.
+`POST /v1/images/edits` and `POST /v1/images/variations` accept either `multipart/form-data` (what the OpenAI SDKs send: an `image` file plus text fields) or JSON with a base64 `image`. Only the first `image` file is read on a mask edit; further files are reference images for models that take them. Images larger than 25 MB return `413`.
 
 | Parameter | Type | Required | Description | Status |
 | --- | --- | --- | --- | --- |
@@ -74,9 +74,9 @@ The streaming route produces a single image; `n` and `control_image` are not use
 | `response_format` | string | no | `b64_json` (default) or `url` (a data URI, without `b64_json`). | supported |
 | `num_inference_steps`, `seed` | | no | As for generations. | extension |
 | `denoise_strength` | number | no | 0 to 1. How much of the source is re-denoised: default 0.8 for edits, 0.45 for variations. | extension |
-| `mask` | file | no | Inpainting mask. | accepted and ignored |
+| `mask` | file or base64 string | no | Edits only. A PNG the size of `image` whose transparent areas are painted anew from the prompt; the rest is kept. Models that cannot inpaint answer `400`. | supported |
 
-Edits are image-to-image: the source image is the starting point and `denoise_strength` sets how far the result may move away from it. There is no mask-based inpainting on these routes.
+Edits without a `mask` are image-to-image: the source image is the starting point and `denoise_strength` sets how far the result may move away from it. With a `mask`, only its transparent areas change (`denoise_strength` defaults to 1). `negative_prompt` and `guidance_scale` answer `400` on a model that runs without guidance.
 
 ## OCR
 
@@ -198,7 +198,7 @@ Errors use the OpenAI envelope `{"error": {"message", "type", "param", "code"}}`
 | --- | --- |
 | Text-to-image, `b64_json` and data-URI `url` | <Support status="supported">supported</Support> |
 | Streaming progress and previews | <Support status="extension">Yunshu extension</Support> |
-| Image edits and variations (image-to-image) | <Support status="partial">no mask inpainting</Support> |
+| Image edits and variations (image-to-image), mask inpainting | <Support status="supported">supported</Support> |
 | Hosted `url` links | <Support status="unsupported">data URIs only</Support> |
 | Control image guidance | <Support status="extension">Yunshu extension</Support> |
 | `gpt-image-1` options (`quality`, `background`, `output_format`) | <Support status="unsupported">ignored</Support> |

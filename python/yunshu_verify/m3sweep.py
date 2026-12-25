@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from . import REPO_ROOT, paths
+from .runner import NOTHING, tally, tally_line
 
 MODELS = paths.MODELS_PRIMARY
 BUILD = paths.M3SWEEP
@@ -44,20 +45,26 @@ ROUTE_KEYS = (
 )
 
 # key -> (job kind, checkpoints under MODELS, declared GB (the old queue's admission; the helper lane has none), timeout min).
-# The 14 keys of the retired scripts/dev/m3sweep, unchanged; legacy:m3sweep.<key> in sources/legacy.py reads this dict.
+# The 14 keys of the retired scripts/dev/m3sweep (their names keep the retired checkpoints: q25-3b is now the second
+# model family, Gemma 4 E4B, and q35-2b the 9B (the 0.8B answers the strict session's question wrongly); B-577); legacy:m3sweep.<key> in sources/legacy.py reads this dict.
 PLAN = {
     "env": ("env", [], 1, 20),
-    "wire-q25-3b": ("wire", ["Qwen2.5-3B-Instruct-4bit"], 6, 30),
+    "wire-q25-3b": ("wire", ["mlx-community/gemma-4-e4b-it-4bit"], 8, 30),
     "wire-q35-08b": ("wire", ["Qwen3.5-0.8B-MLX-bf16"], 5, 25),
     "wire-q35-9b": ("wire", ["Qwen3.5-9B-MLX-4bit"], 12, 40),
     # one job, servers one after the other (the lane has three ports for them: 18994-18996)
-    "routes": ("routes", ["Qwen3.5-0.8B-MLX-bf16", "Qwen2.5-3B-Instruct-4bit"], 14, 45),
+    "routes": (
+        "routes",
+        ["Qwen3.5-0.8B-MLX-bf16", "mlx-community/Llama-3.1-8B-Instruct-4bit"],
+        16,
+        45,
+    ),
     # input omni on a real server: Gemma 4 E2B (audio / image / video in), then Gemma + ASR + TTS
     # for the Realtime voice cascade; the spoken fixture comes from the TTS (servers one at a time)
     "omni-gemma": (
         "omni",
         [
-            "gemma-4-e2b-it-4bit",
+            "gemma-4-e2b-it-4bit",  # E4B 4 bit misses the spoken word here (B-595)
             "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
             "Qwen3-ASR-1.7B-bf16",
         ],
@@ -70,11 +77,11 @@ PLAN = {
     "routes-image": ("routes", [], 14, 20),
     "routes-embed": ("routes", [], 6, 20),
     "routes-embed2": ("routes", [], 8, 20),
-    "agent-q35-2b": ("agent", ["Qwen3.5-2B-MLX-bf16"], 8, 35),
-    "agent-q25-3b": ("agent", ["Qwen2.5-3B-Instruct-4bit"], 6, 35),
+    "agent-q35-2b": ("agent", ["Qwen3.5-9B-MLX-4bit"], 12, 40),
+    "agent-q25-3b": ("agent", ["mlx-community/gemma-4-e4b-it-4bit"], 8, 35),
     "units": (
         "units",
-        ["Qwen2.5-3B-Instruct-4bit", "Qwen3.5-0.8B-MLX-bf16"],
+        ["mlx-community/gemma-4-e4b-it-4bit", "Qwen3.5-0.8B-MLX-bf16"],
         3,
         20,
     ),
@@ -93,7 +100,9 @@ MEDIA = {
     # EmbeddingGemma 2: text / image / audio / video; its reference is the transformers-only recipe
     "routes-embed2": ["embed2=google/embeddinggemma-2"],
 }
-MULTI = {"routes": ["Qwen3.5-0.8B-MLX-bf16", "Qwen2.5-3B-Instruct-4bit"]}
+MULTI = {
+    "routes": ["Qwen3.5-0.8B-MLX-bf16", "mlx-community/Llama-3.1-8B-Instruct-4bit"]
+}
 STRICT = {
     "agent-q35-2b"
 }  # models that must follow the one-Read-per-turn protocol exactly
@@ -102,16 +111,16 @@ STRICT = {
 M3_MODELS = frozenset(
     {
         "Qwen3.5-0.8B-MLX-bf16",
-        "Qwen3.5-2B-MLX-bf16",
         "Qwen3.5-9B-MLX-4bit",
-        "Qwen2.5-3B-Instruct-4bit",
         "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
         "Qwen3-ASR-1.7B-bf16",
         "GLM-OCR-bf16",
         "Z-Image-Turbo-MLX-4bit",
         "Qwen3-Embedding-0.6B",
         "embeddinggemma-2",
+        "gemma-4-e4b-it-4bit",
         "gemma-4-e2b-it-4bit",
+        "Llama-3.1-8B-Instruct-4bit",
         "whisper-large-v3-mlx",
     }
 )
@@ -377,10 +386,13 @@ def run(commit="HEAD", only=None, results=None, dry_run=False) -> int:
         overall = "FAIL"
     elif "INFRA" in statuses:
         overall = "INFRA"
-    else:
+    elif "PASS" in statuses:
         overall = "PASS"
+    else:
+        overall = NOTHING
     v = {
-        "verdict": overall if overall in ("PASS", "INFRA") else "FAIL",
+        "verdict": overall if overall in ("PASS", "INFRA", NOTHING) else "FAIL",
+        "counts": tally(statuses),
         "sha": sha,
         "jobs": {
             k: {"label": f"m3run-{sha[:7]}-{k}", "status": s, "problems": p}
@@ -393,6 +405,7 @@ def run(commit="HEAD", only=None, results=None, dry_run=False) -> int:
     (outdir / "verdict.json").write_text(json.dumps(v, indent=1))
     store_run(results or None, sha, started, results_by_key, timing, overall, only)
     print(f"m3sweep {sha[:7]}: {v['verdict']}  ({outdir / 'verdict.json'})")
+    print(f"  {tally_line(statuses, 'keys')}")
     for g, info in v["known_gaps"].items():
         print(f"  known gap {g}: {info['what']} {info['jobs']}")
     for k, info in v["jobs"].items():
@@ -436,7 +449,7 @@ def store_run(results, sha, started, results_by_key, timing, overall, only) -> N
         run_id, cov.evaluate_repo(manifest.build()), by_cell
     ):
         store.append(run_id, e)
-    verdict = overall if overall in ("PASS", "INFRA", "NOT_RUN") else "FAIL"
+    verdict = overall if overall in ("PASS", "INFRA", "NOT_RUN", NOTHING) else "FAIL"
     store.append(
         run_id,
         runner.run_event(run_id, "m3", "m3", started, ended=time.time(), verdict=verdict,

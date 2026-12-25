@@ -54,7 +54,9 @@ async def status(request: Request) -> dict:
     reqs = _requests(engine_registry)
     phases: dict[str, int] = {}
     for r in reqs:
-        phases[r["phase"]] = phases.get(r["phase"], 0) + 1
+        # one that stands still for others is in no phase now, whatever it was doing
+        phase = "waiting" if r.get("queue_reason") == "background" else r["phase"]
+        phases[phase] = phases.get(phase, 0) + 1
     # Throughput is the text engine's: other modalities report their rates per model (activity), and their
     # embedding tokens or characters must not inflate the token counts.
     window = [r for r in registry.recent(60.0) if r.get("modality") in (None, "text")]
@@ -99,6 +101,8 @@ async def status(request: Request) -> dict:
             "queued": phases.get("queued", 0),
             "prefill": phases.get("prefill", 0),
             "decode": phases.get("decode", 0),
+            # they can wait and do, for interactive requests; part of ``active``, not of the three above
+            "waiting": phases.get("waiting", 0),
             # the counts above are the whole server's; the rows are the caller's own (admin: all)
             "items": [
                 r

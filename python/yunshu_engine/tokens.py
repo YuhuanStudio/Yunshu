@@ -7,8 +7,11 @@ Falls back to heuristic estimation when no tokenizer is available.
 import logging
 from collections import OrderedDict
 from collections.abc import Callable
+from hashlib import blake2b
 from threading import Lock
 from typing import Any
+
+from .request_tracker import may_keep
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +39,7 @@ def count_tokens(text: str, tokenizer=None) -> int:
 
 
 class TokenCountCache:
-    """Exact text counts for one loaded tokenizer, with bounded LRU text storage.
+    """Exact text counts for one loaded tokenizer, a bounded LRU by the text's digest: the text itself is not kept.
 
     Sized for the history of a long agentic session: every request counts every message again, and a
     cache smaller than the history (the old 128 entries / 2 MiB) misses on every message of every
@@ -44,7 +47,9 @@ class TokenCountCache:
     32 MiB of text (charged four bytes per character) hold a 262K-token transcript."""
 
     def __init__(self, max_entries: int = 4096, max_text_bytes: int = 32 << 20) -> None:
-        self._counts: OrderedDict[str, int] = OrderedDict()
+        self._counts: OrderedDict[bytes, tuple[int, int]] = (
+            OrderedDict()
+        )  # digest -> (tokens, text bytes)
         self._tokenizer: Any = None
         self._text_bytes = 0
         self._generation = 0
@@ -62,16 +67,17 @@ class TokenCountCache:
     def count(self, text: str, tokenizer: Any = None) -> int:
         if not text or tokenizer is None:
             return count_tokens(text, tokenizer)
+        key = blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).digest()
         with self._lock:
             if self._tokenizer is not tokenizer:
                 self._counts.clear()
                 self._text_bytes = 0
                 self._tokenizer = tokenizer
                 self._generation += 1
-            cached = self._counts.get(text)
+            cached = self._counts.get(key)
             if cached is not None:
-                self._counts.move_to_end(text)
-                return cached
+                self._counts.move_to_end(key)
+                return cached[0]
             generation = self._generation
         try:
             result = len(tokenizer.encode(text))
@@ -79,19 +85,19 @@ class TokenCountCache:
             logger.debug("tokenizer.encode() failed", exc_info=True)
             return count_tokens(text)
         size = len(text) * 4
-        if size <= self._max_text_bytes:
+        if size <= self._max_text_bytes and may_keep():
             with self._lock:
                 if self._tokenizer is tokenizer and self._generation == generation:
-                    if text not in self._counts:
+                    if key not in self._counts:
                         self._text_bytes += size
-                    self._counts[text] = result
-                    self._counts.move_to_end(text)
+                    self._counts[key] = result, size
+                    self._counts.move_to_end(key)
                     while (
                         len(self._counts) > self._max_entries
                         or self._text_bytes > self._max_text_bytes
                     ):
-                        key, _ = self._counts.popitem(last=False)
-                        self._text_bytes -= len(key) * 4
+                        _, (_, gone) = self._counts.popitem(last=False)
+                        self._text_bytes -= gone
         return result
 
 

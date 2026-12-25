@@ -21,6 +21,8 @@ from __future__ import annotations
 import asyncio
 import bisect
 import contextlib
+import functools
+import gc
 import hashlib
 import logging
 import os
@@ -42,6 +44,7 @@ from . import (
     hit_stages,
     media_keys,
     media_probe,
+    prompt_ids,
     settings,
     token_prefix,
 )
@@ -53,8 +56,8 @@ from .memory_admission import (
     ESTIMATE_MARGIN,
     HELD_MAX_S,
     LEVEL_CRITICAL,
-    BackgroundYieldedError,
     MemoryBusyError,
+    device_failure,
 )
 from .memory_ledger import Asking, current_load
 from .round_driver.contracts import CHUNK_WAIT
@@ -68,7 +71,7 @@ from .sampling_processors import (  # noqa: F401
 )
 from .serving.busy_time import BusyMeter
 from .serving.lease_scope import lease_scope_now
-from .serving.work_scheduler import POLICY, PRESENCE
+from .serving.work_scheduler import POLICY, PRESENCE, event_priority
 from .slice_host import SliceHost
 from .text_logit_processors import GeneratedTokenPenalty
 
@@ -142,6 +145,7 @@ class RunStats:
     tracks_prefill_start: bool = False
     t_first: float = 0.0  # first generated token
     t_last: float = 0.0  # latest generated token
+    stood_s: float = 0.0  # between these two it stood still for other requests
     prefill_done: int = 0  # prompt tokens computed so far (cache hits excluded)
     prefill_total: int = 0  # prompt tokens to compute (cache hits excluded)
     # False from admission until the cache hit is known: before that ``prefill_total`` is the whole
@@ -172,6 +176,11 @@ class RunStats:
     itl_hist: list[int] = field(default_factory=lambda: [0] * (len(_itl_edges) + 1))
     itl_n: int = 0
     spec_block: int | None = None  # the drafter's block size (DFlash), when it has one
+
+    @property
+    def decode_s(self) -> float:
+        """From the first token to the last, without the time it stood still for others."""
+        return max(0.0, self.t_last - self.t_first - self.stood_s)
 
     def note_gap(self, gap: float) -> None:
         """One inter-token gap: O(1), no allocation."""
@@ -567,11 +576,18 @@ class BatchRunner(SliceHost):
         return fp
 
     def _stored_feature_steps(
-        self, vt, pixel_values, grid_thw, digests: list | None, slice_s: float
+        self,
+        vt,
+        pixel_values,
+        grid_thw,
+        digests: list | None,
+        slice_s: float,
+        keep: bool = True,
     ):
         """The features of every image of the prompt, in order: stored ones as they are, the rest encoded one image
         at a time and stored. ``digests``: of the image files the pixels were read from; None (a file that cannot be
-        read or changed while it was): encode every image, store none."""
+        read or changed while it was): encode every image, store none. ``keep`` false (a request that is not to be
+        stored): the images already held are used, no new one is stored."""
         from .vision_steps import image_tower_steps
 
         store = self.feature_store
@@ -590,7 +606,7 @@ class BatchRunner(SliceHost):
                     grid_thw[i : i + 1],
                     slice_s=slice_s,
                 )
-                if key is not None:
+                if key is not None and keep:
                     store.put(key, found)
                 yield  # a decode round between images, however small each is
             features.append(found)
@@ -938,7 +954,9 @@ class BatchRunner(SliceHost):
         length = ids.shape[1]
         return media_probe.compare_head(a, b, length, length)
 
-    def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
+    def vision_feature_steps(
+        self, prompt: str, image_paths: list[str], slice_s: float, keep: bool = True
+    ):
         """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
         ``(raw, image_features, digests)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``,
         or one with a feature store (then only the images not stored are encoded). ``digests``: of the image files,
@@ -961,7 +979,7 @@ class BatchRunner(SliceHost):
         pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
         if self.feature_store is not None:
             features = yield from self._stored_feature_steps(
-                vt, pixel_values, raw["image_grid_thw"], digests, slice_s
+                vt, pixel_values, raw["image_grid_thw"], digests, slice_s, keep
             )
             return raw, features, digests
         features = yield from glm_ocr_vision_steps(
@@ -1125,7 +1143,7 @@ class BatchRunner(SliceHost):
             seed=seed,
             cancel_event=cancel_event,
             stats=stats,
-            priority=getattr(cancel_event, "scheduling_priority", 0),
+            priority=event_priority(cancel_event),
             subagent=getattr(cancel_event, "subagent", False),
             cache_plan=prompt_cache_plan,
             cache_store=bool(getattr(cancel_event, "cache_store", True)),
@@ -1546,13 +1564,9 @@ class BatchRunner(SliceHost):
     def _admit_driver(self, job: _Job, use_apc: bool) -> None:
         from .round_driver.driver import Request
 
-        driver = self.driver
-        if POLICY.is_background(job.priority):
-            if self._background_driver is None:
-                self._background_driver = self._build_background_driver()
-            driver = self._background_driver
+        driver = self._driver_of(POLICY.is_background(job.priority))
         job.driver = driver
-        driver.finish_hook = self._driver_store_decode
+        self._hook(driver)
         # a grammar dead end fails this row, not the driver step (``_step_driver`` reads ``fault``)
         from .tool_call_grammar import ToolCallProcessor
 
@@ -1685,9 +1699,93 @@ class BatchRunner(SliceHost):
             job.contended = True
         self._driver_jobs[id(job)] = job
 
+    def _hook(self, driver: Any) -> None:
+        """What a driver asks the runner. For both alike: a row may come to one that has admitted none yet."""
+        driver.finish_hook = self._driver_store_decode
+        driver.relief = functools.partial(self._relieve, driver)
+        driver.room_for = self._room_for
+        driver.others = self._drivers
+        if driver is self._background_driver:
+            # also to a request held for memory that is no row: what a paused row gave up is meant for it
+            driver.yields_to = lambda: self.driver.busy() or PRESENCE.memory_wanted()
+        driver.reply_room = self._reply_room
+
+    def _driver_of(self, background: bool) -> Any:
+        """The driver a new row of this class joins."""
+        if not background:
+            return self.driver
+        if self._background_driver is None:
+            self._background_driver = self._build_background_driver()
+        return self._background_driver
+
+    def _follow_classes(self) -> None:
+        """The user changed the class of a request (``WorkClass``): it counts from this slice on. A row moves to the other
+        driver as it is, so a reply that can wait stops at its last token and goes on from there. Where the copy of
+        its K/V has no room yet the row runs on in its driver and is asked again at the next slice."""
+        for job in self._pending:
+            job.priority = _priority_now(job)
+        for job in list(self._driver_jobs.values()):
+            job.priority = _priority_now(job)
+            source = job.driver or self.driver
+            target = self._driver_of(POLICY.is_background(job.priority))
+            now = time.monotonic()
+            if (
+                source is target
+                or now - job.moved_at < MOVE_EVERY_S
+                or not self._room_to_move(job)
+            ):
+                continue
+            self._hook(target)
+            for driver in (source, target):
+                # the queued tokens of all rows first: nothing that fails later may take them along
+                self._deliver(driver.settle())
+                self._fail_rows(driver)
+            if id(job) not in self._driver_jobs:
+                continue  # it ended with them
+            try:
+                if not source.hand_over(job, target):
+                    continue
+            except Exception as exc:
+                logger.exception("a request could not change its class as it is")
+                fallbacks.record("row_hand_over_failed", repr(exc))
+                if device_failure(exc):
+                    source.recovery.saw(exc)
+                job.driver = target
+                if not (device_failure(exc) and _gave_way(job)):
+                    target.remove(job, failed=True)
+                    self._driver_jobs.pop(id(job), None)
+                    self._emit(job, exc)
+                    continue
+                # the row starts again in its new driver
+            job.driver, job.moved_at = target, now
+            self._vocab_owner = None  # the draft vocabulary follows the rows
+            logger.info(
+                "Request %s is %s now, after %d tokens",
+                job.stats.request_id,
+                POLICY.class_of(job.priority),
+                len(job.generated),
+            )
+
+    def _room_to_move(self, job: _Job) -> bool:
+        need = job.driver.moving_bytes(job)
+        gate = self.__dict__.get("memory_gate")
+        if not need or gate is None or (free := gate.available()) is None:
+            return True
+        if need <= free:
+            return True
+        if not job.__dict__.get("_move_waits"):
+            job.__dict__["_move_waits"] = True
+            logger.info(
+                "Request %s changes its class when %.2f GiB are free",
+                job.stats.request_id,
+                need / (1 << 30),
+            )
+        return False
+
     def _fail_rows(self, driver: Any) -> None:
         """Answer the rows the driver ended alone (its failed prefill step); the others keep running."""
-        for job, exc in getattr(driver, "failed", ()):
+        failed, driver.failed = getattr(driver, "failed", ()), []
+        for job, exc in failed:
             self._driver_jobs.pop(id(job), None)
             self._emit(job, exc)
 
@@ -1707,10 +1805,16 @@ class BatchRunner(SliceHost):
                 )
                 self._emit(job, _DONE)
         if not self._driver_jobs:
+            prompt_ids.forget_others(())
             return
-        events = []
+        events: list = []
+        stepped: list = []
         for driver in (self.driver, self._background_driver):
-            if driver is None or (primary and driver is self._background_driver):
+            if driver is None:
+                continue
+            stands = primary and not self._may_step(driver)
+            self._note_standing(driver, stands)
+            if stands:
                 continue
             vocab = getattr(self.drafter, "_draft_vocab", None)
             if (
@@ -1728,8 +1832,34 @@ class BatchRunner(SliceHost):
                 background_row(driver is self._background_driver),
             ):
                 events.extend(driver.step())
-            self._fail_rows(driver)
+            stepped.append(driver)
             self._note_driver_prefill(driver)
+        self._deliver(events)
+        for driver in stepped:
+            self._fail_rows(driver)  # behind the tokens the same step had sent
+        prompt_ids.forget_others(j.ids for j in self._driver_jobs.values())
+
+    def _note_standing(self, driver: Any, stands: bool) -> None:
+        """The time a row stands still for others is no speed of its own (``RunStats.stood_s``)."""
+        now = time.perf_counter()
+        for j in self._driver_jobs.values():
+            if (j.driver or self.driver) is not driver:
+                continue
+            if stands:
+                j.stands_since = j.stands_since or now
+            elif j.stands_since:
+                j.stood += now - j.stands_since
+                j.stands_since = 0.0
+
+    def _may_step(self, driver: Any) -> bool:
+        """While interactive work is served, only a driver with an interactive row runs."""
+        return any(
+            (j.driver or self.driver) is driver and not POLICY.is_background(j.priority)
+            for j in self._driver_jobs.values()
+        )
+
+    def _deliver(self, events: list) -> None:
+        """Hand the tokens of a driver's step to their requests."""
         faulted: set[int] = set()
         for event in events:
             job = event.handle
@@ -1762,8 +1892,11 @@ class BatchRunner(SliceHost):
                     job, "note_cache", lambda job=job: self._note_cache(job)
                 )
             if not first:
-                _record_itl(now - stats.t_last)
-                stats.note_gap(now - stats.t_last)
+                gap = max(0.0, now - stats.t_last - job.stood)
+                _record_itl(gap)
+                stats.note_gap(gap)
+                stats.stood_s += job.stood
+            job.stood = 0.0
             stats.t_last = now
             stats.generated += 1
             self._emit(job, (int(event.token), event.logprob))
@@ -1821,12 +1954,15 @@ class BatchRunner(SliceHost):
         (YUNSHU_NEXT_TURN_PREFILL=decode, user 2026-11-02). Fewer stored tokens than the cache
         holds never happens; a cache that disagrees with the emitted tokens is not stored."""
         coordinator = getattr(group.gen, "apc", None)
-        if coordinator is None or not job.generated or not caches:
+        reply = getattr(group, "reply_tokens", None)
+        if reply is None:
+            reply = list(_keys(job)) + list(job.generated)
+        if coordinator is None or len(reply) <= len(job.ids) or not caches:
             logger.info("decode cache not stored: no APC, no caches or no reply tokens")
             return False
 
         offsets = {n for n in (_held_rows(c) for c in caches) if n is not None}
-        tokens = list(_keys(job)) + list(job.generated)
+        tokens = reply
         if len(offsets) != 1:
             logger.info(
                 "decode cache not stored: attention caches hold %s rows",
@@ -1839,7 +1975,7 @@ class BatchRunner(SliceHost):
                 "decode cache not stored: %d rows held for %d prompt + %d reply tokens",
                 held,
                 len(job.ids),
-                len(job.generated),
+                len(tokens) - len(job.ids),
             )
             return False
         salt = int(job.apc_salt or 0) if salt is None else int(salt)
@@ -1938,21 +2074,87 @@ class BatchRunner(SliceHost):
             )
         return True
 
-    def _driver_store_decode(self, row: Any) -> bool:
-        """Round driver hook: the last row of a driver leaves finished, its K/V still in its own
-        caches (the driver's rows never reach ``_finish``). The same deferred store as the
-        speculative lane's. True: the store holds the buffers, the driver must not pool them (the
-        flush offers them)."""
+    def _drivers(self) -> list:
+        return [d for d in (self.driver, self._background_driver) if d is not None]
+
+    def _saw(self, exc: Exception) -> None:
+        """A failure in a store beside the steps: a failed command concerns every row with queued work."""
+        drivers = self._drivers()
+        # one of them, which tells the others: the one in its step, else one with rows
+        drivers.sort(key=lambda d: (not d.recovery.inside, not d.rows))
+        for driver in drivers[:1]:
+            driver.recovery.saw(exc)
+
+    def _room_for(self, row: Any) -> bool:
+        """Round driver hook: the host has the memory a paused row was admitted with."""
+        gate = getattr(self, "memory_gate", None)
+        room = None if gate is None else gate.available()
+        need = int(getattr(row.req.handle, "mem_est", 0) or 0)
+        return room is not None and need > 0 and need * (1 + ESTIMATE_MARGIN) < room
+
+    def _relieve(self, driver: Any, oom: bool, again: bool) -> bool:
+        """Round driver hook, after a step whose GPU work failed: give back what the rows can do without before they start
+        again. The prefix cache holds the checkpoints they start from, so it goes only when a retry ran out of memory too.
+        True: a background row was paused for them."""
+        # a reply kept for later may hold arrays the failed step was still writing (a row that keeps its own caches hands
+        # them over unevaluated): never stored, never pooled
+        freed = self.held_decode_bytes()
+        held = self.__dict__.pop("_decode_pending", None) is not None
+        if not oom:
+            return False
+        if held:
+            gc.collect()  # a cache held by a reference cycle is freed only by the cyclic collector
+        if self.feature_store is not None:
+            freed += int(self.feature_store.reclaim(1 << 62))
+        shed = getattr(self.apc_manager, "shed_ram", None)
+        if again and shed is not None:
+            freed += int(shed(1 << 62))
+        gate = getattr(self, "memory_gate", None)
+        if gate is not None:
+            gate.forget()
+        logger.warning(
+            "memory ran out in a step: %.2f GiB given back", freed / (1 << 30)
+        )
+        background = self._background_driver
+        if background is None or background is driver:
+            return False
+        with background_row():
+            return bool(background.recovery.give_way())
+
+    def _reply_room(self, row: Any, nbytes: int) -> bool:
+        """Whether to copy a finished row's K/V out while other rows wait on the step: the store would take the reply,
+        the copy is short enough (``BESIDE_COPY_MAX_BYTES``), and the host has it free beyond the reserve and what
+        running requests are still promised."""
+        if self._reply_refusals(row):
+            return False
+        # a reply held now is stored when this one takes its place, which may copy it: the same bound
+        if max(nbytes, self.held_decode_bytes()) > BESIDE_COPY_MAX_BYTES:
+            engagement.count("reply_cache_copy_too_long")
+            return False
+        gate = getattr(self, "memory_gate", None)
+        if gate is None:
+            return True
+        gate.forget()  # the last reading may predate another row's copy
+        room = gate.available()
+        if room is None:
+            return True
+        # the finished row is still counted for the tokens it will now never write
+        job = row.req.handle
+        others = max(0, self.ledger.committed_bytes() - self._committed_bytes([job]))
+        return bool(nbytes <= room - others - gate.reserve)
+
+    def _reply_refusals(self, row: Any) -> list[str]:
+        """Why the reply store would not take this row's cache, asked before anything is copied."""
         job = row.req.handle
         if (
             settings.get("YUNSHU_NEXT_TURN_PREFILL") != "decode"
             or row.apc is None
             or not row.req.use_apc
         ):
-            return False
+            return ["the prefix cache is off for this reply"]
         if self._reasoning_tail_skipped(row):
-            return False
-        skip = [
+            return ["reasoning the client does not send back"]
+        return [
             why
             for why, bad in (
                 ("cache_store off", not row.req.cache_store),
@@ -1962,7 +2164,6 @@ class BatchRunner(SliceHost):
                     POLICY.is_background(getattr(job, "priority", 0))
                     and self._holds_interactive_reply(),
                 ),
-                ("MTP batch row", row.cache is None),
                 (
                     # int8 reply caches are not handed to the follow-up (its turn-2 output was
                     # wrong); the prefix cache stays bf16 and the follow-up re-prefills the reply
@@ -1975,6 +2176,21 @@ class BatchRunner(SliceHost):
                     "quantized KV",
                     bool(getattr(row, "kv_quantized", False)),
                 ),
+                ("no reply tokens", len(row.context) <= len(row.req.ids)),
+            )
+            if bad
+        ]
+
+    def _driver_store_decode(self, row: Any) -> bool:
+        """Round driver hook: a row of a driver leaves finished, its K/V in its own
+        caches (the driver's rows never reach ``_finish``). The same deferred store as the
+        speculative lane's. True: the store holds the buffers, the driver must not pool them (the
+        flush offers them)."""
+        job = row.req.handle
+        skip = self._reply_refusals(row) or [
+            why
+            for why, bad in (
+                ("MTP batch row", row.cache is None),
                 (
                     "MTP head row without its head cache",
                     bool(
@@ -1984,7 +2200,6 @@ class BatchRunner(SliceHost):
                         and getattr(row, "head_cache", None) is None
                     ),
                 ),
-                ("no reply tokens", len(row.context) <= len(row.req.ids)),
             )
             if bad
         ]
@@ -1992,7 +2207,14 @@ class BatchRunner(SliceHost):
             logger.info("decode cache not stored: %s", ", ".join(skip))
             return False
         group = SimpleNamespace(
-            gen=SimpleNamespace(apc=row.apc), driver_salt=int(row.salt or 0)
+            gen=SimpleNamespace(apc=row.apc),
+            driver_salt=int(row.salt or 0),
+            # the key, from the row itself: this step's tokens reach the job only after the driver returns, and
+            # another row ending in the same step stores this reply before that
+            reply_tokens=list(
+                row.req.ids if row.req.key_ids is None else row.req.key_ids
+            )
+            + list(row.context[len(row.req.ids) :]),
         )
         if getattr(getattr(job, "driver", None), "dflash", None) is not None:
             # the drafter window is keyed by the target too (window_store.target_salt)
@@ -2031,7 +2253,8 @@ class BatchRunner(SliceHost):
             # it ran alone but re-prefill it when another reply finished first, and decode
             # state and a re-prefill differ in the last bits: concurrent != solo output.
             logger.info("decode cache stored early: a newer reply finished first")
-            self._flush_decode_cache()
+            # no standing copy: the newer reply takes the standing slot right after
+            self._flush_decode_cache(stand=False)
         coordinator = getattr(group.gen, "apc", None)
         if (
             coordinator is not None
@@ -2048,15 +2271,19 @@ class BatchRunner(SliceHost):
                     offer_restore_buffers(unclaimed[1])
         pending = (group, job, list(caches), window_store.take_decode_tail())
         self._decode_pending = pending
+        # The timer holds only this token: closing over ``pending`` kept the reply's whole cache list alive until
+        # the timer fired, so a release inside that window freed nothing.
+        self._decode_token = object()
+        self._arm_decode_timer()
+
+    def _arm_decode_timer(self) -> None:
+        """Ask for the idle store of the held reply in ``DECODE_STORE_IDLE_S``."""
         executor = getattr(self, "_executor", None)
         if executor is None:
             return
         import threading
 
-        # The timer holds only this token: closing over ``pending`` kept the reply's whole cache list alive until
-        # the timer fired, so a release inside that window freed nothing.
-        token = object()
-        self._decode_token = token
+        token = self.__dict__.get("_decode_token")
 
         def _schedule() -> None:
             held = self.__dict__.get("_decode_pending")
@@ -2225,7 +2452,8 @@ class BatchRunner(SliceHost):
             self.__dict__.get("_decode_store_bytes", 0)
         )
 
-    def _flush_decode_cache(self) -> None:
+    def _flush_decode_cache(self, stand: bool = True) -> None:
+        """Store the held reply into the prefix cache; ``stand``: and leave it standing for its follow-up."""
         held = self.held_decode_bytes()
         pending = self.__dict__.pop("_decode_pending", None)
         if pending is None:
@@ -2251,13 +2479,18 @@ class BatchRunner(SliceHost):
                     **({"owned": True} if owned else {}),
                 )
             owned = owned and bool(stored)
-            if stored and plan is not None:
+            if stand and stored and plan is not None:
                 staged = _stage_standing(group, job, caches, copy=owned)
         except Exception as exc:  # an optimisation only: the next turn re-prefills
             from . import fallbacks
 
             fallbacks.record("apc_store_failed", repr(exc))
             logger.warning("deferred decode-cache store failed", exc_info=True)
+            if not stand:
+                # an early store runs inside a step, beside rows whose next step is queued: their driver hears of it
+                if device_failure(exc):
+                    raise
+            self._saw(exc)
         finally:
             self._decode_store_bytes = 0
             from .kernels.buffer_cache import offer_restore_buffers
@@ -2296,6 +2529,7 @@ class BatchRunner(SliceHost):
             if take is not None:
                 with contextlib.suppress(Exception):
                     take()
+            self._saw(exc)
         self._decode_pending = pending
         return False
 
@@ -2495,11 +2729,12 @@ class BatchRunner(SliceHost):
 
     def _committed_bytes(self, running: list) -> int:
         """Memory the running requests will still grow into: their reservation minus what
-        their KV already occupies (the live host reading counts the occupied part)."""
+        their KV already occupies (the live host reading counts the occupied part). A paused row gave its up and asks
+        anew before it goes on."""
         gate = self.memory_gate
         total = 0
         for j in running:
-            if j.mem_est:
+            if j.mem_est and not _gave_way(j):
                 done = (
                     max(
                         0,
@@ -3492,9 +3727,10 @@ class BatchRunner(SliceHost):
         )
 
     def holds_background(self) -> bool:
-        """A background request holds memory here (``PRESENCE`` asks every runner): a row, or a restore."""
+        """A background request holds memory here (``PRESENCE`` asks every runner): a row that is not paused, or a restore."""
         return any(
-            POLICY.is_background(j.priority) for j in list(self._driver_jobs.values())
+            POLICY.is_background(j.priority) and not _gave_way(j)
+            for j in list(self._driver_jobs.values())
         ) or any(
             POLICY.is_background(j.priority) and "_restore_ticket" in j.__dict__
             for j in list(self._pending)
@@ -3547,30 +3783,37 @@ class BatchRunner(SliceHost):
         """An interactive request somewhere in the process is held for memory: give it what background requests hold
         here, their restores first, then the newest row, one at a time (the held request is judged again before the next).
         A row that has produced nothing goes back to the queue and starts again from its last stored checkpoint; one
-        whose client already has tokens ends with a retryable error."""
+        whose client may have tokens is paused and goes on from them later (``Recovery.give_way``)."""
         for job in list(self._pending):
             if POLICY.is_background(job.priority) and "_restore_ticket" in job.__dict__:
                 self._restore_release(job)
                 self._forget_admission(job)
         rows = [
-            j for j in self._driver_jobs.values() if POLICY.is_background(j.priority)
+            j
+            for j in self._driver_jobs.values()
+            if POLICY.is_background(j.priority) and not _gave_way(j)
         ]
         if not rows or not PRESENCE.take_yield():
             return
         job = max(rows, key=lambda j: j.queued)
-        self._remove_background_row(job)
+        started = bool(job.generated or job.stats.t_first)
+        paused = False
+        if started:
+            with background_row():
+                paused = (job.driver or self.driver).recovery.give_way(job)
+        if not paused:
+            self._remove_background_row(job)
         from .kernels.buffer_cache import release_pool
 
         release_pool()  # the row's buffers would stay pooled for the next restore
-        if job.generated or job.stats.t_first:
+        if paused:
+            engagement.count("background_row_paused_for_memory")
+            return
+        if started:
             engagement.count("background_row_ended_for_memory")
-            logger.info(
-                "Background row ended after %d tokens: an interactive request needs its memory",
-                len(job.generated),
-            )
             self._emit(
                 job,
-                BackgroundYieldedError(
+                MemoryBusyError(
                     "this background request was stopped because an interactive request needed its memory",
                     BACKGROUND_RETRY_S,
                 ),
@@ -3626,10 +3869,13 @@ class BatchRunner(SliceHost):
 
     def _flush_decode_cache_if_idle(self, pending) -> None:
         """The idle timer's store, on the MLX thread: only if that reply is still held and
-        nothing else is queued or running."""
-        if self.__dict__.get("_decode_pending") is pending and not (
-            self._busy_for_decode_store()
-        ):
+        nothing else is queued or running. Busy: asked again, so a reply that ended beside a long row still
+        reaches the prefix cache (and its SSD tier) once the runner is idle."""
+        if self.__dict__.get("_decode_pending") is not pending:
+            return
+        if self._busy_for_decode_store():
+            self._arm_decode_timer()
+        else:
             self._flush_decode_cache()
 
     def _drive_slice_body(self, resubmit: bool) -> None:
@@ -3639,6 +3885,7 @@ class BatchRunner(SliceHost):
         waiting: list[_Job] = []
         cancelled_pending: list[_Job] = []
         try:
+            self._follow_classes()
             with self._lock:
                 cancelled_pending = [j for j in self._pending if self._stopped(j)]
                 self._pending = [j for j in self._pending if not self._stopped(j)]
@@ -3659,7 +3906,10 @@ class BatchRunner(SliceHost):
                 selected_ids = {id(j) for j in pending}
                 self._pending = [j for j in self._pending if id(j) not in selected_ids]
                 for j in pending:
-                    if POLICY.is_background(j.priority):
+                    if (
+                        POLICY.is_background(j.priority)
+                        or j.stats.queue_reason == "background"
+                    ):
                         j.stats.queue_reason = j.stats.queue_detail = None
                 for j in self._pending:
                     if (behind := j.__dict__.get("_wait")) is not None:
@@ -3824,6 +4074,9 @@ class BatchRunner(SliceHost):
             self._resting = rest or idle_hold
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
+            # a reply kept for later may hold arrays the failed step was still writing (rows that keep their own
+            # caches hand them over unevaluated): dropped, never stored and never pooled
+            self.__dict__.pop("_decode_pending", None)
             for job in [*cancelled_pending, *pending, *waiting]:
                 # a stopped job popped before the failure, and the job whose own release raised, still get their terminal
                 try:
@@ -3923,6 +4176,14 @@ OUT_LIMIT = 65536
 # a finished reply's decode cache is copied into the APC once the runner has been idle this
 # long (or at once when its follow-up arrives): a request sent right away does not wait on it
 DECODE_STORE_IDLE_S = 0.25
+# The largest reply cache copied out of the shared slots while other rows wait on the step, so their pause stays
+# under 50 ms. Measured 2026-12-24 on the M5 Max (per-layer contiguous slice + eval, job 1223-232708), first copy /
+# warm median: 1 GiB 35 / 18 ms, 2 GiB 60 / 17 ms, 4 GiB 82 / 24 ms, 8 GiB 185 / 44 ms. A finished reply's copy is
+# usually a first one (a fresh buffer), so the bound follows that column.
+BESIDE_COPY_MAX_BYTES = 3 << 29  # 1.5 GiB, about 10K tokens of a 27B
+# how often one request may change its driver: a move copies the state of a packed row while all others wait (257 ms at
+# 24,000 words of a 2B), and a client could ask for one at every step
+MOVE_EVERY_S = 1.0
 
 
 def _held_rows(c) -> int | None:
@@ -4031,9 +4292,24 @@ def _stage_standing(group: Any, job: Any, caches: list, *, copy: bool = False) -
         return False
     salt = getattr(group, "driver_salt", None)
     salt = int(job.apc_salt or 0) if salt is None else int(salt)
-    offer((list(_keys(job)) + list(job.generated))[:n], rows, extra_hash=salt)
+    reply = getattr(group, "reply_tokens", None)
+    if reply is None:
+        reply = list(_keys(job)) + list(job.generated)
+    offer(reply[:n], rows, extra_hash=salt)
     logger.info("decode cache standing after its store: %d tokens", n)
     return True
+
+
+def _gave_way(job: Any) -> bool:
+    """The job's row gave its memory up and waits (``recovery.py``)."""
+    recovery = getattr(getattr(job, "driver", None), "recovery", None)
+    return recovery is not None and any(
+        r.req.handle is job for r in list(recovery.paused)
+    )
+
+
+def _priority_now(job: _Job) -> int:
+    return event_priority(job.cancel_event, job.priority)
 
 
 @dataclass
@@ -4054,6 +4330,9 @@ class _Job:
     prompt_logprobs: int | None = None
     priority: int = 0
     subagent: bool = False  # yields its place in the queue (``Policy.admission_order``)
+    moved_at: float = float("-inf")  # when it last changed its driver
+    stands_since: float = 0.0  # it stands still for others since then
+    stood: float = 0.0  # how long since its last token
     contended: bool = False  # another request ran at any point of this one's life (its prefill time is not alone-speed)
     queued: float = 0.0
     last_service: float = 0.0

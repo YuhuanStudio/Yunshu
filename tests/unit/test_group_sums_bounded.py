@@ -2,7 +2,6 @@
 
 import importlib
 import threading
-from types import SimpleNamespace
 
 import pytest
 
@@ -29,17 +28,19 @@ def test_register_group_sums_is_bounded(mod):
 
 
 def test_driver_step_clears_group_sums(monkeypatch):
-    from yunshu_engine.round_driver import driver
+    """Also a step that fails: the real driver of a tiny model."""
+    from tests.support import round_driver_dense_support as dense
 
+    driver = dense.make(dense.tiny_dense(), dense_layer=False)
     calls = []
+    monkeypatch.setattr(
+        type(driver.layer), "clear_verify_state", lambda self: calls.append(1)
+    )
 
-    class Fake:
-        rows: list = []
-        layer = SimpleNamespace(clear_verify_state=lambda: calls.append(1))
+    def boom():
+        raise ValueError("boom")
 
-        def _step_impl(self):
-            raise RuntimeError("boom")
-
-    with pytest.raises(RuntimeError):
-        driver.RoundDriver.step(Fake())
+    monkeypatch.setattr(driver, "_step_impl", boom)
+    with pytest.raises(ValueError, match="boom"):
+        driver.step()
     assert calls == [1]

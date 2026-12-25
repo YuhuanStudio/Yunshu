@@ -13,6 +13,7 @@ import logging
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from ..x_yunshu import CACHE_STORE_HEADER, cache_store_off
 from .body import ClientDisconnected, read_body
 
 logger = logging.getLogger(__name__)
@@ -117,6 +118,10 @@ class ResponseCacheMiddleware:
                 return
         except Exception:
             logger.debug("cache lookup failed", exc_info=True)
+            await self.app(scope, receive, send)
+            return
+
+        if cache_store_off(request.headers.get(CACHE_STORE_HEADER)):
             await self.app(scope, receive, send)
             return
 

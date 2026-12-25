@@ -38,6 +38,8 @@ does everything:
 ```
 curl -H 'X-Request-Id: job-7' .../v1/chat/completions ...        # start
 curl .../v1/requests/job-7                                        # where is it?
+curl -X PATCH .../v1/requests/job-7 -H 'Content-Type: application/json' \
+     -d '{"class": "background"}'                                 # it can wait; "interactive": wanted now again
 curl -X DELETE .../v1/requests/job-7                              # cancel (POST /v1/cancel {"request_id":"job-7"} works too)
 ```
 
@@ -91,12 +93,18 @@ terminal error event (`data: {"error": ...}` + `[DONE]`, `event: error`) ends it
 `x_yunshu.class` reports the class.
 
 `X-Yunshu-Cache-Store: off` (any case) is for one-shot callers (summaries, titles, classifiers) whose
-prompt is never resent: the request still reuses any cached prefix, but its own prompt is not stored
-in the VLM APC (HOT/WARM/SSD) or the text prefix cache, so it cannot evict the prefixes multi-turn
+prompt is never resent: the request still reuses any cached prefix, but nothing of it is kept once it
+has ended: no prefix checkpoint (HOT/WARM/SSD), no stored prompt end, no rendered or tokenized prompt, no
+encoded image or audio, no reply, tool call or tool result in memory, no fetched page or search. What earlier
+requests left stays as it was, so it cannot evict the prefixes multi-turn
 chats reuse. Any other value, or no header, stores as usual. It is a header for the same reason as the
 deadline, and it works on `/v1/chat/completions`, `/v1/completions`, `/v1/messages` and
 `/v1/responses`, streaming or not. Prefill splits are unchanged, so the answer equals what a storing
-request would produce. Two identical prompts in flight together share the opt-out. (omlx c4bb311e.)
+request would produce. Two identical prompts in flight together share the opt-out. A reply whose client
+disconnects is not held for a retry. A Responses request without `store` in its body is not stored and
+answers `store: false`. Not covered: what the request names itself (`store: true`, `background: true`, a
+conversation, uploaded files and their extracted text), logs, and compiled output grammars, which hold the
+schema. (omlx c4bb311e.)
 
 An answer cut short by `DELETE /v1/requests/{id}`, `POST /v1/cancel` or a deadline carries
 `x_yunshu.cancelled: true` (and `X-Yunshu-Cancelled: true` when not streaming); a queued request is
@@ -168,7 +176,8 @@ Generation responses carry `X-Yunshu-Queue-Position` (requests that arrived earl
 flight; 0 = served at once) and `X-Yunshu-Queue-Est-Wait-Ms`. The estimate is a lower bound: the
 prefill still owed by the requests ahead, from their measured prefill speed; it does not guess how
 long they will decode. `GET /v1/requests` and the `queued` / `prefill` / `decode` counters in the
-status endpoint show the same live.
+status endpoint show the same live. `waiting` counts the requests that can wait and stand
+still for others now ([Request classes](REQUEST_CLASSES.md)): they are part of `active`, not of the three, and have no speed.
 
 ### Status endpoint
 

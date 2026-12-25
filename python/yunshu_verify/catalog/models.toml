@@ -103,19 +103,18 @@ engine = "LLM"
 family = "qwen2"
 devices = ["m3", "m5"]
 dir = "Qwen2.5-3B-Instruct-4bit"
-traits = ["chat", "text_engine", "draft_lm_host", "kv_int8", "constrained"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
+traits = ["chat", "text_engine", "kv_int8", "constrained"]
 note = "text-only mlx-lm fast path"
 
 [[model]]
-id = "qwen2.5-3b-instruct-bf16"
-name = "Qwen2.5-3B-Instruct-bf16"
+id = "llama-3.1-8b-instruct-4bit"
+name = "mlx-community/Llama-3.1-8B-Instruct-4bit"
 engine = "LLM"
-family = "qwen2"
+family = "llama"
 devices = ["m3", "m5"]
-dir = "Qwen2.5-3B-Instruct-bf16"
-traits = ["chat", "text_engine", "kv_int8", "constrained"]
-mem_gb = 12
-note = "bf16 dense text model with qkv biases: the dense layer through the multi-row GEMV (MS-048); was the per-row generic layer"
+dir = "mlx-community/Llama-3.1-8B-Instruct-4bit"
+traits = ["chat", "text_engine", "draft_lm_host", "kv_int8", "constrained"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
+note = "representative text model (llama3.1 community licence); the generic layer with a real reply"
 
 [[model]]
 id = "qwen3-1.7b-4bit"
@@ -216,15 +215,6 @@ devices = ["m5"]
 dir = "D1/d1-3B-MLX-8bit"
 
 [[model]]
-id = "lance-3b-bf16"
-name = "Lance-3B-bf16"
-engine = "VLM"
-family = "qwen2_5_vl"
-devices = ["m5"]
-dir = "Lance-3B-bf16"
-note = "image-to-image specialist, not a chat checkpoint; load failed in the 2026-10-24 receipt"
-
-[[model]]
 id = "qwen3.8-flash-next-oq2.5e-mtp"
 nightly_days = ["tue"]
 name = "Jundot/Qwen3.8-Flash-Next-oQ2.5e-mtp"
@@ -246,17 +236,6 @@ dir = "mlx-community/Qwen4-35B-A3B-oQ4e-mtp"
 traits = ["chat", "vision", "constrained", "parallel_tools_thinking", "ple_prepare", "flash_next", "mtp_weights", "apc_host", "restart_host"]  # parallel_tools_thinking: two calls in one turn only with thinking on (measured 12-04: thinking off answers one call per turn)
 mem_gb = 57  # measured peak 53.6 GB in the speed cells (q4moe-speed, 128K interleave, APC on) + 3: twice that exceeds the resident ceiling, so the paired speed arms alternate one server at a time (two resident servers peaked at 105.8 GB with 3.9 GB swap in q4moe-dflash3)
 note = "the official Qwen4-35B-A3B release (qwen4_moe, the Flash-Next architecture: 16 heads, hc_lowrank 256): 35 GB oQ4e with the MTP head; tokenizer and processor are remote code upstream, the engine builds them from tiktoken.model; dense qwen4 and the RadixArk DFlash2 drafter are follow-ups"
-
-[[model]]
-id = "qwen3.5-35b-a3b-4bit"
-name = "Qwen3.5-35B-A3B-4bit"
-engine = "VLM"
-family = "qwen3_5_moe"
-devices = ["m5"]
-dir = "Qwen3.5-35B-A3B-4bit"
-traits = ["chat", "vision", "apc_host", "layer_packed", "qwen35_moe", "kv_int8", "constrained"]
-mem_gb = 30
-note = "Qwen3.5 MoE (256 routed experts, GDN hybrid): the real checkpoint for the routed-decode row; config.json keeps tie_word_embeddings at the top level only; the checkpoint carries no mtp.* tensors (no MTP drafter to measure)"
 
 [[model]]
 id = "deepseek-v4-flash"

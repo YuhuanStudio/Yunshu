@@ -25,6 +25,7 @@ from .audio_wav import (
     materialize_ref_audio,
 )
 from .modality_engine import ModalityEngine
+from .serving.one_at_a_time import OneAtATime
 from .speech_traits import SpeechTraits, speech_traits
 from .tts_language import (
     first_sentence_apart,
@@ -304,7 +305,7 @@ class TTSEngine(ModalityEngine):
             return contextlib.nullcontext()
         lock = getattr(self, "_codec_lock", None)
         if lock is None:
-            lock = self._codec_lock = asyncio.Lock()
+            lock = self._codec_lock = OneAtATime()
         return lock
 
     _SAMPLING = ("temperature", "top_k", "top_p", "repetition_penalty", "max_tokens")

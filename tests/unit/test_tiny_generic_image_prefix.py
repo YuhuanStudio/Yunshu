@@ -2,7 +2,11 @@
 different pictures never share a state.
 
 The row's media are keyed by their content at their own positions (``media_keys``), so this loads a checkpoint and looks
-at what a request restores, on the model's own cache classes. Each restored reply is compared with its cold reply."""
+at what a request restores, on the model's own cache classes.
+
+A restored prompt is compared with the cold one by the K/V behind the prefill, in fp32. Not by the reply: this tiny model's
+logits are capped at 30, more than a thousand of them reach the cap in bf16, and the token is the lowest id among them. A
+prompt read in other pieces differs in the last bits, which picks another token without anything being wrong (B-583)."""
 
 from __future__ import annotations
 
@@ -16,7 +20,7 @@ import pytest
 
 from yunshu_verify import paths
 
-pytest.importorskip("mlx.core")
+mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
 SYSTEM = "You drive an app. " * 60
@@ -67,26 +71,49 @@ def test_a_new_picture_keeps_the_prefix_and_another_picture_never_shares_it(
         lambda self: 64 << 30,
     )
 
+    from mlx.utils import tree_map
+
     from yunshu_engine.engine import Engine
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    held: list = []  # K/V of the last layer, all positions, at a request's first token
+    emit = RoundDriver._emit
+
+    def emitted(driver, row, *a):
+        if row.generated == 0 and not held:
+            cell = row.cache[-1]
+            assert cell.offset == len(row.req.ids)
+            held.append(mx.concatenate([cell.keys, cell.values])[..., : cell.offset, :])
+            mx.eval(held)
+        return emit(driver, row, *a)
+
+    monkeypatch.setattr(RoundDriver, "_emit", emitted)
 
     async def run():
         engine = Engine(str(model))
         await engine.start()
         loop = asyncio.get_running_loop()
 
+        def widen():
+            def wide(a):
+                return (
+                    a.astype(mx.float32) if mx.issubdtype(a.dtype, mx.floating) else a
+                )
+
+            engine._model.update(tree_map(wide, engine._model.parameters()))
+            mx.eval(engine._model.parameters())
+
+        await loop.run_in_executor(engine._executor, widen)
+
         async def ask(messages):
+            held.clear()
             out = await engine.generate(
                 messages=messages,
                 max_tokens=4,
                 temperature=0.0,
                 enable_thinking=False,
-                logprobs=True,
             )
-            return (
-                out["cached_tokens"],
-                out["prompt_tokens"],
-                [x["token_id"] for x in out["logprobs"]],
-            )
+            return out["cached_tokens"], out["prompt_tokens"], held[0]
 
         async def clear():
             await asyncio.sleep(
@@ -121,5 +148,13 @@ def test_a_new_picture_keeps_the_prefix_and_another_picture_never_shares_it(
     # another third picture: at most what stands in front of it, so no more than the second prompt
     assert 0 < swapped[0] <= prompt[1], (swapped, prompt)
     assert fresh[0] < prompt[0] - (prompt[1] - prompt[0]) // 2, (fresh, prompt)
+    # what every position holds: the same as cold, whatever part of it was restored
     for got, want in zip([*warm, swapped, fresh], cold, strict=True):
-        assert got[2] == want[2], (got, want)
+        assert _apart(got[2], want[2]) < 0.02, (got[0], got[1])
+    # the scale: another third picture alone moves it far more, so a state shared by mistake would show
+    assert _apart(cold[2][2], cold[3][2]) > 0.2
+
+
+def _apart(a, b) -> float:
+    assert a.shape == b.shape
+    return float(mx.abs(a.astype(mx.float32) - b.astype(mx.float32)).max().item())

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from yunshu_engine.external_jobs import ExternalJobs, Host
 from yunshu_engine.memory_admission import HostAdmission, HostMemory
 from yunshu_engine.memory_ledger import Kind, MemoryLedger
-from yunshu_engine.serving.work_scheduler import Presence
+from yunshu_engine.serving.work_scheduler import Presence, WorkClass
 from yunshu_gateway import job_leases
 from yunshu_gateway.routers.yunshu import leases as routes
 from yunshu_gateway.security import key_store
@@ -320,7 +320,7 @@ def test_a_background_request_without_progress_for_an_hour_is_reported(
     def info(name, priority, arrived, t_last=0.0):
         stats = SimpleNamespace(t_last=t_last, queue_detail=None)
         return SimpleNamespace(
-            request_id=name, model="m", scheduling_priority=priority, arrived=arrived, stats=stats
+            request_id=name, model="m", work=WorkClass(priority), arrived=arrived, stats=stats
         )  # fmt: skip
 
     rows = [

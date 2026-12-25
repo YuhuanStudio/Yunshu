@@ -6,11 +6,14 @@ Maintains a registry of in-progress generations that can be cancelled
 via the /v1/cancel endpoint. Tracks request_id → cancellation Event mapping.
 """
 
+import contextlib
 import logging
 import threading
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass
+
+from .serving.work_scheduler import WorkClass, current_class
 
 logger = logging.getLogger(__name__)
 
@@ -29,13 +32,28 @@ current_request_id: ContextVar[str | None] = ContextVar(
 current_request_info: ContextVar[object | None] = ContextVar(
     "yunshu_current_request_info", default=None
 )
+_kept: ContextVar[bool | None] = ContextVar("yunshu_request_kept", default=None)
 
 
-# The scheduling class of work no request record follows (a detached Responses run): set by the gateway's class layer.
-current_priority: ContextVar[int] = ContextVar("yunshu_current_priority", default=0)
+def may_keep() -> bool:
+    """False while the current request said ``X-Yunshu-Cache-Store: off``: every store that outlives a request and holds
+    something of it (its text, tokens, media, state or reply) asks this before it writes. Reading a store is never refused.
 
-# True when the client gets its reply in one piece: until then a generation may start over unseen.
-whole_reply: ContextVar[bool] = ContextVar("yunshu_whole_reply", default=False)
+    On another thread the request's context is missing: enter ``keeping`` there."""
+    here = _kept.get()
+    if here is not None:
+        return here
+    return bool(getattr(current_request_info.get(), "cache_store", True))
+
+
+@contextlib.contextmanager
+def keeping(cancel_event):
+    """Work for the request of ``cancel_event`` on a thread without its context (the MLX thread)."""
+    token = _kept.set(bool(getattr(cancel_event, "cache_store", True)))
+    try:
+        yield
+    finally:
+        _kept.reset(token)
 
 
 @dataclass
@@ -48,7 +66,6 @@ class ActiveGeneration:
     cancel_event: threading.Event
     owner: str | None = None  # actor/key that started it (for per-request cancel auth)
     client_request_id: str | None = None  # X-Request-Id of the HTTP request
-    priority: int = 0
     # Set when someone asked for the cancel (the cancel endpoints, a deadline); a disconnect or
     # the end of a stream also sets ``cancel_event`` but is not this. The gateway reports it as
     # ``x_yunshu.cancelled`` so a truncated answer is never mistaken for a finished one.
@@ -101,10 +118,10 @@ class RequestTracker:
             if gen.client_request_id and gen.client_request_id != request_id:
                 self._aliases[gen.client_request_id] = request_id
         info = current_request_info.get()
-        gen.priority = getattr(info, "scheduling_priority", current_priority.get())
-        gen.cancel_event.scheduling_priority = gen.priority  # type: ignore[attr-defined]
+        # the live object, not its value: the user may change the class while the request runs
+        work = getattr(info, "work", None) or current_class.get() or WorkClass()
+        gen.cancel_event.work = work  # type: ignore[attr-defined]
         gen.cancel_event.subagent = getattr(info, "subagent", False)  # type: ignore[attr-defined]
-        gen.cancel_event.whole_reply = whole_reply.get()  # type: ignore[attr-defined]
         if info is not None:
             try:
                 # X-Yunshu-Cache-Store: off. The engines read it from the cancel event they

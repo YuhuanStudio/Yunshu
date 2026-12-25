@@ -14,6 +14,8 @@ import json
 import threading
 from collections import OrderedDict
 
+from yunshu_engine.request_tracker import may_keep
+
 MAX_CALLS = 4096
 MAX_CHARS = 16 * 1024 * 1024
 # the measured rewrites of Claude Code, per tool: nothing else is read as "the same call"
@@ -29,7 +31,7 @@ _chars = 0
 def remember(tool_id: str, name: str, arguments: str) -> None:
     """Keep the argument JSON of a call this server generated."""
     global _chars
-    if len(arguments) > MAX_CHARS:
+    if len(arguments) > MAX_CHARS or not may_keep():
         return
     with _lock:
         _chars += len(arguments) - len(_calls.pop(tool_id, ("", ""))[1])

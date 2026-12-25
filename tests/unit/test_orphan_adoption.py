@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from tests.support.orphan_adoption_support import FakeEngine, _take  # noqa: F401,F811
 from yunshu_engine import orphan_adoption as oa
 from yunshu_engine.request import RequestOutput
+from yunshu_engine.serving.work_scheduler import WorkClass
 
 
 def _run(coro):
@@ -286,10 +287,10 @@ def test_the_generation_inherits_the_request_s_cache_store_opt_out():
         eng = FakeEngine(n=2)
         caller = threading.Event()
         caller.cache_store = False
-        caller.scheduling_priority = 3
+        caller.work = WorkClass(-1)
         await _take(oa.run("k", eng.start, caller, 5.0, 2, oa.OrphanRegistry()), 2)
         real = eng.cancels[0]
-        assert real.cache_store is False and real.scheduling_priority == 3
+        assert real.cache_store is False and real.work is caller.work
         plain = threading.Event()  # no attribute: the engines default to storing
         eng2 = FakeEngine(n=1)
         await _take(oa.run("k2", eng2.start, plain, 5.0, 2, oa.OrphanRegistry()), 1)

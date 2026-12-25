@@ -235,6 +235,37 @@ drafts the host accepts.
 
 A lone row that is blocked logs its blockers once (`round driver: row not pipelined: ...`).
 
+## A step that fails
+
+A step whose GPU work fails (memory ran out, a timeout, a hang) ends no running answer (`round_driver/recovery.py`):
+
+1. **Nothing on the device is trusted.** After a failed evaluation an array looks evaluated whatever it holds, a K/V append is
+   written into the buffer of the good rows, and recurrent state has no position to compare. The rows that took part drop
+   their caches. What is certain is on the host: the tokens handed out, the draw index, the seeds, the grammar and processor
+   states behind the last token.
+2. **Memory is given back:** the held reply, encoded image features, freed buffers; the prefix cache only when the retry ran
+   out of memory too, because the rows start again from it.
+3. **The rows go on.** Each prefills its prompt again, from its stored checkpoint if there is one. Its reply tokens then run
+   through the decode forward again without being sent (`_Row.replay`), several a round where the layer's window rows are
+   certified equal to plain decode, else one. The next token is drawn from the state it would have had. Until it is out,
+   nothing is queued behind a step.
+4. **One request pays when memory is short.** It is paused: background work first, also that of the background driver, then
+   the newest. For every request that ends one paused request goes on, the next when that one has sent a token. If nobody
+   ends, it tries again after 2 s, then 8 s and 32 s, when it is alone or the host has the memory it was admitted with;
+   background work waits until no other request is served. After 10 minutes it is told to come back (`503`). Its status says
+   `queue_reason: memory` meanwhile. A running answer that reads its prompt again and does not fit is paused as well.
+
+A failure in the recovery itself is the next failed step. A failed GPU command in a copy for the prefix cache or the reply
+cache counts as one too; a refused allocation there does not, it touched nothing.
+The background driver's rows start again as well after a failed command, for their work waits in the same queue. If the next
+step cannot be queued twice in one reply, nothing is queued behind that row any more. An answer brought back more than
+three times for a failed copy reads its prompt without the prefix cache and stores nothing.
+
+It ends: a row that fails alone twice without a new token gets the error, and every other failure without a new token pauses
+one row. A failure of another kind (a bug) ends the step as before. Not brought back: a speech row whose Talker has read its
+prompt rows, and a row with a logits processor that keeps its own count and cannot go back (`restart`).
+Counters: `failed_step_recovered`, `row_paused`; fallback `decode_step_failed`. The cost is the reply so far, run once more.
+
 ## Bounded prompt-span window (every family)
 
 A prompt span evaluated once at the end of the model call submits every layer's graph together, and all layers' intermediates are
@@ -263,7 +294,8 @@ cancel and events; the model side differs:
   cold prompt did. On NAX devices the split-invariant prefill is installed (stock quantized matmul with the step GDN kernel, 64-aligned
   checkpoints, the last checkpoint captured inside the final span); without NAX the spans keep the stock prefill.
   The KV of a full-attention layer is a `QSAKVCache` of two segments (a frozen prefix and a 1024-row tail), so a decode step does not
-  copy the whole history; The prompt-tail replay carries the QSA indexer rows and block summaries and the PLE / GDN state with the KV rows;
+  copy the whole history. A repeated prompt computes its tail again: this prefill is not split-invariant, so a kept prompt end would
+  hold the numbers of whichever path came first (cold or restored);
 - DFlash2 rows (the default when a matching drafter is on disk) keep the Qwen3.5 batch's per-row context rings and batched drafter forward, draft a chain of the drafter's best candidates per round (fair share of a 16-position pack) and verify it through the same packed step with the five-layer feature capture;
 - image prompts ride as prompt embeddings + mRoPE positions with a per-row decode offset; explicit cache plans (cache seams) steer the
   row's own APC coordinator (every family); a finished MTP-head row stores its head KV beside the target's for the next turn;

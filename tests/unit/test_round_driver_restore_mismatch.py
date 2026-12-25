@@ -41,6 +41,7 @@ def test_refused_warm_cache_retracts_the_lookup_hit():
     req = SimpleNamespace(
         speech_tap=None,
         use_apc=True,
+        cache_store=True,
         prompt_logprobs=None,
         ids=list(range(16)),
         embeds=None,

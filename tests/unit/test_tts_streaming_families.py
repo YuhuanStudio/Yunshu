@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
+from yunshu_engine.serving.one_at_a_time import OneAtATime
 from yunshu_engine.tts_engine import TTSEngine
 from yunshu_engine.tts_language import first_sentence_apart
 
@@ -108,7 +109,7 @@ def test_csm_streams_one_request_at_a_time():
     engine = _engine(model)
     _first_chunks(engine)
     assert model.asked["stream"] is True
-    assert isinstance(engine._one_at_a_time(), asyncio.Lock)
+    assert isinstance(engine._one_at_a_time(), OneAtATime)
 
 
 class _Codec:

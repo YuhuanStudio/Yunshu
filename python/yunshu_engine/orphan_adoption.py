@@ -29,7 +29,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 # what the gateway puts on a request's cancel event and the engines read from the one they are handed
 FORWARDED_CANCEL_ATTRS = (
-    "scheduling_priority",
+    "work",
     "subagent",
     "client_request_id",
     "cache_store",
@@ -116,6 +116,27 @@ def request_key(model: str, messages: Any, params: dict[str, Any]) -> str | None
     except _UnkeyableError:
         return None
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def history_of(model: str, messages: Any, *owner: Any) -> list[str]:
+    """A conversation as comparable parts: whose it is (the model and ``owner``: API key, adapter, cache salt),
+    then one string per message. Only requests of the same owner are the same conversation."""
+    return [
+        json.dumps([model, *owner], default=repr),
+        *(json.dumps(m, sort_keys=True, default=repr) for m in messages or []),
+    ]
+
+
+def superseded(old: list[str], new: list[str]) -> bool:
+    """Whether ``new`` shows the client of ``old`` has moved on, so the reply to ``old`` will not be asked for again:
+    ``new`` goes on past the whole of ``old``, or replaces the last message of a conversation that already had a
+    reply. Two requests that only share a system prompt are different conversations."""
+    if len(old) < 2 or len(new) < len(old) or new == old:
+        return False
+    if new[: len(old)] == old:
+        return True
+    head = old[:-1]
+    return new[: len(head)] == head and any('"role": "assistant"' in m for m in head)
 
 
 class _UnkeyableError(Exception):
@@ -290,6 +311,7 @@ class Generation:
         self.adopted = 0
         self.request_ids: set[str] = set()  # ids a cancel request may name this run by
         self.parts: Any = {}  # dict of field hashes, or a callable that makes it (resolved at detach)
+        self.history: Any = None  # ``history_of`` its conversation, or a callable that makes it (resolved at detach)
         self.delivered = 0  # outputs the first consumer has taken AND resumed after
         self.gated = False
 
@@ -369,6 +391,19 @@ class OrphanRegistry:
         self.adopted_total += 1
         self.saved_tokens += gen.tokens
         return gen
+
+    def drop_superseded(self, history: list[str]) -> None:
+        """End the orphans whose conversation the request of ``history`` has moved past: their work is of no use and
+        they hold a slot."""
+        for gen in list(self._orphans.values()):
+            if gen.history is not None and superseded(gen.history, history):
+                logger.info(
+                    "orphan superseded by the conversation's next request: %d tokens, %s",
+                    gen.tokens,
+                    "finished" if gen.finished else "still decoding",
+                )
+                self.expired_total += 1
+                self._drop(gen, cancel=True)
 
     def detach(self, gen: Generation, grace: float, limit: int) -> None:
         """The consumer is gone: keep the generation for ``grace`` seconds."""
@@ -516,6 +551,7 @@ async def run(
     limit: int,
     registry: OrphanRegistry | None = None,
     parts: dict[str, str] | Callable[[], dict[str, str]] | None = None,
+    history: Callable[[], list[str]] | None = None,
 ) -> AsyncIterator[Any]:
     """Serve one request: adopt an orphan with ``key`` or start ``start(real_cancel)``.
 
@@ -531,7 +567,12 @@ async def run(
             gen.tokens,
             "already finished" if gen.finished else "still decoding",
         )
+        # who asked again can change its class, not who left
+        if (work := getattr(caller_cancel, "work", None)) is not None:
+            gen.real_cancel.work = work  # type: ignore[attr-defined]
     else:
+        if history is not None and reg._orphans:
+            reg.drop_superseded(history())
         if key and grace > 0 and reg._orphans and parts:
             # hashing every field costs as much as the key: only when a mismatch is logged
             parts = parts() if callable(parts) else parts
@@ -559,6 +600,7 @@ async def run(
             if i
         }
         gen.parts = parts or {}  # resolved at detach when given lazily
+        gen.history = history
         gen.pump = asyncio.ensure_future(_pump(gen, start(real_cancel).__aiter__()))
     index = 0
     clean = False
@@ -612,4 +654,6 @@ async def run(
         else:
             if callable(gen.parts):
                 gen.parts = gen.parts()
+            if callable(gen.history):
+                gen.history = gen.history()
             reg.detach(gen, grace, limit)

@@ -55,6 +55,7 @@ from . import apc_chunks, fallbacks, hit_stages, stop_budget
 from . import engagement as _engagement
 from .apc.shared_budget import Held
 from .exceptions import NonFiniteStateError
+from .memory_admission import device_failure
 from .prompt_ids import (
     assistant_turn_starts,
     head_boundary_index,
@@ -2523,7 +2524,11 @@ def release_freed_buffers(freed_bytes: int) -> None:
 
 
 def _index_fits(caches) -> bool:
-    """Whether the block indexer of a restored state records its positions as the K/V holds them. Every indexed
+    """``caches`` are the target's layers only, and only the first indexed one is read. Do not widen it: a draft
+    head's index keeps two-axis positions that stand still inside a picture, which is right for the head and an alarm
+    here (7 of 11 sound head cells would be dropped, review H107).
+
+    Whether the block indexer of a restored state records its positions as the K/V holds them. Every indexed
     layer records the same windows, so the first one answers. A trim cuts the index to the K/V length, so a
     doubled window leaves the length right and shows in the positions: a text row's run one by one, a picture
     row's time axis never goes back."""
@@ -3184,13 +3189,15 @@ class _Coordinator(APCCoordinator):
         # manager writes the slot with this same value — so _hit_len consumes the slot only for
         # the salt this coordinator's own lookup ran under (SPEC-22 item 3)
         self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
+        # set by the driver, not an argument: the upstream coordinator takes none
+        target = self.__dict__.get("target_layers")
         policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             find = self._lookup_canonical
         else:
             find = functools.partial(self._lookup_planned, policy)
         hit = self._lookup_choosing(token_ids, find, **kwargs)
-        if hit is not None and not _index_fits(hit.get("warm_cache") or ()):
+        if hit is not None and not _index_fits((hit.get("warm_cache") or ())[:target]):
             self._drop_misindexed(token_ids, hit)
             return None
         return hit
@@ -4213,7 +4220,7 @@ class _Coordinator(APCCoordinator):
             lengths.add(head)
             mgr.note_head(token_ids[:head])
         div = (
-            mgr.divergence_point(token_ids)
+            mgr.divergence_point(token_ids, self.__dict__.get("keep_prompt", True))
             if mgr.prefill_alignment and mgr.divergence_cuts
             else 0
         )
@@ -4970,16 +4977,16 @@ class YunshuAPCManager(APCManager):
             disk.keep_recent(found[0])
         return False
 
-    def _persist_behind(self, key) -> None:
+    def _persist_behind(self, key) -> Exception | None:
         """Queue a just-stored checkpoint (and any earlier one the queue had no room for) to the
         SSD writer thread. Never blocks the request: the write is the writer thread's (atomic
         temp file + rename, the budget's cap and free-space reserve apply), and a full queue
         only postpones the entry to the next store. A checkpoint a newer one superseded is gone
         from RAM and is not written. Entries already on disk are deduplicated by the store,
-        so ``close()`` never writes them twice."""
+        so ``close()`` never writes them twice. Returns the error of a write that could not be queued."""
         disk = self.disk
         if not isinstance(disk, SpillDiskStore):
-            return
+            return None
         t_start = time.perf_counter()
         queued_before = self.persist_queued
         with self.lock:
@@ -5004,6 +5011,8 @@ class YunshuAPCManager(APCManager):
             )
         except Exception as e:
             logger.warning("APC: write-behind failed (%s)", e)
+            return e
+        return None
 
     def _demote(self, key, entry) -> None:
         """A HOT entry was evicted: it moves to WARM (compact form in RAM) when there is one and
@@ -5583,7 +5592,7 @@ class YunshuAPCManager(APCManager):
                 cut = self._generation - _BORN_KEEP_GENERATIONS
                 self._born = {k: g for k, g in self._born.items() if g >= cut}
 
-    def divergence_point(self, token_ids) -> int:
+    def divergence_point(self, token_ids, keep: bool = True) -> int:
         """Aligned length of the longest prefix this prompt shares with a recent, different prompt.
 
         Two sessions of one client share a long head (instructions, tools) and then differ in a
@@ -5592,6 +5601,9 @@ class YunshuAPCManager(APCManager):
         from a recent prompt checkpoints the shared prefix for every later session. A prompt that
         extends a recent one (the next turn of one conversation) is not a divergence. The answer is
         fixed per prompt, so every checkpoint_lengths call of one request agrees.
+
+        ``keep`` is the row's ``cache_store``: a prompt that is not to be stored gets its answer and is not remembered as a
+        recent one, so it neither stays here nor pushes another out.
         """
 
         # the whole sequence is hashed: two prompts sharing length, head and tail (a changed
@@ -5601,11 +5613,15 @@ class YunshuAPCManager(APCManager):
             memo = self.__dict__.setdefault(
                 "_divergence_memo", collections.OrderedDict()
             )
-            if key in memo:
-                return int(memo[key])
             recent = self.__dict__.setdefault(
                 "_recent_prompts", collections.deque(maxlen=8)
             )
+            if key in memo:
+                best, kept = memo[key]
+                if keep and not kept:  # sent again, and now it may be kept
+                    recent.append(np.asarray(token_ids, dtype=np.int64))
+                    memo[key] = (best, True)
+                return int(best)
             cur = np.asarray(token_ids, dtype=np.int64)
             best = 0
             for prev in recent:
@@ -5614,8 +5630,9 @@ class YunshuAPCManager(APCManager):
                 n = int(diff[0]) if diff.size else m
                 if n < len(prev) and n < len(cur):
                     best = max(best, self.align_prefill_boundary(n))
-            recent.append(cur)
-            memo[key] = best
+            if keep:
+                recent.append(cur)
+            memo[key] = (best, keep)
             while len(memo) > 16:
                 memo.popitem(last=False)
             return best
@@ -5816,9 +5833,10 @@ class YunshuAPCManager(APCManager):
             with self.lock:
                 if key in self._exact_cache:
                     self._exact_cache.move_to_end(key, last=False)
+        unwritten: Exception | None = None
         if ok and self.persist_on_store and not self.is_fork_point(token_ids):
             with _phase("persist_queue"):
-                self._persist_behind(key)
+                unwritten = self._persist_behind(key)
         if not ok and not had:
             with self._plock:
                 self._born.pop(key, None)
@@ -5845,6 +5863,9 @@ class YunshuAPCManager(APCManager):
             "ram" if key in self._exact_cache else "ssd" if ok else "none",
             "stored" if ok else reject_reason,
         )
+        if unwritten is not None and device_failure(unwritten):
+            # the entry is good, its evaluation was waited for; the rows whose work was queued beside the copy must know
+            raise unwritten
         return bool(ok)
 
     def _tier_unreliable(self, size):
@@ -5970,10 +5991,21 @@ class YunshuAPCManager(APCManager):
             # restored without changing the recurrence's numerical spans.
             semantic = self.semantic_boundaries(tokens)
             stride = self.prefill_alignment or self.prefill_stride
+            # a reply stored after another request counts its own prompt's checkpoint as an earlier one: that point
+            # (a tail cut, one token short of a prompt) is off the grid and stays for the re-ask
+            own = (
+                max(
+                    (n for n in chain.values() if self.is_tail_cut(tokens, n)),
+                    default=0,
+                )
+                if decode_tail
+                else 0
+            )
             dropped_by_filter = {
                 k: n
                 for k, n in chain.items()
-                if not (
+                if n != own
+                and not (
                     self.on_alignment(n)
                     if self.prefill_grid
                     else (n % stride == 0 or n in semantic)
@@ -7666,15 +7698,16 @@ class YunshuAPCManager(APCManager):
         with disk._in_flight_lock:
             return int(key) in disk._in_flight
 
-    def retract_lookup(self, cached: int) -> None:
+    def retract_lookup(self, cached: int, *, served: bool = False) -> None:
         """Take back the stats of the newest hit of ``cached`` tokens: the coordinator's
-        acceptance checks refused the restore, so it served no request."""
+        acceptance checks refused the restore, so it served no request. ``served``: it did, but not a new request
+        (a row that starts again), so only the numbers go back."""
         # the refused restore served nothing: the manager-level _last_hit must not still claim it
         # (the refused request's own checkpoint plan reads that slot through _hit_len). Clear it
         # only while it holds a hit of this length — a newer hit of another length belongs to
         # another request's lookup, and that request still owns its own cut.
         last = self.__dict__.get("_last_hit")
-        if last is not None and len(last[0]) == int(cached):
+        if last is not None and len(last[0]) == int(cached) and not served:
             self._last_hit = None
         newest = next((u for u in reversed(self._hit_undo) if u["n"] == cached), None)
         # a standing-reply hit made no Lookup record: another hit of the same length is not its record
@@ -7706,7 +7739,7 @@ class YunshuAPCManager(APCManager):
                 else:
                     self.observation.hits[okey] = undo["oprior"]
             adopted = undo.get("adopted")
-            if adopted is not None:
+            if adopted is not None and not served:
                 # the refused hit was an adoption: the retired entry goes back exactly as it
                 # was — the row never touched it (the refusal precedes any handoff), the
                 # cells' offset was already its own length, and the stats above are the only

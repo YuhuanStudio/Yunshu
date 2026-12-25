@@ -14,8 +14,8 @@ from yunshu_engine import memory_ledger, model_manager
 from yunshu_engine.memory_admission import HostMemory, MemoryBusyError
 from yunshu_engine.memory_ledger import Kind, MemoryLedger
 from yunshu_engine.model_manager import ModelManager, ModelType, lease_scope
-from yunshu_engine.request_tracker import current_priority, current_request_info
-from yunshu_engine.serving.work_scheduler import Presence
+from yunshu_engine.request_tracker import current_request_info
+from yunshu_engine.serving.work_scheduler import Presence, WorkClass, current_class
 
 GB = 1 << 30
 TOTAL = 128 * GB
@@ -305,13 +305,13 @@ def test_a_missing_slot_or_budget_is_no_lack_of_memory(pool, presence):
 
 async def _batch_line(pool, name, until):
     """A request of the background class that uses ``name`` until the event."""
-    token = current_priority.set(-1)
+    token = current_class.set(WorkClass(-1))
     try:
         with lease_scope():
             await pool.manager.get_engine(name)
             await until.wait()
     finally:
-        current_priority.reset(token)
+        current_class.reset(token)
 
 
 @pytest.mark.parametrize("missing", ["budget", "slot", "memory"])
@@ -425,7 +425,7 @@ def test_a_background_load_waits_for_the_users_work_without_a_bound(pool, presen
     pool.add("batch", 95 * GB)
 
     async def main():
-        token = current_priority.set(-1)
+        token = current_class.set(WorkClass(-1))
         try:
             with presence.enter():
                 load = asyncio.create_task(pool.manager.get_engine("batch"))
@@ -434,7 +434,7 @@ def test_a_background_load_waits_for_the_users_work_without_a_bound(pool, presen
                 assert not presence.memory_wanted()
             await asyncio.wait_for(load, 2)
         finally:
-            current_priority.reset(token)
+            current_class.reset(token)
 
     asyncio.run(main())
     assert pool.gone == ["chat"]
@@ -592,12 +592,12 @@ def test_a_held_request_asks_for_idle_models(pool, monkeypatch):
     asked.clear()
     pool.free["host"] = 20 * GB
     pool.ledger.admission().forget()
-    token = current_priority.set(-1)
+    token = current_class.set(WorkClass(-1))
     try:
         with pytest.raises(asyncio.TimeoutError):
             asyncio.run(asyncio.wait_for(image(30 * GB), 0.3))
     finally:
-        current_priority.reset(token)
+        current_class.reset(token)
     assert asked == []  # background work unloads nobody's model
 
 
@@ -700,7 +700,7 @@ def test_background_work_does_not_take_the_place_of_an_agents_model(pool):
     _agent_at(pool, "agent")
 
     async def main():
-        token = current_priority.set(-1)
+        token = current_class.set(WorkClass(-1))
         try:
             load = asyncio.create_task(pool.manager.get_engine("batch"))
             await asyncio.sleep(0.4)  # past the bound of a load that waits for our work
@@ -708,7 +708,7 @@ def test_background_work_does_not_take_the_place_of_an_agents_model(pool):
             now[0] += memory_ledger.AGENT_TURN_S  # it never came back
             await asyncio.wait_for(load, 2)
         finally:
-            current_priority.reset(token)
+            current_class.reset(token)
 
     asyncio.run(main())
     assert pool.gone == ["agent"]
@@ -757,7 +757,7 @@ def test_the_gateway_tells_which_replies_called_tools(tools, priority, cancelled
     )
     info = RequestInfo("r", "POST", "/v1/messages", model="chat")
     info.registry = SimpleNamespace(model_manager=manager)
-    info.client_runs_tools, info.scheduling_priority = tools, priority
+    info.client_runs_tools, info.work = tools, WorkClass(priority)
     info.tool_calls_parsed = 3  # counts what the server ran as well
     _note_reply(info, {"prompt_tokens": 700, "cancelled": cancelled})
     assert said == told

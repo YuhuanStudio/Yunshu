@@ -57,6 +57,7 @@ from .memory_admission import (
     MemoryBusyError,
 )
 from .reasoning_parser import get_reasoning_parser
+from .request_tracker import keeping
 from .types import EngineConfig
 from .video_input import FrameGroup, LoadedVideo
 
@@ -181,14 +182,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             lambda: getattr(self.__dict__.get("_hooks"), "family", None),
         )
 
-        # MultimodalPipelineCoordinator — unified 7-stage pipeline
-        from .staged_pipeline import (
-            MultimodalPipelineCoordinator,
-        )
-
-        self._pipeline = MultimodalPipelineCoordinator()
-        self._register_pipeline_processors()
-
     @property
     def model_name(self) -> str:
         return (
@@ -217,52 +210,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     @property
     def has_vision(self) -> bool:
         return self._has_vision
-
-    def _register_pipeline_processors(self) -> None:
-        """Register VLM-specific processors into MultimodalPipelineCoordinator."""
-        from .staged_pipeline import PipelineStage
-
-        def _text_preprocess(inputs, config):
-            data = inputs.get("request") if isinstance(inputs, dict) else inputs
-            if data is None:
-                return inputs
-            messages = data.params.get("messages", [])
-            text = data.text
-            if not text and messages:
-                for msg in reversed(messages):
-                    content = msg.get("content", "")
-                    if isinstance(content, str) and content.strip():
-                        text = content
-                        break
-            return {"text": text, "messages": messages}
-
-        def _image_preprocess(inputs, config):
-            data = inputs.get("request") if isinstance(inputs, dict) else inputs
-            if data is None or not data.images:
-                return None
-            return {"image_paths": data.images}
-
-        def _audio_preprocess(inputs, config):
-            data = inputs.get("request") if isinstance(inputs, dict) else inputs
-            if data is None or not data.audio:
-                return None
-            return {"audio_paths": data.audio}
-
-        self._pipeline.register_processor(
-            PipelineStage.TEXT_PREPROCESS,
-            "text",
-            _text_preprocess,
-        )
-        self._pipeline.register_processor(
-            PipelineStage.IMAGE_PREPROCESS,
-            "image",
-            _image_preprocess,
-        )
-        self._pipeline.register_processor(
-            PipelineStage.AUDIO_PREPROCESS,
-            "audio",
-            _audio_preprocess,
-        )
 
     _estream_resident = 0.0  # resident share of routed experts for this load (0: all resident), set by load()
 
@@ -948,8 +895,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             state.cancel_event.set()
             return
         try:
-            ids = await asyncio.get_running_loop().run_in_executor(
-                None, self._peek_prompt_ids, messages, enable_thinking, tpl_extra
+            # to_thread carries the request's context: the peek keeps a token prefix only if the request may be kept
+            ids = await asyncio.to_thread(
+                self._peek_prompt_ids, messages, enable_thinking, tpl_extra
             )
         except Exception:
             logger.debug("rehearsal peek failed; cancelling", exc_info=True)
@@ -2524,22 +2472,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 adapter_id,
             )
 
-    def _track_pipeline(self, kwargs, messages, image_paths, audio_paths) -> None:
-        try:
-            from .staged_pipeline import PipelineRequest
-
-            self._pipeline.process(
-                PipelineRequest(
-                    request_id=kwargs.get("request_id", ""),
-                    model_id=self.model_name,
-                    images=image_paths or None,
-                    audio=audio_paths or None,
-                    params={"messages": messages},
-                )
-            )
-        except Exception:
-            logger.debug("pipeline tracking failed", exc_info=True)
-
     def _check_request_supported(
         self, image_paths, audio_paths, kwargs, videos=None
     ) -> None:
@@ -2594,20 +2526,25 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         ):
             return None
         loop = asyncio.get_running_loop()
-        prompt = await loop.run_in_executor(
-            self._executor,
-            lambda: self._apply_vlm_template_with_cache(
-                messages,
-                enable_thinking=enable_thinking,
-                num_audios=0,
-                max_images=len(image_paths),
-                template_extra=template_extra,
-                frame_counts=None,
-            ),
-        )
+
+        def render():
+            with keeping(cancel_event):
+                return self._apply_vlm_template_with_cache(
+                    messages,
+                    enable_thinking=enable_thinking,
+                    num_audios=0,
+                    max_images=len(image_paths),
+                    template_extra=template_extra,
+                    frame_counts=None,
+                )
+
+        prompt = await loop.run_in_executor(self._executor, render)
+        keep = bool(getattr(cancel_event, "cache_store", True))
         return await run_stepped(
             self,
-            lambda: runner.vision_feature_steps(prompt, image_paths, slice_ms / 1000.0),
+            lambda: runner.vision_feature_steps(
+                prompt, image_paths, slice_ms / 1000.0, keep
+            ),
             cancel_event=cancel_event,
         )
 

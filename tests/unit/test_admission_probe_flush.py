@@ -40,7 +40,7 @@ def test_extend_grows_kv_and_qsa_caches_without_prefill():
     language = pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
     q = language.QSAKVCache()
     q.update_and_fetch(mx.ones((1, 2, 8, 4)), mx.ones((1, 2, 8, 4)))
-    q.update_indexer(mx.ones((1, 8, 2, 4)), mx.arange(8)[None] + 0)
+    q.update_indexer(mx.ones((1, 8, 4)), mx.arange(8)[None])
     assert _extend([q], 24) and q.offset == 32
     assert q.index_keys.shape[1] == 32 and q.index_position_ids.shape[-1] == 32
 

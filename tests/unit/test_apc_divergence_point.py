@@ -132,3 +132,26 @@ def test_explicit_lookup_rejects_an_undeclared_checkpoint_before_restoring_it(
     )
     assert got is not None and got["prefix_len"] == 128
     assert restored == [128]
+
+
+def test_a_prompt_that_is_not_to_be_stored_is_answered_and_not_remembered():
+    """``X-Yunshu-Cache-Store: off``: none of its ids stay, and it pushes no other prompt out of the eight kept."""
+    manager = _mgr(prefill_alignment=64)
+    kept, side = _coordinator(manager), _coordinator(manager)
+    kept.keep_prompt, side.keep_prompt = True, False
+
+    def recent():
+        return [p.tolist() for p in manager.__dict__["_recent_prompts"]]
+
+    kept.checkpoint_lengths(_ids(1), set())
+    for i in range(9):
+        side.checkpoint_lengths([50_000 + i] * 300, set())
+        side.checkpoint_lengths([50_000 + i] * 300, set(), begin=False)
+    assert recent() == [_ids(1)]
+    plan = side.checkpoint_lengths(_ids(2), set())
+    assert 192 in plan, "the answer is the same"
+    assert recent() == [_ids(1)]
+    assert kept.checkpoint_lengths(_ids(2), set()) == plan  # sent again, now to stay
+    assert recent() == [_ids(1), _ids(2)]
+    kept.checkpoint_lengths(_ids(2), set())
+    assert len(recent()) == 2
