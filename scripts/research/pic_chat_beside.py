@@ -47,10 +47,9 @@ def main(argv=None) -> int:
     out = Path(args.out)
     (out / "home").mkdir(parents=True, exist_ok=True)
     env = dict(
-        os.environ,
+        {k: v for k, v in os.environ.items() if k != "YUNSHU_MODEL"},
         HOME=str(out / "home"),
         PYTHONPATH=f"{args.repo}/python:" + os.environ.get("YUNSHU_MFLUX_PATH", ""),
-        YUNSHU_MODEL=args.chat,
         YUNSHU_MODELS_DIR=args.models_dir,
         YUNSHU_AUTH_DISABLED="true",
         YUNSHU_CONSOLE="0",
@@ -89,7 +88,17 @@ def main(argv=None) -> int:
                 raise SystemExit(f"picture: {r.status_code} {r.text[:600]}")
             return base64.b64decode(r.json()["data"][0]["b64_json"])
 
-        picture(512)  # the model is loaded before the measured part
+        warm = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": Path(args.chat).name,
+                "messages": [{"role": "user", "content": "hi"}],
+                "max_tokens": 4,
+            },
+        )  # both models are loaded before the measured part
+        if warm.status_code != 200:
+            raise SystemExit(f"chat: {warm.status_code} {warm.text[:600]}")
+        picture(512)
         times: list[float] = []
         stop = threading.Event()
 
