@@ -33,8 +33,8 @@ def test_the_note_names_young_programs_and_never_their_arguments():
 """
     young = cli.young_processes(table)
     assert young == [
-        "20 zsh (parent 10 launchd, 00:05)",
         "30 python3 (parent 20 zsh, 00:01)",
+        "20 zsh (parent 10 launchd, 00:05)",
     ]
     note = cli.shutdown_note(signal.SIGTERM)
     assert "SIGTERM" in note and "parent" in note
