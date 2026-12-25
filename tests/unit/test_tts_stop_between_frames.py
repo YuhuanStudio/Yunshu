@@ -2,6 +2,7 @@
 
 import asyncio
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -61,3 +62,45 @@ def test_the_real_model_still_has_the_frame_loop():
         for c in vars(drama).values()
         if isinstance(c, type)
     )
+
+
+def test_the_flag_of_a_sliced_reply_is_set_while_a_step_runs():
+    left = asyncio.Event()
+    flag = tts_engine._Left(left)
+    assert not flag.is_set()
+    left.set()
+    assert flag.is_set()
+
+
+async def test_a_sliced_reply_stops_between_frames_when_its_client_leaves(monkeypatch):
+    """The default path runs one engine task per segment: the frame loop has to see the client leave inside one."""
+    left = asyncio.Event()
+    made = []
+
+    class Speaker:
+        config = SimpleNamespace(model_type="fish_drama3")
+        sample_rate = 24000
+
+        def _frames(self, n):
+            for i in range(n):
+                made.append(i)
+                if i == 2:
+                    left.set()  # the client leaves while this segment is being made
+                yield i
+
+        def generate(self, text, verbose=False):
+            list(self._frames(100))
+            yield SimpleNamespace(audio=[0.0], token_count=1)
+
+    engine = tts_engine.TTSEngine.__new__(tts_engine.TTSEngine)
+    engine.__dict__.update(_model=Speaker(), _started=True)
+
+    async def run_stepped(_engine, make_gen, cancel_event=None, **_kw):
+        gen = make_gen()
+        while True:
+            next(gen)
+
+    monkeypatch.setattr("yunshu_engine.engine_work.run_stepped", run_stepped)
+    with pytest.raises(asyncio.CancelledError):
+        await engine.synthesize("hello", cancel_event=left)
+    assert made == [0, 1, 2]

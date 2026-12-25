@@ -140,6 +140,17 @@ async def _read_ahead(source):
             await task
 
 
+class _Left(threading.Event):
+    """An event that also counts as set once ``event`` (the request's cancel event) is."""
+
+    def __init__(self, event: Any) -> None:
+        super().__init__()
+        self._event = event
+
+    def is_set(self) -> bool:
+        return super().is_set() or (self._event is not None and self._event.is_set())
+
+
 @contextlib.contextmanager
 def _stops_between_frames(model: Any, cancelled: threading.Event):
     """A reply made in one pass yields only when a whole segment is done, seconds after its client left. The model's
@@ -568,7 +579,8 @@ class TTSEngine(ModalityEngine):
             async with self._one_at_a_time():
                 if _sliced:
                     # one engine task per chunk: decode rounds of the main LLM run between chunks
-                    _flag = threading.Event()
+                    # set by the client's leaving, also while a step runs: run_stepped looks between steps only
+                    _flag = _Left(cancel_event)
                     try:
                         result = await run_stepped(
                             self,
