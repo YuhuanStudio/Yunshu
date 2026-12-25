@@ -80,9 +80,10 @@ def _model_payload(card, entry, authenticated: bool) -> dict:
 
     item = openai_model(card, detailed=authenticated)
     if authenticated and entry is not None:
-        item["loaded"] = entry.is_loaded
-        item["size_gb"] = round(entry.estimated_bytes / (1 << 30), 1)
-        item["size_bytes"] = int(entry.estimated_bytes)
+        own = item.setdefault("yunshu", {})
+        own["loaded"] = entry.is_loaded
+        own["size_gb"] = round(entry.estimated_bytes / (1 << 30), 1)
+        own["size_bytes"] = int(entry.estimated_bytes)
         if entry.is_loaded and entry.engine is not None:
             try:
                 stats = (
@@ -90,7 +91,7 @@ def _model_payload(card, entry, authenticated: bool) -> dict:
                     if hasattr(entry.engine, "get_stats")
                     else {}
                 )
-                item["stats"] = stats
+                own["stats"] = stats
             except Exception:
                 logger.debug(f"failed to get stats for {entry.model_id}", exc_info=True)
     return item
@@ -141,7 +142,7 @@ async def list_models(request: Request) -> dict:
         try:
             from yunshu_engine.model_registry import get_registry
 
-            result["registry"] = get_registry().get_stats()
+            result["yunshu"] = {"registry": get_registry().get_stats()}
         except Exception:
             logger.debug("model_registry stats unavailable", exc_info=True)
     return result
