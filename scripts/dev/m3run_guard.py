@@ -276,6 +276,8 @@ MODEL_FOLDERS = ("tiny", "mlx-community")
 CACHE_LIMIT_GIB = 40.0  # the helper's models directory; M3_LIMIT_GB overrides
 KEEP_MODELS = ("Qwen3.5-0.8B-MLX-bf16",)  # never evicted, as nothing under tiny/ is
 WEIGHTS = (".safetensors", ".npz", ".gguf", ".bin")
+# unit tests read the tokenizer of these (no weights): only their weights leave the helper
+KEEP_TOKENIZERS = ("gemma-4-e2b-it-4bit", "Qwen2.5-3B-Instruct-4bit")
 PIN_S = 86400
 LIMIT_EXIT = 77
 
@@ -301,6 +303,10 @@ def _stamp(models: Path, rel: str) -> Path:
     return models / ".stamps" / rel.replace("/", "__")
 
 
+def _has_weights(d: Path) -> bool:
+    return any(f.name.endswith(WEIGHTS) for f in d.rglob("*"))
+
+
 def _evictable(models: Path) -> list[str]:
     """Checkpoints with weights that may go, least recently used first."""
     found = []
@@ -310,7 +316,7 @@ def _evictable(models: Path) -> list[str]:
             continue
         if rel.startswith(".") or d.name in KEEP_MODELS:
             continue
-        if not any(f.name.endswith(WEIGHTS) for f in d.rglob("*")):
+        if not _has_weights(d):
             continue
         stamp = _stamp(models, rel)
         found.append(((stamp if stamp.exists() else d).stat().st_mtime, rel))
@@ -326,6 +332,12 @@ def _pinned(pins: Path, now: float) -> set[str]:
 
 
 def remove_model(models: Path, rel: str) -> None:
+    if rel in KEEP_TOKENIZERS:
+        for f in (models / rel).rglob("*"):
+            if f.name.endswith(WEIGHTS):
+                f.unlink()
+        _stamp(models, rel).unlink(missing_ok=True)
+        return
     shutil.rmtree(models / rel)
     for link in [p for p in models.iterdir() if p.is_symlink()]:
         if os.readlink(link) == rel:
@@ -349,7 +361,7 @@ def place(repo, real, link, incoming, limit_gib, job) -> int:
                 shutil.rmtree(plain)
             else:
                 plain.rename(models / real)
-    if not (models / real).is_dir():
+    if not (models / real).is_dir() or not _has_weights(models / real):
         pinned = _pinned(pins, time.time())
         total, limit = tree_bytes(models), int(limit_gib * 2**30)
         for rel in _evictable(models):
@@ -372,7 +384,7 @@ def place(repo, real, link, incoming, limit_gib, job) -> int:
                 file=sys.stderr,
             )
             return LIMIT_EXIT
-        (models / real).mkdir(parents=True)
+        (models / real).mkdir(parents=True, exist_ok=True)
     if link:
         if (models / link).is_symlink():
             (models / link).unlink()
