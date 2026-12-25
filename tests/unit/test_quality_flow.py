@@ -430,6 +430,31 @@ def test_an_anchor_that_scored_other_windows_is_refused(tmp_path):
         qrule.since(ref, tmp_path / "anchor", tmp_path / "cand", 60)
 
 
+def test_arms_captured_under_other_conditions_are_not_compared(tmp_path, monkeypatch):
+    """12-25: two rows captures of one commit, one beside production and one alone, looked like the scatter of the run."""
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    gq = SimpleNamespace(jobs_dir=tmp_path / "jobs")
+    gq.jobs_dir.mkdir()
+
+    def capture(name, swap, table="memory", rows=True):
+        d = tmp_path / name / "A"
+        (d / "id" / ("rows" if rows else "prefill")).mkdir(parents=True)
+        (d / "_done.A.0of1.json").write_text(json.dumps(dict(job=name)))
+        (d / "_server.A.0of1.0.log").write_text(f"Qwen4 PLE: n-gram table storage {table} (auto)\n")  # fmt: skip
+        job = dict(state="done", rc=0, job_swap_mb=swap)
+        (gq.jobs_dir / f"{name}.json").write_text(json.dumps(job))
+        return d.parent
+
+    base = capture("base", 0.0)
+    said = lambda d: quality.other_conditions(gq, base, d)  # noqa: E731
+    assert said(base) == [] and said(capture("alike", 40.0)) == []
+    (why,) = said(capture("beside", 17988.0))
+    assert "free memory" in why
+    assert said(capture("one-row", 17988.0, rows=False)) == []  # single rows are equal
+    (why,) = said(capture("ssd", 0.0, table="ssd-rows"))
+    assert "n-gram table was in ['ssd-rows']" in why
+
+
 def test_the_run_and_the_change_are_told_apart_on_concurrent_rows(tmp_path, monkeypatch):  # fmt: skip
     rng = np.random.default_rng(0)
     ref = _ref(rng)
@@ -763,6 +788,9 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     seen.clear()
     assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
     a.level = "change"
+    with monkeypatch.context() as m:
+        m.setattr(quality, "other_conditions", lambda gq, b, d: [d.name] * (d.name == "again.again"))  # fmt: skip
+        assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
 
     def short(*args):
         raise qjudge.RecordError("decode/x holds 5 steps")

@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -459,6 +460,37 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
     return bad, stats
 
 
+SHORT_OF_MEMORY_MB = (
+    5000.0  # a job's own swapped pages; the captures seen had under 100 or over 6,000
+)
+
+
+def other_conditions(gq: Gpuq, base: Path, arm: Path) -> list[str]:
+    """What the machine did differently for two arms, though their settings are the same. The place of Qwen4's n-gram table is chosen by the room there is at load. And
+    concurrent rows give other numbers when the job's pages do not stay resident (2026-12-25: ``de5f92db2`` beside production and in a test window)."""
+
+    def table(d: Path) -> set[str]:
+        logs = (f.read_text(errors="replace") for f in d.glob("_server*.log"))
+        return {w for x in logs for w in re.findall(r"n-gram table storage (\S+)", x)}
+
+    def short(d: Path) -> bool | None:
+        job = _job_of(gq, next(iter(sorted(d.glob("_done.*.json")))))
+        return job and float(job.get("job_swap_mb") or 0) > SHORT_OF_MEMORY_MB
+
+    out = []
+    for d in sorted(x for x in arm.glob("*") if any(x.glob("_done.*.json"))):
+        other = base / d.name
+        if not any(other.glob("_done.*.json")):
+            continue
+        a, b = table(other), table(d)
+        if a != b:
+            out.append(f"{d.relative_to(ROOT)}: the n-gram table was in {sorted(b)}, for the base in {sorted(a)}")  # fmt: skip
+        rows = all((x / "id" / "rows").is_dir() for x in (d, other))
+        if rows and short(d) != short(other):
+            out.append(f"{d.relative_to(ROOT)}: concurrent rows captured with another amount of free memory than the base's: capture both in a test window (--mem-gb 70 on Qwen4)")  # fmt: skip
+    return out
+
+
 def collect(ctx: Ctx) -> list[str]:
     """Wait for every submitted job; the reasons any of them cannot be trusted (fail, timeout, contended)."""
     bad = []
@@ -834,6 +866,15 @@ def run(a) -> int:
             return EXIT["INCONCLUSIVE"]
         for d in dirs.values():
             qjudge.check_whole(ref, d, qjudge.PATHS)
+        twice = [again(base).dir(ctx)] if cand else []
+        unlike = [
+            x
+            for d in (*dirs.values(), *twice)
+            for x in other_conditions(ctx.gq, dirs["base"], d)
+        ]
+        if unlike:
+            print("INCONCLUSIVE: " + "; ".join(unlike))
+            return EXIT["INCONCLUSIVE"]
         print(
             f"capture jobs: {health['jobs']}, contended {health['contended']}, largest job swap {health['max_job_swap_mb']:.0f} MB"
         )
