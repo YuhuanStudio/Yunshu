@@ -152,6 +152,7 @@ def test_a_step_cut_between_blocks_makes_the_same_picture(engine, monkeypatch, c
     assert pauses >= 3 * BLOCKS
     assert engagement.snapshot()["image.block_pause"]["count"] - counted == pauses
     assert [id(b) for b in _blocks(engine)] == [id(b) for b in before]
+    assert "transformer_blocks" not in engine._model.transformer.__dict__
 
 
 @pytest.mark.parametrize("control", [False, True])
@@ -198,3 +199,13 @@ def test_an_adapter_changes_the_picture_and_is_taken_off(engine, tmp_path, kind)
     assert on != before
     assert engine._model.transformer.transformer_blocks[0].attn.to_q is wrapped
     assert _run(engine)[0] == before
+
+
+@pytest.mark.parametrize("control", [False, True])
+def test_a_large_picture_is_decoded_in_tiles(engine, monkeypatch, control):
+    monkeypatch.setattr(mflux_layer, "TILE_ABOVE_PIXELS", 0)
+    vae = engine._model.vae
+    _, yields = _run(engine, control=control)
+    assert "decode" in yields
+    assert engine._model.vae is vae and engine._model.tiling_config is None
+    assert "vae" not in engine._model.__dict__

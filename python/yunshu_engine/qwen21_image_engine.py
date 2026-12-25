@@ -378,7 +378,8 @@ class Qwen21ImageEngine(ImageGenEngine):
             else contextlib.nullcontext()
         )
         try:
-            with pauses:
+            # the decode in tiles above a megapixel: whole, 2048 px peaked at 98 GB and held a chat for 8 s
+            with pauses, mflux_layer.large_decode(controlled or model, width, height):
                 generated = yield from drive_stepped(
                     _call, registry.register, _unregister
                 )

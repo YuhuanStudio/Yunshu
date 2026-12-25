@@ -461,18 +461,21 @@ def pausing_blocks(*modules: Any) -> Iterator[None]:
     """For transformers whose own loop evaluates block after block, so that the graph never holds more than one:
     every block of ``modules`` pauses after its evaluation when enough time has passed."""
     spent = [0.0]
-    changed: list[tuple[Any, str]] = []
+    changed: list[tuple[Any, str, Any]] = []
     try:
         for module in modules:
             for name in ("transformer_blocks", "control_blocks"):
                 blocks = getattr(module, name, None)
                 if isinstance(blocks, list):
+                    changed.append((module, name, module.__dict__.get(name)))
                     module.__dict__[name] = [_Paused(b, spent) for b in blocks]
-                    changed.append((module, name))
         yield
     finally:
-        for module, name in changed:
-            module.__dict__[name] = [b._block for b in module.__dict__[name]]
+        for module, name, before in changed:
+            if before is None:
+                module.__dict__.pop(name, None)
+            else:
+                module.__dict__[name] = before
 
 
 class _Sliced:
@@ -876,3 +879,14 @@ def zimage_steps(
 
 
 # -- Qwen-Image-2.1 ------------------------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def large_decode(model: Any, width: int, height: int) -> Iterator[None]:
+    """For a picture above a megapixel on a model whose own call decodes it: the VAE decode in tiles, each a slice."""
+    with _tiling(model, width, height):
+        if width * height > TILE_ABOVE_PIXELS:
+            with _method(model, "vae", _Vae(model.vae)):
+                yield
+        else:
+            yield
