@@ -136,3 +136,16 @@ def test_wikipedia_edition_follows_the_query_script():
     assert _query_language("台北天氣") == "zh"
     assert _query_language("東京 今日 天気 です") == "ja"
     assert _query_language("capital of France") == "en"
+
+
+@pytest.mark.parametrize(
+    ("said", "waits"),
+    [("30", 30.0), ("999999999", 3600.0), ("inf", 3600.0), ("nan", None), ("-5", 0.0)],
+)
+def test_the_wait_a_site_asks_for_is_bounded(said, waits):
+    import httpx
+
+    from yunshu_gateway.server_tools.search import _retry_after
+
+    got = _retry_after(httpx.Response(429, headers={"retry-after": said}))
+    assert got == waits

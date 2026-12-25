@@ -151,10 +151,12 @@ class SearchProvider:
 
 
 def _retry_after(resp: httpx.Response) -> float | None:
+    """The wait a site asks for, bounded: an absurd one would switch the source off for good."""
     try:
-        return max(0.0, float(resp.headers.get("retry-after", "")))
+        asked = float(resp.headers.get("retry-after", ""))
     except ValueError:
         return None  # absent, or an HTTP date
+    return None if asked != asked else max(0.0, min(3600.0, asked))
 
 
 def _raise_http(resp: httpx.Response, who: str):
