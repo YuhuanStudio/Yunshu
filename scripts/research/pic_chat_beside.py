@@ -147,6 +147,15 @@ def main(argv=None) -> int:
             "beside_median_ms": round(median, 1),
             "alone_longest_ms": round(alone_longest),
             "alone_median_ms": round(alone_median, 1),
+            # where in the picture the longest stops are: (seconds after its start, ms)
+            "top_stops": sorted(
+                (
+                    (round(a - start, 1), round((b - a) * 1000))
+                    for a, b in zip(times, times[1:], strict=False)
+                    if b > start and a < end
+                ),
+                key=lambda g: -g[1],
+            )[:6],
             "block_pauses": counters.get("image.block_pause", {}).get("count", 0),
         }
         (out / "result.json").write_text(json.dumps(result, indent=1))
