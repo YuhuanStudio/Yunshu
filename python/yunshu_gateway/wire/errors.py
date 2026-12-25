@@ -131,7 +131,7 @@ def engine_refusal(message: str) -> Exception:
     from ..error_envelope import EngineStreamError
 
     if (
-        TEMPLATE_REFUSAL in message
+        TemplateRefusalError.prefix in message
     ):  # the template's own words about the request: the client's error
         return TemplateRefusalError(message)
     return memory_limit_error(message) or EngineStreamError(message)
