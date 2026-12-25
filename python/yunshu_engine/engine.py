@@ -2186,6 +2186,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         chan = getattr(self, "_channel_framing", None)
         ch_state: str | None = None
         ch_label = ""
+        ch_buf: list[int] = []  # the header being read: kept when it names a tool call
         tail_ids = [int(t) for t in input_ids[-16:]] if chan is not None else []
         if chan is not None and tail_ids and tail_ids[-1] == chan[2]:
             if chan[1] in tail_ids:
@@ -2303,18 +2304,38 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 swallow = False
                 forced_text: str | None = None
                 if chan is not None:
+                    # the prompt may end in ``<|start|>assistant``: a recipient written next is still the header's
+                    if (
+                        count == 1
+                        and ch_state is None
+                        and chan[0] in tail_ids[-2:]
+                        and self._tokenizer.decode([token]).lstrip().startswith("to")
+                    ):
+                        ch_state = "role"
                     if token == chan[0]:
-                        ch_state, ch_label, swallow = "role", "", True
+                        ch_state, ch_label, ch_buf, swallow = "role", "", [token], True
                     elif token == chan[1]:
                         ch_state, ch_label, swallow = "label", "", True
+                        ch_buf.append(token)
                     elif token == chan[2]:
-                        if ch_state == "label" and ch_label.strip() in chan[4]:
-                            in_think = chan[4][ch_label.strip()] == "reasoning_content"
-                        ch_state, swallow = None, True
+                        words = ch_label.split()
+                        kind = chan[4].get(words[0]) if words else None
+                        ch_buf.append(token)
+                        if " to=" in (header := self._tokenizer.decode(ch_buf)) or (
+                            header.startswith("to=")
+                        ):
+                            # a message to a tool: the header is the call's start, the tool parser reads it
+                            in_think, forced_text = False, header
+                        else:
+                            if ch_state == "label" and kind is not None:
+                                in_think = kind == "reasoning_content"
+                            swallow = True
+                        ch_state, ch_buf = None, []
                     elif chan[3] is not None and token == chan[3]:
-                        ch_state, swallow = None, True
+                        ch_state, ch_buf, swallow = None, [], True
                     elif ch_state is not None:
                         swallow = True
+                        ch_buf.append(token)
                         if ch_state == "label":
                             ch_label += self._tokenizer.decode([token])
                 if framing_ids is not None:
