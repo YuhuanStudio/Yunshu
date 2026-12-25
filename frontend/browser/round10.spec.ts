@@ -242,6 +242,8 @@ test("request archive is off by default, opt-in keeps finished rows across an en
   await page.goto("/console/#/requests", { waitUntil: "domcontentloaded" });
   const controls = page.getByTestId("archive-controls");
   const sw = controls.getByRole("switch");
+  const about = page.getByRole("button", { name: "關於這份紀錄" });
+  await about.click();
   await expect(sw).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("archive-count")).toHaveCount(0);
   await sw.click();
@@ -251,6 +253,7 @@ test("request archive is off by default, opt-in keeps finished rows across an en
   ringRows = [];
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(page.getByTestId("archive-count")).toContainText("2");
+  await about.click();
   await controls.getByRole("button", { name: "清除瀏覽器紀錄" }).click();
   await expect(page.getByTestId("archive-count")).toHaveCount(0);
 });

@@ -9,11 +9,19 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 
 import psutil
 import pytest
 
-from yunshu_engine.external_jobs import ENDED, GRANTED, ExternalJobs, Host, Processes
+from yunshu_engine.external_jobs import (
+    ENDED,
+    GRANTED,
+    ExternalJobs,
+    Host,
+    Processes,
+    Row,
+)
 
 MB = 1 << 20
 GB = 1 << 30
@@ -124,6 +132,21 @@ def test_an_overrun_raises_the_grant_to_the_measurement(book, start):
     assert lease.grant >= 64 * MB and lease.peak >= 64 * MB
     assert lease.promise < 1 * MB
     assert lease.public()["peak_bytes"] == lease.peak
+
+
+def test_a_job_that_takes_memory_is_looked_at_sooner(book, start):
+    p, _ = start(SLEEP)
+    lease = book.ask("loads", 1 * GB, p.pid, gpu=False)
+    book.tick(IDLE)
+    book.tick(IDLE)
+    assert not book.growing()
+    seen = book._look()
+    now = {lease.id: replace(seen[lease.id], footprint=600 * MB)}
+    book._look = lambda: now
+    book.tick(IDLE)
+    assert book.growing()
+    book.tick(IDLE)  # as large as before
+    assert not book.growing()
 
 
 def test_chat_stops_a_gpu_job_and_its_grant_still_counts(book, start, clock):
@@ -520,3 +543,130 @@ def test_the_room_is_read_after_the_look_at_the_processes(tmp_path, clock, start
     jobs.tick(Host(room=lambda: free[0], interactive=False))
     assert lease.state == "queued" and "20.0 GiB" in lease.reason
     assert jobs.promised_bytes() == 0
+
+
+class Mac:
+    """100 GiB, 6 of them kept for macOS, and jobs that are only numbers; the room is counted as the ledger does it."""
+
+    def __init__(self) -> None:
+        self.size: dict[int, int] = {}
+        self.other = 0  # what the user's programs hold
+        self.promised_to_requests = 0
+        self.sent: list[tuple[int, int]] = []
+
+    # what ``Processes`` answers
+    def table(self) -> dict[int, Row]:
+        return {pid: Row(1, pid, os.getuid()) for pid in self.size}
+
+    def started(self, pid: int) -> int | None:
+        return 1 if pid in self.size else None
+
+    def footprint(self, pid: int) -> int:
+        return self.size.get(pid, 0)
+
+    def swapped(self, pid: int) -> int:
+        return 0
+
+    def signal(self, pid: int, sig: int) -> None:
+        self.sent.append((pid, sig))
+        if sig == signal.SIGTERM:
+            self.size.pop(pid, None)
+
+    signal_group = signal
+
+    def free(self) -> int:
+        return 100 * GB - self.other - sum(self.size.values())
+
+    def host(self, book) -> Host:
+        return Host(
+            room=lambda: max(
+                0,
+                self.free()
+                - 6 * GB
+                - self.promised_to_requests
+                - sum(x.promise for x in book._active()),
+            ),
+            interactive=False,
+            reserve_left=lambda: min(1.0, self.free() / (6 * GB)),
+        )
+
+
+@pytest.fixture
+def mac(clock):
+    m = Mac()
+    m.book = ExternalJobs(None, processes=m, clock=clock)
+
+    def job(label: str, declared: int, size: int):
+        pid = 5000 + len(m.sent) + len(m.book.leases())
+        m.size[pid] = 1 * MB
+        lease = m.book.ask(label, declared, pid, gpu=False)
+        m.look()
+        assert lease.state == GRANTED, lease.reason
+        m.size[pid] = size
+        m.look()
+        time.sleep(0.002)  # the next one is newer
+        return lease, pid
+
+    def look(times: int = 1, every: float = 2.0) -> None:
+        for _ in range(times):
+            m.book.tick(m.host(m.book))
+            clock.now += every
+
+    m.job, m.look = job, look
+    return m
+
+
+def test_a_job_over_its_declaration_goes_when_the_mac_runs_out(mac):
+    """Nobody has asked for anything: before this rule nothing ended it, and macOS swapped."""
+    greedy, pid = mac.job("greedy", 20 * GB, 20 * GB)
+    honest, _ = mac.job("honest", 40 * GB, 40 * GB)
+    mac.size[pid] = 33 * GB  # 27 are free, 7 of the 34 beside the reserve are gone
+    mac.look(10)
+    assert greedy.state == GRANTED
+    mac.size[pid] = 56 * GB
+    mac.look()
+    assert greedy.state == "revoking" and honest.state == GRANTED
+    assert "56.0 GiB, 20.0 declared" in greedy.reason
+    mac.look(10)
+    assert greedy.state == ENDED and greedy.revoked_for and honest.state == GRANTED
+
+
+def test_no_job_goes_while_memory_is_free_whatever_is_promised(mac):
+    """A room of nothing is only promises: a large grant, a request that has allocated nothing yet (review H120, R1)."""
+    undeclared, _ = mac.job("tests, nothing declared", 0, 700 * MB)
+    before, pid = mac.job("was over once", 20 * GB, 24 * GB)
+    mac.size[pid] = 5 * GB
+    over, _ = mac.job("over", 10 * GB, 13 * GB)
+    mac.look()
+    big, _ = mac.job("big", mac.host(mac.book).room() - 1 * MB, 1 * GB)
+    mac.promised_to_requests = 30 * GB
+    assert mac.host(mac.book).room() == 0 and mac.free() > 70 * GB
+    mac.look(20)
+    assert {x.state for x in (undeclared, before, over, big)} == {GRANTED}
+
+
+def test_a_small_miss_of_the_declaration_is_no_reason_to_go_first(mac):
+    small, _ = mac.job("0.7 GiB, nothing declared", 0, 700 * MB)
+    near, _ = mac.job("10.9 of 10", 10 * GB, int(10.9 * GB))
+    assert small.excess == near.excess == 0
+    over, _ = mac.job("5 GiB, nothing declared", 0, 5 * GB)
+    assert over.excess == 1 * GB
+
+
+def test_a_shortage_that_lasts_ends_one_job_after_the_other(mac):
+    """A program of the user took the memory; no job is at fault. Each gets its time (review H120, R2)."""
+    leases = [mac.job(str(i), 6 * GB, 5 * GB)[0] for i in range(4)]
+    mac.other = 78 * GB  # 2 GiB are free
+    mac.look(3)
+    mac.other = 60 * GB  # it was over
+    mac.look()
+    mac.other = 78 * GB
+    mac.look(5)  # 0 to 8 s
+    assert [x.state for x in leases] == [GRANTED] * 4
+    mac.look()
+    assert [x.state == GRANTED for x in leases] == [True, True, True, False]
+    mac.other = 83 * GB  # it takes what the job gave back
+    mac.look(5)
+    assert [x.state == GRANTED for x in leases] == [True, True, True, False]
+    mac.look(1)
+    assert [x.state == GRANTED for x in leases] == [True, True, False, False]

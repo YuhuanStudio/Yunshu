@@ -14,12 +14,10 @@ import type { RequestArchive } from "./useRequestArchive";
 /** Where request history lives, how long, and the switch to keep it across engine restarts. */
 export function ArchiveControls({
   archive,
-  capacity,
   shown,
   baseUrl,
 }: {
   archive: RequestArchive;
-  capacity: number;
   shown: readonly Row[];
   baseUrl: string;
 }) {
@@ -43,7 +41,6 @@ export function ArchiveControls({
       </label>
       <p className="max-w-3xl">
         {t("requests.archive.help", {
-          capacity: number(capacity, 0),
           rows: number(ARCHIVE_MAX_ROWS, 0),
           days: number(ARCHIVE_MAX_AGE_S / 86400, 0),
         })}
@@ -89,7 +86,6 @@ export function ArchiveControls({
           </Button>
         )}
       </div>
-      <p className="max-w-3xl">{t("requests.archive.engineGap")}</p>
     </div>
   );
 }
