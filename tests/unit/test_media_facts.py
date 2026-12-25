@@ -88,3 +88,9 @@ def test_recognition_and_embeddings(tmp_path):
         "default": 1024,
     }
     assert request_parameters("chat", tmp_path, {}) == {}
+
+
+def test_a_qwen_controlnet_is_not_announced_for_a_z_image_model(tmp_path):
+    path = _pipeline(tmp_path, "ZImagePipeline")
+    (tmp_path / "Qwen-Image-Controlnet-Union.safetensors").write_bytes(b"x")
+    assert "control_image" not in request_parameters("image", path, {})

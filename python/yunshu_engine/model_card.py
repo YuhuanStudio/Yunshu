@@ -90,7 +90,7 @@ _ENDPOINTS: dict[str, list[str]] = {
     "decision": ["/v1/decisions", "/v1/systemone"],
     "asr": ["/v1/audio/transcriptions"],
     "tts": ["/v1/audio/speech", "/v1/audio/speech/stream", "/v1/audio/voices"],
-    "image": ["/v1/images/generations"],
+    "image": ["/v1/images/generations", "/v1/images/edits"],
     "ocr": ["/v1/ocr"],
     "video": [],
     "sts": [],
