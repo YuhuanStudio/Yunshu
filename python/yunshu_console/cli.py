@@ -7,10 +7,15 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import math
 import os
+import signal
 import socket
+import subprocess
 import sys
+import time
+from typing import Any
 
 DEFAULT_ENGINE = "http://127.0.0.1:8000"
 
@@ -23,6 +28,48 @@ def port_busy(host: str, port: int) -> bool:
             return True
     except OSError:
         return False
+
+
+def _seconds(etime: str) -> int:
+    days, _, clock = etime.rpartition("-")
+    total = 0
+    for part in clock.split(":"):
+        total = total * 60 + int(part)
+    return total + 86400 * int(days or 0)
+
+
+def young_processes(table: str, younger_than: int = 120) -> list[str]:
+    """Lines of ``ps -axo pid=,ppid=,etime=,comm=`` for processes that just started, with their parent's name.
+    Program names only: arguments and environments can hold keys."""
+    rows: dict[str, tuple[str, str, str]] = {}
+    for line in table.splitlines():
+        parts = line.split(None, 3)
+        if len(parts) == 4:
+            rows[parts[0]] = (parts[1], parts[2], parts[3].rsplit("/", 1)[-1])
+    out = []
+    for pid, (ppid, etime, name) in rows.items():
+        if _seconds(etime) < younger_than and name != "ps":
+            parent = rows.get(ppid, ("", "", "?"))[2]
+            out.append(f"{pid} {name} (parent {ppid} {parent}, {etime})")
+    return out[:20]
+
+
+def shutdown_note(sig: int) -> str:
+    try:
+        table = subprocess.run(
+            ["/bin/ps", "-axo", "pid=,ppid=,etime=,comm="],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        ).stdout
+        young = "; ".join(young_processes(table)) or "none"
+    except (OSError, subprocess.SubprocessError, ValueError):
+        young = "unknown"
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    return (
+        f"{stamp} console pid {os.getpid()} got {signal.Signals(sig).name} "
+        f"(parent {os.getppid()}); processes under 2 min old: {young}"
+    )
 
 
 def parser() -> argparse.ArgumentParser:
@@ -105,13 +152,27 @@ def run(args: argparse.Namespace) -> None:
     # SIGTERM: open proxied streams get this long, then they are cancelled and the process exits
     # (uvicorn alone waits for them without limit, until launchd kills the job).
     drain = max(0, math.ceil(float(settings.get("YUNSHU_CONSOLE_DRAIN_TIMEOUT"))))
-    uvicorn.run(
-        app,
-        host=bind_host,
-        port=bind_port,
-        log_level=args.log_level,
-        timeout_graceful_shutdown=drain,
+
+    class Server(uvicorn.Server):
+        def handle_exit(self, sig: int, frame: Any) -> None:
+            if not self.should_exit:
+                # macOS does not tell Python who sent a signal: say who is young enough to have (B-605)
+                print(shutdown_note(sig), file=sys.stderr, flush=True)
+            super().handle_exit(sig, frame)
+
+    server = Server(
+        uvicorn.Config(
+            app,
+            host=bind_host,
+            port=bind_port,
+            log_level=args.log_level,
+            timeout_graceful_shutdown=drain,
+        )
     )
+    with contextlib.suppress(KeyboardInterrupt):
+        server.run()
+    if not server.started:
+        sys.exit(3)  # as uvicorn.run does when it could not start
 
 
 def main(argv: list[str] | None = None) -> None:
