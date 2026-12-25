@@ -1,3 +1,4 @@
+# Patches upstream (MIT): mlx-audio fish_drama3 Model._frames, stopped between frames (tracked in vendor.json).
 """MLX-native text-to-speech engine (mlx-audio)."""
 
 from __future__ import annotations
@@ -137,6 +138,33 @@ async def _read_ahead(source):
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await task
+
+
+@contextlib.contextmanager
+def _stops_between_frames(model: Any, cancelled: threading.Event):
+    """A reply made in one pass yields only when a whole segment is done, seconds after its client left. The model's
+    frame loop is asked between two frames instead; the frames themselves pass through untouched."""
+    name = _traits(model).frame_loop
+    loop = getattr(model, name, None) if name else None
+    if loop is None:
+        yield
+        return
+
+    def frames(*args, **kwargs):
+        for frame in loop(*args, **kwargs):
+            if cancelled.is_set():
+                raise asyncio.CancelledError("speech synthesis cancelled")
+            yield frame
+
+    own = name in vars(model)
+    setattr(model, name, frames)
+    try:
+        yield
+    finally:
+        if own:
+            setattr(model, name, loop)
+        else:
+            delattr(model, name)
 
 
 def _reset_codec(model: Any) -> None:
@@ -504,13 +532,14 @@ class TTSEngine(ModalityEngine):
             sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
             audio_chunks = []
             cut = False
-            for result in results:
-                if cancel_flag.is_set():
-                    raise asyncio.CancelledError("speech synthesis cancelled")
-                if result is not None:
-                    audio_chunks.append(np.array(result.audio))
-                    cut = cut or _hit_limit(result, gen_kwargs.get("max_tokens"))
-                yield
+            with _stops_between_frames(model, cancel_flag):
+                for result in results:
+                    if cancel_flag.is_set():
+                        raise asyncio.CancelledError("speech synthesis cancelled")
+                    if result is not None:
+                        audio_chunks.append(np.array(result.audio))
+                        cut = cut or _hit_limit(result, gen_kwargs.get("max_tokens"))
+                    yield
             if not audio_chunks:
                 raise RuntimeError("TTS model produced no audio output")
             audio = np.concatenate(audio_chunks, axis=0)

@@ -2990,6 +2990,21 @@
   "patches": [
     {
       "kind": "patches",
+      "path": "python/yunshu_engine/tts_engine.py",
+      "repo": "https://github.com/Blaizzy/mlx-audio",
+      "clone": "reference/mlx-audio",
+      "package": "mlx-audio",
+      "module": "mlx_audio.tts.models.fish_drama3.drama3",
+      "symbol": "Model._frames",
+      "signature": "(self, frames: mx.array, system_rows: int, voice: _Voice, max_frames: int, temperature: float, top_k: Optional[int], top_p: float)",
+      "license": "MIT",
+      "commit": "v0.6.10",
+      "why": "a reply that is not streamed is stopped between two frames when its client leaves; the frames pass through",
+      "source_sha256": "7f1e955a8b96f612523f11d75a53556f2a8b30b7f480be632e041b1885e76543",
+      "installed_version": "0.6.10"
+    },
+    {
+      "kind": "patches",
       "path": "python/yunshu_engine/remote_code.py",
       "repo": "https://github.com/huggingface/transformers",
       "clone": "reference/transformers",
