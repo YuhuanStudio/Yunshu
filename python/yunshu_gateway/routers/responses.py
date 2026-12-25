@@ -24,8 +24,9 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from yunshu_engine import settings
-from yunshu_engine.serving.lease_scope import lease_scope
+from yunshu_engine.serving.lease_scope import clear_with_request, lease_scope
 
+from ..large_body import LargeBodyRoute
 from ..wire import responses_dialect as rd
 from ..wire.errors import openai_error, public_failure, retry_headers
 from ..wire.parsers.responses import (
@@ -146,7 +147,7 @@ from ._chat_shared import (
 )
 from .tokenize import default_thinking_kwargs, prepared_messages
 
-router = APIRouter(tags=["responses"])
+router = APIRouter(tags=["responses"], route_class=LargeBodyRoute)
 
 
 _BG_STREAMS: OrderedDict[str, BgStream] = OrderedDict()
@@ -325,6 +326,8 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
     produced are discarded. The stored response carries no input and no output, so chaining onto it
     replays nothing.
     """
+    from yunshu_engine.request_tracker import may_keep
+
     messages_present = bool(req.input) and (
         isinstance(req.input, str) or len(req.input) > 0
     )
@@ -351,14 +354,15 @@ async def _prewarm_response(req: ResponsesRequest, request: Request):
         prefilled = {}
     rid = f"resp-{uuid.uuid4().hex[:24]}"
     obj = rd.prewarm_object(req, prefilled, rid)
-    stored_responses.store_response(
-        rid,
-        {
-            **obj,
-            "_input_messages": [],
-            "_owner": _resolve_owner(request),
-        },
-    )
+    if may_keep() or req.store:
+        stored_responses.store_response(
+            rid,
+            {
+                **obj,
+                "_input_messages": [],
+                "_owner": _resolve_owner(request),
+            },
+        )
     if not req.stream:
         return JSONResponse(obj)
 
@@ -385,6 +389,12 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
     """Everything before generation: a ``_PreparedResponse``, or the response that answers the request early."""
     registry = request.app.state.registry
     from yunshu_engine.decode_tail_policy import chat_echoes_reasoning, set_request_echo
+    from yunshu_engine.request_tracker import may_keep
+
+    # storing is only the API's default when the body does not name it: X-Yunshu-Cache-Store: off overrules a default, not
+    # ``store: true``. A background response is kept until it is fetched, that is what was asked for
+    if "store" not in req.model_fields_set and not req.background and not may_keep():
+        req = req.model_copy(update={"store": False})
 
     from ..sampling_defaults import resolve_sampling
 
@@ -424,7 +434,9 @@ async def _prepare_response(req: ResponsesRequest, request: Request):
         return await run_stateful_response(req, request, create_response)
     from ..wire.encoders.responses import RESPONSES_ECHO
 
-    RESPONSES_ECHO.set(rd.config_echo(req))
+    echo = rd.config_echo(req)
+    RESPONSES_ECHO.set(echo)
+    clear_with_request(echo)
     req, refusal = rd.resolve_input_file_refs(req, lambda: file_access_for(request))
     if refusal is not None:
         return JSONResponse(status_code=refusal[0], content=refusal[1])

@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import {
   identityFromStatus,
   identityOf,
@@ -679,6 +680,13 @@ export function useEngine(connection: Connection): UseEngineResult {
   }, [polling, refresh, apiConnection]);
 
   const manualRefresh = useCallback(() => refresh(true), [refresh]);
+  // an admin key typed in the console: ask again with it, also after a refusal stopped the polling
+  const keyEpoch = useAdminKeyEpoch();
+  useEffect(() => {
+    if (!keyEpoch) return;
+    setPolling(true);
+    void refresh(true);
+  }, [keyEpoch]);
   // The status handed to the pages carries the steady phase and smoothed speed (see phase-stability.ts).
   const rawStatus = stateForConnection.status;
   const status = useMemo(

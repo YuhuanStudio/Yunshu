@@ -1,3 +1,6 @@
+import { useSignals } from "./signals.tsx";
+import { AdminKeyButton } from "./AdminKeyButton";
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { tierText } from "./model-tier";
 import { useEffect, useState, type ReactNode } from "react";
 import { Badge, Skeleton } from "@yuhuanowo/yunui";
@@ -31,6 +34,7 @@ export function useEngineOptions(
   enabled: boolean,
 ): OptionsState {
   const [value, setValue] = useState<OptionsState>({ state: "loading" });
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -61,10 +65,9 @@ export function useEngineOptions(
           });
       });
     return () => controller.abort();
-  }, [connection.baseUrl, connection.token, enabled]);
+  }, [connection.baseUrl, connection.token, enabled, keyEpoch]);
   return value;
 }
-
 
 function Planned() {
   return (
@@ -82,10 +85,15 @@ function NotReported() {
   );
 }
 
-
 /** A row only a loaded engine can answer: say so instead of "not reported". */
 function whileLoaded(p: Profile): ReactNode {
-  return p.serving ? <NotReported /> : <span className="text-muted-foreground">{t("models.profile.whileLoaded")}</span>;
+  return p.serving ? (
+    <NotReported />
+  ) : (
+    <span className="text-muted-foreground">
+      {t("models.profile.whileLoaded")}
+    </span>
+  );
 }
 
 function drafterValue(p: Profile): ReactNode {
@@ -266,39 +274,51 @@ export function ModelProfile({
           label={t("models.profile.row.tier")}
           mono={false}
           value={cell((p) =>
-            p.support ? tierText(p.support.tier, p.support.label, p.support.family) : <NotReported />,
+            p.support ? (
+              tierText(p.support.tier, p.support.label, p.support.family)
+            ) : (
+              <NotReported />
+            ),
           )}
         />
-        {textModel && (<>
-        <DetailRow
-          label={t("models.profile.row.layer")}
-          mono={false}
-          value={cell((p) => (p.serving?.layer ? p.serving.layer : whileLoaded(p)))}
-        />
-        <DetailRow
-          label={t("models.profile.row.drafterUsed")}
-          mono={false}
-          value={cell((p) => {
-            const d = p.serving?.drafter;
-            if (!d) return whileLoaded(p);
-            return d.inUse
-              ? t("models.profile.drafterUsed.yes", { kind: d.kind ?? "" })
-              : t("models.profile.drafterUsed.no");
-          })}
-        />
-        <DetailRow
-          label={t("models.profile.row.resident")}
-          mono={false}
-          value={cell((p) => {
-            const e = p.serving?.expertStreaming;
-            if (!e) return whileLoaded(p);
-            if (!e.active) return t("models.profile.resident.none");
-            return e.residentShare != null
-              ? t("models.profile.resident.share", { percent: Math.round(e.residentShare * 100) })
-              : <NotReported />;
-          })}
-        />
-        </>)}
+        {textModel && (
+          <>
+            <DetailRow
+              label={t("models.profile.row.layer")}
+              mono={false}
+              value={cell((p) =>
+                p.serving?.layer ? p.serving.layer : whileLoaded(p),
+              )}
+            />
+            <DetailRow
+              label={t("models.profile.row.drafterUsed")}
+              mono={false}
+              value={cell((p) => {
+                const d = p.serving?.drafter;
+                if (!d) return whileLoaded(p);
+                return d.inUse
+                  ? t("models.profile.drafterUsed.yes", { kind: d.kind ?? "" })
+                  : t("models.profile.drafterUsed.no");
+              })}
+            />
+            <DetailRow
+              label={t("models.profile.row.resident")}
+              mono={false}
+              value={cell((p) => {
+                const e = p.serving?.expertStreaming;
+                if (!e) return whileLoaded(p);
+                if (!e.active) return t("models.profile.resident.none");
+                return e.residentShare != null ? (
+                  t("models.profile.resident.share", {
+                    percent: Math.round(e.residentShare * 100),
+                  })
+                ) : (
+                  <NotReported />
+                );
+              })}
+            />
+          </>
+        )}
       </DetailList>
       {fit && fit.verdict !== "fits" && !loaded && streamOn && (
         <p
@@ -317,10 +337,7 @@ export function ModelProfile({
   );
 }
 
-const OPTION_KEYS: Record<
-  OptionName,
-  "kvPrecision" | "resident" | "prune"
-> = {
+const OPTION_KEYS: Record<OptionName, "kvPrecision" | "resident" | "prune"> = {
   YUNSHU_KV_PRECISION: "kvPrecision",
   YUNSHU_ESTREAM_RESIDENT: "resident",
   YUNSHU_ESTREAM_PRUNE_COVERAGE: "prune",
@@ -424,6 +441,7 @@ function OptionRow({ o }: { o: EngineOption }) {
 }
 
 export function EngineOptionsCard({ options }: { options: OptionsState }) {
+  const { address } = useSignals();
   return (
     <SectionCard
       icon={SlidersHorizontal}
@@ -458,6 +476,7 @@ export function EngineOptionsCard({ options }: { options: OptionsState }) {
                   })}
         </p>
       )}
+      {options.state === "forbidden" && <AdminKeyButton baseUrl={address} />}
     </SectionCard>
   );
 }

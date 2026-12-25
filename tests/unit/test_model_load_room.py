@@ -819,3 +819,69 @@ def test_only_calls_the_client_runs_bring_it_back(path, ends, runs, stream):
     finally:
         current_request_info.reset(token)
     assert info.client_runs_tools is runs
+
+
+def test_a_load_takes_the_place_of_weights_that_stayed_wired(pool, monkeypatch):
+    """They are in no reading while they are wired: they are released first, and no model goes for what comes back."""
+    monkeypatch.setattr(memory_ledger, "UNWIRE_S", 0.1)
+    pool.add("chat", 40 * GB, loaded=True)
+    pool.add("other", 30 * GB)
+    pool.free["host"] = (
+        29 * GB
+    )  # 1 GB of the wired ones is needed too, macOS may compress that
+    held = [True]
+
+    def let_go():
+        if held.pop() if held else False:
+            asyncio.get_running_loop().call_later(
+                0.05, lambda: pool.free.update(host=69 * GB)
+            )
+            return True
+        return False
+
+    monkeypatch.setattr(pool.ledger.idle(), "let_go", let_go)
+    asyncio.run(pool.manager.get_engine("other"))
+    assert not held and pool.gone == []
+
+
+def test_a_load_beside_a_job_does_not_wait_for_weights_that_stay(pool, monkeypatch):
+    """What the job needs would be taken from them (review H122)."""
+    monkeypatch.setattr(
+        pool.ledger.idle(), "let_go", lambda: pytest.fail("they protect the model")
+    )
+    pool.ledger.keep_weights(True, beside_job=True)
+    pool.add("chat", 40 * GB, loaded=True)
+    pool.add("other", 30 * GB)
+    asyncio.run(pool.manager.get_engine("other"))
+    pool.ledger.idle().close()
+
+
+def test_a_picture_takes_the_place_of_wired_weights_before_any_model_goes(
+    pool, monkeypatch
+):
+    """0.3 GiB were missing, and the idle chat model was asked to go for it (review H122, R1)."""
+    monkeypatch.setattr(memory_ledger, "UNWIRE_S", 0.2)
+    pool.free["host"] = 12 * GB
+    held = [True]
+    asked = []
+
+    def let_go():
+        if held:
+            held.clear()
+            asyncio.get_running_loop().call_later(
+                0.1, lambda: pool.free.update(host=46 * GB)
+            )
+            return True
+        return False
+
+    monkeypatch.setattr(pool.ledger.idle(), "let_go", let_go)
+    monkeypatch.setattr(
+        pool.ledger, "unload_idle_models", lambda *a, **k: asked.append(a)
+    )
+
+    async def main():
+        async with pool.ledger.request("picture", int(12.3 * GB)):
+            return "ran"
+
+    assert asyncio.run(asyncio.wait_for(main(), 5)) == "ran"
+    assert not held and asked == []

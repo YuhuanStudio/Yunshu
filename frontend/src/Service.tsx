@@ -1,3 +1,4 @@
+import { useAdminKeyEpoch } from "./admin-key-hook.ts";
 import { useCallback, useEffect, useState } from "react";
 import {
   Button,
@@ -114,6 +115,7 @@ function useAdminLoad<T>(
 ) {
   const [load, setLoad] = useState<Load<T>>({ state: "loading" }),
     [tick, setTick] = useState(0);
+  const keyEpoch = useAdminKeyEpoch();
   useEffect(() => {
     const controller = new AbortController();
     fetcher(connection, controller.signal)
@@ -135,17 +137,23 @@ function useAdminLoad<T>(
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection.baseUrl, connection.token, tick]);
+  }, [connection.baseUrl, connection.token, tick, keyEpoch]);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   return [load, reload, setLoad] as const;
 }
 
-function Unavailable({ kind }: { kind: "unsupported" | "denied" | "error" }) {
+function Unavailable({
+  kind,
+  baseUrl,
+}: {
+  kind: "unsupported" | "denied" | "error";
+  baseUrl: string;
+}) {
   return (
     <UnavailableNotice
       title={t(`service.unavailable.${kind}.title`)}
       description={t(`service.unavailable.${kind}.description`)}
-      toSettings={kind === "denied"}
+      adminKey={kind === "denied" ? baseUrl : undefined}
     />
   );
 }
@@ -180,7 +188,9 @@ export function ServiceSection({ connection }: { connection: Connection }) {
       )}
       {(load.state === "unsupported" ||
         load.state === "denied" ||
-        load.state === "error") && <Unavailable kind={load.state} />}
+        load.state === "error") && (
+        <Unavailable kind={load.state} baseUrl={connection.baseUrl} />
+      )}
       {load.state === "ok" && (
         <ServiceBody info={load.data} connection={connection} />
       )}
@@ -412,7 +422,9 @@ export function CorsSection({ connection }: { connection: Connection }) {
       )}
       {(load.state === "unsupported" ||
         load.state === "denied" ||
-        load.state === "error") && <Unavailable kind={load.state} />}
+        load.state === "error") && (
+        <Unavailable kind={load.state} baseUrl={connection.baseUrl} />
+      )}
       {load.state === "ok" && (
         <CorsEditor
           key={load.data.origins.join(",")}

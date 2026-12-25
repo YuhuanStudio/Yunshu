@@ -186,12 +186,14 @@ _VLM_OVERRIDES: dict[str, dict[str, Any]] = {
             "sliding_window": 64,
         }
     },  # fmt: skip
+    # the gated delta net's heads are 128 wide in every real checkpoint; at 16 a Metal kernel of the load does not
+    # compile (zero-length array), and the tiny model cannot be loaded on the GPU
     "qwen3_5_text": {
         "layer_types": ["linear_attention", "full_attention"],
         "linear_num_value_heads": 2,
         "linear_num_key_heads": 2,
-        "linear_key_head_dim": 16,
-        "linear_value_head_dim": 16,
+        "linear_key_head_dim": 128,
+        "linear_value_head_dim": 128,
         "linear_conv_kernel_dim": 4,
         "full_attention_interval": 2,
     },  # fmt: skip
@@ -199,8 +201,8 @@ _VLM_OVERRIDES: dict[str, dict[str, Any]] = {
         "layer_types": ["linear_attention", "full_attention"],
         "linear_num_value_heads": 2,
         "linear_num_key_heads": 2,
-        "linear_key_head_dim": 16,
-        "linear_value_head_dim": 16,
+        "linear_key_head_dim": 128,
+        "linear_value_head_dim": 128,
         "linear_conv_kernel_dim": 4,
         "full_attention_interval": 2,
         "num_experts": 4,

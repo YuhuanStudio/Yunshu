@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import dataclasses
 import hashlib
 import logging
 import os
@@ -1192,6 +1191,8 @@ class RoundDriver:
         """The checkpoint lengths of the row's prompt. With content keys the cuts need only stay outside the media
         runs (the coordinator's own media rule also asks for a text-only suffix, which would keep every cut behind the
         newest image); the coordinator moves them before it records what it may store."""
+        # read by our coordinator (``divergence_point``); it asks for the same plan again when it stores
+        coordinator.keep_prompt = row.req.cache_store
         keys = _keys(row.req)
         if not getattr(row.req, "span_keys", False):
             return cast(
@@ -2796,6 +2797,8 @@ class RoundDriver:
         except Exception as exc:
             return self.recovery.recover(exc, self._emitted)
         finally:
+            # an idle server makes no next step: what only a failing step needs would keep the last requests until then
+            self._emitted, self._prefill_rows = [], []
             self.recovery.inside = False
             self.recovery.forget_late()
             self.layer.clear_verify_state()  # the layer's verify kernels' per-forward tables (no leak per step)
@@ -3137,15 +3140,8 @@ class RoundDriver:
     def _record_tail(self, items: list[Item], hidden, captures) -> None:
         """Keep the final block a real forward produced for the next identical prompt."""
         for it in items:
-            at = it.row.inline_at
-            if at and it.seg is not None and it.start < at:
-                # the final block of a prompt that ran as one span is its rows after the checkpoint: a restore at the checkpoint
-                # replays them as it would the tail forward
-                it = dataclasses.replace(
-                    it, start=at, at=it.at + (at - it.start), count=it.end - at
-                )
             key = self._replay_key(it)
-            if key is None or it.seg is None:
+            if key is None or it.seg is None or not it.row.req.cache_store:
                 continue
             assert it.row.cache is not None
             try:

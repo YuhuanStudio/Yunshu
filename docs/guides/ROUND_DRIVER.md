@@ -294,7 +294,8 @@ cancel and events; the model side differs:
   cold prompt did. On NAX devices the split-invariant prefill is installed (stock quantized matmul with the step GDN kernel, 64-aligned
   checkpoints, the last checkpoint captured inside the final span); without NAX the spans keep the stock prefill.
   The KV of a full-attention layer is a `QSAKVCache` of two segments (a frozen prefix and a 1024-row tail), so a decode step does not
-  copy the whole history; The prompt-tail replay carries the QSA indexer rows and block summaries and the PLE / GDN state with the KV rows;
+  copy the whole history. A repeated prompt computes its tail again: this prefill is not split-invariant, so a kept prompt end would
+  hold the numbers of whichever path came first (cold or restored);
 - DFlash2 rows (the default when a matching drafter is on disk) keep the Qwen3.5 batch's per-row context rings and batched drafter forward, draft a chain of the drafter's best candidates per round (fair share of a 16-position pack) and verify it through the same packed step with the five-layer feature capture;
 - image prompts ride as prompt embeddings + mRoPE positions with a per-row decode offset; explicit cache plans (cache seams) steer the
   row's own APC coordinator (every family); a finished MTP-head row stores its head KV beside the target's for the next turn;

@@ -22,7 +22,8 @@ from yunshu_gateway.model_card_formats import ollama_show, openai_model
 
 def _card(name: str, **kw):
     path = model_dir(name)
-    if not path.exists():
+    # the laptop keeps the tokenizer of some checkpoints and not their weights
+    if not any(path.rglob("*.safetensors")) and not any(path.rglob("*.npz")):
         pytest.skip(f"{path} not available")
     return build_model_card(path, **kw)
 

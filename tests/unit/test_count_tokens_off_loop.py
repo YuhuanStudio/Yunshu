@@ -53,13 +53,13 @@ def test_count_tokens_renders_off_the_event_loop(monkeypatch):
     # convert_messages runs on the event loop (ahead of the render) on both paths —
     # it is the loop-side reference thread.
     loop = {}
-    real_convert = A.convert_messages
+    real_convert = A.convert_off_loop
 
     def spy_convert(*a, **kw):
         loop["ident"] = threading.get_ident()
         return real_convert(*a, **kw)
 
-    monkeypatch.setattr(A, "convert_messages", spy_convert)
+    monkeypatch.setattr(A, "convert_off_loop", spy_convert)
 
     set_engine(engine)
     try:

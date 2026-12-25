@@ -34,6 +34,7 @@ from yunshu_engine.serving.work_scheduler import WorkClass
 from ..auth_guard import actor as _actor
 from ..auth_guard import check_permission as _check_permission
 from ..auth_guard import resolve_owner
+from ..large_body import LargeBodyRoute
 from ..model_guards import wrong_modality_detail
 from ..ownership import may_access
 
@@ -43,7 +44,7 @@ from ._api_common import load_media_engine
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["videos"])
+router = APIRouter(tags=["videos"], route_class=LargeBodyRoute)
 
 DEFAULT_SIZE = "768x448"
 KEEP_FINISHED = 20  # finished videos (and their files) kept; the oldest go first
