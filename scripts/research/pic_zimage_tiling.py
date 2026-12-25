@@ -12,9 +12,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops
-
 from pic_mflux_layer_shots import run_slices
+from PIL import Image, ImageChops
 
 PROMPT = "a red fox sitting in fresh snow, winter forest, photograph"
 WHOLE_UP_TO = 2048
