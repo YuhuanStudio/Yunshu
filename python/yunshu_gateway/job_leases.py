@@ -86,6 +86,7 @@ class LeaseLoop:
         self._reported: set[str] = set()
         self._report_at = 0.0
         self._wake: asyncio.Event | None = None
+        self._due = False
         self._loop: asyncio.AbstractEventLoop | None = None
 
     def start(self) -> asyncio.Task:
@@ -96,7 +97,13 @@ class LeaseLoop:
         registry.add_listener(self.wake)  # an arriving request stops GPU jobs at once
         return asyncio.create_task(self._run(), name="yunshu-job-leases")
 
+    def look_now(self) -> None:
+        """The next look is due: a job has asked, or its client has done something with it."""
+        self._due = True
+        self.wake()
+
     def wake(self) -> None:
+        """A request came or went."""
         if self._loop is not None and self._wake is not None:
             with contextlib.suppress(
                 RuntimeError
@@ -193,7 +200,8 @@ class LeaseLoop:
                 self._protect()
                 looked = time.monotonic()
                 continue
-            if time.monotonic() < left and not PRESENCE.memory_wanted():
+            due, self._due = self._due, False
+            if time.monotonic() < left and not due and not PRESENCE.memory_wanted():
                 # a request came or went: the jobs give way at once; they were measured a moment ago
                 try:
                     await asyncio.to_thread(self.jobs.give_way, self.look())

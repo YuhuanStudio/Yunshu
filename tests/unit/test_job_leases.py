@@ -409,3 +409,27 @@ def test_a_request_stops_the_jobs_and_measures_none(
 
     asyncio.run(main())
     running.stop()
+
+
+def test_a_job_that_asks_does_not_wait_for_the_next_look(running, sleeper):
+    """The route makes the look due; a wake for a request does not (review H121)."""
+
+    async def main():
+        task = running.start()
+        await asyncio.sleep(0.05)
+        running.jobs.ask("first", 1 * GB, sleeper().pid, gpu=False)
+        running.look_now()
+        await asyncio.sleep(0.2)
+        lease = running.jobs.ask("second", 1 * GB, sleeper().pid, gpu=False)
+        running.wake()
+        await asyncio.sleep(0.2)
+        assert lease.state == "queued"
+        running.look_now()
+        began = time.monotonic()
+        while lease.state == "queued":
+            assert time.monotonic() - began < 0.5
+            await asyncio.sleep(0.01)
+        task.cancel()
+
+    asyncio.run(main())
+    running.stop()
