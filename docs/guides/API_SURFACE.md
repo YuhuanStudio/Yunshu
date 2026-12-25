@@ -459,7 +459,7 @@ OpenRouter [models API](https://openrouter.ai/docs/guides/overview/models) and
 Mistral [mistralai 3.14.0 `ModelCapabilities`](https://pypi.org/project/mistralai/3.14.0/); LM Studio
 [REST v0](https://lmstudio.ai/docs/developer/rest/endpoints) and [v1](https://lmstudio.ai/docs/developer/rest/list);
 Ollama [`types/model/capability.go`](https://github.com/ollama/ollama/blob/main/types/model/capability.go).
-Other servers' words for the same thing: LiteLLM `mode` and Yunxin `ModelType` say `tts`, `stt`, `embedding` and
+Other servers' words for the same thing: LiteLLM `mode` and some gateways say `tts`, `stt`, `embedding` and
 `image_generation`; Xinference `model_type` says `LLM`, `image`, `audio`. vLLM and SGLang define no type field.
 
 ### Capability contract (`yunshu.contract`)
