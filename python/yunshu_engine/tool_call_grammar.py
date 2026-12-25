@@ -939,8 +939,10 @@ class ToolCallGuide:
 
     def _consume(self, token: int) -> bool:
         m = cast(Any, self.matcher)
-        if m.is_stopped() and token in self.grammar.eos_ids:
-            return True  # the reply's end after a finished forced call
+        # The reply's end after a finished call: every stop token the mask admits there (``_allow_stop_ids``), though
+        # llguidance consumes only its own. Feeding it would leave the matcher in error for the rest of the reply.
+        if token in self.grammar.eos_ids and m.is_accepting():
+            return True
         if not m.consume_token(token):
             if self.grammar.forced:
                 # a forced call must not become free text: this request fails (the runner reads ``fault``)
