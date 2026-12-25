@@ -38,6 +38,8 @@ does everything:
 ```
 curl -H 'X-Request-Id: job-7' .../v1/chat/completions ...        # start
 curl .../v1/requests/job-7                                        # where is it?
+curl -X PATCH .../v1/requests/job-7 -H 'Content-Type: application/json' \
+     -d '{"class": "background"}'                                 # it can wait; "interactive": wanted now again
 curl -X DELETE .../v1/requests/job-7                              # cancel (POST /v1/cancel {"request_id":"job-7"} works too)
 ```
 
@@ -168,7 +170,8 @@ Generation responses carry `X-Yunshu-Queue-Position` (requests that arrived earl
 flight; 0 = served at once) and `X-Yunshu-Queue-Est-Wait-Ms`. The estimate is a lower bound: the
 prefill still owed by the requests ahead, from their measured prefill speed; it does not guess how
 long they will decode. `GET /v1/requests` and the `queued` / `prefill` / `decode` counters in the
-status endpoint show the same live.
+status endpoint show the same live. `waiting` counts the requests that can wait and stand
+still for others now ([Request classes](REQUEST_CLASSES.md)): they are part of `active`, not of the three, and have no speed.
 
 ### Status endpoint
 

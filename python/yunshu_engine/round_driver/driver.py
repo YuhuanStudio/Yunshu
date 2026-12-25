@@ -42,12 +42,13 @@ the same alone, in any batch, with any draft depth (row-invariant forward).
 from __future__ import annotations
 
 import contextlib
+import copy
 import dataclasses
 import hashlib
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import partial
 from types import SimpleNamespace
@@ -86,7 +87,7 @@ from ..constrained_spec import (
 )
 from ..constraint_eos import GrammarDeadEndError
 from ..kernels import preempt
-from ..memory_admission import metal_oom_refusal
+from ..memory_admission import HalfWrittenError
 from ..prompt_ids import ids_array
 from ..repeat_watch import RepeatWatch
 from ..serving.work_scheduler import (
@@ -106,6 +107,7 @@ from .contracts import (
     window_processed,
 )
 from .layer import language_model
+from .recovery import Recovery, command_failed, device_failure
 from .speech_tap import SpeechTap
 from .stage_profile import RoundProfile
 
@@ -512,6 +514,7 @@ class _Row:
     # until when a chunk that does not fit may wait for evicted bytes on their way out (0: not waiting)
     memory_wait_until: float = 0.0
     memory_wait_extended: bool = False  # it had its one wait past the deadline
+    models_asked_at: float = 0.0  # since when idle models are unloaded for its next chunk (``BatchRunner._models_go_for``)
     # the row ended on a fault event (grammar dead end): it leaves like a finished row, and nothing of its reply is stored
     faulted: bool = False
     # its own processors or constraint raised: the row fails at its next event, the step goes on for the others
@@ -522,6 +525,23 @@ class _Row:
     # the last planned checkpoint, taken inside the prompt's final span (no tail pass): ``span.cut`` does not cut there, the layers
     # record their sequence state at it (``span.rewind_scope``) and ``_store_inline`` stores it. 0: the plan cuts at every checkpoint.
     inline_at: int = 0
+    # after a failed step (``recovery.py``): reply tokens the decode forward runs again, nothing of them is emitted
+    replay: list = field(default_factory=list)
+    replayed: bool = False  # the last round was one of these
+    failures: int = 0  # failed steps since its last new token
+    restarts: int = 0
+    copy_restarts: int = 0  # those for a copy for a cache that failed
+    pauses: int = 0
+    queue_failures: int = 0  # next steps that could not be queued behind its token
+    paused: bool = False
+    paused_at: float = 0.0
+    waiting_since: float = 0.0  # its first pause since its last new token
+    # draws of a stateful sampling key: all, and those whose token is out
+    key_draws: int = 0
+    key_sent: int = 0
+    # taken by a draw whose token is not out yet: a failed step gives them back
+    force_drawn: list = field(default_factory=list)
+    miro_was: Any = None
     kv_quantized: bool = False  # the row joined the decode batch on lossy quantized KV (auto / 2-4 bit): its reply cache is not stored
 
 
@@ -571,23 +591,15 @@ PIPELINE_BLOCKERS = {
     "processors": "logits processors that read the emitted context on the host (a pure mask or bias does not: pipelinable_only)",
     "budget": "the thinking budget counts tokens on the host",
     "sampling": "mirostat: its state (mu) is updated from each token on the host (keyed and random-key draws are pure in the draw index: pipelined)",
+    "failed_step": "a row goes on after a failed step: its next token goes out before anything is queued behind it (or a queued step failed twice in its reply)",
     "penalty": "a drafting, n-gram or generic-layer penalty row: its counts are updated on the host after each token (a plain keyed row counts on the device: ahead_penalty)",
 }
-
-
-def _device_error(exc: BaseException) -> bool:
-    """A GPU failure (timeout, hang, refused allocation): nobody's own fault, and the work queued with it is lost."""
-    return (
-        isinstance(exc, MemoryError)
-        or str(exc).startswith(("[METAL]", "[metal::"))
-        or metal_oom_refusal(exc) is not None
-    )
 
 
 def _row_broke(row: _Row, exc: BaseException) -> None:
     """Record that one row's own code raised. A processor that reads a value evaluates the whole step's graph, so a GPU
     failure (timeout, hang, refused allocation) surfaces there too: that is nobody's own fault and goes up."""
-    if _device_error(exc):
+    if device_failure(exc):
         raise exc
     logger.warning("a request's processor or constraint failed: %r", exc, exc_info=True)
     fallbacks.record("row_code_failed", repr(exc))
@@ -656,8 +668,7 @@ class RoundDriver:
         tree_targets
     )  # the family drafters reach it through the driver they are handed
     copied_rows: frozenset[int] = frozenset()
-    # (error, rows) of a next step that could not be queued, raised when its turn comes (``_decode_step``)
-    _ahead_failure: tuple | None = None
+    _half_written = False  # see ``_writing``
     _one_row_seen = (
         0  # ONE_ROW_HITS at the last idle line (the line reports the burst's hits)
     )
@@ -714,6 +725,14 @@ class RoundDriver:
         # called with a finished row before its K/V goes away (the runner
         # stores the reply's decode cache there)
         self.finish_hook: Any = None
+        # ``(out of memory, a retry failed too)``: frees what the host can spare after a failed step (set by the runner)
+        self.relief: Any = None
+        # the drivers of the model (set by the runner): a failed command concerns the queued work of all
+        self.others: Callable[[], list] | None = None
+        # set by the runner: whether requests that go before every row of this driver are being served; whether the host has
+        # room for a paused row
+        self.yields_to: Callable[[], bool] | None = None
+        self.room_for: Callable[[Any], bool] | None = None
         # beside other rows a slot row's cache is copied out only when this says there is room (None: always)
         self.reply_room: Callable | None = None
         self.model = model
@@ -819,6 +838,13 @@ class RoundDriver:
         ] = {}  # row id -> its head prefill was left queued
         self._deferred_apcs: list = []  # coordinators holding captured, unflushed checkpoints
         self.failed: list = []  # (handle, exception) of rows the last step ended alone
+        self.recovery = Recovery(self)
+        # what the running step has handed out: a failure behind it must not lose it
+        self._emitted: list[Event] = []
+        self._prefill_rows: list = []  # the rows of the running prefill step
+        # positions one decode window may replay: as many as the layer's window rows are certified equal to plain decode
+        # (``max_draft`` is wider: a drafted window is judged token by token, a replayed one is taken as it is)
+        self._replay_width = 1 + drafters.copy_depth if layer.caps.per_token_rows else 1
         self._prefill_open: list | None = (
             None  # the items of a prefill that has not evaluated yet
         )
@@ -950,11 +976,7 @@ class RoundDriver:
                 "sampled_spec"
             )  # a sampled row drafts with the position-keyed sampler
         if ngram:
-            from .ngram import NgramDrafter
-
-            row.ngram = (
-                self.row_drafters.make() if self.row_drafters is not None else None
-            ) or NgramDrafter()
+            row.ngram = self._ngram_drafter()
             st = getattr(req.handle, "stats", None)
             if st is not None:
                 st.spec_mode = row.ngram.mode
@@ -1019,6 +1041,13 @@ class RoundDriver:
             raise
         hit_stages.add("tail", time.perf_counter() - t_tail)
         return row.hit
+
+    def _ngram_drafter(self) -> Any:
+        from .ngram import NgramDrafter
+
+        return (
+            self.row_drafters.make() if self.row_drafters is not None else None
+        ) or NgramDrafter()
 
     # ── APC prefix cache ─────────────────────────────────────────────────
     def _new_coordinator(self, manager: Any):
@@ -1241,6 +1270,7 @@ class RoundDriver:
         # one coordinator per row: its checkpoint plan is request state
         row.apc = self._new_coordinator(self._apc_manager)
         row.apc.media_checkpoint = row.req.embeds is not None or row.req.media
+        row.apc.target_layers = len(row.cache or ())
         if row.req.cache_plan is not None:
             # the policy steers this coordinator's lookup and checkpoint plan (it is per row)
             row.apc.set_request(ids, row.req.cache_plan)
@@ -1268,9 +1298,6 @@ class RoundDriver:
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,
-                target_layers=len(
-                    row.cache or ()
-                ),  # the restored index is judged on these
                 safe_lookup_min=0
                 if keyed
                 else max(0, _apc.media_safe_prefix_min(ids, media) - 1),
@@ -1343,6 +1370,7 @@ class RoundDriver:
         except Exception as exc:
             logger.warning("APC lookup failed; prefilling from scratch", exc_info=True)
             fallbacks.record("apc_lookup_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
             # it served nothing: its hit and matched-token stats are not a hit
             if looked:
                 row.apc.manager.retract_lookup(looked)
@@ -1652,6 +1680,7 @@ class RoundDriver:
         except Exception as exc:
             logger.warning("reference checkpoint failed", exc_info=True)
             fallbacks.record("reference_checkpoint_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
             return
         logger.info(
             "round driver: reference checkpoint %s (%d tokens, %s)",
@@ -1702,6 +1731,7 @@ class RoundDriver:
         except Exception as exc:
             logger.warning("restore point republish failed", exc_info=True)
             fallbacks.record("restore_republish_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
             return
         logger.info(
             "round driver: restore point of a standing resume %s (%d tokens, no copy)",
@@ -1842,6 +1872,7 @@ class RoundDriver:
                 engagement.count("apc_store_dropped_store_failed")
                 logger.warning("APC checkpoint store failed", exc_info=True)
                 fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
+                self.recovery.saw(exc)
             return
         # A row captures its checkpoint as lazy detached arrays and the copy is evaluated by
         # flush_checkpoints after ITS first token is out -- per row (SPEC-65b Q2). The old
@@ -1902,6 +1933,7 @@ class RoundDriver:
         except Exception as exc:
             engagement.count("apc_store_dropped_store_failed")
             fallbacks.record("apc_store_failed", lambda exc=exc: repr(exc))
+            self.recovery.saw(exc)
             logger.warning("APC checkpoint store failed", exc_info=True)
         finally:
             if defer:
@@ -2033,17 +2065,25 @@ class RoundDriver:
                 )
 
     def _flush_pending(self, pending: list) -> None:
+        failure: Exception | None = None
         for apc in pending:
             try:
                 apc.flush_deferred_checkpoints()
             except Exception as exc:
                 logger.warning("APC deferred checkpoint flush failed", exc_info=True)
                 fallbacks.record("apc_flush_failed", lambda exc=exc: repr(exc))
+                if failure is None or not command_failed(failure):
+                    failure = exc
+        if failure is not None:
+            self.recovery.saw(failure)
 
     def remove(self, handle: Any, *, failed: bool = False) -> None:
         """Take a row out of the batch. ``failed``: its step raised, so its buffers are not trustworthy (the failed
         command may have been the copy of them): nothing of it is stored, and an adopted tip is dropped."""
         gone = [r for r in self.rows if r.req.handle is handle]
+        gone += self.recovery.drop(handle)
+        if self.recovery.late is not None and command_failed(self.recovery.late):
+            failed = True  # known since the last step: its buffers may be part of it
         if failed:
             for r in gone:
                 r.reference_point = r.adopted_point = r.restore_point = None
@@ -2074,6 +2114,7 @@ class RoundDriver:
                 apc.discard_deferred_checkpoints()
                 self._deferred_apcs.remove(apc)
         self.rows = [r for r in self.rows if r.req.handle is not handle]
+        self.recovery.forget_late()
         # a row cancelled after its first token but before it joined the decode batch must not stay queued to join it
         self._pending_join = [
             r for r in self._pending_join if r.req.handle is not handle
@@ -2082,9 +2123,91 @@ class RoundDriver:
         if self.dflash is not None:
             self.dflash.leave(gone)
 
+    def moving_bytes(self, handle: Any) -> int:
+        """The memory :meth:`hand_over` needs for this row beside what it holds."""
+        return sum(
+            int(self.batch.moving_bytes(r)) for r in self.rows if r.req.handle is handle
+        )
+
+    def settle(self) -> list[Event]:
+        """Between two steps: read out what is queued on the device, so that a row may leave or come. Hand the tokens out before
+        anything else is done with the rows. A failure in it is a failed step."""
+
+        def work() -> list[Event]:
+            events = (
+                self._settle_ahead()
+                if any(r.ahead is not None for r in self.rows)
+                else []
+            )
+            self._finish_join()
+            return events
+
+        return self._guarded(work)
+
+    def hand_over(self, handle: Any, to: RoundDriver) -> bool:
+        """A row goes on in ``to``, another driver of the same model, exactly where it is: in its prompt or in its reply. Both
+        drivers have been settled. False: not now, a failure noted meanwhile comes first. A move that fails leaves the row
+        paused in ``to``, without device state (one that cannot start again is gone), and raises."""
+        if self.recovery.move(handle, to.recovery):
+            return True
+        row = next(r for r in self.rows if r.req.handle is handle)
+        if row.apc is not None:
+            self.flush_checkpoints([row.apc])
+        if self.recovery.late is not None or to.recovery.late is not None:
+            return False
+        try:
+            with self._writing(), to._writing():
+                if row.hslot is not None and self.head is not None:
+                    self.head.hand_over(row, to.head)
+                    if row.hslot is None:
+                        # the head lagged behind the reply: the row goes on without drafts
+                        row.drafting, row.draft_dev, row.nd = False, None, 0
+                        fallbacks.record(
+                            "hand_over_without_head", "head state incomplete"
+                        )
+                self.batch.hand_over(row, to.batch)
+                self._part_with(row, to)
+                mx.eval(*to.live_kv_arrays())
+        except Exception:
+            for driver in (self, to):
+                driver._drop_state(row)
+            if not to.recovery.take_in(row):
+                to._release([row])
+            raise
+        engagement.count("row_hand_over")
+        return True
+
+    def _part_with(self, row: _Row, to: RoundDriver) -> None:
+        if self.copy_rows is not None:
+            self.copy_rows.drop([row])  # read anew from the row's own tokens
+        self.rows = [r for r in self.rows if r is not row]
+        to.rows.append(row)
+        if (lazy := self._lazy_ids.pop(id(row), None)) is not None:
+            to._lazy_ids[id(row)] = lazy
+        if self.recovery.trying is row:
+            self.recovery.trying = None
+
+    def _drop_state(self, row: _Row) -> None:
+        """Everything this driver keeps for ``row``, wherever a move that failed has left it."""
+        self.rows = [r for r in self.rows if r is not row]
+        self._lazy_ids.pop(id(row), None)
+        if any(r is row for r in self.batch.rows):
+            self.batch.leave([row])
+        if self.head is not None and any(r is row for r in self.head.rows):
+            self.head.leave([row])
+        if self.dflash is not None:
+            self.dflash.leave([row])
+        if self.copy_rows is not None:
+            self.copy_rows.drop([row])
+        if self.recovery.trying is row:
+            self.recovery.trying = None
+        self._clean_empty_set()
+
     def _release(self, gone: list[_Row]) -> None:
         """Drop rows' slots in the decode batch and the head's."""
         if gone:
+            # a paused row may go on in the place of each that held one
+            self.recovery.room += sum(not getattr(r, "paused", False) for r in gone)
             from .. import gpu_window
 
             gpu_window.boundary("request_end")
@@ -2148,6 +2271,7 @@ class RoundDriver:
                             "APC: the adopted tip could not be put back", exc_info=True
                         )
                         fallbacks.record("apc_adopted_tip_unprotected", repr(exc))
+                        self.recovery.saw(exc)
                     r.cache = r.reference_point = None
                     continue
                 r.adopted_point = None
@@ -2164,6 +2288,7 @@ class RoundDriver:
                             exc_info=True,
                         )
                         fallbacks.record("apc_reference_unstored", repr(exc))
+                        self.recovery.saw(exc)
                     r.cache = r.reference_point = None
                 else:
                     r.reference_point = None
@@ -2179,15 +2304,13 @@ class RoundDriver:
             from ..kernels import buffer_cache
 
             buffer_cache.offer_restore_buffers(gone[0].cache)
-        failure = self._ahead_failure
-        if failure is not None and not any(r in self.rows for r in failure[1]):
-            self._ahead_failure = None  # its rows are gone: nothing holds their caches until the next step
         if any(r.slot is not None for r in gone):
             self.batch.leave([r for r in gone if r.slot is not None])
         if self.head is not None and any(r.hslot is not None for r in gone):
             self.head.leave([r for r in gone if r.hslot is not None])
         if self.copy_rows is not None:
             self.copy_rows.drop(gone)
+        self._clean_empty_set()
 
     def _reply_bytes(self, row: _Row) -> int:
         """Bytes a copy of the row's K/V takes: its share of the shared slots, or its own buffers."""
@@ -2196,31 +2319,21 @@ class RoundDriver:
             return int(slots.slot_bytes() * row.n // max(1, slots.cap))
         return sum(int(a.nbytes) for a in cache_buffers(row.cache or []))
 
-    def _copy_failed(self, exc: Exception) -> bool:
-        """A reply's copy or store failed while rows that stay have their next step queued: a device failure there is
-        theirs too (its tokens would look evaluated), so it is raised at that step's turn, as a step that could not be
-        queued is. True when it is such a failure."""
-        if not (self.rows and _device_error(exc)):
-            return False
-        if self._ahead_failure is None:
-            self._ahead_failure = (exc, list(self.rows))
-        return True
-
     def _store_reply(self, row: _Row, alone: bool) -> bool:
         """Hand a finished row's K/V to the runner's reply store (``finish_hook``), beside rows that go on decoding
         too: without it their next turn resumes from the last prompt checkpoint. A row in shared slots has its own
         caches (and its head's) copied out first; beside other rows that copy is made only for a reply the store
-        takes and that the memory gate has room for (``reply_room``)."""
+        takes and that the memory gate has room for (``reply_room``). True: the device refused, nothing more is copied."""
         wanted = (
             row.apc is not None
             and row.req.use_apc
             and row.req.cache_store
             and len(row.context) > len(row.req.ids)
         )
-        # a state no key can vouch for is never stored: a window that could not be undone (``broken``), or a next
-        # step that failed to queue (a recurrent state has no offset to roll back or to check)
-        failure = self._ahead_failure
-        if row.broken or (failure is not None and row in failure[1]):
+        # a state no key can vouch for is never stored: a window that could not be undone. The rows of a failed step do not
+        # come here with a cache (``recovery.py``)
+        # nor of one whose next step could not be queued
+        if row.broken or self.recovery.late is not None:
             return False
         if not alone and not (
             wanted
@@ -2251,7 +2364,8 @@ class RoundDriver:
                 logger.warning("decode cache cut-out failed", exc_info=True)
                 fallbacks.record("decode_cutout_failed", lambda exc=exc: repr(exc))
                 row.cache = None
-                if self._copy_failed(exc):
+                self.recovery.saw(exc)
+                if device_failure(exc):
                     return True
         if not row.cache:
             return False
@@ -2262,7 +2376,8 @@ class RoundDriver:
         except Exception as exc:
             logger.warning("decode cache store failed", exc_info=True)
             fallbacks.record("decode_store_failed", lambda exc=exc: repr(exc))
-            return self._copy_failed(exc)
+            self.recovery.saw(exc)
+            return device_failure(exc)
         if held:
             if not alone:
                 engagement.count("reply_cache_beside_rows")
@@ -2270,7 +2385,7 @@ class RoundDriver:
         return False
 
     def busy(self) -> bool:
-        return bool(self.rows)
+        return bool(self.rows or self.recovery.paused)
 
     def live_kv_arrays(self) -> list:
         """The device arrays the rows hold right now, each once: the decode batch's own (slot buffers, GDN / conv state, drafter
@@ -2342,10 +2457,12 @@ class RoundDriver:
             # mirostat replaces the truncating filters (llama.cpp): only the temperature scaling reaches it
             from ..sampler_extras import mirostat_draw
 
+            row.miro_was = copy.deepcopy(row.miro)
             return mirostat_draw(row.miro, logprobs * (1 / p.temperature))
         x = keyed_sampling.filter_logprobs(logprobs, p)
         if row.key is not None:
             row.key, sub = mx.random.split(row.key)
+            row.key_draws += 1
             return mx.random.categorical(x, key=sub)
         return mx.random.categorical(x)
 
@@ -2392,6 +2509,10 @@ class RoundDriver:
         draws: list[tuple[Item, Any, Any]] = []
         for it, off, n in outs:
             row = it.row
+            if row.replay:
+                # its tokens are known, and its grammar and processors are past them
+                draws.append((it, mx.array(row.replay[:n], dtype=mx.int32), None))
+                continue
             req = row.req
             host = None  # the window's tokens (root first) on the host, when a row needs them
             if it.kind == "d" and (row.generic or req.guide is not None):
@@ -2505,7 +2626,7 @@ class RoundDriver:
                     x = draw_logits(lg[off : off + 1])
                     report = _report(req, _report_lp(req, row_logprobs(x), x), token)
                 draws.append((it, token, report))
-                row.force = row.force[1:]
+                row.force_drawn, row.force = row.force[:1], row.force[1:]
                 continue
             if (
                 req.sampling is None
@@ -2554,6 +2675,44 @@ class RoundDriver:
         return draws
 
     # ── one step ─────────────────────────────────────────────────────────
+    @contextlib.contextmanager
+    def _writing(self) -> Iterator[None]:
+        """Rows are being written into the shared set (the batch, the head) by the code inside, up to the evaluation that
+        settles it. If anything raises, nothing of the set is used any more (``_clean_set``): a row may be in it with half
+        its layers, and a write that failed was made into the buffers of the rows beside it. Where every row has its own
+        caches the others are not touched: the row alone is out."""
+        try:
+            yield
+        except BaseException:
+            self._half_written = self._half_written or any(
+                part is not None and part.shared_buffers
+                for part in (self.batch, self.head)
+            )
+            raise
+
+    def _clean_set(self) -> None:
+        """Before anything reads the set: one that was left half written starts empty. Its rows start again from their
+        tokens; the failure was not theirs."""
+        if not self._half_written:
+            return
+        if self.batch.rows:
+            if self.recovery.late is None:
+                late = HalfWrittenError("a row that was to join these left their K/V half written")  # fmt: skip
+                self.recovery.late = self.recovery.heard = late
+            return  # ``Recovery._clear`` empties it
+        self._empty_set()
+
+    def _clean_empty_set(self) -> None:
+        """What is half written in a set without rows holds its memory for nobody."""
+        if self._half_written and not self.batch.rows:
+            self._empty_set()
+
+    def _empty_set(self) -> None:
+        self.batch.reset()
+        if self.head is not None:
+            self.head.reset()
+        self._half_written = False
+
     def _finish_join(self) -> None:
         """Move rows whose prompt finished into the decode batch (deferred from the prefill
         step so their first token is not delayed by it)."""
@@ -2573,18 +2732,19 @@ class RoundDriver:
             if r.restore_point is not None
             or (r.reference_point is not None and r.reference_point[4] == "join")
         ]
-        self.batch.join(live)
-        arrays = list(self.batch.arrays())
-        ready = [r for r in live if r.drafting] if self.head is not None else []
-        if ready:
-            self.head.join(ready)
-            arrays += self.head.slots.arrays()
-            # The first draft waits for the next decode step: the row's first token is out
-            # already, and drafting (a chain of head forwards) would only delay it.
-            for r in ready:
-                r.head_state = heads[id(r)]
-                arrays.append(r.head_state)
-        mx.eval(*arrays)
+        with self._writing():
+            self.batch.join(live)
+            arrays = list(self.batch.arrays())
+            ready = [r for r in live if r.drafting] if self.head is not None else []
+            if ready:
+                self.head.join(ready)
+                arrays += self.head.slots.arrays()
+                # The first draft waits for the next decode step: the row's first token is out
+                # already, and drafting (a chain of head forwards) would only delay it.
+                for r in ready:
+                    r.head_state = heads[id(r)]
+                    arrays.append(r.head_state)
+            mx.eval(*arrays)
         for r, caches in points:
             if r.cache is None and r.mtp_cache is None:  # both copied into slots
                 self._republish_restore(r, caches)
@@ -2602,7 +2762,17 @@ class RoundDriver:
 
     def step(self) -> list[Event]:
         stall_reporter.beat()
-        self.failed = []
+
+        def work() -> list[Event]:
+            self.recovery.resume()
+            return self._step_impl()
+
+        return self._guarded(work)
+
+    def _guarded(self, work: Callable[[], list[Event]]) -> list[Event]:
+        """Run ``work`` as a step: a device failure in it, or one noted since the last step, brings the rows back
+        (``recovery.py``)."""
+        self.failed, self._emitted, self._prefill_rows = [], [], []
         for row in [r for r in self.rows if r.broken]:
             # a failed window could not be undone (the decode set's mark): it must not be stepped again
             self.remove(row.req.handle, failed=True)
@@ -2613,8 +2783,15 @@ class RoundDriver:
                 )
             )
         try:
-            return self._step_impl()
+            self.recovery.inside = True
+            self._clean_set()
+            self.recovery.raise_late()  # of work since the last step
+            return work()
+        except Exception as exc:
+            return self.recovery.recover(exc, self._emitted)
         finally:
+            self.recovery.inside = False
+            self.recovery.forget_late()
             self.layer.clear_verify_state()  # the layer's verify kernels' per-forward tables (no leak per step)
 
     def _step_impl(self) -> list[Event]:
@@ -2980,6 +3157,7 @@ class RoundDriver:
                 logger.debug("round driver replay store failed", exc_info=True)
                 fallbacks.record("replay_store_failed", lambda exc=exc: repr(exc))
                 replay.clear()
+                self.recovery.saw(exc)
 
     def _ckpt_inline(self, row: _Row) -> bool:
         """A checkpoint inside a streamed prefill step does not end the step: the layer-major pass snapshots each
@@ -3095,6 +3273,10 @@ class RoundDriver:
                 waiting.remove(r)
                 if exc is CHUNK_WAIT:
                     continue  # asked again next step; the row keeps its cache and the others go on
+                if r.generated:
+                    # it reads its prompt again after a failed step and has already answered
+                    self.recovery.hold(r, str(exc))
+                    continue
                 self.remove(r.req.handle)  # its cache is healthy: kept as far as it got
                 self.failed.append((r.req.handle, exc))
         if gate is not None and not waiting:
@@ -3108,8 +3290,10 @@ class RoundDriver:
             return self._prefill_step(waiting, decoding)
         except Exception as exc:
             items, self._prefill_open = self._prefill_open, None
-            if not items:
-                raise
+            if not items or (
+                device_failure(exc) and any(it.row.generated for it in items)
+            ):
+                raise  # a row that already answers is in it: it is brought back, not ended
             logger.error(
                 "prefill step failed; ending only its %d row(s)",
                 len({id(it.row) for it in items}),
@@ -3119,15 +3303,16 @@ class RoundDriver:
             exc.__traceback__ = None  # its frames hold the step's arrays
             handles = list({id(it.row): it.row.req.handle for it in items}.values())
             del items
+            self._prefill_rows = []
             for handle in handles:
                 self.remove(handle, failed=True)
+            self.failed += [(handle, exc) for handle in handles]
             # a second failed command of this step surfaces here, not in the survivors' next decode step
             with contextlib.suppress(Exception):
                 mx.synchronize()
             mx.clear_cache()
             if self.rows:
                 mx.eval(*self.live_kv_arrays())  # raises: the survivors are not intact
-            self.failed += [(handle, exc) for handle in handles]
             return []
 
     def _prefill_step(self, waiting: list[_Row], decoding: bool) -> list[Event]:
@@ -3194,6 +3379,7 @@ class RoundDriver:
         if not items:
             return []
         self._prefill_open = items
+        self._prefill_rows = list({id(it.row): it.row for it in items}.values())
         tm = fn_ttft.Timer()
         tm.segs = len(items)
         span_t: list[float] = [time.perf_counter()]
@@ -3527,6 +3713,9 @@ class RoundDriver:
             "batch": len(self.batch.rows) != len(rows),
             "ngram": any(r.ngram is not None for r in rows),
             "force": any(r.force for r in rows),
+            "failed_step": any(
+                r.replay or r.failures or r.queue_failures > 1 for r in rows
+            ),
             "guide": any(r.req.guide is not None for r in rows),
             "processors": any(
                 r.req.processors
@@ -3651,11 +3840,6 @@ class RoundDriver:
     def _decode_step(self) -> list[Event]:
         # Pipelining is decided HERE, once, for every layer kind and batch type, before any layer-specific step (a DFlash
         # batch included): a step that does not pipeline logs and counts its blocker (``_pipeline_ok``), never silently.
-        failure, self._ahead_failure = self._ahead_failure, None
-        if failure is not None and any(r in self.rows for r in failure[1]):
-            raise failure[
-                0
-            ]  # the next step could not be queued: it fails now, at its token's turn
         if self.dflash is not None and hasattr(self.dflash, "wants_plain"):
             # a lane that can take the plain step for this round (every row's source is plain) hands it to the driver's pipelined path
             self.dflash.plain_now = False
@@ -3723,13 +3907,19 @@ class RoundDriver:
             # the device, so this step's graph is built while the chain runs.
             lens, parts, used_drafts, wins = [], [], [], []
             for r in rows:
-                forced = self._forced_window(
-                    r, MAX_DECODE_TOKENS
-                ) or self._ngram_window(r)
+                if r.replay:
+                    r.draft_dev, r.nd = None, 0  # the head's own drafts are not asked
+                    forced = self._forced_window(r, self._replay_width)
+                else:
+                    forced = self._forced_window(
+                        r, MAX_DECODE_TOKENS
+                    ) or self._ngram_window(r)
                 if forced:
                     r.draft_dev = mx.array(forced, dtype=mx.int32)
                     r.nd = len(forced)
-                use = r.nd if r.draft_dev is not None and not r.force else 0
+                use = (
+                    r.nd if r.draft_dev is not None and (r.replay or not r.force) else 0
+                )
                 parts.append(mx.array([r.pending], dtype=mx.int32))
                 if use:
                     parts.append(r.draft_dev)
@@ -3796,15 +3986,19 @@ class RoundDriver:
         if plain:
             try:
                 self._queue_ahead(rows, draws)
-            except (
-                Exception
-            ) as exc:  # this step's tokens are drawn: they go out first (B-533)
-                fallbacks.record("queued_step_failed", repr(exc))
+            except Exception as exc:
+                for r in rows:
+                    r.queue_failures += 1
+                if device_failure(exc):
+                    raise  # the draws may be part of what failed
+                # an error of our own code: what is drawn is good and goes out, the next step raises the error
                 self.batch.abort()
                 self._open = False
                 for r in rows:
                     r.ahead = r.ahead_extra = None
-                self._ahead_failure = (exc, rows)
+                logger.error("the next step could not be queued", exc_info=True)
+                exc.__traceback__ = None
+                self.recovery.late = exc
             gpu_window.mark("plain.readback")
             # the tokens themselves, no new graph node: a concatenate or astype here would be queued behind
             # the next step's forward and the read would wait for it
@@ -3854,7 +4048,7 @@ class RoundDriver:
                     self.stop_tokens,
                 ).path
             )
-            if len(window) > 1:
+            if len(window) > 1 and not row.replay:
                 self._observe(row, len(window) - 1, keep - 1)
                 if row.ngram is not None and not row.copy_run:
                     row.ngram.observe(len(window) - 1, keep - 1)
@@ -3933,6 +4127,8 @@ class RoundDriver:
         tokens, so a boundary can only be the final draw. Thinking-budget rows stay
         serial. Generic window rounding remains opt-in with the existing False default.
         """
+        if row.replay:
+            return cast(list[int], row.replay[: min(width, len(row.replay)) - 1])
         req = row.req
         if (
             not settings.get("YUNSHU_JUMP_FORWARD")
@@ -4037,6 +4233,30 @@ class RoundDriver:
         out.append(Event(row.req.handle, token, fault=error))
 
     def _emit(self, row: _Row, committed: list[int], extra, out: list) -> int:
+        """``_emit_row``, or for a row that runs its reply tokens again after a failed step: go past them."""
+        if row.replay:
+            n = len(committed)
+            row.pending, row.replay = row.replay[n - 1], row.replay[n:]
+            row.drafts, row.draft_dev, row.nd = [], None, 0
+            row.replayed = True
+            return n
+        if extra is not None:
+            mx.eval(
+                extra
+            )  # a report that cannot be evaluated must not fail in the middle of a token
+        row.force_drawn, row.miro_was = [], None
+        # the draw of a queued next step is not out with this token
+        row.key_sent = row.key_draws - (row.ahead is not None)
+        mark = len(out)
+        try:
+            return self._emit_row(row, committed, extra, out)
+        finally:
+            if len(out) > mark:
+                self._emitted += out[mark:]
+                row.replayed = False
+                self.recovery.sent(row)
+
+    def _emit_row(self, row: _Row, committed: list[int], extra, out: list) -> int:
         """Emit ``committed`` in order until a stop, the length limit or the
         thinking budget cuts it; returns how many tokens were kept."""
 

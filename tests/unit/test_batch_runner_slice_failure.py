@@ -50,7 +50,12 @@ def test_slice_failure_finishes_cancelled_jobs_popped_before_the_failure():
     (a consumer waiting on its output must not hang)."""
     runner = object.__new__(BatchRunner)
     runner._lock = threading.Lock()
-    stopped = [SimpleNamespace(driver=None, name=n, stopped=True) for n in ("x", "y")]
+    stopped = [
+        SimpleNamespace(
+            driver=None, name=n, stopped=True, cancel_event=None, priority=0
+        )
+        for n in ("x", "y")
+    ]
     runner._pending = list(stopped)
     runner._driving = True
     runner._driver_jobs = {}

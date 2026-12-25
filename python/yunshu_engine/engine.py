@@ -182,14 +182,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             lambda: getattr(self.__dict__.get("_hooks"), "family", None),
         )
 
-        # MultimodalPipelineCoordinator — unified 7-stage pipeline
-        from .staged_pipeline import (
-            MultimodalPipelineCoordinator,
-        )
-
-        self._pipeline = MultimodalPipelineCoordinator()
-        self._register_pipeline_processors()
-
     @property
     def model_name(self) -> str:
         return (
@@ -218,52 +210,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     @property
     def has_vision(self) -> bool:
         return self._has_vision
-
-    def _register_pipeline_processors(self) -> None:
-        """Register VLM-specific processors into MultimodalPipelineCoordinator."""
-        from .staged_pipeline import PipelineStage
-
-        def _text_preprocess(inputs, config):
-            data = inputs.get("request") if isinstance(inputs, dict) else inputs
-            if data is None:
-                return inputs
-            messages = data.params.get("messages", [])
-            text = data.text
-            if not text and messages:
-                for msg in reversed(messages):
-                    content = msg.get("content", "")
-                    if isinstance(content, str) and content.strip():
-                        text = content
-                        break
-            return {"text": text, "messages": messages}
-
-        def _image_preprocess(inputs, config):
-            data = inputs.get("request") if isinstance(inputs, dict) else inputs
-            if data is None or not data.images:
-                return None
-            return {"image_paths": data.images}
-
-        def _audio_preprocess(inputs, config):
-            data = inputs.get("request") if isinstance(inputs, dict) else inputs
-            if data is None or not data.audio:
-                return None
-            return {"audio_paths": data.audio}
-
-        self._pipeline.register_processor(
-            PipelineStage.TEXT_PREPROCESS,
-            "text",
-            _text_preprocess,
-        )
-        self._pipeline.register_processor(
-            PipelineStage.IMAGE_PREPROCESS,
-            "image",
-            _image_preprocess,
-        )
-        self._pipeline.register_processor(
-            PipelineStage.AUDIO_PREPROCESS,
-            "audio",
-            _audio_preprocess,
-        )
 
     _estream_resident = 0.0  # resident share of routed experts for this load (0: all resident), set by load()
 
@@ -2528,22 +2474,6 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 bank.load_adapter,
                 adapter_id,
             )
-
-    def _track_pipeline(self, kwargs, messages, image_paths, audio_paths) -> None:
-        try:
-            from .staged_pipeline import PipelineRequest
-
-            self._pipeline.process(
-                PipelineRequest(
-                    request_id=kwargs.get("request_id", ""),
-                    model_id=self.model_name,
-                    images=image_paths or None,
-                    audio=audio_paths or None,
-                    params={"messages": messages},
-                )
-            )
-        except Exception:
-            logger.debug("pipeline tracking failed", exc_info=True)
 
     def _check_request_supported(
         self, image_paths, audio_paths, kwargs, videos=None

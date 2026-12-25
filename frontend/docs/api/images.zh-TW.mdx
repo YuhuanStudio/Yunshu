@@ -62,7 +62,7 @@ description: OpenAI 風格的本機圖像生成、編輯與變體端點，以及
 
 ## 編輯與變體
 
-`POST /v1/images/edits` 與 `POST /v1/images/variations` 可以接收 `multipart/form-data`（OpenAI SDK 的送法：`image` 檔案加文字欄位），也可以接收含 base64 `image` 的 JSON。只會讀取第一個 `image` 檔案；`mask` 與其他檔案會被忽略。圖片超過 25 MB 會回傳 `413`。
+`POST /v1/images/edits` 與 `POST /v1/images/variations` 可以接收 `multipart/form-data`（OpenAI SDK 的送法：`image` 檔案加文字欄位），也可以接收含 base64 `image` 的 JSON。只會讀取第一個 `image` 檔案；`mask` 見下表；其他檔案是參考圖（能接受的模型才用）。圖片超過 25 MB 會回傳 `413`。
 
 | 參數 | 型別 | 必填 | 說明 | 狀態 |
 | --- | --- | --- | --- | --- |
@@ -74,9 +74,9 @@ description: OpenAI 風格的本機圖像生成、編輯與變體端點，以及
 | `response_format` | string | 否 | `b64_json`（預設）或 `url`（data URI，不含 `b64_json`）。 | 支援 |
 | `num_inference_steps`、`seed` | | 否 | 同圖像生成。 | 擴充 |
 | `denoise_strength` | number | 否 | 0 到 1。決定結果可偏離來源圖多遠：編輯預設 0.8，變體預設 0.45。 | 擴充 |
-| `mask` | file | 否 | 局部重繪遮罩。 | 接受但忽略 |
+| `mask` | file 或 base64 字串 | 否 | 僅限 edits。與 `image` 同尺寸的 PNG，透明區域依 prompt 重畫，其餘保留。不支援 inpaint 的模型回 `400`。 | 支援 |
 
-編輯是圖生圖：以來源圖片為起點，由 `denoise_strength` 決定結果可以偏離來源多少。這兩個路由沒有以遮罩為基礎的局部重繪。
+沒有 `mask` 的 edits 是圖生圖：以原圖為起點，`denoise_strength` 決定結果可以偏離多少。有 `mask` 時只改透明區域（`denoise_strength` 預設 1）。不使用 guidance 的模型收到 `negative_prompt` 或 `guidance_scale` 回 `400`。
 
 ## OCR
 
@@ -198,7 +198,7 @@ fs.writeFileSync("out.png", Buffer.from(img.data[0].b64_json!, "base64"));
 | --- | --- |
 | 文生圖，`b64_json` 與 data URI 形式的 `url` | <Support status="supported">支援</Support> |
 | 串流進度與預覽 | <Support status="extension">Yunshu 擴充</Support> |
-| 圖像編輯與變體（圖生圖） | <Support status="partial">沒有遮罩局部重繪</Support> |
+| 圖像編輯與變體（圖生圖） | <Support status="supported">支援（含遮罩重繪）</Support> |
 | 代管的 `url` 連結 | <Support status="unsupported">僅提供 data URI</Support> |
 | 控制圖引導 | <Support status="extension">Yunshu 擴充</Support> |
 | `gpt-image-1` 選項（`quality`、`background`、`output_format`） | <Support status="unsupported">被忽略</Support> |

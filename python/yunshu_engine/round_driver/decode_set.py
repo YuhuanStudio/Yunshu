@@ -27,6 +27,11 @@ class DecodeSet:
     # True only for the packed Qwen3.5 slot set: its rows decode in shared slot buffers, joining copies the prefill caches into
     # them (the row's own buffers are then free to keep) and a finished row needs ``cut_out`` before its reply is stored
     packed_slot_rows: bool = False
+    # True where the rows' K/V lies in buffers all rows of the set share (``Slots``): a write for one that fails half way
+    # may have spoiled those of the others. False: each row has its own caches
+    shared_buffers: bool = False
+    # the dicts keyed by ``id(row)`` a row takes along when it goes on in another set (``hand_over``)
+    ROW_STATE: tuple[str, ...] = ()
 
     def _admit(self, row: Any) -> None:
         """Add ``row`` to the decode order; the row's slot is its own id (its caches stay on the row)."""
@@ -77,6 +82,10 @@ class DecodeSet:
         """Drop rows that finished or were cancelled."""
         self.close_windows(gone)
         self._drop(gone)
+
+    def reset(self) -> None:
+        """Every row out and nothing kept, also of rows whose join failed half way (they are not in ``rows`` yet)."""
+        self.leave(list(self.rows))
 
     # -- open windows (blocks/speculative.WindowTransaction) ----------------------------------------------------
 
@@ -129,6 +138,33 @@ class DecodeSet:
     def cut_out(self, row: Any) -> None:
         """Give ``row`` its own cache back before it leaves. Rows that keep their own caches have nothing
         to give back; a set that holds rows in shared buffers overrides this."""
+
+    def hand_over(self, row: Any, to: DecodeSet) -> None:
+        """``row`` goes on in ``to``, a set of the same kind over the same model, at the position it is at: with its K/V,
+        its recurrent state and what its drafter knows. No forward of it is open."""
+        state = {
+            name: getattr(self, name).pop(id(row))
+            for name in self.ROW_STATE
+            if id(row) in getattr(self, name)
+        }
+        if row.slot is not None:
+            self.cut_out(row)
+            self.leave([row])
+            to.take(row)
+        for name, value in state.items():
+            getattr(to, name)[id(row)] = value
+
+    def take(self, row: Any) -> None:
+        """Admit a row another set has decoded: its caches are as a set of this kind keeps them."""
+        self._admit(row)
+
+    def moving_bytes(self, row: Any) -> int:
+        """The memory a hand-over of ``row`` needs beside what it holds: none where the row owns its caches."""
+        return 0
+
+    def _slot_moving_bytes(self, row: Any) -> int:
+        """For a set with shared slots: the copy cut out of them, and the slot it is written to."""
+        return 0 if row.slot is None else 2 * int(self.slots.slot_bytes())
 
     def abort(self) -> None:
         """A failed forward: undo every open window (``abort_window`` per row)."""

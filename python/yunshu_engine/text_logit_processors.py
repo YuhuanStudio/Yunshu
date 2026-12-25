@@ -140,6 +140,12 @@ class GeneratedTokenPenalty:
             return cnt
         return cnt.at[mx.array(ids, dtype=mx.int32)].add(1.0)
 
+    def restart(self, fed) -> None:
+        """Count ``fed`` alone, anew: the counts of a failed step cannot be trusted (``round_driver/recovery.py``)."""
+        self._cnt = None
+        if self._vocab >= 0:
+            self._cnt = self._add(self._counts(self._vocab), [int(t) for t in fed])
+
     def _apply(self, cnt: mx.array, logits: mx.array) -> mx.array:
         dt = logits.dtype
         if self.fp != 0.0:

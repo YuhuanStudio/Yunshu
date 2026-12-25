@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Preserve oMLX projection routing during Qwen Lightning MTP verification."""
 
-import sys
 from functools import wraps
 
 import mlx.nn as nn
-from mlx_vlm.speculative.ops import linear as verify_linear
 
 from yunshu_engine.kernels.patching import PatchSet
 from yunshu_engine.kernels import install_registry
@@ -25,30 +23,47 @@ def _routes_quantized_linear() -> bool:
 
 
 def apply():
-    original = verify_linear._use_target_verify_dense
-    if getattr(original, "_omlx_mtp_batch_linear", False):
-        return
+    """Route the Qwen3.5 verifier's projections. The route is the Qwen3.5 class's own: the Qwen4 verifier inherits
+    that class (and so resolves its module's names), and the shared ``mlx_vlm.speculative.ops.linear`` is every
+    model's. A route changed for either changed the arithmetic of whatever else the process served (two Flash-Next
+    or Qwen4 rows side by side answered differently once a Qwen3.5 model had been loaded)."""
+    from mlx_vlm.models.qwen3_5.speculative_verifier import (
+        Qwen3_5BatchInvariantForward as cls,
+    )
 
-    @wraps(original)
-    def use_verify_dense(linear, x):
-        if x.ndim == 3 and (
+    if getattr(cls._linear, "_omlx_mtp_batch_linear", False):
+        return
+    original_linear = cls._linear
+    original_linears = cls._linears
+    original_quantized = cls.quantized_linear
+
+    def route(linear, x) -> bool:
+        return x.ndim == 3 and (
             x.shape[0] > 1
             or (_routes_quantized_linear() and isinstance(linear, nn.QuantizedLinear))
-        ):
-            return False
-        return original(linear, x)
+        )
 
-    original_linears = verify_linear._target_verify_linears
-    original_quantized = verify_linear._target_verify_quantized_linear
+    @wraps(original_linear)
+    def _linear(self, linear, x):
+        if type(self) is cls and route(linear, x):
+            return linear(x)
+        return original_linear(self, linear, x)
 
     @wraps(original_quantized)
-    def target_verify_quantized(linear, x):
-        if _routes_quantized_linear() and x.ndim == 3 and x.shape[1] > 1:
+    def quantized_linear(self, linear, x):
+        if (
+            type(self) is cls
+            and _routes_quantized_linear()
+            and x.ndim == 3
+            and x.shape[1] > 1
+        ):
             return linear(x)
-        return original_quantized(linear, x)
+        return original_quantized(self, linear, x)
 
     @wraps(original_linears)
-    def target_verify_linears(linears, x):
+    def _linears(self, linears, x):
+        if type(self) is not cls:
+            return original_linears(self, linears, x)
         if (
             verify_qmm.is_row_exact_armed()
             and x.ndim == 3
@@ -59,34 +74,15 @@ def apply():
         if x.ndim == 3 and (
             x.shape[0] > 1 or (x.shape[1] > 1 and _routes_quantized_linear())
         ):
-            return tuple(verify_linear._target_verify_linear(linear, x) for linear in linears)
-        return original_linears(linears, x)
+            return tuple(self._linear(linear, x) for linear in linears)
+        return original_linears(self, linears, x)
 
-    from yunshu_engine.kernels import gdn_flavor
+    _linear._omlx_mtp_batch_linear = True
+    _PATCHES.setattr(cls, "_linear", _linear)
+    _PATCHES.setattr(cls, "_linears", _linears)
+    _PATCHES.setattr(cls, "quantized_linear", quantized_linear)
 
-    for name in (
-        "mlx_vlm.models.qwen3_5.speculative_verifier",
-        *gdn_flavor.module_names("qwen4", "language"),
-    ):
-        language = sys.modules.get(name)
-        if language is not None:
-            _PATCHES.setattr(language, "_target_verify_linears", target_verify_linears)
-            if hasattr(language, "_target_verify_quantized_linear"):
-                _PATCHES.setattr(
-                    language, "_target_verify_quantized_linear", target_verify_quantized
-                )
-    _PATCHES.setattr(verify_linear, "_target_verify_linears", target_verify_linears)
-    _PATCHES.setattr(
-        verify_linear, "_target_verify_quantized_linear", target_verify_quantized
-    )
-    use_verify_dense._omlx_mtp_batch_linear = True
-    _PATCHES.setattr(verify_linear, "_use_target_verify_dense", use_verify_dense)
-
-    from mlx_vlm.models.qwen3_5.speculative_verifier import (
-        Qwen3_5BatchInvariantForward,
-    )
-
-    packed_linear.apply(Qwen3_5BatchInvariantForward)
+    packed_linear.apply(cls)
 
 
 def uninstall() -> None:

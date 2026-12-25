@@ -662,10 +662,6 @@ COPIES: dict[tuple[str, str], tuple[int, str]] = {
         76,
         "TRACKED: the Metal prework source is one template since MS-057 (kernels/gdn_msl.prework_source); what remains shared is the Python around it (the Qwen3.5 decode / verify patch bodies the Flash-Next tree keeps its own copy of); the two trees' patch plans differ in kind (test_gdn_prework_trees)",
     ),
-    ("arch/qwen35/dflash.py", "arch/qwen4/flashnext_dflash.py"): (
-        42,
-        "TRACKED: the Qwen3.5 and Flash-Next DFlash drafters share their draft-step scaffolding; F12 audit decides the shared helper (48 -> 43: the grammar mask of the tree draw moved into driver.tree_targets; 50 -> 48: merged with the shared window store of one-path-2; 52 -> 50: B-009, the tree target draw of both is driver.tree_targets; 54 -> 52: SPEC-39 replaced the Flash-Next selector with depth_table.py; 49 -> 54: the Flash-Next lane's plain-or-lane mode and its ring catch-up keep the same segment / profile marks and join / leave bodies as the Qwen3.5 batch, C40; 53 -> 49: the copy block (blocks/copy_draft.py) replaced both drafters' copy code; 63 -> 53 by main's own edits, measured by the scan at modm12; 57 -> 63: the Flash-Next step names its host segments in the GPU window / round profile with the Qwen3.5 batch's own mark lines, 3158b590c; temporary: the duplicate goes away with the shared speculative block, MS-182)",
-    ),
     ("kernels/tensorfold/lane_widen.py", "kernels/tensorfold/lane_widen_m5.py"): (
         50,
         "TRACKED: the M5 variant of the lane widening kernel re-states the shared prologue; fold into one module with a device switch (49 -> 50 with the gdn_prework half deletions: one prologue line that sat in 7 files, over the scan's 6-file cap, now sits in 6 and is counted; neither lane_widen file changed)",

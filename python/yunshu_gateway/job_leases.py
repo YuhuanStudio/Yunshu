@@ -18,7 +18,7 @@ from yunshu_engine.external_jobs import ExternalJobs, Host
 from yunshu_engine.memory_admission import HostAdmission
 from yunshu_engine.memory_ledger import MemoryLedger, get_ledger
 from yunshu_engine.request_tracker import get_request_tracker
-from yunshu_engine.serving.work_scheduler import POLICY, PRESENCE
+from yunshu_engine.serving.work_scheduler import PRESENCE
 
 from . import modality_metrics
 from .x_yunshu import registry
@@ -55,7 +55,7 @@ def long_waits(jobs: ExternalJobs) -> list[dict[str, Any]]:
             found.append(("job", lease.id, lease.label, now - since, why))
     now = time.perf_counter()
     for info in registry.active():
-        if not POLICY.is_background(info.scheduling_priority):
+        if not info.work.background:
             continue
         st = info.stats
         since = max(info.arrived, getattr(st, "t_last", 0.0) or 0.0)

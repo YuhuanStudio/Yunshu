@@ -31,6 +31,11 @@ from tests.support import cpu_only  # noqa: E402
 
 cpu_only.activate()
 
+# the suite measures the kernels that are served: MLX reads these once, before its first GPU op
+from yunshu_engine.mlx_env import serving_env  # noqa: E402
+
+_os.environ.update(serving_env())
+
 # helper modules (tests/support: fullcmp stubs, bench_guard, m5_gpu_gate ...) import by bare name, whichever file runs first
 _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(
@@ -573,6 +578,16 @@ def _restore_dense_lane_route():
     mod = _sys.modules.get("yunshu_engine.blocks.kv")
     if mod is not None and mod._STATE["dense_lane"] != previous:
         mod.set_dense_lane(previous)
+
+
+@pytest.fixture(autouse=True)
+def _restore_copy_rows():
+    """How many rows a prompt-copy round may use is process-wide, set by each Qwen3.5 load for its own geometry (8 rows, or 0
+    with copy rounds switched off). A later test of a tiny model then took narrow copy windows or none."""
+    yield
+    mod = _sys.modules.get("yunshu_engine.arch.qwen35.mtp_lane")
+    if mod is not None:
+        mod._STATE["copy_rows"] = 32
 
 
 @pytest.fixture(autouse=True, scope="module")

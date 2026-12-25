@@ -72,7 +72,7 @@ import {
 import { ChartCard, SeriesChart } from "./AnalyticsPanels";
 import { has, t, tr, useLocale } from "./i18n/index.ts";
 import { chartRows, windowPoints } from "./series";
-import { totalsFrom } from "./engineView";
+import { activity, totalsFrom, waitingPart } from "./engineView";
 import { isCalm } from "./outage-view";
 import {
   FoldSection,
@@ -1022,7 +1022,8 @@ export function Dashboard({
               {t("overview.active.title")}
               {status && (
                 <span className="ml-2 text-muted-foreground tabular-nums">
-                  {number(status.requests.active, 0)}
+                  {number(activity(status).counts.active, 0)}
+                  {waitingPart(status.requests.waiting)}
                 </span>
               )}
             </h2>

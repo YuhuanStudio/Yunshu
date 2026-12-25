@@ -90,7 +90,9 @@ def test_a_tail_over_one_piece_is_not_applicable_not_a_failure(monkeypatch):
     ws = [ps.Workload("ttft_prefix", 8192, 40)]
     run, rows = ps.run_pairs({"base": Arm(), "cand": Arm()}, ws, budget_s=5.0)
     assert rows[0]["verdict"] == "invalid" and rows[0]["na"] is True
-    assert ps.overall(rows) == ("PASS", [])
+    # nothing applies: the stage is N/A, neither a pass nor a failed measurement (B-589)
+    verdict, why = ps.overall(rows)
+    assert verdict == "N/A" and "ttft_prefix" in why[0]
     # a genuine failure of the same cell still makes the run INCONCLUSIVE
     rows[0].pop("na")
     assert ps.overall(rows)[0] == "INCONCLUSIVE"

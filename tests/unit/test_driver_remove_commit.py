@@ -7,6 +7,7 @@ of re-prefilling. On main the captures are discarded and the retry starts cold.
 from __future__ import annotations
 
 from yunshu_engine.round_driver.driver import RoundDriver
+from yunshu_engine.round_driver.recovery import Recovery
 
 
 class _FakeAPC:
@@ -43,6 +44,7 @@ def _driver_with(rows: list, deferred: list) -> RoundDriver:
     drv.rows = rows
     drv._deferred_apcs = deferred
     drv._pending_join = []
+    drv.recovery = Recovery(drv)
     drv.dflash = None
     drv._drop_ahead = lambda gone: None
     drv._release = lambda gone: None
