@@ -37,7 +37,7 @@ def test_the_tokens_are_those_of_one_step_at_a_time():
     for budget in (1, 2, 7):
         model = _Model()
         got = list(_greedy(model, mx.array([[1, 2]]), None, None, [], budget))
-        assert got == _one_at_a_time(budget)
+        assert got == [[t] for t in _one_at_a_time(budget)]
         assert model.calls == budget  # nothing beyond the budget
 
 

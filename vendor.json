@@ -2137,6 +2137,24 @@
       ],
       "clone": "reference/fish-atd-hf",
       "commit": "3fd38d6f911f669452215168e4f97811acee70f7"
+    },
+    {
+      "kind": "derived",
+      "path": "python/yunshu_engine/stt_segment.py",
+      "status": "active",
+      "repo": "https://github.com/ninehills/cohere-asr-mlx",
+      "clone": "/Volumes/P5Plus/yunshu-build/k-ref/cohere-asr-mlx",
+      "upstream_paths": [
+        "src/cohere_asr_opt/segmenter.py"
+      ],
+      "commit": "0fabd5f9246a0a0a834774249a06990d0c6c61d3",
+      "license": "MIT",
+      "local_changes": [
+        "shortened rewrite: pause penalty by length only, no special case for very short input, level from hop energies; used by every speech model that is cut here"
+      ],
+      "tests": [
+        "tests/unit/test_stt_segment.py"
+      ]
     }
   ],
   "inspired": [
