@@ -295,3 +295,7 @@ reason = "conversation-activity bound for the APC eviction guard (SPEC-67 B2, SG
 [[allow]]
 name = "YUNSHU_VISION_CACHE_GB"
 reason = "RAM budget of the encoded image features: read inside the model load, so no flip test; observed by scripts/research/media_prefix_cells.py (screenshot turns on the real checkpoint); no standing cell"
+
+[[allow]]
+name = "YUNSHU_BF16_ACTIVATIONS"
+reason = "off by default, lossy, only a checkpoint with fp32 norms (the converted Fish Thinker) changes: tests/unit/test_norm_dtype.py turns it; its quality and speed were measured with scripts/research/fish_thinker_quality.py"

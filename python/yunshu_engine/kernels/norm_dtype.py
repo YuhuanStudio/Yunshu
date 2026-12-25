@@ -33,6 +33,15 @@ def keep_input_dtype(model: Any, *, keep_final: bool = False) -> int:
     return found
 
 
+def serve(language_model: Any) -> int:
+    """For a served target, when ``YUNSHU_BF16_ACTIVATIONS`` asks for it: all norms but the final one; the count."""
+    from .. import settings
+
+    if not settings.get("YUNSHU_BF16_ACTIVATIONS"):
+        return 0
+    return keep_input_dtype(language_model, keep_final=True)
+
+
 def narrowed(model: Any) -> bool:
     """Whether ``keep_input_dtype`` marked a norm of ``model`` (its K/V then has another dtype than without the mark)."""
     return isinstance(model, nn.Module) and any(

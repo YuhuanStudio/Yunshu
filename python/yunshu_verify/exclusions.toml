@@ -39,6 +39,14 @@ owner = "gspec"
 expires = 2026-12-31
 
 [[exclude]]
+id = "setting:YUNSHU_BF16_ACTIVATIONS=*"
+kind = "unit-tested"
+reason = "off by default (lossy speed option for checkpoints with fp32 norms, the converted Fish Thinker here); the test turns it and sees the served norms keep bf16"
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_norm_dtype.py::test_a_served_target_changes_only_when_the_setting_asks"]
+
+[[exclude]]
 id = "setting:YUNSHU_KV_PRECISION=*"
 kind = "unit-tested"
 reason = "the one KV setting: bf16 by default, every documented value (int8, auto, q2, q3, q4) selects its decode format; the test runs each"
@@ -1733,7 +1741,7 @@ tests = ["tests/unit/test_family_scope.py::test_a_saved_read_outside_the_scope_f
 [[exclude]]
 id = "kernel:norm_dtype"
 kind = "unit-tested"
-reason = "a norm with fp32 weights keeps its input's dtype: draft heads (Qwen3.5 0.8B / 2B / 9B 4-bit, at the shared head loader) and served targets (serving_kernels.install, all but the final norm; of the checkpoints here only the converted Fish Thinker); each has its own cache key; the targets' output change is measured by yunshu-verify quality"
+reason = "a norm with fp32 weights keeps its input's dtype: draft heads (Qwen3.5 0.8B / 2B / 9B 4-bit, at the shared head loader) and, with YUNSHU_BF16_ACTIVATIONS (off by default), served targets (all but the final norm; of the checkpoints here only the converted Fish Thinker); each has its own cache key; the targets' output change is measured by yunshu-verify quality"
 owner = "lead"
 expires = 2027-01-31
 tests = ["tests/unit/test_norm_dtype.py::test_a_draft_head_with_fp32_norms_hands_bf16_to_the_vocabulary_head", "tests/unit/test_apc_salt_variants.py::test_only_a_head_whose_fp32_norms_were_narrowed_leaves_its_old_namespace"]

@@ -353,7 +353,7 @@ def install(
     )
     from .kernels import norm_dtype
 
-    narrowed = norm_dtype.keep_input_dtype(lm, keep_final=True)
+    narrowed = norm_dtype.serve(lm)
     if narrowed:
         logger.info("fp32-weight norms returning the activations' dtype: %d", narrowed)
     # M1-M4 only; bounds the unfused head-dim-256 prefill score matrix
