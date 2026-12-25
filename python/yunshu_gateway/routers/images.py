@@ -10,7 +10,7 @@ import time
 from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
 from yunshu_engine.media_facts import IMAGE_SIDE_MAX, IMAGE_SIDE_MIN, IMAGE_SIDE_STEP
@@ -250,7 +250,7 @@ def _refuse_unused(engine, model: str, req) -> None:
 
 
 @router.post("/images/generations")
-async def create_image(req: ImageGenerateRequest, request: Request) -> JSONResponse:
+async def create_image(req: ImageGenerateRequest, request: Request) -> Response:
     """Generate images from text prompt (OpenAI /v1/images/generations compatible)."""
     registry = request.app.state.registry
     from ..auth_guard import check_permission as _check_permission
@@ -909,7 +909,7 @@ def _checked_mask(image: bytes, mask_b64: str) -> bytes:
 
 
 @router.post("/images/edits")
-async def create_image_edit(request: Request) -> JSONResponse:
+async def create_image_edit(request: Request) -> Response:
     """Edit an image based on a text prompt (OpenAI /v1/images/edits compatible).
 
     Combines the input image with a text prompt to generate an edited version. Multipart (the
