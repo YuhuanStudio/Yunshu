@@ -424,40 +424,45 @@ One item carries every dialect, since the field names do not collide:
 | Anthropic | `type: "model"`, `display_name`, `created_at`, `max_input_tokens`, `max_tokens`, `capabilities` (object form; flat LM Studio / vLLM booleans `vision`, `trained_for_tool_use`, `tools`, `function_calling`, `reasoning`, `embedding` ride inside it) |
 | OpenRouter | `name`, `canonical_slug`, `description`, `context_length`, `architecture.{modality,input_modalities,output_modalities,tokenizer}`, `pricing` (all `"0"`), `top_provider.{context_length,max_completion_tokens}`, `supported_parameters`, `default_parameters` |
 | vLLM | `root`, `parent`, `max_model_len`, `task` (`generate`, `embed`, `score`, `transcription`, `speech`, `image_generation`, `ocr`) |
-| LM Studio | `arch`, `quantization` (`4bit`, `mixed-4/5bit`), `state` (`loaded` / `not-loaded`), `max_context_length`, `publisher`, `compatibility_type: "mlx"`, `model_type` |
+| LM Studio (`/api/v0/models`, `/api/v1/models`) | its own fields and words, from the card; `/v1/models` carries only `publisher` |
 | Ollama (`/api/show`) | `capabilities`, `model_info`, `details` (see above) |
 | Yunshu | everything else, nested under `yunshu` so strict parsers ignore it |
 
-The `yunshu` block (the ModelCard):
+### The `/v1/models` contract
 
-| Field | Meaning |
-|---|---|
-| `kind` | `chat`, `vlm`, `omni`, `embedding`, `reranker`, `classifier`, `decision`, `asr`, `tts`, `sts`, `image`, `ocr`, `video` |
-| `family`, `architecture`, `parameters` | config `model_type`, `architectures[0]`, parameter count from the safetensors headers (quantized words unpacked at each layer's own bit width, scales skipped) |
-| `quantization` | `bits`, `group_size`, `mode`, `layer_groups` (`{bits: layers}` for mixed-precision checkpoints), `skip_components` (diffusion) |
-| `input_modalities`, `output_modalities` | `text`, `image`, `video`, `audio`, `embedding`, `score`, `decision` |
-| `context` | `length`, `native`, `effective`, `source`, `rope_scaling` (derived from the model config; trained scoring models also report a `serving_cap`) |
-| `max_output_tokens` | `min(131072, context)` for `chat`, `vlm` and `omni` cards (131072 when context is unknown); this advertised card limit is separate from the route validation cap of 1,048,576 |
-| `reasoning` | `supported`, `toggle` (`enable_thinking`), `default_enabled`, `effort_levels` and `default_effort` (parsed from the chat template: Qwen3.8 is `xhigh` / `medium` / `low`), `effort_aliases` (OpenAI `high` maps to `xhigh`, `minimal` to `low`), `budget_field`, `output_field` |
-| `tools`, `structured_output`, `logprobs` | tool support and `tool_choice` values, `json_object` / `json_schema` / `regex` / `grammar` / `choice`, `max_top_logprobs` |
-| `embeddings` | `dimensions`, `pooling`, `normalized` |
-| `audio`, `image` | ASR languages, Whisper translation and window; TTS languages, voices, `voice_design`; diffusion pipeline and components |
-| `speculative` | from `spec_select`: `method` (`mtp`, `dflash2`), `mtp_head`, `drafter`, `block_size`, `lossless` |
-| `prefix_cache` | `supported`, `kind` (`apc`), `hybrid_checkpoints`, `media_keyed`; false for sliding-window models |
-| `support` | `tier` (`first_tier`, `tuned_family`, `generic_text`, `generic_vision`, `decisions`, `other_modality`), `label` (the MODEL_SUPPORT.md table) |
-| `serving` | loaded engine only: `layer`, `drafter` (`in_use`, `kind`), `expert_streaming` (`active`, `resident_share`, `resident_experts`); `{}` when not loaded |
-| `state`, `memory` | `loaded`, `loading`, `pinned`, `error`; `weights_bytes` and `estimated_bytes` |
-| `api` | `endpoints`, `formats` (`chat_completions`, `responses`, `messages`, `completions`), `ollama` |
-| `supported_parameters` | request fields the chat routes accept for this model (checked against `ChatCompletionRequest` by a test) |
-| `generation_defaults` | `generation_config.json` sampling defaults |
+Every top-level key belongs to the server or gateway that defines it and carries only its values; a key that does not
+apply to a model is left out. LM Studio's and Ollama's routes speak their own vocabularies.
 
-Anonymous callers never see filesystem paths; authenticated callers also get `loaded`, `size_gb` (binary GB, 1024^3, like macOS; exact `size_bytes` beside it), `stats` and `yunshu.path`.
-`reasoning_effort` values outside the template's own list are mapped (`high` becomes `xhigh`) instead of failing the template.
+| Keys | Owner | Values |
+|---|---|---|
+| `id`, `object`, `created`, `owned_by` | OpenAI | string, `"model"`, seconds, `"yunshu"` |
+| `type`, `display_name`, `created_at`, `lifecycle` | Anthropic | `lifecycle` is `active` |
+| `max_input_tokens`, `max_tokens` | Anthropic | left out where there is no context |
+| `capabilities` | Anthropic, Mistral | every key of Anthropic's `ModelCapabilities`, beside Mistral's flat booleans |
+| `name`, `canonical_slug`, `description` | OpenRouter | strings |
+| `context_length` | OpenRouter | left out for a model without a context (pictures, speech) |
+| `architecture` | OpenRouter | inputs `text image audio file video`; outputs `text image video audio speech transcription embeddings rerank decisions`; no output word for a classifier |
+| `pricing`, `top_provider` | OpenRouter | all `"0"`; no empty key |
+| `supported_parameters` | OpenRouter | only OpenRouter's words (collected from its live model list); the rest is in `yunshu.supported_parameters` |
+| `default_parameters` | OpenRouter | object or null |
+| `supported_voices` | OpenRouter | speech models that name their voices |
+| `root`, `parent`, `max_model_len`, `permission` | vLLM | as vLLM sends them |
+| `publisher` | LM Studio | who made the model; left out when unknown |
+| `model_type` | shared words | `chat stt tts image_generation video_generation embedding rerank realtime`; `ocr classifier decision drafter encoder` have no common word |
+| `yunshu` | Yunshu | everything of ours (`kind`, `state`, `size_gb`, `stats`, endpoints, ...) |
 
-**Yunxin.** Its `vllm` adapter reads `max_model_len`, `task`, `capabilities`; its `lmstudio` adapter reads `max_context_length`,
-`type` / `capabilities` (`vision`, `trained_for_tool_use`, `reasoning`); its `openrouter` adapter reads `context_length`,
-`architecture.*_modalities`, `top_provider.max_completion_tokens`. All are present, so a Yunshu server registered under any of
-the three needs no custom code.
+Sources (read 2026-12-25): OpenAI [openai-python 3.68.0 `types/model.py`](https://github.com/openai/openai-python);
+Anthropic [anthropic-sdk-python 2.20.0 `types/model_info.py`](https://github.com/anthropics/anthropic-sdk-python);
+OpenRouter [models API](https://openrouter.ai/docs/guides/overview/models) and
+[its live list](https://openrouter.ai/api/v1/models); vLLM
+[v0.11.0 `protocol.py`](https://github.com/vllm-project/vllm/blob/v0.11.0/vllm/entrypoints/openai/protocol.py);
+Mistral [mistralai 3.14.0 `ModelCapabilities`](https://pypi.org/project/mistralai/3.14.0/); LM Studio
+[REST v0](https://lmstudio.ai/docs/developer/rest/endpoints) and [v1](https://lmstudio.ai/docs/developer/rest/list);
+Ollama [`types/model/capability.go`](https://github.com/ollama/ollama/blob/main/types/model/capability.go).
+Other servers' words that agree with `model_type`: LiteLLM `mode` (`chat`, `embedding`, `image_generation`,
+`realtime`; speech is `audio_speech` / `audio_transcription`), Yunxin `ModelType` (all of ours), Xinference
+`model_type` (`embedding`, `rerank`; it says `LLM`, `image`, `audio` where we say `chat`, `image_generation`,
+`tts` / `stt`). vLLM and SGLang define no type field.
 
 ### Capability contract (`yunshu.contract`)
 

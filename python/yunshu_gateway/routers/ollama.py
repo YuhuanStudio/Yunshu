@@ -824,7 +824,7 @@ async def ps(request: Request):
     for m in await _list_models(request):
         if loaded is not None and m["id"] not in loaded:
             continue
-        if m.get("loaded") is False or m.get("state") == "not-loaded":
+        if (m.get("yunshu") or {}).get("state", {}).get("loaded") is False:
             continue
         mid = m["id"]
         details, size = _card_details(m)

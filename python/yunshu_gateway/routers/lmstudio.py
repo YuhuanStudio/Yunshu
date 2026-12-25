@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from yunshu_engine.sse_frames import SSEFramer
 
+from ..model_card_formats import _quant_label_dict
 from ..ws_transport import AsgiCall
 from ..x_yunshu import CACHE_STORE_HEADER, cache_store_off
 
@@ -49,68 +50,91 @@ async def _listed(request: Request) -> list[dict]:
     return listed
 
 
-def _v0_type(m: dict) -> str:
-    return {"vlm": "vlm", "omni": "vlm", "chat": "llm"}.get(
-        m.get("model_type") or "", "embeddings" if m.get("task") == "embed" else "llm"
-    )
+# LM Studio knows these kinds of model (/api/v0 ``type``: llm, vlm, embeddings); it has no word for the others.
+_V0_TYPES = {"chat": "llm", "vlm": "vlm", "omni": "vlm", "embedding": "embeddings"}
 
 
-_V0_KEYS = (
-    "id",
-    "object",
-    "publisher",
-    "arch",
-    "compatibility_type",
-    "quantization",
-    "state",
-    "max_context_length",
-)
+def _facts(m: dict) -> dict:
+    """LM Studio's fields, from our card."""
+    card = m.get("yunshu") or {}
+    ctx = (card.get("context") or {}).get("length")
+    loaded = bool((card.get("state") or {}).get("loaded"))
+    return {
+        "publisher": m.get("publisher"),
+        "arch": card.get("family"),
+        "compatibility_type": "mlx",
+        "quantization": _quant_label_dict(card.get("quantization")),
+        "state": "loaded" if loaded else "not-loaded",
+        "max_context_length": ctx,
+    }
 
 
 def _v0_model(m: dict) -> dict:
-    return {**{k: m.get(k) for k in _V0_KEYS}, "type": _v0_type(m)}
+    kind = (m.get("yunshu") or {}).get("kind") or ""
+    return {
+        "id": m["id"],
+        "object": "model",
+        "type": _V0_TYPES[kind],
+        **_facts(m),
+    }
+
+
+def _v0_listed(rows: list[dict]) -> list[dict]:
+    return [m for m in rows if (m.get("yunshu") or {}).get("kind") in _V0_TYPES]
 
 
 @router.get("/api/v0/models")
 async def v0_models(request: Request) -> dict:
-    return {"object": "list", "data": [_v0_model(m) for m in await _listed(request)]}
+    return {
+        "object": "list",
+        "data": [_v0_model(m) for m in _v0_listed(await _listed(request))],
+    }
 
 
 @router.get("/api/v0/models/{model_id:path}")
 async def v0_model(model_id: str, request: Request) -> dict:
-    for m in await _listed(request):
+    for m in _v0_listed(await _listed(request)):
         if m["id"] == model_id:
             return _v0_model(m)
     raise HTTPException(status_code=404, detail=f"Model '{model_id}' not found")
 
 
+def _v1_listed(rows: list[dict]) -> list[dict]:
+    """/api/v1 types: llm, embedding, decision."""
+    kinds = {"chat", "vlm", "omni", "embedding", "decision"}
+    return [m for m in rows if (m.get("yunshu") or {}).get("kind") in kinds]
+
+
 def _v1_model(m: dict) -> dict:
     card = m.get("yunshu") or {}
     quant = card.get("quantization") or {}
-    kind = "embedding" if m.get("task") == "embed" else "llm"
+    own = card.get("kind")
+    kind = {"embedding": "embedding", "decision": "decision"}.get(own or "", "llm")
+    facts = _facts(m)
     out: dict[str, Any] = {
         "type": kind,
         "publisher": m.get("publisher"),
         "key": m["id"],
         "display_name": m.get("display_name"),
         "quantization": {
-            "name": m.get("quantization") or None,
+            "name": facts["quantization"],
             "bits_per_weight": quant.get("bits"),
         },
-        "size_bytes": m.get("size_bytes"),
+        "size_bytes": card.get("size_bytes")
+        or (card.get("memory") or {}).get("estimated_bytes"),
         "params_string": (
             f"{card['parameters'] / 1e9:.1f}B" if card.get("parameters") else None
         ),
         "loaded_instances": [
-            {"id": m["id"], "config": {"context_length": m.get("max_context_length")}}
+            {"id": m["id"], "config": {"context_length": facts["max_context_length"]}}
         ]
-        if m.get("state") == "loaded"
+        if facts["state"] == "loaded"
         else [],
-        "max_context_length": m.get("max_context_length"),
+        "max_context_length": facts["max_context_length"],
         "format": "mlx",
     }
     if kind == "llm":
-        out["architecture"] = m.get("arch")
+        out["architecture"] = facts["arch"]
         out["capabilities"] = {
             "vision": "image" in (card.get("input_modalities") or []),
             "trained_for_tool_use": bool((card.get("tools") or {}).get("supported")),
@@ -120,7 +144,7 @@ def _v1_model(m: dict) -> dict:
 
 @router.get("/api/v1/models")
 async def v1_models(request: Request) -> dict:
-    return {"models": [_v1_model(m) for m in await _listed(request)]}
+    return {"models": [_v1_model(m) for m in _v1_listed(await _listed(request))]}
 
 
 # ── /api/v1/chat ────────────────────────────────────────────────────────────

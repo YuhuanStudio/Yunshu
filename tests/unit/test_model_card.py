@@ -205,7 +205,7 @@ def test_qwen3_embedding_card(tmp_path):
     assert c.api["endpoints"] == ["/v1/embeddings", "/pooling"]
     assert c.supported_parameters == [] and not c.reasoning["supported"]
     assert openai_model(c)["capabilities"]["embedding"] is True
-    assert openai_model(c)["task"] == "embed"
+    assert openai_model(c)["model_type"] == "embedding"
 
 
 def test_missing_checkpoint_still_yields_a_card():
@@ -286,14 +286,12 @@ def test_openai_payload_has_every_dialect():
     )
     assert "reasoning" in m["supported_parameters"]
     # vLLM / LM Studio (the keys Yunxin's adapters read)
-    assert m["max_model_len"] == 262144 and m["max_context_length"] == 262144
-    assert m["task"] == "generate" and m["model_type"] == "vlm"
-    assert (
-        caps["vision"] is True
-        and caps["trained_for_tool_use"] is True
-        and caps["reasoning"] is True
-    )
-    assert m["quantization"] == "mixed-4/5bit" and m["state"] == "not-loaded"
+    assert m["max_model_len"] == 262144 and m["context_length"] == 262144
+    assert m["model_type"] == "chat" and m["yunshu"]["kind"] == "vlm"
+    assert caps["vision"] is True and caps["function_calling"] is True
+    assert caps["reasoning"] is True
+    assert m["yunshu"]["quantization"]["bits"] == 4
+    assert m["yunshu"]["state"]["loaded"] is False
     # the full card, without the filesystem path
     assert m["yunshu"]["kind"] == "vlm" and "path" not in m["yunshu"]
     assert "chat_completions" in m["yunshu"]["api"]["formats"]
@@ -319,7 +317,8 @@ def test_ollama_show_capabilities():
         ollama_show(openai_model(_card("Jundot/Qwen3.8-27B-oQ4e-mtp"))["yunshu"])
         == show
     )
-    assert ollama_show(_card("GLM-OCR-bf16"))["capabilities"] == ["ocr"]
+    # Ollama has no word for OCR: none is better than a wrong one
+    assert ollama_show(_card("GLM-OCR-bf16"))["capabilities"] == []
 
 
 def test_ollama_show_ignores_loopback_server_tools():
