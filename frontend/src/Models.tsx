@@ -12,7 +12,7 @@ import { gbTotalText } from "./byte-format";
 import { FitHint } from "./FitHint";
 import { LoadFailure } from "./LoadFailure";
 import { fitVerdict, modelsFreeMemory } from "./memory-api";
-import { has, t, tr } from "./i18n/index.ts";
+import { has, loadPartMessages, t, tr } from "./i18n/index.ts";
 import { unloadImpact } from "./model-impact";
 import { DrainChoice } from "./DrainChoice";
 import { Suspense, useEffect, useRef, useState } from "react";
@@ -81,6 +81,15 @@ import {
   type Sort,
 } from "./model-library";
 import { StatusDot } from "./StatusDot";
+
+// its sentences load with it, out of the entry chunk
+const LeftOut = lazyPart(async () => {
+  const [part] = await Promise.all([
+    import("./LeftOut"),
+    loadPartMessages(),
+  ]);
+  return part;
+});
 export type { Perform } from "./ModelActions";
 
 /** A search matches the display name, the id or the developer, in any case. */
@@ -772,6 +781,11 @@ export function Models({
               perform={perform}
               freeBytes={local.data?.freeBytes ?? null}
             />
+          )}
+          {filter === "all" && (
+            <Suspense fallback={null}>
+              <LeftOut rows={engine.status?.left_out} />
+            </Suspense>
           )}
           <p className="text-xs text-muted-foreground">
             {t("models.list.note")}
