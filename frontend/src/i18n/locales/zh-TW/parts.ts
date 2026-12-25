@@ -31,8 +31,8 @@ const parts = {
   "leftOut.reason.weights_only":
     "只有權重、沒有 config（LoRA、ControlNet 或其他零件）",
   "leftOut.reason.part": "影像管線的零件",
-  "leftOut.reason.drafter": "drafter：只隨目標模型執行",
-  "leftOut.reason.encoder": "encoder：不產生文字",
+  "leftOut.reason.drafter": "輔助模型（加速用）：只隨目標模型執行",
+  "leftOut.reason.encoder": "編碼器：不產生文字",
   "leftOut.reason.alias": "與清單中另一個模型權重相同",
 };
 export default parts;

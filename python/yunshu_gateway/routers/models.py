@@ -114,19 +114,17 @@ async def list_models(request: Request) -> dict:
     models = []
     if manager is not None:
         entries = manager.list_entries()
-        hidden = await asyncio.to_thread(model_offer.left_out, entries)
+        offer = await model_offer.lists(manager, fresh=True)
         # Anthropic clients (Claude Code's /model) offer what they list for chat
         chat_only = "anthropic-version" in request.headers
         for entry in entries:
-            if entry.model_id in hidden:
+            if entry.model_id in offer.left_out:
                 continue
             card = entry_card(entry)
             if chat_only and card.kind not in model_offer.CHAT_KINDS:
                 continue
             item = _model_payload(card, entry, _authenticated)
-            if getattr(card, "kind", "") == "chat" and model_offer.unrecognised(
-                entry.model_path
-            ):
+            if entry.model_id in offer.unknown and getattr(card, "kind", "") == "chat":
                 item.setdefault("yunshu", {})["unrecognised"] = True
             models.append(item)
     else:

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import shutil
 import struct
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -156,3 +160,78 @@ def test_the_list_keeps_its_shape_and_a_chat_picker_gets_only_chat(tmp_path):
 )
 def test_speech_checkpoints_that_were_listed_as_chat(tmp_path, name, config, kind):
     assert _detect_model_type(str(_model(tmp_path, name, config))) == kind
+
+
+async def test_a_disk_that_hangs_delays_neither_the_status_nor_another_request(
+    tmp_path, monkeypatch
+):
+    _tree(tmp_path)
+    manager = _manager(tmp_path)
+    first = await model_offer.lists(manager)
+    gate = threading.Event()
+    real = model_offer._compute
+
+    def hung(entries):
+        gate.wait(20)
+        return real(entries)
+
+    monkeypatch.setattr(model_offer, "_compute", hung)
+    monkeypatch.setattr(model_offer._Kept, "keep_s", 0.0)
+    ticks = []
+
+    async def other_request():
+        while True:
+            ticks.append(time.monotonic())
+            await asyncio.sleep(0.01)
+
+    beat = asyncio.create_task(other_request())
+    try:
+        start = time.monotonic()
+        for _ in range(5):
+            assert await model_offer.lists(manager) == first
+        await asyncio.sleep(0.1)
+        assert time.monotonic() - start < 1.0 and len(ticks) > 5
+        # one computation, however many asked while the disk hung
+        task = manager._offer_lists.task
+        await model_offer.lists(manager)
+        assert manager._offer_lists.task is task
+        monkeypatch.setattr(model_offer._Kept, "fresh_wait_s", 0.05)
+        assert await model_offer.lists(manager, fresh=True) == first
+    finally:
+        gate.set()
+        beat.cancel()
+        await manager._offer_lists.task
+
+
+async def test_the_first_answer_waits_off_the_loop(tmp_path, monkeypatch):
+    _tree(tmp_path)
+    manager = _manager(tmp_path)
+    real = model_offer._compute
+    threads = []
+
+    def seen(entries):
+        threads.append(threading.current_thread())
+        return real(entries)
+
+    monkeypatch.setattr(model_offer, "_compute", seen)
+    out = await model_offer.lists(manager)
+    assert set(out.left_out) == set(HIDDEN) and out.unknown == {"mystery"}
+    assert threads and threads[0] is not threading.main_thread()
+
+
+async def test_loaded_shows_at_once_and_a_deleted_one_goes_within_the_period(
+    tmp_path, monkeypatch
+):
+    _tree(tmp_path)
+    manager = _manager(tmp_path)
+    assert "drafter" in (await model_offer.lists(manager)).left_out
+    manager.get_entry("drafter").is_loading = True
+    assert "drafter" not in (await model_offer.lists(manager)).left_out
+    await manager._offer_lists.task
+    shutil.rmtree(tmp_path / "mystery")
+    assert "mystery" not in (await model_offer.lists(manager)).left_out  # kept
+    monkeypatch.setattr(model_offer._Kept, "keep_s", 0.0)
+    await model_offer.lists(manager)
+    await manager._offer_lists.task
+    monkeypatch.setattr(model_offer._Kept, "keep_s", 30.0)
+    assert (await model_offer.lists(manager)).left_out["mystery"][0] == "missing"

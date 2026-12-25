@@ -34,8 +34,8 @@ const parts: Shape<typeof zh> = {
   "leftOut.reason.weights_only":
     "只有权重、没有 config（LoRA、ControlNet 或其他部件）",
   "leftOut.reason.part": "图像管线的部件",
-  "leftOut.reason.drafter": "drafter：只随目标模型运行",
-  "leftOut.reason.encoder": "encoder：不生成文字",
+  "leftOut.reason.drafter": "辅助模型（加速用）：只随目标模型运行",
+  "leftOut.reason.encoder": "编码器：不生成文字",
   "leftOut.reason.alias": "与列表中另一个模型权重相同",
 };
 export default parts;

@@ -9,7 +9,6 @@ import weakref
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from yunshu_engine import model_offer
 from yunshu_engine.model_discovery import model_type_of
 from yunshu_engine.model_manager import ModelType, model_kind
 from yunshu_engine.request_tracker import get_request_tracker
@@ -185,17 +184,17 @@ def _identity_of(
 
 
 def _models(
-    engine_registry: EngineRegistry, active: list[dict[str, Any]] | None = None
+    engine_registry: EngineRegistry,
+    active: list[dict[str, Any]] | None = None,
+    left_out: dict[str, tuple[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     manager = engine_registry.model_manager
     rows: list[dict[str, Any]] = []
     active = active if active is not None else []
     if manager is not None:
         now = time.monotonic()
-        entries = manager.list_entries()
-        hidden = model_offer.left_out(entries)
-        for e in entries:
-            if e.model_id in hidden:
+        for e in manager.list_entries():
+            if e.model_id in (left_out or {}):
                 continue
             ka = manager.effective_keep_alive(e)
             who = _identity_of(e.model_id, getattr(e, "model_path", None), e.model_type)

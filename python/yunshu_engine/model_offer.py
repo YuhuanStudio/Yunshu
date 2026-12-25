@@ -7,15 +7,21 @@ second copy of weights already listed. A directory of a kind nothing here knows 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import logging
 import struct
+import time
 from collections.abc import Iterable
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from .arch.formats import engine_kind
+
+logger = logging.getLogger(__name__)
 
 #: kinds of a model card a chat picker shows
 CHAT_KINDS = frozenset({"chat", "vlm", "omni"})
@@ -213,3 +219,93 @@ def left_out(entries: Iterable[Any]) -> dict[str, tuple[str, str]]:
         if name not in held:
             out[name] = ("alias", f"the same weights as {listed}")
     return out
+
+
+@dataclass(frozen=True)
+class Lists:
+    """What the lists say now: ``left_out`` as of ``left_out()``, and the names of unrecognised types."""
+
+    left_out: dict[str, tuple[str, str]]
+    unknown: frozenset[str]
+
+
+def _compute(entries: list[Any]) -> Lists:
+    out = left_out(entries)
+    return Lists(
+        out,
+        frozenset(
+            e.model_id
+            for e in entries
+            if e.model_id not in out and unrecognised(e.model_path)
+        ),
+    )
+
+
+def _busy(entry: Any) -> bool:
+    return bool(entry.is_loaded or entry.is_loading)
+
+
+class _Kept:
+    """One answer per model manager, worked out off the event loop: the disk may sleep or hang, and the status is
+    asked every few seconds by everyone who watches."""
+
+    #: how old the kept answer may get before it is worked out again, in the background
+    keep_s = 30.0
+    #: how long a list that asks for a fresh answer waits for the disk before it takes the kept one
+    fresh_wait_s = 2.0
+
+    def __init__(self) -> None:
+        self.value: Lists | None = None
+        self.key: tuple = ()
+        self.at = 0.0
+        self.task: asyncio.Task | None = None
+
+    def refresh(self, entries: list[Any], key: tuple) -> asyncio.Task:
+        """The computation in flight, or a new one: never two at once, so a hung disk holds one thread."""
+        task = self.task
+        if task is None or task.done() or task.get_loop().is_closed():
+
+            async def run() -> None:
+                value = await asyncio.to_thread(_compute, entries)
+                self.value, self.key, self.at = value, key, time.monotonic()
+
+            task = self.task = asyncio.get_running_loop().create_task(run())
+            task.add_done_callback(_report)
+        return task
+
+
+def _report(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        logger.warning(
+            "the model list could not be worked out", exc_info=task.exception()
+        )
+
+
+async def lists(manager: Any, *, fresh: bool = False) -> Lists:
+    """The kept answer for ``manager``'s registry. It is worked out again when the registry or a loaded state has
+    changed or after ``_Kept.keep_s``, in the background, the old one served meanwhile; the first one is waited for.
+    ``fresh`` waits (a bounded time) for a new one, so that a finished download shows at once. A model that is
+    loaded or loading always shows, whatever the kept answer says."""
+    kept: _Kept | None = getattr(manager, "_offer_lists", None)
+    if kept is None:
+        kept = manager._offer_lists = _Kept()
+    entries = manager.list_entries()
+    key = tuple((e.model_id, e.model_path, _busy(e)) for e in entries)
+    if (
+        fresh
+        or kept.value is None
+        or key != kept.key
+        or time.monotonic() - kept.at >= kept.keep_s
+    ):
+        task = kept.refresh(entries, key)
+        if kept.value is None:
+            await asyncio.shield(task)
+        elif fresh:
+            await asyncio.wait({task}, timeout=kept.fresh_wait_s)
+    value = kept.value or Lists({}, frozenset())
+    held = {e.model_id for e in entries if _busy(e)}
+    if not held & value.left_out.keys():
+        return value
+    return Lists(
+        {k: v for k, v in value.left_out.items() if k not in held}, value.unknown
+    )
