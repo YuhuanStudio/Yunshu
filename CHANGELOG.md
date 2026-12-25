@@ -148,6 +148,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
   after the call was already complete: about one request in six on a small Qwen3.5.
 - A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
