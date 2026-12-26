@@ -70,3 +70,16 @@ def test_raw_prompt_text_is_none_without_flag():
     msgs = [{"role": "user", "content": "hi"}]
     assert Engine._raw_prompt_text(msgs, {}) is None
     assert Engine._raw_prompt_text(msgs, {"raw_prompt": True}) == "hi"
+
+
+def test_token_prompt_does_not_reencode_or_add_bos():
+    tok = _FakeTok()
+    eng = _engine(tok)
+    ids = [300, 301, 302]  # not the encoding of the decoded text
+    raw = eng._raw_prompt_text(
+        [{"role": "user", "content": "abc"}],
+        {"raw_prompt": True, "raw_prompt_ids": ids},
+    )
+    got, kw, salt = eng._runner_input([], [], [], None, None, raw_text=raw)
+    assert got == ids and kw is None and salt is None
+    assert tok.template_calls == 0

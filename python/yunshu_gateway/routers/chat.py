@@ -122,6 +122,7 @@ def _enforce_capability_contract(
 
 @router.post("/chat/completions", response_model=None)
 async def create_chat_completion(req: ChatCompletionRequest, request: Request):
+    _check_permission(request, "can_infer")
     registry = request.app.state.registry
     from ..sampling_defaults import resolve_sampling
 
@@ -160,7 +161,9 @@ def _store_completion(
 
         get_store().save(
             completion,
-            [m.model_dump(exclude_none=True) for m in req.messages],
+            req._input_messages
+            if req._input_messages is not None
+            else [m.model_dump(exclude_none=True) for m in req.messages],
             req.metadata,
             owner=owner,
         )
@@ -214,11 +217,14 @@ def _tee_store(resp, req: ChatCompletionRequest, owner: str = ""):
 
 async def _create_chat_completion(req: ChatCompletionRequest, request: Request):
     messages, json_schema = await _chat_front(req, request)
+    from ..chat_tool_compat import adapt_response
     from ..server_tools.chat_bridge import chat_with_web_search, wants_web_search
 
     if wants_web_search(req):
-        return await chat_with_web_search(req, messages, request)
-    return await handle_vlm_chat(req, messages, request, json_schema=json_schema)
+        resp = await chat_with_web_search(req, messages, request)
+    else:
+        resp = await handle_vlm_chat(req, messages, request, json_schema=json_schema)
+    return adapt_response(resp, req)
 
 
 async def _chat_front(
@@ -234,7 +240,17 @@ async def _chat_front(
     resolve_sampling(registry, req)
     from ..x_yunshu import note_ignored
 
-    note_ignored(req, ("prediction", "verbosity"))
+    ignored: tuple[str, ...] = ("prediction", "verbosity")
+    if req.service_tier is not None and req.service_tier not in (
+        "auto",
+        "default",
+        "flex",
+        "scale",
+        "priority",
+        "fast",
+    ):
+        ignored += ("service_tier",)
+    note_ignored(req, ignored)
     from yunshu_gateway.admission import lower_title_request
 
     _check_permission(request, "can_infer")

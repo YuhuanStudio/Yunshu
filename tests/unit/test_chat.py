@@ -351,9 +351,12 @@ class TestChatMessageValidation:
 
     def test_valid_roles_accepted(self):
         """All valid roles should be accepted."""
-        for role in ["system", "user", "assistant", "function", "developer"]:
+        for role in ["system", "user", "assistant", "developer"]:
             msg = ChatMessage(role=role, content="test")
             assert msg.role == role
+        # The deprecated function result needs a name and maps to the corresponding tool result.
+        msg = ChatMessage(role="function", name="f", content="test")
+        assert msg.role == "tool" and msg.tool_call_id == "call_f"
         # Tool role requires tool_call_id
         msg = ChatMessage(role="tool", content="result", tool_call_id="call_123")
         assert msg.role == "tool"

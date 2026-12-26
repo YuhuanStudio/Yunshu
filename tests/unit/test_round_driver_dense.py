@@ -262,6 +262,23 @@ def test_a_dense_logprobs_row_drafts_and_reports_the_plain_values():
             else True
         )
         assert abs(a.logprob["logprob"] - b.logprob["logprob"]) < 1e-4
+        # Both arrays preserve the target distribution's rank order, not just the chosen token.
+        atop, btop = a.logprob["top_logprobs"], b.logprob["top_logprobs"]
+        assert [lp["token_id"] for lp in atop] == [lp["token_id"] for lp in btop]
+        assert [lp["logprob"] for lp in atop] == pytest.approx(
+            [lp["logprob"] for lp in btop], abs=1e-4, rel=0
+        )
+        assert [lp["logprob"] for lp in atop] == sorted(
+            [lp["logprob"] for lp in atop], reverse=True
+        )
+    max_error = max(
+        abs(a.logprob["logprob"] - b.logprob["logprob"])
+        for a, b in zip(on, off, strict=True)
+    )
+    print(
+        f"CPU tiny Llama: {len(on)} ordered tokens; drafted={h.stats.spec_drafted}, "
+        f"accepted={h.stats.spec_accepted}; max chosen logprob error={max_error:.9g}"
+    )
 
 
 def test_concurrent_dense_rows_draft_side_by_side_and_equal_their_solo_runs():

@@ -9,7 +9,6 @@ Supports:
 - Echo mode
 """
 import logging
-import time
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any, cast
@@ -32,6 +31,7 @@ from ..wire.encoders.completions import (
     CompletionBody,
     CompletionsEncoder,
     completion_body,
+    text_chunk,
     to_sse,
     usage_chunk,
 )
@@ -91,6 +91,16 @@ def _fim_prompt(tokenizer, prefix: str, suffix: str) -> str:
     )
 
 
+def _prompt_ids(prompt, index: int = 0) -> list[int] | None:
+    """Original token IDs, without a decode/encode round trip (vLLM token prompts)."""
+    if isinstance(prompt, list) and prompt:
+        if isinstance(prompt[0], int):
+            return list(prompt)
+        if isinstance(prompt[0], list):
+            return list(prompt[index])
+    return None
+
+
 def _classify_prompts_lite(prompt) -> list[str]:
     """Lightweight prompt classifier used when no engine/tokenizer is available.
 
@@ -129,27 +139,20 @@ def _normalize_prompts(prompt, tokenizer) -> list[str]:
     # list[str]
     if all(isinstance(p, str) for p in prompt):
         return list(prompt)
-    # list[int]
-    if all(isinstance(p, int) for p in prompt):
-        if tokenizer is not None:
-            try:
-                return [tokenizer.decode(prompt)]
-            except Exception:
-                pass
-        return [" ".join(str(t) for t in prompt)]
-    # list[list[int]]
-    if all(isinstance(p, list) for p in prompt):
-        out: list[str] = []
-        for inner in prompt:
-            if tokenizer is not None:
-                try:
-                    out.append(tokenizer.decode(inner))
-                    continue
-                except Exception:
-                    pass
-            out.append(" ".join(str(t) for t in inner))
-        return out
-    return [str(prompt)]
+    if tokenizer is None:
+        raise HTTPException(503, "prompt: a tokenizer is required for token-id prompts")
+    ids = [prompt] if isinstance(prompt[0], int) else prompt
+    vocab_size: int | None
+    try:
+        vocab_size = len(tokenizer)
+    except (TypeError, AttributeError):
+        vocab_size = getattr(tokenizer, "vocab_size", None)
+    if isinstance(vocab_size, int) and any(t >= vocab_size for p in ids for t in p):
+        raise HTTPException(400, "prompt: token id is outside the tokenizer vocabulary")
+    try:
+        return [tokenizer.decode(p) for p in ids]
+    except Exception:
+        raise HTTPException(400, "prompt: token ids could not be decoded") from None
 
 
 @router.post("/completions", response_model=None)
@@ -248,47 +251,47 @@ async def create_completion(req: CompletionRequest, request: Request):
         # …"), so echo previously returned numeric IDs instead of the prompt text. Decode
         # token-array prompts here (the tokenizer is already resolved above for counting).
         _echo_texts = _fp_prompts
-        if (
-            req.echo
-            and tokenizer is not None
-            and isinstance(req.prompt, list)
-            and req.prompt
-        ):
-            try:
-                if isinstance(req.prompt[0], int):
-                    _echo_texts = [tokenizer.decode(req.prompt)]
-                elif isinstance(req.prompt[0], list):
-                    _echo_texts = [tokenizer.decode(p) for p in req.prompt]
-            except Exception:
-                logger.debug("max_tokens=0 echo decode failed", exc_info=True)
-                _echo_texts = _fp_prompts
-        return JSONResponse(
+        if req.echo and _prompt_ids(req.prompt) is not None:
+            _echo_texts = _normalize_prompts(req.prompt, tokenizer)
+        choices = [
             {
-                "id": completion_id,
-                "object": "text_completion",
-                "created": int(time.time()),
-                "model": req.model,
-                # n choices PER prompt (OpenAI returns n completions even at max_tokens=0;
-                # the old loop ignored req.n and returned only one per prompt).
-                "choices": [
-                    {
-                        "index": idx,
-                        "text": (
-                            _echo_texts[idx // max(req.n, 1)]
-                            if req.echo and (idx // max(req.n, 1)) < len(_echo_texts)
-                            else ""
-                        ),
-                        "finish_reason": "length",
-                    }
-                    for idx in range(len(_fp_prompts) * max(req.n, 1))
-                ],
-                "usage": {
-                    "prompt_tokens": prompt_tok,
-                    "completion_tokens": 0,
-                    "total_tokens": prompt_tok,
-                },
+                "index": idx,
+                "text": (
+                    _echo_texts[idx // max(req.n, 1)]
+                    if req.echo and (idx // max(req.n, 1)) < len(_echo_texts)
+                    else ""
+                ),
+                "finish_reason": "length",
             }
-        )
+            for idx in range(len(_fp_prompts) * max(req.n, 1))
+        ]
+        usage = openai_usage(prompt_tok, 0)
+        if req.stream:
+
+            async def empty_stream():
+                for choice in choices:
+                    frame = text_chunk(
+                        completion_id,
+                        req.model,
+                        choice["text"],
+                        finish_reason="length",
+                        choice_index=choice["index"],
+                    )
+                    if (
+                        req.stream_options
+                        and req.stream_options.include_usage
+                        and req.stream_options.continuous_usage_stats
+                    ):
+                        frame["usage"] = usage
+                    yield to_sse(frame)
+                if req.stream_options and req.stream_options.include_usage:
+                    yield to_sse(usage_chunk(completion_id, req.model, prompt_tok, 0))
+                yield format_openai_done()
+
+            return ClosingStreamingResponse(
+                empty_stream(), media_type="text/event-stream"
+            )
+        return JSONResponse(completion_body(completion_id, req.model, choices, usage))
 
     # Validate stop strings: reject empty strings (would match immediately)
     if req.stop:
@@ -314,17 +317,6 @@ async def create_completion(req: CompletionRequest, request: Request):
     # OpenAI accepts str | list[str] | list[int] | list[list[int]] for prompt.
     # Normalize into a list of string prompts; each becomes its own choice.
     _prompts = _normalize_prompts(req.prompt, getattr(engine, "_tokenizer", None))
-    # Streaming with multi-prompt produces interleaved choice_index output; keep
-    # the streaming path single-prompt-only for now and reject the combo.
-    if req.stream and len(_prompts) > 1:
-        raise HTTPException(
-            status_code=400,
-            detail="Multi-prompt (list[str] / list[list[int]]) is not supported when stream is True. "
-            "Use non-streaming mode for multiple prompts.",
-        )
-    # Single-prompt fast path (streaming + most non-streaming clients).
-    prompt = _prompts[0]
-
     # context-window + prefill-memory validation (chat/responses/
     # anthropic all do this; completions was missing it — an over-window prompt produced
     # garbage/degraded output and monopolized the executor with no clean 400).
@@ -333,14 +325,16 @@ async def create_completion(req: CompletionRequest, request: Request):
         if _ctx_tok is not None:
             _est_tokens = max(
                 (
-                    len(
+                    len(ids)
+                    if (ids := _prompt_ids(req.prompt, pi)) is not None
+                    else len(
                         _ctx_tok.encode(
                             _fim_prompt(_ctx_tok, p, req.suffix)
                             if req.suffix is not None
                             else p
                         )
                     )
-                    for p in _prompts
+                    for pi, p in enumerate(_prompts)
                 ),
                 default=0,
             )
@@ -402,7 +396,7 @@ async def create_completion(req: CompletionRequest, request: Request):
         return ClosingStreamingResponse(
             _stream_completion(
                 engine,
-                prompt,
+                _prompts,
                 req,
                 completion_id,
                 request,
@@ -444,6 +438,7 @@ def _open_completion_stream(
     select_logprobs: bool = False,
     on_output=None,
     charge_prompt: bool = True,
+    prompt_index: int = 0,
 ) -> Round:
     """A prepared completion stream of one choice: the pipeline events and the ``CompletionsEncoder``.
 
@@ -474,6 +469,9 @@ def _open_completion_stream(
         cancel_event=cancel_event,
         lora_adapter=lora_adapter,
     )
+    ids = _prompt_ids(req.prompt, prompt_index)
+    if ids is not None:
+        kwargs["raw_prompt_ids"] = ids
     if select_logprobs:
         kwargs["logprobs"] = True
     events = OutputEvents(
@@ -574,6 +572,7 @@ async def _completion_non_stream(
                     lora_adapter=loaded_adapter,
                     select_logprobs=select,
                     charge_prompt=ci == 0,
+                    prompt_index=pi,
                 )
                 try:
                     await _fold_completion(rnd, body)
@@ -679,15 +678,23 @@ async def _stream_completion(
     cached_tok = 0
     n = max(req.n, 1)
 
+    prompts = prompt if isinstance(prompt, list) else [prompt]
+    prompt_counts: dict[int, int] = {}
+    cache_counts: dict[int, int] = {}
+
     async def _stream_choice(choice_idx: int):
+        pi = choice_idx // n
+
         def _fold(st):
             nonlocal prompt_tok, cached_tok
-            prompt_tok = st.prompt_tokens or prompt_tok
+            prompt_counts[pi] = st.prompt_tokens or prompt_counts.get(pi, 0)
+            prompt_tok = sum(prompt_counts.values())
             completion_tok_per_choice[choice_idx] = st.completion_tokens
             reasoning_tok_per_choice[choice_idx] = max(
                 reasoning_tok_per_choice.get(choice_idx, 0), st.reasoning_tokens
             )
-            cached_tok = max(cached_tok, st.cached_tokens)
+            cache_counts[pi] = max(cache_counts.get(pi, 0), st.cached_tokens)
+            cached_tok = sum(cache_counts.values())
             update_usage(
                 req,
                 prompt_tok,
@@ -698,7 +705,7 @@ async def _stream_completion(
 
         rnd = _open_completion_stream(
             engine,
-            prompt,
+            prompts[pi],
             req,
             creq,
             completion_id,
@@ -707,7 +714,8 @@ async def _stream_completion(
             cancel_event=_comp_cancel_evt,
             lora_adapter=loaded_adapter,
             on_output=_fold,
-            charge_prompt=choice_idx == 0,
+            charge_prompt=choice_idx % n == 0,
+            prompt_index=pi,
         )
         enc, events = rnd.encoder, cast(Any, rnd.events)
         try:
@@ -727,7 +735,7 @@ async def _stream_completion(
     async def _token_source():
         nonlocal _done_emitted, metrics_recorded
         # Stream each choice sequentially (matches OpenAI spec behavior)
-        for choice_idx in range(n):
+        for choice_idx in range(n * len(prompts)):
             async for chunk in _stream_choice(choice_idx):
                 yield chunk
 

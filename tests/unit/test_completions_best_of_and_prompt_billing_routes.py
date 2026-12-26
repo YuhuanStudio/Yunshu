@@ -9,6 +9,9 @@
 
 from __future__ import annotations
 
+import json
+
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.support.engine_stub import chunk, loaded_engine, result
@@ -113,3 +116,77 @@ def test_multi_prompt_prompt_tokens_survive_a_partial_failure(monkeypatch):
     body = r.json()
     assert len(body["choices"]) == 3
     assert body["usage"]["prompt_tokens"] == 40
+
+
+@pytest.mark.parametrize("prompt", [[1, 2], [[1, 2], [2, 1]]])
+@pytest.mark.parametrize("echo", [False, True])
+def test_token_prompts_preserve_ids_and_echo_decoded_text(monkeypatch, prompt, echo):
+    calls = []
+
+    async def generate(prompt=None, **kw):
+        calls.append((prompt, kw.get("raw_prompt_ids")))
+        return result("X", prompt_tokens=2, completion_tokens=1)
+
+    r = _post(monkeypatch, generate, prompt=prompt, echo=echo)
+    assert r.status_code == 200, r.text
+    ids = prompt if isinstance(prompt[0], list) else [prompt]
+    assert [c[1] for c in calls] == ids
+    texts = [_Tok().decode(p) for p in ids]
+    assert [c["text"] for c in r.json()["choices"]] == [
+        (t if echo else "") + "X" for t in texts
+    ]
+
+
+@pytest.mark.parametrize("prompt", [[1, 2], [[1, 2], [2, 1]]])
+def test_streamed_token_prompts_echo_and_bill_each_prompt_once(monkeypatch, prompt):
+    calls = []
+
+    async def generate(prompt=None, **kw):
+        calls.append(kw.get("raw_prompt_ids"))
+        return result("X", prompt_tokens=2, completion_tokens=1)
+
+    r = _post(
+        monkeypatch,
+        generate,
+        prompt=prompt,
+        echo=True,
+        stream=True,
+        n=2,
+        stream_options={"include_usage": True},
+    )
+    assert r.status_code == 200, r.text
+    frames = [
+        json.loads(line[6:])
+        for line in r.text.splitlines()
+        if line.startswith("data: ") and line != "data: [DONE]"
+    ]
+    ids = prompt if isinstance(prompt[0], list) else [prompt]
+    assert calls == [p for p in ids for _ in range(2)]
+    texts = {}
+    for f in frames:
+        for c in f["choices"]:
+            texts[c["index"]] = texts.get(c["index"], "") + c["text"]
+    assert list(texts.values()) == [
+        _Tok().decode(p) + "X" for p in ids for _ in range(2)
+    ]
+    assert frames[-1]["usage"]["prompt_tokens"] == 2 * len(ids)
+    assert frames[-1]["usage"]["completion_tokens"] == 2 * len(ids)
+
+
+@pytest.mark.parametrize("prompt", [[12], [[1], [12]]])
+def test_out_of_vocabulary_prompt_ids_are_refused(monkeypatch, prompt):
+    monkeypatch.setattr(_Tok, "vocab_size", 12, raising=False)
+
+    async def generate(**kw):
+        pytest.fail("invalid prompt must not reach inference")
+
+    r = _post(monkeypatch, generate, prompt=prompt)
+    assert r.status_code == 400 and "prompt" in r.text
+
+
+def test_empty_nested_token_prompt_is_refused(monkeypatch):
+    async def generate(**kw):
+        pytest.fail("empty prompt must not reach inference")
+
+    r = _post(monkeypatch, generate, prompt=[[1], []])
+    assert r.status_code == 400 and "prompt" in r.text

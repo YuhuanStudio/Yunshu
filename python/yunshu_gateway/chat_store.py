@@ -375,6 +375,10 @@ def completion_from_chunks(chunks: list[dict]) -> dict | None:
             for k in ("reasoning_content", "reasoning"):
                 if d.get(k):
                     msg[k] = (msg.get(k) or "") + d[k]
+            if d.get("function_call"):
+                fn = msg.setdefault("function_call", {"name": "", "arguments": ""})
+                for key in ("name", "arguments"):
+                    fn[key] += d["function_call"].get(key) or ""
             for tc in d.get("tool_calls") or []:
                 calls = msg.setdefault("tool_calls", [])
                 idx = int(tc.get("index", len(calls)))
@@ -389,6 +393,13 @@ def completion_from_chunks(chunks: list[dict]) -> dict | None:
                 cur = calls[idx]
                 if tc.get("id"):
                     cur["id"] = tc["id"]
+                if tc.get("type") == "custom" or "custom" in cur:
+                    cur.pop("function", None)
+                    cur["type"] = "custom"
+                    custom = cur.setdefault("custom", {"name": "", "input": ""})
+                    for key in ("name", "input"):
+                        custom[key] += (tc.get("custom") or {}).get(key) or ""
+                    continue
                 fn = tc.get("function") or {}
                 if fn.get("name"):
                     cur["function"]["name"] += fn["name"]
@@ -410,6 +421,8 @@ def completion_from_chunks(chunks: list[dict]) -> dict | None:
         "model": first.get("model"),
         "choices": [choices[i] for i in sorted(choices)],
     }
+    if first.get("service_tier"):
+        out["service_tier"] = first["service_tier"]
     if first.get("system_fingerprint"):
         out["system_fingerprint"] = first["system_fingerprint"]
     if usage:
