@@ -47,6 +47,8 @@ _MAX_DOCUMENT_LENGTH = 8192  # max characters per document for rerank
 # a 36GB Mac). Apply the same caps as embeddings at the schema boundary.
 _MAX_INPUT_TEXT_LENGTH = 8192  # chars per scoring text input
 _MAX_INPUT_TEXTS = 2048  # elements per scoring list input
+_MAX_TOKEN_POOLING_TEXTS = 32
+_MAX_TOKEN_EMBED_CHARS = 4 * 8192  # a 1024-wide vector per token: about 80 MB of JSON
 
 
 def _reject_overlong_texts(field: str, texts: list[str]) -> None:
@@ -94,9 +96,16 @@ class PoolingRequest(BaseModel):
         )
         if self.task in ("token_embed", "token_classify"):
             texts = self.input if isinstance(self.input, list) else [self.input]
-            if len(texts) > 32 or sum(map(len, texts)) > 8192:
+            if len(texts) > _MAX_TOKEN_POOLING_TEXTS:
                 raise ValueError(
-                    "token pooling input: maximum 32 texts and 8192 total characters"
+                    f"input: maximum {_MAX_TOKEN_POOLING_TEXTS} texts for {self.task}"
+                )
+            if (
+                self.task == "token_embed"
+                and sum(map(len, texts)) > _MAX_TOKEN_EMBED_CHARS
+            ):
+                raise ValueError(
+                    f"input: maximum {_MAX_TOKEN_EMBED_CHARS} characters in all for token_embed (one vector per token)"
                 )
             if self.encoding_format != "float":
                 raise ValueError("token pooling encoding_format must be 'float'")

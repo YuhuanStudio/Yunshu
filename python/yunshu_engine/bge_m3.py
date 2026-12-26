@@ -70,12 +70,3 @@ def encoder_checkpoint(path: Path):
                     entry.resolve(), target_is_directory=entry.is_dir()
                 )
         yield view
-
-
-def lexical_weights(token_ids, scores, special_ids) -> dict[int, float]:
-    """FlagEmbedding sparse representation: positive maximum per non-special token ID."""
-    out: dict[int, float] = {}
-    for token, score in zip(token_ids, scores, strict=True):
-        if token not in special_ids and score > 0:
-            out[token] = max(out.get(token, 0.0), float(score))
-    return out

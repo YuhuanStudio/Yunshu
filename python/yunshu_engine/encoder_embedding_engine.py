@@ -157,24 +157,6 @@ class EncoderEmbeddingEngine(ModalityEngine):
         """Tokens actually admitted to the encoder, including boundary tokens."""
         return sum(len(self._tokenize(text)["input_ids"]) for text in texts)
 
-    def sparse(self, texts: list[str]) -> list[dict[int, float]]:
-        """Lexical representation for local retrieval; HTTP retains vLLM's token-score format."""
-        from .bge_m3 import lexical_weights
-
-        scores = self.token_pool(texts, "token_classify")
-        out = []
-        for text, values in zip(texts, scores, strict=True):
-            # Same truncation and boundaries, without a second encoder forward.
-            ids = self._tokenize(text)["input_ids"]
-            if ids and ids[0] == self._config.get("bos_token_id"):
-                ids = ids[1:]
-            if ids and ids[-1] == self._config.get("eos_token_id"):
-                ids = ids[:-1]
-            out.append(
-                lexical_weights(ids, values, set(self._tokenizer.all_special_ids))
-            )
-        return out
-
     def _vectors(
         self, texts: list[str], pooling: str, normalize: bool
     ) -> list[list[float]]:

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.xlm_roberta")
 
-from yunshu_engine.bge_m3 import lexical_weights, load_head  # noqa: E402
+from yunshu_engine.bge_m3 import load_head  # noqa: E402
 from yunshu_engine.encoder_embedding_engine import EncoderEmbeddingEngine  # noqa: E402
 from yunshu_gateway.main import create_app  # noqa: E402
 from yunshu_gateway.routers import scoring  # noqa: E402
@@ -84,7 +84,7 @@ def engine(checkpoint):
     return eng
 
 
-def test_projections_and_lexical_max_match_numpy(engine):
+def test_projections_match_numpy(engine):
     text = "a b a <pad> c"
     enc = engine._tokenizer(text)
     hidden = np.array(
@@ -99,11 +99,6 @@ def test_projections_and_lexical_max_match_numpy(engine):
     np.testing.assert_allclose(
         engine.token_pool([text], "token_classify")[0], expected[1:-1], atol=1e-6
     )
-    want = {}
-    for token, score in zip(enc["input_ids"], expected, strict=True):
-        if token not in engine._tokenizer.all_special_ids and score > 0:
-            want[token] = max(want.get(token, 0.0), float(score))
-    assert engine.sparse([text])[0] == pytest.approx(want, abs=1e-6)
     w, b = engine._heads["token_embed"]
     projected = hidden @ np.array(w.tolist()).T + np.array(b.tolist())
     expected_vecs = projected / np.maximum(
@@ -113,14 +108,6 @@ def test_projections_and_lexical_max_match_numpy(engine):
     np.testing.assert_allclose(got, expected_vecs[1:], atol=1e-6)
     assert len(got) == len(enc["input_ids"]) - 1  # EOS retained by vLLM
     np.testing.assert_allclose(np.linalg.norm(got, axis=-1), 1, atol=1e-6)
-
-
-def test_lexical_max_excludes_specials_and_nonpositive_scores():
-    assert lexical_weights(
-        [0, 4, 4, 1, 2, 3, 5, 6],
-        [99, 1, 3, 99, 99, 99, 0, -1],
-        {0, 1, 2, 3},
-    ) == {4: 3.0}
 
 
 def test_encoder_loading_remains_strict_with_head_safetensors(checkpoint):
@@ -271,7 +258,8 @@ def test_http_format_and_missing_head(engine, monkeypatch, path):
     "extra",
     [
         {"input": ["a"] * 33},
-        {"input": ["a" * 4097] * 2},
+        {"input": ["a" * 8193]},
+        {"input": ["a" * 8000] * 5},  # token_embed: a vector per token
         {"input": " "},
         {"encoding_format": "base64"},
         {"task": "plugin"},
@@ -285,3 +273,10 @@ def test_token_request_limits(extra):
         scoring.PoolingRequest(
             **({"model": "m", "input": "a", "task": "token_embed"} | extra)
         )
+
+
+def test_sparse_scores_take_a_batch_of_full_texts():
+    req = scoring.PoolingRequest(
+        model="m", input=["a" * 8000] * 32, task="token_classify"
+    )
+    assert len(req.input) == 32
