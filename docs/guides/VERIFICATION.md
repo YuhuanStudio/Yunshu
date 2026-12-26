@@ -972,8 +972,8 @@ and limit stays: 10 % and 1.0 point for a kind and a band, 25 % and 2.0 for a si
 
 ### What a verdict needs from the noise check
 
-* **Every judged path identical, none missing**: PASS as far as the numbers go, and the report says `IDENTICAL`. This needs no noise check. (That the change ran is asked for all the same.) `rows` is a judged path: on Qwen4-35B-A3B it differs from run to run, so there this
-  way is open only to a run that leaves nothing else open, and its `rows` differing keeps the verdict INCONCLUSIVE.
+* **Every judged path identical, none missing**: PASS as far as the numbers go, and the report says `IDENTICAL`. This needs no noise check. (That the change ran is asked for all the same.) `rows` is a judged path, and on Qwen4-35B-A3B it differs from
+  run to run even for one commit. So there no change is ever IDENTICAL, and its verdict stays INCONCLUSIVE until the noise check holds.
 * **Some path differs, and the model has a noise check that holds**: the rule decides.
 * **It does not hold, or there is none**: nothing that differs gets a PASS. A FAIL stands. What would be a PASS is INCONCLUSIVE with the reason, and is read by hand. A model gets a noise check with `--calibrate`, which captures its base and neutral arms.
 

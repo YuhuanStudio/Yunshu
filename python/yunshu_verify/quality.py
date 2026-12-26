@@ -485,14 +485,16 @@ def other_conditions(base: ArmSpec, arm: ArmSpec, ctx: Ctx) -> list[str]:
     def switches(spec: ArmSpec, d: Path) -> dict | None:
         """Without what the arm asks for by name; None: a capture of an older tool."""
         f = d / "_env.json"
-        got = json.loads(f.read_text()) if f.is_file() else None
-        for k, v in spec.env.items() if got else ():
+        if not f.is_file():
+            return None
+        got: dict = json.loads(f.read_text())
+        for k, v in spec.env.items():
             if got.get(k) != v:
                 out.append(f"{d.relative_to(ROOT)}: {k}={v} was asked for, the server had {got.get(k)}")  # fmt: skip
-        return got and {k: v for k, v in got.items() if k.isupper() and k not in spec.env}  # fmt: skip
+        return {k: v for k, v in got.items() if k.isupper() and k not in spec.env}
 
     roots = [(base.dir(ctx), arm.dir(ctx))]
-    roots += [tuple(quality_texts.beside(d) for d in roots[0])]
+    roots += [(quality_texts.beside(roots[0][0]), quality_texts.beside(roots[0][1]))]
     for a, b in roots:
         for d in sorted(x for x in b.glob("*") if any(x.glob("_done.*.json"))):
             other, name = a / d.name, d.relative_to(ROOT)
@@ -1062,7 +1064,7 @@ def judge_candidate(
 ) -> int:
     noise = noise_file(ctx)
     never = f"never checked on {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate`"
-    checked = (
+    checked: dict = (
         json.loads(noise.read_text())
         if noise.is_file()
         else dict(ok=False, failed=[never])

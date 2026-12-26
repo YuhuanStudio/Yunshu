@@ -50,7 +50,8 @@ def compare(ref, dirs: dict[str, Path], arm: str, windows: dict | None) -> dict:
     from kldcap import qlong
 
     mine, base = (qlong.records(dirs[n]) for n in (arm, "base"))
-    return qlong.compare(ref, base, mine) | {"windows": windows}
+    out: dict = qlong.compare(ref, base, mine)
+    return out | {"windows": windows}
 
 
 def control(ref, base: Path) -> dict[str, dict]:

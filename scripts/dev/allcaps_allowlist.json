@@ -743,6 +743,7 @@
   "yunshu_verify/quality.py:CONTROL_HOST": "verification tool, not an engine tuning knob: the neutral arm whose forward also carries the output-side positive controls",
   "yunshu_verify/quality.py:JOB_TIMEOUT_MIN": "verification tool, not an engine tuning knob: gpuq timeout of one quality-gate capture job",
   "yunshu_verify/quality.py:REF_SHARDS": "verification tool, not an engine tuning knob: how many gpuq jobs the reference arm's windows are split over",
+  "yunshu_verify/quality_texts.py:JUDGED": "verification tool, not an engine tuning knob: the name of the path that is judged by text",
   "yunshu_verify/quality.py:TOOL_VERSION": "verification tool, not an engine tuning knob: the version of the quality-gate capture format (part of every cache key)",
   "yunshu_verify/queue.py:ATTEMPTS": "unreviewed: PM-SWEEP-411 baseline",
   "yunshu_verify/queue.py:BASE_RUNG": "unreviewed: PM-SWEEP-411 baseline",
