@@ -19,6 +19,40 @@ verification status per route: [API surface](API_SURFACE.md). Request shapes: [A
 | Rerank, score, classify, pooling | `/v1/rerank`, `/v1/score`, `/v1/classify`, `/v1/pooling` | `embeddings` | cross-encoder rerank and trained classification heads, vLLM semantics |
 | Typed decisions | `/v1/decisions`, `/v1/systemone` | none | [guide](DECISIONS.md) |
 
+## BGE-M3 sparse and multi-vector retrieval
+
+An encoder checkpoint with `sparse_linear.pt` / `colbert_linear.pt` can serve BGE-M3's
+token tasks at `POST /pooling` (also `/v1/pooling`). Separate `sparse_linear.safetensors`
+and `colbert_linear.safetensors` files are also accepted, with `weight` / `bias` keys
+(optionally prefixed by the head name). Safetensors take precedence; `.pt` requires
+PyTorch and is read on the CPU with `weights_only=True`. Heads must match the encoder's
+hidden width. Missing heads produce a 400 naming `sparse_linear` or `colbert_linear`.
+
+For example, send this JSON to `POST /pooling`:
+
+```json
+{"model": "bge-m3", "input": ["A cat on a windowsill."], "task": "token_embed", "encoding_format": "float"}
+```
+
+The vLLM response envelope contains `object: "list"`, `model`, `id`, `created`, `usage`
+and `data: [{"object": "pooling", "index": 0, "data": [[...], ...]}]`.
+`token_embed` returns L2-normalized ColBERT vectors, one per token after removing the
+leading BOS; the trailing EOS vector is retained, matching vLLM's BgeM3 pooler.
+Set `task` to `token_classify` to get a flat list of nonnegative sparse scores in
+`data[0].data`, with leading BOS and trailing EOS removed. Repeated token IDs retain
+their separate scores on this API. A lexical dictionary takes the maximum positive
+score per token ID after excluding tokenizer special IDs (the engine's local `sparse`
+method performs this aggregation). This is the ordinary vLLM task format, rather than
+the separate FlagEmbedding plugin's sparse dictionary envelope.
+
+Token tasks accept at most 32 nonempty texts, 8192 characters total, and float encoding.
+Inputs are truncated to the encoder/tokenizer limit and any shorter sentence-transformers
+`max_seq_length`; usage counts the admitted tokens, including BOS/EOS. Token IDs as input,
+base64 token outputs and the `plugin` task are not supported. `/v1/embeddings` continues
+to return dense sentence vectors. CPU tests use an invented tiny XLM-R checkpoint and
+NumPy projection references (`tests/unit/test_bge_m3_pooling.py`); no pretrained BGE-M3
+quality or performance claim is made.
+
 ## Media input per family
 
 The input a chat request may carry depends on the family's processor, not on the serving layer. Read from the code

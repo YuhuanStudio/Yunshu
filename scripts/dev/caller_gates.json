@@ -182,6 +182,7 @@
  "engine POST /detokenize": "infer",
  "engine POST /messages": "infer",
  "engine POST /messages/count_tokens": "infer",
+ "engine POST /pooling": "infer",
  "engine POST /tavily/crawl": "none",
  "engine POST /tavily/extract": "none",
  "engine POST /tavily/feedback": "none",

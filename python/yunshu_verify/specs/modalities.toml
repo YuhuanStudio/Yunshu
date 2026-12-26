@@ -296,7 +296,7 @@ step = [
 
 [cell.pooling_route_types_differ]
 tiers = ["merge", "release", "bringup"]
-covers = ["route:POST /v1/pooling"]
+covers = ["route:POST /v1/pooling", "route:POST /pooling"]
 level = "L1"
 kind = "http_case"
 target = ["server"]
@@ -305,6 +305,7 @@ est_s = 20
 # CLS, MEAN and LAST pooling of the same two texts are three different vectors of one dimension
 step = [
   {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "CLS"}, expect = [{status = 200}, {json = "data", len_eq = 2}, {json = "data.*.data", same_len = true}], save = {cls = "data.0.data"}},
+  {method = "POST", path = "/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "CLS"}, expect = [{status = 200}, {json = "data", len_eq = 2}, {json = "data.0.data", eq = "${cls}"}]},
   {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "MEAN"}, expect = [{status = 200}, {json = "data.*.data", same_len = true}, {json = "data.0.data", ne = "${cls}"}], save = {mean = "data.0.data"}},
   {method = "POST", path = "/v1/pooling", timeout = 600, json = {model = "${model}", input = ["A cat sat on the warm windowsill.", "Quarterly earnings beat expectations as the stock market rallied."], pooling_type = "LAST"}, expect = [{status = 200}, {json = "data.*.data", same_len = true}, {json = "data.0.data", ne = "${cls}"}, {json = "data.0.data", ne = "${mean}"}]},
 ]
