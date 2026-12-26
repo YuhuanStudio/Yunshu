@@ -33,7 +33,7 @@ M3_MODELS = frozenset(
         "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
         "Qwen3-ASR-1.7B-bf16",
         "GLM-OCR-bf16",
-        "Z-Image-Turbo-MLX-4bit",
+        "Z-Image-Turbo-mflux-4bit",
         "Qwen3-Embedding-0.6B",
         # EmbeddingGemma 2 (1.5 GB): text / image / audio / video embeddings, next to the Qwen3
         # recipe above (last-token pooling vs mean pooling are different code paths)

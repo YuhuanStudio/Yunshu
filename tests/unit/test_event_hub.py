@@ -257,10 +257,13 @@ def test_model_state_change_notifies_listeners():
     from yunshu_engine import model_manager
 
     hits: list[int] = []
+    before = list(model_manager.state_listeners)
     model_manager.state_listeners.append(lambda: hits.append(1))
     model_manager.state_listeners.append(lambda: 1 / 0)  # never breaks a load
     try:
         model_manager.notify_state_change()
         assert hits == [1]
     finally:
-        model_manager.state_listeners.clear()
+        model_manager.state_listeners[:] = (
+            before  # others listen too (omni lets a model go)
+        )

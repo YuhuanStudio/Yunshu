@@ -55,8 +55,8 @@ def _main_checkout() -> str:
 MAIN_CHECKOUT = _main_checkout()
 
 # Helper Mac (m3run / gpuq_remote). The helper keeps its Yunshu checkout at the same path as this machine's.
-M3_HOST = os.environ.get("M3_HOST", "yuhuan@192.168.50.55")
-M3_REPO = os.environ.get("M3_REPO", "/Users/yuhuan/Documents/YuhuanStudio/Yunshu")
+M3_HOST = os.environ.get("M3_HOST", "yuhuan@192.0.2.55")
+M3_REPO = os.environ.get("M3_REPO", "~/Yunshu")
 MODEL_ROOTS = (str(MODELS_PRIMARY), str(MODELS_SECONDARY))
 DATASETS = Path(os.environ.get("YV_DATASETS", "/Volumes/P5Plus/datasets"))
 TINY_ROOT = MODELS_SECONDARY / "tiny"  # `tiny://<arch>` resolves to TINY_ROOT/<arch>
@@ -81,7 +81,7 @@ TEST_CACHE = Path(os.environ.get("YV_TEST_CACHE", "/Volumes/P5Plus/yunshu-test-c
 PERIPH_TOOLS = os.environ.get("YV_RANDOM_TOOLS", str(BUILD_ROOT / "periph-pytools"))
 SVC_FIXTURES = Path(os.environ.get("SVC_FIXTURES", str(BUILD_ROOT / "svc/fixtures")))
 ZIMAGE_MODEL = os.environ.get(
-    "SVC_ZIMAGE", str(MODELS_PRIMARY / "Z-Image-Turbo-MLX-4bit")
+    "SVC_ZIMAGE", str(MODELS_PRIMARY / "Z-Image-Turbo-mflux-4bit")
 )
 # the code sandbox (srt + node) the HumanEval grader runs in
 SRT_BIN = BUILD_ROOT / "srt/node_modules/.bin"

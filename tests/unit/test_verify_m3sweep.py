@@ -31,7 +31,7 @@ GOLDEN = {
     "omni-gemma": f"omni --mode small --model {_vpaths.MODELS_PRIMARY}/gemma-4-e2b-it-4bit --tts {_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --asr {_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16",
     "routes-speech": f"routes --media tts={_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --media asr={_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16 --media translate={_vpaths.MODELS_PRIMARY}/whisper-large-v3-mlx",
     "routes-ocr": f"routes --media ocr={_vpaths.MODELS_PRIMARY}/GLM-OCR-bf16",
-    "routes-image": f"routes --media image={_vpaths.MODELS_PRIMARY}/Z-Image-Turbo-MLX-4bit",
+    "routes-image": f"routes --media image={_vpaths.MODELS_PRIMARY}/Z-Image-Turbo-mflux-4bit",
     "routes-embed": f"routes --media embed={_vpaths.MODELS_PRIMARY}/Qwen3-Embedding-0.6B",
     "routes-embed2": f"routes --media embed2={_vpaths.MODELS_PRIMARY}/google/embeddinggemma-2",
     "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-9B-MLX-4bit",

@@ -18,7 +18,7 @@ from rich.table import Table
 from rich.tree import Tree
 
 from yunshu_engine import model_discovery as discovery
-from yunshu_engine import paths
+from yunshu_engine import model_offer, paths
 from yunshu_engine.settings import mask_url_userinfo
 
 from ._client import http_kwargs
@@ -106,8 +106,16 @@ def list_models(
         discovery.scan_hf_cache() if hf_cache else []
     )
 
+    reasons: dict[str, str | None] = {
+        m["name"]: model_offer.reason_left_out(m["path"], m["type"]) for m in models
+    }
+    for name, listed in model_offer.aliases(
+        [(m["name"], m["path"]) for m in models if not reasons[m["name"]]]
+    ).items():
+        reasons[name] = f"same weights as {listed}"
     if is_json():
-        emit({"models": models, "models_dir": str(base)})
+        rows = [{**m, "left_out": reasons[m["name"]]} for m in models]
+        emit({"models": rows, "models_dir": str(base)})
         return
     if not models:
         where = " or the Hugging Face cache" if hf_cache else ""
@@ -120,6 +128,8 @@ def list_models(
     table.add_column("Type")
     table.add_column("Size", justify="right")
     table.add_column("Where", style="dim")
+    hidden = [(m["name"], reasons[m["name"]]) for m in models if reasons[m["name"]]]
+    models = [m for m in models if not reasons[m["name"]]]
     for m in models:
         where = "models dir" if m["source"] == "models-dir" else "HF cache"
         table.add_row(m["name"], m["type"], _format_size(m["size"]), where)
@@ -128,6 +138,12 @@ def list_models(
         f"\n[dim]{len(models)} models. Models dir: {base}. "
         "Serve one with: yunshu serve -m <path or repo id>[/]"
     )
+    if hidden:
+        console.print(f"\n[dim]Left out ({len(hidden)}):[/]")
+        for name, why in hidden:
+            console.print(
+                f"[dim]  {name}: {model_offer.REASONS.get(why or '', why)}[/]"
+            )
 
 
 @model_app.command("starters")

@@ -42,7 +42,7 @@ ASR_SECONDS = 30
 INTERFERERS = ("image_1024", "image_512", "tts", "rerank_32", "asr_30s", "prefill_32k")
 MIXED = ("image_1024", "tts", "rerank_32", "prefill_32k")  # fired at the same instant
 MODEL_IDS = {
-    "image": "z-image-turbo-mlx-4bit",
+    "image": "z-image-turbo-mflux-4bit",
     "tts": "kokoro-82m-bf16",
     "rerank": "qwen3-reranker-0.6b-4bit",
     "asr": "qwen3-asr-1.7b-bf16",

@@ -237,6 +237,7 @@ def create_app() -> FastAPI:
     app.include_router(evals_mod.router, prefix="/v1")
     app.include_router(embeddings.router, prefix="/v1")
     app.include_router(models.router, prefix="/v1")
+    app.include_router(models.litellm_router)
     from .routers import batches as batches_mod
     from .routers import files as files_mod
 

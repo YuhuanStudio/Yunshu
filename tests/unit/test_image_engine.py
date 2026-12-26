@@ -1,168 +1,288 @@
-"""Tests for yunshu_engine.image_engine — Image generation engine."""
+"""The Z-Image engine end to end on the tiny random-weight model of ``test_mflux_layer`` (CPU): what a request needs
+from the server, on top of the layer's own tests."""
 
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import MagicMock
+import io
+import json
+import struct
 
 import mlx.core as mx
 import pytest
+from PIL import Image
+from test_mflux_layer import _adapter, model  # noqa: F401 - the tiny model fixture
 
-from yunshu_engine.image_engine import ImageGenEngine, _compute_sigmas
-from yunshu_engine.zimage_model import _FinalLayer, _RopeEmbedder, _TimestepEmbedder
+from yunshu_engine import image_engine as ie
+from yunshu_engine.exceptions import ModelLoadError
 
 
-class TestImageGenEngineInit:
-    def test_default_state(self):
-        engine = ImageGenEngine("/models/zimage")
-        assert engine.model_name == "zimage"
-        assert engine.is_loaded is False
-
-    def test_model_name_nested(self):
-        engine = ImageGenEngine("/home/user/models/zimage-v2")
-        assert engine.model_name == "zimage-v2"
-
-    def test_model_name_no_slash(self):
-        engine = ImageGenEngine("local-image-model")
-        assert engine.model_name == "local-image-model"
-
-    def test_resolve_model_id_exact(self):
-        engine = ImageGenEngine("/models/zimage")
-        assert engine.resolve_model_id("zimage") is True
-
-    def test_resolve_model_id_full_path(self):
-        engine = ImageGenEngine("/models/zimage")
-        assert engine.resolve_model_id("/models/zimage") is True
-
-    def test_resolve_model_id_case_insensitive(self):
-        engine = ImageGenEngine("/models/ZImage")
-        assert engine.resolve_model_id("zimage") is True
-
-    def test_resolve_model_id_not_found(self):
-        engine = ImageGenEngine("/models/zimage")
-        assert engine.resolve_model_id("other-model") is False
-
-    def test_stop_clears_state(self):
-        engine = ImageGenEngine("/models/zimage")
-        engine._transformer = MagicMock()
-        engine._running = True
-
-        async def _do_stop():
-            await engine.stop()
-
-        # stop() calls run_in_executor for sync_and_clear_cache — mock at module level
-        import yunshu_engine.mlx_executor as mlx_exec
-
-        original = mlx_exec.sync_and_clear_cache
-        mlx_exec.sync_and_clear_cache = lambda: None
+@pytest.fixture
+def engine(model, monkeypatch, tmp_path):  # noqa: F811
+    async def stepped(_engine_, make_gen, *, cancel_event=None, **_kw):
+        gen = make_gen()
         try:
-            asyncio.new_event_loop().run_until_complete(_do_stop())
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise asyncio.CancelledError
+                try:
+                    next(gen)
+                except StopIteration as stop:
+                    return stop.value
+                await asyncio.sleep(0)  # as a real slice boundary: other tasks run
         finally:
-            mlx_exec.sync_and_clear_cache = original
-        assert engine.is_loaded is False
-        assert engine._running is False
+            gen.close()
+
+    monkeypatch.setattr("yunshu_engine.engine_work.run_stepped", stepped)
+    monkeypatch.setattr(ie, "model_file_dirs", lambda *a: [tmp_path])
+    e = ie.ImageGenEngine(str(tmp_path / "z-image-turbo"))
+    e._model = model
+    return e
 
 
-class TestComputeSigmas:
-    def test_returns_correct_length(self):
-        sigmas = _compute_sigmas(4)
-        # num_steps + 1 for the trailing zero
-        assert sigmas.shape[0] == 5
-
-    def test_last_element_is_zero(self):
-        sigmas = _compute_sigmas(4)
-        assert float(sigmas[-1].item()) == 0.0
-
-    def test_first_element_positive(self):
-        sigmas = _compute_sigmas(4)
-        assert float(sigmas[0].item()) > 0.0
-
-    def test_different_step_counts(self):
-        for n in [1, 4, 8, 16]:
-            sigmas = _compute_sigmas(n)
-            assert sigmas.shape[0] == n + 1
-
-    def test_without_sigma_shift(self):
-        sigmas = _compute_sigmas(4, requires_sigma_shift=False)
-        assert sigmas.shape[0] == 5
-        # Linear spacing: first should be close to 1.0
-        assert abs(float(sigmas[0].item()) - 1.0) < 0.01
+def _picture(engine, prompt="a fox", **kw):
+    kw.setdefault("seed", 3)
+    return asyncio.run(
+        engine.generate_image(prompt, width=64, height=64, num_inference_steps=3, **kw)
+    )
 
 
-class TestTimestepEmbedder:
-    def test_output_shape(self):
-        embedder = _TimestepEmbedder(out_size=128, mid_size=64, freq_size=32)
-        t = mx.array([0.5])
-        result = embedder(t)
-        assert result.shape[-1] == 128
-
-    def test_sinusoidal(self):
-        result = _TimestepEmbedder._sinusoidal(mx.array([0.5]), dim=64)
-        assert result.shape[-1] == 64
-
-    def test_different_timesteps(self):
-        embedder = _TimestepEmbedder(out_size=256, mid_size=128, freq_size=64)
-        for t_val in [0.0, 0.5, 1.0]:
-            result = embedder(mx.array([t_val]))
-            assert result.shape[-1] == 256
+def _png(color=(200, 30, 90), mode="RGB"):
+    buf = io.BytesIO()
+    Image.new(mode, (64, 64), color).save(buf, "PNG")
+    return buf.getvalue()
 
 
-class TestFinalLayer:
-    def test_output_shape(self):
-        layer = _FinalLayer(hidden_size=64, out_channels=16)
-        x = mx.zeros((1, 10, 64))
-        c = mx.zeros((1, 64))
-        result = layer(x, c)
-        assert result.shape == (1, 10, 16)
+def test_a_seed_repeats_and_no_seed_does_not(engine):
+    assert _picture(engine) == _picture(engine)
+    assert _picture(engine, seed=None) != _picture(engine, seed=None)
 
 
-class TestRopeEmbedder:
-    def test_output_shape(self):
-        embedder = _RopeEmbedder(theta=256.0, axes_dims=[16, 16], axes_lens=[64, 64])
-        ids = mx.zeros((1, 10, 2), dtype=mx.int32)
-        result = embedder(ids)
-        assert result.ndim >= 2
-
-    def test_default_axes(self):
-        embedder = _RopeEmbedder()
-        assert embedder.axes_dims == [32, 48, 48]
-        assert len(embedder.freqs_cis) == 3
+def test_requests_are_refused_before_anything_runs(engine):
+    for kw in ({"guidance_scale": 3.0}, {"negative_prompt": "blurry"}):
+        with pytest.raises(ValueError, match="without guidance"):
+            _picture(engine, **kw)
+    with pytest.raises(ValueError, match="not found"):
+        _picture(engine, "a fox <lora:nothing:1>")
+    with pytest.raises(ValueError, match="multiples of 16"):
+        asyncio.run(engine.generate_image("a", width=72, height=64))
 
 
-@pytest.mark.usefixtures("without_memory_admission")
-class TestGenerateImageErrors:
-    @pytest.mark.asyncio
-    async def test_generate_without_load_raises(self):
-        engine = ImageGenEngine("/models/zimage")
-        with pytest.raises(RuntimeError, match="Engine not started"):
-            await engine.generate_image("a cat")
+def test_an_adapter_stays_on_for_the_next_request_that_wants_it_and_leaves_for_another(
+    engine, tmp_path
+):
+    _adapter(tmp_path, "warm", "lora")
+    wrapped = engine._model.transformer.layers[0].feed_forward.w1
+    plain = _picture(engine)
+    first = _picture(engine, "a fox <lora:warm:1>")
+    on = engine._model.transformer.layers[0].feed_forward.w1
+    assert on is not wrapped and first != plain
+    assert _picture(engine, "a fox <lora:warm:1>") == first
+    assert engine._model.transformer.layers[0].feed_forward.w1 is on  # not read again
+    assert _picture(engine) == plain  # another request never wears it
+    assert engine._model.transformer.layers[0].feed_forward.w1 is wrapped
 
-    @pytest.mark.asyncio
-    async def test_stream_without_load_raises(self):
-        engine = ImageGenEngine("/models/zimage")
-        with pytest.raises(RuntimeError, match="Engine not started"):
-            async for _ in engine.generate_image_stream("a cat"):
-                pass
 
-    @pytest.mark.asyncio
-    async def test_generate_rejects_non_multiple_of_16_dimensions(self):
-        engine = ImageGenEngine("/models/zimage")
-        engine._transformer = MagicMock()
-        with pytest.raises(ValueError, match="multiples of 16"):
-            await engine.generate_image("a cat", width=333, height=333)
+def test_pictures_running_at_once_do_not_share_an_adapter(engine, tmp_path):
+    _adapter(tmp_path, "warm", "lora")
+    alone = [_picture(engine), _picture(engine, "a fox <lora:warm:1>")]
 
-    @pytest.mark.asyncio
-    async def test_generate_rejects_multiple_of_8_not_16(self):
-        # %8-but-not-%16 (e.g. 1080) used to pass the gate then crash
-        # deep in _patchify (patch_size=2). Must now be rejected cleanly.
-        engine = ImageGenEngine("/models/zimage")
-        engine._transformer = MagicMock()
-        with pytest.raises(ValueError, match="multiples of 16"):
-            await engine.generate_image("a cat", width=1080, height=1080)
+    async def both():
+        return await asyncio.gather(
+            engine.generate_image(
+                "a fox", width=64, height=64, num_inference_steps=3, seed=3
+            ),
+            engine.generate_image(
+                "a fox <lora:warm:1>",
+                width=64,
+                height=64,
+                num_inference_steps=3,
+                seed=3,
+            ),
+        )
 
-    @pytest.mark.asyncio
-    async def test_start_with_preloaded(self):
-        engine = ImageGenEngine("/models/zimage")
-        engine._transformer = MagicMock()
-        await engine.start()
-        assert engine._running is True
+    assert asyncio.run(both()) == alone
+
+
+def test_a_cancelled_picture_raises_and_the_next_one_runs(engine):
+    before = _picture(engine)
+    event = asyncio.Event()
+    event.set()
+    with pytest.raises(asyncio.CancelledError):
+        _picture(engine, cancel_event=event)
+    assert _picture(engine) == before
+
+
+def test_edits_strength_and_mask(engine):
+    def edit(**kw):
+        return asyncio.run(
+            engine.generate(
+                "a fox",
+                image=_png(),
+                width=64,
+                height=64,
+                num_inference_steps=3,
+                seed=3,
+                **kw,
+            )
+        )[0]
+
+    assert Image.open(io.BytesIO(edit(denoise_strength=0.0))).getpixel((5, 5)) == (
+        200,
+        30,
+        90,
+    )
+    alpha = Image.new("RGBA", (64, 64), (0, 0, 0, 255))
+    alpha.paste((0, 0, 0, 0), (32, 32, 64, 64))
+    buf = io.BytesIO()
+    alpha.save(buf, "PNG")
+    painted = Image.open(io.BytesIO(edit(mask=buf.getvalue(), denoise_strength=1.0)))
+    assert painted.getpixel((2, 2)) == (200, 30, 90) and painted.getpixel((48, 48)) != (
+        200,
+        30,
+        90,
+    )
+    with pytest.raises(ValueError, match="alpha"):
+        edit(mask=_png())
+
+
+def test_the_stream_reports_every_step_and_ends_with_the_picture(engine):
+    async def run():
+        return [
+            e
+            async for e in engine.generate_image_stream(
+                "a fox",
+                width=64,
+                height=64,
+                num_inference_steps=3,
+                seed=3,
+                preview_interval=2,
+            )
+        ]
+
+    events = asyncio.run(run())
+    assert [e["step"] for e in events] == [1, 2, 3, 3]
+    assert [e["image"] is not None for e in events] == [False, True, True, True]
+    assert events[-1]["is_final"] and events[-1]["image"] == _picture(engine)
+
+
+def test_the_former_packing_is_refused_with_what_to_pull(tmp_path):
+    root = tmp_path / "Z-Image-Turbo-MLX-4bit"
+    (root / "transformer").mkdir(parents=True)
+    (root / "quantize_config.json").write_text("{}")
+    head = json.dumps(
+        {"a": {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}}
+    ).encode()
+    (root / "transformer" / "model.safetensors").write_bytes(
+        struct.pack("<Q", len(head)) + head + b"\0\0"
+    )
+    assert ie.packed_by_yunshu(root)
+    with pytest.raises(ModelLoadError, match="no engine reads"):
+        ie.ImageGenEngine(str(root))._load_sync()
+    assert not ie.packed_by_yunshu(tmp_path)
+
+
+def test_a_file_written_again_under_its_name_is_read_again(engine, tmp_path):
+    _adapter(tmp_path, "warm", "lora")
+    first = _picture(engine, "a fox <lora:warm:1>")
+    mx.random.seed(99)
+    _adapter(tmp_path, "warm", "lora")
+    assert _picture(engine, "a fox <lora:warm:1>") != first
+    (tmp_path / "broken.safetensors").write_bytes(b"not a safetensors file")
+    with pytest.raises(ValueError, match="cannot read"):
+        _picture(engine, "a fox <lora:broken:1>")
+
+
+def test_the_former_packing_leaves_the_lists_and_its_name_goes_to_the_replacement(
+    tmp_path,
+):
+    from types import SimpleNamespace
+
+    from yunshu_engine import model_offer
+    from yunshu_engine.model_manager import ModelManager
+
+    root = tmp_path / "Z-Image-Turbo-MLX-4bit"
+    (root / "transformer").mkdir(parents=True)
+    for d in ("vae", "text_encoder"):
+        (root / d).mkdir()
+    (root / "quantize_config.json").write_text("{}")
+    head = json.dumps(
+        {"a": {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}}
+    ).encode()
+    (root / "transformer" / "m.safetensors").write_bytes(
+        struct.pack("<Q", len(head)) + head + b"\0\0"
+    )
+    assert model_offer.reason_left_out(root, "DIFFUSION") == "former_packing"
+    manager = ModelManager.__new__(ModelManager)
+    old = SimpleNamespace(model_path=str(root))
+    manager._entries = {"Z-Image-Turbo-MLX-4bit": old}
+    assert (
+        manager.resolve_model_id("Z-Image-Turbo-MLX-4bit") == "Z-Image-Turbo-MLX-4bit"
+    )  # nothing to take its place
+    manager._entries["Z-Image-Turbo-mflux-4bit"] = SimpleNamespace(
+        model_path=str(tmp_path)
+    )
+    assert (
+        manager.resolve_model_id("Z-Image-Turbo-MLX-4bit") == "Z-Image-Turbo-mflux-4bit"
+    )
+    del manager._entries["Z-Image-Turbo-MLX-4bit"]
+    assert (
+        manager.resolve_model_id("z-image-turbo-mlx-4bit") == "Z-Image-Turbo-mflux-4bit"
+    )
+
+
+def test_a_side_past_the_models_largest_is_refused_with_the_limit(engine):
+    with pytest.raises(ValueError, match="2048 px"):
+        asyncio.run(engine.generate_image("a", width=2064, height=64))
+
+
+def test_the_preview_stream_applies_inline_lora_tags(engine, tmp_path):
+    _adapter(tmp_path, "warm", "lora")
+    plain = _picture(engine)
+    worn = _picture(engine, "a fox <lora:warm:1>")
+    assert _picture(engine) == plain != worn
+
+    async def run():
+        return [
+            e
+            async for e in engine.generate_image_stream(
+                "a fox <lora:warm:1>",
+                width=64,
+                height=64,
+                num_inference_steps=3,
+                seed=3,
+                preview_interval=2,
+            )
+        ]
+
+    assert asyncio.run(run())[-1]["image"] == worn
+    assert _picture(engine) == plain  # the next request does not wear it
+
+
+def test_a_loaded_adapter_is_on_every_picture_until_unloaded(engine, tmp_path):
+    path = _adapter(tmp_path, "warm", "lora")
+    plain = _picture(engine)
+    assert not engine.load_lora_adapter(str(tmp_path / "missing.safetensors"))
+    assert engine.load_lora_adapter(path)
+    assert _picture(engine) != plain
+    assert engine.unload_lora_adapter() and not engine.unload_lora_adapter()
+    assert _picture(engine) == plain
+
+
+def test_a_masked_edit_at_strength_zero_keeps_the_source(engine):
+    alpha = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    buf = io.BytesIO()
+    alpha.save(buf, "PNG")
+    out = asyncio.run(
+        engine.generate(
+            "a fox",
+            image=_png(),
+            mask=buf.getvalue(),
+            width=64,
+            height=64,
+            num_inference_steps=3,
+            seed=3,
+            denoise_strength=0.0,
+        )
+    )[0]
+    assert Image.open(io.BytesIO(out)).convert("RGB").getpixel((5, 5)) == (200, 30, 90)

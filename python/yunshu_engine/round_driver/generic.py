@@ -319,7 +319,11 @@ class CacheCost(tuple):
 
 
 def measure_cache_cost(
-    lm: Any, slots: tuple[int, ...] = (), n1: int = 256, n2: int = 512
+    lm: Any,
+    slots: tuple[int, ...] = (),
+    n1: int = 256,
+    n2: int = 512,
+    between: Callable[[], None] = lambda: None,
 ) -> tuple[int, int, int]:
     """Bytes one more prompt token adds to the row's cache, measured on the model's real caches: two short
     prefills (``n1`` and ``n2`` tokens, multiples of the KV step so the capacity is exact) and the
@@ -327,6 +331,7 @@ def measure_cache_cost(
     for decode, bytes per token the prefill-only slots add, and how many layers carry such a slot."""
 
     def run(n: int) -> tuple[int, int, int]:
+        between()
         cache = new_cache(lm)
         saved = {a: getattr(lm, a) for a in STATE_ATTRS if hasattr(lm, a)}
         try:
@@ -366,7 +371,9 @@ def _probe_vocab(lm: Any) -> int:
     return 1
 
 
-def measure_prefill_workspace(lm: Any, step: int = 2048) -> tuple[int, int] | None:
+def measure_prefill_workspace(
+    lm: Any, step: int = 2048, between: Callable[[], None] = lambda: None
+) -> tuple[int, int] | None:
     """Peak bytes one prefill chunk needs beyond the cache it grows, measured on the model's real forward:
     three ``step``-token chunks back to back, the first against a ``step``-token context, the third against
     ``3 * step`` (a longer lever than one chunk apart, so the slope stands out of the noise). Returns ``(fixed, per_context_token)`` bytes of a full chunk, the line through the two
@@ -379,6 +386,7 @@ def measure_prefill_workspace(lm: Any, step: int = 2048) -> tuple[int, int] | No
     span = _probe_vocab(lm)
     try:
         for i in range(3):
+            between()
             ids = (mx.arange(step, dtype=mx.int32) + i * step) % span + 1
             before_cache = sum(int(getattr(c, "nbytes", 0)) for c in cache)
             mx.clear_cache()

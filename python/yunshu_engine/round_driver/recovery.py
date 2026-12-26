@@ -7,8 +7,11 @@ certain is on the host: the tokens handed out, the generation index of the next 
 processor states behind the last token handed out.
 
 A row goes on from there: its prompt is prefilled again (from its stored checkpoint, so usually only its end), then its reply
-tokens run through the decode forward again, with nothing emitted (``_Row.replay``), in the arithmetic that made them. The
-next draw then sees the state it would have seen. Prompts still waiting for their prefill took no part: they keep their
+tokens run through the decode forward again, with nothing emitted (``_Row.replay``). Where the prefill is split-invariant the
+next draw then sees the state it would have seen. Where it is not (Qwen4, and layouts without the split kernels) the prompt
+positions from the restored checkpoint on are computed in other pieces than the first time: the same quality, not the same
+bits (B-602 on Qwen4-35B: K/V before the checkpoint identical, from it on different; only a near tie changes a token).
+Prompts still waiting for their prefill took no part: they keep their
 caches if these still evaluate.
 
 Who pays for the memory: when it ran out, or a retry failed again, one row is paused (background work first, that of another
