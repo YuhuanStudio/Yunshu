@@ -240,23 +240,33 @@ def read_failure_report(
 _VERIFIED: set[tuple[str, int, int]] = set()
 
 
-def damaged(path: Path) -> os.stat_result | None:
+def damaged(
+    path: Path, *, cancel=None, progress=None, strict=False
+) -> os.stat_result | None:
     """The stat of the file when it was read and does not hold the bytes its name (a chunk) or its header's hash
     (a checkpoint file) says; None when it is whole, carries no hash, is missing or unreadable (an unplugged drive
     is not damage)."""
     try:
         seen = path.stat()
         ok = (
-            _proof(path, path.name[len(PREFIX) : -len(SUFFIX)], None)
+            _proof(
+                path,
+                path.name[len(PREFIX) : -len(SUFFIX)],
+                None,
+                cancel=cancel,
+                progress=progress,
+            )
             if is_chunk(path)
-            else _data_matches(path)
+            else _data_matches(path, cancel=cancel, progress=progress)
         )
     except OSError:
+        if strict:
+            raise
         return None
     return None if ok else seen
 
 
-def _data_matches(path: Path) -> bool:
+def _data_matches(path: Path, *, cancel=None, progress=None) -> bool:
     """False only for a file that carries a data hash its data does not have (a broken header is the restore's to
     report)."""
     import xxhash
@@ -271,8 +281,14 @@ def _data_matches(path: Path) -> bool:
         if want is None:
             return True
         data_hash = xxhash.xxh3_128()
-        while block := f.read(16 << 20):
-            data_hash.update(block)
+        buf = bytearray(4 << 20)
+        view = memoryview(buf)
+        while n := f.readinto(view):
+            if cancel is not None and cancel.is_set():
+                raise InterruptedError("prefetch cancelled")
+            data_hash.update(view[:n])
+            if progress is not None:
+                progress(n)
     return bool(data_hash.hexdigest() == want)
 
 
@@ -306,7 +322,9 @@ def chunk_usable(path: Path, cid: str, reads: list[int] | None = None) -> bool:
         return False
 
 
-def _proof(path: Path, cid: str, reads: list[int] | None) -> bool:
+def _proof(
+    path: Path, cid: str, reads: list[int] | None, *, cancel=None, progress=None
+) -> bool:
     try:
         with open(path, "rb") as f:
             st = os.fstat(f.fileno())
@@ -325,12 +343,31 @@ def _proof(path: Path, cid: str, reads: list[int] | None) -> bool:
                 if reads[0] <= 0:
                     return True
                 reads[0] -= 1
-            data = np.frombuffer(f.read(end), dtype=np.uint8)
-        tensors = {}
-        for name, v in header.items():
-            start, stop = v["data_offsets"]
-            tensors[name] = (v["dtype"], v["shape"], data[start:stop])
-        ok = chunk_id(tensors) == cid
+            import xxhash
+
+            h = xxhash.xxh3_128()
+            data_start = 8 + hlen
+            buf = bytearray(4 << 20)
+            view = memoryview(buf)
+            for name in sorted(header):
+                v = header[name]
+                h.update(json.dumps([name, v["dtype"], v["shape"]]).encode())
+                start, stop = map(int, v["data_offsets"])
+                if not 0 <= start <= stop <= end:
+                    return False
+                f.seek(data_start + start)
+                remaining = stop - start
+                while remaining:
+                    if cancel is not None and cancel.is_set():
+                        raise InterruptedError("prefetch cancelled")
+                    n = f.readinto(view[: min(remaining, len(view))])
+                    if not n:
+                        return False
+                    h.update(view[:n])
+                    if progress is not None:
+                        progress(n)
+                    remaining -= n
+            ok = bool(h.hexdigest() == cid)
     except (struct.error, ValueError, KeyError, TypeError, AttributeError):
         return False
     if ok:

@@ -51,7 +51,7 @@ def _slice(jobs, held):
     r._restore_release = lambda job: None
     r._track_prefix_producer = lambda job: None
     r._admit = lambda job, alone: admitted.append(job.name)
-    r._shed_under_pressure = r._step_restore = lambda: None
+    r._shed_under_pressure = r._step_restore = lambda *a: None
     r._after_slice = lambda resubmit: None
     r._drive_slice_body(False)
     # what an interactive request was granted is kept free for its next turn; background work asks for nothing

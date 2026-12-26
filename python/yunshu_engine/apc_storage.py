@@ -47,7 +47,7 @@ from typing import Any
 
 import numpy as np
 
-from .apc_manager import SpillDiskStore
+from .apc_manager import SpillDiskStore, disk_reads_allowed
 from .token_prefix import starts_with
 
 logger = logging.getLogger(__name__)
@@ -996,6 +996,8 @@ class TieredDiskStore(SpillDiskStore):
         min_prefix_tokens=0,
         block_size=16,
     ):
+        if not disk_reads_allowed():
+            return None
         tokens = tuple(map(int, token_ids))
         max_len = len(tokens) - 1
         if max_prefix_tokens is not None and max_prefix_tokens > 0:
@@ -1100,6 +1102,8 @@ class TieredDiskStore(SpillDiskStore):
         return int(super().exact_cache_bytes(cache_hash))
 
     def load_exact_cache(self, cache_hash, **kwargs):
+        if not disk_reads_allowed():
+            return None
         tier = self._where.get(cache_hash)
         t0 = time.perf_counter()
         if tier is None:
