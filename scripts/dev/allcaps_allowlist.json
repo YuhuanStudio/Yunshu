@@ -55,6 +55,7 @@
   "yunshu_cli/top_view.py:SPARK_ASCII": "glyph set for the sparkline without colour / unicode (rendering)",
   "yunshu_cli/top_view.py:SPARK_UNICODE": "glyph set for the sparkline (rendering)",
   "yunshu_cli/tune.py:READY_TIMEOUT_S": "the longest a measuring server may take to load a model before the tune run gives up (a wait bound, not a tuning knob)",
+  "yunshu_engine/batch_runner.py:KEPT_REPLY_LARGE_S": "how long a refused reply over 1 GiB waits for its follow-up at most (the lead's choice of 12-27, not measured); memory pressure and YUNSHU_APC_CONVERSATION_IDLE_S end it earlier",
   "yunshu_engine/batch_runner.py:BACKGROUND_RETRY_S": "the Retry-After a stopped background request answers with; a protocol hint, not a tuning knob",
   "yunshu_gateway/routers/batches.py:CANCEL_GRACE_SECONDS": "how long a cancelled batch line may take to answer before its request is dropped (a wait bound)",
   "yunshu_gateway/routers/batches.py:WATCH_SECONDS": "how often a running batch line looks at its batch's cancel and expiry (a poll interval)",

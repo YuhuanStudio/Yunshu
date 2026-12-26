@@ -7,9 +7,9 @@ def test_a_busy_runner_is_asked_again_then_the_reply_is_stored():
     runner = object.__new__(BatchRunner)
     done: list[str] = []
     busy = [True, False]
-    runner._busy_for_decode_store = lambda: busy.pop(0)
-    runner._arm_decode_timer = lambda: done.append("again")
-    runner._flush_decode_cache = lambda: done.append("stored")
+    runner._busy_for_decode_store = lambda **_: busy.pop(0)
+    runner._arm_decode_timer = lambda **_: done.append("again")
+    runner._flush_decode_cache = lambda **_: done.append("stored")
     runner._decode_pending = pending = ("group", "job", [], None)
     runner._flush_decode_cache_if_idle(pending)
     runner._flush_decode_cache_if_idle(pending)
