@@ -2802,7 +2802,7 @@ class BatchRunner(SliceHost):
             return False
         try:
             running = [j for j in active if not j.terminal]
-            if job.mem_est and getattr(job, "mem_rev", 0) != getattr(gate, "rev", 0):
+            if job.mem_est and job.mem_rev != getattr(gate, "rev", 0):
                 # measured since this request was estimated: judge it on the new figures
                 job.mem_est = job.adopt_saved = job.adopted_tokens = 0
             job.mem_rev = getattr(gate, "rev", 0)
@@ -4387,6 +4387,7 @@ class _Job:
     mem_est: int = 0  # bytes the memory gate reserved for this request (KV + workspace)
     adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
     adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
+    mem_rev: int = 0  # the gate measurement mem_est was computed from (MemoryGate.rev)
     adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...
     adopt_state: Any = None  # ... and the cache state it was asked in
     mem_held_at: float = 0.0
