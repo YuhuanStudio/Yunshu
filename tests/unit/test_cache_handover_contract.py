@@ -750,6 +750,9 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager.cache_overview": READS,
     "apc_manager:YunshuAPCManager.console_snapshot": READS,
     "apc_manager:YunshuAPCManager.probe_exact_length": READS,
+    # SPEC-130: one pass of the same question, so a refusal walks the list. It reads each entry's
+    # prompt_cache only to ask whether its K/V is cuttable — no cell is copied or handed over.
+    "apc_manager:YunshuAPCManager.probe_exact_snapshot": READS,
     "apc_manager:YunshuAPCManager.shed_ram": DROPS,
     "apc_manager:YunshuAPCManager.stored_donor": "anchor_views",
     "apc_manager:_Coordinator.merge_rows": "merge_rows",

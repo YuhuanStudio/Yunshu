@@ -68,6 +68,37 @@ from .token_prefix import starts_with
 logger = logging.getLogger(__name__)
 
 
+class ExactProbe:
+    """One pass of ``YunshuAPCManager.probe_exact_snapshot`` (SPEC-130): the RAM tier's matches for one
+    prompt, longest first, and what the pass saw so a second question can be answered from it.
+
+    A snapshot is a question about a moment, not a promise: the writer thread adds entries and eviction
+    removes them under ``self.lock``, so ``still_current`` is asked before the list answers anything,
+    and the restore that follows still checks what it takes."""
+
+    __slots__ = ("count", "seen", "lengths", "rest")
+
+    def __init__(self, count: int, seen: tuple, lengths: tuple, rest: tuple):
+        self.count = count  # the tier's size when the pass ran
+        # ((key, entry), …) of the whole tier, other salts too: in a full tier a store evicts one entry, so the size
+        # alone does not show that one came
+        self.seen = seen
+        # (tokens, key, cuttable) of the entries that matched the prompt from its first token, longest
+        # first: one of them longer than a later question answers with that question floored to a
+        # block when its K/V is cuttable, and with nothing when it is not
+        self.lengths = lengths
+        # the entries that diverged somewhere: their longest common prefix is not a length this list
+        # holds, so a later question still compares them — those few, not the whole tier
+        self.rest = rest
+
+    def still_current(self, exact_cache) -> bool:
+        """True when nothing has been added, replaced or dropped since. An entry's tokens and K/V are never changed in
+        place while it is in the tier (adoption takes it out, promotion makes a new one), so identity is enough."""
+        if len(exact_cache) != self.count:
+            return False
+        return all(exact_cache.get(key) is entry for key, entry in self.seen)
+
+
 def _sequence_hash(token_ids, extra_hash: int, block_size: int) -> int:
     """``mlx_vlm.apc._sequence_hash`` without its per-token ``int(t)`` loop (b9f5305: convert
     the ids to bytes once). Same digest: the upstream builds the same int32 array, just from
@@ -3396,11 +3427,15 @@ class _Coordinator(APCCoordinator):
                 and kwargs["suffix_is_text_only"](n)
             )
 
+        # SPEC-130: the descending re-probe compared the prompt with every entry of the salt again for
+        # every refusal (measured: 56 ms once, 3.0 s over 100 refusals on a 200K prompt). The pass is
+        # taken at the first refusal — a request that is not refused never pays for one.
+        probe = None
         while maximum > 0:
             # Decide on the candidate before restoring it: a restore copies the whole KV.
             with hit_stages.stage("probe"):
                 probed = self.manager.probe_exact_length(
-                    token_ids, extra_hash, maximum, minimum
+                    token_ids, extra_hash, maximum, minimum, snapshot=probe
                 )
             if probed:
                 pkey = _sequence_hash(
@@ -3410,6 +3445,10 @@ class _Coordinator(APCCoordinator):
                 )
                 if not acceptable(probed, pkey):
                     maximum = probed - 1
+                    if probe is None:
+                        probe = self.manager.probe_exact_snapshot(
+                            token_ids, extra_hash, maximum
+                        )
                     continue
             with hit_stages.stage("exact"):
                 cache, n = self.manager.lookup_exact_cache(
@@ -7877,11 +7916,61 @@ class YunshuAPCManager(APCManager):
             )
         return prefetcher.ready(files)
 
+    def probe_exact_snapshot(self, token_ids, extra_hash, maximum) -> ExactProbe:
+        """One pass over the RAM tier for one prompt (SPEC-130), so a caller that asks again with a
+        smaller maximum walks the answer instead of comparing the prompt with every entry again.
+
+        An entry that matches from its first token is a length; one that diverges has a longest common
+        prefix that is not, so it goes to ``ExactProbe.rest`` and is still compared — those few, not the
+        whole tier. Entries are changed by the writer thread and dropped by eviction under
+        ``self.lock``, so the pass records what it saw and ``probe_exact_length`` checks it is still
+        what it saw before trusting it; a stale pass costs one scan, never a wrong number."""
+        if type(token_ids) in (list, tuple) and token_ids and type(token_ids[0]) is int:
+            tokens = tuple(token_ids)
+        else:
+            tokens = tuple(map(int, token_ids))
+        maximum = min(len(tokens) - 1, int(maximum))
+        lengths: list[tuple[int, int, bool]] = []
+        rest: list[Any] = []
+        seen: list[tuple[int, Any]] = []
+        with self.lock:
+            count = len(self._exact_cache)
+            for key, e in self._exact_cache.items():
+                seen.append((key, e))
+                if e.extra_hash != extra_hash:
+                    continue
+                if (
+                    len(e.token_ids) <= maximum
+                    and tokens[: len(e.token_ids)] == e.token_ids
+                ):
+                    lengths.append(
+                        (
+                            len(e.token_ids),
+                            key,
+                            _upstream_apc._dense_checkpoint_trimmable(
+                                e.prompt_cache, len(e.token_ids)
+                            ),
+                        )
+                    )
+                else:
+                    rest.append(e)
+            lengths.sort(reverse=True)
+            return ExactProbe(count, tuple(seen), tuple(lengths), tuple(rest))
+
     def probe_exact_length(
-        self, token_ids, extra_hash, maximum, minimum, include_disk=True
+        self,
+        token_ids,
+        extra_hash,
+        maximum,
+        minimum,
+        include_disk=True,
+        snapshot: ExactProbe | None = None,
     ) -> int:
         """Length the next lookup_exact_cache would restore (HOT / WARM / SSD index), read from
-        metadata only: no restore, no promotion. 0 when nothing qualifies."""
+        metadata only: no restore, no promotion. 0 when nothing qualifies.
+
+        ``snapshot`` (``probe_exact_snapshot``) replaces the RAM scan with the list it took: the same
+        numbers, when the tier has not moved since. WARM and SSD keep their own search either way."""
         if type(token_ids) in (list, tuple) and token_ids and type(token_ids[0]) is int:
             tokens = tuple(token_ids)  # a long prompt: no per-id conversion
         else:
@@ -7891,20 +7980,49 @@ class YunshuAPCManager(APCManager):
             return 0
         best = 0
         with self.lock:
-            for e in self._exact_cache.values():
-                if e.extra_hash != extra_hash:
-                    continue
-                n = _upstream_apc._checkpoint_match_len(
-                    tokens,
-                    e.token_ids,
-                    maximum,
-                    self.block_size,
-                    _upstream_apc._dense_checkpoint_trimmable(
-                        e.prompt_cache, len(e.token_ids)
-                    ),
-                )
-                if n > max(minimum, best):
-                    best = n
+            if snapshot is not None and snapshot.still_current(self._exact_cache):
+                under = 0
+                cuttable_above = False
+                for n, _key, cuttable in snapshot.lengths:  # longest first
+                    if n <= maximum:
+                        under = n
+                        break
+                    cuttable_above = cuttable_above or cuttable
+                # an entry longer than the question cannot be compared from its first token, so it
+                # answers with the question's own block-aligned length when its K/V is cuttable
+                if cuttable_above:
+                    under = max(under, maximum // self.block_size * self.block_size)
+                for e in (
+                    snapshot.rest
+                ):  # the ones that diverged: compared, as the scan would
+                    n = _upstream_apc._checkpoint_match_len(
+                        tokens,
+                        e.token_ids,
+                        maximum,
+                        self.block_size,
+                        _upstream_apc._dense_checkpoint_trimmable(
+                            e.prompt_cache, len(e.token_ids)
+                        ),
+                    )
+                    if n > max(minimum, under):
+                        under = n
+                if under > minimum:
+                    best = under
+            else:
+                for e in self._exact_cache.values():
+                    if e.extra_hash != extra_hash:
+                        continue
+                    n = _upstream_apc._checkpoint_match_len(
+                        tokens,
+                        e.token_ids,
+                        maximum,
+                        self.block_size,
+                        _upstream_apc._dense_checkpoint_trimmable(
+                            e.prompt_cache, len(e.token_ids)
+                        ),
+                    )
+                    if n > max(minimum, best):
+                        best = n
         if self.warm is not None:
             found = self.warm.find(tokens, extra_hash, maximum, max(minimum, best))
             if found is not None:
