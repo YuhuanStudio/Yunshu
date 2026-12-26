@@ -1364,7 +1364,7 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
                             yield _citation(blocks_map[i], c)
                     yield _sse(
                         "content_block_stop",
-                        {"type": "content_block_stop", "index": blocks_map[i]},
+                        {**ev, "index": blocks_map[i]},
                     )
                 elif t == "message_delta":
                     turn_stop = ev.get("delta", {}).get("stop_reason") or turn_stop
@@ -1528,6 +1528,12 @@ async def run_stream(req, request, setup: _Setup) -> AsyncIterator[bytes]:
             "stop_reason": stop_reason,
             "stop_sequence": turn_sequence if stop_reason == "stop_sequence" else None,
         }
+        if isinstance(req.resumption, dict) and req.resumption.get("type") == "enabled":
+            if stop_reason in ("max_tokens", "pause_turn"):
+                delta["stop_details"] = {
+                    "type": stop_reason,
+                    "resumption": {"type": "unavailable"},
+                }
         if rt.container is not None:
             from datetime import datetime
 
@@ -1697,6 +1703,9 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
                 b.setdefault("citations", []).append(dl["citation"])
         elif t == "content_block_stop":
             i = ev["index"]
+            if ev.get("incomplete"):
+                blocks.pop(i, None)
+                continue
             if jbuf.get(i):
                 if _complete(jbuf[i]):
                     blocks[i]["input"] = json.loads(jbuf[i])
@@ -1707,6 +1716,8 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
                 msg["container"] = ev["delta"]["container"]
             msg["stop_reason"] = ev["delta"].get("stop_reason")
             msg["stop_sequence"] = ev["delta"].get("stop_sequence")
+            if ev["delta"].get("stop_details") is not None:
+                msg["stop_details"] = ev["delta"]["stop_details"]
             usage = ev.get("usage", {})
             extra = ev.get("x_yunshu", {})
     if error is not None:
@@ -1717,7 +1728,8 @@ async def assemble_message(events: AsyncIterator[bytes]) -> dict:
             if not jbuf.get(i):
                 del blocks[i]
     for (i, key), chunks in parts.items():
-        blocks[i][key] = blocks[i].get(key, "") + "".join(chunks)
+        if i in blocks:
+            blocks[i][key] = blocks[i].get(key, "") + "".join(chunks)
     msg["content"] = [blocks[i] for i in sorted(blocks)]
     msg["usage"] = {**msg.get("usage", {}), **usage}
     if extra:
@@ -1740,9 +1752,12 @@ async def create_with_server_tools(req, request):
         )
 
     async def rest():
-        yield first
-        async for c in gen:
-            yield c
+        try:
+            yield first
+            async for c in gen:
+                yield c
+        finally:
+            await gen.aclose()
 
     if req.stream:
         return StreamingResponse(

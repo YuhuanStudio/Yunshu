@@ -1676,6 +1676,7 @@ class YunshuExtensionsMiddleware:
                 headers.extend(queue_headers(info))
                 headers.append((b"content-length", str(len(body)).encode()))
                 state["committed"] = True
+                state["done"] = True
                 await emit({**start, "headers": headers})
                 await emit({"type": "http.response.body", "body": body})
                 return
@@ -1689,6 +1690,17 @@ class YunshuExtensionsMiddleware:
             if info.deadline_ms is not None
             else None
         )
+
+        def set_server_deadline(ms: int) -> None:
+            nonlocal deadline_task
+            if info.deadline_ms is not None and info.deadline_ms <= ms:
+                return
+            if deadline_task is not None:
+                deadline_task.cancel()
+            info.deadline_ms = ms
+            deadline_task = asyncio.create_task(deadline_loop())
+
+        scope["yunshu_set_server_deadline"] = set_server_deadline
         try:
             await self.app(scope, receive, wrapped_send)
         finally:

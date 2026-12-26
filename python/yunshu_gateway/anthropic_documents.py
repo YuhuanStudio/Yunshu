@@ -391,6 +391,7 @@ async def replay(body):
             "content": [],
             "stop_reason": None,
             "stop_sequence": None,
+            **({"stop_details": None} if "stop_details" in body else {}),
             "usage": {**body["usage"], "output_tokens": 0},
         },
     )
@@ -445,6 +446,9 @@ async def replay(body):
         delta={
             "stop_reason": body["stop_reason"],
             "stop_sequence": body.get("stop_sequence"),
+            **(
+                {"stop_details": body["stop_details"]} if "stop_details" in body else {}
+            ),
         },
         usage=body["usage"],
     )
