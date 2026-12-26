@@ -327,7 +327,7 @@ work; it starts only when serving is idle), one model after another. `--day` pic
   days; a nightly model with no `nightly_days` runs every night. `--day all` (the default for a manual run) ignores the days.
 - The rotation (DESIGN §6.2): Monday the 27B full option sweep (`qwen3.8-27b-oq4e-mtp`, 39 min estimated); Tuesday
   Flash-Next; Wednesday DeepSeek-V4-Flash; Thursday GLM-5.3; Friday Qwen3-Omni-30B plus ASR, TTS, OCR and image
-  (`glm-ocr-bf16`, `z-image-turbo-mlx-4bit`); Saturday and Sunday the small families (Qwen3.5 9B, 2B and 0.8B on Saturday,
+  (`glm-ocr-bf16`, `z-image-turbo-mflux-4bit`); Saturday and Sunday the small families (Qwen3.5 9B, 2B and 0.8B on Saturday,
   Qwen2.5-3B, Gemma-4 E4B and E2B on Sunday, about 38 min each, so one night stays inside the 120-minute budget).
 - The budget applies per night: a model whose estimate would pass `--budget-min` is skipped and named, never half-run.
 - The 27B estimate is kept under 40 minutes by `memory_ladder` leaving the nightly tier (it runs on quick, merge, release

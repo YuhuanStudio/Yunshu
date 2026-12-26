@@ -70,11 +70,51 @@ def _weights_missing(path: Path) -> bool:
     return bool(shards) and not any((path / s).exists() for s in shards)
 
 
+#: the folders of a picture model that ``mflux-save`` writes with nothing at its root
+_PICTURE_PARTS = ("text_encoder", "transformer", "vae")
+
+
+def _is_picture_folder(path: Path) -> bool:
+    """Whether ``path`` is such a folder, finished or not: discovery and the completeness check both ask here, so
+    its parts are never listed as models of their own."""
+    if (path / "config.json").exists() or (path / "model_index.json").exists():
+        return False
+    return any(
+        any((path / part).glob("*.safetensors"))
+        or (path / part / "model.safetensors.index.json").exists()
+        for part in _PICTURE_PARTS
+    )
+
+
+def _picture_folder_complete(path: Path) -> tuple[bool, str]:
+    """Every part with all the shards its index names, a tokenizer, and nothing half downloaded."""
+    partial = path / ".cache" / "huggingface" / "download"
+    if partial.is_dir() and any(partial.rglob("*.incomplete")):
+        return False, "interrupted download"
+    for part in _PICTURE_PARTS:
+        folder = path / part
+        index = folder / "model.safetensors.index.json"
+        if index.exists():
+            try:
+                shards = set(json.loads(index.read_text())["weight_map"].values())
+            except (OSError, ValueError, KeyError, AttributeError):
+                return False, f"unreadable {part}/model.safetensors.index.json"
+            missing = [n for n in shards if not (folder / n).exists()]
+            if missing:
+                return False, f"{len(missing)} weight shard(s) missing in {part}/"
+        elif not any(folder.glob("*.safetensors")):
+            return False, f"no weights in {part}/"
+    if not any((path / "tokenizer").glob("*")):
+        return False, "no tokenizer/"
+    return True, "complete"
+
+
 def is_model_dir(path: Path) -> bool:
     return (
         (path / "config.json").exists()
         or (path / "model_index.json").exists()
         or any(path.glob("*.safetensors"))
+        or (_is_picture_folder(path) and _picture_folder_complete(path)[0])
     )
 
 
@@ -96,6 +136,8 @@ def scan_models_dir(
                 continue
             if is_model_dir(sub):
                 found.append(sub)
+                continue
+            if _is_picture_folder(sub):  # unfinished: not its parts either
                 continue
             found.extend(
                 c
@@ -144,6 +186,8 @@ def weights_complete(path: Path) -> tuple[bool, str]:
         return False, "missing"
     if (path / "model_index.json").exists():
         return True, "diffusers pipeline"
+    if _is_picture_folder(path):
+        return _picture_folder_complete(path)
     if not (path / "config.json").exists():
         return False, "no config.json"
     partial = path / ".cache" / "huggingface" / "download"
@@ -191,6 +235,7 @@ def _is_model_dir(path: Path) -> bool:
         (path / "config.json").exists()
         or any(path.glob("*.safetensors"))
         or (path / "model_index.json").exists()
+        or (_is_picture_folder(path) and _picture_folder_complete(path)[0])
     )
 
 
@@ -222,7 +267,7 @@ def discover_models(model_dir: Path) -> dict[str, DiscoveredModel]:
 
         if _is_model_dir(subdir):
             _register(models, subdir)
-        elif not (subdir / "model_index.json").exists():
+        elif not ((subdir / "model_index.json").exists() or _is_picture_folder(subdir)):
             # Only recurse into non-diffusion directories
             for child in sorted(subdir.iterdir()):
                 if (

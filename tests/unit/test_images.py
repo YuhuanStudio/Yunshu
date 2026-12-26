@@ -26,7 +26,7 @@ class TestImageGenerateRequest:
     def test_defaults(self):
         req = ImageGenerateRequest(prompt="a cat")
         assert req.prompt == "a cat"
-        assert req.model == "Z-Image-Turbo-MLX-4bit"
+        assert req.model == "Z-Image-Turbo-mflux-4bit"
         assert req.n == 1
         assert req.size == "1024x1024"
         assert req.response_format == "b64_json"
@@ -181,7 +181,7 @@ class TestImagesEndpoint:
             "/v1/images/generations",
             json={
                 "prompt": "a beautiful sunset",
-                "model": "Z-Image-Turbo-MLX-4bit",
+                "model": "Z-Image-Turbo-mflux-4bit",
                 "n": 2,
                 "size": "512x512",
                 "response_format": "b64_json",
@@ -286,7 +286,7 @@ class TestImageRequestValidation:
         """Request with only prompt should use all defaults."""
         req = ImageGenerateRequest(prompt="test")
         assert req.prompt == "test"
-        assert req.model == "Z-Image-Turbo-MLX-4bit"
+        assert req.model == "Z-Image-Turbo-mflux-4bit"
         assert req.n == 1
         assert req.size == "1024x1024"
         assert req.response_format == "b64_json"

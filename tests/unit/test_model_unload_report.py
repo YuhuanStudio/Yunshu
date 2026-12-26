@@ -111,9 +111,9 @@ def test_registry_stats_are_not_public(monkeypatch):
     monkeypatch.setenv("YUNSHU_AUTH_TOKEN", "owner-secret")
     client = TestClient(create_app())
     anonymous = client.get("/v1/models")
-    assert anonymous.status_code == 200 and "registry" not in anonymous.json()
+    assert anonymous.status_code == 200 and "yunshu" not in anonymous.json()
     owner = client.get("/v1/models", headers={"Authorization": "Bearer owner-secret"})
-    assert owner.status_code == 200 and "registry" in owner.json()
+    assert owner.status_code == 200 and "registry" in owner.json()["yunshu"]
 
 
 class _LoadManager:

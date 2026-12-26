@@ -80,7 +80,7 @@ import {
   loadQaMessages,
   LOCALE_NAMES,
   has,
-  loadAdminKeyMessages,
+  loadPartMessages,
   setLocale,
   t,
   tr,
@@ -133,7 +133,7 @@ const Dashboard = lazyPage(() =>
 const AdminKeyDialog = lazyPart(async () => {
   const [dialog] = await Promise.all([
     import("./AdminKeyDialog"),
-    loadAdminKeyMessages(),
+    loadPartMessages(),
   ]);
   return dialog;
 });

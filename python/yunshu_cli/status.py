@@ -133,7 +133,8 @@ def status(
         table.add_column("ID", style="cyan")
         table.add_column("Status", justify="center")
         for m in shown:
-            loaded = m.get("loaded")
+            # a status row says it itself; a /v1/models entry keeps it under ``yunshu``
+            loaded = m.get("loaded", (m.get("yunshu") or {}).get("loaded"))
             table.add_row(
                 escape(str(m.get("id", "unknown"))),
                 "[dim]Unknown[/]"

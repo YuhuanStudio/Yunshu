@@ -1623,3 +1623,13 @@ yv `20261217-194030-237cc13f-releng015-release-gate-long-237cc13f` (run overall 
 | conc | conc_decode:1 | 92.65 | 92.55 | -0.1% | CI [-1.27, 1.12]%, 32 pairs | ok |
 
 <!-- yv-run: 20261217-194030-237cc13f-releng015-release-gate-long-237cc13f -->
+
+## 2026-12-26: Qwen3.8-27B rows of 12-24 and 12-25 are not comparable (B-613)
+
+Runs `20261224-013321-680e3c75-vl-27-s` and `20261225-095449-20c1a2ae-mt2-27-s` (and the three trend digests at
+90900a6a9) read warm first token 41 ms (median 15), prose decode 73 (78) and zh 49.8 (52.6) on base and candidate
+alike. Paired again today on the same tool: 90900a6a9 against 48ddd373d reads 27 to 32 ms warm, both arms equal, and no
+40 ms; 63075909e against 48ddd373d reads 21 to 23 ms; one commit served from both MLX builds (0.33.0 and 9898e992)
+reads the same on the 27B (16.6 / 18.5 ms, prose 58.1 / 58.1 with another prompt). The 40 ms came from the state of the
+machine on those days, not from the product or the MLX version: do not use those rows as a baseline.
+The paired runs of 12-26 were contended and ended INCONCLUSIVE; their numbers are indicative.

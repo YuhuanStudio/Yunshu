@@ -1255,8 +1255,18 @@ def _gemini_generate(c: Ctx):
 # ── models ───────────────────────────────────────────────────────────────────────────────
 
 
-@check("models", "GET /v1/models", "GET /v1/models/{model_id:path}", served=True)
+@check(
+    "models",
+    "GET /v1/models",
+    "GET /v1/models/{model_id:path}",
+    "GET /model/info",
+    "GET /v1/model/info",
+    served=True,
+)
 def _models(c: Ctx):
+    for path in ("/model/info", "/v1/model/info"):
+        rows = c.req("GET", path).json()["data"]
+        expect(rows and rows[0]["model_info"].get("mode"), f"{path}: {str(rows)[:120]}")
     ml = c.oa.models.list()
     expect(ml.data and ml.data[0].id, "openai models.list empty")
     m = c.oa.models.retrieve(ml.data[0].id)

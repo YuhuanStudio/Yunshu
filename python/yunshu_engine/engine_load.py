@@ -10,9 +10,10 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from . import (
     engagement,
@@ -459,6 +460,62 @@ class LoadMixin:
     _model_default_thinking: Any
     _batch_runner: Any
 
+    _prefetched: tuple[str, dict] | None = None
+    #: set when the load that reads is given up: the reading stops at the next file and keeps nothing
+    _reading_stop: threading.Event | None = None
+
+    def prefetch_weights(self, handed: Callable[[int], None] | None = None) -> None:
+        """Read the weight files before ``load``, off the MLX thread, so the rows of a running model keep their decode
+        steps meanwhile. MLX reads safetensors on the CPU stream of the calling thread; an evaluated array has no
+        stream, so the MLX thread takes it as it is. Nothing here builds a graph on the GPU (its streams are
+        thread-local: an unevaluated GPU array could not be evaluated elsewhere). What the model is not given (an
+        external table) stays unread. A download, or experts streamed from the files, is left to ``load``."""
+        import glob
+
+        from mlx_lm.utils import load_config
+
+        self._prefetched = None
+        model_path = Path(getattr(self, "_model_path", None) or "")
+        if not (model_path.parts and model_path.is_dir()):
+            return
+        self._config = load_config(model_path)
+        self._estream_resident = self._resolve_estream_resident(model_path)
+        if self._estream_resident > 0:
+            return
+        import mlx.core as mx
+        from mlx_vlm.utils import load_config as mlx_vlm_load_config
+
+        from . import mlx_env
+
+        config = mlx_vlm_load_config(model_path)
+        hooks = registry.load_hooks(config)
+        # the first MLX allocation of a process opens the device: the same settings first, as ``load`` sets them
+        mlx_env.apply_ops_cap(hooks.max_ops_per_buffer)
+        mlx_env.apply_mb_cap()
+        mlx_env.apply_int8_qmm()
+        mlx_env.relax_gpu_watchdog()
+        self._preflight_memory(model_path)
+        external = hooks.ple_from_files(config, model_path)
+        weights: dict = {}
+        stop = self._reading_stop
+        for wf in glob.glob(str(model_path / "*.safetensors")):
+            if stop is not None and stop.is_set():
+                return
+            if wf.endswith("consolidated.safetensors"):
+                continue
+            part = cast("dict[str, Any]", mx.load(wf))
+            read = [
+                v
+                for k, v in part.items()
+                if not (external and hooks.is_external_tensor(k))
+            ]
+            mx.eval(*read)
+            if handed is not None:
+                handed(sum(v.nbytes for v in read))
+            weights.update(part)
+        if weights and not (stop is not None and stop.is_set()):
+            self._prefetched = (str(model_path), weights)
+
     def load(self) -> None:
         """Load under this checkpoint's family scope (kernels/scope.py), then ``_load_impl``."""
         from mlx_lm.utils import load_config
@@ -493,7 +550,9 @@ class LoadMixin:
 
         self._config = load_config(model_path)
         self._estream_resident = self._resolve_estream_resident(model_path)
-        self._preflight_memory(model_path)
+        prefetched = self._prefetched
+        if prefetched is None or prefetched[0] != str(model_path):
+            self._preflight_memory(model_path)
 
         thinker_cfg = self._config.get("thinker_config", {})
         self._has_vision = bool(
@@ -698,9 +757,13 @@ class LoadMixin:
             raise FileNotFoundError(f"No safetensors in {model_path}")
 
         ple_from_files = hooks.ple_from_files(config, model_path)
-        weights = {}
-        for wf in weight_files:
-            weights.update(mx.load(wf))
+        prefetched, self._prefetched = self._prefetched, None
+        if prefetched is not None and prefetched[0] == str(model_path):
+            weights = prefetched[1]
+        else:
+            weights = {}
+            for wf in weight_files:
+                weights.update(mx.load(wf))
         hooks.check_weights(config, weights)
         if ple_from_files:
             # the n-gram table is read row by row from these files (ple_ssd); mx.load is lazy, so
@@ -866,6 +929,10 @@ class LoadMixin:
 
         model.load_weights(list(weights.items()))
         hooks.after_load(model)
+        from .kernels import vision_head_pad
+
+        if padded := vision_head_pad.install(model):
+            logger.info("vision attention of head_dim 72/80 padded to 96: %s", padded)
         if resident > 0:
             # Before the eval below: the stacked expert tensors (still lazy) are replaced by slot arenas
             # and never read from the files here.

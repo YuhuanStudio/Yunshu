@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from .arch.formats import engine_kind
+from .media_facts import request_parameters
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +90,7 @@ _ENDPOINTS: dict[str, list[str]] = {
     "decision": ["/v1/decisions", "/v1/systemone"],
     "asr": ["/v1/audio/transcriptions"],
     "tts": ["/v1/audio/speech", "/v1/audio/speech/stream", "/v1/audio/voices"],
-    "image": ["/v1/images/generations"],
+    "image": ["/v1/images/generations", "/v1/images/edits"],
     "ocr": ["/v1/ocr"],
     "video": [],
     "sts": [],
@@ -440,6 +441,8 @@ class ModelCard:
     embeddings: dict | None = None
     audio: dict | None = None
     image: dict | None = None
+    #: what the route of a picture, speech, recognition or embedding model takes (media_facts)
+    request_parameters: dict = field(default_factory=dict)
     speculative: dict = field(default_factory=lambda: {"available": False})
     prefix_cache: dict = field(default_factory=lambda: {"supported": False})
     # Where the model sits in docs/guides/MODEL_SUPPORT.md: {"tier": key, "label": text}.
@@ -800,6 +803,10 @@ def _audio(kind: str, model_path: Path, config: dict) -> dict | None:
         talker = config.get("talker_config") or {}
         langs = [k for k in (talker.get("codec_language_id") or {}) if k]
         spk = list((talker.get("spk_id") or {}).keys())
+        # a model with voice packs (Kokoro) names them by file
+        spk = spk or sorted(
+            f.stem for f in (model_path / "voices").glob("*.safetensors")
+        )
         return {
             "task": "speech_synthesis",
             "tts_model_type": config.get("tts_model_type"),
@@ -878,25 +885,14 @@ _STATIC_CACHE: dict[tuple[str, float, str], ModelCard] = {}
 _STATIC_LOCK = threading.Lock()
 
 
-def build_model_card(
+def static_card(
     model_path: str | Path,
     *,
     model_id: str | None = None,
     model_type_name: str | None = None,
-    loaded: bool = False,
-    loading: bool = False,
-    pinned: bool = False,
-    load_error: str | None = None,
-    estimated_bytes: int = 0,
-    created: int = 0,
-    engine: Any = None,
 ) -> ModelCard:
-    """Derive the card for the checkpoint at ``model_path``.
-
-    ``model_type_name`` is a ``ModelType`` member name (``"LLM"``, ``"VLM"``...); when omitted
-    the engine's own detector decides. The static part (everything read from files) is cached
-    by path + config mtime; load state is filled in per call.
-    """
+    """Everything read from the checkpoint's files (cached by path + config mtime), with no load state. It reads the
+    disk: lists work it out off the event loop and keep it (``model_offer``)."""
     p = Path(model_path)
     mid = model_id or p.name
     try:
@@ -916,12 +912,29 @@ def build_model_card(
             _STATIC_CACHE[key] = base
     from dataclasses import replace
 
-    # Not loaded yet: the checkpoint's own config timestamp keeps `created` stable across calls.
+    # the checkpoint's own config timestamp keeps `created` stable across calls
+    return replace(
+        base, id=mid, **_identity_fields(mid, base.family, p), created=int(mtime)
+    )
+
+
+def with_state(
+    base: ModelCard,
+    *,
+    loaded: bool = False,
+    loading: bool = False,
+    pinned: bool = False,
+    load_error: str | None = None,
+    estimated_bytes: int = 0,
+    created: int = 0,
+    engine: Any = None,
+) -> ModelCard:
+    """``base`` with what is true now; reads nothing from disk."""
+    from dataclasses import replace
+
     card = replace(
         base,
-        id=mid,
-        **_identity_fields(mid, base.family, p),
-        created=created or int(mtime) or int(time.time()),
+        created=created or base.created or int(time.time()),
         # replace() is shallow: runtime facts applied below must not reach the cache
         prefix_cache=dict(base.prefix_cache),
     )
@@ -948,6 +961,21 @@ def build_model_card(
     if loaded and engine is not None:
         _apply_engine(card, engine)
     return card
+
+
+def build_model_card(
+    model_path: str | Path,
+    *,
+    model_id: str | None = None,
+    model_type_name: str | None = None,
+    **state: Any,
+) -> ModelCard:
+    """The card for the checkpoint at ``model_path``. ``model_type_name`` is a ``ModelType`` member name (``"LLM"``,
+    ``"VLM"``...); when omitted the engine's own detector decides."""
+    return with_state(
+        static_card(model_path, model_id=model_id, model_type_name=model_type_name),
+        **state,
+    )
 
 
 def _apply_chat_profile(card: ModelCard, engine: Any) -> None:
@@ -1239,6 +1267,7 @@ def _derive(p: Path, mid: str, model_type_name: str | None) -> ModelCard:
         ),
         audio=_audio(kind, p, config),
         image=_image(kind, p),
+        request_parameters=request_parameters(kind, p, config),
         speculative=_speculative(kind, p, config),
         prefix_cache=_prefix_cache(kind, config, text_cfg),
         support=_support(kind, p, config),

@@ -138,7 +138,9 @@ diffusion language models (`model_type` `diffusion_gemma`, `llada2_moe`, `nemotr
 decodes autoregressively and would emit garbage; image checkpoints in a flat layout without a `transformer/` directory
 (Lance / Wan) because the image engine loads only the Z-Image pipeline layout.
 
-Z-Image-Turbo (`Z-Image-Turbo-MLX-4bit`) keeps its transformer 4-bit in memory: resident 6.5 GB after load (peak 11.9 GB) instead of 15.3 GB (peak 20.7 GB) when it was dequantized to float16, and about 3.3 s instead of 4.3 s for a 512x512 8-step image on the M5. Output is not byte-equal to the float16 path (PSNR 40 to 55 dB on four fixed prompts), and diffusion / PEFT LoRA adapters wrap the quantized layers.
+Z-Image-Turbo runs on mflux's model code and loads mflux copies (`filipstrand/Z-Image-Turbo-mflux-4bit`, or a copy
+made with `mflux-save`) and the original weights; the former `Z-Image-Turbo-MLX-4bit` packing is refused at load with
+the name to pull instead (see [IMAGE.md](IMAGE.md)).
 
 For a new validation result, record exact model repository/revision, quantization,
 upstream versions, Yunshu SHA, chip/macOS, tested routes, tools/schema/streaming/

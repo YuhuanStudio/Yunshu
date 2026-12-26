@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from yunshu_engine.context_budget import TemplateRefusalError
+
 if TYPE_CHECKING:
     pass
 
@@ -622,12 +624,13 @@ async def _stream_anthropic(
         logger.error("Anthropic streaming error", exc_info=True)
         for d in enc.abort():
             yield anthropic_sse(d).encode()
+        refused = isinstance(_stream_exc, TemplateRefusalError)
         error_event = {
             "type": "error",
             "error": {
-                "type": "api_error",
+                "type": "invalid_request_error" if refused else "api_error",
                 "message": str(_stream_exc)
-                if isinstance(_stream_exc, EngineStreamError)
+                if refused or isinstance(_stream_exc, EngineStreamError)
                 else "Internal server error",
             },
         }
