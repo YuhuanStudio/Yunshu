@@ -298,14 +298,22 @@ def test_the_two_neutral_arms_change_the_cut_and_the_kernel_and_nothing_else(tmp
 
 def test_each_part_of_a_server_keeps_its_own_switches(tmp_path, monkeypatch):
     """12-26: server J is started twice with other settings on purpose; the second start was refused by the record of the first."""
+    from types import SimpleNamespace as N
+
+    from yunshu_engine.round_driver import driver as rd
 
     def serve(part, value):
         monkeypatch.setenv("QG_PART", part)
         monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", value)
         monkeypatch.setenv("MLX_SOME_TOKEN", "hidden")
+        # through the hook of the driver: a seed is no recorded request (12-27: its part had no record, and every SSD capture would have been refused)
+        monkeypatch.setattr(rd.RoundDriver, "_logits", lambda self, h: h)
+        monkeypatch.setattr(rd.RoundDriver, "_draw", lambda self, items, h, t, **k: [(items[0], None, None)])  # fmt: skip
         rec = qhooks.Recorder(tmp_path, ("id",))
-        rec.plan = _plan(tmp_path, [], group="handseed")  # a seed writes no record
-        rec.prefill_segment([1], 0, None, None)
+        rec.plan = _plan(tmp_path, [], group="apcssd")
+        qhooks.install_decode(rec)
+        prompt = N(kind="p", end=1, row=N(req=N(ids=[1])))
+        rd.RoundDriver._draw(None, [prompt], None, mx.zeros((1, 4)))
 
     serve("0", "0.1")
     serve("1", "8")
