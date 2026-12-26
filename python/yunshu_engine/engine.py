@@ -2244,7 +2244,14 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                 self._roundtrip_tracker.add(prompt_list, ids)
 
     def _count_prefix_cache(self, cached_tokens: int) -> None:
-        """Prefix-cache hit / miss counter for one request (counted once, at the request's first token)."""
+        """Prefix-cache hit / miss counter for one request (counted once, at the request's first token).
+
+        A probe of ours is not a request (B-137, ``request_tracker.is_probe``): its hit or miss is about our
+        own warm-up, and a warm-up that always misses would drag the served hit rate down."""
+        from .request_tracker import is_probe
+
+        if is_probe():
+            return
         try:
             from . import gateway_link
 

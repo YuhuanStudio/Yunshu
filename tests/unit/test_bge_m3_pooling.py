@@ -280,3 +280,143 @@ def test_sparse_scores_take_a_batch_of_full_texts():
         model="m", input=["a" * 8000] * 32, task="token_classify"
     )
     assert len(req.input) == 32
+
+
+# ── B-305 / SPEC-141 part 3: several callers at once ─────────────────────────────
+#
+# The row: "embeddings and rerank from several callers together — each pair and caller runs
+# alone". Eight callers of different lengths, concurrently: each must get its own vectors, equal
+# to what the same text gives on its own, in its own order, and one caller going away must not
+# change what the others get.
+
+
+# eight callers, each with three texts of its own lengths: a caller's whole list comes back, in
+# its own order, and none of it is another caller's
+TEXTS = [
+    ["a", "a b", "a b a"],
+    ["a b a c", "a " * 6],
+    ["b " * 12, "a", "a b"],
+    ["a b " * 9, "c d " * 20, "a b a"],
+    ["c", "d", "a b a c"],
+    ["a " * 6, "b " * 12, "a"],
+    ["a b a", "a b " * 9],
+    ["c d " * 20, "a b", "a b a c", "a"],
+]
+
+
+@pytest.mark.usefixtures("without_memory_admission")
+def test_eight_callers_each_get_their_own_vectors(engine, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from yunshu_gateway.routers import embeddings
+
+    async def resolve(registry, model):
+        return engine
+
+    monkeypatch.setattr(embeddings, "_resolve_embedding_engine", resolve)
+    lone = [engine.embed(texts) for texts in TEXTS]
+
+    async def main():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_app()), base_url="http://t"
+        ) as client:
+
+            async def one(texts):
+                r = await client.post(
+                    "/v1/embeddings", json={"model": "m", "input": texts}
+                )
+                assert r.status_code == 200, r.text
+                body = r.json()
+                assert [d["index"] for d in body["data"]] == list(range(len(texts)))
+                return [d["embedding"] for d in body["data"]]
+
+            return await asyncio.gather(*(one(t) for t in TEXTS))
+
+    got = asyncio.run(main())
+    assert len(got) == len(TEXTS)
+    for i, (texts, vecs) in enumerate(zip(TEXTS, got, strict=True)):
+        assert vecs == lone[i], f"caller {i} ({texts!r}) did not get its own vectors"
+
+
+@pytest.mark.usefixtures("without_memory_admission")
+def test_a_caller_that_goes_away_leaves_the_others_alone(engine, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from yunshu_gateway.routers import embeddings
+
+    async def resolve(registry, model):
+        return engine
+
+    monkeypatch.setattr(embeddings, "_resolve_embedding_engine", resolve)
+    lone = [engine.embed(t) for t in TEXTS]
+
+    async def main():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_app()), base_url="http://t"
+        ) as client:
+
+            async def one(text):
+                r = await client.post(
+                    "/v1/embeddings", json={"model": "m", "input": text}
+                )
+                return r.json()["data"][0]["embedding"]
+
+            tasks = [asyncio.create_task(one(t)) for t in TEXTS]
+            await asyncio.sleep(0)  # let them all start
+            tasks[3].cancel()  # one caller goes away mid-flight
+            return await asyncio.gather(*tasks[:3] + tasks[4:], return_exceptions=True)
+
+    rest = asyncio.run(main())
+    keep = [i for i in range(len(TEXTS)) if i != 3]
+    for i, vec in zip(keep, rest, strict=True):
+        assert not isinstance(vec, BaseException), vec
+        assert vec == lone[i][0], f"caller {i} lost its vector when another went away"
+
+
+@pytest.mark.usefixtures("without_memory_admission")
+def test_eight_rerank_callers_keep_their_order(engine, monkeypatch):
+    import asyncio
+
+    import httpx
+
+    async def resolve(registry, model):
+        return engine
+
+    monkeypatch.setattr(scoring, "_resolve_engine", resolve)
+    docs = [["a b", "c"], ["a " * 5, "b", "c d"], ["a b a c"]]
+
+    async def main():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_app()), base_url="http://t"
+        ) as client:
+
+            async def one(ds):
+                r = await client.post(
+                    "/v1/rerank", json={"model": "m", "query": "a", "documents": ds}
+                )
+                assert r.status_code == 200, r.text
+                return [d["index"] for d in r.json()["results"]]
+
+            return await asyncio.gather(*(one(ds) for ds in docs))
+
+    async def lone():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_app()), base_url="http://t"
+        ) as client:
+            out = []
+            for ds in docs:
+                r = await client.post(
+                    "/v1/rerank", json={"model": "m", "query": "a", "documents": ds}
+                )
+                out.append([d["index"] for d in r.json()["results"]])
+            return out
+
+    alone = asyncio.run(lone())
+    got = asyncio.run(main())
+    assert got == alone, "a concurrent caller got another caller's ranking"
+    for ds, order in zip(docs, got, strict=True):  # its own documents, none borrowed
+        assert sorted(order) == list(range(len(ds)))
