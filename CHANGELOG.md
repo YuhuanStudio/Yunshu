@@ -165,6 +165,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 ### Fixed
 
 - Voice cloning: a relative `ref_audio` path names a file under `YUNSHU_MEDIA_DIR` only; it was opened below the directory the server runs in. A recording that cannot be decoded leaves no temporary file, and a long one no longer stops the server while it is read.
+- A long conversation with a picture no longer holds the server before each reply: its prompt was read once for every stored turn (2.4 s seen).
 - The picture routes refuse a field they do not read with a `400` that names it; before, a picture was drawn without it (`strength` looked applied). `strength` is read as `denoise_strength`.
 - Qwen4: a load no longer fails with "There is no Stream(cpu, 0) in current thread" when memory became free between reading the files and building the model.
 - gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.

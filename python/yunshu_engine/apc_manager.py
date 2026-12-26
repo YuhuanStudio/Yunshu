@@ -3067,16 +3067,14 @@ class _Coordinator(APCCoordinator):
         """Largest 64-aligned point <= ``n`` that cuts no media span: a split-invariant
         prefill resumes only at aligned points, and the unaligned plan's move past an
         image would leave the point unaligned."""
-        has_media = bool(media_token_ids.intersection(token_ids))
+        if n <= 0:
+            return 0
+        media_end = _media_end(token_ids, media_token_ids)
         while n > 0:
             aligned = self.manager.align_prefill_boundary(n)
-            if not has_media:
+            if not media_end:
                 return aligned
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
-            safe = adjust_prefix_to_text_suffix_boundary(
-                token_ids, aligned, media_token_ids, max_prefix_tokens=aligned
-            )
+            safe = _behind_media(aligned, media_end, aligned)
             if safe == aligned:
                 return aligned
             n = safe
@@ -4109,7 +4107,8 @@ class _Coordinator(APCCoordinator):
         final = cut(self.checkpoint_len(token_ids, media_token_ids))
         mgr = self.manager
         policy = self.request(token_ids)
-        has_media = bool(media_token_ids.intersection(token_ids))
+        media_end = _media_end(token_ids, media_token_ids)
+        has_media = media_end > 0
         tail = (
             0
             if policy
@@ -4118,14 +4117,7 @@ class _Coordinator(APCCoordinator):
         tail = cut(tail) if tail else 0
         if tail and has_media:
             # the cut may not split a media span: the suffix after it must be text only (a prompt that ends inside its image has none)
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
-            if (
-                adjust_prefix_to_text_suffix_boundary(
-                    token_ids, tail, media_token_ids, max_prefix_tokens=tail
-                )
-                != tail
-            ):
+            if _behind_media(tail, media_end, tail) != tail:
                 tail = 0
         if final <= 0 and not tail:
             return []
@@ -4133,8 +4125,6 @@ class _Coordinator(APCCoordinator):
         if has_media:
             stride = 0
         if policy:
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
             lengths = []
             dropped = 0
             for n, _ in policy["points"]:
@@ -4145,9 +4135,7 @@ class _Coordinator(APCCoordinator):
                 if mgr.aligned_points and not mgr.on_alignment(n):
                     dropped += 1
                     continue
-                safe = adjust_prefix_to_text_suffix_boundary(
-                    token_ids, n, media_token_ids, max_prefix_tokens=final
-                )
+                safe = _behind_media(n, media_end, final)
                 if safe != n:
                     dropped += 1
                     continue
@@ -4184,8 +4172,6 @@ class _Coordinator(APCCoordinator):
             mgr.register_tail_cut(token_ids, tail)
         interval = mgr.checkpoint_interval_tokens
         if interval > 0 and mgr.keep_interval_checkpoint:
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
             block = mgr.block_size
             interval = ((interval + block - 1) // block) * block
             last = ((final - 1) // interval) * interval
@@ -4194,9 +4180,7 @@ class _Coordinator(APCCoordinator):
             if mgr.aligned_points:
                 last = self._aligned_media_safe(token_ids, last, media_token_ids)
             else:
-                last = adjust_prefix_to_text_suffix_boundary(
-                    token_ids, last, media_token_ids, max_prefix_tokens=final
-                )
+                last = _behind_media(last, media_end, final)
             last = cut(last)
             if mgr.exact_cache_min_tokens <= last < final:
                 lengths.add(last)
@@ -4206,15 +4190,8 @@ class _Coordinator(APCCoordinator):
                 lengths.add(turn)
         head = cut(mgr.head_boundary(token_ids))
         if head:
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
             # media tokens (an image inside the system turn) must not be cut in half
-            if (
-                adjust_prefix_to_text_suffix_boundary(
-                    token_ids, head, media_token_ids, max_prefix_tokens=final
-                )
-                != head
-            ):
+            if _behind_media(head, media_end, final) != head:
                 head = 0
         if head and mgr.exact_cache_min_tokens <= head < final:
             lengths.add(head)
@@ -4226,14 +4203,9 @@ class _Coordinator(APCCoordinator):
         )
         div = cut(div) if div else 0
         if div:
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
             if (
                 mgr.exact_cache_min_tokens <= div < final
-                and adjust_prefix_to_text_suffix_boundary(
-                    token_ids, div, media_token_ids, max_prefix_tokens=final
-                )
-                == div
+                and _behind_media(div, media_end, final) == div
             ):
                 lengths.add(div)
         if not has_media:
@@ -4252,6 +4224,23 @@ class _Coordinator(APCCoordinator):
                 n for n in map(cut, mgr.semantic_boundaries(token_ids)) if 0 < n < final
             )
         return sorted(lengths)
+
+
+def _media_end(token_ids, media_token_ids) -> int:
+    """Where the last media span ends, 0 without media: one pass over the prompt for all the points that are asked about."""
+    from mlx_vlm.apc import media_safe_prefix_min
+
+    return int(media_safe_prefix_min(token_ids, media_token_ids))
+
+
+def _behind_media(n: int, media_end: int, limit: int) -> int:
+    """mlx-vlm's ``adjust_prefix_to_text_suffix_boundary`` with the end of the media known: ``n`` moved behind it, 0
+    past ``limit``. Upstream reads the whole prompt at each call: a long conversation with a picture and hundreds of points
+    held the MLX thread for 2.4 s (production, 2026-12-26)."""
+    if limit <= 0 or n <= 0:
+        return 0
+    n = max(int(n), media_end)
+    return n if n <= limit else 0
 
 
 def _disk_tiers(disk) -> list[dict]:

@@ -1,10 +1,7 @@
 """Kill tests for yunshu_engine/apc_manager.py survivors (hk-mut-engine).
 
-No MLX device is used: the coordinator and manager are built with __new__ plus stub attributes,
-and mlx_vlm's adjust_prefix_to_text_suffix_boundary is replaced by a monkeypatched identity.
+No MLX device is used: the coordinator and manager are built with __new__ plus stub attributes.
 """
-
-import pytest
 
 from yunshu_engine import apc_manager as am
 
@@ -54,7 +51,7 @@ def test_last_user_boundary_returns_the_latest_marker():
     assert m.last_user_boundary([7, 8, 1, 7, 8, 2]) == 3
 
 
-# ---- _Coordinator.checkpoint_lengths (stub manager, identity adjust) ----
+# ---- _Coordinator.checkpoint_lengths (stub manager) ----
 
 
 class _StubMgr:
@@ -114,54 +111,33 @@ def _coord(mgr, final):
     return c
 
 
-@pytest.fixture
-def identity_adjust(monkeypatch):
-    seen = {}
-
-    def adjust(token_ids, n, media, max_prefix_tokens=None):
-        seen.setdefault("calls", []).append(n)
-        return n
-
-    monkeypatch.setattr(
-        am._upstream_apc, "adjust_prefix_to_text_suffix_boundary", adjust
-    )
-    return seen
-
-
-def test_interval_checkpoint_is_the_last_full_interval_before_final(
-    identity_adjust,
-):  # 3
+def test_interval_checkpoint_is_the_last_full_interval_before_final():  # 3
     mgr = _StubMgr(checkpoint_interval_tokens=64)
     assert _coord(mgr, 128).checkpoint_lengths(list(range(128)), set()) == [64, 128]
 
 
-def test_interval_checkpoint_equal_to_the_minimum_is_kept(identity_adjust):  # 4
+def test_interval_checkpoint_equal_to_the_minimum_is_kept():  # 4
     mgr = _StubMgr(checkpoint_interval_tokens=64, exact_cache_min_tokens=128)
     assert _coord(mgr, 130).checkpoint_lengths(list(range(130)), set()) == [128, 130]
 
 
-def test_turn_checkpoint_equal_to_the_minimum_is_kept(identity_adjust):  # 5
+def test_turn_checkpoint_equal_to_the_minimum_is_kept():  # 5
     mgr = _StubMgr(prefill_stride=1000, exact_cache_min_tokens=100, turn_value=100)
     assert _coord(mgr, 130).checkpoint_lengths(list(range(130)), set()) == [100, 130]
 
 
-def test_head_reset_to_zero_is_not_a_checkpoint(identity_adjust, monkeypatch):  # 6
+def test_head_reset_to_zero_is_not_a_checkpoint():  # 6
     mgr = _StubMgr(head_value=50, exact_cache_min_tokens=1)
-    monkeypatch.setattr(
-        am._upstream_apc,
-        "adjust_prefix_to_text_suffix_boundary",
-        lambda ids, n, media, max_prefix_tokens=None: (
-            n - 1
-        ),  # the media cut moves the head
-    )
-    assert _coord(mgr, 100).checkpoint_lengths(list(range(100)), set()) == [100]
+    ids = list(range(100))
+    ids[40:60] = [7777] * 20  # the head would end inside the picture
+    assert _coord(mgr, 100).checkpoint_lengths(ids, {7777}) == [100]
 
 
-def test_head_equal_to_the_minimum_is_kept(identity_adjust):  # 7
+def test_head_equal_to_the_minimum_is_kept():  # 7
     mgr = _StubMgr(head_value=50, exact_cache_min_tokens=50)
     assert _coord(mgr, 100).checkpoint_lengths(list(range(100)), set()) == [50, 100]
 
 
-def test_no_divergence_cut_adds_no_checkpoint_at_token_one(identity_adjust):  # 8
+def test_no_divergence_cut_adds_no_checkpoint_at_token_one():  # 8
     mgr = _StubMgr(exact_cache_min_tokens=1, div_value=0)
     assert _coord(mgr, 100).checkpoint_lengths(list(range(100)), set()) == [100]

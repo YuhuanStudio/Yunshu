@@ -63,3 +63,47 @@ def test_a_media_span_at_the_very_end_is_not_cut():
         list(range(1, 400)) + [IMG] * 256
     )  # the prompt ends inside the image: the last token is media
     assert _coordinator(manager).checkpoint_lengths(ids, {IMG}) == []
+
+
+def test_a_point_moves_behind_the_media_as_upstream_moves_it():
+    import random
+
+    from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
+
+    from yunshu_engine.apc_manager import _behind_media, _media_end
+
+    rng = random.Random(3)
+    for _ in range(300):
+        ids = [IMG if rng.random() < 0.2 else 5 for _ in range(rng.randrange(1, 40))]
+        media = {IMG} if rng.random() < 0.8 else set()
+        n, limit = rng.randrange(-1, 45), rng.randrange(-1, 45)
+        assert _behind_media(n, _media_end(ids, media), limit) == (
+            adjust_prefix_to_text_suffix_boundary(
+                ids, n, media, max_prefix_tokens=limit
+            )
+        ), (ids, n, limit)
+
+
+def test_many_turn_points_read_the_prompt_a_fixed_number_of_times(monkeypatch):
+    """Each of a conversation's points read the whole prompt again: 2.4 s on the MLX thread (production, 12-26)."""
+    from mlx_vlm import apc as upstream
+
+    ids = prompt(text_after=4000)
+    scans = []
+    real = upstream.media_token_spans
+
+    def counted(tokens, media):
+        scans.append(len(tokens))
+        return real(tokens, media)
+
+    monkeypatch.setattr(upstream, "media_token_spans", counted)
+    seen = {}
+    for points in (3, 300):
+        c = _coordinator(_mgr())
+        plan = {"points": [(400 + 10 * i, 300) for i in range(points)]}
+        monkeypatch.setattr(c, "request", lambda ids, plan=plan: plan, raising=False)
+        scans.clear()
+        lengths = c.checkpoint_lengths(ids, {IMG}, extra_hash=7)
+        seen[points] = len(scans)
+        assert lengths and min(lengths) >= 356  # none in front of or inside the image
+    assert seen[3] == seen[300] <= 4, seen
