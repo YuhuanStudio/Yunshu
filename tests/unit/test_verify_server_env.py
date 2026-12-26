@@ -50,6 +50,15 @@ def test_a_switch_of_the_parent_does_not_reach_the_server(tmp_path, monkeypatch)
     assert got["HOME"] != os.environ["HOME"]
 
 
+def test_the_state_folder_of_the_shell_is_never_the_measured_servers(tmp_path, monkeypatch):  # fmt: skip
+    """H133 K1: with YUNSHU_HOME set in the shell the server read the user's settings and wrote into the user's folder."""
+    monkeypatch.setenv("YUNSHU_HOME", str(tmp_path / "production"))
+    got = _seen(tmp_path)
+    assert "YUNSHU_HOME" not in got
+    assert got["HOME"] not in (os.environ["HOME"], str(tmp_path / "production"))
+    assert "YUNSHU_HOME" in service.launch_env()  # the installed service still gets it
+
+
 def test_what_an_arm_asks_for_does_reach_it(tmp_path, monkeypatch):
     monkeypatch.setenv("MLX_ENABLE_TF32", "1")
     got = _seen(tmp_path, proc_env={"MLX_ENABLE_TF32": "0"})
@@ -59,7 +68,7 @@ def test_what_an_arm_asks_for_does_reach_it(tmp_path, monkeypatch):
 def test_the_measured_server_starts_like_the_installed_one(monkeypatch):
     monkeypatch.setenv("HF_ENDPOINT", "http://mirror")
     plist = service.build_plist(["yunshu"])["EnvironmentVariables"]
-    env = hermetic.server_env()
+    env = hermetic.server_env("/h")
     assert {k: env[k] for k in plist if k != "HF_HUB_OFFLINE"} == {
         k: v for k, v in plist.items() if k != "HF_HUB_OFFLINE"
     }

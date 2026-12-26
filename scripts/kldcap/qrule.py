@@ -239,6 +239,7 @@ def pooled(
 
     b, c = join(0), join(1)
     out = qstats.compare(b, c, qjudge.STRATA, boot=boot)
+    out["moved"] = float(np.mean(b.kld != c.kld))
     for name, x in (("base", b), ("cand", c)):
         out[name] = dict(
             kld=float(x.kld.mean()), top1=float(x.top1.mean()), nll=float(x.reg.mean())

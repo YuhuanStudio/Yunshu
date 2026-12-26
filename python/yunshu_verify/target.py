@@ -259,7 +259,7 @@ class Server:
         self._home = (
             home if home is not None else tempfile.mkdtemp(prefix="verify-server-")
         )
-        self._proc_env = hermetic.server_env(proc_env, home=self._home)
+        self._proc_env = hermetic.server_env(self._home, proc_env)
         if argv is None:
             # one tree only: the server imports exactly the tree this runner was started from, and fails closed otherwise
             root = Path(tree) if tree else REPO_ROOT

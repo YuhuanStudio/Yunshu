@@ -213,7 +213,7 @@ class ArmSpec:
                 # what reaches the server besides: nothing, unless the installed server gets it too
                 sorted(
                     (k, v)
-                    for k, v in hermetic.server_env().items()
+                    for k, v in hermetic.server_env("").items()
                     if k.startswith(hermetic.SWITCH_PREFIXES)
                 ),
                 ctx.corpus_sha,
@@ -476,6 +476,7 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
 def other_conditions(base: ArmSpec, arm: ArmSpec, ctx: Ctx) -> list[str]:
     """What two arms were captured with that their settings do not say: the switches the servers really had (``_env.json``), and the place of Qwen4's n-gram table,
     which is chosen by the room there is at load."""
+    out: list[str] = []
 
     def table(d: Path) -> set[str]:
         logs = (f.read_text(errors="replace") for f in d.glob("_server*.log"))
@@ -485,9 +486,11 @@ def other_conditions(base: ArmSpec, arm: ArmSpec, ctx: Ctx) -> list[str]:
         """Without what the arm asks for by name; None: a capture of an older tool."""
         f = d / "_env.json"
         got = json.loads(f.read_text()) if f.is_file() else None
+        for k, v in spec.env.items() if got else ():
+            if got.get(k) != v:
+                out.append(f"{d.relative_to(ROOT)}: {k}={v} was asked for, the server had {got.get(k)}")  # fmt: skip
         return got and {k: v for k, v in got.items() if k.isupper() and k not in spec.env}  # fmt: skip
 
-    out = []
     roots = [(base.dir(ctx), arm.dir(ctx))]
     roots += [tuple(quality_texts.beside(d) for d in roots[0])]
     for a, b in roots:
@@ -637,7 +640,9 @@ def _path_scores(ref, dirs, arm, variant, path, base, cache, qjudge):
 
 def compare_arms(ref, dirs, base, a, va, b, vb, cache, qjudge, boot) -> dict:
     """{path: comparison} of arm ``b`` (record variant ``vb``) against arm ``a`` (``va``) as the base."""
-    out = {}
+    from kldcap import qrule
+
+    out, pairs = {}, {}
     for p in qjudge.PATHS:
         sa = _path_scores(ref, dirs, a, va, p, base, cache, qjudge)
         sb = _path_scores(ref, dirs, b, vb, p, base, cache, qjudge)
@@ -650,8 +655,11 @@ def compare_arms(ref, dirs, base, a, va, b, vb, cache, qjudge, boot) -> dict:
                     print(
                         f"{b}/{p}: compared on the {len(sa)} of {most} tokens both arms computed"
                     )
+            pairs[p] = (sa, sb)
             out[p] = qjudge.compare_scores(sa, sb, boot=boot)
-    return out
+    # the verdict judges the decode paths together too (H133: the noise check left them out, and a sound arm fails there)
+    together = qrule.pooled(pairs, boot=boot)
+    return out if together is None else out | {qrule.POOLED: together}
 
 
 def chosen_neutral(names: str) -> tuple[tuple[Any, ...], ...]:
@@ -1053,12 +1061,12 @@ def judge_candidate(
     texts: bool = False,
 ) -> int:
     noise = noise_file(ctx)
-    if not noise.is_file():
-        print(
-            f"INCONCLUSIVE: the verdict rule was never checked on {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate` first"
-        )
-        return EXIT["INCONCLUSIVE"]
-    checked = json.loads(noise.read_text())
+    never = f"never checked on {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate`"
+    checked = (
+        json.loads(noise.read_text())
+        if noise.is_file()
+        else dict(ok=False, failed=[never])
+    )
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
     per: dict = {}
@@ -1091,6 +1099,8 @@ def judge_candidate(
         per[qrule.POOLED] = dict(
             verdict=j.verdict, cmp=together, reason=j.reason, judged=j.doc()
         )
+    # every path captured and every recorded field the same: no knowledge of noise is needed to say so (H133 K3)
+    identical = all("cmp" in r and r["cmp"]["identical"] and r["verdict"] == "PASS" for r in per.values())  # fmt: skip
     reasons = []
     brief: dict = {}
     brief_per: dict = {}
@@ -1142,7 +1152,7 @@ def judge_candidate(
     if ctx.level == "release":
         reasons += by_hand
         per |= brief_per
-    if not checked["ok"]:
+    if not checked["ok"] and not identical:
         reasons.append(
             "the verdict rule does not hold on this model: "
             + "; ".join(checked["failed"] or ["no neutral arm perturbs it"])
@@ -1229,13 +1239,15 @@ def judge_candidate(
     )
     if brief:
         print("\n".join([*quality_short.lines(brief), *quality_hand.lines(hand)]))
+    if identical:
+        print("IDENTICAL: every judged path was captured and every recorded field is the base's")  # fmt: skip
     neutrals = len(checked.get("perturbing", []))
     needed = 3  # arms with other arithmetic that moved this model and passed, before a verdict on it stands alone (lead, 12-24)
     print(
         f"noise check: {neutrals} neutral{'s' if neutrals != 1 else ''} that move this model"
         + (
             ""
-            if neutrals >= needed
+            if neutrals >= needed or identical
             else f" ({needed} are needed): READ THIS VERDICT BY HAND"
         )
     )

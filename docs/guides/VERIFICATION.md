@@ -961,11 +961,23 @@ and limit stays: 10 % and 1.0 point for a kind and a band, 25 % and 2.0 for a si
   behind 16,000 and in the last 2,048. Alone in code, Chinese, prose or tables they FAIL too, where the windows see nothing. Alone in the agent transcripts `c-int8` FAILs, `c-proj=5` and `c-proj=6` pass both rules.
 * **`long_prefill` holds for the neutral arms.** All five moved every path and PASS it as the candidate and as the base, by text and by the windows, and no cap is exceeded (largest part +5.8 %, tables). `n-hc-stock`, which failed the windows with `MLX_ENABLE_TF32=0`,
   passes them here.
-* **One condition is not met: `n-qsa-dense` FAILs the path `chunk`**, t 3.57 at a limit of 3.5 (KLD 23 % worse on mathematics, three texts). It is one event in 350 comparisons between the sound arms, but what was written is "FAIL no other
-  path". The rule went in all the same, by decision of the project lead on 2026-12-26, because the gate before it computed with another arithmetic than the installed server and left out missing numbers. No limit was moved. Until `chunk` is
-  repaired the noise check does not hold on Qwen4-35B-A3B: the tool gives no PASS there for a change that moves the arithmetic, and such a verdict is read by hand.
+* **Two conditions are not met.** What was written is "FAIL no other path". Two of the five neutral arms FAIL one, as candidates against the base:
+  * `n-qsa-dense` FAILs `chunk`, t 3.57 at a limit of 3.5: KLD 23 % worse on mathematics (three texts).
+  * `n-hc-stock` FAILs `decode_pooled`, the decode paths together, t 3.64: the probability of the true next token 44 % worse on code. The noise check did not compare that path, although a verdict judges it, so this was first missed and the count was wrong.
+
+  Compared all with one another in both directions, the base among them, the sound arms give 410 comparisons: 365 PASS, 39 INCONCLUSIVE, **6 FAIL, in 6 of 30 ordered pairs** (three on `chunk`, two on `decode_pooled`, one on `long_prefill`, the single text below). The rule
+  went in all the same, by decision of the project lead on 2026-12-26, because the gate before it computed with another arithmetic than the installed server and left out missing numbers. No limit was moved.
 * Between two neutral arms one single text goes beyond its cap: `text-35`, a CSV file whose KLD is 0.0003 (69 % at a cap that the 0.0002 nats raise to 66 %).
 * Sound arms differ from text to text by 3.4 % in code, 2.0 in agent transcripts, 2.7 in Chinese, 4.1 in prose and 11 in tables, where that CSV weighs as much as the others.
+
+### What a verdict needs from the noise check
+
+* **Every judged path identical, none missing**: PASS as far as the numbers go, and the report says `IDENTICAL`. This needs no noise check. (That the change ran is asked for all the same.) `rows` is a judged path: on Qwen4-35B-A3B it differs from run to run, so there this
+  way is open only to a run that leaves nothing else open, and its `rows` differing keeps the verdict INCONCLUSIVE.
+* **Some path differs, and the model has a noise check that holds**: the rule decides.
+* **It does not hold, or there is none**: nothing that differs gets a PASS. A FAIL stands. What would be a PASS is INCONCLUSIVE with the reason, and is read by hand. A model gets a noise check with `--calibrate`, which captures its base and neutral arms.
+
+State on 2026-12-26: on Qwen4-35B-A3B it was made and does not hold (above). Qwen3.5-9B has none in the installed server's arithmetic yet. Every other model has none.
 
 ### A loss must have a size
 
@@ -975,6 +987,9 @@ from **0.0002 nats** per token. It then has to pass the shares as before; a marg
 *Where the number comes from.* What a user notices is another decision: another word, a call that is not made. By Pinsker's inequality a KLD of *d* at a token changes the chance of anything decided there by at most
 the square root of *d* / 2, and a loss of *d* on top of any KLD adds at most that much. The gate already lets a prefill path PASS with up to 1.0 point less top-1 agreement. The KLD that can cost no more than this one
 point is 2 x 0.01² = 0.0002. For scale: this gate's tool prompts can tell 3 to 5 points apart, which would be 0.0018 to 0.005 nats.
+
+*What it lets through.* On a model with a very small KLD a large share is still nothing: on Qwen3.5-9B, whose `decode` lies 0.00045 nats from the teacher, a decode that is evenly 30 % worse (0.00014 nats) PASSES, and so does an
+`apc_prefill` 5 % worse. A loss of top-1 agreement is caught there as before.
 
 *What it does not say.* It is a mean over tokens: a loss that sits on few tokens can be larger there, which is what the bands, the kinds and the tails are for. And over a long answer small changes add up. The number was fixed on
 2026-12-25 before the three fresh neutral arms were captured, but after the Qwen3.5-9B arms had been read, and it was not fitted to them: single texts of `n-prefill-lanemm` there still go beyond it. On Qwen4-35B-A3B it changes next to nothing

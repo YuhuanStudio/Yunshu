@@ -48,11 +48,10 @@ def scrub(
     return env, home
 
 
-def server_env(
-    declared: Mapping[str, str] | None = None, home: str | None = None
-) -> dict[str, str]:
+def server_env(home: str, declared: Mapping[str, str] | None = None) -> dict[str, str]:
     """The environment of a measured server: what launchd gives the installed one (``service.launch_env``), and nothing of the shell or the tool that starts
-    it. From 12-23 to 12-25 every capture server had ``MLX_ENABLE_TF32=0``, set by an import of this tool, and computed otherwise than production."""
+    it. ``home``: a directory of the measurement; the state folder lies in it, never where ``YUNSHU_HOME`` of the shell points (the user's settings would be read and the
+    user's folder written). From 12-23 to 12-25 every capture server had ``MLX_ENABLE_TF32=0``, set by an import of this tool, and computed otherwise than production."""
     from yunshu_cli import service
 
     own = ("USER", "LOGNAME", "SHELL", "TMPDIR", "LANG")
@@ -63,7 +62,8 @@ def server_env(
         if k in own or k.startswith("GPUQ_")
     }
     env = {**keep, **service.launch_env(), "HF_HUB_OFFLINE": "1", "NO_PROXY": "127.0.0.1"}  # fmt: skip
-    env["HOME"] = home or os.environ.get("HOME", "")
+    env["HOME"] = home
+    env.pop("YUNSHU_HOME", None)
     env.update({k: str(v) for k, v in (declared or {}).items()})
     return env
 

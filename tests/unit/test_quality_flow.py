@@ -164,7 +164,7 @@ def test_an_arm_with_changed_weights_is_a_small_loss_and_not_noise(
     out = capsys.readouterr().out
     assert code == 0 and doc["ok"], out
     assert "n-ulp1" in doc["changed_weights"] and "n-ulp1" not in doc["arms"]
-    assert "no PASS on 0 of 2 paths" in out  # said for every neutral arm
+    assert "no PASS on 0 of 3 paths" in out  # said for every neutral arm
     assert "SMALL REAL LOSSES" in out and "FAIL on" in out.split("SMALL REAL LOSSES")[1]
     code, doc = check("n-qsa-dense")
     assert code == quality.EXIT["INCONCLUSIVE"] and not doc["ok"]
@@ -346,7 +346,7 @@ def _verdict(tmp_path, monkeypatch, capsys, entered: bool, sees=True, noise=True
     """Two paths, records inside the envelope, a candidate whose engine gained one function; ``entered``: the captures ran it."""
     ref = _ref(np.random.default_rng(5))
     base = _arm(tmp_path, "base", ref, 0.01, 1)
-    cand = _arm(tmp_path, "cand", ref, 0.01, 1)
+    cand = _arm(tmp_path, "cand", ref, 0.01, 2)
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
     monkeypatch.setattr(qjudge, "PATHS", ("prefill", "decode"))
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="p")
@@ -453,6 +453,8 @@ def test_arms_whose_servers_had_other_switches_are_refused(tmp_path, monkeypatch
     assert "MLX_ENABLE_TF32=0 (None)" in why
     wanted = {"MLX_ENABLE_TF32": "0"}  # an arm that asks for it by name may have it
     assert said(capture("asked", usual | wanted, asked=wanted)) == []
+    (why,) = said(capture("not-given", usual, asked=wanted))
+    assert "MLX_ENABLE_TF32=0 was asked for, the server had None" in why
     assert "no record" in said(capture("old"))[0]
     (why,) = said(capture("ssd", usual, table="ssd-rows"))
     assert "n-gram table was in ['ssd-rows']" in why
@@ -529,6 +531,49 @@ def test_a_verdict_whose_positive_control_is_missed_is_not_a_pass(
 ):
     code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, sees=False)
     assert code == quality.EXIT["INCONCLUSIVE"] and "could not see a loss" in out
+
+
+@pytest.mark.parametrize("noise", ["bad", "none"])
+def test_what_is_identical_everywhere_passes_without_a_noise_check(tmp_path, monkeypatch, capsys, noise):  # fmt: skip
+    """H133 K3: a noise check that does not hold, or was never made, says nothing about records that are the same."""
+    make = _arm
+    monkeypatch.setitem(globals(), "_arm", lambda tmp, name, ref, amount, seed, **k: make(tmp, name, ref, amount, 1, **k))  # fmt: skip
+    if noise == "none":
+        monkeypatch.setattr(quality, "noise_file", lambda ctx: tmp_path / "nowhere" / "n.json")  # fmt: skip
+        monkeypatch.setitem(globals(), "_noise_ok", lambda ctx, ok=True: None)
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, noise=False)
+    assert code == quality.EXIT["PASS"] and "IDENTICAL: every judged path" in out, out
+    assert "READ THIS VERDICT BY HAND" not in out
+
+
+def test_a_path_that_is_missing_or_differs_is_not_identical(tmp_path, monkeypatch, capsys):  # fmt: skip
+    make = _arm
+
+    def other(tmp, name, ref, noise, seed, **kw):
+        root = make(tmp, name, ref, noise, 1, **kw)
+        if name == "cand":
+            _write(root, "A", "id", "decode", ref, noise, np.random.default_rng(9))
+        return root
+
+    monkeypatch.setitem(globals(), "_arm", other)
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, noise=False)
+    assert code == quality.EXIT["INCONCLUSIVE"] and "IDENTICAL:" not in out, out
+    assert "does not hold on this model" in out
+
+
+def test_the_noise_check_judges_the_decode_paths_together(tmp_path):
+    """H133 K2: a verdict counts them, and a sound arm failed there unseen."""
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    dirs = {n: tmp_path / n for n in ("base", "arm")}
+    for i, n in enumerate(dirs):
+        for p in ("decode", "spec"):
+            _write(dirs[n], "A", "id", p, ref, 0.01, np.random.default_rng(i))
+    per = quality.compare_arms(ref, dirs, "base", "base", "id", "arm", "id", {}, qjudge, 60)  # fmt: skip
+    assert per[qrule.POOLED]["tokens"] == per["decode"]["tokens"] + per["spec"]["tokens"]  # fmt: skip
+    assert qrule.POOLED in qrule.noise_check({"n-a": per})["arms"]["n-a"]["paths"]
+    same = quality.compare_arms(ref, dirs, "base", "base", "id", "base", "id", {}, qjudge, 60)  # fmt: skip
+    assert qrule.POOLED not in same
 
 
 def test_a_model_the_rule_does_not_hold_on_gets_no_pass(tmp_path, monkeypatch, capsys):
