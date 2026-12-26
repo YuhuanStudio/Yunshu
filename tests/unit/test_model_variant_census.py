@@ -2,9 +2,14 @@
 
 import pytest
 
+from tests.support import cpu_only
 from tests.support.model_variant_census import FAMILIES, VARIANTS, audit
 
 
+@pytest.mark.skipif(
+    not cpu_only.requested(),
+    reason="the census describes a Mac without the GPU paths: scripts/dev/cputest",
+)
 @pytest.mark.parametrize("family", FAMILIES)
 @pytest.mark.parametrize("variant", VARIANTS)
 def test_variant_load_has_no_silent_admission(family, variant, tmp_path):

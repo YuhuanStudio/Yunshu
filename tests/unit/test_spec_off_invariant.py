@@ -104,7 +104,7 @@ def test_unquantized_qwen35_keeps_the_packed_layer_and_needs_no_lane_self_test(
     from yunshu_engine.arch.qwen35 import forward as rd_forward
     from yunshu_engine.kernels.tensorfold import lane_qmm
 
-    monkeypatch.setattr(rd_forward, "supports", lambda lm: True)
+    monkeypatch.setattr(rd_forward, "unsupported_reason", lambda lm: None)
     monkeypatch.setattr(
         lane_qmm, "ready", lambda: False
     )  # a host without the lane matmul
