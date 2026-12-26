@@ -58,6 +58,16 @@ def activate() -> bool:
         if hasattr(mx, name):
             setattr(mx, name, guarded(getattr(mx, name)))
     mx.metal.is_available = lambda: False
-    # a kernel may be built at import time; running one is what needs the GPU
-    mx.fast.metal_kernel = lambda *a, **k: lambda *args, **kwargs: needs_metal()
+
+    def metal_kernel(*args, **kwargs):
+        """A kernel may be built at import time; running one is what needs the GPU."""
+
+        def run(*args, **kwargs):
+            needs_metal()
+
+        # a module imported during a test keeps this kernel: it stands for MLX's own, no test left it behind (leftovers.is_fake)
+        run.__module__ = "mlx.core.fast"
+        return run
+
+    mx.fast.metal_kernel = metal_kernel
     return True

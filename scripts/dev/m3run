@@ -156,6 +156,16 @@ fi
 [ $# -gt 0 ] || { echo "usage: m3run [--model PATH]... [--no-lock] [--committed] [--stall-min M] -- CMD ARGS..." >&2; exit 2; }
 # refuse before shipping: a quoted file list (zsh passes "a.py b.py" as one argument and pytest runs nothing)
 python3 "$guard" check-args -- "$@" || exit 2
+# Keep the exact argument order in redirected logs too: the job record is removed on exit.
+# %q keeps spaces, newlines and shell metacharacters unambiguous without evaluating them.
+printf 'm3run: command: ' >&2
+printf '%q ' "$@" >&2
+printf '\n' >&2
+argn=0
+for arg in "$@"; do
+  printf 'm3run: argv[%d]=%q\n' "$argn" "$arg" >&2
+  argn=$((argn + 1))
+done
 
 top=$(git rev-parse --show-toplevel)
 name=$(basename "$top")

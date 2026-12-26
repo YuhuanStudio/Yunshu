@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -9,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[2]
 PUSH = ROOT / "scripts/dev/m3run_push.sh"
 
 
-def git(*a, cwd):
+def git(*a, cwd, env=None):
     return subprocess.run(
-        ["git", *a], cwd=cwd, check=True, capture_output=True, text=True
+        ["git", *a], cwd=cwd, env=env, check=True, capture_output=True, text=True
     ).stdout.strip()
 
 
@@ -21,7 +22,24 @@ def make(tmp_path):
     git("init", "-q", cwd=src)
     (src / "f").write_text("x")
     git("add", "f", cwd=src)
-    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c", cwd=src)
+    message = tmp_path / "commit-message"
+    message.write_text(
+        "Fixture commit\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n"
+    )
+    git(
+        "commit",
+        "-q",
+        "-F",
+        str(message),
+        cwd=src,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Fixture",
+            "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+            "GIT_COMMITTER_NAME": "Fixture",
+            "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+        },
+    )
     git("init", "-q", "--bare", str(remote), cwd=tmp_path)
     return src, remote, git("rev-parse", "HEAD", cwd=src)
 
