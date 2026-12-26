@@ -27,6 +27,8 @@ class SpeechTraits:
     own_token_limit: bool = False  # the engine's default ``max_tokens`` does not fit
     reference_needs_text: bool = False
     streams_by_interval: bool = False  # yields chunks only with ``stream=True``: every YUNSHU_TTS_STREAM_INTERVAL, 0 = never
+    # the method that yields a reply's frames one by one: a reply that is not streamed is stopped between two
+    frame_loop: str = ""
     first_sentence_apart: bool = False  # audio only per whole segment: the first sentence is its own when streaming
 
 
@@ -64,6 +66,7 @@ SPEECH_TRAITS: dict[str, SpeechTraits] = {
         own_token_limit=True,
         streams_by_interval=True,
         reference_needs_text=True,
+        frame_loop="_frames",
     ),
 }
 
