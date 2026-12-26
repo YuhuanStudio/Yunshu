@@ -27,6 +27,7 @@ def _job(name, priority=0, held_for=0.0):
         abandoned=False,
         terminal=False,
         last_service=time.perf_counter() - 100.0,
+        queued=time.perf_counter() - 100.0,
         mem_held_at=time.perf_counter() - held_for if held_for else 0.0,
         mem_est=100,
     )

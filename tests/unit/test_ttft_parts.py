@@ -485,6 +485,11 @@ def test_a_request_whose_client_left_is_logged_at_info(caplog):
     with caplog.at_level(logging.INFO, logger="yunshu.gateway"):
         r = TestClient(app).post("/v1/chat/completions", json={})
     assert r.status_code == 499
-    rows = [r_ for r_ in caplog.records if " 499 " in r_.getMessage()]
+    # ours only: with INFO on, the test client (httpx) logs the answer too
+    rows = [
+        r_
+        for r_ in caplog.records
+        if r_.name.startswith("yunshu") and " 499 " in r_.getMessage()
+    ]
     assert rows, [r_.getMessage() for r_ in caplog.records]
     assert [r_.levelname for r_ in rows] == ["INFO"], [r_.levelname for r_ in rows]
