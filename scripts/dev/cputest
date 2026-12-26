@@ -12,4 +12,24 @@ if [ ! -f "$lib" ]; then
   mv "$lib.$$" "$lib"
 fi
 export DYLD_INSERT_LIBRARIES="$lib" YUNSHU_TEST_CPU=1 YUNSHU_TEST_M5_GPU=0
-exec "$@"
+[[ " $* " == *pytest* ]] || exec "$@"
+out=$(mktemp); fifo=$out.fifo; mkfifo "$fifo"
+tee "$out" < "$fifo" & log=$!
+"$@" > "$fifo" 2>&1 & run=$!
+# a signal to this wrapper ends the tests too
+trap 'kill -TERM "$run" 2>/dev/null' TERM INT HUP
+trap 'rm -f -- "$out" "$fifo"' EXIT
+set +e
+wait "$run"; rc=$?
+while kill -0 "$run" 2>/dev/null; do wait "$run"; rc=$?; done
+wait "$log"
+set -e
+# pytest exits zero when every collected test was skipped. Do not call that a pass.
+if [ "$rc" -eq 0 ]; then
+  skipped=$(sed -nE 's/^=*[[:space:]]*([0-9]+) skipped(, [0-9]+ warnings?)? in .*/\1/p' "$out" | tail -n 1)
+  if [ -n "$skipped" ] && [ "$skipped" -gt 0 ]; then
+    echo "0 ran, $skipped skipped: this is not a pass"
+    exit 5
+  fi
+fi
+exit "$rc"
