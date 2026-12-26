@@ -802,7 +802,7 @@ class ModelManager:
     def set_pinned(self, model_id: str, pinned: bool = True) -> bool:
         """Pin (or unpin) a registered model: a pinned model is never chosen for eviction. False when unknown."""
         with self._sync_lock:
-            entry = self._entries.get(model_id)
+            entry = self._entries.get(self._current_name(model_id))
             if entry is None:
                 return False
             entry.is_pinned = pinned
@@ -867,6 +867,7 @@ class ModelManager:
     @contextlib.asynccontextmanager
     async def lease(self, model_id: str, engine_config: EngineConfig | None = None):
         """Hold a model loaded from acquire to release (unload/TTL/eviction skip it)."""
+        model_id = self._current_name(model_id)
         engine = await self._get_engine(model_id, engine_config)
         entry = self._entries[model_id]
         entry.leases += 1
@@ -881,6 +882,7 @@ class ModelManager:
         engine_config: EngineConfig | None = None,
     ) -> Any:
         """Hand out the engine; inside a LeaseScope the request also holds a lease."""
+        model_id = self._current_name(model_id)
         info = current_request_info.get()
         marks = getattr(info, "latency_marks", None)
         if marks is not None:
@@ -931,6 +933,7 @@ class ModelManager:
     ) -> Any:
         """The model's engine, loaded if necessary. A load that finds no room waits for it instead of failing: the
         model that holds it may be in the middle of a request."""
+        model_id = self._current_name(model_id)
         wait = _RoomWait()
         try:
             while True:
@@ -2334,6 +2337,10 @@ class ModelManager:
                     return mid
 
         return self._resolve_alias(model_id)
+
+    def _current_name(self, model_id: str) -> str:
+        """The name to load for one that was stored earlier (a pin, a reload after a pause, a setting)."""
+        return self._replacement(model_id) or model_id
 
     def _replacement(self, model_id: str) -> str | None:
         """The registered folder that stands for a former packing's name, so that a saved setting keeps working."""
