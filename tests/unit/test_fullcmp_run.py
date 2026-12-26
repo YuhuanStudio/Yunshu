@@ -87,6 +87,7 @@ def pin_file(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "PIN_PATH", p)
     monkeypatch.setattr(run, "AUDIT_DIR", tmp_path / "audit")
     monkeypatch.setattr(run, "PREFLIGHT_DIR", tmp_path / "preflight")
+    monkeypatch.setattr(run.host, "FULLCMP_ROOT", tmp_path / "fullcmp")
     return p
 
 
