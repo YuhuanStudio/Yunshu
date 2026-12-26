@@ -1755,9 +1755,9 @@ class RoundDriver:
 
     @property
     def exact_cuts(self) -> bool:
-        """Whether a prompt cut anywhere on the 64 grid gives the same bits. Flash-Next's split prefill does not:
-        its projections run MLX's stock quantized matmul, which picks a kernel by the row count."""
-        return self.plan_split and self.layer.name != "flash_next"
+        """Whether a prompt cut anywhere on the 64 grid gives the same bits: the split plan is installed and the
+        layer declares it (``Feature.CUTS_CHANGE_NO_BIT``)."""
+        return self.plan_split and self.layer.caps.exact_cuts
 
     def _paced_atom(self) -> int:
         """Exact cuts: the power of two of ``TAIL_ALIGN`` tokens that ``span_s`` seconds prefill, so a background

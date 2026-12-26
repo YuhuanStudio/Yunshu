@@ -917,7 +917,8 @@ def _driver(span_s, split=False, name="generic"):
 
     driver = RoundDriver.__new__(RoundDriver)
     driver.span_s, driver.plan_split = span_s, split
-    driver.layer = SimpleNamespace(name=name)
+    exact = name != "flash_next"  # what the manifests declare (test below)
+    driver.layer = SimpleNamespace(name=name, caps=SimpleNamespace(exact_cuts=exact))
     driver.chunk, driver.long_chunk, driver.long_from = 512, 2048, 1 << 60
     driver.idle_budget = 2048
     driver._paced_rate = 640.0
@@ -933,6 +934,17 @@ def test_where_the_cuts_decide_the_bits_background_reads_as_interactive(split, n
         behind = _driver(0.1, split, name)._prefill_plan(decoding)
         ahead = _driver(None, split, name)._prefill_plan(decoding)
         assert behind[0] == ahead[0] and behind[1](0) == ahead[1](0)
+
+
+@pytest.mark.parametrize(
+    "arch, exact",
+    [("qwen35", True), ("qwen4", False), ("generic", False), ("dense", False)],
+)
+def test_the_layers_declare_whether_a_cut_changes_bits(arch, exact):
+    from yunshu_engine.arch.manifest import caps_view
+    from yunshu_engine.arch.registry import load
+
+    assert caps_view(load(arch).MANIFEST)["exact_cuts"] is exact
 
 
 def test_the_packed_layer_is_paced_in_the_background_only():

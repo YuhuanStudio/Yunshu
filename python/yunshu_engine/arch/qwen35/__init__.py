@@ -13,6 +13,9 @@ MANIFEST: dict[F, Support] = {
     ),
     F.KV_INT8: yes("slot buffers bf16 or int8"),
     F.SPLIT_INVARIANT_PREFILL: yes("64-aligned APC checkpoints, atoms merge"),
+    F.CUTS_CHANGE_NO_BIT: yes(
+        "with the split plan installed: the projections run the row-invariant lane matmul"
+    ),
     F.REPLAY_SLOTS: yes(),
     F.SLOT_DECODE: yes(),
     F.LAZY_HEAD: yes(),

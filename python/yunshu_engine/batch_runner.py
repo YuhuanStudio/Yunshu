@@ -1860,6 +1860,7 @@ class BatchRunner(SliceHost):
             stepped.append(driver)
             self._note_driver_prefill(driver)
         self._deliver(events)
+        self._eval_held_reply()  # behind the reply's last token, which left just now
         for driver in stepped:
             self._fail_rows(driver)  # behind the tokens the same step had sent
         prompt_ids.forget_others(j.ids for j in self._driver_jobs.values())
@@ -2014,7 +2015,9 @@ class BatchRunner(SliceHost):
             from yunshu_engine.blocks import window_store
 
             with hit_stages.stage("snapshot"):
-                rows = snapshot_prompt_cache_row(caches, 0, clone=False)
+                rows = _own_row(caches) or snapshot_prompt_cache_row(
+                    caches, 0, clone=False
+                )
             if rows is None:
                 return False
             with hit_stages.stage("offer"):
@@ -2319,10 +2322,40 @@ class BatchRunner(SliceHost):
                     offer_restore_buffers(unclaimed[1])
         pending = (group, job, list(caches), window_store.take_decode_tail())
         self._decode_pending = pending
+        self._eval_due = True  # once this step's tokens are out (``_eval_held_reply``)
         # The timer holds only this token: closing over ``pending`` kept the reply's whole cache list alive until
         # the timer fired, so a release inside that window freed nothing.
         self._decode_token = object()
         self._arm_decode_timer()
+
+    def _eval_held_reply(self) -> None:
+        """What the last decode step left unevaluated in a held reply's caches is computed now, with nobody waiting:
+        the follow-up's hand-over waited 75 ms for it at 150K tokens on Qwen4. All of each cache's state: an
+        indexer's arrays are no K/V buffers, and are the ones still lazy."""
+        if not self.__dict__.pop("_eval_due", False):
+            return
+        pending = self.__dict__.get("_decode_pending")
+        if pending is None:
+            return
+        try:
+            from mlx.utils import tree_flatten
+
+            lazy: list = []
+            for c in pending[2]:
+                for item in tree_flatten(getattr(c, "state", None)):
+                    value = item[1] if isinstance(item, tuple) else item
+                    if isinstance(value, mx.array):
+                        lazy.append(value)
+            if lazy:
+                mx.async_eval(*lazy)
+        except Exception as exc:
+            # the arrays are broken: the reply is held no longer, and its buffers go to nobody
+            self.__dict__.pop("_decode_pending", None)
+            fallbacks.record("apc_store_failed", repr(exc))
+            logger.warning(
+                "held reply cache dropped: its evaluation failed", exc_info=True
+            )
+            self._saw(exc)
 
     def _arm_decode_timer(self) -> None:
         """Ask for the idle store of the held reply in ``DECODE_STORE_IDLE_S``."""
@@ -4395,6 +4428,30 @@ def _held_rows(c) -> int | None:
 # own prefill (> 2 s) dwarfs. Only the standing copy has it: the cut-out and the stored checkpoint stay
 # exact (a cut-out with this room raised the 96K memory-suite peak by 7 GiB, fu-mem-attrib 2026-11-13).
 STANDING_ROOM = 2048
+
+
+def _own_row(caches: list) -> list | None:
+    """The finished row's own caches for its follow-up, without copying their K/V, or None (another layout: the row
+    snapshot). Upstream's snapshot takes each cache apart and evaluates slices of it: 18 to 22 ms at 150K tokens on
+    Qwen4, and for a plain cache with spare room a second copy of all the K/V that has lost that room. A row's caches
+    hold that row alone, so new cache objects over the same arrays are the same state; their offsets are their own."""
+    import copy
+
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    from .arch import registry
+
+    # plain caches and the subclasses a family declares that hold their K/V the same way (Qwen4's)
+    kv = {KVCache, *registry.collect("defer_cache_types")}
+    out: list = []
+    for c in caches:
+        if type(c) is ArraysCache:
+            out.append(c.extract(0))
+        elif type(c) in kv and c.keys is not None and c.keys.shape[0] == 1:
+            out.append(copy.copy(c))
+        else:
+            return None
+    return out
 
 
 def _refused_for_room(coordinator: Any) -> bool:

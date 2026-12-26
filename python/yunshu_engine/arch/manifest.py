@@ -21,6 +21,8 @@ class Feature(StrEnum):
     SPLIT_INVARIANT_PREFILL = (
         "split_invariant_prefill"  # span plan is a function of the prompt alone
     )
+    # a prompt cut anywhere on the 64 grid gives the same bits (a split plan can be installed and still not do so)
+    CUTS_CHANGE_NO_BIT = "cuts_change_no_bit"
     REPLAY_SLOTS = "replay_slots"  # prompt-tail replay capture / restore
     SLOT_DECODE = "slot_decode"  # decode over shared slot buffers
     LAZY_HEAD = "lazy_head"  # the head runs on window rows only
@@ -388,6 +390,7 @@ def caps_view(manifest: dict[Feature, Support]) -> dict[str, bool]:
     """The ``LayerCaps`` fields a manifest implies (field name -> value)."""
     return {
         "split_invariant": manifest[Feature.SPLIT_INVARIANT_PREFILL].supported,
+        "exact_cuts": manifest[Feature.CUTS_CHANGE_NO_BIT].supported,
         "replay": manifest[Feature.REPLAY_SLOTS].supported,
         "ngram": manifest[Feature.SPEC_NGRAM].supported,
         "lazy_head": manifest[Feature.LAZY_HEAD].supported,

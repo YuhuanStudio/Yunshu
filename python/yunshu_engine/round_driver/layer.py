@@ -44,6 +44,8 @@ class LayerCaps:
     row_adapters: bool = False
     # rows run the model's own upstream forward: the layer-major streamed pass snapshots checkpoints inline, draft coverage is counted
     upstream_rows: bool = False
+    # with the split plan installed, a prompt cut anywhere on the 64 grid gives the same bits
+    exact_cuts: bool = False
 
 
 @dataclass
