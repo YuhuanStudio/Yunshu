@@ -2989,6 +2989,37 @@
       ]
     },
     {
+      "kind": "inspired",
+      "path": "python/yunshu_engine/mflux_layer.py",
+      "repo": "https://github.com/aigc-apps/VideoX-Fun",
+      "clone": "reference/VideoX-Fun",
+      "upstream_paths": [
+        "videox_fun/models/z_image_transformer2d_control.py"
+      ],
+      "commit": "dca3c6db1c70bf3fda48064534695d6a4c6d11f7",
+      "license": "Apache-2.0",
+      "local_changes": [
+        "only the rule that the refiner blocks' hints also enter the main noise refiner, applied around mflux's ControlNet call"
+      ],
+      "tests": [
+        "tests/unit/test_mflux_layer.py"
+      ]
+    },
+    {
+      "kind": "inspired",
+      "path": "python/yunshu_engine/whisper_steps.py",
+      "repo": "https://github.com/SYSTRAN/faster-whisper",
+      "clone": "reference/faster-whisper",
+      "upstream_paths": [
+        "faster_whisper/transcribe.py"
+      ],
+      "commit": "6cb639e",
+      "license": "MIT",
+      "local_changes": [
+        "decode_with_fallback keeps every try of the temperature ladder and, when none passes its compression-ratio or log-probability threshold, returns the try with the highest average log probability - among the tries below the ratio first, and all of them only when none is (upstream mlx-audio returns the last, hottest sample); SPEC-114, measured in READY-S110 step 3"
+      ]
+    },
+    {
       "kind": "derived",
       "path": "python/yunshu_engine/mflux_decode.py",
       "repo": "https://github.com/mflux-community/mflux",
@@ -3005,23 +3036,6 @@
       "tests": [
         "tests/unit/test_mflux_layer.py",
         "tests/unit/test_mflux_layer_qwen.py"
-      ]
-    },
-    {
-      "kind": "inspired",
-      "path": "python/yunshu_engine/mflux_layer.py",
-      "repo": "https://github.com/aigc-apps/VideoX-Fun",
-      "clone": "reference/VideoX-Fun",
-      "upstream_paths": [
-        "videox_fun/models/z_image_transformer2d_control.py"
-      ],
-      "commit": "dca3c6db1c70bf3fda48064534695d6a4c6d11f7",
-      "license": "Apache-2.0",
-      "local_changes": [
-        "only the rule that the refiner blocks' hints also enter the main noise refiner, applied around mflux's ControlNet call"
-      ],
-      "tests": [
-        "tests/unit/test_mflux_layer.py"
       ]
     }
   ],
@@ -4527,7 +4541,7 @@
       "module": "mlx_audio.stt.models.whisper.whisper",
       "symbol": "Model.generate",
       "signature": "(self, audio: Union[str, np.ndarray, mx.array], *, verbose: Optional[bool]=None, language: Optional[str]=None, task: str='transcribe', chunk_duration: float=1.0, stream: bool=False, generation_stream: bool=False, temperature: Union[float, Tuple[float, ...]]=(0.0, 0.2, 0.4, 0.6, 0.8, 1.0), compression_ratio_threshold: Optional[float]=2.4, logprob_threshold: Optional[float]=-1.0, no_speech_threshold: Optional[float]=0.6, condition_on_previous_text: bool=True, initial_prompt: Optional[str]=None, return_timestamps: bool=True, word_timestamps: bool=False, prepend_punctuations: str='\"\\'“¿([{-', append_punctuations: str='\"\\'.。,，!！?？:：”)]}、', clip_timestamps: Union[str, List[float]]='0', hallucination_silence_threshold: Optional[float]=None, hotwords: Optional[List[str]]=None, **decode_options)",
-      "why": "whisper_steps rewrites this source with nine exact substitutions (the stepped generator); a changed line makes a substitution miss and the family falls back to generate"
+      "why": "whisper_steps rewrites this source with ten exact substitutions (the stepped generator, and the kept ladder tries whose best replaces the last when every try fails); a changed line makes a substitution miss and the family falls back to generate"
     },
     {
       "kind": "patches",
@@ -5259,6 +5273,16 @@
       ],
       "why": "ideas for the Cohere speech recognition loop and its pause segmenter",
       "commit": "0fabd5f9246a0a0a834774249a06990d0c6c61d3"
+    },
+    {
+      "repo": "https://github.com/SYSTRAN/faster-whisper",
+      "clone": "reference/faster-whisper",
+      "globs": [
+        "faster_whisper/transcribe.py"
+      ],
+      "why": "generate_with_fallback: the try with the highest average log probability is returned when the whole temperature ladder fails (ported into whisper_steps, SPEC-114)",
+      "commit": "6cb639e",
+      "reviewed_date": "2026-12-26"
     }
   ],
   "packages": [
@@ -5309,7 +5333,6 @@
     "reference/delayed-streams-modeling": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/draw-things-community": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/exo": "multi-node / distributed serving is a stated non-goal",
-    "reference/faster-whisper": "OCR / document parsing / ASR / VAD models: modality-specific, parked; revisit only when that modality is prioritized",
     "reference/fish-speech": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/flux": "multimodal generation (image / video / audio synthesis) is parked; no LLM/VLM decode, TTFT or cache technique to learn",
     "reference/gptq": "reference implementation of the GPTQ paper (CUDA, 2023); read once for the own-quantization work, no runtime code to track",
