@@ -1,0 +1,1914 @@
+family	interface	name	capability	status	where_or_reason	proof
+mflux	mflux-capabilities	command	tooling	refused	prints mflux's model list; Yunshu serves its own capability list (to do with the shared layer)	
+mflux	mflux-capabilities	format	output	refused	prints mflux's model list; Yunshu serves its own capability list (to do with the shared layer)	
+mflux	mflux-check	fix	tooling	refused	diagnoses an mflux checkpoint from mflux's command line	
+mflux	mflux-check	base_model	model	refused	diagnoses an mflux checkpoint from mflux's command line	
+mflux	mflux-check	model_reference	model	refused	diagnoses an mflux checkpoint from mflux's command line	
+mflux	mflux-completions	print	tooling	refused	shell completion of mflux's commands	
+mflux	mflux-completions	dir	output	refused	shell completion of mflux's commands	
+mflux	mflux-completions	update	tooling	refused	shell completion of mflux's commands	
+mflux	mflux-completions	check	tooling	refused	shell completion of mflux's commands	
+flux	mflux-concept	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-concept	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-concept	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-concept	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-concept	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-concept	model	model	todo	to do (family not served yet)	
+flux	mflux-concept	base_model	model	todo	to do (family not served yet)	
+flux	mflux-concept	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-concept	path	model	todo	to do (family not served yet)	
+flux	mflux-concept	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-concept	lora	lora	todo	to do (family not served yet)	
+flux	mflux-concept	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-concept	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-concept	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-concept	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-concept	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-concept	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-concept	seed	seed	todo	to do (family not served yet)	
+flux	mflux-concept	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-concept	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-concept	steps	steps	todo	to do (family not served yet)	
+flux	mflux-concept	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-concept	height	size	todo	to do (family not served yet)	
+flux	mflux-concept	width	size	todo	to do (family not served yet)	
+flux	mflux-concept	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-concept	image	strength	todo	to do (family not served yet)	
+flux	mflux-concept	image_path	strength	todo	to do (family not served yet)	
+flux	mflux-concept	image_strength	strength	todo	to do (family not served yet)	
+flux	mflux-concept	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-concept	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-concept	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-concept	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux	mflux-concept	concept	concept	todo	to do (family not served yet)	
+flux	mflux-concept	input_image_path	strength	todo	to do (family not served yet)	
+flux	mflux-concept	heatmap_layer_indices	concept	todo	to do (family not served yet)	
+flux	mflux-concept	heatmap_timesteps	concept	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-concept-from-image	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-concept-from-image	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-concept-from-image	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	model	model	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	base_model	model	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	path	model	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	lora	lora	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-concept-from-image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	seed	seed	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	steps	steps	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	height	size	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	width	size	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	image	strength	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	image_path	strength	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	image_strength	strength	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-concept-from-image	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-concept-from-image	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	concept	concept	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	input_image_path	strength	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	heatmap_layer_indices	concept	todo	to do (family not served yet)	
+flux	mflux-concept-from-image	heatmap_timesteps	concept	todo	to do (family not served yet)	
+flux	mflux-generate	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate	model	model	todo	to do (family not served yet)	
+flux	mflux-generate	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate	path	model	todo	to do (family not served yet)	
+flux	mflux-generate	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate	height	size	todo	to do (family not served yet)	
+flux	mflux-generate	width	size	todo	to do (family not served yet)	
+flux	mflux-generate	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate	image	strength	todo	to do (family not served yet)	
+flux	mflux-generate	image_path	strength	todo	to do (family not served yet)	
+flux	mflux-generate	image_strength	strength	todo	to do (family not served yet)	
+flux	mflux-generate	pid_decode	pixel_decode	todo	to do (family not served yet)	
+flux	mflux-generate	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+flux	mflux-generate	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+anima	mflux-generate-anima	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+anima	mflux-generate-anima	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+anima	mflux-generate-anima	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+anima	mflux-generate-anima	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+anima	mflux-generate-anima	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+anima	mflux-generate-anima	model	model	todo	to do (family not served yet)	
+anima	mflux-generate-anima	base_model	model	todo	to do (family not served yet)	
+anima	mflux-generate-anima	quantize	quantize	todo	to do (family not served yet)	
+anima	mflux-generate-anima	path	model	todo	to do (family not served yet)	
+anima	mflux-generate-anima	lora_style	lora	todo	to do (family not served yet)	
+anima	mflux-generate-anima	lora	lora	todo	to do (family not served yet)	
+anima	mflux-generate-anima	lora_paths	lora	todo	to do (family not served yet)	
+anima	mflux-generate-anima	lora_scales	lora	todo	to do (family not served yet)	
+anima	mflux-generate-anima	bake_lora	lora_bake	todo	to do (family not served yet)	
+anima	mflux-generate-anima	prompt	prompt	todo	to do (family not served yet)	
+anima	mflux-generate-anima	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+anima	mflux-generate-anima	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+anima	mflux-generate-anima	seed	seed	todo	to do (family not served yet)	
+anima	mflux-generate-anima	auto_seeds	count	todo	to do (family not served yet)	
+anima	mflux-generate-anima	scheduler	scheduler	todo	to do (family not served yet)	
+anima	mflux-generate-anima	steps	steps	todo	to do (family not served yet)	
+anima	mflux-generate-anima	guidance	guidance	todo	to do (family not served yet)	
+anima	mflux-generate-anima	height	size	todo	to do (family not served yet)	
+anima	mflux-generate-anima	width	size	todo	to do (family not served yet)	
+anima	mflux-generate-anima	config_from_metadata	metadata	todo	to do (family not served yet)	
+anima	mflux-generate-anima	compute_precision	precision	todo	to do (family not served yet)	
+anima	mflux-generate-anima	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+anima	mflux-generate-anima	no_metadata	metadata	todo	to do (family not served yet)	
+anima	mflux-generate-anima	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+anima	mflux-generate-anima	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+boogu	mflux-generate-boogu	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+boogu	mflux-generate-boogu	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+boogu	mflux-generate-boogu	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	model	model	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	base_model	model	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	quantize	quantize	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	path	model	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	prompt	prompt	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+boogu	mflux-generate-boogu	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	seed	seed	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	auto_seeds	count	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	scheduler	scheduler	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	steps	steps	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	guidance	guidance	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	height	size	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	width	size	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	config_from_metadata	metadata	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+boogu	mflux-generate-boogu	no_metadata	metadata	todo	to do (family not served yet)	
+boogu	mflux-generate-boogu	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+boogu	mflux-generate-boogu	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-controlnet	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-controlnet	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-controlnet	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	model	model	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	path	model	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate-controlnet	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	height	size	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	width	size	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	controlnet_image_path	control	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	controlnet_strength	control	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	controlnet_save_canny	control_output	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-controlnet	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-controlnet	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-controlnet	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux	mflux-generate-depth	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-depth	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-depth	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-depth	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-depth	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-depth	model	model	todo	to do (family not served yet)	
+flux	mflux-generate-depth	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate-depth	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate-depth	path	model	todo	to do (family not served yet)	
+flux	mflux-generate-depth	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate-depth	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate-depth	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate-depth	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate-depth	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate-depth	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate-depth	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate-depth	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate-depth	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate-depth	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate-depth	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate-depth	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate-depth	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-depth	height	size	todo	to do (family not served yet)	
+flux	mflux-generate-depth	width	size	todo	to do (family not served yet)	
+flux	mflux-generate-depth	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-depth	image_path	strength	todo	to do (family not served yet)	
+flux	mflux-generate-depth	depth_image_path	depth	todo	to do (family not served yet)	
+flux	mflux-generate-depth	save_depth_map	depth	todo	to do (family not served yet)	
+flux	mflux-generate-depth	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-depth	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-depth	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-depth	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ernie_image	mflux-generate-ernie-image	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ernie_image	mflux-generate-ernie-image	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ernie_image	mflux-generate-ernie-image	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	model	model	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	base_model	model	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	quantize	quantize	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	path	model	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	lora_style	lora	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	lora	lora	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	lora_paths	lora	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	lora_scales	lora	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	bake_lora	lora_bake	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	prompt	prompt	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+ernie_image	mflux-generate-ernie-image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	seed	seed	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	auto_seeds	count	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	scheduler	scheduler	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	steps	steps	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	guidance	guidance	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	height	size	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	width	size	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	config_from_metadata	metadata	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	image	strength	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	image_path	strength	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	image_strength	strength	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	pid_decode	pixel_decode	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ernie_image	mflux-generate-ernie-image	no_metadata	metadata	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+ernie_image	mflux-generate-ernie-image	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image	vae_full_precision	precision	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ernie_image	mflux-generate-ernie-image-turbo	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ernie_image	mflux-generate-ernie-image-turbo	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ernie_image	mflux-generate-ernie-image-turbo	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	model	model	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	base_model	model	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	quantize	quantize	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	path	model	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	lora_style	lora	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	lora	lora	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	lora_paths	lora	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	lora_scales	lora	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	bake_lora	lora_bake	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	prompt	prompt	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+ernie_image	mflux-generate-ernie-image-turbo	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	seed	seed	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	auto_seeds	count	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	scheduler	scheduler	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	steps	steps	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	guidance	guidance	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	height	size	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	width	size	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	config_from_metadata	metadata	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	image	strength	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	image_path	strength	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	image_strength	strength	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	pid_decode	pixel_decode	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ernie_image	mflux-generate-ernie-image-turbo	no_metadata	metadata	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+ernie_image	mflux-generate-ernie-image-turbo	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+ernie_image	mflux-generate-ernie-image-turbo	vae_full_precision	precision	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+fibo	mflux-generate-fibo	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+fibo	mflux-generate-fibo	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+fibo	mflux-generate-fibo	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	model	model	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	base_model	model	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	quantize	quantize	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	path	model	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	prompt	prompt	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+fibo	mflux-generate-fibo	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	seed	seed	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	auto_seeds	count	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	scheduler	scheduler	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	steps	steps	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	guidance	guidance	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	height	size	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	width	size	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	config_from_metadata	metadata	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	image	strength	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	image_path	strength	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	image_strength	strength	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+fibo	mflux-generate-fibo	no_metadata	metadata	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+fibo	mflux-generate-fibo	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+fibo	mflux-generate-fibo-edit	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+fibo	mflux-generate-fibo-edit	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+fibo	mflux-generate-fibo-edit	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	model	model	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	base_model	model	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	quantize	quantize	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	path	model	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	prompt	prompt	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+fibo	mflux-generate-fibo-edit	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	seed	seed	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	auto_seeds	count	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	scheduler	scheduler	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	steps	steps	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	guidance	guidance	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	height	size	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	width	size	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	image_path	strength	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	mask_path	mask	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	matte_output	alpha	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+fibo	mflux-generate-fibo-edit	no_metadata	metadata	todo	to do (family not served yet)	
+fibo	mflux-generate-fibo-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+fibo	mflux-generate-fibo-edit	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+fibo2	mflux-generate-fibo2	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+fibo2	mflux-generate-fibo2	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+fibo2	mflux-generate-fibo2	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	model	model	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	base_model	model	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	quantize	quantize	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	path	model	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	prompt	prompt	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+fibo2	mflux-generate-fibo2	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	seed	seed	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	auto_seeds	count	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	scheduler	scheduler	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	steps	steps	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	guidance	guidance	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	height	size	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	width	size	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	config_from_metadata	metadata	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	expand_prompt	prompt_enhance	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	text_images	captions	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	lora_style	lora	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	lora	lora	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	lora_paths	lora	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	lora_scales	lora	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	bake_lora	lora_bake	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	step_cache_ratio	step_cache	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	cfg_end	guidance	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+fibo2	mflux-generate-fibo2	no_metadata	metadata	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+fibo2	mflux-generate-fibo2	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2	vae_full_precision	precision	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+fibo2	mflux-generate-fibo2-edit	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+fibo2	mflux-generate-fibo2-edit	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+fibo2	mflux-generate-fibo2-edit	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	model	model	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	base_model	model	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	quantize	quantize	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	path	model	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	image_paths	references	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	mask_path	mask	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	prompt	prompt	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+fibo2	mflux-generate-fibo2-edit	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	seed	seed	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	auto_seeds	count	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	scheduler	scheduler	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	steps	steps	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	guidance	guidance	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	height	size	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	width	size	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	text_images	captions	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	lora_style	lora	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	lora	lora	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	lora_paths	lora	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	lora_scales	lora	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	bake_lora	lora_bake	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	step_cache_ratio	step_cache	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	cfg_end	guidance	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+fibo2	mflux-generate-fibo2-edit	no_metadata	metadata	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+fibo2	mflux-generate-fibo2-edit	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+fibo2	mflux-generate-fibo2-edit	vae_full_precision	precision	todo	to do (family not served yet)	
+flux	mflux-generate-fill	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-fill	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-fill	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-fill	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-fill	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-fill	model	model	todo	to do (family not served yet)	
+flux	mflux-generate-fill	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate-fill	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate-fill	path	model	todo	to do (family not served yet)	
+flux	mflux-generate-fill	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate-fill	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate-fill	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate-fill	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate-fill	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate-fill	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate-fill	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate-fill	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate-fill	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate-fill	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate-fill	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate-fill	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate-fill	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-fill	height	size	todo	to do (family not served yet)	
+flux	mflux-generate-fill	width	size	todo	to do (family not served yet)	
+flux	mflux-generate-fill	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-fill	image_path	strength	todo	to do (family not served yet)	
+flux	mflux-generate-fill	masked_image_path	mask	todo	to do (family not served yet)	
+flux	mflux-generate-fill	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-fill	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-fill	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-fill	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux2	mflux-generate-flux2	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux2	mflux-generate-flux2	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux2	mflux-generate-flux2	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	model	model	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	base_model	model	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	quantize	quantize	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	path	model	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	compute_precision	precision	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	small_text_encoder	small_parts	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	lora_style	lora	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	lora	lora	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	lora_paths	lora	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	lora_scales	lora	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	prompt	prompt	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux2	mflux-generate-flux2	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	seed	seed	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	auto_seeds	count	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	scheduler	scheduler	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	steps	steps	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	guidance	guidance	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	height	size	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	width	size	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	image	strength	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	image_path	strength	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	image_strength	strength	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	pid_decode	pixel_decode	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	small_decoder	small_parts	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux2	mflux-generate-flux2	no_metadata	metadata	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux2	mflux-generate-flux2	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2	vae_full_precision	precision	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux2	mflux-generate-flux2-edit	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux2	mflux-generate-flux2-edit	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux2	mflux-generate-flux2-edit	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	model	model	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	base_model	model	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	quantize	quantize	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	path	model	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	compute_precision	precision	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	small_text_encoder	small_parts	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	lora_style	lora	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	lora	lora	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	lora_paths	lora	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	lora_scales	lora	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	image_paths	references	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	prompt	prompt	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux2	mflux-generate-flux2-edit	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	seed	seed	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	auto_seeds	count	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	scheduler	scheduler	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	steps	steps	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	guidance	guidance	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	height	size	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	width	size	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	small_decoder	small_parts	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux2	mflux-generate-flux2-edit	no_metadata	metadata	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux2	mflux-generate-flux2-edit	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux2	mflux-generate-flux2-edit	vae_full_precision	precision	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux3	mflux-generate-flux3	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux3	mflux-generate-flux3	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux3	mflux-generate-flux3	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	model	model	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	base_model	model	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	quantize	quantize	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	path	model	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	prompt	prompt	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux3	mflux-generate-flux3	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	seed	seed	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	auto_seeds	count	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	scheduler	scheduler	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	steps	steps	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	guidance	guidance	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	height	size	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	width	size	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	compute_precision	precision	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	lora_style	lora	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	lora	lora	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	lora_paths	lora	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	lora_scales	lora	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux3	mflux-generate-flux3	no_metadata	metadata	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux3	mflux-generate-flux3	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3	vae_full_precision	precision	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux3	mflux-generate-flux3-edit	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux3	mflux-generate-flux3-edit	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux3	mflux-generate-flux3-edit	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	model	model	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	base_model	model	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	quantize	quantize	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	path	model	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	image_paths	references	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	prompt	prompt	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux3	mflux-generate-flux3-edit	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	seed	seed	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	auto_seeds	count	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	scheduler	scheduler	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	steps	steps	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	guidance	guidance	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	height	size	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	width	size	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	compute_precision	precision	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	lora_style	lora	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	lora	lora	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	lora_paths	lora	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	lora_scales	lora	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux3	mflux-generate-flux3-edit	no_metadata	metadata	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux3	mflux-generate-flux3-edit	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux3	mflux-generate-flux3-edit	vae_full_precision	precision	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ideogram4	mflux-generate-ideogram4	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ideogram4	mflux-generate-ideogram4	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ideogram4	mflux-generate-ideogram4	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	model	model	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	base_model	model	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	quantize	quantize	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	path	model	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	lora_style	lora	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	lora	lora	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	lora_paths	lora	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	lora_scales	lora	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	bake_lora	lora_bake	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	prompt	prompt	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+ideogram4	mflux-generate-ideogram4	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	seed	seed	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	auto_seeds	count	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	scheduler	scheduler	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	steps	steps	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	guidance	guidance	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	height	size	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	width	size	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	config_from_metadata	metadata	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	pid_decode	pixel_decode	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ideogram4	mflux-generate-ideogram4	no_metadata	metadata	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+ideogram4	mflux-generate-ideogram4	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	vae_full_precision	precision	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	preset	preset	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	strict_caption_validation	captions	todo	to do (family not served yet)	
+ideogram4	mflux-generate-ideogram4	cfg_end	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-in-context	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-in-context	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-in-context	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	model	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	path	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate-in-context	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	height	size	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	width	size	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	reference_image	references	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	save_full_image	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-in-context	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-in-context	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-in-context	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-in-context-catvton	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-in-context-catvton	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-in-context-catvton	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	model	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	path	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate-in-context-catvton	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	height	size	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	width	size	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	person_image	try_on	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	person_mask	try_on	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	garment_image	try_on	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	save_full_image	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-in-context-catvton	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-in-context-catvton	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-catvton	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-in-context-catvton	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-in-context-edit	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-in-context-edit	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-in-context-edit	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	model	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	path	model	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate-in-context-edit	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	height	size	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	width	size	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	reference_image	references	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	instruction	prompt_enhance	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	save_full_image	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-in-context-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-in-context-edit	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-in-context-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-in-context-edit	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+iris	mflux-generate-iris	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+iris	mflux-generate-iris	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+iris	mflux-generate-iris	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+iris	mflux-generate-iris	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+iris	mflux-generate-iris	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+iris	mflux-generate-iris	model	model	todo	to do (family not served yet)	
+iris	mflux-generate-iris	base_model	model	todo	to do (family not served yet)	
+iris	mflux-generate-iris	quantize	quantize	todo	to do (family not served yet)	
+iris	mflux-generate-iris	path	model	todo	to do (family not served yet)	
+iris	mflux-generate-iris	prompt	prompt	todo	to do (family not served yet)	
+iris	mflux-generate-iris	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+iris	mflux-generate-iris	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+iris	mflux-generate-iris	seed	seed	todo	to do (family not served yet)	
+iris	mflux-generate-iris	auto_seeds	count	todo	to do (family not served yet)	
+iris	mflux-generate-iris	scheduler	scheduler	todo	to do (family not served yet)	
+iris	mflux-generate-iris	steps	steps	todo	to do (family not served yet)	
+iris	mflux-generate-iris	guidance	guidance	todo	to do (family not served yet)	
+iris	mflux-generate-iris	height	size	todo	to do (family not served yet)	
+iris	mflux-generate-iris	width	size	todo	to do (family not served yet)	
+iris	mflux-generate-iris	config_from_metadata	metadata	todo	to do (family not served yet)	
+iris	mflux-generate-iris	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+iris	mflux-generate-iris	no_metadata	metadata	todo	to do (family not served yet)	
+iris	mflux-generate-iris	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+iris	mflux-generate-iris	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-kontext	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-kontext	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-kontext	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	model	model	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	path	model	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate-kontext	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	height	size	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	width	size	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	image	strength	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	image_path	strength	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	image_strength	strength	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-kontext	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-kontext	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-kontext	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+krea2	mflux-generate-krea2	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+krea2	mflux-generate-krea2	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+krea2	mflux-generate-krea2	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	model	model	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	base_model	model	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	quantize	quantize	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	path	model	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	lora_style	lora	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	lora	lora	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	lora_paths	lora	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	lora_scales	lora	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	bake_lora	lora_bake	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	prompt	prompt	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+krea2	mflux-generate-krea2	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	seed	seed	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	auto_seeds	count	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	scheduler	scheduler	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	steps	steps	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	guidance	guidance	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	height	size	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	width	size	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	config_from_metadata	metadata	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	image	strength	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	image_path	strength	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	image_strength	strength	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	pid_decode	pixel_decode	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+krea2	mflux-generate-krea2	no_metadata	metadata	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+krea2	mflux-generate-krea2	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+krea2	mflux-generate-krea2-controlnet	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+krea2	mflux-generate-krea2-controlnet	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+krea2	mflux-generate-krea2-controlnet	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	model	model	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	base_model	model	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	quantize	quantize	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	path	model	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	lora_style	lora	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	lora	lora	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	lora_paths	lora	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	lora_scales	lora	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	bake_lora	lora_bake	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	prompt	prompt	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+krea2	mflux-generate-krea2-controlnet	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	seed	seed	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	auto_seeds	count	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	scheduler	scheduler	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	steps	steps	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	guidance	guidance	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	height	size	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	width	size	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	config_from_metadata	metadata	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	image_path	strength	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	depth_image_path	depth	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	save_depth_map	depth	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	controlnet_path	control_weights	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	controlnet_strength	control	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+krea2	mflux-generate-krea2-controlnet	no_metadata	metadata	todo	to do (family not served yet)	
+krea2	mflux-generate-krea2-controlnet	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+krea2	mflux-generate-krea2-controlnet	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+lens	mflux-generate-lens	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+lens	mflux-generate-lens	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+lens	mflux-generate-lens	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+lens	mflux-generate-lens	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+lens	mflux-generate-lens	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+lens	mflux-generate-lens	model	model	todo	to do (family not served yet)	
+lens	mflux-generate-lens	base_model	model	todo	to do (family not served yet)	
+lens	mflux-generate-lens	quantize	quantize	todo	to do (family not served yet)	
+lens	mflux-generate-lens	path	model	todo	to do (family not served yet)	
+lens	mflux-generate-lens	prompt	prompt	todo	to do (family not served yet)	
+lens	mflux-generate-lens	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+lens	mflux-generate-lens	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+lens	mflux-generate-lens	seed	seed	todo	to do (family not served yet)	
+lens	mflux-generate-lens	auto_seeds	count	todo	to do (family not served yet)	
+lens	mflux-generate-lens	scheduler	scheduler	todo	to do (family not served yet)	
+lens	mflux-generate-lens	steps	steps	todo	to do (family not served yet)	
+lens	mflux-generate-lens	guidance	guidance	todo	to do (family not served yet)	
+lens	mflux-generate-lens	height	size	todo	to do (family not served yet)	
+lens	mflux-generate-lens	width	size	todo	to do (family not served yet)	
+lens	mflux-generate-lens	config_from_metadata	metadata	todo	to do (family not served yet)	
+lens	mflux-generate-lens	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+lens	mflux-generate-lens	no_metadata	metadata	todo	to do (family not served yet)	
+lens	mflux-generate-lens	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+lens	mflux-generate-lens	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+lens	mflux-generate-lens	vae_full_precision	precision	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ming_image	mflux-generate-ming	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ming_image	mflux-generate-ming	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ming_image	mflux-generate-ming	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	model	model	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	base_model	model	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	quantize	quantize	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	path	model	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	prompt	prompt	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+ming_image	mflux-generate-ming	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	seed	seed	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	auto_seeds	count	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	scheduler	scheduler	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	steps	steps	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	guidance	guidance	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	height	size	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	width	size	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	config_from_metadata	metadata	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ming_image	mflux-generate-ming	no_metadata	metadata	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+ming_image	mflux-generate-ming	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	text_encoder_quantize	small_parts	todo	to do (family not served yet)	
+ming_image	mflux-generate-ming	flatten_alpha	alpha	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+moss_image	mflux-generate-moss-image	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+moss_image	mflux-generate-moss-image	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+moss_image	mflux-generate-moss-image	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	model	model	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	base_model	model	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	quantize	quantize	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	path	model	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	lora_style	lora	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	lora	lora	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	lora_paths	lora	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	lora_scales	lora	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	bake_lora	lora_bake	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	prompt	prompt	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+moss_image	mflux-generate-moss-image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	seed	seed	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	auto_seeds	count	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	scheduler	scheduler	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	steps	steps	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	guidance	guidance	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	height	size	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	width	size	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	config_from_metadata	metadata	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	step_cache_ratio	step_cache	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	uncond_skip_layers	guidance	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+moss_image	mflux-generate-moss-image	no_metadata	metadata	todo	to do (family not served yet)	
+moss_image	mflux-generate-moss-image	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+moss_image	mflux-generate-moss-image	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen	mflux-generate-qwen	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen	mflux-generate-qwen	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen	mflux-generate-qwen	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	model	model	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	base_model	model	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	quantize	quantize	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	path	model	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	lora_style	lora	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	lora	lora	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	lora_paths	lora	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	lora_scales	lora	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	bake_lora	lora_bake	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	prompt	prompt	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+qwen	mflux-generate-qwen	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	seed	seed	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	auto_seeds	count	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	scheduler	scheduler	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	steps	steps	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	guidance	guidance	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	height	size	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	width	size	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	config_from_metadata	metadata	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	image	strength	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	image_path	strength	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	image_strength	strength	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	pid_decode	pixel_decode	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen	mflux-generate-qwen	no_metadata	metadata	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+qwen	mflux-generate-qwen	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+qwen21	mflux-generate-qwen-2.1	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen21	mflux-generate-qwen-2.1	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen21	mflux-generate-qwen-2.1	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen21	mflux-generate-qwen-2.1	vae_tiling	vae_tiling	todo	to do	
+qwen21	mflux-generate-qwen-2.1	vae_tile_size	vae_tiling	todo	to do	
+qwen21	mflux-generate-qwen-2.1	model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	base_model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	quantize	quantize	todo	to do	
+qwen21	mflux-generate-qwen-2.1	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	compute_precision	precision	todo	to do	
+qwen21	mflux-generate-qwen-2.1	small_text_encoder	small_parts	todo	to do	
+qwen21	mflux-generate-qwen-2.1	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	bake_lora	lora_bake	todo	to do	
+qwen21	mflux-generate-qwen-2.1	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+qwen21	mflux-generate-qwen-2.1	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
+qwen21	mflux-generate-qwen-2.1	scheduler	scheduler	todo	to do	
+qwen21	mflux-generate-qwen-2.1	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1	config_from_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1	image	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	mflux-generate-qwen-2.1	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	mflux-generate-qwen-2.1	image_strength	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	mflux-generate-qwen-2.1	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen21	mflux-generate-qwen-2.1	no_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+qwen21	mflux-generate-qwen-2.1	stepwise_image_output_dir	preview	todo	to do	
+qwen21	mflux-generate-qwen-2.1	step_cache_ratio	step_cache	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen21	mflux-generate-qwen-2.1-controlnet	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen21	mflux-generate-qwen-2.1-controlnet	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen21	mflux-generate-qwen-2.1-controlnet	vae_tiling	vae_tiling	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	vae_tile_size	vae_tiling	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	base_model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	quantize	quantize	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	compute_precision	precision	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	bake_lora	lora_bake	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+qwen21	mflux-generate-qwen-2.1-controlnet	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
+qwen21	mflux-generate-qwen-2.1-controlnet	scheduler	scheduler	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	config_from_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_image_path	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	controlnet_save_canny	control_output	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	mflux-generate-qwen-2.1-controlnet	mask_image	mask	offered	HTTP:mask	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-controlnet	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen21	mflux-generate-qwen-2.1-controlnet	no_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1-controlnet	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+qwen21	mflux-generate-qwen-2.1-controlnet	stepwise_image_output_dir	preview	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen21	mflux-generate-qwen-2.1-edit	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen21	mflux-generate-qwen-2.1-edit	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen21	mflux-generate-qwen-2.1-edit	vae_tiling	vae_tiling	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	vae_tile_size	vae_tiling	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	base_model	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	quantize	quantize	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	compute_precision	precision	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	small_text_encoder	small_parts	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	bake_lora	lora_bake	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+qwen21	mflux-generate-qwen-2.1-edit	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_route_qwen21.py
+qwen21	mflux-generate-qwen-2.1-edit	scheduler	scheduler	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	config_from_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	image_paths	references	offered	HTTP:image, HTTP:images	tests/unit/test_images_route_qwen21.py
+qwen21	mflux-generate-qwen-2.1-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen21	mflux-generate-qwen-2.1-edit	no_metadata	metadata	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+qwen21	mflux-generate-qwen-2.1-edit	stepwise_image_output_dir	preview	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	mflux-generate-qwen-2.1-edit	use_kv_cache	kv_cache	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	mask_image	mask	offered	HTTP:mask	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	mflux-generate-qwen-2.1-edit	auto_mask	auto_mask	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	strength	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	mflux-generate-qwen-2.1-edit	use_step_cache	step_cache	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	step_cache_threshold	step_cache	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	enhance_prompt	prompt_enhance	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	verify	verify	todo	to do	
+qwen21	mflux-generate-qwen-2.1-edit	verify_retries	verify	todo	to do	
+qwen	mflux-generate-qwen-edit	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen	mflux-generate-qwen-edit	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen	mflux-generate-qwen-edit	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+qwen	mflux-generate-qwen-edit	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	model	model	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	base_model	model	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	quantize	quantize	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	path	model	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	lora_style	lora	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	lora	lora	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	lora_paths	lora	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	lora_scales	lora	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	bake_lora	lora_bake	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	prompt	prompt	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+qwen	mflux-generate-qwen-edit	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	seed	seed	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	auto_seeds	count	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	scheduler	scheduler	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	steps	steps	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	guidance	guidance	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	height	size	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	width	size	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	config_from_metadata	metadata	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	image_paths	references	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+qwen	mflux-generate-qwen-edit	no_metadata	metadata	todo	to do (family not served yet)	
+qwen	mflux-generate-qwen-edit	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+qwen	mflux-generate-qwen-edit	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+flux	mflux-generate-redux	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-redux	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-redux	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-generate-redux	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-redux	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-generate-redux	model	model	todo	to do (family not served yet)	
+flux	mflux-generate-redux	base_model	model	todo	to do (family not served yet)	
+flux	mflux-generate-redux	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-generate-redux	path	model	todo	to do (family not served yet)	
+flux	mflux-generate-redux	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-generate-redux	lora	lora	todo	to do (family not served yet)	
+flux	mflux-generate-redux	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-generate-redux	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-generate-redux	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-generate-redux	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-generate-redux	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-generate-redux	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-generate-redux	seed	seed	todo	to do (family not served yet)	
+flux	mflux-generate-redux	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-generate-redux	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-generate-redux	steps	steps	todo	to do (family not served yet)	
+flux	mflux-generate-redux	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-generate-redux	height	size	todo	to do (family not served yet)	
+flux	mflux-generate-redux	width	size	todo	to do (family not served yet)	
+flux	mflux-generate-redux	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-redux	redux_image_paths	references_redux	todo	to do (family not served yet)	
+flux	mflux-generate-redux	redux_image_strengths	references_redux	todo	to do (family not served yet)	
+flux	mflux-generate-redux	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-generate-redux	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-generate-redux	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-generate-redux	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+z_image	mflux-generate-z-image	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+z_image	mflux-generate-z-image	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+z_image	mflux-generate-z-image	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+z_image	mflux-generate-z-image	vae_tiling	vae_tiling	todo	to do	
+z_image	mflux-generate-z-image	vae_tile_size	vae_tiling	todo	to do	
+z_image	mflux-generate-z-image	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image	quantize	quantize	todo	to do	
+z_image	mflux-generate-z-image	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image	compute_precision	precision	todo	to do	
+z_image	mflux-generate-z-image	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image	bake_lora	lora_bake	todo	to do	
+z_image	mflux-generate-z-image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+z_image	mflux-generate-z-image	negative_prompt	negative_prompt	todo	to do	
+z_image	mflux-generate-z-image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_multipart.py
+z_image	mflux-generate-z-image	scheduler	scheduler	todo	to do	
+z_image	mflux-generate-z-image	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image	guidance	guidance	todo	to do	
+z_image	mflux-generate-z-image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image	config_from_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image	image	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer.py
+z_image	mflux-generate-z-image	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer.py
+z_image	mflux-generate-z-image	image_strength	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer.py
+z_image	mflux-generate-z-image	pid_decode	pixel_decode	todo	to do	
+z_image	mflux-generate-z-image	pid_degrade_sigma	pixel_decode	todo	to do	
+z_image	mflux-generate-z-image	float32	precision	todo	to do	
+z_image	mflux-generate-z-image	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+z_image	mflux-generate-z-image	no_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+z_image	mflux-generate-z-image	stepwise_image_output_dir	preview	todo	to do	
+z_image	mflux-generate-z-image	vae_full_precision	precision	todo	to do	
+z_image	mflux-generate-z-image-controlnet	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+z_image	mflux-generate-z-image-controlnet	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+z_image	mflux-generate-z-image-controlnet	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+z_image	mflux-generate-z-image-controlnet	vae_tiling	vae_tiling	todo	to do	
+z_image	mflux-generate-z-image-controlnet	vae_tile_size	vae_tiling	todo	to do	
+z_image	mflux-generate-z-image-controlnet	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-controlnet	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-controlnet	quantize	quantize	todo	to do	
+z_image	mflux-generate-z-image-controlnet	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-controlnet	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image-controlnet	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image-controlnet	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image-controlnet	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image-controlnet	bake_lora	lora_bake	todo	to do	
+z_image	mflux-generate-z-image-controlnet	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-controlnet	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+z_image	mflux-generate-z-image-controlnet	negative_prompt	negative_prompt	todo	to do	
+z_image	mflux-generate-z-image-controlnet	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-controlnet	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_multipart.py
+z_image	mflux-generate-z-image-controlnet	scheduler	scheduler	todo	to do	
+z_image	mflux-generate-z-image-controlnet	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-controlnet	guidance	guidance	todo	to do	
+z_image	mflux-generate-z-image-controlnet	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-controlnet	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-controlnet	config_from_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image-controlnet	control	control	offered	HTTP:control_image, HTTP:control_scale	picture READY-108-shots/mflux-routes/4-controlnet
+z_image	mflux-generate-z-image-controlnet	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	picture READY-108-shots/mflux-routes/4-controlnet
+z_image	mflux-generate-z-image-controlnet	float32	precision	todo	to do	
+z_image	mflux-generate-z-image-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+z_image	mflux-generate-z-image-controlnet	no_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image-controlnet	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+z_image	mflux-generate-z-image-controlnet	stepwise_image_output_dir	preview	todo	to do	
+z_image	mflux-generate-z-image-controlnet	vae_full_precision	precision	todo	to do	
+z_image	mflux-generate-z-image-turbo	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+z_image	mflux-generate-z-image-turbo	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+z_image	mflux-generate-z-image-turbo	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+z_image	mflux-generate-z-image-turbo	vae_tiling	vae_tiling	todo	to do	
+z_image	mflux-generate-z-image-turbo	vae_tile_size	vae_tiling	todo	to do	
+z_image	mflux-generate-z-image-turbo	model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-turbo	base_model	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-turbo	quantize	quantize	todo	to do	
+z_image	mflux-generate-z-image-turbo	path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-turbo	compute_precision	precision	todo	to do	
+z_image	mflux-generate-z-image-turbo	lora_style	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image-turbo	lora	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image-turbo	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image-turbo	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	mflux-generate-z-image-turbo	bake_lora	lora_bake	todo	to do	
+z_image	mflux-generate-z-image-turbo	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-turbo	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+z_image	mflux-generate-z-image-turbo	negative_prompt	negative_prompt	todo	to do	
+z_image	mflux-generate-z-image-turbo	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-turbo	auto_seeds	count	offered	HTTP:n	tests/unit/test_images_multipart.py
+z_image	mflux-generate-z-image-turbo	scheduler	scheduler	todo	to do	
+z_image	mflux-generate-z-image-turbo	steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-turbo	guidance	guidance	todo	to do	
+z_image	mflux-generate-z-image-turbo	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-turbo	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	mflux-generate-z-image-turbo	config_from_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image-turbo	image	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer.py
+z_image	mflux-generate-z-image-turbo	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer.py
+z_image	mflux-generate-z-image-turbo	image_strength	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer.py
+z_image	mflux-generate-z-image-turbo	pid_decode	pixel_decode	todo	to do	
+z_image	mflux-generate-z-image-turbo	pid_degrade_sigma	pixel_decode	todo	to do	
+z_image	mflux-generate-z-image-turbo	float32	precision	todo	to do	
+z_image	mflux-generate-z-image-turbo	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+z_image	mflux-generate-z-image-turbo	no_metadata	metadata	todo	to do	
+z_image	mflux-generate-z-image-turbo	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+z_image	mflux-generate-z-image-turbo	stepwise_image_output_dir	preview	todo	to do	
+z_image	mflux-generate-z-image-turbo	vae_full_precision	precision	todo	to do	
+common	mflux-info	image_path	strength	refused	prints the metadata of a file on mflux's command line	
+fibo_vlm	mflux-inspire-fibo	image_path	strength	todo	to do (family not served yet)	
+fibo_vlm	mflux-inspire-fibo	prompt	prompt	todo	to do (family not served yet)	
+fibo_vlm	mflux-inspire-fibo	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+fibo_vlm	mflux-inspire-fibo	quantize	quantize	todo	to do (family not served yet)	
+fibo_vlm	mflux-inspire-fibo	top_p	prompt_enhance	todo	to do (family not served yet)	
+fibo_vlm	mflux-inspire-fibo	temperature	prompt_enhance	todo	to do (family not served yet)	
+fibo_vlm	mflux-inspire-fibo	max_tokens	prompt_enhance	todo	to do (family not served yet)	
+fibo_vlm	mflux-inspire-fibo	seed	seed	todo	to do (family not served yet)	
+common	mflux-lora-library	paths	tooling	refused	lists folders of mflux's own LoRA library; Yunshu looks in the models directory	
+fibo_vlm	mflux-refine-fibo	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+fibo_vlm	mflux-refine-fibo	instructions	prompt_enhance	todo	to do (family not served yet)	
+fibo_vlm	mflux-refine-fibo	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+fibo_vlm	mflux-refine-fibo	quantize	quantize	todo	to do (family not served yet)	
+fibo_vlm	mflux-refine-fibo	top_p	prompt_enhance	todo	to do (family not served yet)	
+fibo_vlm	mflux-refine-fibo	temperature	prompt_enhance	todo	to do (family not served yet)	
+fibo_vlm	mflux-refine-fibo	max_tokens	prompt_enhance	todo	to do (family not served yet)	
+fibo_vlm	mflux-refine-fibo	seed	seed	todo	to do (family not served yet)	
+common	mflux-save	model	model	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	base_model	model	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	quantize	quantize	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	path	model	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	lora_style	lora	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	lora	lora	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	lora_paths	lora	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	lora_scales	lora	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	bake_lora	lora_bake	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+common	mflux-save	hf_symlink	tooling	refused	conversion and release tooling; Yunshu has its own (yunshu pull / convert)	
+depth_pro	mflux-save-depth	image_path	strength	refused	conversion tooling	
+depth_pro	mflux-save-depth	quantize	quantize	refused	conversion tooling	
+common	mflux-train	battery_percentage_stop_limit	tooling	refused	training is its own later line	
+common	mflux-train	low_ram	memory	refused	training is its own later line	
+common	mflux-train	mlx_cache_limit_gb	memory	refused	training is its own later line	
+common	mflux-train	vae_tiling	vae_tiling	refused	training is its own later line	
+common	mflux-train	vae_tile_size	vae_tiling	refused	training is its own later line	
+common	mflux-train	model	model	refused	training is its own later line	
+common	mflux-train	base_model	model	refused	training is its own later line	
+common	mflux-train	quantize	quantize	refused	training is its own later line	
+common	mflux-train	path	model	refused	training is its own later line	
+common	mflux-train	config	tooling	refused	training is its own later line	
+common	mflux-train	resume	tooling	refused	training is its own later line	
+common	mflux-train	dry_run	tooling	refused	training is its own later line	
+flux	mflux-upscale-controlnet	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-upscale-controlnet	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-upscale-controlnet	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+flux	mflux-upscale-controlnet	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	model	model	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	base_model	model	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	quantize	quantize	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	path	model	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	lora_style	lora	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	lora	lora	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	lora_paths	lora	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	lora_scales	lora	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	prompt	prompt	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	prompt_file	prompt_file	refused	the request carries the prompt; a server does not read a path a caller names	
+flux	mflux-upscale-controlnet	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	seed	seed	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	auto_seeds	count	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	scheduler	scheduler	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	steps	steps	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	guidance	guidance	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	height	size	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	width	size	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	config_from_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	controlnet_image_path	control	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	controlnet_strength	control	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	controlnet_save_canny	control_output	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+flux	mflux-upscale-controlnet	no_metadata	metadata	todo	to do (family not served yet)	
+flux	mflux-upscale-controlnet	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+flux	mflux-upscale-controlnet	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	battery_percentage_stop_limit	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+seedvr2	mflux-upscale-seedvr2	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+seedvr2	mflux-upscale-seedvr2	mlx_cache_limit_gb	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+seedvr2	mflux-upscale-seedvr2	vae_tiling	vae_tiling	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	vae_tile_size	vae_tiling	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	model	model	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	base_model	model	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	quantize	quantize	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	path	model	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	image_path	strength	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	seed	seed	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	resolution	size	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	softness	outpaint	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	make_conf	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+seedvr2	mflux-upscale-seedvr2	no_metadata	metadata	todo	to do (family not served yet)	
+seedvr2	mflux-upscale-seedvr2	output	output	refused	the reply carries the picture (b64_json or url); a server does not write to a path a caller names	
+seedvr2	mflux-upscale-seedvr2	stepwise_image_output_dir	preview	todo	to do (family not served yet)	
+anima	Anima.__init__	quantize	quantize	todo	to do (family not served yet)	
+anima	Anima.__init__	model_path	model	todo	to do (family not served yet)	
+anima	Anima.__init__	model_config	model	todo	to do (family not served yet)	
+anima	Anima.__init__	lora_paths	lora	todo	to do (family not served yet)	
+anima	Anima.__init__	lora_scales	lora	todo	to do (family not served yet)	
+anima	Anima.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+anima	Anima.__init__	compute_precision	precision	todo	to do (family not served yet)	
+anima	Anima.generate_image	seed	seed	todo	to do (family not served yet)	
+anima	Anima.generate_image	prompt	prompt	todo	to do (family not served yet)	
+anima	Anima.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+anima	Anima.generate_image	height	size	todo	to do (family not served yet)	
+anima	Anima.generate_image	width	size	todo	to do (family not served yet)	
+anima	Anima.generate_image	guidance	guidance	todo	to do (family not served yet)	
+anima	Anima.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+anima	Anima.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+anima	Anima.save_model	base_path	model	refused	conversion tooling	
+boogu	BooguImage.__init__	quantize	quantize	todo	to do (family not served yet)	
+boogu	BooguImage.__init__	model_path	model	todo	to do (family not served yet)	
+boogu	BooguImage.__init__	model_config	model	todo	to do (family not served yet)	
+boogu	BooguImage.generate_image	seed	seed	todo	to do (family not served yet)	
+boogu	BooguImage.generate_image	prompt	prompt	todo	to do (family not served yet)	
+boogu	BooguImage.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+boogu	BooguImage.generate_image	height	size	todo	to do (family not served yet)	
+boogu	BooguImage.generate_image	width	size	todo	to do (family not served yet)	
+boogu	BooguImage.generate_image	conditioning_sigma	scheduler	todo	to do (family not served yet)	
+boogu	BooguImage.save_model	base_path	model	refused	conversion tooling	
+ernie_image	ErnieImage.__init__	quantize	quantize	todo	to do (family not served yet)	
+ernie_image	ErnieImage.__init__	model_path	model	todo	to do (family not served yet)	
+ernie_image	ErnieImage.__init__	lora_paths	lora	todo	to do (family not served yet)	
+ernie_image	ErnieImage.__init__	lora_scales	lora	todo	to do (family not served yet)	
+ernie_image	ErnieImage.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+ernie_image	ErnieImage.__init__	model_config	model	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	seed	seed	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	prompt	prompt	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	height	size	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	width	size	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	guidance	guidance	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	image_path	strength	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	image_strength	strength	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	pid_decode	pixel_decode	todo	to do (family not served yet)	
+ernie_image	ErnieImage.generate_image	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+ernie_image	ErnieImage.save_model	base_path	model	refused	conversion tooling	
+fibo	FIBOEdit.__init__	quantize	quantize	todo	to do (family not served yet)	
+fibo	FIBOEdit.__init__	model_path	model	todo	to do (family not served yet)	
+fibo	FIBOEdit.__init__	model_config	model	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	seed	seed	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	prompt	prompt	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	image_path	strength	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	mask_path	mask	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	height	size	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	width	size	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	guidance	guidance	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+fibo	FIBOEdit.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+fibo	FIBOEdit.save_model	base_path	model	refused	conversion tooling	
+fibo	FIBO.__init__	quantize	quantize	todo	to do (family not served yet)	
+fibo	FIBO.__init__	model_path	model	todo	to do (family not served yet)	
+fibo	FIBO.__init__	model_config	model	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	seed	seed	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	prompt	prompt	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	height	size	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	width	size	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	guidance	guidance	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	image_path	strength	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	image_strength	strength	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+fibo	FIBO.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+fibo	FIBO.save_model	base_path	model	refused	conversion tooling	
+fibo2	Fibo2Edit.generate_image	seed	seed	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	prompt	prompt	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	image_paths	references	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	mask_path	mask	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	height	size	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	width	size	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	guidance	guidance	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	render_text_images	captions	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	step_cache_ratio	step_cache	todo	to do (family not served yet)	
+fibo2	Fibo2Edit.generate_image	cfg_end	guidance	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	seed	seed	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	prompt	prompt	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	height	size	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	width	size	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	guidance	guidance	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	render_text_images	captions	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	step_cache_ratio	step_cache	todo	to do (family not served yet)	
+fibo2	Fibo2.generate_image	cfg_end	guidance	todo	to do (family not served yet)	
+flux	Flux1Concept.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1Concept.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1Concept.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1Concept.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1Concept.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1Concept.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	concept	concept	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	image_path	strength	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	heatmap_layer_indices	concept	todo	to do (family not served yet)	
+flux	Flux1Concept.generate_image	heatmap_timesteps	concept	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	concept	concept	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	image_path	strength	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	heatmap_layer_indices	concept	todo	to do (family not served yet)	
+flux	Flux1ConceptFromImage.generate_image	heatmap_timesteps	concept	todo	to do (family not served yet)	
+flux	Flux1Controlnet.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1Controlnet.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1Controlnet.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1Controlnet.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1Controlnet.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1Controlnet.__init__	controlnet_path	control_weights	todo	to do (family not served yet)	
+flux	Flux1Controlnet.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	controlnet_image_path	control	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	controlnet_strength	control	todo	to do (family not served yet)	
+flux	Flux1Controlnet.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1Controlnet.save_model	base_path	model	refused	conversion tooling	
+flux	Flux1Depth.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1Depth.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1Depth.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1Depth.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1Depth.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1Depth.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	image_path	strength	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	depth_image_path	depth	todo	to do (family not served yet)	
+flux	Flux1Depth.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1Depth.save_model	base_path	model	refused	conversion tooling	
+flux	Flux1Fill.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1Fill.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1Fill.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1Fill.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1Fill.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1Fill.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	image_path	strength	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	masked_image_path	mask	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1Fill.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1Fill.save_model	base_path	model	refused	conversion tooling	
+flux	Flux1InContextDev.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1InContextDev.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1InContextDev.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1InContextDev.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1InContextDev.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1InContextDev.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	image_path	strength	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1InContextDev.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1InContextDev.save_model	base_path	model	refused	conversion tooling	
+flux	Flux1InContextFill.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1InContextFill.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1InContextFill.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1InContextFill.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1InContextFill.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1InContextFill.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	left_image_path	references	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	right_image_path	references	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	masked_image_path	mask	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1InContextFill.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1InContextFill.save_model	base_path	model	refused	conversion tooling	
+flux	Flux1Kontext.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1Kontext.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1Kontext.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1Kontext.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1Kontext.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1Kontext.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	image_path	strength	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1Kontext.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1Kontext.save_model	base_path	model	refused	conversion tooling	
+flux	Flux1Redux.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1Redux.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1Redux.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1Redux.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1Redux.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1Redux.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	redux_image_paths	references_redux	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	redux_image_strengths	references_redux	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1Redux.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1Redux.save_model	base_path	model	refused	conversion tooling	
+flux	Flux1.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux	Flux1.__init__	model_path	model	todo	to do (family not served yet)	
+flux	Flux1.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux	Flux1.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux	Flux1.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux	Flux1.__init__	model_config	model	todo	to do (family not served yet)	
+flux	Flux1.generate_image	seed	seed	todo	to do (family not served yet)	
+flux	Flux1.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux	Flux1.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux	Flux1.generate_image	height	size	todo	to do (family not served yet)	
+flux	Flux1.generate_image	width	size	todo	to do (family not served yet)	
+flux	Flux1.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux	Flux1.generate_image	image_path	strength	todo	to do (family not served yet)	
+flux	Flux1.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux	Flux1.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux	Flux1.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+flux	Flux1.generate_image	pid_decode	pixel_decode	todo	to do (family not served yet)	
+flux	Flux1.generate_image	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+flux	Flux1.save_model	base_path	model	refused	conversion tooling	
+flux2	Flux2KleinEdit.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.__init__	model_path	model	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.__init__	model_config	model	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.__init__	compute_precision	precision	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.__init__	small_text_encoder	small_parts	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.__init__	small_decoder	small_parts	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	seed	seed	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	height	size	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	width	size	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	image_paths	references	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux2	Flux2KleinEdit.generate_image	use_kv_cache	kv_cache	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	quantize	quantize	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	model_path	model	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	lora_paths	lora	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	lora_scales	lora	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	model_config	model	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	compute_precision	precision	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	small_text_encoder	small_parts	todo	to do (family not served yet)	
+flux2	Flux2Klein.__init__	small_decoder	small_parts	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	seed	seed	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	height	size	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	width	size	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	image_path	strength	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	image_strength	strength	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	pid_decode	pixel_decode	todo	to do (family not served yet)	
+flux2	Flux2Klein.generate_image	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+flux2	Flux2Klein.save_model	base_path	model	refused	conversion tooling	
+flux3	Flux3KleinEdit.generate_image	seed	seed	todo	to do (family not served yet)	
+flux3	Flux3KleinEdit.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux3	Flux3KleinEdit.generate_image	image_paths	references	todo	to do (family not served yet)	
+flux3	Flux3KleinEdit.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux3	Flux3KleinEdit.generate_image	height	size	todo	to do (family not served yet)	
+flux3	Flux3KleinEdit.generate_image	width	size	todo	to do (family not served yet)	
+flux3	Flux3KleinEdit.generate_image	guidance	guidance	todo	to do (family not served yet)	
+flux3	Flux3Klein.generate_image	seed	seed	todo	to do (family not served yet)	
+flux3	Flux3Klein.generate_image	prompt	prompt	todo	to do (family not served yet)	
+flux3	Flux3Klein.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+flux3	Flux3Klein.generate_image	height	size	todo	to do (family not served yet)	
+flux3	Flux3Klein.generate_image	width	size	todo	to do (family not served yet)	
+flux3	Flux3Klein.generate_image	guidance	guidance	todo	to do (family not served yet)	
+ideogram4	Ideogram4.__init__	quantize	quantize	todo	to do (family not served yet)	
+ideogram4	Ideogram4.__init__	model_path	model	todo	to do (family not served yet)	
+ideogram4	Ideogram4.__init__	model_config	model	todo	to do (family not served yet)	
+ideogram4	Ideogram4.__init__	lora_paths	lora	todo	to do (family not served yet)	
+ideogram4	Ideogram4.__init__	lora_scales	lora	todo	to do (family not served yet)	
+ideogram4	Ideogram4.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	seed	seed	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	prompt	prompt	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	height	size	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	width	size	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	guidance	guidance	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	preset	preset	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	strict_caption_validation	captions	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	warn_on_caption_issues	captions	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	cfg_end	guidance	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	pid_decode	pixel_decode	todo	to do (family not served yet)	
+ideogram4	Ideogram4.generate_image	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+ideogram4	Ideogram4.save_model	base_path	model	refused	conversion tooling	
+iris	Iris.__init__	quantize	quantize	todo	to do (family not served yet)	
+iris	Iris.__init__	model_path	model	todo	to do (family not served yet)	
+iris	Iris.__init__	model_config	model	todo	to do (family not served yet)	
+iris	Iris.save_model	base_path	model	refused	conversion tooling	
+iris	Iris.generate_image	seed	seed	todo	to do (family not served yet)	
+iris	Iris.generate_image	prompt	prompt	todo	to do (family not served yet)	
+iris	Iris.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+iris	Iris.generate_image	height	size	todo	to do (family not served yet)	
+iris	Iris.generate_image	width	size	todo	to do (family not served yet)	
+iris	Iris.generate_image	guidance	guidance	todo	to do (family not served yet)	
+iris	Iris.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.__init__	quantize	quantize	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.__init__	model_path	model	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.__init__	model_config	model	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.__init__	controlnet_path	control_weights	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.__init__	controlnet_strength	control	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.__init__	lora_paths	lora	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.__init__	lora_scales	lora	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	seed	seed	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	prompt	prompt	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	height	size	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	width	size	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	guidance	guidance	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	image_path	strength	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	depth_image_path	depth	todo	to do (family not served yet)	
+krea2	Krea2Controlnet.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+krea2	Krea2.__init__	quantize	quantize	todo	to do (family not served yet)	
+krea2	Krea2.__init__	model_path	model	todo	to do (family not served yet)	
+krea2	Krea2.__init__	model_config	model	todo	to do (family not served yet)	
+krea2	Krea2.__init__	lora_paths	lora	todo	to do (family not served yet)	
+krea2	Krea2.__init__	lora_scales	lora	todo	to do (family not served yet)	
+krea2	Krea2.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	seed	seed	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	prompt	prompt	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	height	size	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	width	size	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	guidance	guidance	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	image_path	strength	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	image_strength	strength	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	pid_decode	pixel_decode	todo	to do (family not served yet)	
+krea2	Krea2.generate_image	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+krea2	Krea2.save_model	base_path	model	refused	conversion tooling	
+lens	LensImage.__init__	model_config	model	todo	to do (family not served yet)	
+lens	LensImage.__init__	quantize	quantize	todo	to do (family not served yet)	
+lens	LensImage.__init__	model_path	model	todo	to do (family not served yet)	
+lens	LensImage.__init__	encoder_path	model	todo	to do (family not served yet)	
+lens	LensImage.generate_image	seed	seed	todo	to do (family not served yet)	
+lens	LensImage.generate_image	prompt	prompt	todo	to do (family not served yet)	
+lens	LensImage.generate_image	width	size	todo	to do (family not served yet)	
+lens	LensImage.generate_image	height	size	todo	to do (family not served yet)	
+lens	LensImage.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+ming_image	MingImage.__init__	quantize	quantize	todo	to do (family not served yet)	
+ming_image	MingImage.__init__	text_encoder_quantize	small_parts	todo	to do (family not served yet)	
+ming_image	MingImage.__init__	model_path	model	todo	to do (family not served yet)	
+ming_image	MingImage.__init__	model_config	model	todo	to do (family not served yet)	
+ming_image	MingImage.__init__	low_ram	memory	refused	the engine's memory ledger and the picture layer's cache limit do this for every model	
+ming_image	MingImage.generate_image	seed	seed	todo	to do (family not served yet)	
+ming_image	MingImage.generate_image	prompt	prompt	todo	to do (family not served yet)	
+ming_image	MingImage.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+ming_image	MingImage.generate_image	height	size	todo	to do (family not served yet)	
+ming_image	MingImage.generate_image	width	size	todo	to do (family not served yet)	
+ming_image	MingImage.generate_image	guidance	guidance	todo	to do (family not served yet)	
+ming_image	MingImage.release_text_encoder	(no parameters)	tooling	refused	options of mflux's own commands (completions, checks, library, conversion, training)	
+ming_image	MingImage.save_model	base_path	model	refused	conversion tooling	
+moss_image	MOSSImage.__init__	quantize	quantize	todo	to do (family not served yet)	
+moss_image	MOSSImage.__init__	model_path	model	todo	to do (family not served yet)	
+moss_image	MOSSImage.__init__	model_config	model	todo	to do (family not served yet)	
+moss_image	MOSSImage.__init__	lora_paths	lora	todo	to do (family not served yet)	
+moss_image	MOSSImage.__init__	lora_scales	lora	todo	to do (family not served yet)	
+moss_image	MOSSImage.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	seed	seed	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	prompt	prompt	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	height	size	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	width	size	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	guidance	guidance	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	uncond_skip_layers	guidance	todo	to do (family not served yet)	
+moss_image	MOSSImage.generate_image	step_cache_ratio	step_cache	todo	to do (family not served yet)	
+moss_image	MOSSImage.save_model	base_path	model	refused	conversion tooling	
+qwen	QwenImageEdit.__init__	quantize	quantize	todo	to do (family not served yet)	
+qwen	QwenImageEdit.__init__	model_path	model	todo	to do (family not served yet)	
+qwen	QwenImageEdit.__init__	lora_paths	lora	todo	to do (family not served yet)	
+qwen	QwenImageEdit.__init__	lora_scales	lora	todo	to do (family not served yet)	
+qwen	QwenImageEdit.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+qwen	QwenImageEdit.__init__	model_config	model	todo	to do (family not served yet)	
+qwen	QwenImageEdit.save_model	base_path	model	refused	conversion tooling	
+qwen	QwenImageEdit.generate_image	seed	seed	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	prompt	prompt	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	image_paths	references	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	height	size	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	width	size	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	guidance	guidance	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	image_path	strength	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+qwen	QwenImageEdit.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+qwen	QwenImage.__init__	quantize	quantize	todo	to do (family not served yet)	
+qwen	QwenImage.__init__	model_path	model	todo	to do (family not served yet)	
+qwen	QwenImage.__init__	lora_paths	lora	todo	to do (family not served yet)	
+qwen	QwenImage.__init__	lora_scales	lora	todo	to do (family not served yet)	
+qwen	QwenImage.__init__	bake_lora	lora_bake	todo	to do (family not served yet)	
+qwen	QwenImage.__init__	model_config	model	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	seed	seed	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	prompt	prompt	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	num_inference_steps	steps	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	height	size	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	width	size	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	guidance	guidance	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	image_path	strength	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	image_strength	strength	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	scheduler	scheduler	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	negative_prompt	negative_prompt	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	pid_decode	pixel_decode	todo	to do (family not served yet)	
+qwen	QwenImage.generate_image	pid_degrade_sigma	pixel_decode	todo	to do (family not served yet)	
+qwen	QwenImage.save_model	base_path	model	refused	conversion tooling	
+qwen21	QwenImage21Controlnet.__init__	quantize	quantize	todo	to do	
+qwen21	QwenImage21Controlnet.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.__init__	controlnet_path	control_weights	offered	Qwen*ControlNet*.safetensors in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.__init__	bake_lora	lora_bake	todo	to do	
+qwen21	QwenImage21Controlnet.__init__	compute_precision	precision	todo	to do	
+qwen21	QwenImage21Controlnet.generate_image	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	controlnet_image_path	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.generate_image	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.generate_image	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Controlnet.generate_image	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	QwenImage21Controlnet.generate_image	mask_image	mask	offered	HTTP:mask	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Controlnet.save_model	base_path	model	refused	conversion tooling	
+qwen21	QwenImage21Edit.__init__	quantize	quantize	todo	to do	
+qwen21	QwenImage21Edit.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Edit.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Edit.__init__	bake_lora	lora_bake	todo	to do	
+qwen21	QwenImage21Edit.__init__	compute_precision	precision	todo	to do	
+qwen21	QwenImage21Edit.__init__	small_text_encoder	small_parts	todo	to do	
+qwen21	QwenImage21Edit.generate_image	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Edit.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Edit.generate_image	image_paths	references	offered	HTTP:image, HTTP:images	tests/unit/test_images_route_qwen21.py
+qwen21	QwenImage21Edit.generate_image	output_resolution	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.generate_image	use_kv_cache	kv_cache	todo	to do	
+qwen21	QwenImage21Edit.generate_image	mask_image	mask	offered	HTTP:mask	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21Edit.generate_image	auto_mask	auto_mask	todo	to do	
+qwen21	QwenImage21Edit.generate_image	strength	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	QwenImage21Edit.generate_image	use_step_cache	step_cache	todo	to do	
+qwen21	QwenImage21Edit.generate_image	step_cache_threshold	step_cache	todo	to do	
+qwen21	QwenImage21Edit.generate_image	enhance_prompt	prompt_enhance	todo	to do	
+qwen21	QwenImage21Edit.generate_image	verify	verify	todo	to do	
+qwen21	QwenImage21Edit.generate_image	verify_retries	verify	todo	to do	
+qwen21	QwenImage21Edit.generate_image	scheduler	scheduler	todo	to do	
+qwen21	QwenImage21Edit.save_model	base_path	model	refused	conversion tooling	
+qwen21	QwenImage21Edit.rewrite_prompt	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21Edit.rewrite_prompt	images	references	offered	HTTP:image, HTTP:images	tests/unit/test_images_route_qwen21.py
+qwen21	QwenImage21.__init__	quantize	quantize	todo	to do	
+qwen21	QwenImage21.__init__	model_path	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.__init__	model_config	model	offered	HTTP:model	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21.__init__	bake_lora	lora_bake	todo	to do	
+qwen21	QwenImage21.__init__	compute_precision	precision	todo	to do	
+qwen21	QwenImage21.__init__	small_text_encoder	small_parts	todo	to do	
+qwen21	QwenImage21.generate_image	seed	seed	offered	HTTP:seed	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	prompt	prompt	offered	HTTP:prompt	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	height	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	width	size	offered	HTTP:size	picture READY-108-shots/qwen-turbo-first/1-text
+qwen21	QwenImage21.generate_image	guidance	guidance	offered	HTTP:guidance_scale (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21.generate_image	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	QwenImage21.generate_image	image_strength	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer_qwen.py
+qwen21	QwenImage21.generate_image	scheduler	scheduler	todo	to do	
+qwen21	QwenImage21.generate_image	negative_prompt	negative_prompt	offered	HTTP:negative_prompt (not Turbo)	READY-108-shots/qwen-parity-int8off: the pixels of mflux's own call
+qwen21	QwenImage21.generate_image	step_cache_ratio	step_cache	todo	to do	
+qwen21	QwenImage21.generate_image	teacache_ratio	step_cache	todo	to do	
+qwen21	QwenImage21.save_model	base_path	model	refused	conversion tooling	
+seedvr2	SeedVR2.__init__	quantize	quantize	todo	to do (family not served yet)	
+seedvr2	SeedVR2.__init__	model_path	model	todo	to do (family not served yet)	
+seedvr2	SeedVR2.__init__	model_config	model	todo	to do (family not served yet)	
+seedvr2	SeedVR2.generate_image	seed	seed	todo	to do (family not served yet)	
+seedvr2	SeedVR2.generate_image	image_path	strength	todo	to do (family not served yet)	
+seedvr2	SeedVR2.generate_image	resolution	size	todo	to do (family not served yet)	
+seedvr2	SeedVR2.generate_image	softness	outpaint	todo	to do (family not served yet)	
+seedvr2	SeedVR2.save_model	base_path	model	refused	conversion tooling	
+z_image	ZImageTurboControlnet.__init__	quantize	quantize	todo	to do	
+z_image	ZImageTurboControlnet.__init__	model_path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImageTurboControlnet.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	ZImageTurboControlnet.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	ZImageTurboControlnet.__init__	model_config	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImageTurboControlnet.__init__	float32	precision	todo	to do	
+z_image	ZImageTurboControlnet.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImageTurboControlnet.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImageTurboControlnet.generate_image	controls	control	offered	HTTP:control_image, HTTP:control_scale	picture READY-108-shots/mflux-routes/4-controlnet
+z_image	ZImageTurboControlnet.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImageTurboControlnet.generate_image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImageTurboControlnet.generate_image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImageTurboControlnet.generate_image	controlnet_strength	control	offered	HTTP:control_image, HTTP:control_scale	picture READY-108-shots/mflux-routes/4-controlnet
+z_image	ZImageTurboControlnet.generate_image	scheduler	scheduler	todo	to do	
+z_image	ZImageTurboControlnet.save_model	base_path	model	refused	conversion tooling	
+z_image	ZImage.__init__	quantize	quantize	todo	to do	
+z_image	ZImage.__init__	model_path	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImage.__init__	lora_paths	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	ZImage.__init__	lora_scales	lora	offered	<lora:name:scale> in the prompt, found in the models directory	picture READY-108-shots/mflux-routes/5-lora-on
+z_image	ZImage.__init__	bake_lora	lora_bake	todo	to do	
+z_image	ZImage.__init__	model_config	model	offered	HTTP:model	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImage.__init__	float32	precision	todo	to do	
+z_image	ZImage.__init__	compute_precision	precision	todo	to do	
+z_image	ZImage.generate_image	seed	seed	offered	HTTP:seed	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImage.generate_image	prompt	prompt	offered	HTTP:prompt	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImage.generate_image	num_inference_steps	steps	offered	HTTP:num_inference_steps	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImage.generate_image	height	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImage.generate_image	width	size	offered	HTTP:size	tests/unit/test_images_multipart.py, READY-108-shots/mflux-routes/1-text
+z_image	ZImage.generate_image	guidance	guidance	todo	to do	
+z_image	ZImage.generate_image	image_path	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer.py
+z_image	ZImage.generate_image	image_strength	strength	offered	HTTP:denoise_strength	tests/unit/test_mflux_layer.py
+z_image	ZImage.generate_image	scheduler	scheduler	todo	to do	
+z_image	ZImage.generate_image	negative_prompt	negative_prompt	todo	to do	
+z_image	ZImage.generate_image	pid_decode	pixel_decode	todo	to do	
+z_image	ZImage.generate_image	pid_degrade_sigma	pixel_decode	todo	to do	
+z_image	ZImage.save_model	base_path	model	refused	conversion tooling	

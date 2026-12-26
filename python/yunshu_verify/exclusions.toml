@@ -5436,3 +5436,11 @@ reason = "Qwen3-Omni's thinker takes the path by structure through the same inst
 owner = "line-refactor"
 expires = 2027-01-31
 tests = ["tests/unit/test_moe_prefill_shared.py::test_a_module_is_found_by_its_shape_and_another_activation_takes_the_grouped_path"]
+
+[[exclude]]
+id = "kernel:vision_head_pad"
+kind = "unit-tested"
+reason = "a vision head of 72 or 80 is padded to 96 before MLX's fused attention: zero columns, the true head's scale; scores compared with fp32 for head 64-128, masked and not"
+owner = "refactor"
+expires = 2027-01-31
+tests = ["tests/unit/test_vision_head_pad.py::test_padded_scores_are_the_unpadded_ones"]

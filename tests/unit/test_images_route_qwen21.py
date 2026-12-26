@@ -154,3 +154,53 @@ def test_edits_json_images_and_bad_base64(monkeypatch):
         },
     )
     assert r.status_code == 400
+
+
+def _mask() -> str:
+    im = Image.new("RGBA", (64, 64), (0, 0, 0, 255))
+    im.putpixel((5, 5), (0, 0, 0, 0))
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("given", ["nothing", "strength", "mask"])
+@pytest.mark.parametrize("family", ["z-image", "qwen"])
+def test_an_edit_asks_the_engine_once_and_for_the_right_strength(
+    monkeypatch, family, given, stream
+):
+    """Streamed or not: one place builds the request. An edit by instruction (Qwen) keeps the whole source unless
+    a strength is asked for; one that redraws it (Z-Image) takes the route's 0.6; a mask paints anew."""
+    from yunshu_engine.image_engine import ImageGenEngine
+    from yunshu_engine.qwen21_image_engine import Qwen21ImageEngine
+
+    cls = Qwen21ImageEngine if family == "qwen" else ImageGenEngine
+    client, calls = _client(monkeypatch, cls)
+    body = {
+        "model": "test",
+        "prompt": "a hat",
+        "image": base64.b64encode(_png("green")).decode(),
+        "size": "64x64",
+        "stream": stream,
+    }
+    if given == "strength":
+        body["denoise_strength"] = 0.3
+    if given == "mask":
+        body["mask"] = _mask()
+    r = client.post("/v1/images/edits", json=body)
+    assert r.status_code == 200, r.text
+    assert "error" not in r.text.lower() or not stream, r.text
+    assert len(calls) == 1 and calls[0]["entry"] == "generate"
+    got = calls[0]
+    assert got["prompt"] == "a hat" and got["image"] == _png("green")
+    assert ("mask" in got) == (given == "mask")
+    default = None if family == "qwen" else 0.6
+    assert (
+        got.get("denoise_strength")
+        == {
+            "nothing": default,
+            "strength": 0.3,
+            "mask": 1.0,
+        }[given]
+    )

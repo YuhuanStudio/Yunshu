@@ -194,7 +194,7 @@ jobs:
         run: uv python install ${{ matrix.python }}
 
       - name: Install dependencies (core + dev only — e2e needs models)
-        run: uv sync --python ${{ matrix.python }} --dev --extra vision --extra compression
+        run: uv sync --python ${{ matrix.python }} --dev --extra vision --extra compression --extra imagegen
 
       - name: Run unit tests (${{ matrix.tier }} tier)
         env:

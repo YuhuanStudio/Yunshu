@@ -137,8 +137,9 @@ vision = [
 ]
 # Image generation beyond Z-Image: Qwen-Image-2.1 (text-to-image, reference edits, RGBA) runs on mflux's MLX model code
 # (MIT); Yunshu drives it one denoise step per engine task. Weights: Qwen Research License (non-commercial).
+# The upper bound is deliberate: mflux_layer.py stands on private names of mflux. Raise it with its tests.
 imagegen = [
-    "mflux>=0.24.0",
+    "mflux>=0.24.0,<0.25",
 ]
 # Audio: speech-to-text (ASR) + text-to-speech (TTS) via mlx-audio.
 # Also the backbone for the Realtime voice WebSocket.

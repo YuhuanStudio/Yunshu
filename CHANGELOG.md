@@ -13,6 +13,7 @@ beside it.
 
 ### Upgrade notes / breaking changes
 
+- Z-Image runs on mflux's model code: it needs the `imagegen` extra, and the old `Z-Image-Turbo-MLX-4bit` folder is no longer read (pull `filipstrand/Z-Image-Turbo-mflux-4bit` or `Tongyi-MAI/Z-Image-Turbo`). `YUNSHU_DIFFUSION_SCHEDULER` is removed. The same seed gives a different picture than before, and `denoise_strength` follows ComfyUI's `denoise`.
 - Each API key sees, lists and changes only its own batches, stored chat completions and videos, as it already did for files and conversations. The server token, admin keys and installs without keys see everything, and records written before this stay open.
 - A tool call cut off by the token limit, a timeout, the memory limit, a cancel or a stop string is dropped instead of being completed by guesswork, and the reply says `length` / `max_tokens` / `incomplete`. Complete calls are still delivered.
 - `YUNSHU_TRUST_REMOTE_CODE` off now holds on every load path (tokenizers, processors, speech and vision loaders), so a checkpoint that needs its own code is refused everywhere.
@@ -23,6 +24,11 @@ beside it.
 - The console's admin key dialog shows the command for the server in use, says why a key was refused, and every panel that needs admin rights has a button for it.
 - Search sources in the console say what happened (human check, rate limit with its retry time, our own pause, timeout, changed page) with the HTTP status. A test by hand asks the source really and ends its pause; a source that asks for a human check (DuckDuckGo, often) is left alone for an hour and costs searches no waiting. The health line of a source was never filled; it is now.
 - The console keeps the pinned engine across its own restarts, and on SIGTERM logs its parent and the programs that had just started.
+- The model lists (`/v1/models`, Ollama, Gemini and LM Studio routes, `yunshu model list`, the console) offer only what answers, each set of weights once: unfinished downloads, loose LoRA / ControlNet weights, pipeline parts, drafters and encoders are left out (the console and the CLI say which and why) and go on working where a model uses them. A request with the `anthropic-version` header (Claude Code's `/model`) gets chat models only. CSM, Parakeet and Orpheus are listed as speech models instead of chat.
+- **Breaking:** `GET /v1/models` carries only fields other servers define, with their values: `model_type` is `chat` or OpenRouter's output word (`image`, `speech`, `transcription`, `embeddings`, `rerank`, ...), `task`, `arch`, `quantization`, `state`, `max_context_length` and `compatibility_type` are gone (LM Studio's routes keep theirs), `loaded` / `size_gb` / `size_bytes` / `stats` are under `yunshu`, `capabilities` is Anthropic's object beside Mistral's booleans, OpenRouter's modality and parameter words are used, `publisher` is the model's maker, `lifecycle` and `permission` are sent, and a model without a context sends no context field.
+- `/v1/models` says under `yunshu.request_parameters` what each picture, speech, recognition and embedding model takes; speech models with voice packs list their voices.
+- New: `GET /model/info` and `/v1/model/info` in LiteLLM's shape, so Open WebUI and gateways that ask it tell picture, speech and embedding models apart. Picture cards name `/v1/images/edits`.
+- OpenAI's media fields do what they say: picture `output_format` jpeg / webp with `output_compression`, `quality`, `stream` with `partial_images`, `size: auto` on edits, speech `instructions` and `stream_format: sse`. Fields that were accepted and had no effect are a `400` that names them.
 - New: `DELETE /v1/audio/voices/{id}` and `DELETE /v1/audio/voice_consents/{id}` remove a saved voice or consent and its recording.
 - Speech: `top_k`, `top_p`, `repetition_penalty` and `max_tokens` are no longer filled in by the server (the model's own values apply); one a model does not have, or a transcription `prompt` a model cannot take, is a `400` that says so.
 - `/v1/audio/speech` answers MP3 when no `response_format` is given (it was WAV), as the OpenAI API does. A format that cannot be produced is a `503` with the reason instead of WAV.
@@ -82,6 +88,9 @@ beside it.
 
 ### Performance
 
+- A model is ready sooner, and replies that are running keep going while it loads: its files are read beside them now. On an M5 Max, with a small model answering, a first load of Qwen3.5-9B went from 6.3 to 2.5 s and of Qwen3.8-27B from 10.1 to 3.4 s; the longest silence of the running reply went from 5.9 to 1.8 s and from 9.2 to 1.95 s (medians of three loads each, old and new in turns).
+- A photo reaches its first token much sooner on Qwen4-35B and Qwen3.8-27B: on an M5 Max a 3200x2400 picture went from 13.4 to 7.6 s on Qwen4-35B and from 18.0 to 13.0 s on Qwen3.8-27B, a 1632x1248 one from 1.41 to 0.99 s and 2.83 to 2.42 s.
+
 | Machine | Model / mode | Metric / workload | Before → after | Recorded source |
 |---|---|---|---|---|
 | M5 Max | Qwen4-35B-A3B-oQ4e-mtp, DFlash | decode, served: prose / code / 8K | +10.3% / +12.2% / +9.1% (math -1.6%, noise) | commit 1419bf9d2 |
@@ -100,6 +109,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
   Thinker) runs its activations in bf16. These numbers hold for that model (realtime1-mini-thinker, 4-bit and 8-bit) and were not measured on any other. Gain on an M5 Max: decoding 78 -> 123 tokens/s (4-bit) and 68 -> 104 (8-bit).
   Loss, against an fp32 pass over the original weights: bf16 activations alone cost KL 0.0096 per token (top-1 0.954),
   about what 8-bit weights cost (0.0084, 0.957); 4-bit weights cost 0.096 (0.847).
+- Qwen-Image-2.1 and -2.1-Turbo: inpainting with `mask`, image to image with `denoise_strength`, negative prompt and
+  guidance (not Turbo), ControlNet-Union, and LoRA / LoKr adapters.
 - Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
 
 - LM Studio's REST API (`/api/v0/*`, `/api/v1/models`, `/api/v1/chat`) for clients written against it.
@@ -152,13 +163,14 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
   after the call was already complete: about one request in six on a small Qwen3.5.
 - A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.
 - The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
 - `yunshu console --engine auto` no longer follows an engine that a test job started with a cleaned environment; it asked for an admin key there and refused the right one.
-- A batch cancelled right after it was created could run every line and end `completed`; the cancel is now kept.- The engine holds less memory at rest: 0.8 to 0.9 GiB less on an M5 Max after answers and pictures, 0.15 to 0.4 GiB less right after a load. macOS keeps large blocks a program has freed and counts them for it; the engine now gives them back when it is idle and after a model loads or unloads. Speed is unchanged.
-
+- Picture to picture and inpaint: `denoise_strength` is no longer rounded to the step grid, and every requested step
+  runs (ComfyUI's mapping). The same request gives a different picture than before.
 - `yunshu-verify`: a run that measured nothing (every cell, stage or pair not applicable, waived or absent) is no longer a PASS. `run`, `gpu`, `gate`, `release`, `m3sweep` and `quality`'s teacher check end as NOTHING MEASURED (or N/A / INCONCLUSIVE) with a failing exit code, and their summaries say how many parts ran, were N/A and were skipped.
 - Granite vision: a plain text message was rendered behind the chat template's own indentation; it now renders as the processors render it, the same as beside a picture.
 - SmolVLM and other models whose chat template writes only list content (Idefics3) were given an empty question: every
@@ -239,6 +251,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
 - An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
 - LoRA and ControlNet files are looked for in the models directory and beside the model, not in a `models` folder under the working directory.
+- A chat beside a 2048 px Qwen-Image picture stops for under a second (10 s before), and the picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
+- Z-Image ControlNet keeps the scene of the prompt at the strengths the model card names: the hints of the branch's refiner blocks now reach the main transformer too, as in the original; before, the background went flat grey. `control_scale` defaults to 0.9.
 - A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
 
 ### Security

@@ -16,40 +16,28 @@ from yunshu_engine.image_engine import ImageGenEngine
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("without_memory_admission")
 async def test_never_reading_client_does_not_hold_the_executor(monkeypatch):
-    eng = ImageGenEngine.__new__(ImageGenEngine)
+    eng = ImageGenEngine("/m/z-image-turbo")
     eng._executor = ThreadPoolExecutor(max_workers=1)
-    eng._diffusion_scheduler_type = None
-    eng._transformer = object()
-    steps = 500  # far more previews than the 64-slot queue holds
+    eng._model = object()
+    steps = 100  # more events than the 64-slot queue holds
     produced = threading.Event()
-
-    monkeypatch.setattr(eng, "_apply_inline_loras", lambda tags: False)
-    monkeypatch.setattr(eng, "_encode_prompt", lambda p: None)
-    monkeypatch.setattr(eng, "_resolve_sigmas", lambda *a, **k: None)
-    monkeypatch.setattr(eng, "_decode_latents", lambda *a, **k: None)
-    monkeypatch.setattr(eng, "_to_png", lambda img: b"png")
-    monkeypatch.setattr(eng, "_finish", lambda *a, **k: b"png")
-
     ran_between_steps = []
+    monkeypatch.setattr(eng, "_preview", lambda *a: b"png")
 
-    def fake_denoise(latents, sigmas, cap, n, cancel_flag=None, on_step=None, **kw):
-        for t in range(n):
-            on_step(latents, t)
+    def fake_steps(on_step, **kw):
+        for t in range(steps):
+            on_step(t, None)
             if t == 1:  # another request arrives during the second step
                 eng._executor.submit(lambda: ran_between_steps.append(t))
             yield
         assert ran_between_steps, "no other work ran between two denoise steps"
         produced.set()
-        return latents
+        return b"png"
 
-    monkeypatch.setattr(eng, "_denoise_steps", fake_denoise)
-    import mlx.core as mx
-
-    monkeypatch.setattr(mx, "eval", lambda *a, **k: None)
-    monkeypatch.setattr(mx.random, "normal", lambda **k: mx.zeros((1,)))
+    monkeypatch.setattr(eng, "_parts", fake_steps)
 
     agen = eng.generate_image_stream(
-        "a cat", num_inference_steps=steps, width=64, height=64
+        "a cat", num_inference_steps=100, width=64, height=64, preview_interval=1
     )
     await agen.__anext__()  # first frame, then the client stops reading
     t0 = time.monotonic()

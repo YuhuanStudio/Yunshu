@@ -14,6 +14,7 @@ pytest.importorskip("mlx_vlm")
 from mlx_vlm.models.qwen3_vl.config import VisionConfig  # noqa: E402
 from mlx_vlm.models.qwen3_vl.vision import VisionModel  # noqa: E402
 
+from tests.support.tf32 import without_tf32
 from yunshu_engine import media_keys  # noqa: E402
 from yunshu_engine.batch_runner import BatchRunner  # noqa: E402
 from yunshu_engine.vision_steps import image_tower_steps, tower_supported  # noqa: E402
@@ -55,6 +56,7 @@ def _pixels(grid, seed):
     return mx.random.normal((t * h * w, 3 * 2 * 4 * 4))
 
 
+@without_tf32  # M5 NAX: fp32 matmul in TF32 differs more between splits than the tolerance
 def test_images_encoded_one_at_a_time_in_slices_match_the_upstream_batch():
     vt = _tower()
     grids = [(1, 4, 6), (1, 8, 4)]

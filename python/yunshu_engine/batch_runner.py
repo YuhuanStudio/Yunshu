@@ -2916,6 +2916,14 @@ class BatchRunner(SliceHost):
                 load.first = int(job.mem_est * (1 + ESTIMATE_MARGIN))
             if getattr(decision, "busy", False):
                 raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
+            if getattr(gate, "unmeasured", False):
+                # the bound is generous, not a measurement: ask for the probe and say "later", never "too long"
+                if gate.probe_wanted is not None:
+                    gate.probe_wanted.set()
+                raise MemoryBusyError(
+                    f"this model was not measured yet ({decision.detail}); retry in {self.ledger.RETRY_AFTER_S} s",
+                    self.ledger.RETRY_AFTER_S,
+                )
             if decision.limit_bytes is None:
                 raise MemoryAdmissionError(decision.detail)
             raise prompt_refusal(

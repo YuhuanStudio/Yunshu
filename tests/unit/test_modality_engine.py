@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from types import SimpleNamespace
 
+import mlx.nn as nn
 import pytest
 
 from yunshu_engine import mlx_executor
@@ -82,7 +84,7 @@ def _scoring(tmp_path):
 
 
 ENGINES = {
-    "image": (lambda p: ImageGenEngine("/m/z"), "_transformer"),
+    "image": (lambda p: ImageGenEngine("/m/z"), "_model"),
     "vl_embedding": (lambda p: VLEmbeddingEngine("/m/vl"), "_model"),
     "gemma": (lambda p: GemmaEmbeddingEngine("/m/g"), "_gemma"),
     "scoring": (_scoring, "_model"),
@@ -193,9 +195,9 @@ def test_idle_trim_runs_a_non_llm_engines_releaser_and_counts_it(cache_clears):
 def test_image_engine_drops_the_controlnet_when_idle():
     e = ImageGenEngine("/models/z-image/")
     assert e._release_idle() == 0
-    e._zimage_controlnet = object()
-    e._release_idle()
-    assert e._zimage_controlnet is None
+    e._controlled = SimpleNamespace(controlnet=nn.Linear(2, 2))
+    assert e._release_idle() > 0
+    assert e._controlled is None
 
 
 def test_two_engines_of_one_model_name_keep_their_own_releasers(cache_clears):

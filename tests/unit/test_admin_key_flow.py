@@ -181,6 +181,8 @@ def test_the_command_names_this_install_and_a_state_directory_of_its_own(
     venv = tmp_path / "venv" / "bin"
     venv.mkdir(parents=True)
     (venv / "python").write_text("")
+    # a temporary directory under the account's home would be written with ``~``
+    monkeypatch.setattr(admin_keys, "_account_home", lambda: tmp_path / "home")
     monkeypatch.setattr(admin_keys.sys, "executable", str(venv / "python"))
     monkeypatch.setenv("YUNSHU_HOME", str(tmp_path / "state dir"))
     monkeypatch.delenv("PYTHONPATH", raising=False)

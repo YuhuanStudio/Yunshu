@@ -95,7 +95,7 @@ MEDIA = {
         "translate=whisper-large-v3-mlx",
     ],
     "routes-ocr": ["ocr=GLM-OCR-bf16"],
-    "routes-image": ["image=Z-Image-Turbo-MLX-4bit"],
+    "routes-image": ["image=Z-Image-Turbo-mflux-4bit"],
     "routes-embed": ["embed=Qwen3-Embedding-0.6B"],
     # EmbeddingGemma 2: text / image / audio / video; its reference is the transformers-only recipe
     "routes-embed2": ["embed2=google/embeddinggemma-2"],
@@ -115,7 +115,7 @@ M3_MODELS = frozenset(
         "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
         "Qwen3-ASR-1.7B-bf16",
         "GLM-OCR-bf16",
-        "Z-Image-Turbo-MLX-4bit",
+        "Z-Image-Turbo-mflux-4bit",
         "Qwen3-Embedding-0.6B",
         "embeddinggemma-2",
         "gemma-4-e4b-it-4bit",

@@ -124,6 +124,8 @@ export interface EngineStatus {
   /** The address the engine was told to listen on; null or absent when it does not say. */
   bind_host?: string | null;
   models: EngineModelStatus[];
+  /** Directories no list shows, and why; absent on an older engine. */
+  left_out?: { id: string; reason: string }[];
   memory: EngineMemoryStatus;
   requests: {
     active: number;
