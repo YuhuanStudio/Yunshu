@@ -94,6 +94,16 @@ def watch(
             frame = frames[t.ident]
             key = (_beats, _key(frame))
             if key != last.get(t.ident) or _idle(frame):
+                if t.ident in reported and last.get(t.ident) is not None:
+                    # The park this reported has ended, so its length is finally known. The line above is the first
+                    # tick past STALL_S and nothing more: production 12-27 piled 847 of 864 reports into [2.0, 2.6] s,
+                    # which is this sampler's crossing point, so no report ever said how long a park really lasted
+                    # (SPEC-142 part 1 could not tell a 2.1 s park from a 21 s one). One line per park, when it ends.
+                    logger.warning(
+                        "park ended: thread %s left the stack after %.1f s without progress",
+                        t.name,
+                        now - max(since[t.ident], moved[t.ident][1]),
+                    )
                 last[t.ident], since[t.ident] = key, now
                 reported.discard(t.ident)
                 busy.discard(t.ident)
