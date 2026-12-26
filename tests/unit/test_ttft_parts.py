@@ -181,6 +181,21 @@ def test_the_parts_of_a_ttft_add_up_to_it():
     assert stats["restore_ms"] <= stats["queue_wait_ms"]
 
 
+def test_a_wait_for_the_mlx_thread_before_the_submit_is_queue_time_once():
+    """The request was prepared 8 ms late because the thread was at work: queue time, and no gateway time as well."""
+    st = _request()
+    arrived = st.t_submit - 0.010
+    plain = _stats_with(st, arrived)
+    info = _info_with(st, arrived)
+    info.latency_marks = {"prepare_queued": 7.000, "template_start": 7.008}
+    from yunshu_gateway import x_yunshu
+
+    waited = x_yunshu.build_stats(info)
+    assert waited["queue_wait_ms"] - plain["queue_wait_ms"] == pytest.approx(8.0)
+    assert plain["gateway_ms"] - waited["gateway_ms"] == pytest.approx(8.0)
+    assert waited["ttft_ms"] == plain["ttft_ms"]
+
+
 def _info_with(st, arrived: float):
     from yunshu_gateway import x_yunshu
 

@@ -450,3 +450,25 @@ def test_a_job_that_ended_before_gpuq_saw_the_grant_does_not_run_twice(
         state == "cancelled"
     )
     assert len(server.jobs.leases()) == 1
+
+
+def test_a_request_stops_the_job_when_it_is_counted_not_at_the_next_tick(
+    q, server, monkeypatch
+):
+    """The registry tells of an arriving request before its class layer has counted it: the lease loop, woken by that,
+    saw nobody and left the job on the GPU until its next look, up to two seconds later."""
+    from yunshu_gateway import job_leases
+
+    j = job(q, "beside", SLEEP)
+    t = run(q, j)
+    until(lambda: up(q, "beside"))
+    monkeypatch.setattr(job_leases, "TICK_S", 30.0)
+    server.loop.look_now()
+    time.sleep(0.3)  # the loop now waits for its next tick
+    server.loop.wake()  # the registry: a request has come
+    time.sleep(0.2)
+    with server.presence.enter():  # the class layer counts it
+        pid = read(q, "beside")["pid"]
+        until(lambda: stopped(pid), timeout=1.0)
+    q._write(q.paths.jobs / "beside.json", {**read(q, "beside"), "cancel": True})
+    t.join(20)

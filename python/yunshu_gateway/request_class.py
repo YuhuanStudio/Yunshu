@@ -101,7 +101,9 @@ class RequestClassMiddleware:
         gone: asyncio.Event | None = scope.get(SCOPE_KEY)
         token = current_class.set(work)
         try:
-            with work.served():
+            # embeddings, rerank, moderation and the console's probes are read by programs: no lingering after them
+            talks = text and b"x-yunshu-internal" not in headers
+            with work.served(talks=talks):
                 if path in MODALITY_PATHS:
                     # a text row waits in its model's queue (and reports it), a clip in its own; the others here
                     await work.turn(lambda: gone is not None and gone.is_set())

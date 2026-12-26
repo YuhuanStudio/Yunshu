@@ -1558,7 +1558,7 @@ class BatchRunner(SliceHost):
         layer = ComposedLayer(
             main.layer.adapter, main.lm, share_bound=main.layer, **main.layer.init_kw
         )
-        return RoundDriver(
+        driver = RoundDriver(
             self.model,
             layer=layer,
             plan=main.plan,
@@ -1572,6 +1572,16 @@ class BatchRunner(SliceHost):
             apc=main._apc_manager,
             apc_plan=main._plan_manager,
             kv_format=main.kv_format,
+        )
+        driver.span_s = POLICY.BACKGROUND_SPAN_S
+        return driver
+
+    def _pace_background(self, driver: Any) -> None:
+        """How long the background rows' next prefill step may be: short while somebody was here lately."""
+        driver.span_s = (
+            POLICY.BACKGROUND_AWAY_SPAN_S
+            if POLICY.background_away(PRESENCE.quiet_s())
+            else POLICY.BACKGROUND_SPAN_S
         )
 
     def _admit_driver(self, job: _Job, use_apc: bool) -> None:
@@ -1838,6 +1848,8 @@ class BatchRunner(SliceHost):
             ):
                 vocab.set_context([t for row in driver.rows for t in row.req.ids])
                 self._vocab_owner = driver
+            if driver is self._background_driver:
+                self._pace_background(driver)
             if getattr(self, "memory_gate", None) is not None:
                 driver.chunk_gate = self._chunk_refusal
             with (
@@ -3952,8 +3964,15 @@ class BatchRunner(SliceHost):
                 rest = not primary
                 primary = primary or PRESENCE.interactive_present()
                 rest = rest and primary
+                linger = settings.get("YUNSHU_BACKGROUND_LINGER_S")
+                quiet = PRESENCE.quiet_s()
+                now = time.perf_counter()
                 pending = [
-                    j for j in self._pending if POLICY.may_start(j.priority, primary)
+                    j
+                    for j in self._pending
+                    if POLICY.may_start(
+                        j.priority, primary, quiet, linger, now - j.queued
+                    )
                 ]
                 selected_ids = {id(j) for j in pending}
                 self._pending = [j for j in self._pending if id(j) not in selected_ids]
@@ -4042,6 +4061,17 @@ class BatchRunner(SliceHost):
                         waiting.append(job)
                         pending.remove(job)
                         continue
+                # somebody may have come while an earlier admission of this slice was at work (a long restore
+                # is one call): a background turn does not start in front of them
+                if (
+                    POLICY.is_background(job.priority)
+                    and PRESENCE.interactive_present()
+                ):
+                    self._restore_release(job)
+                    job.__dict__.pop("_restore_tried", None)
+                    waiting.append(job)
+                    pending.remove(job)
+                    continue
                 try:
                     with background_row(POLICY.is_background(job.priority)):
                         memory_hold = self._memory_wait(job, [*active, *admitted])
@@ -4119,11 +4149,20 @@ class BatchRunner(SliceHost):
             if PRESENCE.memory_wanted():
                 self._yield_background()
             self._chunk_short = False  # the next step asks again
+            # asked again: admission above may have taken long, and a person may have come meanwhile
+            primary = primary or PRESENCE.interactive_present()
             self._step_restore(primary)
             if self._driver_jobs:
                 with gpu_work():
                     self._step_driver(primary)
-            self._resting = rest or idle_hold
+            # only turns that wait out the quiet time: leave the thread alone until then. Never beside somebody's
+            # own request: a restore of theirs takes one step a slice
+            lingering = (
+                not (runs or admitted or self.__dict__.get("_restore_tickets"))
+                and bool(self._pending)
+                and all(POLICY.is_background(j.priority) for j in self._pending)
+            )
+            self._resting = rest or idle_hold or lingering
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
             # a reply kept for later may hold arrays the failed step was still writing (rows that keep their own

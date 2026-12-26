@@ -167,6 +167,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A chat that arrives while a background request (a worker agent, a batch) is at work no longer waits for that turn: on the packed Qwen3.5 layer the background turn reads its prompt in short steps and looks for it between them (9B at 200K tokens: median first token 196 ms before, about 100 ms now), and does not start a new one within 1.5 seconds of the last chat (`YUNSHU_BACKGROUND_LINGER_S`). `queue_wait_ms` now includes the wait for the GPU thread before the request could be submitted. A job outside the server (gpuq) is stopped when a request is counted, not up to two seconds later.
 - A prefix cache on the SSD is no longer shared between two values of `YUNSHU_QUANT_CONFIG` (weights quantized in memory), nor between two shares of the ANE feed-forward split.
 - Voice cloning: a relative `ref_audio` path names a file under `YUNSHU_MEDIA_DIR` only; it was opened below the directory the server runs in. A recording that cannot be decoded leaves no temporary file, and a long one no longer stops the server while it is read.
 - A long conversation with a picture no longer holds the server before each reply: its prompt was read once for every stored turn (2.4 s seen).

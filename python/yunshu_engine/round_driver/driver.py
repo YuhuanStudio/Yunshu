@@ -1748,6 +1748,40 @@ class RoundDriver:
         """Atom size of the prompt span that starts at ``pos``."""
         return self.long_chunk if pos >= self.long_from else self.chunk
 
+    #: set on the background rows' driver: a prefill step takes about this long at most
+    span_s: float | None = None
+    #: prompt tokens a second of the last paced prefill step (before the first: a guess on the short side)
+    _paced_rate = 2560.0
+
+    @property
+    def exact_cuts(self) -> bool:
+        """Whether a prompt cut anywhere on the 64 grid gives the same bits. Flash-Next's split prefill does not:
+        its projections run MLX's stock quantized matmul, which picks a kernel by the row count."""
+        return self.plan_split and self.layer.name != "flash_next"
+
+    def _paced_atom(self) -> int:
+        """Exact cuts: the power of two of ``TAIL_ALIGN`` tokens that ``span_s`` seconds prefill, so a background
+        row's cuts fall on the layer's own grid."""
+        assert self.span_s is not None
+        want, size = self._paced_rate * self.span_s, span.TAIL_ALIGN
+        while size * 2 <= min(want, self.long_chunk):
+            size *= 2
+        return size
+
+    def _prefill_plan(self, decoding: bool) -> tuple[int, Callable[[int], int]]:
+        """One prefill step's token budget and atom. Background rows of a layer with exact cuts are paced; where the
+        cuts decide the bits they read in the layer's own atoms, as interactive rows do (B-630: small steps there
+        did not pass the quality gate, INCONCLUSIVE on Qwen4 at 256 tokens)."""
+        budget = self._prefill_budget(decoding)
+        if self.span_s is None or not self.exact_cuts:
+            return budget, self.atom
+        paced = self._paced_atom()
+
+        def atom(pos: int) -> int:
+            return min(self.atom(pos), paced)
+
+        return min(budget, paced), atom
+
     def _prefill_budget(self, decoding: bool) -> int:
         """Tokens the planner may spend on one prefill span. While rows decode the span is capped
         at the default ``CHUNK``: a longer atom (Qwen4's 2048, the APC grid) ran as one ~460 ms
@@ -2893,7 +2927,8 @@ class RoundDriver:
         # bounds each span; this loop multiplied the cap per step -- vLLM's decode-
         # first rule (decode before any prefill chunk each iteration) is what the
         # step owes a streaming row. Alone, the trailing atoms still run now.
-        if not decoding:
+        # (not beside a paced step: somebody may have come, and this one is long enough)
+        if not decoding and (self.span_s is None or not self.exact_cuts):
             for _ in range(FINISH_STEPS):
                 if any(r.memory_wait_until for r in self.rows):
                     break  # a row waits for room: no extra atoms past it
@@ -3322,7 +3357,7 @@ class RoundDriver:
             "prefill"
         )  # a prefill is not steady decode: no window spans it
         items: list[Item] = []
-        budget = self._prefill_budget(decoding)
+        budget, atom = self._prefill_plan(decoding)
         budget_at_start = budget
         at = 0
         blocked = False
@@ -3340,7 +3375,7 @@ class RoundDriver:
                     r,
                     start,
                     budget,
-                    atom=self.atom,
+                    atom=atom,
                     scoring=r.req.prompt_logprobs is not None,
                 )
                 assert r.cache is not None
@@ -3570,6 +3605,8 @@ class RoundDriver:
             *[a for d in draws if d[2] for a in d[2]],
             *[a for r in advanced.values() for a in cache_buffers(cast(list, r.cache))],
         )
+        if self.span_s is not None and at:
+            self._paced_rate = at / max(time.perf_counter() - span_t[0], 1e-3)
         # from here on the step writes shared state (drafter rings, head batch): a failure fails everyone
         self._prefill_open = None
         tm.mark("wait")

@@ -1,6 +1,9 @@
 """One scheduling policy: the runners and the gateway's queue position ask POLICY and PRESENCE."""
 
 import itertools
+import random
+
+import pytest
 
 from yunshu_engine.serving.work_scheduler import POLICY, Presence
 
@@ -10,8 +13,47 @@ def _old_ahead(prio, arrived, o_prio, o_arrived):
 
 
 def test_background_starts_only_without_interactive_work():
-    assert POLICY.may_start(0, True) and POLICY.may_start(0, False)
-    assert not POLICY.may_start(-1, True) and POLICY.may_start(-1, False)
+    assert POLICY.may_start(0, True, 0.0, 5.0) and POLICY.may_start(0, False, 0.0, 5.0)
+    assert not POLICY.may_start(-1, True, 9.0, 5.0)
+    assert POLICY.may_start(-1, False, 9.0, 5.0)
+
+
+def test_a_new_background_turn_waits_out_the_quiet_time():
+    presence = Presence()
+    assert presence.quiet_s() == float("inf")  # nobody has come yet
+    presence.spoke()
+    assert presence.quiet_s() < 1.0
+    assert not POLICY.may_start(-1, False, presence.quiet_s(), 5.0)
+    assert POLICY.may_start(-1, False, presence.quiet_s(), 0.0)
+    # waited long enough: the next gap, however short, but never beside a request
+    assert POLICY.may_start(-1, False, 0.0, 5.0, waited_s=180.0)
+    assert not POLICY.may_start(-1, True, 0.0, 5.0, waited_s=999.0)
+
+
+@pytest.mark.parametrize(
+    "traffic",
+    [
+        "every 4 s",  # hours of one request every four seconds, each a second long
+        "agent loop",  # tool calls: 0.05 to 5 s between a reply and the next request
+    ],
+)
+def test_no_background_turn_waits_more_than_four_minutes(traffic):
+    r = random.Random(1)
+    busy, t = [], 0.0
+    while t < 6 * 3600:
+        length = 1.0 if traffic == "every 4 s" else r.uniform(0.5, 20.0)
+        busy.append((t, t + length))
+        t += 4.0 if traffic == "every 4 s" else length + r.choice((0.05, 0.3, 0.5, 5.0))
+    worst, queued, i, now = 0.0, 0.0, 0, 0.0
+    while now < 6 * 3600:
+        while i + 1 < len(busy) and busy[i + 1][0] <= now:
+            i += 1
+        present = busy[i][0] <= now < busy[i][1]
+        quiet = now - busy[i][1] if not present else 0.0
+        if POLICY.may_start(-1, present, max(quiet, 0.0), 5.0, now - queued):
+            worst, queued = max(worst, now - queued), now
+        now += 0.02
+    assert max(worst, now - queued) <= 240.0
 
 
 def test_interactive_present_counts_a_preparing_call():

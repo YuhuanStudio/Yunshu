@@ -24,6 +24,7 @@ from yunshu_engine import settings
 from yunshu_engine.exceptions import MemoryError as EngineMemoryError
 from yunshu_engine.memory_admission import MemoryBusyError
 from yunshu_engine.model_manager import ModelType
+from yunshu_engine.serving.work_scheduler import PRESENCE
 from yunshu_engine.tool_format import TRUNCATED_REASONS, output_was_cut
 
 from ..error_envelope import EngineStreamError
@@ -56,6 +57,15 @@ logger = logging.getLogger(__name__)
 
 # Client events the reader task runs the moment they arrive instead of queueing them behind audio processing.
 _URGENT_EVENTS = frozenset({"response.cancel", "output_audio_buffer.clear"})
+# what a voice session sends when somebody speaks or is spoken to
+_A_PERSON_IS_HERE = frozenset(
+    {
+        "response.audio.delta",
+        "response.text.delta",  # a session that only reads its replies
+        "input_audio_buffer.speech_started",
+        "input_audio_buffer.committed",
+    }
+)
 
 # How long a session keeps its models after its last reply or transcript: a person who comes back to a call. The lead's
 # choice of 12-24, the time an agent's model is kept for (``AGENT_TURN_S``); not measured.
@@ -320,6 +330,8 @@ class RealtimeSession:
         """Session bookkeeping driven by what was just sent: rate limits, the output audio
         buffer lifecycle and the idle timeout. Never raises."""
         t = event.get("type")
+        if t in _A_PERSON_IS_HERE:
+            PRESENCE.spoke()  # background work keeps its steps short and lingers during a call
         if t == "response.done" or (
             t == "conversation.item.input_audio_transcription.completed"
             and (event.get("transcript") or "").strip()
