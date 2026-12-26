@@ -41,3 +41,22 @@ def test_no_voice_description_is_made_up_for_s2():
         config=SimpleNamespace(model_type="fish_qwen3_omni")
     )
     assert engine.takes_default_instruct is False
+
+
+def test_the_reference_reaches_a_model_as_it_takes_it(tmp_path, monkeypatch):
+    """S2 Pro wants samples and failed with ``'str' object has no attribute 'ndim'``; Drama-3 reads the file itself."""
+    import sys
+    from types import ModuleType, SimpleNamespace
+
+    from yunshu_engine.tts_engine import _reference
+
+    utils = ModuleType("mlx_audio.utils")
+    utils.load_audio = lambda path, sample_rate, volume_normalize: (path, sample_rate)
+    monkeypatch.setitem(sys.modules, "mlx_audio.utils", utils)
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"RIFF")
+    plain = SimpleNamespace(sample_rate=44100)
+    keeps = SimpleNamespace(sample_rate=44100, preserve_ref_audio_path=True)
+    assert _reference(plain, str(wav)) == (str(wav), 44100)
+    assert _reference(keeps, str(wav)) == str(wav)
+    assert _reference(plain, str(tmp_path / "no.wav")) == str(tmp_path / "no.wav")
