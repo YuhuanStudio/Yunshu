@@ -247,7 +247,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
 - An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
 - LoRA and ControlNet files are looked for in the models directory and beside the model, not in a `models` folder under the working directory.
-- A chat beside a 2048 px Qwen-Image picture stops for under a second (10 s before), and the picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
+- A chat beside a 2048 px picture keeps answering. Longest stop on an idle M5 Max: 0.7 s beside Qwen-Image-2.1-Turbo (10 s before; the picture takes 93 s), 1.6 s beside Z-Image-Turbo (42 s). A Qwen picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
 - Z-Image ControlNet keeps the scene of the prompt at the strengths the model card names: the hints of the branch's refiner blocks now reach the main transformer too, as in the original; before, the background went flat grey. `control_scale` defaults to 0.9.
 - A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
 
