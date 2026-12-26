@@ -386,7 +386,7 @@ def test_manager_stats_count_only_restores_the_coordinator_accepts(monkeypatch):
     key = _sequence_hash(tuple(ids[:113]), 0, m.block_size)
     m._span_plans[key] = (17,)  # a different earlier split: the checks refuse it
     # skip the metadata pre-check so the refusal happens after the restore
-    monkeypatch.setattr(m, "probe_exact_length", lambda *a: 0)
+    monkeypatch.setattr(m, "probe_exact_length", lambda *a, **k: 0)
     args = dict(extra_hash=0, safe_lookup_min=0, suffix_is_text_only=lambda n: True)
     assert c.lookup(ids, **args) is None
     assert m.tier_hits["ram"] == 0
@@ -407,7 +407,7 @@ def test_refused_restore_takes_back_every_hit_counter(monkeypatch):
     m.store_exact_cache(ids[:113], _cache(113))
     key = _sequence_hash(tuple(ids[:113]), 0, m.block_size)
     m._span_plans[key] = (17,)  # a different earlier split: the checks refuse it
-    monkeypatch.setattr(m, "probe_exact_length", lambda *a: 0)
+    monkeypatch.setattr(m, "probe_exact_length", lambda *a, **k: 0)
     before = (m.stats.hits, m.stats.exact_hits, m.stats.matched_tokens)
     entry_hits = dict(m._entry_hits)
     observed = dict(m.observation.hits)
