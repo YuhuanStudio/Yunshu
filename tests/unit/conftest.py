@@ -49,15 +49,17 @@ from m5_gpu_gate import inside_gpuq, m5_gpu_run_here  # noqa: E402
 
 from tests.support import slow_dump  # noqa: E402
 from tests.support.gateway_registry import gateway_registry  # noqa: E402,F401
-from tests.support.leftovers import Watch  # noqa: E402
+from tests.support.leftovers import PRODUCT, Watch, is_fake_or_hook  # noqa: E402
 
 _UPSTREAM_WATCH = Watch()
+_PRODUCT_WATCH = Watch(names=PRODUCT.__contains__, fake=is_fake_or_hook)
 
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_setup(item):
     """Baseline before the test's first fixture (modules imported since the last test are added, unjudged)."""
     _UPSTREAM_WATCH.check(None)
+    _PRODUCT_WATCH.check(None)
     return (yield)
 
 
@@ -239,9 +241,10 @@ def pytest_runtest_teardown(item, nextitem):
             f"{item.nodeid} left gateway module attributes replaced (use monkeypatch): {', '.join(leaked)}"
         )
     _UPSTREAM_WATCH.check(item.nodeid)
+    _PRODUCT_WATCH.check(item.nodeid)
     # judged at the end of a file: a module fixture may hold a stand-in for its whole module
     if nextitem is None or nextitem.path != item.path:
-        problems += _UPSTREAM_WATCH.take_fakes()
+        problems += _UPSTREAM_WATCH.take_fakes() + _PRODUCT_WATCH.take_fakes()
     assert not problems, "; ".join(problems)
     return result
 

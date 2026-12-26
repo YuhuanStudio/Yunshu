@@ -448,7 +448,10 @@ def test_generic_prefill_capture_records_layer_major_spans_started_before_the_fi
     row = SimpleNamespace(cache=[SimpleNamespace(offset=0)])
     events = []
     monkeypatch.setattr(
-        gen, "_call", lambda lm, row, tokens, **kw: mx.zeros((1, tokens.shape[1], 8))
+        gen,
+        "_call",
+        # as many logits as the largest id: a shorter row was read out of bounds and ended the process now and then
+        lambda lm, row, tokens, **kw: mx.zeros((1, tokens.shape[1], 64)),
     )
     monkeypatch.setattr(
         rd.RoundDriver, "_prefill_step", lambda self, *a, **k: list(events)

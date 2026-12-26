@@ -96,6 +96,7 @@ EVERY_PATH = (
     "n-chunk",
     "n-hc",
     "n-gdn",
+    "n-qsa",
 )  # captured on the long cache servers too
 ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-eps", "c-eps=1e-3", {}),
@@ -255,6 +256,8 @@ def _argv(
     ]
     if ctx.level != "change" and server != "ref":
         argv += ["--level", ctx.level]
+    if server == "D" and not ctx.older_ref:
+        argv += ["--texts"]
     if spec.arm.python:
         argv += ["--python", spec.arm.python]
     for k, v in sorted(spec.env.items()):
@@ -960,11 +963,13 @@ def check_noise(
         )
         for n in neutral
     }
-    long = quality_texts.JUDGED
     if texts:
         for name, paths_ in per.items():
-            paths_[long] = quality_texts.compare(ref, dirs, name, paths_.get(long))
-            print("\n".join([f"[{name}]", *quality_texts.lines(paths_[long], qrule)]))
+            print(f"[{name}]")
+            for p in quality_texts.judged(dirs, name):
+                # an arm that kept its checkpoints at other places is compared on what both computed
+                paths_[p] = quality_texts.compare(ref, dirs, name, paths_.get(p), p, shared=p != quality_texts.JUDGED)  # fmt: skip
+                print("\n".join(quality_texts.lines(paths_[p], qrule, p)))
     # n-ulp changes one unit in 1/64 of the unpacked weights: another model, a little further from this checkpoint's exact result, not other arithmetic on the
     # same one. It is a small real loss, so whether the rule refuses it says how sensitive the rule is, not whether it is right
     lossy = {n: per.pop(n) for n in list(per) if n.startswith("n-ulp")}
@@ -973,7 +978,7 @@ def check_noise(
         corpus=ctx.corpus_sha,
         base=base.arm.key,
         changed_weights=qrule.noise_check(lossy)["arms"] if lossy else {},
-        plan=ctx.plan_sha,
+        plan=ctx.ref_plan or ctx.plan_sha,  # the same at every capture level
         at=time.strftime("%Y-%m-%d %H:%M:%S"),
         **qrule.noise_check(per),
     )
@@ -1081,6 +1086,8 @@ def judge_candidate(
         if noise.is_file()
         else dict(ok=False, failed=[never])
     )
+    if noise.is_file() and checked.get("plan") != (ctx.ref_plan or ctx.plan_sha):
+        checked = dict(ok=False, failed=[f"its noise check asked other requests (plan {checked.get('plan')}): run `--calibrate` again"])  # fmt: skip
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
     per: dict = {}
@@ -1096,12 +1103,12 @@ def judge_candidate(
             continue
         try:
             cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
+            if texts and p in quality_texts.judged(dirs, "cand"):
+                cmp = quality_texts.compare(ref, dirs, "cand", cmp, p)
         except qjudge.RecordError as exc:  # it scored other positions: that path has no verdict, the others have
             per[p] = dict(verdict="INCONCLUSIVE", reason=str(exc))
             continue
         pairs[p] = (sb, sc)
-        if texts and p == quality_texts.JUDGED:
-            cmp = quality_texts.compare(ref, dirs, "cand", cmp)
         j = qrule.judge(cmp, p, ctx.level)
         why = engaged(p, eng_c) or engaged(p, eng_b)
         if why and j.verdict != "FAIL":
@@ -1114,7 +1121,8 @@ def judge_candidate(
             verdict=j.verdict, cmp=together, reason=j.reason, judged=j.doc()
         )
     # every path captured and every recorded field the same: no knowledge of noise is needed to say so (H133 K3)
-    identical = all("cmp" in r and r["cmp"]["identical"] and r["verdict"] == "PASS" for r in per.values())  # fmt: skip
+    moved = {p for p, r in per.items() if not ("cmp" in r and r["cmp"]["identical"] and r["verdict"] == "PASS")}  # fmt: skip
+    identical = not moved
     reasons = []
     brief: dict = {}
     brief_per: dict = {}
@@ -1166,10 +1174,10 @@ def judge_candidate(
     if ctx.level == "release":
         reasons += by_hand
         per |= brief_per
-    if not checked["ok"] and not identical:
+    if unsure := qrule.unreliable(checked, moved):
         reasons.append(
-            "the verdict rule does not hold on this model: "
-            + "; ".join(checked["failed"] or ["no neutral arm perturbs it"])
+            "the verdict rule does not hold on this model where the candidate moves it: "
+            + "; ".join(unsure)
         )
     controls = qrule.positive_controls(ref, dirs["base"], boot=a.boot)
     if texts:
@@ -1239,9 +1247,9 @@ def judge_candidate(
         overall = "INCONCLUSIVE"
     report(a, ctx, per | brief_per, overall, eng_c, controls, qrule)
     print("\n".join(rows_spread(ctx, ref, base, dirs, per.get("rows"), qjudge)))
-    if texts and "cmp" in per[quality_texts.JUDGED]:
-        cmp = per[quality_texts.JUDGED]["cmp"]
-        print("\n".join(quality_texts.lines(cmp, qrule)))
+    for p in quality_texts.judged(dirs, "cand") if texts else ():
+        if "cmp" in per[p]:
+            print("\n".join(quality_texts.lines(per[p]["cmp"], qrule, p)))
     print(
         anchor
         if isinstance(anchor, str)

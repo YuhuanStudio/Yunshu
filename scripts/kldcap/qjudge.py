@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from . import metrics, qstats
-from .qplan import DOMAINS, PATHS, STEPS, ref_wid  # noqa: F401  (PATHS: re-exported for the orchestrator)
+from .qplan import DOMAINS, PATHS, STEPS, TEXT_IDS, ref_wid  # noqa: F401  (PATHS: re-exported for the orchestrator)
 
 NAN = float("nan")
 
@@ -89,6 +89,8 @@ def check_whole(
                 len(pos) < STEPS[DECODES[path]] or ("@" not in wid and last != n - 2)
             ):
                 why = f"holds {len(pos)} steps up to {last} of {n - 2}"
+            elif wid.startswith(TEXT_IDS):
+                why = None if last == n - 1 else f"ends at {last}, its text at {n - 1}"
             elif path.endswith("prefill") and (
                 wid not in after or int(after[wid]["pos"].min()) != last + 1
             ):
@@ -244,11 +246,17 @@ def compare_scores(
     return out
 
 
+def windows_of(directory: Path, variant: str, path: str) -> dict[str, dict]:
+    """The records of the main corpus' windows on ``path``: the long texts beside them are judged by text (``qlong``)."""
+    recs = load_path(directory, variant, path)
+    return {w: r for w, r in recs.items() if not w.startswith(TEXT_IDS)}
+
+
 def arm_scores(
     ref, directory: Path, variant: str, path: str, inherit: Path | None = None
 ) -> qstats.ArmScores | None:
     """One arm's scores on ``path``; an arm without records of a path inherits ``inherit``'s (an arm declared equal to the base there)."""
-    recs = load_path(directory, variant, path)
+    recs = windows_of(directory, variant, path)
     if not recs and inherit is not None:
-        recs = load_path(inherit, "id", path)
+        recs = windows_of(inherit, "id", path)
     return scores(ref, recs) if recs else None

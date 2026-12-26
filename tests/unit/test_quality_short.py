@@ -544,10 +544,12 @@ def _tokens(groups):
 def test_the_release_level_scores_more_decode_tokens_and_leaves_the_plan_alone():
     rows, tok = _windows(), Bytes()
     steps, domains = dict(qplan.STEPS), dict(qplan.PER_DOMAIN)
-    for kind, least in (("plain", 19000), ("apc", 9000), ("spec", 7000), ("long", 6000), ("apclong", 6000)):  # fmt: skip
+    for kind, least in (("plain", 19000), ("apc", 9000), ("long", 6000), ("apclong", 6000)):  # fmt: skip
         small = _tokens(qlevel.build(tok, rows, kind))
         assert small == _tokens(qplan.build(tok, rows, kind))
         assert _tokens(qlevel.build(tok, rows, kind, "release")) >= least > small
+    # ``spec`` takes every short window at both levels
+    assert _tokens(qlevel.build(tok, rows, "spec", "release")) == _tokens(qplan.build(tok, rows, "spec"))  # fmt: skip
     assert (steps, domains) == (qplan.STEPS, qplan.PER_DOMAIN)
     with pytest.raises(ValueError, match="no capture level"):
         qlevel.build(tok, rows, "plain", "huge")

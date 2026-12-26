@@ -57,7 +57,8 @@ APC_LONG = (
 )  # APC cells over the long windows: the restored prefix is past the shared-prefix threshold
 MIN_RESTORED = 4096  # a long-cell restore below this shares nothing (the family's two-segment threshold)
 ROWS = 4  # rows of one concurrent set
-PER_DOMAIN = {"plain": 7, "rows": 4, "chunk": 3, "spec": 3, "apc": 3}
+# seven of each kind on every path (2026-12-26): with three, one kind of text decided ``chunk`` and a sound arm failed it
+PER_DOMAIN = {"plain": 7, "rows": 7, "chunk": 7, "spec": 7, "apc": 7}
 CHUNK_VARIANT = 512  # prefill chunk of the ``chunk`` path (the served default is 2048)
 SPEC_WIDTHS = (
     2,
@@ -73,6 +74,7 @@ GROUPS = {
     "D": ("apclong",),
     "E": ("apcssd",),
 }  # one server (one gpuq job) per group; APC is a server setting
+TEXT_IDS = "text-"  # the long texts (``qlong``) on a path of the long windows
 PATHS = (
     "prefill",
     "decode",

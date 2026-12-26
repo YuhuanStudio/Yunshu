@@ -11,6 +11,9 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.kldcap import capture, metrics  # noqa: E402
 
+# the captures run on Metal; MLX's CPU sort keeps another order (10 of 14 cases differ there)
+pytestmark = pytest.mark.skipif(not mx.metal.is_available(), reason="needs Metal")
+
 V = 248320  # Qwen3.5 / Flash-Next vocabulary: not a multiple of the group (padding path)
 
 

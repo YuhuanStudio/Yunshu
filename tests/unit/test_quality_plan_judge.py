@@ -56,7 +56,7 @@ def test_plain_requests_prefill_a_prefix_and_force_the_true_continuation():
 
 def test_rows_sets_hold_one_window_of_every_domain_and_do_not_record_prefill():
     groups = qplan.build(FakeTok(), _rows(), "rows")
-    assert len(groups) == 4 and all(g.concurrent and len(g.reqs) == 4 for g in groups)
+    assert len(groups) == 7 and all(g.concurrent and len(g.reqs) == 4 for g in groups)
     assert [r.wid.split("-")[0] for r in groups[0].reqs] == list(qplan.DOMAINS)
     assert not any(r.record_prefill for g in groups for r in g.reqs)
 
@@ -101,7 +101,7 @@ def test_the_long_spec_cell_passes_the_start_of_the_sparse_verify_and_takes_back
 def test_chunk_requests_name_their_chunk_and_long_windows_are_the_long_group():
     c = qplan.build(FakeTok(), _rows(), "chunk")
     assert (
-        len(c) == 12
+        len(c) == 28
         and c[0].reqs[0].chunk == qplan.CHUNK_VARIANT
         and c[0].reqs[0].forced == []
     )
