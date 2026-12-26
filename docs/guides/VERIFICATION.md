@@ -1007,6 +1007,7 @@ path is still the error times 1.6 and the margin.
 
 It starts from the environment launchd gives the installed server (`yunshu_cli.service.launch_env`), not from that of the shell or the tool. Every `YUNSHU_*`, `MLX_*`, `METAL_*`, `MTL_*` and `AGX_*` variable the server has once a prompt
 has run is written to `_env.json` beside the records, and arms whose servers had other values are refused unless an arm asks for the value by name. The same goes for the place of Qwen4's n-gram table.
+A server that is started twice with settings of its own (J of the hand-over suite) has one record for each part (`_env.json`, `_env.1.json`), and each part is compared with the same part of the base. The short, busy and hand-over suites are compared like the main captures.
 
 **Captures before this are void as production's arithmetic.** From 2026-12-24 09:43 to 2026-12-25 (short, busy and handover captures from 12-23 14:02) every capture server ran with `MLX_ENABLE_TF32=0`. The exact teacher needs that; the tool
 imported the teacher's module and handed its own environment on. The arms compared with each other had the same value, so what was equal is equal, but the numbers in this chapter marked with those dates (neutral arms, planted losses, caps, the

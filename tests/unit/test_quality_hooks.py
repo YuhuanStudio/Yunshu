@@ -6,6 +6,7 @@ from pathlib import Path
 
 import mlx.core as mx
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
@@ -153,8 +154,6 @@ def test_an_ulp_flip_changes_a_few_entries_by_one_unit_in_the_last_place():
 
 def test_the_teacher_is_float32_everywhere_and_scores_like_one_forward(monkeypatch):
     """Every parameter and layer output is float32; a prompt in two spans and the nudged input are runs of the same window."""
-    import pytest
-
     pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
     monkeypatch.setenv(
         "MLX_ENABLE_TF32", "0"
@@ -295,3 +294,45 @@ def test_the_two_neutral_arms_change_the_cut_and_the_kernel_and_nothing_else(tmp
     plan(512)  # the path that has a width of its own keeps it
     step(driver)
     assert seen == [2048, 1024, 512]
+
+
+def test_each_part_of_a_server_keeps_its_own_switches(tmp_path, monkeypatch):
+    """12-26: server J is started twice with other settings on purpose; the second start was refused by the record of the first."""
+
+    def serve(part, value):
+        monkeypatch.setenv("QG_PART", part)
+        monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", value)
+        monkeypatch.setenv("MLX_SOME_TOKEN", "hidden")
+        rec = qhooks.Recorder(tmp_path, ("id",))
+        rec.plan = _plan(tmp_path, [], group="handseed")  # a seed writes no record
+        rec.prefill_segment([1], 0, None, None)
+
+    serve("0", "0.1")
+    serve("1", "8")
+    kept = [json.loads((tmp_path / f).read_text()) for f in ("_env.json", "_env.1.json")]  # fmt: skip
+    assert [k["YUNSHU_APC_MEMORY_GB"] for k in kept] == ["0.1", "8"]
+    assert not any("MLX_SOME_TOKEN" in k for k in kept)
+    (tmp_path / "_env.1.json").write_text(json.dumps(kept[1] | {"gpuq_device": "m5"}))
+    serve("0", "0.1")  # another shard of the same part
+    serve("1", "8")
+    with pytest.raises(RuntimeError, match=r"part 1 .*YUNSHU_APC_MEMORY_GB=4 \(8\)"):
+        serve("1", "4")
+
+
+def test_a_failed_request_brings_the_last_lines_of_the_server(tmp_path, monkeypatch):
+    from types import SimpleNamespace as N
+
+    from kldcap import qrun
+
+    def refuse(*a):
+        raise RuntimeError("/v1/completions 500")
+
+    monkeypatch.setattr(qrun, "ask", refuse)
+    monkeypatch.setattr(qrun, "outputs", lambda *a: [])
+    monkeypatch.setattr(qrun.qbusy, "given_up", lambda g: None)
+    group = N(name="plain", concurrent=False, doc=dict, reqs=[N(wid="w", text="", max_tokens=1)])  # fmt: skip
+    srv = N(url="", model_id="", tail=lambda: "EngineStreamError: other switches")
+    with pytest.raises(
+        RuntimeError, match="(?s)w: /v1/completions 500.*other switches"
+    ):
+        qrun.run_group(srv, tmp_path, group, ["id"], [])
