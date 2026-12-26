@@ -85,19 +85,48 @@ def test_the_turns_of_other_rows_are_a_stage_of_their_own(monkeypatch):
     assert got["other"] == 0.0, got
 
 
-def test_the_driver_charges_every_part_of_submit():
-    """A part nobody marks would silently vanish from ``submit``: the marks are what the line reads."""
-    import inspect
+def test_the_driver_charges_every_part_of_submit(monkeypatch):
+    """A part nobody marks would silently vanish from ``submit``: a real prefill on the CPU marks them all."""
+    pytest.importorskip("mlx.core")
+    from tests.support.round_driver_dense_support import make, mx, tiny_dense
+    from tests.support.round_driver_textlm_support import prompt, request
 
-    from yunshu_engine.round_driver import driver
+    parts, stages, gaps = set(), set(), []
+    real = fn_ttft.Timer
 
-    src = inspect.getsource(driver.RoundDriver._prefill_step)
-    for name in fn_ttft.SUBMIT_PARTS:
-        assert f'mark_part("{name}")' in src, name
+    class Spy(real):
+        def mark_part(self, name):
+            parts.add(name)
+            super().mark_part(name)
+
+        def mark(self, stage):
+            stages.add(stage)
+            super().mark(stage)
+
+        def note_gap(self, began):
+            gaps.append(super().note_gap(began))
+            return gaps[-1]
+
+    monkeypatch.setattr(fn_ttft, "Timer", Spy)
+    before = mx.default_device()
+    mx.set_default_device(mx.cpu)
+    try:
+        adapter = tiny_dense()
+        d = make(adapter, True)
+        d.add(request(adapter, prompt(20), n=40))
+        for _ in range(3):
+            d.step()
+        # beside a decoding row a prompt is read in steps of ``chunk`` tokens
+        d.add(request(adapter, prompt(200), n=2))
+        for _ in range(60):
+            d.step()
+    finally:
+        mx.set_default_device(before)
+    assert parts == set(fn_ttft.SUBMIT_PARTS)
     # ``submit`` is the sum of its parts: marking it too would count the span twice
-    assert 'mark("submit")' not in src
+    assert stages <= set(fn_ttft.STAGES)
     # and the turns of other rows are charged from the row timer, not left in ``other``
-    assert "note_gap(" in src
+    assert gaps, "no row was prefilled in more than one step: the test proves nothing"
 
 
 def test_a_line_keeps_its_shape(monkeypatch):
