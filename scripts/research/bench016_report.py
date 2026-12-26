@@ -12,6 +12,8 @@ from types import SimpleNamespace
 
 from scripts.research import bench016 as b
 
+from yunshu_verify.copied import aggregate, display
+
 DEPTHS = (32768, 65536, 131072)
 METRICS = (
     "cold_ttft_s",
@@ -46,7 +48,7 @@ def metrics(rows: list[dict]) -> dict:
         if key != "cached_tokens" or v is not None
     ):
         raise ValueError("missing or invalid metric")
-    return values
+    return {**values, **aggregate([phases["cold"]])}
 
 
 def summarize(samples: dict[int, dict]) -> dict:
@@ -54,6 +56,7 @@ def summarize(samples: dict[int, dict]) -> dict:
     if set(samples) != {0, 1, 2}:
         return {"status": "incomplete", "reps": sorted(samples)}
     return {
+        **aggregate(list(samples.values())),
         "status": "qualified",
         "reps": sorted(samples),
         "metrics": {
@@ -142,8 +145,8 @@ def markdown(report: dict) -> str:
         "Incomplete cells are not standings. Code prompt; cold decode at depth; median [min,max].",
         "Different checkpoints remain different-weight observations; no overall winner is inferred.",
         "",
-        "| Depth | Engine | Reps | Cold TTFT s | Decode tok/s | Warm TTFT s | Follow-up TTFT s | Cached tokens | Peak GiB |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Depth | Engine | Reps | Cold TTFT s | Decode tok/s | Warm TTFT s | Follow-up TTFT s | Cached tokens | Peak GiB | copied |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for cell in report["cells"]:
         vals = (
@@ -159,7 +162,7 @@ def markdown(report: dict) -> str:
         lines.append(
             f"| {cell['depth']} | {cell['engine']} | {len(cell['reps'])}/3 | "
             + " | ".join(vals)
-            + " |"
+            + f" | {display(cell)} |"
         )
     return "\n".join(lines) + "\n"
 

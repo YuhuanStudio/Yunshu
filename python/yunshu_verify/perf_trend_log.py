@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from . import REPO_ROOT, paths
+from .copied import display
 
 DECIDED = ("PASS", "FAIL")
 PERF_STAGES = ("speed", "speed_long", "speed_ttft_long", "gspec_speed", "conc")
@@ -137,8 +138,8 @@ def entry(v: dict, merged: str = "") -> str:
         f"yv `{v['run_id']}` (run overall {v['overall']}): {commits}, suite {v.get('suite', '?')}"
         + (f", {v['rounds']} rounds." if v.get("rounds") else "."),
         "",
-        "| stage | cell | base | cand | delta | noise / CI | cell verdict |",
-        "|---|---|---|---|---|---|---|",
+        "| stage | cell | base | cand | delta | noise / CI | copied | cell verdict |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     quiet = []
     for s, cells in stages:
@@ -152,7 +153,7 @@ def entry(v: dict, merged: str = "") -> str:
         for c in shown:
             lines.append(
                 f"| {s['name']} | {c.get('metric', '?')} | {_num(c['base_median'])} | {_num(c['cand_median'])} | "
-                f"{c['delta_pct']:+.1f}% | {_noise(c)} | {c['verdict']} |"
+                f"{c['delta_pct']:+.1f}% | {_noise(c)} | {display(c)} | {c['verdict']} |"
             )
         if rest:
             top = max(rest, key=lambda c: abs(c["delta_pct"]))

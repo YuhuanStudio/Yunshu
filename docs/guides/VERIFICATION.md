@@ -10,6 +10,8 @@ new system covers it. The earlier `yv` tool (`scripts/dev/yv`) is deleted: its A
 [Probe scripts that run directly](#probe-scripts-that-run-directly) or are dropped. `python/yunshu_verify/yv_retired.toml`
 says where every old stage went. This guide describes only what exists today.
 
+Decode speed results report `copied`, the share of reply tokens in matching runs of at least eight tokens from the prompt or an earlier reply; exact captured IDs take precedence, local retokenization is labelled `approximate (retokenized)`, and missing IDs and tokenizer evidence say `not known`. New short-instruction code, prose and Chinese prompts request at least 300 tokens alongside the historical prompts, with copied shares reported separately and all verdict rules unchanged.
+
 ## The idea
 
 1. **A manifest generated from the code.** Everything that must be verified is read from the code's own registries,
