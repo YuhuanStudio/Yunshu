@@ -161,6 +161,22 @@ def _generator_of(model: Any):
     return model.generate
 
 
+def _reference(model: Any, ref: Any) -> Any:
+    """The reference recording as ``model.generate`` takes it: mlx-audio's own rule (``generate_audio``). A model
+    that reads the file itself gets the path, every other one the samples (S2 Pro fails on a path)."""
+    if (
+        not isinstance(ref, str)
+        or getattr(model, "preserve_ref_audio_path", False) is True
+    ):
+        return ref
+    if not _os.path.exists(ref):
+        return ref
+    from mlx_audio.utils import load_audio
+
+    spark = getattr(model, "model_type", None) == "spark"
+    return load_audio(ref, sample_rate=model.sample_rate, volume_normalize=spark)
+
+
 def _traits(model: Any) -> SpeechTraits:
     kind = getattr(getattr(model, "config", None), "model_type", None)
     module = type(model).__module__
@@ -271,7 +287,8 @@ class TTSEngine(ModalityEngine):
     def takes_default_instruct(self) -> bool:
         """False for a model that rejects a voice description (Drama-3 takes delivery cues inside the text), so
         a route must not make one up for it."""
-        return _traits(self._model).instruct
+        traits = _traits(self._model)
+        return traits.instruct and traits.default_instruct
 
     @property
     def has_named_voices(self) -> bool:
@@ -435,7 +452,12 @@ class TTSEngine(ModalityEngine):
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs and traits.instruct:
+        elif (
+            has_instruct_param
+            and "instruct" not in gen_kwargs
+            and traits.instruct
+            and traits.default_instruct
+        ):
             # VoiceDesign models require instruct — provide sensible default
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
         if speed != 1.0 and "speed" in gen_params and traits.native_speed:
@@ -469,7 +491,7 @@ class TTSEngine(ModalityEngine):
         _ref_tmp: str | None = None
         if "ref_audio" in gen_kwargs and gen_kwargs["ref_audio"]:
             resolved, _ref_tmp = materialize_ref_audio(gen_kwargs["ref_audio"])
-            gen_kwargs["ref_audio"] = resolved
+            gen_kwargs["ref_audio"] = _reference(model, resolved)
 
         from . import settings as _settings
 
@@ -609,7 +631,12 @@ class TTSEngine(ModalityEngine):
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs and traits.instruct:
+        elif (
+            has_instruct_param
+            and "instruct" not in gen_kwargs
+            and traits.instruct
+            and traits.default_instruct
+        ):
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
         if speed != 1.0 and "speed" in gen_params and traits.native_speed:
             gen_kwargs["speed"] = speed
@@ -650,7 +677,7 @@ class TTSEngine(ModalityEngine):
         _ref_tmp: str | None = None
         if "ref_audio" in gen_kwargs and gen_kwargs["ref_audio"]:
             resolved, _ref_tmp = materialize_ref_audio(gen_kwargs["ref_audio"])
-            gen_kwargs["ref_audio"] = resolved
+            gen_kwargs["ref_audio"] = _reference(model, resolved)
 
         sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
         # One chunk per executor task: the GPU thread never waits for the client. Between chunks

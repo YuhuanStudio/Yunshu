@@ -105,7 +105,10 @@ def main():
                 if not clips:
                     for text in TURNS:
                         body = {"model": args.tts.name, "input": text}
-                        r = client.post(f"{srv.url}/v1/audio/speech", json=body)
+                        r = client.post(
+                            f"{srv.url}/v1/audio/speech",
+                            json={**body, "response_format": "wav"},
+                        )
                         r.raise_for_status()
                         clips.append(as_bytes(pcm24(r.content)))
             with connect(
