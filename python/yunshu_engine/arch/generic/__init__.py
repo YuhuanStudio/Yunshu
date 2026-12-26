@@ -19,6 +19,9 @@ MANIFEST: dict[F, Support] = {
     F.SPLIT_INVARIANT_PREFILL: no(
         "the generic layer runs the model's own stock prefill: the split (padding to the stock floor) was measured and deleted, its warm TTFT cost was too high"
     ),
+    F.CUTS_CHANGE_NO_BIT: no(
+        "the model's own forward: its matmul picks a kernel by the row count"
+    ),
     F.REPLAY_SLOTS: no("no replay capture for upstream caches"),
     F.SLOT_DECODE: no(
         "rows keep their caches until a second row merges into a batch cache"
