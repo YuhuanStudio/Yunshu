@@ -2802,6 +2802,10 @@ class BatchRunner(SliceHost):
             return False
         try:
             running = [j for j in active if not j.terminal]
+            if job.mem_est and getattr(job, "mem_rev", 0) != getattr(gate, "rev", 0):
+                # measured since this request was estimated: judge it on the new figures
+                job.mem_est = job.adopt_saved = job.adopted_tokens = 0
+            job.mem_rev = getattr(gate, "rev", 0)
             if job.mem_est == 0:
                 job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
                 if len(job.ids) >= 8192:
@@ -2904,6 +2908,12 @@ class BatchRunner(SliceHost):
             )
             fallbacks.record("memory_gate_failed", repr(exc))
             return False
+        if (
+            not decision.admit
+            and (getattr(gate, "unmeasured", False) or getattr(gate, "one_pass", False))
+            and getattr(gate, "probe_wanted", None) is not None
+        ):
+            gate.probe_wanted.set()  # held or refused on an unfinished measurement: the next pass runs now
         if decision.refuse:
             from .memory_admission import (
                 MemoryAdmissionError,
@@ -2917,9 +2927,7 @@ class BatchRunner(SliceHost):
             if getattr(decision, "busy", False):
                 raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
             if getattr(gate, "unmeasured", False):
-                # the bound is generous, not a measurement: ask for the probe and say "later", never "too long"
-                if gate.probe_wanted is not None:
-                    gate.probe_wanted.set()
+                # the bound is generous, not a measurement: say "later", never "too long" (the probe is asked above)
                 raise MemoryBusyError(
                     f"this model was not measured yet ({decision.detail}); retry in {self.ledger.RETRY_AFTER_S} s",
                     self.ledger.RETRY_AFTER_S,

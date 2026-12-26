@@ -148,7 +148,8 @@ def _reading_engine(tmp_path, monkeypatch, files):
 
 def test_a_stop_during_the_last_file_keeps_nothing(tmp_path, monkeypatch):
     eng = _reading_engine(tmp_path, monkeypatch, 1)
-    eng.prefetch_weights(lambda n: eng._reading_stop.set())
+    with pytest.raises(RuntimeError, match="cancelled"):
+        eng.prefetch_weights(lambda n: eng._reading_stop.set())
     assert eng._prefetched is None  # the last file: nothing is kept
 
 
@@ -213,3 +214,15 @@ def test_cancel_and_shutdown_tell_the_running_load():
     manager._entries = {"x": entry}
     asyncio.run(manager.shutdown())
     assert load.given_up.is_set()
+
+
+def test_a_load_given_up_before_the_read_reads_no_file_and_keeps_nothing(
+    tmp_path, monkeypatch
+):
+    """H131 P3."""
+    eng = _reading_engine(tmp_path, monkeypatch, 2)
+    eng._reading_stop.set()
+    monkeypatch.setattr(mx, "load", lambda *a, **k: pytest.fail("a file was read"))
+    with pytest.raises(RuntimeError, match="cancelled"):
+        eng.prefetch_weights(None)
+    assert eng._prefetched is None

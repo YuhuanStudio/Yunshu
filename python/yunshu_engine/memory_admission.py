@@ -331,6 +331,15 @@ def activation_bytes_per_token(config: dict) -> int:
     return int(tc.get("hidden_size") or 0) * 2 * ACT_EXPANSION
 
 
+def one_pass_share(context: int) -> float:
+    """What one probe pass is raised by until a second: the spread of the whole workspace between passes (99th
+    percentile against the median) over about 5,000 stored probes of five cache sizes was 1 to 15 % at 32,768 context
+    tokens, where it is measured, 12 to 49 % at 60,000 and up to 2 times at 160,000 (review H131, 2026-12-26)."""
+    if context <= 32768:
+        return 1.15
+    return 1.5 if context <= 65536 else 2.0
+
+
 def unmeasured_workspace(config: dict) -> tuple[int, int]:
     """``(fixed, per context token)`` bytes a full prefill chunk is taken to need before the model was probed (a load
     beside running replies measures when idle). Well above what probes read: 2.3 GB fixed and 18 KB per context token
@@ -905,6 +914,10 @@ class MemoryGate(HostAdmission):
         self.workspace_bound: tuple[int, int] | None = None
         # a load beside running replies: judged on a generous bound until probed (never "prompt too long")
         self.unmeasured = False
+        self.one_pass = (
+            False  # measured once: the workspace carries a margin (``one_pass_share``)
+        )
+        self.rev = 0  # counts the measurements applied to this gate
         self.probe_wanted: threading.Event | None = (
             None  # set when the bound refuses: probe now
         )
@@ -1012,7 +1025,8 @@ class MemoryGate(HostAdmission):
                 )
             else:
                 scaled = per_ctx * ctx
-            return int(chunk / PREFILL_STEP * (fixed + scaled))
+            total = int(chunk / PREFILL_STEP * (fixed + scaled))
+            return int(total * one_pass_share(ctx)) if self.one_pass else total
         return (
             chunk * self.act_per_token + chunk * max(0, context) * self.attn_heads * 2
         )

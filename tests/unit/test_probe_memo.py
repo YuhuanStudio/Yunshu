@@ -249,7 +249,7 @@ def test_a_first_pass_that_measured_is_used_when_the_second_did_not(
     results = iter([((65536, 0, 0), (1000, 2)), (None, None)])
     monkeypatch.setattr(eng, "_probe_memory", lambda *a: next(results))
     eng._probe_and_apply(runner, lambda: False)
-    assert not gate.unmeasured and gate.workspace == (1000, 5)  # one pass, raised
+    assert not gate.unmeasured and gate.workspace == (1000, 2) and gate.one_pass
 
 
 def test_a_read_that_starts_between_the_passes_of_an_idle_probe_keeps_it_pending(
@@ -357,10 +357,9 @@ def test_a_server_that_is_never_quiet_is_refused_once_and_then_judged(
             gate.probe_wanted.set()
             eng._probe_and_apply(runner, lambda: not gate.probe_wanted.is_set())
     assert len(passes) == 1 and not gate.unmeasured
-    assert gate.workspace == (
-        1000,
-        5,
-    )  # one pass only: raised by the spread between passes (B-615)
+    assert (
+        gate.workspace == (1000, 2) and gate.one_pass
+    )  # one pass: the total carries a margin (H131)
     assert eng._probe_pending is not None  # the second pass still to come
 
 
@@ -384,3 +383,78 @@ def test_a_read_that_lasts_is_no_spin_on_the_mlx_thread(tmp_path, monkeypatch):
 
     asyncio.run(run())
     assert 1 <= len(tries) <= 0.5 / 0.05 + 2
+
+
+def test_one_pass_raises_the_total_by_the_share_of_the_context():
+    from yunshu_engine.memory_admission import MemoryGate, one_pass_share
+
+    assert (one_pass_share(2000), one_pass_share(60000), one_pass_share(100000)) == (
+        1.15,
+        1.5,
+        2.0,
+    )
+    gate = MemoryGate.__new__(MemoryGate)
+    gate.workspace, gate.workspace_bound, gate.one_pass = (1 << 30, 1000), None, False
+    plain = gate.chunk_workspace(2048, 2000)
+    gate.one_pass = True
+    assert gate.chunk_workspace(2048, 2000) == int(plain * 1.15)
+
+
+def _wait(gate, job):
+    from yunshu_engine import batch_runner as br
+
+    runner = br.BatchRunner.__new__(br.BatchRunner)
+    runner.memory_gate = gate
+    return runner, job
+
+
+def test_a_held_request_asks_for_the_next_pass(tmp_path, monkeypatch):
+    """H131: a request the gate does not admit on an unfinished measurement sets "asked"."""
+    from yunshu_engine import batch_runner as br
+
+    for unfinished in ("unmeasured", "one_pass"):
+        gate = SimpleNamespace(
+            unmeasured=unfinished == "unmeasured",
+            one_pass=unfinished == "one_pass",
+            probe_wanted=threading.Event(),
+            holds=0,
+            rev=0,
+            hard_free=lambda: None,
+            estimate=lambda *a: 100,
+            needs_held_release=lambda n: False,
+        )
+        held = SimpleNamespace(
+            admit=False,
+            refuse=False,
+            detail="little headroom",
+            reason="memory",
+            busy=False,
+        )
+        runner = br.BatchRunner.__new__(br.BatchRunner)
+        runner.memory_gate = gate
+        runner.ledger = SimpleNamespace(
+            would_refuse=lambda *a, **k: False,
+            want_idle_models=lambda *a, **k: None,
+            go_for=lambda *a, **k: None,
+        )
+        monkeypatch.setattr(br.BatchRunner, "_judge_job", lambda *a: held)
+        monkeypatch.setattr(br.BatchRunner, "_bill_adoption", lambda self, job: None)
+        monkeypatch.setattr(
+            br.BatchRunner, "_ticket_held_bytes", staticmethod(lambda job, gate: 0)
+        )
+        monkeypatch.setattr(br.BatchRunner, "_decode_follows", lambda self, job: False)
+        job = SimpleNamespace(
+            ids=[1] * 4,
+            max_tokens=4,
+            mem_est=0,
+            mem_held_at=0.0,
+            adopt_saved=0,
+            adopted_tokens=0,
+            priority=0,
+            terminal=False,
+            stats=SimpleNamespace(queue_reason=None, queue_detail=None, extra={}),
+        )
+        assert runner._memory_wait(job, []) is True
+        assert gate.probe_wanted.is_set(), unfinished
+        gate.rev, gate.estimate = 1, lambda *a: 200  # measured meanwhile
+        assert runner._memory_wait(job, []) is True and job.mem_est == 200
