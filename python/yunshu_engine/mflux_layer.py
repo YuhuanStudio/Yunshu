@@ -294,7 +294,7 @@ def apply_adapters(
 
 
 #: above this the VAE decode runs in parts with pauses between them (the same picture: mflux_decode)
-DECODE_IN_PARTS_ABOVE_PIXELS = 1024 * 1024
+DECODE_IN_PARTS_ABOVE_PIXELS = 500_000
 
 
 class _Vae:
@@ -324,9 +324,10 @@ class _Vae:
         return mflux_decode.in_parts(self.real, latents, SLICE_SECONDS, _pause_decode)
 
 
-#: a step longer than about a second is cut between its blocks: above this size the call is not compiled (a compiled
-#: graph hides the blocks)
-SLICE_ABOVE_PIXELS = 1024 * 1024
+#: a step is cut between its blocks above this size, where the call is not compiled (a compiled graph hides the
+#: blocks). 1024 x 1024 is above it: uncut, its steps of 0.9 s held a new chat's first token for up to 2.1 s; cut,
+#: 1.0 s, for a picture 8 % slower (Z-Image-Turbo 8 bit, M5 Max, scripts/research/pic_chat_arrives.py)
+SLICE_ABOVE_PIXELS = 500_000
 #: blocks are evaluated in order; the picture pauses once this much time has passed since it went on
 SLICE_SECONDS = 0.5
 _BLOCK_LISTS = (

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 from yunshu_engine.media_facts import IMAGE_SIDE_MAX, IMAGE_SIDE_MIN, IMAGE_SIDE_STEP
 
@@ -178,7 +178,13 @@ def _picture_stream(
     )
 
 
+_STRENGTH = AliasChoices("denoise_strength", "strength")
+
+
 class ImageGenerateRequest(BaseModel):
+    # a field that is not one of these is a 400 that names it, never a picture drawn without it
+    model_config = ConfigDict(extra="forbid")
+
     prompt: str
     model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
@@ -637,6 +643,9 @@ async def stream_image_generation(req: ImageGenerateRequest, request: Request):
 
 
 class ImageVariationsRequest(BaseModel):
+    # a field that is not one of these is a 400 that names it, never a picture drawn without it
+    model_config = ConfigDict(extra="forbid")
+
     image: str  # base64 encoded image
     model: str = "Z-Image-Turbo-mflux-4bit"
     n: int = Field(default=1, ge=1, le=10)
@@ -646,11 +655,13 @@ class ImageVariationsRequest(BaseModel):
     seed: int | None = None
     negative_prompt: str | None = None
     guidance_scale: float | None = None
+    user: str | None = None  # OpenAI's, unused
     # Variations carry NO prompt, so the source image is the only signal. A high
     # denoise_strength + empty prompt destroys the subject and the unguided
     # denoise produces an unrelated image; keep it low so the subject is varied,
     # not replaced. (Edits use 0.8 because their prompt re-guides the denoise.)
     denoise_strength: float = Field(
+        validation_alias=_STRENGTH,
         default=0.45,
         ge=0.0,
         le=1.0,
@@ -869,6 +880,9 @@ async def create_image_variation(request: Request) -> JSONResponse:
 
 
 class ImageEditsRequest(BaseModel):
+    # a field that is not one of these is a 400 that names it, never a picture drawn without it
+    model_config = ConfigDict(extra="forbid")
+
     image: str  # base64 encoded source image
     prompt: str  # edit instruction
     model: str = "Z-Image-Turbo-mflux-4bit"
@@ -882,6 +896,7 @@ class ImageEditsRequest(BaseModel):
     negative_prompt: str | None = None
     guidance_scale: float | None = None
     denoise_strength: float = Field(
+        validation_alias=_STRENGTH,
         default=0.6,  # diffusers' ZImageImg2ImgPipeline, the recipe of Z-Image-Turbo
         ge=0.0,
         le=1.0,

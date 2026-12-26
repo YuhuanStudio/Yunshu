@@ -19,7 +19,9 @@ from collections.abc import Iterable, Mapping
 # a warning). The old spelling is built from parts on purpose: tool code for pre-rename trees, not a setting of this tree.
 OLD_PREFIX = "YUNSHU_" + "VLM_"
 APC_DISK_OFF = {OLD_PREFIX + "APC_DISK": "0", "YUNSHU_APC_DISK": "0"}
-DROP_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", "YUNSHU_")
+# what changes a server's arithmetic or batching from outside: MLX and the Metal driver read these once, at the first GPU op
+SWITCH_PREFIXES = ("YUNSHU_", "MLX_", "METAL_", "MTL_", "AGX_")
+DROP_PREFIXES = ("ANTHROPIC_", "OPENAI_", "CLAUDE", "CODEX", *SWITCH_PREFIXES)
 
 
 def scrub(
@@ -44,6 +46,26 @@ def scrub(
     )
     env.update({k: str(v) for k, v in (declared or {}).items()})
     return env, home
+
+
+def server_env(home: str, declared: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The environment of a measured server: what launchd gives the installed one (``service.launch_env``), and nothing of the shell or the tool that starts
+    it. ``home``: a directory of the measurement; the state folder lies in it, never where ``YUNSHU_HOME`` of the shell points (the user's settings would be read and the
+    user's folder written). From 12-23 to 12-25 every capture server had ``MLX_ENABLE_TF32=0``, set by an import of this tool, and computed otherwise than production."""
+    from yunshu_cli import service
+
+    own = ("USER", "LOGNAME", "SHELL", "TMPDIR", "LANG")
+    keep = {
+        k: v
+        for k, v in os.environ.items()
+        # gpuq finds what a job left behind by its own variables
+        if k in own or k.startswith("GPUQ_")
+    }
+    env = {**keep, **service.launch_env(), "HF_HUB_OFFLINE": "1", "NO_PROXY": "127.0.0.1"}  # fmt: skip
+    env["HOME"] = home
+    env.pop("YUNSHU_HOME", None)
+    env.update({k: str(v) for k, v in (declared or {}).items()})
+    return env
 
 
 def undeclared(rows: list[dict], declared: Iterable[str] | None = None) -> list[str]:

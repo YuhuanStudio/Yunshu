@@ -52,6 +52,9 @@ class ArmScores:
     text: np.ndarray | None = (
         None  # block of the source text, the same for every path that scores it
     )
+    mark: np.ndarray | None = (
+        None  # one number per token over every recorded field (``qjudge.marks``)
+    )
 
     def __len__(self) -> int:
         return int(self.kld.shape[0])
@@ -61,6 +64,11 @@ class ArmScores:
             np.array_equal(self.kld, other.kld)
             and np.array_equal(self.reg, other.reg)
             and np.array_equal(self.top1, other.top1)
+            and (
+                self.mark is None
+                or other.mark is None
+                or np.array_equal(self.mark, other.mark)
+            )
         )
 
 

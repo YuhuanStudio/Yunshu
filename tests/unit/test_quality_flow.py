@@ -119,6 +119,23 @@ def test_noise_check_and_controls_flow(tmp_path, capsys, monkeypatch):
     assert all(c["identical"] for c in cmp.values())
 
 
+def test_an_arm_that_restores_at_another_place_is_compared_on_what_both_computed(
+    tmp_path, capsys
+):
+    """n-prefill-stock and n-prefill-lanemm on Qwen3.5-9B (12-25) restored 895 tokens where the base restored 832. On any other path other positions are a fault."""
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    dirs = {n: _arm(tmp_path, n, ref, 0.01, i) for i, n in enumerate(("base", "arm"))}
+    for n, start in (("base", 100), ("arm", 164)):
+        _write(dirs[n], "C", "id", "apc_prefill", ref, 0.01, rng, positions=np.arange(start, N - 1))  # fmt: skip
+    got = quality.compare_arms(ref, dirs, "base", "base", "id", "arm", "id", {}, qjudge, 60)  # fmt: skip
+    assert got["apc_prefill"]["tokens"] == len(ref) * (N - 1 - 164)
+    assert "tokens both arms computed" in capsys.readouterr().out
+    _write(dirs["arm"], "A", "id", "prefill", ref, 0.01, rng, positions=np.arange(64, N - 1))  # fmt: skip
+    with pytest.raises(qjudge.RecordError, match="share only"):
+        quality.compare_arms(ref, dirs, "base", "base", "id", "arm", "id", {}, qjudge, 60)  # fmt: skip
+
+
 def test_an_arm_with_changed_weights_is_a_small_loss_and_not_noise(
     tmp_path, capsys, monkeypatch
 ):
@@ -147,6 +164,7 @@ def test_an_arm_with_changed_weights_is_a_small_loss_and_not_noise(
     out = capsys.readouterr().out
     assert code == 0 and doc["ok"], out
     assert "n-ulp1" in doc["changed_weights"] and "n-ulp1" not in doc["arms"]
+    assert "no PASS on 0 of 3 paths" in out  # said for every neutral arm
     assert "SMALL REAL LOSSES" in out and "FAIL on" in out.split("SMALL REAL LOSSES")[1]
     code, doc = check("n-qsa-dense")
     assert code == quality.EXIT["INCONCLUSIVE"] and not doc["ok"]
@@ -328,7 +346,7 @@ def _verdict(tmp_path, monkeypatch, capsys, entered: bool, sees=True, noise=True
     """Two paths, records inside the envelope, a candidate whose engine gained one function; ``entered``: the captures ran it."""
     ref = _ref(np.random.default_rng(5))
     base = _arm(tmp_path, "base", ref, 0.01, 1)
-    cand = _arm(tmp_path, "cand", ref, 0.01, 1)
+    cand = _arm(tmp_path, "cand", ref, 0.01, 2)
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
     monkeypatch.setattr(qjudge, "PATHS", ("prefill", "decode"))
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="p")
@@ -364,6 +382,105 @@ def _verdict(tmp_path, monkeypatch, capsys, entered: bool, sees=True, noise=True
         short_ref=tmp_path,
     )
     return code, capsys.readouterr().out, tmp_path / "cache" / "results" / "cand.json"
+
+
+def test_a_candidate_that_scored_other_positions_has_no_verdict_there(
+    tmp_path, monkeypatch, capsys
+):
+    """H127: what R2 closed must not come back: the shared positions of a candidate are no comparison. The other paths are judged."""
+    make = _arm
+
+    def other(tmp, name, ref, noise, seed, **kw):
+        root = make(tmp, name, ref, noise, seed, **kw)
+        start = 64 if name == "cand" else 0
+        _write(root, "A", "id", "prefill", ref, noise, np.random.default_rng(1), positions=np.arange(start, N - 1))  # fmt: skip
+        return root
+
+    monkeypatch.setitem(globals(), "_arm", other)
+    code, out, result = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    paths = _stored(result)["paths"]
+    assert code == quality.EXIT["INCONCLUSIVE"], out
+    assert paths["prefill"]["verdict"] == "INCONCLUSIVE"
+    assert "share only" in paths["prefill"]["reason"]
+    assert paths["decode"]["verdict"] == "PASS"
+
+
+def test_two_arms_that_share_nothing_are_not_identical(tmp_path):
+    """H127 N1: with no shared token the noise check and the anchor said PASS."""
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    half = (N - 1) // 2
+    for name, spans in (("none", (0, half, half, N - 1)), ("few", (0, half + 9, half, N - 1))):  # fmt: skip
+        dirs = {n: tmp_path / name / n for n in ("base", "arm")}
+        for n, (low, high) in zip(dirs, (spans[:2], spans[2:]), strict=True):
+            _write(dirs[n], "C", "id", "apc_prefill", ref, 0.01, rng, positions=np.arange(low, high))  # fmt: skip
+        with pytest.raises(qjudge.RecordError, match="share only"):
+            quality.compare_arms(ref, dirs, "base", "base", "id", "arm", "id", {}, qjudge, 60)  # fmt: skip
+        with pytest.raises(qjudge.RecordError, match="share only"):
+            qrule.since(ref, dirs["base"], dirs["arm"], 60)
+
+
+def test_an_anchor_that_scored_other_windows_is_refused(tmp_path):
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    one, other = list(ref)[:2]
+    for name, w in (("anchor", one), ("cand", other)):
+        _write(tmp_path / name, "A", "id", "decode", {w: ref[w]}, 0.01, rng)
+    with pytest.raises(qjudge.RecordError, match="other windows"):
+        qrule.since(ref, tmp_path / "anchor", tmp_path / "cand", 60)
+
+
+def test_arms_whose_servers_had_other_switches_are_refused(tmp_path, monkeypatch):
+    """12-25: ``MLX_ENABLE_TF32=0`` of the teacher reached the capture servers through the environment and stood in no fingerprint."""
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.name)
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
+
+    def capture(name, env=None, table="memory", asked=None):
+        d = tmp_path / name / "A"
+        d.mkdir(parents=True)
+        (d / "_done.A.0of1.json").write_text("{}")
+        (d / "_server.A.0of1.0.log").write_text(f"Qwen4 PLE: n-gram table storage {table} (auto)\n")  # fmt: skip
+        if env is not None:
+            (d / "_env.json").write_text(json.dumps(env))
+        return quality.ArmSpec(name, SimpleNamespace(key=name), env=asked or {})
+
+    usual = {"MLX_ENABLE_INT8_QMM": "0"}
+    base = capture("base", usual)
+    said = lambda s: quality.other_conditions(base, s, ctx)  # noqa: E731
+    assert said(base) == [] and said(capture("alike", usual)) == []
+    (why,) = said(capture("leak", usual | {"MLX_ENABLE_TF32": "0"}))
+    assert "MLX_ENABLE_TF32=0 (None)" in why
+    wanted = {"MLX_ENABLE_TF32": "0"}  # an arm that asks for it by name may have it
+    assert said(capture("asked", usual | wanted, asked=wanted)) == []
+    (why,) = said(capture("not-given", usual, asked=wanted))
+    assert "MLX_ENABLE_TF32=0 was asked for, the server had None" in why
+    assert "no record" in said(capture("old"))[0]
+    (why,) = said(capture("ssd", usual, table="ssd-rows"))
+    assert "n-gram table was in ['ssd-rows']" in why
+
+
+def test_the_run_and_the_change_are_told_apart_on_concurrent_rows(tmp_path, monkeypatch):  # fmt: skip
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.arm.key)
+    base = _spec("base", tmp_path / "tree")
+    dirs = {n: tmp_path / n for n in ("base", "cand")}
+    for n in dirs:
+        _write(dirs[n], "A", "id", "rows", ref, 0.01, rng)
+    scores = [qjudge.arm_scores(ref, dirs[n], "id", "rows") for n in dirs]
+    rows = dict(cmp=qjudge.compare_scores(*scores, boot=60))
+    say = lambda: quality.rows_spread(None, ref, base, dirs, rows, qjudge)[0]  # noqa: E731
+    assert "was not captured twice" in say()
+    second = quality.again(base).dir(None)
+    assert second == tmp_path / "base.again"
+    _write(second, "A", "id", "rows", ref, 0.01, rng)
+    assert "two captures of the base differ at 100 %" in say()
+    shutil.copytree(dirs["base"], second, dirs_exist_ok=True)
+    assert "IT IS THE CHANGE" in say()
+    rows["cmp"]["identical"] = True
+    assert quality.rows_spread(None, ref, base, dirs, rows, qjudge) == []
 
 
 def test_a_pass_needs_the_captures_to_have_run_the_change(
@@ -414,6 +531,49 @@ def test_a_verdict_whose_positive_control_is_missed_is_not_a_pass(
 ):
     code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, sees=False)
     assert code == quality.EXIT["INCONCLUSIVE"] and "could not see a loss" in out
+
+
+@pytest.mark.parametrize("noise", ["bad", "none"])
+def test_what_is_identical_everywhere_passes_without_a_noise_check(tmp_path, monkeypatch, capsys, noise):  # fmt: skip
+    """H133 K3: a noise check that does not hold, or was never made, says nothing about records that are the same."""
+    make = _arm
+    monkeypatch.setitem(globals(), "_arm", lambda tmp, name, ref, amount, seed, **k: make(tmp, name, ref, amount, 1, **k))  # fmt: skip
+    if noise == "none":
+        monkeypatch.setattr(quality, "noise_file", lambda ctx: tmp_path / "nowhere" / "n.json")  # fmt: skip
+        monkeypatch.setitem(globals(), "_noise_ok", lambda ctx, ok=True: None)
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, noise=False)
+    assert code == quality.EXIT["PASS"] and "IDENTICAL: every judged path" in out, out
+    assert "READ THIS VERDICT BY HAND" not in out
+
+
+def test_a_path_that_is_missing_or_differs_is_not_identical(tmp_path, monkeypatch, capsys):  # fmt: skip
+    make = _arm
+
+    def other(tmp, name, ref, noise, seed, **kw):
+        root = make(tmp, name, ref, noise, 1, **kw)
+        if name == "cand":
+            _write(root, "A", "id", "decode", ref, noise, np.random.default_rng(9))
+        return root
+
+    monkeypatch.setitem(globals(), "_arm", other)
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, noise=False)
+    assert code == quality.EXIT["INCONCLUSIVE"] and "IDENTICAL:" not in out, out
+    assert "does not hold on this model" in out
+
+
+def test_the_noise_check_judges_the_decode_paths_together(tmp_path):
+    """H133 K2: a verdict counts them, and a sound arm failed there unseen."""
+    rng = np.random.default_rng(0)
+    ref = _ref(rng)
+    dirs = {n: tmp_path / n for n in ("base", "arm")}
+    for i, n in enumerate(dirs):
+        for p in ("decode", "spec"):
+            _write(dirs[n], "A", "id", p, ref, 0.01, np.random.default_rng(i))
+    per = quality.compare_arms(ref, dirs, "base", "base", "id", "arm", "id", {}, qjudge, 60)  # fmt: skip
+    assert per[qrule.POOLED]["tokens"] == per["decode"]["tokens"] + per["spec"]["tokens"]  # fmt: skip
+    assert qrule.POOLED in qrule.noise_check({"n-a": per})["arms"]["n-a"]["paths"]
+    same = quality.compare_arms(ref, dirs, "base", "base", "id", "base", "id", {}, qjudge, 60)  # fmt: skip
+    assert qrule.POOLED not in same
 
 
 def test_a_model_the_rule_does_not_hold_on_gets_no_pass(tmp_path, monkeypatch, capsys):
@@ -649,10 +809,15 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     monkeypatch.setattr(quality, "untraced", lambda *a: [])
     monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.name)
     monkeypatch.setattr(quality.quality_teacher, "ensure", lambda ctx, suite: ctx.jobs.update({"main-1": "ref"}) or tmp_path)  # fmt: skip
-    monkeypatch.setattr(quality, "ensure", lambda *a: None)
+    asked: list = []
+    monkeypatch.setattr(quality, "ensure", lambda ctx, spec, only=(): asked.append((spec.name, spec.dir(ctx).name, only)))  # fmt: skip
     monkeypatch.setattr(quality.quality_short, "ensure", lambda ctx, *a: ctx.jobs.update({"short-1": "cand/I"}))  # fmt: skip
+    monkeypatch.setattr(quality.quality_texts, "ensure", lambda ctx, arms: tmp_path)
     monkeypatch.setattr(quality.quality_short, "teacher_root", lambda ctx: tmp_path)
-    monkeypatch.setattr(quality, "capture_health", lambda gq, d: ([], dict(jobs=1, contended=0, max_job_swap_mb=0.0)))  # fmt: skip
+    looked: list = []
+    monkeypatch.setattr(quality, "capture_health", lambda gq, d: looked.extend(d) or ([], dict(jobs=1, contended=0, max_job_swap_mb=0.0)))  # fmt: skip
+    whole: list = []
+    monkeypatch.setattr(qjudge, "check_whole", lambda ref, d, paths: whole.append(d.name))  # fmt: skip
     monkeypatch.setattr(qjudge, "load_ref", lambda d: {})
     monkeypatch.setattr(quality, "judge_candidate", lambda *a, **k: seen.update(k) or 0)
     a = N(
@@ -660,9 +825,25 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
         priority=0, timeout=1.0, cand_mode="base", cand_env=[], boot=60, level="change",
     )  # fmt: skip
     assert quality.run(a) == 0
+    assert seen["texts"] is True  # long_prefill is judged by text
+    assert whole == ["base", "cand"]
+    # the concurrent rows of the base, a second time and in a place of their own
+    assert ("again", "again.again", ("rows",)) in asked  # the key is the name here
+    for arm in ("base", "cand"):  # a failed capture of the texts is found
+        assert quality.quality_texts.beside(tmp_path / arm) in looked
     assert len(seen["short_bad"]) == 1 and "0 checkpoints evicted" in seen["short_bad"][0]  # fmt: skip
     a.level = "release"
     seen.clear()
+    assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
+    a.level = "change"
+    with monkeypatch.context() as m:
+        m.setattr(quality, "other_conditions", lambda b, s, ctx: [s.name] * (s.name == "again"))  # fmt: skip
+        assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
+
+    def short(*args):
+        raise qjudge.RecordError("decode/x holds 5 steps")
+
+    monkeypatch.setattr(qjudge, "check_whole", short)
     assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
 
 
@@ -782,10 +963,13 @@ def test_a_fail_of_the_older_reference_is_read_by_hand(capsys):
         assert ("READ THIS FAIL BY HAND" in capsys.readouterr().out) is hand
 
 
-def test_the_short_teacher_keeps_the_name_its_stored_captures_have():
+def test_the_short_teacher_keeps_the_name_its_stored_captures_have(monkeypatch):
     """Its key is what it was before the main paths had a teacher: jobs for it are stored and queued."""
     import hashlib
 
+    monkeypatch.setenv(
+        "MLX_ENABLE_TF32", "0"
+    )  # its import sets it: given back after the test
     from kldcap import qask, teacher
 
     from yunshu_verify import quality_teacher as qt

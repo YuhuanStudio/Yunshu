@@ -306,6 +306,14 @@ def config_with(path: Path, values: dict[str, str]) -> str:
     )
 
 
+def launch_env() -> dict[str, str]:
+    """The environment launchd gives the installed server beside its own HOME, USER and TMPDIR. The verification tool starts its servers from the
+    same (``yunshu_verify.target.Server``), so a measured server computes like the installed one."""
+    env = {"PATH": _PATH}
+    env.update({k: os.environ[k] for k in _PASSTHROUGH_ENV if os.environ.get(k)})
+    return env
+
+
 def build_plist(
     program: list[str],
     *,
@@ -313,8 +321,7 @@ def build_plist(
     log_path: Path | None = None,
     keep_alive_always: bool = False,
 ) -> dict:
-    env = {"PATH": _PATH}
-    env.update({k: os.environ[k] for k in _PASSTHROUGH_ENV if os.environ.get(k)})
+    env = launch_env()
     if _instance:
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
     log = str(log_path or log_file())

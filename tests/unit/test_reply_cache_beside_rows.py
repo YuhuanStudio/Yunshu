@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
 mx = pytest.importorskip("mlx.core")
@@ -90,7 +91,10 @@ def _on_engine(model, body, *, cache=True, monkeypatch):
         monkeypatch.delenv("YUNSHU_APC_MEMORY_GB", raising=False)
     else:
         monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "0")
-    return asyncio.run(go())
+    # SPEC-112: the runner's gate holds a request when the machine is short of memory ("headroom 6.16 GiB, keeping
+    # 4.0 GiB free" on a laptop whose user has programs open), which is not what this test is about
+    with fixed_host(monkeypatch):
+        return asyncio.run(go())
 
 
 def _cold(model, messages, split, monkeypatch):

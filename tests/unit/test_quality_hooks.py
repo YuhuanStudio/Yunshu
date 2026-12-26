@@ -156,6 +156,9 @@ def test_the_teacher_is_float32_everywhere_and_scores_like_one_forward(monkeypat
     import pytest
 
     pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
+    monkeypatch.setenv(
+        "MLX_ENABLE_TF32", "0"
+    )  # its import sets it: given back after the test
     from kldcap import teacher
 
     from tests.support.round_driver_flashnext_support import make_tiny

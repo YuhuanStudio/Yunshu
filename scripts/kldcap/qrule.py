@@ -15,6 +15,15 @@ Where the numbers come from (Qwen4-35B-A3B, stored captures, ``docs/guides/VERIF
   neutral pairs times a factor computed from that same largest pair: one ``rows`` capture counted twice, 4.81 x 1.79 = 8.63, for every path.
 * ``SE_SCALE``: which decode step the concurrent rows join varies from run to run. 101 captures that agree bit for bit on every other path hold 50
   different ``rows`` records, two source trees captured twice among them. The spread of their differences is up to 1.6 times the bootstrap SE.
+* ``long_prefill`` is judged by text (``qlong.compare``, 2026-12-25; forty texts and the two windows since the night of that day): every long text gives one value, log(KLD arm / KLD base) and the change of top-1 agreement, and the
+  error is the spread between texts (Student, ``T_TEXTS``). ``C``, ``FLOOR`` and ``MARGIN`` are the same. Two texts and an error taken inside them could not tell a loss of the
+  arithmetic from what one text happens to do: ``n-hc-stock`` failed on them (+4.4 %, t 3.7) and is 1.3 % better over the 14.
+* ``NATS`` (2026-12-25, before the fresh neutral arms were captured): a share of a KLD of 0.001 is nothing, so a loss of KLD or regret also needs a size. By Pinsker's inequality a
+  KLD of d at a token changes the chance of whatever is decided there by at most sqrt(d / 2), and a loss of d on top of any KLD adds at most that. The gate already lets a
+  PASS lose 1.0 point of top-1 agreement on a prefill path; the KLD that can cost no more than this 1 point is 2 x 0.01^2 = 0.0002 nats. The same for every model.
+* ``CAP`` (2026-12-25, review H124): a mean over 14 texts hides a loss that sits in one kind of text or behind token 16,000, where only one text reaches. So no
+  part may be measured worse by more than its cap. The caps are the margins that were there: a kind of text and a position band have the margin of the path, a
+  single text that of a decode path, because one text moves more. Beyond the cap and above ``C`` by blocks inside the texts it is a FAIL, else INCONCLUSIVE.
 * ``MARGIN`` is a decision, not a measurement: what a PASS promises. The engine control ``c-layer`` (one layer's scales rounded to 3 mantissa bits), a
   loss nobody would ship, costs 22 to 43 % KLD and 0.3 to 1.4 top-1 points.
 
@@ -29,19 +38,26 @@ from pathlib import Path
 
 import numpy as np
 
-from . import qjudge, qstats
+from . import qjudge, qlong, qstats
 
-VERSION = "2"
+VERSION = "5"
 C = 3.5
 FLOOR = 0.003  # of the path's mean KLD (nats); see ``size`` for the other cells
+NATS = 2 * 0.01**2  # a loss of KLD or regret below it does not count (see above)
 Z_UPPER = 1.645  # one-sided 95 %
 Z_POWER = 0.84  # 80 % power
+T_TEXTS = 2.02  # two-sided 95 % of Student with 41 degrees of freedom: 42 long texts
 SE_SCALE = {"rows": 1.6}
 MARGIN = {  # kind of path -> (share of the path's KLD, top-1 agreement) a PASS excludes losing
     "prefill": (0.10, 0.010),
     "decode": (0.25, 0.020),
     "rows": (0.15, 0.015),
     "pooled": (0.10, 0.010),
+}
+CAP = {  # part of ``long_prefill`` -> (KLD, top-1) it may be measured worse by
+    "kind": MARGIN["prefill"],
+    "band": MARGIN["prefill"],
+    "text": MARGIN["decode"],
 }
 # the release level scores enough tokens to hold every single decode path to the pooled margin (``qlevel``)
 RELEASE_MARGIN = {**MARGIN, "decode": MARGIN["pooled"]}
@@ -117,13 +133,22 @@ def judge(
     """One path's comparison under the rule, at the margins of a capture level (or at ``margin``)."""
     if cmp["identical"]:
         return Judged("PASS", upper=(0.0, 0.0), detects=(0.0, 0.0))
-    if not cmp["cells"] or cmp["tmax"] != cmp["tmax"]:
+    if not cmp["cells"] or not np.isfinite(cmp["tmax"]):
         return Judged("INCONCLUSIVE", "too few tokens for any cell")
-    scale, kld = SE_SCALE.get(path, 1.0), max(cmp["base"]["kld"], 1e-12)
+    by_text = "texts" in cmp  # its KLD cell is a log ratio already
+    scale = SE_SCALE.get(path, 1.0)
+    kld = 1.0 if by_text else max(cmp["base"]["kld"], 1e-12)
+    z = T_TEXTS if by_text else Z_UPPER
+    least = NATS / max(cmp["base"]["kld"], 1e-12)  # as a share of the path's KLD
     worst, cell = 0.0, ""
     for name, x in cmp["cells"].items():
-        t = x["t"] / scale
-        if t > worst and size(name, x["diff"], kld) >= FLOOR:
+        t, loss = x["t"] / scale, size(name, x["diff"], kld)
+        if name.split("[")[0] in ("kld", "nll"):  # in nats
+            loss = share_of(loss) if by_text and name == "kld" else loss
+            floor = max(FLOOR, least)
+        else:
+            floor = FLOOR
+        if t > worst and loss >= floor:
             worst, cell = t, name
     k, t1 = cmp["cells"].get("kld"), cmp["cells"].get("top1")
     if k is None or t1 is None:
@@ -134,19 +159,56 @@ def judge(
             cell,
         )
     se = (k["se"] * scale / kld, t1["se"] * scale)
-    upper = (k["diff"] / kld + Z_UPPER * se[0], t1["diff"] + Z_UPPER * se[1])
-    out = Judged("PASS", "", worst, cell, upper, tuple((C + Z_POWER) * s for s in se))
+    upper = (k["diff"] / kld + z * se[0], t1["diff"] + z * se[1])
+    detects = tuple((C + Z_POWER) * s for s in se)
+    if by_text:
+        upper, detects = ((share_of(x[0]), x[1]) for x in (upper, detects))
+    out = Judged("PASS", "", worst, cell, upper, detects)
     margin = margin or (RELEASE_MARGIN if level == "release" else MARGIN)[kind(path)]
+    margin = (max(margin[0], least), margin[1])
     if worst > C:
         x = cmp["cells"][cell]
         out.verdict = "FAIL"
-        out.reason = f"{cell} worse by {100 * size(cell, x['diff'], kld):.1f} %"
+        loss = size(cell, x["diff"], kld)
+        if by_text and cell == "kld":
+            loss = share_of(loss)
+        out.reason = f"{cell} worse by {100 * loss:.1f} %"
     elif upper[0] > margin[0] or upper[1] > margin[1]:
         out.verdict = "INCONCLUSIVE"
         out.reason = (
             f"a loss of up to {100 * upper[0]:.0f} % KLD / {100 * upper[1]:.1f} points top-1 is not excluded"
             f" (margin {100 * margin[0]:.0f} % / {100 * margin[1]:.1f})"
         )
+    if by_text and out.verdict != "FAIL":
+        over = beyond_cap(cmp["parts"])
+        if over:
+            sure = [why for why, t in over if t > C]
+            out.verdict = "FAIL" if sure else "INCONCLUSIVE"
+            out.reason = "; ".join(sure or [why for why, _ in over])
+    if by_text and out.verdict == "PASS" and cmp.get("windows"):
+        # the second condition: the two long windows by blocks. A sound arm can miss it (``n-hc-stock``), so it takes a PASS away and gives no FAIL
+        w = judge(cmp["windows"], path, level, margin)
+        if w.verdict != "PASS":
+            out.verdict = "INCONCLUSIVE"
+            out.reason = f"the two rules disagree, read it by hand: PASS by text, {w.verdict} on the 17K and 65K window alone (t {w.t:.1f}, {w.reason})"
+    return out
+
+
+def share_of(log_ratio: float) -> float:
+    return float(np.expm1(min(log_ratio, 50.0)))
+
+
+def beyond_cap(parts: dict[str, dict]) -> list[tuple[str, float]]:
+    """(what, t) of every part of ``long_prefill`` measured worse than its cap."""
+    out = []
+    for name, x in parts.items():
+        kld, top1 = CAP[x["of"]]
+        kld = max(kld, NATS / x["base"])
+        loss = share_of(x["kld"])
+        if loss > kld:
+            out.append((f"{name}: KLD worse by {100 * loss:.0f} % (cap {100 * kld:.0f})", x["kld_t"]))  # fmt: skip
+        if x["top1"] > top1:
+            out.append((f"{name}: top-1 worse by {100 * x['top1']:.1f} points (cap {100 * top1:.1f})", x["top1_t"]))  # fmt: skip
     return out
 
 
@@ -177,6 +239,7 @@ def pooled(
 
     b, c = join(0), join(1)
     out = qstats.compare(b, c, qjudge.STRATA, boot=boot)
+    out["moved"] = float(np.mean(b.kld != c.kld))
     for name, x in (("base", b), ("cand", c)):
         out[name] = dict(
             kld=float(x.kld.mean()), top1=float(x.top1.mean()), nll=float(x.reg.mean())
@@ -203,10 +266,10 @@ def scale_record(rec: dict, s: float) -> dict:
     }
 
 
-def flip_top1(rec: dict, wid: str, share: float = TOP1_FLIPS) -> dict:
+def flip_top1(rec: dict, wid: str, share: float = TOP1_FLIPS, behind=0) -> dict:
     """The record with the two most likely tokens exchanged at a random ``share`` of the positions: another first choice, almost the same distribution."""
     rng = np.random.default_rng(int.from_bytes(wid.encode()[-8:], "big"))
-    hit = rng.random(len(rec["pos"])) < share
+    hit = (rng.random(len(rec["pos"])) < share) & (rec["pos"] >= behind)
     ids, lp = rec["ids"].copy(), rec["lp"].copy()
     ids[hit, 0], ids[hit, 1] = rec["ids"][hit, 1], rec["ids"][hit, 0]
     return {**rec, "ids": ids, "lp": lp}
@@ -263,13 +326,15 @@ def since(
 ) -> dict[str, tuple[dict, Judged]]:
     """The candidate against a fixed old arm: path -> comparison and verdict, over the positions both scored (another capture level scores more), the
     decode paths together included. Each merge is compared with the one before it, so losses under the detection limit could add up; against an arm that
-    does not move they cannot."""
+    does not move they cannot. ``long_prefill`` is judged by text, kind and band where both have the long texts."""
     pairs = {}
     for path in qjudge.PATHS:
         a, c = (qjudge.load_path(d, "id", path) for d in (anchor, cand))
         shared = set(a) & set(c)
+        if not a or not c:
+            continue  # not captured
         if not shared:
-            continue
+            raise qjudge.RecordError(f"{path}: the anchor scored other windows")
         x, y = (
             qjudge.scores(ref, {w: r for w, r in recs.items() if w in shared})
             for recs in (a, c)
@@ -278,6 +343,10 @@ def since(
     out = {}
     for path, (x, y) in pairs.items():
         cmp = qjudge.compare_scores(x, y, boot=boot)
+        if path == "long_prefill":
+            a, c = qlong.records(anchor), qlong.records(cand)
+            if set(qlong.kinds()) <= set(a) and set(qlong.kinds()) <= set(c):
+                cmp = qlong.compare(ref, a, c, shared=True) | {"windows": cmp}
         out[path] = (cmp, judge(cmp, path))
     together = pooled(pairs, boot=boot)
     if together is not None:
@@ -305,6 +374,7 @@ def noise_check(comparisons: dict[str, dict[str, dict]]) -> dict:
             moving.append(arm)
         arms[arm] = dict(
             moved=float(np.median(moved)) if moved else 0.0,
+            undecided=[p for p, j in verdicts.items() if j.verdict == "INCONCLUSIVE"],
             paths={p: j.doc() for p, j in verdicts.items()},
         )
     return dict(

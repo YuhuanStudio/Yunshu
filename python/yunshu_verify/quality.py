@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import sys
 import time
 from dataclasses import dataclass, field
@@ -34,16 +35,18 @@ from . import (
     REPO_ROOT,
     abkld,
     diffrun,
+    hermetic,
     paths,
     quality_hand,
     quality_short,
     quality_teacher,
+    quality_texts,
     refcache,
 )
 from .abrun import Arm, resolve_arm
 from .gpuq import Gpuq, InfraError
 
-TOOL_VERSION = "1"
+TOOL_VERSION = "2"  # 2: servers start from the environment of the installed one
 ROOT = paths.KLD_CACHE / "qgate"
 ANNOTATIONS = (
     "device",
@@ -79,16 +82,27 @@ NEUTRAL: tuple[tuple[Any, ...], ...] = (
     ("n-lanesk8", "n-lanesk=8", {}, ()),
     ("n-qsa-dense", "base", {"YUNSHU_QSA_SPARSE_PREFILL": "0"}, ()),
     ("n-chunk1024", "n-chunk=1024", {}, ()),
+    ("n-chunk768", "n-chunk=768", {}, ()),
+    ("n-chunk1536", "n-chunk=1536", {}, ()),
     ("n-hc-stock", "n-hc-stock", {}, ()),
+    ("n-gdn-chunked", "base", {"YUNSHU_PREFILL_GDN": "chunked"}, ()),
     ("n-ulp1", "n-ulp=1", {}, ()),
     ("n-ulp2", "n-ulp=2", {}, ()),
     ("n-ulp3", "n-ulp=3", {}, ()),
     ("n-ulp4", "n-ulp=4", {}, ()),
 )
-EVERY_PATH = ("n-ragged", "n-chunk", "n-hc")  # captured on the long cache servers too
+EVERY_PATH = (
+    "n-ragged",
+    "n-chunk",
+    "n-hc",
+    "n-gdn",
+)  # captured on the long cache servers too
 ENGINE_CONTROLS: tuple[tuple[Any, ...], ...] = (
     ("c-eps", "c-eps=1e-3", {}),
     ("c-layer", "c-layer=3", {}),
+    ("c-proj6", "c-proj=6", {}),
+    ("c-proj5", "c-proj=5", {}),
+    ("c-int8", "base", {"YUNSHU_MLX_INT8_QMM": "on"}),
 )
 OUTPUT_CONTROLS = ("scale0985", "scale995", "scale97", "tiesrev", "tiesgrid")
 CONTROL_HOST = "n-lanesk4"  # the neutral arm whose forward also carries the output-side controls (a control with arithmetic noise of its own)
@@ -196,6 +210,12 @@ class ArmSpec:
                 refcache.runtime_id(self.arm.python),
                 self.mode,
                 sorted(self.env.items()),
+                # what reaches the server besides: nothing, unless the installed server gets it too
+                sorted(
+                    (k, v)
+                    for k, v in hermetic.server_env("").items()
+                    if k.startswith(hermetic.SWITCH_PREFIXES)
+                ),
                 ctx.corpus_sha,
                 ctx.plan_sha,
             ]
@@ -453,6 +473,46 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
     return bad, stats
 
 
+def other_conditions(base: ArmSpec, arm: ArmSpec, ctx: Ctx) -> list[str]:
+    """What two arms were captured with that their settings do not say: the switches the servers really had (``_env.json``), and the place of Qwen4's n-gram table,
+    which is chosen by the room there is at load."""
+    out: list[str] = []
+
+    def table(d: Path) -> set[str]:
+        logs = (f.read_text(errors="replace") for f in d.glob("_server*.log"))
+        return {w for x in logs for w in re.findall(r"n-gram table storage (\S+)", x)}
+
+    def switches(spec: ArmSpec, d: Path) -> dict | None:
+        """Without what the arm asks for by name; None: a capture of an older tool."""
+        f = d / "_env.json"
+        if not f.is_file():
+            return None
+        got: dict = json.loads(f.read_text())
+        for k, v in spec.env.items():
+            if got.get(k) != v:
+                out.append(f"{d.relative_to(ROOT)}: {k}={v} was asked for, the server had {got.get(k)}")  # fmt: skip
+        return {k: v for k, v in got.items() if k.isupper() and k not in spec.env}
+
+    roots = [(base.dir(ctx), arm.dir(ctx))]
+    roots += [(quality_texts.beside(roots[0][0]), quality_texts.beside(roots[0][1]))]
+    for a, b in roots:
+        for d in sorted(x for x in b.glob("*") if any(x.glob("_done.*.json"))):
+            other, name = a / d.name, d.relative_to(ROOT)
+            if not any(other.glob("_done.*.json")):
+                continue
+            x, y = switches(base, other), switches(arm, d)
+            if x is None or y is None:
+                out.append(f"{name}: no record of the switches its server or the base's had")  # fmt: skip
+            else:
+                asked = {*base.env, *arm.env}
+                differ = [k for k in sorted({*x, *y} - asked) if x.get(k) != y.get(k)]
+                if differ:
+                    out.append(f"{name}: other values than the base's: " + ", ".join(f"{k}={y.get(k)} ({x.get(k)})" for k in differ))  # fmt: skip
+            if table(other) != table(d):
+                out.append(f"{name}: the n-gram table was in {sorted(table(d))}, for the base in {sorted(table(other))}")  # fmt: skip
+    return out
+
+
 def collect(ctx: Ctx) -> list[str]:
     """Wait for every submitted job; the reasons any of them cannot be trusted (fail, timeout, contended)."""
     bad = []
@@ -482,7 +542,10 @@ def noise_file(ctx: Ctx) -> Path:
     """Whether the verdict rule holds on this checkpoint (``qrule.noise_check``). The older ``calibration-*.json`` files hold a critical value
     derived from one outlier; they are neither read nor changed."""
     _, _, qrule = _modules()
-    of = "" if ctx.older_ref else "-teacher"  # the reference it was checked with
+    from kldcap import qlong
+
+    # the reference it was checked with, and the long texts
+    of = "" if ctx.older_ref else f"-teacher-{qlong.sha()}"
     return ROOT / f"noise-{ctx.ident}-{ctx.corpus_sha}-r{qrule.VERSION}{of}.json"
 
 
@@ -579,13 +642,26 @@ def _path_scores(ref, dirs, arm, variant, path, base, cache, qjudge):
 
 def compare_arms(ref, dirs, base, a, va, b, vb, cache, qjudge, boot) -> dict:
     """{path: comparison} of arm ``b`` (record variant ``vb``) against arm ``a`` (``va``) as the base."""
-    out = {}
+    from kldcap import qrule
+
+    out, pairs = {}, {}
     for p in qjudge.PATHS:
         sa = _path_scores(ref, dirs, a, va, p, base, cache, qjudge)
         sb = _path_scores(ref, dirs, b, vb, p, base, cache, qjudge)
         if sa is not None and sb is not None:
+            if p.startswith("apc") and p.endswith("prefill"):
+                # an arm with another prefill can keep its checkpoints at other places and compute more or less behind a restore: what both computed counts
+                most = max(len(sa), len(sb))
+                sa, sb = qjudge.common(sa, sb)
+                if len(sa) < most:
+                    print(
+                        f"{b}/{p}: compared on the {len(sa)} of {most} tokens both arms computed"
+                    )
+            pairs[p] = (sa, sb)
             out[p] = qjudge.compare_scores(sa, sb, boot=boot)
-    return out
+    # the verdict judges the decode paths together too (H133: the noise check left them out, and a sound arm fails there)
+    together = qrule.pooled(pairs, boot=boot)
+    return out if together is None else out | {qrule.POOLED: together}
 
 
 def chosen_neutral(names: str) -> tuple[tuple[Any, ...], ...]:
@@ -613,6 +689,10 @@ def anchor_of(ctx: Ctx, qrule) -> tuple[dict, Path] | str:
         return f"the anchor's records are gone: {records}"
     if qrule.digest(records) != entry["digest"]:
         return f"the anchor's records changed: {records}"
+    if "texts" in entry:
+        beside = quality_texts.beside(records)
+        if not beside.is_dir() or qrule.digest(beside) != entry["texts"]:
+            return f"the anchor's long texts are gone or changed: {beside}"
     return entry, records
 
 
@@ -752,6 +832,9 @@ def run(a) -> int:
     )
     for spec in need:
         ensure(ctx, spec, only)
+    if cand and (not only or "rows" in only):
+        ensure(ctx, again(base), ("rows",))
+    texts = quality_texts.ensure(ctx, need) if quality_texts.wanted(ctx, only) else None
     short = (
         cand is not None
         and (not only or "short" in only)
@@ -777,8 +860,11 @@ def run(a) -> int:
         ctx.jobs = short_jobs
         short_bad = collect(ctx)
     try:
-        ref = qjudge.load_ref(ref_root)
+        ref = qjudge.load_ref(ref_root) | (qjudge.load_ref(texts) if texts else {})
         dirs = {s.name: s.dir(ctx) for s in need}
+        beside_texts = (
+            [texts, *(quality_texts.beside(d) for d in dirs.values())] if texts else []
+        )
         beside = (
             [
                 quality_short.teacher_root(ctx),
@@ -791,7 +877,12 @@ def run(a) -> int:
             short_bad, _ = capture_health(ctx.gq, beside)
         bad, health = capture_health(
             ctx.gq,
-            [ref_root, *dirs.values(), *(beside if ctx.level == "release" else [])],
+            [
+                ref_root,
+                *dirs.values(),
+                *beside_texts,
+                *(beside if ctx.level == "release" else []),
+            ],
         )
         if bad:
             print(
@@ -800,12 +891,19 @@ def run(a) -> int:
                 + " (delete that directory to capture it again)"
             )
             return EXIT["INCONCLUSIVE"]
+        for d in dirs.values():
+            qjudge.check_whole(ref, d, qjudge.PATHS)
+        twice = [again(base)] if cand else []
+        unlike = [x for s in (*need, *twice) for x in other_conditions(base, s, ctx)]
+        if unlike:
+            print("INCONCLUSIVE: " + "; ".join(unlike))
+            return EXIT["INCONCLUSIVE"]
         print(
             f"capture jobs: {health['jobs']}, contended {health['contended']}, largest job swap {health['max_job_swap_mb']:.0f} MB"
         )
         if a.calibrate or a.controls:
             return check_noise(
-                a, ctx, ref, dirs, base, neutral, controls, qjudge, qrule
+                a, ctx, ref, dirs, base, neutral, controls, qjudge, qrule, bool(texts)
             )
         assert cand is not None  # only --calibrate / --controls run without one
         return judge_candidate(
@@ -819,6 +917,7 @@ def run(a) -> int:
             cand=cand,
             short_ref=beside[0] if short else None,
             short_bad=short_bad,
+            texts=bool(texts),
         )
     except (qjudge.RecordError, RuntimeError) as exc:
         print(f"INCONCLUSIVE: {exc}")
@@ -830,7 +929,16 @@ def _failing(per: dict[str, dict], qrule) -> list[str]:
 
 
 def check_noise(
-    a, ctx: Ctx, ref, dirs, base: ArmSpec, neutral, controls, qjudge, qrule
+    a,
+    ctx: Ctx,
+    ref,
+    dirs,
+    base: ArmSpec,
+    neutral,
+    controls,
+    qjudge,
+    qrule,
+    texts: bool = False,
 ) -> int:
     """The arithmetic-only variants of the base against the base, under the verdict rule: none may FAIL (``qrule.noise_check``)."""
     cache: dict = {}
@@ -840,6 +948,11 @@ def check_noise(
         )
         for n in neutral
     }
+    long = quality_texts.JUDGED
+    if texts:
+        for name, paths_ in per.items():
+            paths_[long] = quality_texts.compare(ref, dirs, name, paths_.get(long))
+            print("\n".join([f"[{name}]", *quality_texts.lines(paths_[long], qrule)]))
     # n-ulp changes one unit in 1/64 of the unpacked weights: another model, a little further from this checkpoint's exact result, not other arithmetic on the
     # same one. It is a small real loss, so whether the rule refuses it says how sensitive the rule is, not whether it is right
     lossy = {n: per.pop(n) for n in list(per) if n.startswith("n-ulp")}
@@ -863,6 +976,7 @@ def check_noise(
         bad = [p for p, j in arm["paths"].items() if j["verdict"] == "FAIL"]
         print(
             f"  {name:18} moves {100 * arm['moved']:5.1f} % of the tokens   largest t {t:5.2f}   {'FAIL on ' + ','.join(bad) if bad else 'ok'}"
+            f"   no PASS on {len(arm['undecided'])} of {len(arm['paths'])} paths {','.join(arm['undecided'])}"
         )
     for name, arm in doc["arms"].items():
         for line in near_limits(arm["paths"], "change", qrule):
@@ -912,6 +1026,29 @@ def controls_report(ref, dirs, controls, cache, qjudge, qrule, boot) -> None:
         )
 
 
+def again(base: ArmSpec) -> ArmSpec:
+    """The base a second time, its concurrent rows only."""
+    return ArmSpec("again", base.arm, env=base.env, suffix=".again")
+
+
+def rows_spread(ctx, ref, base: ArmSpec, dirs, rows: dict | None, qjudge) -> list[str]:
+    """Rows that decode together join at another step in every run, and a model whose rows are not independent then gives other numbers. How far two captures of the
+    base lie apart stands beside the candidate. It decides nothing (``qrule.SE_SCALE`` does)."""
+    if not rows or "cmp" not in rows or rows["cmp"]["identical"]:
+        return []
+    line = "rows: the candidate differs from the base at {:.0f} % of the tokens, KLD {:+.1f} %"  # fmt: skip
+    say = lambda c: (100 * c["moved"], 100 * (c["cand"]["kld"] / c["base"]["kld"] - 1))  # noqa: E731
+    out = line.format(*say(rows["cmp"]))
+    first = qjudge.arm_scores(ref, dirs["base"], "id", "rows")
+    second = qjudge.arm_scores(ref, again(base).dir(ctx), "id", "rows")
+    if second is None:
+        return [out + "; the base was not captured twice: nothing says whether this is the change or the run"]  # fmt: skip
+    cmp = qjudge.compare_scores(first, second)
+    if cmp["identical"]:
+        return [out + "; two captures of the base are identical: IT IS THE CHANGE"]
+    return [out + "; two captures of the base differ at {:.0f} %, KLD {:+.1f} %".format(*say(cmp))]  # fmt: skip
+
+
 def judge_candidate(
     a,
     ctx: Ctx,
@@ -923,14 +1060,15 @@ def judge_candidate(
     cand: ArmSpec,
     short_ref: Path | None = None,
     short_bad: list[str] | None = None,
+    texts: bool = False,
 ) -> int:
     noise = noise_file(ctx)
-    if not noise.is_file():
-        print(
-            f"INCONCLUSIVE: the verdict rule was never checked on {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate` first"
-        )
-        return EXIT["INCONCLUSIVE"]
-    checked = json.loads(noise.read_text())
+    never = f"never checked on {ctx.model.name} (corpus {ctx.corpus_sha}): run `yunshu-verify quality {a.model} --base {a.base} --calibrate`"
+    checked: dict = (
+        json.loads(noise.read_text())
+        if noise.is_file()
+        else dict(ok=False, failed=[never])
+    )
     eng_c = engagement(dirs["cand"])
     eng_b = engagement(dirs["base"])
     per: dict = {}
@@ -944,8 +1082,14 @@ def judge_candidate(
                 reason="no records captured" + (" (path not run)" if a.paths else ""),
             )
             continue
-        cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
+        try:
+            cmp = qjudge.compare_scores(sb, sc, boot=a.boot)
+        except qjudge.RecordError as exc:  # it scored other positions: that path has no verdict, the others have
+            per[p] = dict(verdict="INCONCLUSIVE", reason=str(exc))
+            continue
         pairs[p] = (sb, sc)
+        if texts and p == quality_texts.JUDGED:
+            cmp = quality_texts.compare(ref, dirs, "cand", cmp)
         j = qrule.judge(cmp, p, ctx.level)
         why = engaged(p, eng_c) or engaged(p, eng_b)
         if why and j.verdict != "FAIL":
@@ -957,6 +1101,8 @@ def judge_candidate(
         per[qrule.POOLED] = dict(
             verdict=j.verdict, cmp=together, reason=j.reason, judged=j.doc()
         )
+    # every path captured and every recorded field the same: no knowledge of noise is needed to say so (H133 K3)
+    identical = all("cmp" in r and r["cmp"]["identical"] and r["verdict"] == "PASS" for r in per.values())  # fmt: skip
     reasons = []
     brief: dict = {}
     brief_per: dict = {}
@@ -1008,12 +1154,14 @@ def judge_candidate(
     if ctx.level == "release":
         reasons += by_hand
         per |= brief_per
-    if not checked["ok"]:
+    if not checked["ok"] and not identical:
         reasons.append(
             "the verdict rule does not hold on this model: "
             + "; ".join(checked["failed"] or ["no neutral arm perturbs it"])
         )
     controls = qrule.positive_controls(ref, dirs["base"], boot=a.boot)
+    if texts:
+        controls |= quality_texts.control(ref, dirs["base"])
     reasons += [
         f"the positive control {name} did not FAIL (on {len(x['failed'])} of the {x['need']} paths it must): this comparison could not see a loss"
         for name, x in controls.items()
@@ -1058,9 +1206,10 @@ def judge_candidate(
 
     # a suite that does not decide is no evidence either: 13 paths that never entered the change are identical (H85 M1)
     short_dirs = quality_short.places(dirs["cand"]) if short_ref else []
-    ran = evidence(dirs["cand"], *(short_dirs if ctx.level == "release" else []))
+    main_dirs = [dirs["cand"], *([quality_texts.beside(dirs["cand"])] if texts else [])]
+    ran = evidence(*main_dirs, *(short_dirs if ctx.level == "release" else []))
     if short_dirs and ctx.level != "release" and ran.missing:
-        still = {u.label() for u in evidence(dirs["cand"], *short_dirs).missing}
+        still = {u.label() for u in evidence(*main_dirs, *short_dirs).missing}
         only_short = [u.label() for u in ran.missing if u.label() not in still]
         if only_short:
             ran.reasons.append(
@@ -1077,6 +1226,10 @@ def judge_candidate(
     if overall == "PASS" and reasons:
         overall = "INCONCLUSIVE"
     report(a, ctx, per | brief_per, overall, eng_c, controls, qrule)
+    print("\n".join(rows_spread(ctx, ref, base, dirs, per.get("rows"), qjudge)))
+    if texts and "cmp" in per[quality_texts.JUDGED]:
+        cmp = per[quality_texts.JUDGED]["cmp"]
+        print("\n".join(quality_texts.lines(cmp, qrule)))
     print(
         anchor
         if isinstance(anchor, str)
@@ -1088,13 +1241,15 @@ def judge_candidate(
     )
     if brief:
         print("\n".join([*quality_short.lines(brief), *quality_hand.lines(hand)]))
+    if identical:
+        print("IDENTICAL: every judged path was captured and every recorded field is the base's")  # fmt: skip
     neutrals = len(checked.get("perturbing", []))
     needed = 3  # arms with other arithmetic that moved this model and passed, before a verdict on it stands alone (lead, 12-24)
     print(
         f"noise check: {neutrals} neutral{'s' if neutrals != 1 else ''} that move this model"
         + (
             ""
-            if neutrals >= needed
+            if neutrals >= needed or identical
             else f" ({needed} are needed): READ THIS VERDICT BY HAND"
         )
     )
@@ -1104,7 +1259,7 @@ def judge_candidate(
         )
         print("\n".join(f"  {x}" for x in by_hand))
     print("\n".join(diffrun.lines_of(ran)))
-    print("\n".join(diffrun.ways([dirs["cand"], *short_dirs], cand.arm.path)))
+    print("\n".join(diffrun.ways([*main_dirs, *short_dirs], cand.arm.path)))
     for why in reasons:
         print(f"{overall}: {why}")
     out = ROOT / "results"
@@ -1155,7 +1310,8 @@ def judge_candidate(
 
 
 def _slim(cmp: dict) -> dict:
-    return {k: v for k, v in cmp.items() if k != "autocorr_kld"}
+    out = {k: v for k, v in cmp.items() if k != "autocorr_kld"}
+    return out | ({"windows": _slim(out["windows"])} if out.get("windows") else {})
 
 
 def _loss(x) -> str:

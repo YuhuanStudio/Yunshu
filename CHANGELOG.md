@@ -165,6 +165,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 ### Fixed
 
 - Voice cloning: a relative `ref_audio` path names a file under `YUNSHU_MEDIA_DIR` only; it was opened below the directory the server runs in. A recording that cannot be decoded leaves no temporary file, and a long one no longer stops the server while it is read.
+- The picture routes refuse a field they do not read with a `400` that names it; before, a picture was drawn without it (`strength` looked applied). `strength` is read as `denoise_strength`.
 - Qwen4: a load no longer fails with "There is no Stream(cpu, 0) in current thread" when memory became free between reading the files and building the model.
 - gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
@@ -254,7 +255,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
 - An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
 - LoRA and ControlNet files are looked for in the models directory and beside the model, not in a `models` folder under the working directory.
-- A chat beside a 2048 px Qwen-Image picture stops for under a second (10 s before), and the picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
+- A chat that starts while a 1024 px Z-Image picture is drawn gets its first token in 1.0 s at the worst (2.1 s before) and stops for 0.7 s at most (1.4 s before); such a picture takes 6.1 s instead of 5.6 s.
+- A chat beside a 2048 px picture keeps answering. Longest stop on an idle M5 Max: 0.7 s beside Qwen-Image-2.1-Turbo (10 s before; the picture takes 93 s), 1.6 s beside Z-Image-Turbo (42 s). A Qwen picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
 - Z-Image ControlNet keeps the scene of the prompt at the strengths the model card names: the hints of the branch's refiner blocks now reach the main transformer too, as in the original; before, the background went flat grey. `control_scale` defaults to 0.9.
 - A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
 

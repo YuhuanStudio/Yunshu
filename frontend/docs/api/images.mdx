@@ -73,8 +73,10 @@ The streaming route produces a single image; `n` and `control_image` are not use
 | `size` | string | no | As for generations. | supported |
 | `response_format` | string | no | `b64_json` (default) or `url` (a data URI, without `b64_json`). | supported |
 | `num_inference_steps`, `seed` | | no | As for generations. | extension |
-| `denoise_strength` | number | no | 0 to 1. How much of the source is re-denoised: default 0.8 for edits, 0.45 for variations. | extension |
+| `denoise_strength` | number | no | 0 to 1, also read as `strength`. How far the result moves from the source: edits default 0.6 (Qwen-Image edits by instruction and keeps the source unless asked), variations 0.45. | extension |
 | `mask` | file or base64 string | no | Edits only. A PNG the size of `image` whose transparent areas are painted anew from the prompt; the rest is kept. Models that cannot inpaint answer `400`. | supported |
+
+A field these routes do not read is a `400` that names it.
 
 Edits without a `mask` are image-to-image: the source image is the starting point and `denoise_strength` sets how far the result may move away from it. With a `mask`, only its transparent areas change (`denoise_strength` defaults to 1). `negative_prompt` and `guidance_scale` answer `400` on a model that runs without guidance.
 
