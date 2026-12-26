@@ -961,8 +961,9 @@ and limit stays: 10 % and 1.0 point for a kind and a band, 25 % and 2.0 for a si
   behind 16,000 and in the last 2,048. Alone in code, Chinese, prose or tables they FAIL too, where the windows see nothing. Alone in the agent transcripts `c-int8` FAILs, `c-proj=5` and `c-proj=6` pass both rules.
 * **`long_prefill` holds for the neutral arms.** All five moved every path and PASS it as the candidate and as the base, by text and by the windows, and no cap is exceeded (largest part +5.8 %, tables). `n-hc-stock`, which failed the windows with `MLX_ENABLE_TF32=0`,
   passes them here.
-* **`n-qsa-dense` FAILs another path, `chunk`:** t 3.57, KLD 23 % worse on mathematics. That is the block rule on three texts of that kind, the weakness `long_prefill` had; on `prefill`, with seven, the same arm passes. So the noise check does not hold on
-  Qwen4-35B-A3B, and a verdict there on a change that moves the arithmetic is read by hand.
+* **One condition is not met: `n-qsa-dense` FAILs the path `chunk`**, t 3.57 at a limit of 3.5 (KLD 23 % worse on mathematics, three texts). It is one event in 350 comparisons between the sound arms, but what was written is "FAIL no other
+  path". The rule went in all the same, by decision of the project lead on 2026-12-26, because the gate before it computed with another arithmetic than the installed server and left out missing numbers. No limit was moved. Until `chunk` is
+  repaired the noise check does not hold on Qwen4-35B-A3B: the tool gives no PASS there for a change that moves the arithmetic, and such a verdict is read by hand.
 * Between two neutral arms one single text goes beyond its cap: `text-35`, a CSV file whose KLD is 0.0003 (69 % at a cap that the 0.0002 nats raise to 66 %).
 * Sound arms differ from text to text by 3.4 % in code, 2.0 in agent transcripts, 2.7 in Chinese, 4.1 in prose and 11 in tables, where that CSV weighs as much as the others.
 
