@@ -866,6 +866,9 @@ class HostAdmission:
 
 
 class MemoryGate(HostAdmission):
+    # measured once: the workspace carries a margin (``one_pass_share``)
+    one_pass: bool = False
+
     def __init__(
         self,
         *,
@@ -922,9 +925,6 @@ class MemoryGate(HostAdmission):
         self.workspace_bound: tuple[int, int] | None = None
         # a load beside running replies: judged on a generous bound until probed (never "prompt too long")
         self.unmeasured = False
-        self.one_pass = (
-            False  # measured once: the workspace carries a margin (``one_pass_share``)
-        )
         self.second_due = False  # one pass applied and the second still to come: a refusal is "later", not "never"
         self.rev = 0  # counts the measurements applied to this gate
         self.probe_wanted: threading.Event | None = (

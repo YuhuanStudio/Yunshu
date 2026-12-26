@@ -2797,11 +2797,11 @@ class BatchRunner(SliceHost):
         """The request's bytes, the first time and after a measurement: without the flush copy a reference checkpoint or a
         skipped store does not make (the adoption is billed on top by ``_bill_adoption``)."""
         need = gate.estimate(len(job.ids), job.max_tokens)
-        if job.reference_only:
+        if getattr(job, "reference_only", False):
             need += self._reference_pad_bytes(job, gate) - gate.flush_bytes(
                 len(job.ids)
             )
-        elif job.flush_off:
+        elif getattr(job, "flush_off", False):
             need -= gate.flush_bytes(len(job.ids))
         return cast(int, need)
 
@@ -2873,8 +2873,8 @@ class BatchRunner(SliceHost):
                 # the final checkpoint of a prompt this long is a reference checkpoint (the row's own buffers move into the prefix cache:
                 # nothing is copied), so the flush copy is not part of what this request will need
                 job.reference_only = True
-                job.mem_est = (
-                    BatchRunner._estimate_job(self, job, gate) - job.adopt_saved
+                job.mem_est = BatchRunner._estimate_job(self, job, gate) - getattr(
+                    job, "adopt_saved", 0
                 )
                 logger.info(
                     "Memory admission: %d-token prompt admitted at %.2f GiB (its final checkpoint is a reference: no flush copy)",
