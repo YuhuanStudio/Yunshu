@@ -10,45 +10,6 @@ its byte roofline is a floor, not a target. One op per command buffer adds a fix
 Flash-Next has no prefill rows: its prefill graph has no per-layer norm dispatches to split the layers by (19 of 48 layers were found), and a layer count that is not
 the checkpoint's is an error (`blocks.PHASES`).
 
-## qwen2.5-7b-instruct-4bit:off:1024 decode (8.8 ms, layers {'attention': 28, 'gdn': 0}, commit 380f15da)
-
-| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
-|---|---|---|---|---|---|---|
-| embed | 5 | 0.01 | 0.1 | 307 | 0.57 | 6526.4 |
-| attention | 280 | 1.36 | 15.5 | 680 | 1.55 | 114.2 |
-| mlp | 112 | 4.03 | 46.0 | 3217 | 6.04 | 149.9 |
-| norm_residual | 197 | 3.05 | 34.9 | 3 | 0.59 | 19.3 |
-| head | 1 | 0.26 | 3.0 | 307 | 0.57 | 219.1 |
-| sampler | 4 | 0.04 | 0.5 | 2 | 0.01 | 28.0 |
-
-## qwen2.5-7b-instruct-4bit:off:1024 prefill (251.7 ms, layers {'attention': 28, 'gdn': 0}, commit 380f15da)
-
-| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
-|---|---|---|---|---|---|---|
-| embed | 4 | 0.03 | 0.0 | 319 | 0.59 | 1903.2 |
-| attention | 414 | 53.72 | 21.3 | 3609 | 6.77 | 12.6 |
-| mlp | 135 | 196.71 | 78.2 | 9564 | 17.71 | 9.0 |
-| norm_residual | 55 | 1.24 | 0.5 | 833 | 1.54 | 123.9 |
-
-## qwen2.5-7b-instruct-4bit:off:16384 decode (10.8 ms, layers {'attention': 28, 'gdn': 0}, commit 380f15da)
-
-| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
-|---|---|---|---|---|---|---|
-| embed | 5 | 0.01 | 0.1 | 307 | 0.57 | 6850.6 |
-| attention | 280 | 3.07 | 28.5 | 2276 | 4.44 | 144.7 |
-| mlp | 112 | 4.23 | 39.3 | 3217 | 6.04 | 142.5 |
-| norm_residual | 197 | 3.15 | 29.3 | 3 | 0.59 | 18.7 |
-| head | 1 | 0.26 | 2.5 | 307 | 0.57 | 215.1 |
-| sampler | 4 | 0.04 | 0.4 | 2 | 0.01 | 27.9 |
-
-## qwen2.5-7b-instruct-4bit:off:16384 prefill (778.6 ms, layers {'attention': 28, 'gdn': 0}, commit 380f15da)
-
-| block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
-|---|---|---|---|---|---|---|
-| attention | 358 | 188.36 | 24.2 | 7947 | 14.72 | 7.8 |
-| mlp | 135 | 585.84 | 75.2 | 15552 | 28.80 | 4.9 |
-| norm_residual | 55 | 4.43 | 0.6 | 1660 | 3.07 | 69.4 |
-
 ## qwen3.8-27b-oq4e-mtp:mtp:1024 decode (46.0 ms, layers {'attention': 17, 'gdn': 48}, commit 380f15da)
 
 | block | dispatches | GPU ms | share % | MB | predicted ms | roofline % |
@@ -194,9 +155,7 @@ the checkpoint's is an error (`blocks.PHASES`).
 | qwen3.8-27b-oq4e-mtp:mtp:32768 | mlp | 23.16 | 19.46 | 3.71 | 84.0 |
 | qwen3.8-27b-oq4e-mtp:mtp:1024 | mlp | 22.38 | 19.46 | 2.92 | 87.0 |
 | qwen3.8-27b-oq4e-mtp:off:32768 | gdn | 13.26 | 10.69 | 2.57 | 80.6 |
-| qwen2.5-7b-instruct-4bit:off:16384 | norm_residual | 3.15 | 0.59 | 2.56 | 18.7 |
 | qwen3.8-27b-oq4e-mtp:off:32768 | norm_residual | 2.87 | 0.39 | 2.48 | 13.6 |
-| qwen2.5-7b-instruct-4bit:off:1024 | norm_residual | 3.05 | 0.59 | 2.46 | 19.3 |
 | qwen3.8-27b-oq4e-mtp:off:1024 | norm_residual | 2.85 | 0.39 | 2.46 | 13.7 |
 | qwen3.8-27b-oq4e-mtp:off:1024 | gdn | 13.10 | 10.69 | 2.41 | 81.6 |
 | qwen3.8-27b-oq4e-mtp:mtp:1024 | norm_residual | 3.05 | 0.79 | 2.26 | 26.0 |
@@ -204,3 +163,5 @@ the checkpoint's is an error (`blocks.PHASES`).
 | qwen3.8-flash-next-oq2.5e-mtp:off:1024 | moe | 4.72 | 2.94 | 1.78 | 62.3 |
 | qwen3.8-27b-oq4e-mtp:mtp:32768 | norm_residual | 2.30 | 0.79 | 1.51 | 34.5 |
 | qwen3.8-27b-oq4e-mtp:off:1024 | mlp | 20.48 | 18.98 | 1.49 | 92.7 |
+| qwen3.8-flash-next-oq2.5e-mtp:mtp:32768 | sampler | 1.93 | 0.54 | 1.40 | 27.8 |
+| qwen3.8-27b-oq4e-mtp:off:32768 | mlp | 20.17 | 18.99 | 1.18 | 94.2 |

@@ -23,6 +23,7 @@ KEYED_ELSEWHERE: dict[str, str] = {
     "YUNSHU_ESTREAM_PRUNE_MODE": "engine fingerprint extra estream_prune_mode",
     "YUNSHU_ESTREAM_PRUNE_CRITERION": "engine fingerprint extra estream_prune_criterion",
     "YUNSHU_DECODE_ATTN_QUANT": "the family hooks, fingerprint_extra",
+    "YUNSHU_BF16_ACTIVATIONS": 'round driver key, ":narrow-norms" (RoundDriver, norm_dtype.narrowed)',
     "YUNSHU_ANE_FFN_SPLIT": "prefill kernel id (ane_ffn_runtime.kernel_suffix)",
     "YUNSHU_APC_DISK_ENCODING": "storage only, never lossy",
     "YUNSHU_AUX_PLACEMENT": "non-LLM engines; they keep no prefix cache",
