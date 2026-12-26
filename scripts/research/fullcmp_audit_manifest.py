@@ -942,9 +942,17 @@ def main(argv=None) -> int:
     ap.add_argument("--out", type=Path, default=RUN_DIR / "audit_manifest.json")
     a = ap.parse_args(argv)
 
+    pin = json.loads(frun.PIN_PATH.read_text())
+    try:
+        pin["sha"] = frun.fc.resolve_commit(frun.REPO_ROOT, pin["sha"])
+        for engine in frun.OWN_PIN_ENGINES:
+            preview = json.loads(frun.fp.pin_path_for(engine).read_text())
+            frun.fc.resolve_commit(frun.REPO_ROOT, preview["sha"])
+    except frun.fc.UnknownCommitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     rows = frun.load_rows(RUN_DIR / "manifest.jsonl")
     census = json.loads((RUN_DIR / "census.json").read_text())
-    pin = json.loads(frun.PIN_PATH.read_text())
     thresholds = json.loads(frun.THRESH_PATH.read_text())["thresholds_pct"]
     try:
         controls, _ = load_controls()
@@ -962,9 +970,16 @@ def main(argv=None) -> int:
         decisions = rep_decisions(
             a.results_root, fr.thresholds_from_file(frun.THRESH_PATH)
         )
-    manifest = build_manifest(
-        rows, census, pin, thresholds, controls, decisions, tuple(a.batches.split(","))
-    )
+    with frun.checkout_run(pin, a.out.parent) as bound:
+        manifest = build_manifest(
+            rows,
+            census,
+            bound,
+            thresholds,
+            controls,
+            decisions,
+            tuple(a.batches.split(",")),
+        )
     a.out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
     pending = sum(1 for c in manifest["cells"] if c["rep_decision"] == "pending")
     print(

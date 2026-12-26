@@ -15,15 +15,12 @@ ROOT = Path(__file__).resolve().parents[2]
 use_harness()
 
 import bench_engines as be  # noqa: E402
-import bench_guard  # noqa: E402
 import fullcmp_engaged as fe  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402
 import fullcmp_run as frun  # noqa: E402
 
 NEXT = "yunshu-next"
-# the pin file, its tree and its venv python must all exist (a pin whose tree or venv was swept is not runnable)
-NEXT_MISSING = bench_guard.missing_for_pin(bench_guard.NEXT_PIN)
 
 
 def test_engine_is_pb2_with_its_own_tree():
@@ -45,16 +42,21 @@ def test_pin_path_and_fail_closed_ids():
         fp.pin_path_for("yunshu-next2")
 
 
-@pytest.mark.skipif(
-    NEXT_MISSING is not None,
-    reason=f"yunshu-next pin not runnable on this machine; missing: {NEXT_MISSING}",
-)
-def test_pin_is_the_detached_tree_and_the_pb2_tree_is_refused():
-    pin = json.loads(fp.NEXT_PIN_PATH.read_text())
-    assert pin["sha"].startswith("15ab1a0f")
-    assert "wt-fullcmp-next-engine" in pin["worktree"] and pin["venv"].endswith(
-        "venv-fullcmp-next"
+def test_pin_is_the_detached_tree_and_the_pb2_tree_is_refused(
+    fullcmp_head_pin, tmp_path, monkeypatch
+):
+    pin = json.loads(fullcmp_head_pin.read_text())
+    next_pin = tmp_path / "next.json"
+    next_pin.write_text(json.dumps(pin))
+    pb2_pin = tmp_path / "pb2.json"
+    other = json.loads(json.dumps(pin))
+    other["launch"]["harness_env"]["TFB_YUNSHU_SRC"] = str(
+        tmp_path / "other" / "python"
     )
+    pb2_pin.write_text(json.dumps(other))
+    monkeypatch.setattr(fp, "NEXT_PIN_PATH", next_pin)
+    monkeypatch.setattr(fp, "PB2_PIN_PATH", pb2_pin)
+    assert Path(pin["worktree"]).is_dir()
     env = pin["launch"]["harness_env"]
     got = fp.require_yunshu_pin(
         {
@@ -75,12 +77,10 @@ def test_pin_is_the_detached_tree_and_the_pb2_tree_is_refused():
         )
 
 
-def test_run_pins_and_evidence_alias():
-    assert (
-        set(frun.yunshu_pins()) == {"yunshu-pb2", "yunshu-next"}
-        if NEXT_MISSING is None
-        else True
-    )
+def test_run_pins_and_evidence_alias(fullcmp_head_pin, monkeypatch):
+    monkeypatch.setattr(fp, "PB2_PIN_PATH", fullcmp_head_pin)
+    monkeypatch.setattr(fp, "NEXT_PIN_PATH", fullcmp_head_pin)
+    assert set(frun.yunshu_pins()) == {"yunshu-pb2", "yunshu-next"}
     assert fe.EVIDENCE_ALIAS[NEXT] == "yunshu"
 
 

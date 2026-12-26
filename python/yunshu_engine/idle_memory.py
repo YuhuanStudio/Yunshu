@@ -71,9 +71,11 @@ class IdleMemory:
         release: Callable[[], None] | None = None,
         held: Callable[[], bool] | None = None,
         raise_limit: Callable[[], None] | None = None,
+        has_weights: Callable[[], bool] | None = None,
     ) -> None:
         self._submit = submit
         self._busy = busy
+        self._has_weights = has_weights or (lambda: True)
         self._awake = power.SleepGuard()
         # idle releasers of the engines (name -> fn returning the bytes it let go): run by the trim stage, before the
         # buffer pool is cleared, so what they drop is returned by the same trim
@@ -215,6 +217,12 @@ class IdleMemory:
     def _guard(self) -> None:
         if self._busy() or not self._protected:
             return  # a request holds the limit itself, and its drain starts the heartbeat
+        if not self._has_weights():
+            with self._lock:
+                self._beats_open = True
+            if self._heartbeat_s > 0:
+                self._arm_beat(max(1, self._beats_per_idle))
+            return
         self._raise()
         with self._lock:
             self._beats_open = self._holding = True
@@ -287,7 +295,14 @@ class IdleMemory:
         with self._lock:
             if not self._beats_open:
                 return
+        if not self._has_weights():
+            self._arm_beat(left)
+            return
+        with self._lock:
+            need_raise = self._protected and not self._holding
             self._holding = True
+        if need_raise:
+            self._raise()
         try:
             # the kernel runs OUTSIDE the lock: a contended GPU made the eval take 2.3-2.6 s
             # (production stall_reporter, 2026-12-16) and holding the lock across it made

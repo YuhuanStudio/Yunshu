@@ -99,3 +99,45 @@ def test_busy_pct_clamps_and_fails_closed_on_empty_window():
 def test_ioreg_util_parse():
     assert xc.ioreg_util('"Device Utilization %"=37,"x"=1') == 37
     assert xc.ioreg_util("nothing here") is None
+
+
+def test_trace_uses_run_owned_pin_for_tree(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    tree = tmp_path / "checkout"
+    pin = {
+        "worktree": str(tree),
+        "launch": {
+            "harness_env": {
+                "TFB_YUNSHU_BIN": "/test/bin",
+                "TFB_YUNSHU_SRC": str(tree / "python"),
+            }
+        },
+    }
+    path = tmp_path / "pin.json"
+    path.write_text(json.dumps(pin))
+    monkeypatch.setenv("TFB_YUNSHU_PIN", str(path))
+    assert xc.yunshu_launch_paths("yunshu-main", SimpleNamespace()) == (
+        "/test/bin",
+        str(tree / "python"),
+        str(tree),
+    )
+
+
+def test_unknown_pin_stops_trace_before_plan_or_output(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+
+    import fullcmp_provenance as fp
+
+    path = tmp_path / "pin.json"
+    path.write_text(json.dumps({"sha": "missing-trace-commit-111"}))
+    monkeypatch.delenv("TFB_YUNSHU_PIN", raising=False)
+    monkeypatch.delenv("TFB_YUNSHU_SRC", raising=False)
+    monkeypatch.setattr(fp, "PIN_PATH", path)
+    monkeypatch.setattr(sys, "argv", ["xctrace"])
+    assert xc.main() == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.strip() == "Unknown commit: missing-trace-commit-111"

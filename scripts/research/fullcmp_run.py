@@ -50,7 +50,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
+import hashlib
 import json
 import math
 import os
@@ -60,6 +62,7 @@ import signal
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -68,6 +71,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402  (machine paths: one source)
 import bench_engines  # noqa: E402
+import fullcmp_checkout as fc  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402
 import fullcmp_quiet  # noqa: E402
@@ -556,6 +560,41 @@ class Job:
 
 
 OWN_PIN_ENGINES = ("yunshu-pb2", "yunshu-next")
+ACTIVE_CHECKOUTS = None
+ACTIVE_PINS = {}
+
+
+@contextlib.contextmanager
+def checkout_run(pin, output):
+    """Own every tree used during one invocation."""
+    global ACTIVE_CHECKOUTS, ACTIVE_PINS
+    with fc.Checkouts(REPO_ROOT, output) as checkouts:
+        previous = ACTIVE_CHECKOUTS, ACTIVE_PINS
+        ACTIVE_CHECKOUTS, ACTIVE_PINS = checkouts, {}
+        try:
+            bound = checkout_pin(pin)
+            ACTIVE_PINS["yunshu"] = bound
+            yield bound
+        finally:
+            ACTIVE_CHECKOUTS, ACTIVE_PINS = previous
+
+
+def checkout_pin(pin):
+    """Bind a pin to this run’s checkout, preserving its interpreter and metadata."""
+    result = dict(pin)
+    tree = ACTIVE_CHECKOUTS.checkout(pin["sha"])
+    result["sha"] = fc.resolve_commit(REPO_ROOT, pin["sha"])
+    result["worktree"] = str(tree)
+    result["launch"] = dict(pin["launch"])
+    env = dict(result["launch"]["harness_env"])
+    env["TFB_YUNSHU_SRC"] = env["PYTHONPATH"] = str(tree / "python")
+    result["launch"]["harness_env"] = env
+    path = ACTIVE_CHECKOUTS.root / (
+        result["sha"] + "-" + str(len(ACTIVE_PINS)) + ".json"
+    )
+    path.write_text(json.dumps(result))
+    result["_pin_path"] = str(path)
+    return result
 
 
 def yunshu_pins() -> dict:
@@ -572,7 +611,13 @@ def engine_pin(engine: str, pin: dict) -> dict:
     (fullcmp_provenance.pin_path_for); every other engine keeps the given pin (dev0 for Yunshu)."""
     if engine not in OWN_PIN_ENGINES:
         return pin
-    return json.loads(fp.pin_path_for(engine).read_text())
+    if ACTIVE_CHECKOUTS is None:
+        return json.loads(fp.pin_path_for(engine).read_text())
+    if engine not in ACTIVE_PINS:
+        ACTIVE_PINS[engine] = checkout_pin(
+            json.loads(fp.pin_path_for(engine).read_text())
+        )
+    return ACTIVE_PINS[engine]
 
 
 def cell_env(
@@ -591,9 +636,15 @@ def cell_env(
     the same place the audit reads it beside each cell file. GPUQ_JOB_ID is not set here: gpuq
     exports it to the current daemon's jobs only. TFB_JOB_LABEL (the label this job was
     submitted under) plus GPUQ_DIR let tfbench resolve the job id when it is missing."""
-    harness = engine_pin(engine, pin)["launch"]["harness_env"]
+    selected_pin = engine_pin(engine, pin)
+    harness = selected_pin["launch"]["harness_env"]
     env = [
         "TFB_FULLCMP=1",
+        *(
+            [f"TFB_YUNSHU_PIN={selected_pin['_pin_path']}"]
+            if "_pin_path" in selected_pin
+            else []
+        ),
         f"TFB_TELEMETRY_DIR={telemetry_root or RAW_ROOT}",
         f"TFB_YUNSHU_BIN={harness['TFB_YUNSHU_BIN']}",
         f"TFB_YUNSHU_SRC={harness['TFB_YUNSHU_SRC']}",
@@ -2308,7 +2359,37 @@ def main(argv=None) -> int:
         action="store_true",
         help="every cell also passes tfbench --log-usage-sample (the first raw usage chunk lands in the session header)",
     )
+    ap.add_argument(
+        "--yunshu-commit", help="commit to compare (defaults to the recorded pin)"
+    )
     a = ap.parse_args(argv)
+    try:
+        requested = (
+            fc.resolve_commit(REPO_ROOT, a.yunshu_commit) if a.yunshu_commit else None
+        )
+        pin = json.loads(PIN_PATH.read_text())
+        pin["sha"] = requested or fc.resolve_commit(REPO_ROOT, pin["sha"])
+        # Audit metadata includes both preview pins even when the batch selects only one engine.
+        for engine in OWN_PIN_ENGINES:
+            preview = json.loads(fp.pin_path_for(engine).read_text())
+            fc.resolve_commit(REPO_ROOT, preview["sha"])
+    except fc.UnknownCommitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    output = a.work_dir or a.raw_root or host.FULLCMP_ROOT
+    with checkout_run(pin, output) as bound:
+        if a.yunshu_commit:
+            tree = Path(bound["worktree"])
+            with (tree / "pyproject.toml").open("rb") as project:
+                bound["version"] = tomllib.load(project)["project"]["version"]
+            bound["uv_lock_sha256"] = hashlib.sha256(
+                (tree / "uv.lock").read_bytes()
+            ).hexdigest()
+            Path(bound["_pin_path"]).write_text(json.dumps(bound))
+        return _run_main(a, bound)
+
+
+def _run_main(a, pin) -> int:
     try:
         refuse_real_queue(gpuq_env())
     except RealQueueRefused as exc:
@@ -2374,7 +2455,6 @@ def main(argv=None) -> int:
     if not test_run:
         print(f"harness snapshot: {snap} (commit {HARNESS_COMMIT})", flush=True)
 
-    pin = json.loads(PIN_PATH.read_text())
     rows = load_rows(a.manifest)
     if a.cells:
         rx = re.compile(a.cells)

@@ -18,6 +18,28 @@ import fullcmp_provenance as fp  # noqa: E402
 import fullcmp_run as frun  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def local_pins(fullcmp_head_pin, tmp_path, monkeypatch):
+    import fullcmp_checkout as checkout
+
+    base = json.loads(fullcmp_head_pin.read_text())
+    with checkout.Checkouts(ROOT, tmp_path) as trees:
+        second_tree = trees.checkout(base["sha"])
+        preview = json.loads(json.dumps(base))
+        preview["worktree"] = str(second_tree)
+        preview["launch"]["harness_env"]["TFB_YUNSHU_SRC"] = str(second_tree / "python")
+        preview["launch"]["harness_env"]["PYTHONPATH"] = str(second_tree / "python")
+        first = tmp_path / "dev0.json"
+        second = tmp_path / "pb2.json"
+        base["_pin_path"] = str(first)
+        preview["_pin_path"] = str(second)
+        first.write_text(json.dumps(base))
+        second.write_text(json.dumps(preview))
+        monkeypatch.setattr(fp, "PIN_PATH", first)
+        monkeypatch.setattr(fp, "PB2_PIN_PATH", second)
+        yield
+
+
 def _dev0_pin():
     return json.loads(fp.PIN_PATH.read_text())
 
@@ -46,7 +68,7 @@ def test_pb2_cell_validates_against_the_pb2_tree_and_venv():
     }
     got = fp.require_yunshu_pin(env, engine="yunshu-pb2")
     assert got["engine"] == "yunshu-pb2"
-    assert got["git_sha"] == "4f99270cae4068019cfd80d02a177646fdfdb558"
+    assert got["git_sha"] == pin["sha"]
 
 
 def test_dev0_tree_is_refused_for_the_pb2_engine():
@@ -73,8 +95,10 @@ def test_engine_pin_routes_the_env_per_engine():
     dev0 = _dev0_pin()
     assert frun.engine_pin("yunshu", dev0) is dev0
     pb2 = frun.engine_pin("yunshu-pb2", dev0)
-    assert "wt-fullcmp-pb2" in pb2["launch"]["harness_env"]["TFB_YUNSHU_SRC"]
-    assert "wt-fullcmp-yunshu/" not in pb2["launch"]["harness_env"]["TFB_YUNSHU_SRC"]
+    assert pb2["worktree"] != dev0["worktree"]
+    assert pb2["launch"]["harness_env"]["TFB_YUNSHU_SRC"] == str(
+        Path(pb2["worktree"]) / "python"
+    )
 
 
 def test_cell_env_carries_the_engines_own_tree():
@@ -84,7 +108,6 @@ def test_cell_env_carries_the_engines_own_tree():
     assert any(
         x.startswith("TFB_YUNSHU_SRC=") and dev0["worktree"] in x for x in dev0_env
     )
-    assert any(
-        x.startswith("TFB_YUNSHU_SRC=") and "wt-fullcmp-pb2" in x for x in pb2_env
-    )
-    assert not any("wt-fullcmp-pb2" in x for x in dev0_env)
+    pb2_tree = json.loads(fp.PB2_PIN_PATH.read_text())["worktree"]
+    assert any(x.startswith("TFB_YUNSHU_SRC=") and pb2_tree in x for x in pb2_env)
+    assert not any(pb2_tree in x for x in dev0_env)

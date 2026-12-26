@@ -6,8 +6,11 @@ evidence table; builds launch specs; no server, no GPU, no gpuq.
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 from pathlib import Path
+
+import pytest
 
 from tests.support.harness_path import use_harness
 
@@ -24,6 +27,20 @@ import fullcmp_run as frun  # noqa: E402
 
 PB2 = "yunshu-pb2"
 DEV0 = "yunshu-main"  # the bench id of the dev0 row (manifest id 'yunshu')
+
+
+@pytest.fixture(autouse=True)
+def local_pins(fullcmp_head_pin, tmp_path, monkeypatch):
+    pin = json.loads(fullcmp_head_pin.read_text())
+    pin["packages"] = {
+        name: importlib.metadata.version(name) for name in ("mlx", "mlx-lm", "mlx-vlm")
+    }
+    first = tmp_path / "yunshu_pin.json"
+    second = tmp_path / "yunshu_pb2_pin.json"
+    for path in (first, second):
+        path.write_text(json.dumps(pin))
+    monkeypatch.setattr(fp, "PIN_PATH", first)
+    monkeypatch.setattr(fp, "PB2_PIN_PATH", second)
 
 
 def test_bench_engine_is_the_yunshu_kind_with_the_same_mode_and_checkpoint():
@@ -66,9 +83,9 @@ def test_pb2_pin_resolves_with_the_census_and_is_its_own_tree():
     pin = json.loads(fp.PIN_PATH.read_text())
     pins = fam.build_pins(census, pin)
     p = pins[PB2]
-    assert p["version"] == "0.1.7.dev0"
+    assert p["version"] == pin["version"]
     assert p["release_date"] and p["binary_sha256"]
-    assert p["install_path"] and "fullcmp-pb2" in p["install_path"]
+    assert p["install_path"] == pin["worktree"]
     assert fam.WEIGHT_GROUP[PB2] == "qwen3.8-27b-4bit-jundot"
     assert fam.census_weights(census)[fam.WEIGHT_GROUP[PB2]] is not None
 
@@ -90,7 +107,7 @@ def test_attribution_schema_and_profile_rows_follow_the_yunshu_shape():
 
 
 def test_preview_has_its_own_pin_file_and_the_dev0_tree_is_refused_for_it():
-    assert frun.engine_pin(PB2, {})["sha"] == "4f99270cae4068019cfd80d02a177646fdfdb558"
+    assert frun.engine_pin(PB2, {})["sha"] == json.loads(fp.PIN_PATH.read_text())["sha"]
     assert frun.engine_pin("yunshu", {}) is not None
     assert fp.pin_path_for(PB2) != fp.pin_path_for("yunshu")
 
