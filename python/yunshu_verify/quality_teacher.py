@@ -22,21 +22,30 @@ def shards(suite: str) -> int:
 
     from . import quality
 
+    if suite == "texts":
+        from kldcap import qlong
+
+        return int(qlong.TEACHERS)
     return qask.TEACHERS if suite == "short" else quality.REF_SHARDS
 
 
 def root(ctx: Ctx, suite: str) -> Path:
-    from kldcap import qask, qplan, teacher
+    from kldcap import qask, qplan
 
     from . import quality
 
     key: list = [ctx.ident, refcache.runtime_id(None)]
     if suite == "short":
         key += [qask.sha()]
+    elif suite == "texts":
+        from kldcap import qlong
+
+        key += [qlong.sha(), shards(suite)]
     else:  # what of the plan it reads; the paths of the arms may change without a new teacher
         used = (qplan.canonical, qplan.reference_requests, qplan.shard)
         key += [ctx.corpus_sha, *map(inspect.getsource, used), shards(suite)]
-    source = Path(teacher.__file__)
+    # by its path, never by import: the module sets MLX_ENABLE_TF32=0 for its own process, and gpuq hands this process's environment to every job
+    source = Path(qplan.__file__).with_name("teacher.py")
     h = hashlib.sha256(json.dumps(key).encode())
     for f in (source, source.with_name("capture.py"), source.with_name("exactgdn.py")):
         h.update(f.read_bytes())
@@ -72,7 +81,7 @@ def ensure(ctx: Ctx, suite: str) -> Path:
         longest = suite == "main" and k == n - 1
         quality.submit_once(
             ctx,
-            f"{ctx.label}-teacher{'' if suite == 'short' else '-main'}{k}-{ctx.model.name}"[
+            f"{ctx.label}-teacher{'' if suite == 'short' else '-' + suite}{k}-{ctx.model.name}"[
                 :60
             ],
             f"teacher/{suite} {k}of{n}",
@@ -82,7 +91,7 @@ def ensure(ctx: Ctx, suite: str) -> Path:
                 "MLX_ENABLE_TF32=0",
                 sys.executable,
                 "-m",
-                "kldcap.teacher",
+                "kldcap.teacher_long" if suite == "texts" else "kldcap.teacher",
                 "--model",
                 str(ctx.model),
                 "--suite",

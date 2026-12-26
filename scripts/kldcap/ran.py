@@ -88,8 +88,12 @@ class Tracer:
     # ---- counters ----------------------------------------------------------------------------------------------
     @staticmethod
     def _counts() -> dict[str, int]:
-        mod = sys.modules.get("yunshu_engine.engagement")
-        return {k: v["count"] for k, v in mod.snapshot().items()} if mod else {}
+        # this thread also looks while the engine is being imported: a module half way through its import has no ``snapshot`` yet, and has
+        # counted nothing (1225-094137: the thread died of it, and every later request to it went unanswered)
+        snapshot = getattr(
+            sys.modules.get("yunshu_engine.engagement"), "snapshot", None
+        )
+        return {k: v["count"] for k, v in snapshot().items()} if snapshot else {}
 
     def _settle_counters(self) -> None:
         now = self._counts()

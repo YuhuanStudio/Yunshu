@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qask, qbusy, qhand, qlevel, qplan, ran
+from . import qask, qbusy, qhand, qlevel, qlong, qplan, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -103,6 +103,7 @@ EXPECT = {  # request group -> the paths its records land in
     **qask.RECORDED,
     **qbusy.RECORDED,
     **qhand.RECORDED,
+    **qlong.RECORDED,
 }
 
 
@@ -291,6 +292,7 @@ def main(argv=None) -> int:
             *qask.SETTINGS,
             qbusy.SERVER,
             qhand.SERVER,
+            qlong.SERVER,
         ],
         required=True,
     )
@@ -338,6 +340,9 @@ def main(argv=None) -> int:
             if a.server == qbusy.SERVER
             else qask.build(tok, conversations, a.server)
         )
+    elif a.server == qlong.SERVER:
+        kinds = list(qlong.GROUPS)
+        groups = qlong.build(tok)
     elif a.server == qhand.SERVER:
         for old in ("id", "_cells.json", "_ran.json"):
             shutil.rmtree(out / old, ignore_errors=True)
@@ -364,6 +369,7 @@ def main(argv=None) -> int:
         "E": SETTINGS_E,
         **qask.SETTINGS,
         qbusy.SERVER: qbusy.SETTINGS,
+        qlong.SERVER: SETTINGS_A,
         qhand.SERVER: {},  # each phase has its own
         "ref": SETTINGS_REF,
     }[a.server]

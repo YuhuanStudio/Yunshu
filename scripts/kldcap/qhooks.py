@@ -165,9 +165,25 @@ class Recorder:
                 tmp.write_text(json.dumps(self.engage))
                 tmp.rename(self.outdir / "_engage.json")
 
+    def note_switches(self) -> None:
+        """``_env.json``: every variable that can change the arithmetic, as this server has it once a prompt has run (its load sets some itself)."""
+        f = self.outdir / "_env.json"
+        got = {
+            k: v
+            for k, v in sorted(os.environ.items())
+            if k.startswith(("YUNSHU_", "MLX_", "METAL_", "MTL_", "AGX_"))
+            and not any(x in k for x in ("TOKEN", "KEY", "SECRET", "PASSWORD"))
+        }
+        if not f.is_file():
+            f.write_text(json.dumps(got, indent=1))
+        # gpuq adds fields of its own to the JSON files of a finished job
+        elif {k: v for k, v in json.loads(f.read_text()).items() if k.isupper()} != got:
+            raise RuntimeError("the capture servers of one arm had other switches")
+
     def write(self, path: str, wid: str, parts: dict) -> None:
         """``parts[variant]``: dict of lists (pos, ids, lp, next, tokens, width)."""
         self.note_counters()
+        self.note_switches()
         for v, p in parts.items():
             d = self.outdir / v / path
             d.mkdir(parents=True, exist_ok=True)
@@ -257,6 +273,7 @@ SCORED_PREFILL = {
     "handcold": "hand_cold",
     "handadopt": "hand_adopt_prefill",
     "handdisk": "hand_disk_prefill",
+    "longtexts": "long_texts",
 }
 SCORED_DECODE = {
     "plain": "decode",
@@ -777,6 +794,28 @@ def apply_mode(mode: str, rec: Recorder) -> None:
             ]
             layer.update(tree_unflatten(changed))
             rec.note("layer_arrays_rounded", len(changed))
+
+        _lm_of_first_prefill(patch)
+    elif name == "c-proj":
+        # a loss of a few per cent: the output projection of the mixer in every fourth layer, its scales and biases rounded a second time (bf16 has 7 bits)
+        from mlx.utils import tree_flatten, tree_unflatten
+
+        bits = int(arg or 6)
+
+        def patch(lm):
+            n = 0
+            for layer in lm.model.layers[::4]:
+                changed = [
+                    (k, round_mantissa(v, bits))
+                    for k, v in tree_flatten(layer.parameters())
+                    if k.split(".")[-1] in ("scales", "biases", "sbt")
+                    and {"out_proj", "o_proj"} & set(k.split("."))
+                ]
+                if not changed:
+                    raise RuntimeError("c-proj: a layer without an output projection")
+                layer.update(tree_unflatten(changed))
+                n += len(changed)
+            rec.note("projection_arrays_rounded", n)
 
         _lm_of_first_prefill(patch)
     elif name == "sdpa1row":

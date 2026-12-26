@@ -235,9 +235,14 @@ def against(
     """The candidate against the base on every short path."""
     out = {}
     for path in PATHS:
-        both = pair(ref, records(base, path), records(cand, path))
+        b, c = records(base, path), records(cand, path)
+        both = pair(ref, b, c)
         if both is None:
             raise qjudge.RecordError(f"{path}: no records of both arms")
+        if set(b) != set(c):
+            raise qjudge.RecordError(
+                f"{path}: {len(set(b) ^ set(c))} prompts have a record of one arm only"
+            )
         cmp = few_texts(qjudge.compare_scores(*both, boot=boot), path)
         out[path] = (cmp, within(cmp, MARGIN_SPAN))
     # the first token of the answer on its own: a restore that ruins it in 5 % of the prompts hardly shows among the tokens behind the cut
