@@ -64,6 +64,8 @@ from .video_input import FrameGroup, LoadedVideo
 
 logger = logging.getLogger(__name__)
 
+PROBE_DEEP = 32768  # context tokens of the deep prefill probe (round_driver/probe.py)
+
 # what a memory gate takes from the probe
 _GATE_MEASURED = (
     "kv_per_token", "expand_per_token", "retained_per_token", "workspace", "workspace_bound", "cache_fixed",
@@ -237,6 +239,13 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self._reading_stop = threading.Event()
         try:
             await run_read(self.prefetch_weights)
+            lease = current_load.get()
+            if self._reading_stop.is_set() or (
+                lease is not None and lease.given_up.is_set()
+            ):
+                raise RuntimeError(
+                    "Model load cancelled"
+                )  # given up after the last file
             await run_load(self._executor, self.load)
         except BaseException as exc:
             # load() failed or the start was cancelled: do NOT set _running=True, and release what the load built
@@ -310,6 +319,9 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     #               yes
     #   failed      no               none     -       (the generous bound stays: the formula reads ten times too little)
     #   settled     no               none     -       (both passes applied)
+    # A first pass that measured and then an error or no figure: settled with the first figure (with its margin).
+    # No room even for the short probe: it waits while other work runs; with nothing running the short one goes ahead.
+    # Cancelled or unloaded: the task ends, nothing is waited for.
     # No "retry" for ever: asked only while unmeasured, and an asked pass cannot give way before it measured.
     async def _measure_when_idle(self, then_calibrate: bool = False) -> None:
         """The memory probe a load beside running replies put off, then the calibration. Never raises into anything
@@ -351,7 +363,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         every span, and gives way to work that waits; a figure measured while another model's files were read is
         not kept (both leave the probe pending)."""
         from . import probe_memo
-        from .memory_ledger import reads
+        from .memory_ledger import Kind, get_ledger, reads
 
         def between() -> None:
             if busy():
@@ -361,6 +373,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         gate = runner.memory_gate
         wanted = getattr(gate, "probe_wanted", None)
         again = False  # it stays pending: gave way, or another model's files were read meanwhile
+        booked = None
         measured = workspace = None
         try:
             between()
@@ -368,8 +381,15 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             if running:
                 again = True
                 return
+            deep, need = self._probe_room(gate)
+            if need is None:
+                again = True  # not even the short probe fits now: wait, requests hear "later"
+                return
+            booked = get_ledger().reserve("probe:memory", Kind.WORKSPACE, need)
             for _ in range(2):
-                one, two = self._probe_memory(measure, packed_chunk, between)
+                one, two = self._probe_memory(
+                    measure, packed_chunk, between, **({} if deep else {"deep": False})
+                )
                 if one is None or two is None:
                     break  # it cannot be measured here; a pass that did measure is used
                 if reads()[0] != started:
@@ -382,6 +402,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         except _GaveWay:
             again = True
         finally:
+            if booked is not None:
+                booked.release()
             try:
                 if measured is not None and gate is not None:
                     self._apply_probe(gate, measure, packed_chunk, measured, workspace)
@@ -390,6 +412,29 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     self._probe_pending = None
                 if gate is not None and (measured is not None or not again):
                     gate.unmeasured = False
+                if gate is not None:
+                    gate.second_due = again and getattr(gate, "one_pass", False)
+
+    def _probe_room(self, gate: Any) -> tuple[bool, int | None]:
+        """``(deep, bytes to book)`` for a put-off probe: the deep one, else the short one, else ``(False, None)`` while
+        other work runs. Its need is taken from the generous bound of an unprobed model."""
+        from .memory_admission import (
+            PREFILL_STEP,
+            kv_bytes_per_token,
+            unmeasured_workspace,
+        )
+
+        fixed, per_token = unmeasured_workspace(self._config)
+        kv = kv_bytes_per_token(self._config)
+        deep = fixed + (per_token + kv) * PROBE_DEEP
+        short = fixed + (per_token + kv) * 3 * PREFILL_STEP
+        room = gate.available() if hasattr(gate, "available") else None
+        if room is None or room >= deep:
+            return True, deep
+        if room >= short or not self._other_work():
+            # nothing else runs: measure as a load does, or a Mac that never has this room refuses with "later" for ever
+            return False, short
+        return False, None
 
     def _apply_probe(
         self,
@@ -408,6 +453,12 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         if fresh is not None:
             for attr in _GATE_MEASURED:  # in place: others hold the gate itself
                 setattr(gate, attr, getattr(fresh, attr))
+            gate.one_pass = (
+                found is None
+            )  # one measurement only: a margin on the total until the second
+            gate.rev = (
+                getattr(gate, "rev", 0) + 1
+            )  # waiting requests are estimated again
 
     @staticmethod
     def _remembered(found: tuple) -> tuple[Any, tuple[int, int]]:
@@ -1413,6 +1464,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         measure: bool,
         packed_chunk: int | None,
         between: Callable[[], None] = lambda: None,
+        deep: bool = True,
     ):
         """``(cache cost, prefill workspace)`` measured on the model's own forward; None where a probe failed."""
         measured = None
@@ -1467,6 +1519,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                         LONG_CHUNK,
                         split=self._key_plan().split_invariant,
                         between=between,
+                        **({} if deep else {"deep": 0}),
                     )
                 except Exception:
                     logger.warning("prefill workspace probe failed", exc_info=True)

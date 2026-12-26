@@ -725,6 +725,9 @@ class ModelManager:
             "slot_evictions": 0,
         }
         self._shutting_down = False
+        self._loads: dict[
+            str, Any
+        ] = {}  # model_id -> the lease of its load while its files are read
         # Maintenance pause: {"reason", "since", "retry_after_s", "reload"} while set (pause_serving / resume_serving)
         self._paused: dict | None = None
         #: inference requests the gateway holds until the pause ends (``pause_serving(wait_s=)``)
@@ -924,6 +927,8 @@ class ModelManager:
         if entry is None or not (entry.is_loading or self._room_waiters[model_id]):
             return False
         self._cancelled_loads.add(model_id)
+        if (load := self._loads.get(model_id)) is not None:
+            load.given_up.set()
         return True
 
     async def _get_engine(
@@ -1123,11 +1128,13 @@ class ModelManager:
                     gpu_work(),
                 ):
                     load.more_room = functools.partial(self._more_room, entry)
+                    self._loads[model_id] = load
                     try:
                         engine = await self._create_and_load_engine(
                             entry, engine_config
                         )
                     finally:
+                        self._loads.pop(model_id, None)
                         entry.first_bytes = load.first or entry.first_bytes
 
                 if model_id in self._cancelled_loads:
@@ -2479,6 +2486,8 @@ class ModelManager:
         """
         # No new load starts from here, whether or not a model is resident yet
         self._shutting_down = True
+        for load in self._loads.values():
+            load.given_up.set()
         self._ledger.unload_idle_models = lambda missing, least: None
         # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):
