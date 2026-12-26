@@ -59,6 +59,7 @@ class EncoderEmbeddingEngine(ModalityEngine):
         )
         self._model: Any = None
         self._tokenizer: Any = None
+        self._heads: dict[str, Any] = {}
 
     @property
     def is_loaded(self) -> bool:
@@ -69,17 +70,26 @@ class EncoderEmbeddingEngine(ModalityEngine):
         from transformers import AutoTokenizer
 
         from .arch.formats.engine_kind import ENCODER_MODEL_REMAP
+        from .bge_m3 import HEADS, encoder_checkpoint, load_head
 
-        model = load_encoder_model(
-            Path(self._model_path),
-            model_remapping=ENCODER_MODEL_REMAP,
-            config=self._config,
-            strict=True,
-        )
+        path = Path(self._model_path)
+        heads = {
+            task: load_head(path, name, int(self._config["hidden_size"]))
+            for task, name in HEADS.items()
+        }
+        with encoder_checkpoint(path) as checkpoint:
+            model = load_encoder_model(
+                checkpoint,
+                model_remapping=ENCODER_MODEL_REMAP,
+                config=self._config,
+                strict=True,
+            )
+        model.model_path = path
         self._tokenizer = AutoTokenizer.from_pretrained(
             self._model_path, trust_remote_code=remote_code.trusted()
         )
         self._model = model
+        self._heads = heads
 
     def workspace_bytes(self, entry: str, params: dict) -> int:
         """The working set of the longest text: each text is its own forward, so a batch needs no more."""
@@ -90,6 +100,80 @@ class EncoderEmbeddingEngine(ModalityEngine):
 
     def _release(self) -> None:
         self._model = self._tokenizer = None
+        self._heads.clear()
+
+    def _tokenize(self, text: str):
+        from .scoring_engine import scoring_max_length
+
+        limit = scoring_max_length(self._config, self._tokenizer.model_max_length)
+        if self.max_seq_length > 0:
+            limit = min(limit, self.max_seq_length)
+        return self._tokenizer(text, truncation=True, max_length=limit)
+
+    def _encode(self, text: str):
+        import mlx.core as mx
+
+        if self._model is None:
+            raise RuntimeError("Engine not started")
+        enc = self._tokenize(text)
+        inputs = {
+            k: mx.array([v])
+            for k, v in enc.items()
+            if k in ("input_ids", "attention_mask", "token_type_ids")
+        }
+        hidden = self._model(**inputs).last_hidden_state.astype(mx.float32)
+        return enc["input_ids"], inputs, hidden
+
+    def token_pool(self, texts: list[str], task: str) -> list:
+        """vLLM BgeM3 tasks: sparse scores without BOS/EOS; ColBERT without BOS only."""
+        import mlx.core as mx
+
+        from .bge_m3 import HEADS
+
+        name = HEADS[task]
+        head = self._heads.get(task)
+        if head is None:
+            raise ValueError(
+                f"{task} requires missing {name} head (.pt or .safetensors)"
+            )
+        w, b = head
+        out = []
+        for text in texts:
+            ids, _, hidden = self._encode(text)
+            projected = hidden[0] @ w.T + b
+            start = int(bool(ids) and ids[0] == self._config.get("bos_token_id"))
+            end = len(ids)
+            if task == "token_classify":
+                if ids and ids[-1] == self._config.get("eos_token_id"):
+                    end -= 1
+                values = mx.maximum(projected[:, 0], 0)
+            else:
+                norms = mx.sqrt(mx.sum(projected * projected, axis=-1, keepdims=True))
+                values = projected / mx.maximum(norms, 1e-12)
+            out.append(values[start:end].tolist())
+        return out
+
+    def pooling_token_count(self, texts: list[str]) -> int:
+        """Tokens actually admitted to the encoder, including boundary tokens."""
+        return sum(len(self._tokenize(text)["input_ids"]) for text in texts)
+
+    def sparse(self, texts: list[str]) -> list[dict[int, float]]:
+        """Lexical representation for local retrieval; HTTP retains vLLM's token-score format."""
+        from .bge_m3 import lexical_weights
+
+        scores = self.token_pool(texts, "token_classify")
+        out = []
+        for text, values in zip(texts, scores, strict=True):
+            # Same truncation and boundaries, without a second encoder forward.
+            ids = self._tokenize(text)["input_ids"]
+            if ids and ids[0] == self._config.get("bos_token_id"):
+                ids = ids[1:]
+            if ids and ids[-1] == self._config.get("eos_token_id"):
+                ids = ids[:-1]
+            out.append(
+                lexical_weights(ids, values, set(self._tokenizer.all_special_ids))
+            )
+        return out
 
     def _vectors(
         self, texts: list[str], pooling: str, normalize: bool
@@ -97,22 +181,9 @@ class EncoderEmbeddingEngine(ModalityEngine):
         import mlx.core as mx
         from mlx_vlm.models.pooling import pool_by_config
 
-        from .scoring_engine import scoring_max_length
-
-        if self._model is None:
-            raise RuntimeError("Engine not started")
-        limit = scoring_max_length(self._config, self._tokenizer.model_max_length)
-        if self.max_seq_length > 0:
-            limit = min(limit, self.max_seq_length)
         out: list[list[float]] = []
         for text in texts:  # one forward per text: no padding, so no mask to get wrong
-            enc = self._tokenizer(text, truncation=True, max_length=limit)
-            inputs = {
-                k: mx.array([v])
-                for k, v in enc.items()
-                if k in ("input_ids", "attention_mask", "token_type_ids")
-            }
-            hidden = self._model(**inputs).last_hidden_state.astype(mx.float32)
+            _, inputs, hidden = self._encode(text)
             pooled = pool_by_config(
                 hidden, inputs["attention_mask"], {"pooling_mode": _POOL[pooling]}
             )[0]

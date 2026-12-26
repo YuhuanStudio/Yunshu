@@ -97,6 +97,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/health/ready` | Ops | compat | Public (no token); orchestrator probes |
 | POST | `/messages` | Anthropic | gaps | `service_tier`, `metadata.user_id` accepted and dropped; `top_n_sigma` not a Messages field; beta `thread` / `speed` ignored |
 | POST | `/messages/count_tokens` | Anthropic | spec | Counts like generation renders |
+| POST | `/pooling` | vLLM / llama.cpp | gaps | Alias of `/v1/pooling`; BGE-M3 `task: token_embed` or `token_classify` uses vLLM `data[].data`; token tasks accept text and float encoding only |
 | GET | `/metrics` | Ops | compat | Prometheus text; covered by the app-wide token |
 | GET | `/openapi.json` | Framework | framework | FastAPI generated; public |
 | GET | `/props` | vLLM / llama.cpp | compat | llama.cpp `/props` subset |
@@ -198,7 +199,7 @@ Paths without `/v1` (`/messages`, `/tokenize`, `/detokenize`, `/apply-template`,
 | GET | `/v1/models/{model_id:path}` | OpenAI | gaps | Each item carries OpenAI, Anthropic, OpenRouter, vLLM, LM Studio fields and the `yunshu` card |
 | POST | `/v1/ocr` | OpenAI | extension | Not an OpenAI route (GLM-OCR) |
 | POST | `/v1/omni/speech/stream` | OpenAI | extension | Qwen3-Omni speech-to-speech SSE |
-| POST | `/v1/pooling` | vLLM / llama.cpp | compat | vLLM-style pooling endpoints |
+| POST | `/v1/pooling` | vLLM / llama.cpp | gaps | Dense pooling; BGE-M3 `token_embed` / `token_classify` as on `/pooling`; text and float only for token tasks |
 | GET | `/v1/props` | vLLM / llama.cpp | compat | llama.cpp `/props` subset |
 | WS | `/v1/realtime` | OpenAI | gaps | GA schema, or beta with `OpenAI-Beta: realtime=v1`; differences in TRANSPORTS.md |
 | POST | `/v1/realtime/calls` | OpenAI | spec | WebRTC (optional extra `yunshu[webrtc]`) |

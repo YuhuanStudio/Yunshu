@@ -254,6 +254,7 @@ def create_app() -> FastAPI:
     app.include_router(tokenize.router)  # vLLM-native /tokenize, /detokenize
     app.include_router(mcp.router, prefix="/v1")
     app.include_router(scoring.router, prefix="/v1")
+    app.include_router(scoring.pooling_router)  # vLLM-native token pooling
     from .routers import decisions as decisions_mod
     from .routers import tavily as tavily_mod
 
