@@ -3528,6 +3528,117 @@ class BatchRunner(SliceHost):
     #: longest a job waits for its SSD checkpoint to be read into memory before it is admitted anyway
     PREFETCH_HOLD_S = 60.0
 
+    def _own_salt(self, job: _Job, driver: Any) -> int:
+        """The namespace ``job``'s row will look up in, as ``RoundDriver.add`` works it out: it follows whether the row
+        drafts (and by n-gram), and a guide that runs as a logits processor keeps it from doing either."""
+        processors = [
+            p for p in (job.processors or []) if not isinstance(p, Fp32LogitsProcessor)
+        ]
+        guide = job.guide if job.guide is not None and self._driver_guide(job) else None
+        blocked = job.guide is not None and guide is None
+        drafting = not blocked and driver.will_draft(
+            sampling=job.sampling,
+            processors=processors,
+            logprobs=job.logprobs,
+            draft=job.allow_draft,
+        )
+        ngram = not blocked and driver.ngram_ok(
+            SimpleNamespace(
+                ngram=job.ngram,
+                sampling=job.sampling,
+                guide=guide,
+                budget=job.budget,
+                prompt_logprobs=job.prompt_logprobs,
+                processors=processors,
+            )
+        )
+        return int(
+            driver.apc_salt(
+                int(self._driver_extra_hash(job)), bool(drafting), bool(ngram)
+            )
+        )
+
+    def _reply_reaches(self, job: _Job, salt_of_job: int) -> int:
+        """Rows of the held or standing reply of ``job``'s conversation that its prompt begins with, all of them
+        (0: none, another salt or adapter, a prompt that left the reply part way, or a background request)."""
+        if POLICY.is_background(job.priority):
+            return 0  # the slot is a person's (B-541)
+        ids = _keys(job)
+        if self._decode_follows(job):
+            group, prev, caches = self._decode_pending[:3]
+            held = {n for n in (_held_rows(c) for c in caches) if n is not None}
+            reply = getattr(group, "reply_tokens", None)
+            if reply is None:
+                reply = list(_keys(prev)) + list(prev.generated)
+            salt = getattr(group, "driver_salt", None)
+            salt = int(prev.apc_salt or 0) if salt is None else int(salt)
+            if len(held) == 1 and salt == salt_of_job:
+                n = held.pop()
+                if (
+                    n <= len(reply)
+                    and n < len(ids)
+                    and list(ids[:n]) == list(reply[:n])
+                ):
+                    return n
+        standing = getattr(self.apc_manager, "_standing", None)
+        if standing is not None:
+            tokens, _rows, salt = standing
+            n = len(tokens)
+            if salt == salt_of_job and n < len(ids) and tuple(ids[:n]) == tokens:
+                return n
+        return 0
+
+    def _reply_covers_disk(self, job: _Job) -> bool:
+        """The reply reaches as far as the SSD checkpoint a lookup of this prompt would read, or farther: nothing is
+        read ahead or restored for it. Should the reply be gone by the time of the lookup (memory pressure, a newer
+        reply), the lookup restores from the SSD itself, as without these two steps.
+
+        Asked before every slice the job waits for, and matching a long prompt costs milliseconds: the answer is kept
+        on the job until the held or standing reply changes."""
+        manager = getattr(self, "apc_manager", None)
+        if manager is None:
+            return False
+        standing = getattr(manager, "_standing", None)
+        held = (
+            self.__dict__.get("_decode_token"),
+            self.__dict__.get("_decode_pending") is not None,
+            None if standing is None else standing[0],
+        )
+        kept = job.__dict__.get("_reply_covers")
+        if kept is not None and all(a is b for a, b in zip(kept[0], held, strict=True)):
+            return bool(kept[1])
+        answer = self._ask_reply_covers_disk(job)
+        job.__dict__["_reply_covers"] = (held, answer)
+        return answer
+
+    def _ask_reply_covers_disk(self, job: _Job) -> bool:
+        try:
+            find = getattr(self.apc_manager, "_disk_hit", None)
+            driver = job.driver or self.driver
+            if find is None or driver is None:
+                return False
+            salt = self._own_salt(job, driver)
+            reach = self._reply_reaches(job, salt)
+            if not reach:
+                return False
+            hit = find(_keys(job), salt)
+            return hit is None or hit[0][1] <= reach
+        except Exception as exc:  # an optimisation only: the checkpoint is read
+            fallbacks.record("apc_reply_reach_failed", repr(exc))
+            return False
+
+    def _ssd_wait(self, job: _Job, running: list[_Job]) -> bool:
+        """Hold ``job`` while its SSD checkpoint is read ahead or restored in steps; nothing is, where the reply of
+        its own conversation reaches as far."""
+        if "_restore_ticket" in job.__dict__:
+            return self._restore_wait(job, running)
+        if self._reply_covers_disk(job):
+            engagement.count("apc_restore_not_needed_reply_held")
+            return False
+        return self._disk_prefetch_wait(job, running) or self._restore_wait(
+            job, running
+        )
+
     def _disk_prefetch_wait(self, job: _Job, running: list[_Job]) -> bool:
         """Hold ``job`` while its prefix-cache hit on the SSD tier is read into memory by the prefetch thread: the
         restore's file read would otherwise run on this (the MLX) thread and freeze every row behind it (production
@@ -4028,6 +4139,7 @@ class BatchRunner(SliceHost):
             "_restore_tried",
             "_prefetch_since",
             "_prefetch_memo",
+            "_reply_covers",
             "_idle_released",
             "_wait",
             "_wait_over",
@@ -4219,14 +4331,7 @@ class BatchRunner(SliceHost):
                     pending.remove(job)
                     continue
                 try:
-                    if (
-                        self._restore_wait(job, [*active, *admitted])
-                        if "_restore_ticket" in job.__dict__
-                        else (
-                            self._disk_prefetch_wait(job, [*active, *admitted])
-                            or self._restore_wait(job, [*active, *admitted])
-                        )
-                    ):
+                    if self._ssd_wait(job, [*active, *admitted]):
                         waiting.append(job)
                         pending.remove(job)
                         continue
