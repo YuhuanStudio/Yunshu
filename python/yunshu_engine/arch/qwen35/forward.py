@@ -19,14 +19,24 @@ from yunshu_engine.blocks.span import Segment
 
 def supports(language_model: Any) -> bool:
     """Qwen3.5-family text decoder (hybrid GDN + full attention), dense or sparse MoE (qwen3_5_moe)."""
+    return unsupported_reason(language_model) is None
+
+
+def unsupported_reason(language_model: Any) -> str | None:
+    """Explain the same structural decision used by the packed layer probe."""
     try:
         from mlx_vlm.models.qwen3_5 import language as q35
     except ImportError:  # pragma: no cover
-        return False
+        return "mlx_vlm.models.qwen3_5.language is unavailable"
     inner = getattr(language_model, "model", None)
     if not isinstance(inner, q35.Qwen3_5Model):
-        return False
-    return all(_known_mlp(getattr(layer, "mlp", None)) for layer in inner.layers)
+        return f"model has unsupported decoder class {type(inner).__module__}.{type(inner).__name__}"
+    for index, layer in enumerate(inner.layers):
+        if not _known_mlp(getattr(layer, "mlp", None)):
+            return (
+                f"layer {index} mlp lacks the dense or sparse MoE projection properties"
+            )
+    return None
 
 
 def _known_mlp(mlp: Any) -> bool:
