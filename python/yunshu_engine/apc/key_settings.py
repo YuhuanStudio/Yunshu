@@ -23,10 +23,25 @@ KEYED_ELSEWHERE: dict[str, str] = {
     "YUNSHU_ESTREAM_PRUNE_MODE": "engine fingerprint extra estream_prune_mode",
     "YUNSHU_ESTREAM_PRUNE_CRITERION": "engine fingerprint extra estream_prune_criterion",
     "YUNSHU_DECODE_ATTN_QUANT": "the family hooks, fingerprint_extra",
+    "YUNSHU_YARN_FACTOR": "engine fingerprint extra yarn_factor (the Qwen3.5 family hook: the only family that declares extend_context)",
     "YUNSHU_BF16_ACTIVATIONS": 'round driver key, ":narrow-norms" (RoundDriver, norm_dtype.narrowed)',
     "YUNSHU_ANE_FFN_SPLIT": "prefill kernel id (ane_ffn_runtime.kernel_suffix)",
     "YUNSHU_APC_DISK_ENCODING": "storage only, never lossy",
     "YUNSHU_AUX_PLACEMENT": "non-LLM engines; they keep no prefix cache",
+}
+
+
+# Settings that change the K/V bytes of a prompt and reach NEITHER key today (SPEC-115, measured and
+# reproduced in rsi/READY-S115.md). Listing one here changes nothing: only ``KEYED_WHEN_SET`` feeds the key.
+# Wiring one up means adding it to ``KEYED_WHEN_SET`` (or to the namespace / kernel id) and deleting the line.
+KEY_GAPS: dict[str, str] = {
+    "YUNSHU_QUANT_CONFIG": "text-only in-memory affine quantization (engine_load.py sets config['quantization']): "
+    "the checkpoint files do not move, so the fingerprint and numeric_settings_key() are the same for every "
+    "bits / group size",
+    "YUNSHU_ANE_FFN_SHARE": "the fraction of intermediate channels the ANE takes in the FFN split; "
+    "ane_ffn_runtime.kernel_suffix() returns one constant whenever the split runtime exists",
+    "YUNSHU_ANE_FFN_MIN_ROWS": "which prompt steps take the split, so one prefill can mix the ANE's and the "
+    "GPU's arithmetic under one kernel id",
 }
 
 
