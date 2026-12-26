@@ -766,6 +766,14 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
     queue_wait = (
         (began - st.t_submit) if st is not None and began and st.t_submit else None
     )
+    prepare_wait = 0.0
+    if queue_wait is not None:
+        # before it could be submitted the request was prepared on the MLX thread: the wait for that thread is part of
+        # the queue time, and so none of ``gateway_ms``
+        marks = info.latency_marks
+        if (asked := marks.get("prepare_queued")) is not None:
+            prepare_wait = max(0.0, marks.get("template_start", asked) - asked)
+            queue_wait += prepare_wait
     prefill_s = (
         (t_first - began)
         if (st is not None and began and t_first is not None)
@@ -862,7 +870,9 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         # tier (the engine's own number, the measurement ``cache.reload_ms`` reports, inside the
         # queue wait). ``paused_ms`` is inside the gateway part. None when not observed.
         "gateway_ms": (
-            _ms(st.t_submit - info.arrived) if st is not None and st.t_submit else None
+            _ms(st.t_submit - info.arrived - prepare_wait)
+            if st is not None and st.t_submit
+            else None
         ),
         "wait_ms": _ms(getattr(st, "wait_s", 0.0)) if st is not None else None,
         "restore_ms": (

@@ -143,6 +143,9 @@ def _runners_are_forgotten_with_their_test():
 
     module = sys.modules.get("yunshu_engine.serving.work_scheduler")
     was = set(module.PRESENCE._runners) if module else set()
+    if module is not None:
+        # nobody of an earlier test still keeps a new background turn waiting
+        module.PRESENCE._served.zero_at = float("-inf")
     yield
     module = sys.modules.get("yunshu_engine.serving.work_scheduler")
     if module is not None:

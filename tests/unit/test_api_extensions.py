@@ -426,6 +426,12 @@ def test_build_stats_speculative_and_null_when_unknown():
         "acceptance_rate": 0.8,
     }
     assert out["queue_wait_ms"] == pytest.approx(100.0)
+    # the wait for the MLX thread before the request could be submitted counts too
+    info.latency_marks.update(
+        prepare_queued=info.arrived, template_start=info.arrived + 2.0
+    )
+    out = build_stats(info, {"prompt_tokens": 500, "completion_tokens": 101})
+    assert out["queue_wait_ms"] == pytest.approx(2100.0)
     assert out["prefill_tps"] == pytest.approx(500 / 0.4, rel=0.01)
     assert out["decode_tps"] == pytest.approx(100.0, rel=0.01)
 

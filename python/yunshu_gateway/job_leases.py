@@ -94,7 +94,10 @@ class LeaseLoop:
         HostAdmission.external_promise = staticmethod(self.jobs.promised_bytes)
         self.ledger.register_running_source(OWNER, self.jobs.holding)
         PRESENCE.external_holds = self.jobs.holding
-        registry.add_listener(self.wake)  # an arriving request stops GPU jobs at once
+        # an arriving request stops GPU jobs at once. The registry hears of it before its class layer has counted it,
+        # so the loop is woken by the count as well
+        registry.add_listener(self.wake)
+        PRESENCE.on_arrival = self.wake
         return asyncio.create_task(self._run(), name="yunshu-job-leases")
 
     def look_now(self) -> None:
@@ -221,6 +224,7 @@ class LeaseLoop:
         self.ledger.idle().protect(False)
         self.ledger.unregister_running_source(OWNER)
         PRESENCE.external_holds = lambda: False
+        PRESENCE.on_arrival = lambda: None
         HostAdmission.external_promise = staticmethod(lambda: 0)
 
 
