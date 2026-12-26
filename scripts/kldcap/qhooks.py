@@ -216,8 +216,6 @@ class Recorder:
         """One prompt segment ``seg_tokens`` starting at cache offset ``offset``; ``hidden`` [1, T, D] (or a logits provider via ``head``)."""
         import mlx.core as mx
 
-        if self.plan.group():  # a part that only seeds a cache writes no record
-            self.note_switches()
         req = self.plan.recording()
         if req is None or offset is None:
             return
@@ -567,6 +565,8 @@ def install_decode(rec: Recorder) -> None:
         if tap is not False:
             return tap
         group = rec.plan.group()
+        if group:  # here, because a part that only seeds a cache records nothing
+            rec.note_switches()
         path = SCORED_DECODE.get(group)
         req = rec.plan.match(row.req.ids) if path else None
         if req is None or not req["forced"]:
