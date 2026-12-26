@@ -884,9 +884,13 @@ def collect(outdir: Path, engines, yv_run: Path | None = None) -> dict:
                             (e, "fullhit", r["ctx"], r["kind"], "ttft_s"), []
                         ).append(r.get("ttft_s"))
                     if r["phase"] == "cold":
+                        cells.setdefault(k + ("copied",), []).append(r)
                         cells.setdefault(k + ("dec_tps",), []).append(r.get("dec_tps"))
                 elif p == "corpus":
                     kind_, ctx_, _ = r["prompt"].split("-")
+                    cells.setdefault(
+                        (e, "corpus_copied", int(ctx_), kind_, r["prompt"]), []
+                    ).append(r)
                     cells.setdefault(
                         (e, "corpus", int(ctx_), kind_, r["prompt"]), []
                     ).append(r.get("dec_tps"))
@@ -966,6 +970,8 @@ GAP_HYPOTHESES = {
 
 
 def render_markdown(cells: dict, engines) -> str:
+    from yunshu_verify.copied import aggregate, display
+
     out = [
         "# Snapshot tables",
         "",
@@ -1007,6 +1013,15 @@ def render_markdown(cells: dict, engines) -> str:
                             else "; gap unknown (<3 reps)"
                         )
                         for v, m in zip(vals, medians, strict=True)
+                    ]
+                if suffix == "dec_tps":
+                    vals = [
+                        v
+                        + "; copied "
+                        + display(
+                            aggregate(cells.get((e, phase, ctx, kind, "copied"), []))
+                        )
+                        for e, v in zip(engines, vals, strict=True)
                     ]
                 out.append(f"| {fmt_ctx(ctx)} {kind} | " + " | ".join(vals) + " |")
         out.append("")
@@ -1095,6 +1110,24 @@ def render_markdown(cells: dict, engines) -> str:
                 ] = statistics.fmean(usable)
     if corpus_groups:
         out.append(sc.render(corpus_groups, engines))
+        out += [
+            "",
+            "## Corpus copied by prompt",
+            "",
+            "| prompt | " + " | ".join(engines) + " |",
+            "|---|" + "---|" * len(engines),
+        ]
+        for (ctx, kind), by_engine in sorted(corpus_groups.items()):
+            for prompt in sorted({p for values in by_engine.values() for p in values}):
+                vals = [
+                    display(
+                        aggregate(
+                            cells.get((e, "corpus_copied", ctx, kind, prompt), [])
+                        )
+                    )
+                    for e in engines
+                ]
+                out.append(f"| {prompt} | " + " | ".join(vals) + " |")
     out.append("")
     out += [
         "## Gap hypotheses (unproven; applies to each positive gap in the corresponding engine/metric)",

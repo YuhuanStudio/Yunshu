@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from . import tokensize
+from .copied import aggregate, measure
 from .executors.identity import facts, notes_text
 
 TOL_PCT = 2.0  # a candidate may be this much worse (percent) and still pass
@@ -131,6 +132,9 @@ LOAD_S = 300.0  # one server start (a 27B load plus warm-up)
 
 # decode speed depends on the text (speculative acceptance differs between prose, code and Chinese): one decode workload per kind
 PROMPTS = {
+    "prose_new": "Write an original story of at least 500 words about an astronomer finding a mysterious clock. Continue until the story is complete.",
+    "code_new": "Write a complete Python implementation of a tiny chess move validator with examples and tests, at least 300 tokens long.",
+    "zh_new": "請用中文創作一篇至少五百字的原創故事，描述一位修鐘師發現奇異的森林，寫到故事完整結束。",
     "prose": "Write a long, detailed essay about the history of the printing press and its effect on science. Do not stop early.",
     "code": "Write a complete Python module that implements a thread-safe LRU cache with type hints, docstrings and unit tests. Do not stop early.",
     "zh": "请写一篇关于中国古代四大发明及其对世界影响的长文，内容详细，不要提前结束。",
@@ -1387,8 +1391,19 @@ def ask(
         raise RuntimeError(
             f"POST /v1/chat/completions -> {r.status_code}: {r.text[:200]}"
         )
-    usage = r.json().get("usage") or {}
+    payload = r.json()
+    usage = payload.get("usage") or {}
+    choice = (payload.get("choices") or [{}])[0]
+    message = choice.get("message") or {}
+    copy_result = measure(
+        text,
+        (message.get("reasoning_content") or "") + (message.get("content") or ""),
+        prompt_ids=payload.get("prompt_ids"),
+        reply_ids=payload.get("reply_ids"),
+        model=model,
+    )
     return {
+        **copy_result,
         "ttft_ms": header_float(r, "ttft_ms"),
         "decode_tps": header_float(r, "decode_tps"),
         "cached": int(header_float(r, "cached") or 0),
@@ -1630,13 +1645,15 @@ class Sampler:
                     )
             return r
         if w.kind == "decode":
+            new_prompt = w.tag in ("code_new", "prose_new", "zh_new")
+            length = max(384, self.decode_tokens) if new_prompt else self.decode_tokens
             r = self._timed(
                 ask,
                 f"[{shared_nonce}] {PROMPTS.get(w.tag, COUNT_PROMPT)}",
-                self.decode_tokens,
+                length,
                 single=True,
             )
-            if r["completion_tokens"] < self.decode_tokens * 0.8:
+            if r["completion_tokens"] < (300 if new_prompt else length * 0.8):
                 raise TooFewTokens(
                     f"decode sample: too few tokens: the model stopped after {r['completion_tokens']} tokens"
                 )
@@ -1722,6 +1739,7 @@ class Run:
     prompt_tokens: dict[str, list[int]] = field(
         default_factory=dict
     )  # the server's own prompt count of each sampled request (the measured size)
+    copied: dict[str, list[dict]] = field(default_factory=dict)
     res: dict[str, list[int]] = field(
         default_factory=dict
     )  # the residency index (0 before the half-way reload, 1 after) of each pair
@@ -1843,6 +1861,10 @@ def record(
         run.wall[w.name][arm].append(got[arm]["wall_ms"])
     run.res.setdefault(w.name, []).append(residency)
     for arm in got:
+        if w.higher_is_better:
+            run.copied.setdefault(w.name, []).append(
+                {k: got[arm].get(k) for k in ("copied", "copied_source")}
+            )
         if got[arm].get("prompt_tokens"):
             run.prompt_tokens.setdefault(w.name, []).append(
                 int(got[arm]["prompt_tokens"])
@@ -2042,6 +2064,9 @@ def run_pairs(
                 row["cache_lost"] = True
             if w.name in run.infra:
                 row["infra"] = True
+        if w.higher_is_better:
+            shares = run.copied.get(w.name, [])
+            row.update(aggregate(shares))
         row["stopped"] = run.stopped.get(w.name, "")
         wb, wc = run.wall[w.name]["base"], run.wall[w.name]["cand"]
         if wb and wc:

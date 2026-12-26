@@ -233,6 +233,8 @@ def timed_stream(
     first = last = None
     tokens: list[str] = []
     text: list[str] = []
+    reply_ids: list[int] = []
+    ids_complete = True
     stamps: list[
         tuple[float, int]
     ] = []  # (monotonic arrival time, tokens so far) of every chunk that carried tokens
@@ -256,6 +258,18 @@ def timed_stream(
                     last = time.monotonic()
                     first = first or last
                     stamps.append((last, len(tokens) + len(got)))
+                entries = (ch.get("logprobs") or {}).get("content") or []
+                if (ch.get("delta") or {}).get("content") and not entries:
+                    ids_complete = False
+                if got:
+                    ids_complete = ids_complete and all(
+                        isinstance(t.get("token_id"), int) for t in entries
+                    )
+                    reply_ids.extend(
+                        t["token_id"]
+                        for t in entries
+                        if isinstance(t.get("token_id"), int)
+                    )
                 tokens += got
                 text.append((ch.get("delta") or {}).get("content") or "")
     if first is None or last is None:
@@ -269,6 +283,10 @@ def timed_stream(
         "stamps": stamps,
         "decode_tps": dec,
         "tokens": tokens,
+        "reply_ids": reply_ids if ids_complete and reply_ids else None,
+        "prompt": "\n".join(
+            str(m.get("content", "")) for m in cast("list[dict]", body["messages"])
+        ),
         "text": "".join(text),
         "cached": int(
             (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
