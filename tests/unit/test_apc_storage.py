@@ -835,3 +835,21 @@ def test_quarantine_preserves_checkpoint_until_other_readers_finish(tmp_path):
     assert path.exists()
     s._release(path)
     assert not path.exists()
+
+
+def test_ram_only_refuses_primary_and_lower_tier_reads(tmp_path, monkeypatch):
+    from yunshu_engine.apc_manager import ram_only
+
+    s = _store(tmp_path, soft_mb=0.001, lower=[(1e9, "raw")])
+    tokens = list(range(128))
+    key = _put(s, tokens, 0)
+    s.settle()
+    assert key in s.lower[0].index
+    monkeypatch.setattr(
+        s, "_load_lower", lambda *a, **kw: pytest.fail("lower tier read")
+    )
+    with ram_only():
+        assert _find(s, tokens) is None
+        assert s.load_exact_cache(key) is None
+    assert _find(s, tokens) is not None
+    s.close()

@@ -281,6 +281,25 @@ def _phase(name: str):
 _PREPAID: contextvars.ContextVar[int] = contextvars.ContextVar(
     "yunshu_apc_prepaid", default=0
 )
+_RAM_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "apc_ram_only", default=False
+)
+
+
+def disk_reads_allowed() -> bool:
+    return not _RAM_ONLY.get()
+
+
+@contextlib.contextmanager
+def ram_only(enabled: bool = True):
+    """Request-scoped refusal of SSD reads; RAM lookup and later cache writes remain enabled."""
+    token = _RAM_ONLY.set(enabled)
+    try:
+        yield
+    finally:
+        _RAM_ONLY.reset(token)
+
+
 _DISK_RESTORE: contextvars.ContextVar[list | None] = contextvars.ContextVar(
     "yunshu_apc_disk_restore", default=None
 )
@@ -1986,6 +2005,8 @@ class SpillDiskStore(DiskBlockStore):
         Upstream re-opens and re-parses every stored shard header per call (its header cache holds 4), so a lookup cost grew
         with every checkpoint ever written (warm TTFT 120 -> 560 ms over 16 repeats); here each checkpoint's parsed header is
         kept once, as int32 tokens, until its file is dropped, and a call only compares tokens."""
+        if _RAM_ONLY.get():
+            return None
         try:
             prompt = _compact(token_ids)
             max_len = len(prompt) - 1
@@ -2200,6 +2221,8 @@ class SpillDiskStore(DiskBlockStore):
         return bool(reading < gained_tokens / self.prefill_tps)
 
     def load_exact_cache(self, cache_hash, **kwargs):
+        if _RAM_ONLY.get():
+            return None
         with self._index_lock:
             path = self._exact_index.get(cache_hash)
         t0 = time.perf_counter()
@@ -5399,6 +5422,9 @@ class YunshuAPCManager(APCManager):
 
     def close(self) -> None:
         """Write what is still resident so the cache survives a restart."""
+        prefetcher = self.__dict__.get("_prefetcher")
+        if prefetcher is not None:
+            prefetcher.shutdown()
         if isinstance(self.disk, SpillDiskStore):
             with self.lock:
                 entries = list(self._exact_cache.items())
@@ -7472,6 +7498,7 @@ class YunshuAPCManager(APCManager):
             serve_now = serve_hit is not None
         if (
             serve_hit is None
+            and not _RAM_ONLY.get()
             and isinstance(disk, SpillDiskStore)
             and len(token_ids) >= HANDOFF_WAIT_MIN_TOKENS
             and (
@@ -7960,10 +7987,15 @@ class YunshuAPCManager(APCManager):
         ``memo`` (one dict per waiting job) keeps the files found on the first call: a waiting job asks again before
         every decode step, and finding them converts and searches the whole prompt each time."""
         from . import apc_prefetch
+        from .apc_storage import DEFAULT_PREFILL_TPS
 
         if memo is not None and "files" in memo:
             prefetcher = self.__dict__.get("_prefetcher")
-            return prefetcher is None or prefetcher.ready(memo["files"])
+            if memo.get("bypass"):
+                return True
+            return prefetcher is None or prefetcher.ready(
+                memo["files"], owner=memo, compute_s=memo["compute_s"]
+            )
         files: list = []
         for extra in extra_hashes:
             files = self.disk_hit_files(token_ids, extra)
@@ -7984,12 +8016,25 @@ class YunshuAPCManager(APCManager):
             return True
         if memo is not None:
             memo["files"] = files
+            # Charge only the tokens SSD adds to the RAM/WARM hit, never the whole prompt.
+            maximum = len(token_ids) - 1
+            ram = self.probe_exact_length(
+                token_ids, extra, maximum, 0, include_disk=False
+            )
+            hit = self._disk_hit(token_ids, extra)
+            gained = max(0, hit[0][1] - ram) if hit is not None else 0
+            # Same cautious 1,500 tokens/s prior as TieredDiskStore's cost
+            # model, until this model has an observed foreground prefill speed.
+            tps = self.disk.prefill_tps or DEFAULT_PREFILL_TPS
+            memo["compute_s"] = gained / tps
         prefetcher = self.__dict__.get("_prefetcher")
         if prefetcher is None:
             prefetcher = self.__dict__["_prefetcher"] = apc_prefetch.DiskPrefetcher(
                 self.disk.discard_damaged
             )
-        return prefetcher.ready(files)
+        return prefetcher.ready(
+            files, owner=memo, compute_s=memo["compute_s"] if memo is not None else None
+        )
 
     def probe_exact_snapshot(self, token_ids, extra_hash, maximum) -> ExactProbe:
         """One pass over the RAM tier for one prompt (SPEC-130), so a caller that asks again with a
