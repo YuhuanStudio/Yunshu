@@ -210,7 +210,7 @@ def _short(monkeypatch):
     doc = dict(paths={}, self={"base": {}, "cand": {}}, restored={})
     monkeypatch.setattr(quality.quality_short, "judge", lambda *a, **k: doc)
     monkeypatch.setattr(quality.quality_short, "lines", lambda d: ["short prompts"])
-    hand = dict(paths={}, self={"base": {}, "cand": {}})
+    hand = dict(paths={}, self={"base": {}, "cand": {}}, adopted={"base": 0, "cand": 0})  # fmt: skip
     monkeypatch.setattr(quality.quality_hand, "judge", lambda *a: hand)
     monkeypatch.setattr(
         quality.quality_short, "beside", lambda d: d.with_name(d.name + ".short")
@@ -650,7 +650,7 @@ def test_a_fail_of_the_short_suite_fails_a_change_and_what_it_cannot_decide_is_r
         return dict(verdict=verdict, reason="foreign state", cmp=cmp, judged=judged)
 
     def judge(name, level="change", hand=None, refusal=()):
-        doc = dict(paths={"hand_serve": row(hand)} if hand else {}, self={"base": {}, "cand": {}})  # fmt: skip
+        doc = dict(paths={"hand_serve": row(hand)} if hand else {}, self={"base": {}, "cand": {}}, adopted={"base": 0, "cand": 0})  # fmt: skip
 
         def run(a, ctx, *rest, **k):
             ctx.level = level

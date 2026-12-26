@@ -374,6 +374,7 @@ def install(
     install_eviction_count(rec)
     install_removal_count(rec)
     install_slow_writes(rec)
+    install_adoption_count()
     apply_mode(mode, rec)
     return rec
 
@@ -475,6 +476,37 @@ def install_removal_count(rec: Recorder) -> None:
         return original(self, handle, *args, **kwargs)
 
     rd.RoundDriver.remove = remove
+
+
+def install_adoption_count() -> None:
+    """Counts the lookups that found the checkpoint to take over in place and too little room in its buffers for the prompt (``qhand.TOO_SMALL``). The engine declines
+    these without a trace, so a cell without a takeover could not say whether the way was broken or not there."""
+    from kldcap import qhand
+    from yunshu_engine import apc_manager, engagement
+
+    manager = apc_manager.YunshuAPCManager
+    original = getattr(manager, "_try_adopt_exact_entry", None)
+    if original is None:  # an older tree has no such way
+        return
+
+    def adopt(self, token_ids, args, kwargs, n):
+        got = original(self, token_ids, args, kwargs, n)
+        if got is None and n > 0:
+            tokens, extra = tuple(map(int, token_ids)), int(self._extra_of(args, kwargs))  # fmt: skip
+            with self.lock:
+                held = [
+                    e
+                    for e in self._exact_cache.values()
+                    if len(e.token_ids) == n
+                    and int(getattr(e, "extra_hash", 0) or 0) == extra
+                    and tuple(e.token_ids) == tokens[:n]
+                ]
+            room = [int(c.keys.shape[2]) for e in held[:1] for c in apc_manager._kv_cells(e.prompt_cache)]  # fmt: skip
+            if room and min(room) < len(tokens):
+                engagement.count(qhand.TOO_SMALL)
+        return got
+
+    manager._try_adopt_exact_entry = adopt
 
 
 def install_slow_writes(rec: Recorder) -> None:

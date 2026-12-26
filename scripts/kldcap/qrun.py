@@ -133,7 +133,8 @@ def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
 
 
 def give_up(url: str, model: str, text: str, when: str) -> bool:
-    """A client that closes its stream: after the second event (``tokens``), or 0.25 s after sending, while its long prompt is computed (``prompt``). True when the reply was still open."""
+    """A client that closes its stream: after the first text of the reply (``tokens``; the keep-alives a server sends while it computes a long
+    prompt are none), or 0.25 s after sending, while its long prompt is computed (``prompt``). True when the reply was still open."""
     host = urllib.parse.urlsplit(url)
     con = http.client.HTTPConnection(host.hostname or "", host.port, timeout=600)
     body = dict(model=model, prompt=text, max_tokens=256, temperature=0, stream=True)
@@ -150,8 +151,12 @@ def give_up(url: str, model: str, text: str, when: str) -> bool:
         reply = con.getresponse()
         if reply.status != 200:
             raise RuntimeError(f"/v1/completions {reply.status}")
-        lines = [reply.readline() for _ in range(3)]  # event, blank, event
-        return not any(b"[DONE]" in x for x in lines)
+        for line in reply:
+            if line.startswith(b"data:") and b"[DONE]" not in line:
+                choices = json.loads(line[5:]).get("choices") or [{}]
+                if choices[0].get("text"):
+                    return True
+        return False
     finally:
         con.close()
 
@@ -409,6 +414,10 @@ def main(argv=None) -> int:
         qbusy.SERVER,
     ):  # the counts of a failed capture before are not this one's
         (out / "_engage.json").unlink(missing_ok=True)
+    if a.server == qbusy.SERVER:
+        # its proof is what the whole load did: a run that skips the replies a failed one had scored would drop no row
+        for v in variants:
+            shutil.rmtree(out / v, ignore_errors=True)
     t0 = time.perf_counter()
     # QG_HOME_ROOT: a volume with room above the APC disk reserve (a full volume skips every checkpoint write and the SSD cell then misses)
     home_root = _home_root(out) if a.server in OWN_HOME else out
@@ -480,11 +489,13 @@ def main(argv=None) -> int:
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
     if a.server == qhand.SERVER:
-        qhand.entered(
+        unreachable = qhand.entered(
             tree,
             ran.load(out / ran.FILE),
             json.loads((out / "_cells.json").read_text()),
         )
+        if unreachable:
+            print(unreachable, flush=True)
     if a.server == "G":
         qask.reject_check(json.loads((out / "_engage.json").read_text()))
     if a.server == qbusy.SERVER:
