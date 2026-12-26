@@ -639,7 +639,7 @@ def test_spec_catalog_rows_and_exclusions_agree():
     from yunshu_verify.session import catalog_entry
 
     for mid, d in (
-        ("qwen2.5-7b-instruct-4bit", "Qwen2.5-7B-Instruct-4bit"),
+        ("llama-3.1-8b-instruct-4bit", "mlx-community/Llama-3.1-8B-Instruct-4bit"),
         ("qwen3-omni-30b-a3b-instruct-4bit", "Qwen3-Omni-30B-A3B-Instruct-4bit"),
         (
             "nemotron-3-nano-omni-30b-a3b-4bit",
@@ -650,7 +650,7 @@ def test_spec_catalog_rows_and_exclusions_agree():
         e = catalog_entry(mid)
         assert e["dir"] == d and "chat" in e["traits"], mid
         assert e["cand_env"] == ["YUNSHU_NGRAM_DEFAULT=1"], mid
-    assert catalog_entry("qwen2.5-7b-instruct-4bit")["engine"] == "LLM"
+    assert catalog_entry("llama-3.1-8b-instruct-4bit")["engine"] == "LLM"
     assert "blocked_env" not in catalog_entry(
         "deepseek-v4-flash"
     )  # the head fits with streamed experts
@@ -673,7 +673,7 @@ def test_spec_catalog_rows_and_exclusions_agree():
 
 
 def spec_run(
-    tmp_path, repo, monkeypatch, script, model="qwen2.5-7b-instruct-4bit", **kw
+    tmp_path, repo, monkeypatch, script, model="llama-3.1-8b-instruct-4bit", **kw
 ):
     script = {"metrics": metrics(), "probes": speed_probes, **script}
     return run_ab(
@@ -767,7 +767,7 @@ def test_a_named_spec_gap_makes_the_spec_stages_inconclusive_not_failed(
 def test_the_dense_catalog_row_has_no_known_spec_gap():
     from yunshu_verify.session import catalog_entry
 
-    assert not catalog_entry("qwen2.5-7b-instruct-4bit").get("spec_gap")
+    assert not catalog_entry("llama-3.1-8b-instruct-4bit").get("spec_gap")
 
 
 def test_spec_identity_names_the_cell_of_a_spec_off_mismatch(
@@ -817,7 +817,7 @@ def test_spec_stages_refuse_mixing_blocked_head_and_no_spec_off(
             tmp_path,
             repo,
             base=str(repo),
-            **{"suite": "spec", "model": "qwen2.5-7b-instruct-4bit", **extra},
+            **{"suite": "spec", "model": "llama-3.1-8b-instruct-4bit", **extra},
         )
         monkeypatch.setattr(abrun, "resolve_model_dir", lambda entry, dirs: tmp_path)
         rn = abrun.Runner(
@@ -2329,7 +2329,7 @@ def test_ab_smoke_and_identity_run_on_a_tiny_checkpoint():
 
 
 def test_spec_stage_needs_no_checkpoint_on_the_host(tmp_path, repo, monkeypatch):
-    """The M3 helper has no Qwen2.5-7B: the run must not look the checkpoint up (the gpuq memory reservation of an entry with no catalog
+    """The M3 helper has no Llama 3.1 8B: the run must not look the checkpoint up (the gpuq memory reservation of an entry with no catalog
     mem_gb weighed it and a missing directory made exit 2)."""
     from yunshu_verify import session
 

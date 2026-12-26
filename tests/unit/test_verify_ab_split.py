@@ -121,7 +121,7 @@ def test_setup_writes_resume_json_first_and_spec_arith_is_valid(
         repo,
         base=str(repo),
         suite="spec",
-        model="qwen2.5-7b-instruct-4bit",
+        model="llama-3.1-8b-instruct-4bit",
         arith_change_ok=True,
     )
     a.raw_argv = [

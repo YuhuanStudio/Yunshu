@@ -41,7 +41,7 @@ PLANS: dict[str, tuple[tuple[str, int, int], ...]] = {
         ("off", 1024, 1),
         ("off", 32768, 8),
     ),
-    "qwen2.5-7b-instruct-4bit": (
+    "llama-3.1-8b-instruct-4bit": (
         ("off", 1024, 1),
         ("off", 16384, 4),
     ),  # the generic dense family; 16K keeps prompt + reply inside its 32K window
