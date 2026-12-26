@@ -72,10 +72,10 @@ def list_pipelines() -> dict[str, PipelineInfo]:
 
 # Register known pipelines
 register_pipeline(
-    "z-image-turbo-mlx-4bit",
+    "z-image-turbo-mflux-4bit",
     PipelineInfo(
         pipeline_type=PipelineType.Z_IMAGE,
-        name="Z-Image-Turbo-MLX-4bit",
+        name="Z-Image-Turbo-mflux-4bit",
         description="Z-Image Turbo 4-bit quantized, MLX native",
         supported_features=[
             "text2img",
@@ -202,6 +202,7 @@ def detect_pipeline_type(model_path: str) -> PipelineType:
     path = Path(model_path)
 
     # Name-based detection
+    path_lower = path_lower.replace("mflux", "")  # the packing, not a FLUX model
     if "flux2" in path_lower or "klein" in path_lower:
         return PipelineType.FLUX2
     if "flux" in path_lower:

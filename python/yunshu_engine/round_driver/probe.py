@@ -10,6 +10,7 @@ Same return shapes as the generic probes, so ``memory_admission.build_gate`` tak
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import mlx.core as mx
@@ -49,6 +50,7 @@ def measure_cache_cost(
     n1: int = 256,
     n2: int = 512,
     split: bool = False,
+    between: Callable[[], None] = lambda: None,
 ) -> tuple[int, int, int]:
     """Bytes one more prompt token adds to a row's cache (``persistent``), measured on the layer's own cache
     after two short spans of ``n1`` / ``n2`` tokens; ``(persistent, 0, 0)``: the packed layers keep no
@@ -56,6 +58,7 @@ def measure_cache_cost(
     span = _probe_vocab(layer.lm)
     sizes: list[int] = []
     for n in (n1, n2):
+        between()
         cache = layer.new_cache()
         ids = (mx.arange(n, dtype=mx.int32) % span) + 1
         _span(
@@ -102,6 +105,7 @@ def measure_prefill_workspace(
     step: int = 2048,
     deep: int = 32768,
     split: bool = False,
+    between: Callable[[], None] = lambda: None,
 ) -> tuple[int, int] | None:
     """Peak bytes one ``step``-token prefill span needs beyond the cache it grows, through ``layer.prefill``,
     as ``(fixed, per_context_token)`` bytes (see ``generic.measure_prefill_workspace``). Two spans: one at
@@ -114,6 +118,7 @@ def measure_prefill_workspace(
     ctx: list[int] = []
 
     def run(i: int, at: int) -> None:
+        between()
         ids = (mx.arange(step, dtype=mx.int32) + i * step) % span + 1
         seg = _segment(layer, cache, ids, block, long_from, long_block, split)
         before_cache = _bytes(cache)

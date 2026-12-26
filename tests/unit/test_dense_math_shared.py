@@ -4,7 +4,6 @@ the expression the engines inlined before, and the engines no longer carry their
 import mlx.core as mx
 import mlx.nn as nn
 
-from yunshu_engine import zimage_model
 from yunshu_engine.blocks import attn_plain, dense_math
 
 
@@ -33,18 +32,15 @@ def test_rope_halves_match_inline():
     assert _same(rq, q * c + rot(q) * s) and _same(rk, k * c + rot(k) * s)
 
 
-def test_gated_mlp_matches_modules_zimage_and_gemma_activation():
+def test_gated_mlp_matches_the_modules():
     x = mx.random.normal((2, 7, 16)).astype(mx.bfloat16)
-    m = zimage_model._TextMLP(16, 32).apply(lambda p: p.astype(mx.bfloat16))
-    assert _same(m(x), m.down_proj(nn.silu(m.gate_proj(x)) * m.up_proj(x)))
-    f = zimage_model.SwiGLUFFN(16, 32).apply(lambda p: p.astype(mx.bfloat16))
-    assert _same(f(x), f.w2(nn.silu(f.w1(x)) * f.w3(x)))
-    g = dense_math.gated_mlp(nn.gelu_approx, m.gate_proj, m.up_proj, m.down_proj, x)
-    assert _same(g, m.down_proj(nn.gelu_approx(m.gate_proj(x)) * m.up_proj(x)))
+    gate, up, down = (
+        nn.Linear(a, b, bias=False).apply(lambda p: p.astype(mx.bfloat16))
+        for a, b in ((16, 32), (16, 32), (32, 16))
+    )
+    g = dense_math.gated_mlp(nn.gelu_approx, gate, up, down, x)
+    assert _same(g, down(nn.gelu_approx(gate(x)) * up(x)))
 
 
 def test_engines_carry_no_rope_copy():
-    assert not hasattr(zimage_model._TextAttention, "_apply_rope")
-    assert zimage_model.apply_rope_halves is dense_math.apply_rope_halves
-    assert zimage_model.merge_heads is dense_math.merge_heads
     assert attn_plain.merge_heads is dense_math.merge_heads

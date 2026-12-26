@@ -10,6 +10,7 @@ head and Qwen3.5-0.8B (MTP head, or a small random DFlash2 drafter built here); 
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import threading
 import time
@@ -21,6 +22,7 @@ mx = pytest.importorskip("mlx.core")
 
 from tests.support.dflash_dir import write_dflash_drafter
 from yunshu_engine import batch_runner as br
+from yunshu_engine import memory_admission
 from yunshu_engine.serving.work_scheduler import WorkClass
 from yunshu_verify import paths
 
@@ -45,15 +47,52 @@ def _job(runner, ids, priority, **kw):
 
 
 def _tokens(job) -> list[int]:
-    out = []
+    out, seen = [], []
     while not job.out.empty():
         item = job.out.get()
         if item is br._DONE:
+            if (
+                seen and seen[0] is not None
+            ):  # the requeued row asks for logprobs, the other request does not
+                _tokens.tops = seen
             return out
         if isinstance(item, BaseException):
             raise item
         out.append(item[0])
+        seen.append(item[1])
     raise AssertionError("no end")
+
+
+def _pin_depth(monkeypatch) -> None:
+    """Every round drafts one token: with a free depth the clock picks the window width (B-528), and another width moves
+    a near-tied token in a run that shares nothing with this one."""
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    pick = RoundDriver._depths
+
+    def one(driver, ready):
+        pick(driver, ready)
+        return [max(0, min(1, r.req.max_tokens - r.generated - 1)) for r in ready]
+
+    monkeypatch.setattr(RoundDriver, "_depths", one)
+    monkeypatch.setenv("YUNSHU_SPEC_COPY_ROWS", "0")
+
+
+# Qwen4's prefill is not split-invariant: a row that gave its memory back reads its prompt's tail in other pieces (B-602),
+# so its later state is the same quality, not the same bits. Where the two runs part, their distributions over the next
+# token must still be about one: KL over the likely tokens (measured on Qwen4-35B, 12-25: 0 before the part, 0.03 nats at
+# it, where the two tokens had been exactly tied).
+PARTED_KL = 0.1
+
+
+def _same_distribution(alone, got, alone_tops, got_tops, point) -> None:
+    at = next(i for i, (a, b) in enumerate(zip(alone, got, strict=False)) if a != b)
+    a, b = (
+        {x["token_id"]: x["logprob"] for x in tops[at]["top_logprobs"]}
+        for tops in (alone_tops, got_tops)
+    )
+    kl = sum(math.exp(a[t]) * (a[t] - b[t]) for t in a if t in b)
+    assert abs(kl) <= PARTED_KL, (point, at, kl)
 
 
 def _row(runner, job):
@@ -147,8 +186,9 @@ def _run(runner, ids, chat_ids, point, how, sampling) -> tuple[list[int], list[i
 
 def _comes_back(runner, background) -> None:
     """Wanted again, asked for once. One request changes sides once a second at most: until then its row goes on where it is,
-    and when the second is over it moves by itself. A small model would end its reply within that second, so the second passes
-    here after two slices (test_can_wait lets it pass by the clock)."""
+    and when the second is over it moves by itself. A small model would end its reply within that second, and on a busy machine
+    two slices take longer than it (12-25, load 80), so here it is an hour that passes after two slices (``mac``; test_can_wait lets
+    the real second pass by the clock)."""
     background.moved_at = time.monotonic()
     sent = background.stats.generated
     background.cancel_event.work.change(0)
@@ -178,53 +218,36 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize("name,draft", CASES, ids=[f"{n[:7]}-{d}" for n, d in CASES])
-def test_a_paused_row_continues_with_the_same_tokens(
-    name, draft, tmp_path, monkeypatch
-):
-    model = _checkpoint(name)
-    if model is None:
-        pytest.skip(f"{name} is not installed")
+class Mac:
+    """The memory reading and the pace the engine gets: a Mac with room, whatever the machine of the test is doing. Several workers with a
+    model each make a 36 GB one swap; requests are then held, as they should be, and a test that counts slices saw rows
+    that did not move and requests that did not end (12-25). ``swapping``: it is that machine."""
+
+    swapping = False
+
+    def __init__(self, monkeypatch):
+        def host(admission):
+            admission._swap_floor = 0
+            used = (1 << 30) if self.swapping else 0
+            return memory_admission.HostMemory(64 << 30, 40 << 30, used)
+
+        monkeypatch.setattr(memory_admission.HostAdmission, "host", host)
+        monkeypatch.setattr(br, "MOVE_EVERY_S", 3600.0)
+
+
+@pytest.fixture
+def mac(monkeypatch):
+    return Mac(monkeypatch)
+
+
+def _with_engine(model, work) -> None:
+    """``work(runner, tokenizer)`` on the engine's thread, which drives the slices itself."""
     from yunshu_engine.engine import Engine
 
-    BACK.clear()
-    setting = draft
-    if draft == "dflash":
-        setting = str(write_dflash_drafter(model, tmp_path / "drafter"))
-    monkeypatch.setenv("YUNSHU_DRAFT", setting)
-    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
-    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
-    monkeypatch.setattr(br.PRESENCE, "YIELD_EVERY_S", 0.0)
-
-    def all_runs(runner, tokenizer):
-        executor, runner._executor = runner._executor, None  # slices are driven here
+    def alone(runner, tokenizer):
+        executor, runner._executor = runner._executor, None
         try:
-            ids, chat_ids = _prompts(tokenizer, 2 * runner.driver.idle_budget + 77)
-            for sampling in ({}, {"temperature": 0.8, "top_p": 0.95, "seed": 5}):
-                alone, _ = _run(runner, ids, chat_ids, None, "", sampling)
-                again, _ = _run(runner, ids, chat_ids, None, "", sampling)
-                assert alone == again, "the run does not repeat itself: no baseline"
-                assert len(alone) >= 16 and len(set(alone)) >= 8, (
-                    "a reply that proves little"
-                )
-                driver = runner._background_driver
-                assert (driver.head is not None) == (draft == "mtp")
-                assert (driver.dflash is not None) == (draft == "dflash")
-                assert (driver.drafted > 0) == (draft != "off")
-                replies = []
-                for point, how in (
-                    ("prefill", "pause"),
-                    ("decode", "pause"),
-                    ("prefill", "requeue"),
-                    ("decode", "requeue"),
-                    ("prefill", "change"),
-                    ("decode", "change"),
-                ):
-                    got, reply = _run(runner, ids, chat_ids, point, how, sampling)
-                    assert got == alone, (point, how, sampling)
-                    replies.append(reply)
-                assert all(reply == replies[0] for reply in replies)
-            assert any(BACK), "no row came back before its end"
+            work(runner, tokenizer)
         finally:
             runner._executor = executor
 
@@ -233,11 +256,120 @@ def test_a_paused_row_continues_with_the_same_tokens(
         await engine.start()
         try:
             runner = engine._batch_runner
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(
-                runner._executor, all_runs, runner, engine._tokenizer
+            await asyncio.get_running_loop().run_in_executor(
+                runner._executor, alone, runner, engine._tokenizer
             )
         finally:
             await engine.stop()
 
     asyncio.run(main())
+
+
+@pytest.mark.parametrize("name,draft", CASES, ids=[f"{n[:7]}-{d}" for n, d in CASES])
+def test_a_paused_row_continues_with_the_same_tokens(
+    name, draft, tmp_path, monkeypatch, mac
+):
+    model = _checkpoint(name)
+    if model is None:
+        pytest.skip(f"{name} is not installed")
+    BACK.clear()
+    setting = draft
+    if draft == "dflash":
+        setting = str(write_dflash_drafter(model, tmp_path / "drafter"))
+    monkeypatch.setenv("YUNSHU_DRAFT", setting)
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    monkeypatch.setattr(br.PRESENCE, "YIELD_EVERY_S", 0.0)
+    _pin_depth(monkeypatch)
+
+    def all_runs(runner, tokenizer):
+        ids, chat_ids = _prompts(tokenizer, 2 * runner.driver.idle_budget + 77)
+        for sampling in ({}, {"temperature": 0.8, "top_p": 0.95, "seed": 5}):
+            sampling = {**sampling, "logprobs": True, "top_logprobs": 20}
+            alone, _ = _run(runner, ids, chat_ids, None, "", sampling)
+            alone_tops = _tokens.tops
+            again, _ = _run(runner, ids, chat_ids, None, "", sampling)
+            assert alone == again, "the run does not repeat itself: no baseline"
+            assert len(alone) >= 16 and len(set(alone)) >= 8, (
+                "a reply that proves little"
+            )
+            driver = runner._background_driver
+            assert (driver.head is not None) == (draft == "mtp")
+            assert (driver.dflash is not None) == (draft == "dflash")
+            assert (driver.drafted > 0) == (draft != "off")
+            replies = []
+            for point, how in (
+                ("prefill", "pause"),
+                ("decode", "pause"),
+                ("prefill", "requeue"),
+                ("decode", "requeue"),
+                ("prefill", "change"),
+                ("decode", "change"),
+            ):
+                got, reply = _run(runner, ids, chat_ids, point, how, sampling)
+                if got != alone and how == "requeue" and name == QWEN4:
+                    _same_distribution(alone, got, alone_tops, _tokens.tops, point)
+                else:
+                    assert got == alone, (point, how, sampling)
+                replies.append(reply)
+            assert all(reply == replies[0] for reply in replies)
+        assert any(BACK), "no row came back before its end"
+
+    _with_engine(model, all_runs)
+
+
+@pytest.mark.parametrize("name,draft", CASES, ids=[f"{n[:7]}-{d}" for n, d in CASES])
+def test_a_row_held_for_memory_ends_with_the_same_tokens(
+    name, draft, tmp_path, monkeypatch, mac
+):
+    """The Mac swaps for a moment while a running row is told to wait and a person asks: whoever is held goes on when it is over,
+    and the row's tokens are those of the undisturbed run."""
+    model = _checkpoint(name)
+    if model is None:
+        pytest.skip(f"{name} is not installed")
+    setting = draft
+    if draft == "dflash":
+        setting = str(write_dflash_drafter(model, tmp_path / "drafter"))
+    monkeypatch.setenv("YUNSHU_DRAFT", setting)
+    monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", "1")
+    monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+    monkeypatch.setattr(br.PRESENCE, "YIELD_EVERY_S", 0.0)
+    _pin_depth(monkeypatch)
+    scores = {"logprobs": True, "top_logprobs": 20}
+
+    def to_the_end(runner, job):
+        end = time.monotonic() + 30  # a held request looks again by the clock
+        while not job.terminal:
+            assert time.monotonic() < end, "the request did not end"
+            runner._drive_slice(resubmit=False)
+
+    def held(runner, tokenizer):
+        ids, chat_ids = _prompts(tokenizer, 2 * runner.driver.idle_budget + 77)
+        alone, _ = _run(runner, ids, chat_ids, None, "", scores)
+        alone_tops = _tokens.tops
+        for point in ("prefill", "decode"):
+            _forget_everything(runner)
+            row = _job(runner, ids, 0, **scores)
+            while not _reached(runner, row, point):
+                assert not row.terminal
+                runner._drive_slice(resubmit=False)
+            mac.swapping = True
+            row.cancel_event.work.lower("user")
+            chat = _job(runner, chat_ids, 0)
+            until = time.monotonic() + 0.5
+            waited = False
+            while time.monotonic() < until:
+                runner._drive_slice(resubmit=False)
+                waited = waited or bool(chat.mem_held_at or row.mem_held_at)
+            assert waited, "nothing was held: this proves nothing"
+            mac.swapping = False
+            to_the_end(runner, chat)
+            to_the_end(runner, row)
+            assert _tokens(chat)
+            got = _tokens(row)
+            if got != alone and name == QWEN4:
+                _same_distribution(alone, got, alone_tops, _tokens.tops, point)
+            else:
+                assert got == alone, point
+
+    _with_engine(model, held)

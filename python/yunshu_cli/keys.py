@@ -7,6 +7,7 @@ second.
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 import typer
@@ -37,6 +38,14 @@ def _refuse_root_on_another_home(path: Path) -> None:
             "lock that user's server out of the keys.",
             code=2,
         )
+
+
+def _to_clipboard(text: str) -> bool:
+    try:
+        subprocess.run(["pbcopy"], input=text.encode(), check=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
 
 
 @keys_app.command("list")
@@ -75,6 +84,9 @@ def create_key(
         "--background",
         help="For batch jobs and worker agents: runs only while no interactive request is served.",
     ),
+    copy: bool = typer.Option(
+        False, "--copy", help="Also put the secret on the clipboard (pbcopy)."
+    ),
 ) -> None:
     """Create a key. The secret is shown once."""
     try:
@@ -87,6 +99,20 @@ def create_key(
         fail(str(exc), code=2)
     except OSError as exc:
         fail(f"Cannot write the key file: {exc}")
+    copied = copy and _to_clipboard(secret)
+
+    def human() -> None:
+        # only the secret on stdout: a note selected and pasted with it must not become part of the key
+        typer.echo(secret)
+        typer.echo(f"(shown once; id {rec.id})", err=True)
+        if copy:
+            typer.echo(
+                "Copied to the clipboard."
+                if copied
+                else "Could not copy: select the key above.",
+                err=True,
+            )
+
     emit(
         {
             "id": rec.id,
@@ -95,7 +121,7 @@ def create_key(
             "class": rec.request_class,
             "secret": secret,
         },
-        human=lambda: typer.echo(f"{secret}\n(shown once; id {rec.id})"),
+        human=human,
     )
 
 

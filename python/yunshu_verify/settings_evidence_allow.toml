@@ -81,10 +81,6 @@ name = "YUNSHU_DECODE_ATTN_QUANT"
 reason = "Inkling-2-only lossy user option (off by default): asserted by the tiny checkpoint unit test (dense decode restored bit for bit, side copy decode within tolerance) and by scripts/research/inkling2_attn_quant_eval.py (KL, top-1, tok/s on the real checkpoint); no standing verify cell yet"
 
 [[allow]]
-name = "YUNSHU_DIFFUSION_SCHEDULER"
-reason = "image sigma schedule: modality, no cell for the non-default value"
-
-[[allow]]
 name = "YUNSHU_DFLASH_POSITIONS"
 reason = "DFlash2 depth ceiling: the depth table picks the depth below it; SPEC-39 ABBA on the 1K cells and code_c8, no standing cell"
 

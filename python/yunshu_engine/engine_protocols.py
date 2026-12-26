@@ -97,7 +97,6 @@ class EngineGeneration(Protocol):
         prompt: Any = None,
         messages: Any = None,
         cancel_event: Any = None,
-        orphan_key: Any = ...,
         **kwargs: Any,
     ) -> AsyncIterator[RequestOutput]: ...
 

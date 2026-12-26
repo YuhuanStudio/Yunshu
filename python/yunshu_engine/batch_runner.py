@@ -44,6 +44,7 @@ from . import (
     hit_stages,
     media_keys,
     media_probe,
+    prompt_ids,
     settings,
     token_prefix,
 )
@@ -575,11 +576,18 @@ class BatchRunner(SliceHost):
         return fp
 
     def _stored_feature_steps(
-        self, vt, pixel_values, grid_thw, digests: list | None, slice_s: float
+        self,
+        vt,
+        pixel_values,
+        grid_thw,
+        digests: list | None,
+        slice_s: float,
+        keep: bool = True,
     ):
         """The features of every image of the prompt, in order: stored ones as they are, the rest encoded one image
         at a time and stored. ``digests``: of the image files the pixels were read from; None (a file that cannot be
-        read or changed while it was): encode every image, store none."""
+        read or changed while it was): encode every image, store none. ``keep`` false (a request that is not to be
+        stored): the images already held are used, no new one is stored."""
         from .vision_steps import image_tower_steps
 
         store = self.feature_store
@@ -598,7 +606,7 @@ class BatchRunner(SliceHost):
                     grid_thw[i : i + 1],
                     slice_s=slice_s,
                 )
-                if key is not None:
+                if key is not None and keep:
                     store.put(key, found)
                 yield  # a decode round between images, however small each is
             features.append(found)
@@ -946,7 +954,9 @@ class BatchRunner(SliceHost):
         length = ids.shape[1]
         return media_probe.compare_head(a, b, length, length)
 
-    def vision_feature_steps(self, prompt: str, image_paths: list[str], slice_s: float):
+    def vision_feature_steps(
+        self, prompt: str, image_paths: list[str], slice_s: float, keep: bool = True
+    ):
         """Preprocess one image prompt and run the vision tower in slices (a generator for ``run_stepped``); returns
         ``(raw, image_features, digests)`` for ``prepare_media(staged=...)``. Only for a model ``vision_steps.supported``,
         or one with a feature store (then only the images not stored are encoded). ``digests``: of the image files,
@@ -969,7 +979,7 @@ class BatchRunner(SliceHost):
         pixel_values = raw["pixel_values"].astype(vt.patch_embed.proj.weight.dtype)
         if self.feature_store is not None:
             features = yield from self._stored_feature_steps(
-                vt, pixel_values, raw["image_grid_thw"], digests, slice_s
+                vt, pixel_values, raw["image_grid_thw"], digests, slice_s, keep
             )
             return raw, features, digests
         features = yield from glm_ocr_vision_steps(
@@ -1774,7 +1784,8 @@ class BatchRunner(SliceHost):
 
     def _fail_rows(self, driver: Any) -> None:
         """Answer the rows the driver ended alone (its failed prefill step); the others keep running."""
-        for job, exc in getattr(driver, "failed", ()):
+        failed, driver.failed = getattr(driver, "failed", ()), []
+        for job, exc in failed:
             self._driver_jobs.pop(id(job), None)
             self._emit(job, exc)
 
@@ -1794,6 +1805,7 @@ class BatchRunner(SliceHost):
                 )
                 self._emit(job, _DONE)
         if not self._driver_jobs:
+            prompt_ids.forget_others(())
             return
         events: list = []
         stepped: list = []
@@ -1825,6 +1837,7 @@ class BatchRunner(SliceHost):
         self._deliver(events)
         for driver in stepped:
             self._fail_rows(driver)  # behind the tokens the same step had sent
+        prompt_ids.forget_others(j.ids for j in self._driver_jobs.values())
 
     def _note_standing(self, driver: Any, stands: bool) -> None:
         """The time a row stands still for others is no speed of its own (``RunStats.stood_s``)."""
@@ -2903,6 +2916,14 @@ class BatchRunner(SliceHost):
                 load.first = int(job.mem_est * (1 + ESTIMATE_MARGIN))
             if getattr(decision, "busy", False):
                 raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
+            if getattr(gate, "unmeasured", False):
+                # the bound is generous, not a measurement: ask for the probe and say "later", never "too long"
+                if gate.probe_wanted is not None:
+                    gate.probe_wanted.set()
+                raise MemoryBusyError(
+                    f"this model was not measured yet ({decision.detail}); retry in {self.ledger.RETRY_AFTER_S} s",
+                    self.ledger.RETRY_AFTER_S,
+                )
             if decision.limit_bytes is None:
                 raise MemoryAdmissionError(decision.detail)
             raise prompt_refusal(

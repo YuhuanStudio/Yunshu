@@ -146,6 +146,14 @@ def pcm_to_wav(
     return buf.getvalue()
 
 
+def streaming_wav_header(sample_rate: int = DEFAULT_SAMPLE_RATE) -> bytes:
+    """A header for audio whose length is not known yet: both sizes 0xFFFFFFFF, the streaming writers' mark. A reader
+    takes all there is (0 reads as no audio, any other too-large number as a truncated file)."""
+    unknown = b"\xff\xff\xff\xff"
+    header = make_wav_header(0, sample_rate)
+    return header[:4] + unknown + header[8:40] + unknown
+
+
 def make_wav_header(
     data_size: int,
     sample_rate: int = DEFAULT_SAMPLE_RATE,

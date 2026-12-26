@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from yunshu_engine.context_budget import TemplateRefusalError
+
 if TYPE_CHECKING:
     pass
 
@@ -41,6 +43,7 @@ from ..anthropic_context_edit import (
 )
 from ..auth_guard import check_permission as _check_permission
 from ..error_envelope import EngineStreamError
+from ..large_body import LargeBodyRoute
 from ..memory_refusal import anthropic_prompt_too_long
 from ..streaming import (
     ClosingStreamingResponse,
@@ -63,7 +66,7 @@ from ..wire.parsers.anthropic import (
     thinking_switches,
 )
 from ..wire.parsers.anthropic_messages import (
-    convert_messages,
+    convert_off_loop,
     extract_text,
     unlink_staged,
 )
@@ -75,7 +78,7 @@ from ._api_common import file_access_for
 from ._api_common import record_metrics as _record_metrics
 from ._chat_shared import apply_lora_adapter, release_lora_adapter
 
-router = APIRouter(tags=["anthropic"])
+router = APIRouter(tags=["anthropic"], route_class=LargeBodyRoute)
 
 
 # ── Anthropic stop_reason mapping ──
@@ -202,7 +205,7 @@ async def _prepare_message(
 
     # Convert Anthropic messages to OpenAI-compatible format
     # This properly handles tool_use/tool_result blocks instead of flattening them
-    converted_msgs, _ = convert_messages(
+    converted_msgs, _ = await convert_off_loop(
         req.messages,
         has_images=has_images,
         temp_files=_temp_files,
@@ -621,12 +624,13 @@ async def _stream_anthropic(
         logger.error("Anthropic streaming error", exc_info=True)
         for d in enc.abort():
             yield anthropic_sse(d).encode()
+        refused = isinstance(_stream_exc, TemplateRefusalError)
         error_event = {
             "type": "error",
             "error": {
-                "type": "api_error",
+                "type": "invalid_request_error" if refused else "api_error",
                 "message": str(_stream_exc)
-                if isinstance(_stream_exc, EngineStreamError)
+                if refused or isinstance(_stream_exc, EngineStreamError)
                 else "Internal server error",
             },
         }
@@ -794,7 +798,7 @@ async def count_tokens(req: AnthropicCountTokensRequest, request: Request):
     # The same conversion and system placement as /messages (tool_use/tool_result in
     # OpenAI form, mid-conversation system notes in place), so the render is the served one.
     has_images = any(ad.has_image_blocks(m.content) for m in req.messages)
-    converted_msgs, _ct_temp_files = convert_messages(
+    converted_msgs, _ct_temp_files = await convert_off_loop(
         req.messages,
         has_images=has_images,
     )

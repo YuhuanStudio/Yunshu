@@ -25,6 +25,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -49,11 +50,26 @@ GPUQ_JOB_ENV = "GPUQ_JOB_ID"
 
 def _is_gpuq_job(proc) -> bool:
     """True when the process runs under a gpuq job, or when its environment cannot be read: an
-    engine the console cannot inspect is skipped rather than polled (fails closed)."""
+    engine the console cannot inspect is skipped rather than polled (fails closed).
+
+    A job's script may start its engine with a cleaned environment, so its parents are asked too: on 2026-12-25 the
+    console followed such an engine, which refused the person's admin key. A parent that cannot be read says nothing."""
     try:
-        return GPUQ_JOB_ENV in proc.environ()
+        if GPUQ_JOB_ENV in proc.environ():
+            return True
     except Exception:  # psutil.Error, OSError, or a platform without environ()
         return True
+    try:
+        parents = proc.parents()
+    except Exception:
+        return False
+    for parent in parents:
+        try:
+            if GPUQ_JOB_ENV in parent.environ():
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def listeners() -> list[tuple[int, int, str]]:
@@ -154,6 +170,28 @@ def candidate_urls(
     return urls
 
 
+def _read_pin(path: Path | None) -> str | None:
+    if path is None:
+        return None
+    try:
+        return path.read_text().strip() or None
+    except OSError:
+        return None
+
+
+def _write_pin(path: Path | None, url: str | None) -> None:
+    if path is None:
+        return
+    try:
+        if url is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(url + "\n")
+    except OSError:
+        logger.warning("could not keep the pinned engine", exc_info=True)
+
+
 class Discovery:
     def __init__(
         self,
@@ -169,7 +207,9 @@ class Discovery:
         pause=None,
         port_source: Callable[[], list[int]] | None = None,
         skip_port: int | None = None,
+        pin_file: Path | None = None,
     ) -> None:
+        self.pin_file = pin_file
         self.pause = pause
         self.fixed = [c.rstrip("/") for c in candidates]
         self.candidates = list(self.fixed)
@@ -189,7 +229,8 @@ class Discovery:
         self.engines: dict[str, dict] = {}  # url -> info, live ones only
         self._misses: dict[str, int] = {}
         self._models: dict[str, tuple[float, str | None, list[str]]] = {}
-        self.pinned: str | None = None
+        # a pin outlives this process; it applies only while that engine is live
+        self.pinned: str | None = _read_pin(pin_file)
         self.selected: str | None = None
         self.current_url = default_url.rstrip("/")  # last followed engine
         self.scans = 0
@@ -352,6 +393,7 @@ class Discovery:
             if url not in self.engines:
                 return False
             self.pinned = url
+        _write_pin(self.pin_file, self.pinned)
         self._select()
         return True
 

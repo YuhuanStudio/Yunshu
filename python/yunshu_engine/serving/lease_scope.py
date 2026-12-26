@@ -22,6 +22,13 @@ def lease_scope_now() -> LeaseScope | None:
     return _lease_scope_var.get()
 
 
+def clear_with_request(held: dict) -> None:
+    """Empty ``held``, a value in the request's context, when the request ends: the context itself outlives it."""
+    scope = lease_scope_now()
+    if scope is not None and not scope.closed:
+        scope.held.append(held)
+
+
 class LeaseScope:
     """Leases taken during one request/connection, released when it ends.
 
@@ -35,6 +42,7 @@ class LeaseScope:
     def __init__(self, gone: Callable[[], bool] = lambda: False) -> None:
         self._entries: list[ModelEntry] = []
         self.closed = False
+        self.held: list[dict] = []  # emptied at the end
         self.gone = gone  # whether the client has left
         self._work: WorkClass | None = None
 
@@ -71,6 +79,9 @@ class LeaseScope:
         # object; ``gone`` holds the whole request, a body with pictures included. The answer no longer changes.
         left = bool(self.gone())
         self.gone = lambda: left
+        held, self.held = self.held, []
+        for value in held:
+            value.clear()
 
 
 @contextlib.contextmanager

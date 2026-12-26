@@ -265,6 +265,9 @@ It ends: a row that fails alone twice without a new token gets the error, and ev
 one row. A failure of another kind (a bug) ends the step as before. Not brought back: a speech row whose Talker has read its
 prompt rows, and a row with a logits processor that keeps its own count and cannot go back (`restart`).
 Counters: `failed_step_recovered`, `row_paused`; fallback `decode_step_failed`. The cost is the reply so far, run once more.
+A paused answer that had to give its memory back goes on with the same quality; on Qwen4 (and on layouts without the
+split-invariant prefill kernels) not necessarily with the same bits: its prompt's tail is computed in other pieces than
+the first time, so where two tokens were nearly equally likely the other one may follow.
 
 ## Bounded prompt-span window (every family)
 
@@ -294,7 +297,8 @@ cancel and events; the model side differs:
   cold prompt did. On NAX devices the split-invariant prefill is installed (stock quantized matmul with the step GDN kernel, 64-aligned
   checkpoints, the last checkpoint captured inside the final span); without NAX the spans keep the stock prefill.
   The KV of a full-attention layer is a `QSAKVCache` of two segments (a frozen prefix and a 1024-row tail), so a decode step does not
-  copy the whole history; The prompt-tail replay carries the QSA indexer rows and block summaries and the PLE / GDN state with the KV rows;
+  copy the whole history. A repeated prompt computes its tail again: this prefill is not split-invariant, so a kept prompt end would
+  hold the numbers of whichever path came first (cold or restored);
 - DFlash2 rows (the default when a matching drafter is on disk) keep the Qwen3.5 batch's per-row context rings and batched drafter forward, draft a chain of the drafter's best candidates per round (fair share of a 16-position pack) and verify it through the same packed step with the five-layer feature capture;
 - image prompts ride as prompt embeddings + mRoPE positions with a per-row decode offset; explicit cache plans (cache seams) steer the
   row's own APC coordinator (every family); a finished MTP-head row stores its head KV beside the target's for the next turn;

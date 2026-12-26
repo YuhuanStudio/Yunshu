@@ -148,3 +148,51 @@ def test_no_protocol_text_reaches_either_state():
     got = _by_state(_events(prompt, tokens))
     for word in ("analysis", "final", "assistant"):
         assert word not in got["reasoning"] + got["normal"]
+
+
+# B-592, gpt-oss: the commentary channel carries the tool call, whose header the tool parser reads
+COMMENTARY, TO_AFTER, TO_ROLE, ARGS, CALL = 40, 41, 42, 43, 14
+WORDS.update(
+    {
+        START: "<|start|>",
+        CHANNEL: "<|channel|>",
+        MESSAGE: "<|message|>",
+        COMMENTARY: "commentary",
+        TO_AFTER: " to=functions.f",
+        TO_ROLE: " to=functions.f",
+        ARGS: '{"a":1}',
+        CALL: "<|call|>",
+    }
+)
+GPT_OSS = (START, CHANNEL, MESSAGE, END, {**FRAME[4], "commentary": "content"})
+
+
+def _oss(prompt, tokens):
+    global FRAME
+    kept, FRAME = FRAME, GPT_OSS
+    try:
+        return _by_state(_events(prompt, tokens))
+    finally:
+        FRAME = kept
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        [CHANNEL, COMMENTARY, TO_AFTER, MESSAGE, ARGS],
+        [TO_ROLE, CHANNEL, COMMENTARY, MESSAGE, ARGS],
+    ],
+)
+def test_a_tool_call_keeps_the_header_its_parser_reads(call):
+    prompt = [1, START, ASSISTANT]
+    analysis = [CHANNEL, ANALYSIS, MESSAGE, 20, END, START, ASSISTANT]
+    got = _oss(prompt, [*analysis, *call, CALL, EOS])
+    assert got["reasoning"] == "work "
+    assert "to=functions.f" in got["normal"] and '{"a":1}' in got["normal"]
+    assert "analysis" not in got["normal"]
+
+
+def test_a_commentary_preamble_is_part_of_the_answer_without_its_header():
+    prompt = [1, START, ASSISTANT]
+    got = _oss(prompt, [CHANNEL, COMMENTARY, MESSAGE, 23, END, EOS])
+    assert got == {"reasoning": "", "normal": "Hello"}

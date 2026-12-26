@@ -395,6 +395,49 @@ def test_cache_store_off_writes_no_apc_entry_but_still_reuses_the_earlier_prefix
     assert first.status_code == 200
 
 
+def test_cache_store_off_leaves_no_trace_in_any_store_of_the_process(model_dir):
+    """One opted-out request through the whole server (a tool call's schema, an earlier conversation): every store that outlives
+    a request holds exactly what it held before; the same request without the header is then kept."""
+    from yunshu_engine import orphan_adoption
+    from yunshu_engine.round_driver import replay
+    from yunshu_gateway import token_budget, tool_echo
+    from yunshu_gateway.server_tools import replay_texts
+
+    replay.clear()
+    earlier, secret = agent_conversation(1), agent_conversation(2)
+    with serve(model_dir, **WARM) as (client, eng):
+        prompts = eng._text_prompt_cache
+
+        def held():
+            features = getattr(eng._batch_runner, "feature_store", None)
+            return {
+                "apc": sorted(eng._apc_backend.snapshot()["entry_tokens"]),
+                "prompt ends": list(replay._STORE),
+                "prompt ids": list(prompts._cache),
+                "templates": list(prompts._template_cache),
+                "token prefixes": list(prompts.prefix_tokens.entries),
+                "counts": sorted(eng._guard_token_counts._counts),
+                "budget counts": sorted(token_budget._PROMPT_COUNTS._counts),
+                "features": [] if features is None else list(features._entries),
+                "tool calls": list(tool_echo._calls),
+                "tool results": list(replay_texts._entries),
+                "orphans": list(orphan_adoption.get_registry()._orphans),
+            }
+
+        assert chat(client, earlier, **LP).status_code == 200
+        before = held()
+        for _ in range(2):
+            r = chat(client, secret, headers={"X-Yunshu-Cache-Store": "off"}, **LP)
+            assert r.status_code == 200, r.text
+            assert held() == before
+        assert chat(client, secret, **LP).status_code == 200
+        after = held()
+    replay.clear()
+    changed = {k for k in before if after[k] != before[k]}
+    # (the generic layer keeps no prompt ends: tests/unit/test_round_driver_apc.py has them)
+    assert {"apc", "prompt ids", "token prefixes"} <= changed, changed
+
+
 # ── speculative lanes: spec on == spec off ──
 
 

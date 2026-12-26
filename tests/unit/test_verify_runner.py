@@ -68,6 +68,18 @@ GOOD_BAD = [  # (expectation, holds, fails)
     ({"json": "name", "contains": "shu"}, {}, {"body": {"name": "abc"}}),
     ({"json": "name", "not_contains": "zzz"}, {}, {"body": {"name": "zzz"}}),
     ({"json": "name", "matches": "^yun"}, {}, {"body": {"name": "nope"}}),
+    (
+        {
+            "json": "data.0",
+            "json_valid": {
+                "type": "object",
+                "required": ["n"],
+                "properties": {"n": {"type": "integer"}},
+            },
+        },
+        {},
+        {"body": {"data": [{"n": "three"}]}},
+    ),
     ({"json": "name", "in": ["yunshu", "x"]}, {}, {"body": {"name": "y"}}),
     ({"json": "data.0.n", "gte": 3}, {}, {"body": {"data": [{"n": 2}]}}),
     ({"json": "data.0.n", "lte": 3}, {}, {"body": {"data": [{"n": 4}]}}),
