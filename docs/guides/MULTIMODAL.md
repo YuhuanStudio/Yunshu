@@ -40,12 +40,11 @@ and `data: [{"object": "pooling", "index": 0, "data": [[...], ...]}]`.
 leading BOS; the trailing EOS vector is retained, matching vLLM's BgeM3 pooler.
 Set `task` to `token_classify` to get a flat list of nonnegative sparse scores in
 `data[0].data`, with leading BOS and trailing EOS removed. Repeated token IDs retain
-their separate scores on this API. A lexical dictionary takes the maximum positive
-score per token ID after excluding tokenizer special IDs (the engine's local `sparse`
-method performs this aggregation). This is the ordinary vLLM task format, rather than
+their separate scores on this API: a lexical dictionary takes the maximum positive
+score per token ID, without the tokenizer's special IDs. This is the ordinary vLLM task format, rather than
 the separate FlagEmbedding plugin's sparse dictionary envelope.
 
-Token tasks accept at most 32 nonempty texts, 8192 characters total, and float encoding.
+Token tasks accept at most 32 nonempty texts of 8,192 characters each (`token_embed`: 32,768 in all) and float encoding.
 Inputs are truncated to the encoder/tokenizer limit and any shorter sentence-transformers
 `max_seq_length`; usage counts the admitted tokens, including BOS/EOS. Token IDs as input,
 base64 token outputs and the `plugin` task are not supported. `/v1/embeddings` continues
