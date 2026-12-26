@@ -137,3 +137,38 @@ def test_import_does_not_mutate_the_process_environment():
     assert {k: v for k, v in os.environ.items() if k.startswith("YUNSHU_")} == {
         k: v for k, v in before.items() if k.startswith("YUNSHU_")
     }
+
+
+def test_unknown_pin_stops_before_observe_output(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+
+    import fullcmp_provenance as fp
+
+    path = tmp_path / "pin.json"
+    path.write_text(json.dumps({"sha": "missing-observe-commit-111"}))
+    monkeypatch.delenv("TFB_YUNSHU_PIN", raising=False)
+    monkeypatch.delenv("TFB_YUNSHU_SRC", raising=False)
+    monkeypatch.setattr(fp, "PIN_PATH", path)
+    monkeypatch.setattr(obs, "RAW", tmp_path / "no-output")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "observe",
+            "run",
+            "--prompt",
+            "code-1024",
+            "--seq",
+            "AB",
+            "--idx0",
+            "0",
+            "--tag",
+            "t",
+        ],
+    )
+    assert obs.main() == 2
+    assert (
+        capsys.readouterr().err.strip() == "Unknown commit: missing-observe-commit-111"
+    )
+    assert not obs.RAW.exists()

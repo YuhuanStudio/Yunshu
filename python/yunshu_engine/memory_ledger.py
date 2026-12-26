@@ -445,6 +445,10 @@ class MemoryLedger:
             with contextlib.suppress(ValueError):
                 self._leases.remove(lease)
 
+    def has_weights(self) -> bool:
+        with self._lock:
+            return any(lease.kind == Kind.WEIGHTS for lease in self._leases)
+
     def total(self, kind: str | None = None, owner: str | None = None) -> int:
         with self._lock:
             return sum(
@@ -1227,7 +1231,7 @@ class MemoryLedger:
                     def submit(fn):  # noqa: E306
                         return get_mlx_executor().submit(fn)
 
-                self._idle = IdleMemory(submit, self.busy)
+                self._idle = IdleMemory(submit, self.busy, has_weights=self.has_weights)
             return self._idle
 
     def register_idle_releaser(

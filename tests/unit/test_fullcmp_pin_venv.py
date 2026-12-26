@@ -22,18 +22,10 @@ def _load():
 
 
 def _tree(tmp_path):
-    wt = tmp_path / "wt"
-    wt.mkdir()
-    (wt / "uv.lock").write_text("lock")
-    for a in (
-        ["init", "-q"],
-        ["add", "uv.lock"],
-        ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"],
-    ):
-        subprocess.run(["git", "-C", str(wt), *a], check=True)
-    sha = subprocess.run(
-        ["git", "-C", str(wt), "rev-parse", "HEAD"], capture_output=True, text=True
-    ).stdout.strip()
+    wt = ROOT
+    sha = subprocess.check_output(
+        ["git", "-C", str(wt), "rev-parse", "HEAD"], text=True
+    ).strip()
     py = tmp_path / "venv" / "bin" / "python"
     py.parent.mkdir(parents=True)
     py.write_text("py")
@@ -43,7 +35,7 @@ def _tree(tmp_path):
         "venv": str(tmp_path / "venv"),
         "python_executable": str(py),
         "python_digest_sha256": hashlib.sha256(b"py").hexdigest(),
-        "uv_lock_sha256": hashlib.sha256(b"lock").hexdigest(),
+        "uv_lock_sha256": hashlib.sha256((wt / "uv.lock").read_bytes()).hexdigest(),
     }
 
 
@@ -71,7 +63,7 @@ def test_main_exit_codes(tmp_path, capsys):
     m = _load()
     pin = tmp_path / "pin.json"
     pin.write_text(json.dumps({**_tree(tmp_path), "sha": "4" * 40}))
-    assert m.main(["check", str(pin)]) == 1
+    assert m.main(["check", str(pin)]) == 2
     assert m.main(["bogus"]) == 2
     assert sys.version  # keep the import used
 

@@ -17,7 +17,6 @@ from tests.support.harness_path import use_harness
 
 use_harness()
 import bench_engines as be  # noqa: E402
-import bench_guard  # noqa: E402
 import fullcmp_audit_manifest as fam  # noqa: E402
 import fullcmp_engaged as fe  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
@@ -165,11 +164,10 @@ def test_the_wiring_smoke_manifest_has_core_conc_and_mixed_and_nothing_else_chan
     )
 
 
-@pytest.mark.skipif(
-    bench_guard.bench_missing() is not None,
-    reason=f"needs the benchmark machine's pinned fullcmp run; missing: {bench_guard.bench_missing()}",
-)
-def test_pins_resolve_for_the_new_engine_from_the_census():
+def test_pins_resolve_for_the_new_engine_from_the_census(fullcmp_head_pin, monkeypatch):
+    monkeypatch.setattr(fr, "PIN_PATH", fullcmp_head_pin)
+    monkeypatch.setattr(fp, "PB2_PIN_PATH", fullcmp_head_pin)
+    monkeypatch.setattr(fp, "NEXT_PIN_PATH", fullcmp_head_pin)
     if not Path(fp.CENSUS_PATH).is_file():
         pytest.skip("census not on this machine")
     census = fp.load_json(fp.CENSUS_PATH)

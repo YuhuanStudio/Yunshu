@@ -12,6 +12,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "python")]
 
+from tests.support.cpu_only import activate  # noqa: E402
+
+activate()  # This child is not started by pytest, so conftest cannot select the CPU for it.
+
 import uvicorn  # noqa: E402
 from tests.support.wire_harness import Script, ScriptedEngine  # noqa: E402
 

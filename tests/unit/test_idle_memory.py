@@ -561,3 +561,61 @@ def test_weights_that_only_the_room_keeps_wired_go_at_once():
     idle.drained()
     assert _wait(lambda: not held[0])
     idle.close()
+
+
+def test_weights_lifecycle_gates_heartbeat_and_wired_limit():
+    from yunshu_engine.memory_ledger import Kind, MemoryLedger
+
+    events = []
+    ledger = MemoryLedger(submit=lambda fn: fn())
+    idle = IdleMemory(
+        lambda fn: fn(),
+        ledger.busy,
+        heartbeat_s=0.02,
+        collect_after_s=2,
+        trim_after_s=3,
+        beat=lambda: events.append("beat"),
+        raise_limit=lambda: events.append("raise"),
+        held=lambda: "raise" in events and "release" not in events,
+        release=lambda: events.append("release"),
+        has_weights=ledger.has_weights,
+    )
+    ledger._idle = idle
+    try:
+        idle.drained()
+        idle.protect(True)
+        time.sleep(0.07)
+        assert events == []
+        first = ledger.reserve("first", Kind.WEIGHTS, 10)
+        time.sleep(0.07)
+        assert "raise" in events and "beat" in events
+        second = ledger.reserve("second", Kind.WEIGHTS, 10)
+        first.release()
+        before = events.count("beat")
+        time.sleep(0.07)
+        assert events.count("beat") > before
+        second.release()
+        before = events.count("beat")
+        time.sleep(0.07)
+        assert events.count("beat") == before
+    finally:
+        ledger.close()
+
+
+def test_protect_without_weights_does_not_arm_zero_period_heartbeat(monkeypatch):
+    events = []
+    idle = IdleMemory(
+        lambda fn: fn(),
+        lambda: False,
+        heartbeat_s=0,
+        beat=lambda: events.append("beat"),
+        raise_limit=lambda: events.append("raise"),
+        has_weights=lambda: False,
+    )
+    monkeypatch.setattr(idle, "_arm_beat", lambda _left: pytest.fail("heartbeat armed"))
+    try:
+        idle.protect(True)
+        assert idle._protected
+        assert events == []
+    finally:
+        idle.close()

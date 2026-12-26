@@ -109,11 +109,24 @@ def load_context(census_path=None, pin_path=None, evidence_path=None) -> Ctx:
         errors.append(("census.json", f"{census_path}: {exc}"))
     try:
         pin = json.loads(pin_path.read_text())
+        if frun.ACTIVE_CHECKOUTS is not None:
+            pin = frun.ACTIVE_PINS["yunshu"]
     except (OSError, ValueError) as exc:
         errors.append(("yunshu_pin.json", f"{pin_path}: {exc}"))
     evidence = fe.load_table(evidence_path or fe.DEFAULT_TABLE)
     if evidence is None:
         errors.append((EVIDENCE_NAME, "missing or malformed engaged evidence table"))
+    if pin is not None and frun.ACTIVE_CHECKOUTS is None:
+        import tempfile
+
+        try:
+            frun.fc.resolve_commit(frun.REPO_ROOT, pin["sha"])
+            with tempfile.TemporaryDirectory(prefix="fullcmp-tables-") as output:
+                with frun.checkout_run(pin, Path(output)) as bound:
+                    return Ctx(census, bound, evidence, errors)
+        except (OSError, ValueError, KeyError) as exc:
+            errors.append(("yunshu_pin.json", str(exc)))
+            pin = None
     return Ctx(census, pin, evidence, errors)
 
 

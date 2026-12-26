@@ -217,10 +217,13 @@ def validate_gpu(trace: Path, pid: int | None) -> dict:
 def yunshu_launch_paths(engine: str, ab) -> tuple[str, str, str]:
     """(binary, source dir, tree dir) of the Yunshu tree an engine traces: dev0 from the sampler A/B pins,
     the Phase B preview from its own pin json (harness_env + worktree)."""
-    if engine == "yunshu-pb2":
+    if getattr(ab, "TREE", ""):
+        return ab.PIN_YUNSHU_BIN, ab.PIN_YUNSHU_SRC, ab.TREE
+    if os.environ.get("TFB_YUNSHU_PIN") or engine == "yunshu-pb2":
         import fullcmp_provenance as fp
 
-        pin = json.loads(fp.pin_path_for("yunshu-pb2").read_text())
+        pin_path = os.environ.get("TFB_YUNSHU_PIN") or fp.pin_path_for("yunshu-pb2")
+        pin = json.loads(Path(pin_path).read_text())
         env = pin["launch"]["harness_env"]
         return env["TFB_YUNSHU_BIN"], env["TFB_YUNSHU_SRC"], pin["worktree"]
     return ab.PIN_YUNSHU_BIN, ab.PIN_YUNSHU_SRC, ab.TREE
@@ -356,6 +359,15 @@ def main() -> int:
         print(json.dumps(res, indent=1))
         return 0 if res.get("gpu_rows_server", res.get("gpu_rows", 0)) > 0 else 1
     engine = a.engine
+    if not a.model_dir_check:
+        import fullcmp_checkout as checkout
+        import fullcmp_sampler_ab as ab
+
+        try:
+            ab.resolve_pin(engine)
+        except checkout.UnknownCommitError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     template = str(a.template_file) if a.template_file is not None else TEMPLATE
     variant = "shader-profiling" if a.template_file is not None else "plain"
     if a.template_file is not None and not a.template_file.exists():
@@ -374,9 +386,19 @@ def main() -> int:
     if a.model_dir_check:
         return 0
 
-    import bench_engines as be  # noqa: E402
-    import fullcmp_sampler_ab as ab  # noqa: E402 - pinned launch + readiness helpers
-    import tfbench as tb  # noqa: E402
+    import fullcmp_sampler_ab as ab
+
+    try:
+        with ab.pinned_source(trace.parent, engine):
+            return _capture(a, engine, template, variant, trace, ab)
+    except checkout.UnknownCommitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+
+def _capture(a, engine, template, variant, trace, ab):
+    import bench_engines as be
+    import tfbench as tb
 
     for d in (trace.parent, TMP_DIR):
         d.mkdir(parents=True, exist_ok=True)
@@ -392,8 +414,8 @@ def main() -> int:
     bin_, src, tree = yunshu_launch_paths(engine, ab)
     environ = dict(
         os.environ,
-        TFB_YUNSHU_BIN=os.environ.get("TFB_YUNSHU_BIN", bin_),
-        TFB_YUNSHU_SRC=os.environ.get("TFB_YUNSHU_SRC", src),
+        TFB_YUNSHU_BIN=bin_,
+        TFB_YUNSHU_SRC=src,
         TMPDIR=str(TMP_DIR),
     )
     launch = be.build_launch(engine, PORT, home, environ)

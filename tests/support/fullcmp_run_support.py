@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 PIN = {
-    "sha": "0f2960047855546a9f13b2631b680352b1c57cfe",
+    "sha": subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2], text=True
+    ).strip(),
     "version": "0.1.7.dev0",
     "python_executable": "/fake/venv/bin/python",
     "launch": {

@@ -83,7 +83,7 @@ def pin_path_for(engine=None) -> Path:
 def require_yunshu_pin(environ, pin_path=None, engine=None) -> dict:
     """Return the pin for this cell's Yunshu server; refuse anything that is not the pinned tree.
     The pin is the engine's own (pin_path_for): a cell of one tree never validates against another."""
-    pin_path = pin_path or pin_path_for(engine)
+    pin_path = pin_path or environ.get("TFB_YUNSHU_PIN") or pin_path_for(engine)
     bin_path = environ.get("TFB_YUNSHU_BIN")
     src = environ.get("TFB_YUNSHU_SRC")
     if not bin_path or not src:

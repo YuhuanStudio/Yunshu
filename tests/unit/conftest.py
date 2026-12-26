@@ -1262,3 +1262,115 @@ def _omlx_decode_flag_latch_reset():
     module = sys.modules.get("yunshu_engine.arch.qwen4.kernels.omlx_decode")
     if module is not None:
         module._ENABLED = None
+
+
+@pytest.fixture(scope="session")
+def fullcmp_head_pin(tmp_path_factory):
+    """A real, run-owned HEAD checkout replaces machine-specific pin paths in harness tests."""
+    import json
+    import shlex
+    import subprocess
+    import tomllib
+    from pathlib import Path
+
+    from tests.support.harness_path import use_harness
+
+    use_harness()
+    import fullcmp_checkout as checkout
+
+    repo = Path(__file__).resolve().parents[2]
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
+    root = tmp_path_factory.mktemp("fullcmp-head")
+    with checkout.Checkouts(repo, root) as trees:
+        tree = trees.checkout(sha)
+        venv = root / "venv"
+        (venv / "bin").mkdir(parents=True)
+        python = venv / "bin" / "python"
+        python.write_text("#!/bin/sh\nexec " + shlex.quote(_sys.executable) + ' "$@"\n')
+        python.chmod(0o755)
+        (venv / "bin" / "yunshu").write_text("#!/bin/sh\nexit 1\n")
+        # The HTTP stub never loads these files; provenance still needs a model-shaped fixture.
+        tf_model = root / "models" / "TensorFold" / "Qwen3.8-27B-MLX-4bit"
+        tf_model.mkdir(parents=True)
+        (tf_model / "config.json").write_text(
+            json.dumps({"quantization": {"bits": 4, "group_size": 64}})
+        )
+        for index in range(1, 4):
+            (tf_model / f"model-{index:05d}-of-00003.safetensors").touch()
+        from yunshu_verify import paths as host
+
+        flagship = root / "models" / "Jundot" / "Qwen3.8-27B-oQ4e-mtp"
+        flagship.parent.mkdir(parents=True)
+        flagship.symlink_to(host.FLAGSHIP_MODEL, target_is_directory=True)
+        src = str(tree / "python")
+        pin_path = root / "pin.json"
+        pin = {
+            "sha": sha,
+            "version": "0.1.8.dev4",
+            "worktree": str(tree),
+            "venv": str(venv),
+            "python_executable": str(python),
+            "launch": {
+                "harness_env": {
+                    "TFB_YUNSHU_BIN": str(venv / "bin/yunshu"),
+                    "TFB_YUNSHU_SRC": src,
+                    "PYTHONPATH": src,
+                }
+            },
+            "_pin_path": str(pin_path),
+        }
+        pin_path.write_text(json.dumps(pin))
+        e2e_pin = root / "e2e-pin.json"
+        with (tree / "pyproject.toml").open("rb") as project:
+            pin["version"] = tomllib.load(project)["project"]["version"]
+        pin["_pin_path"] = str(e2e_pin)
+        e2e_pin.write_text(json.dumps(pin))
+        yield pin_path
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _fullcmp_head_pins(request):
+    name = request.node.path.name
+    if not (
+        name.startswith("test_fullcmp_e2e")
+        or name.startswith("test_fullcmp_run")
+        or name
+        in {
+            "test_fullcmp_engine_tables.py",
+            "test_fullcmp_batch_smoke_reps.py",
+            "test_fullcmp_submit_argv.py",
+        }
+    ):
+        yield
+        return
+    import fullcmp_provenance as provenance
+    import fullcmp_run as runner
+
+    monkeypatch = pytest.MonkeyPatch()
+    path = request.getfixturevalue("fullcmp_head_pin")
+    if name.startswith("test_fullcmp_e2e"):
+        path = path.with_name("e2e-pin.json")
+    for pin_attr in ("PIN_PATH", "PB2_PIN_PATH", "NEXT_PIN_PATH"):
+        monkeypatch.setattr(provenance, pin_attr, path)
+    # Collection can replace sys.modules["fullcmp_run"] after a test module has
+    # imported it. Bind the actual module used by the test as well.
+    runners = {runner}
+    for attr in ("fr", "frun", "run"):
+        candidate = getattr(request.module, attr, None)
+        if hasattr(candidate, "PIN_PATH"):
+            runners.add(candidate)
+    for target in runners:
+        monkeypatch.setattr(target, "PIN_PATH", path)
+        if name.startswith("test_fullcmp_e2e"):
+            monkeypatch.setattr(
+                target, "HARNESS_PY", str(path.parent / "venv" / "bin" / "python")
+            )
+    monkeypatch.setenv("TFB_YUNSHU_PIN", str(path))
+    if name.startswith("test_fullcmp_e2e"):
+        monkeypatch.setenv("YV_MODELS_PRIMARY", str(path.parent / "models"))
+        monkeypatch.setenv("YV_FLAGSHIP_MODEL", runner.MODEL_PATH)
+    monkeypatch.setenv("TFB_RELEASE_DATE", "2026-11-24")
+    yield
+    monkeypatch.undo()

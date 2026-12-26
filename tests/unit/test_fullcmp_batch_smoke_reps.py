@@ -29,7 +29,12 @@ def smoke_manifest(tmp_path):
     return p
 
 
-def test_smoke_batch_is_a_valid_batch_choice_and_dry_runs(smoke_manifest, capsys):
+def test_smoke_batch_is_a_valid_batch_choice_and_dry_runs(
+    smoke_manifest, capsys, monkeypatch
+):
+    # Release dates for the current checkout belong to the external census; this
+    # test checks SMOKE dispatch, not the independently tested provenance gate.
+    monkeypatch.setattr(fr.fp, "dry_run_problems", lambda *args, **kwargs: [])
     rc = fr.main(
         [
             "--batch",

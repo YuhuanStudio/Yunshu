@@ -12,6 +12,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -90,7 +91,19 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     pin = json.loads(Path(argv[1]).read_text())
-    problems = (build if argv[0] == "build" else check)(pin)
+    repo = Path(__file__).resolve().parents[2]
+    sys.path.insert(0, str(repo / "scripts" / "research"))
+    import fullcmp_checkout as checkout
+
+    try:
+        pin["sha"] = checkout.resolve_commit(repo, pin["sha"])
+    except checkout.UnknownCommitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="fullcmp-venv-") as output:
+        with checkout.Checkouts(repo, Path(output)) as trees:
+            pin["worktree"] = str(trees.checkout(pin["sha"]))
+            problems = (build if argv[0] == "build" else check)(pin)
     for p in problems:
         print(f"fullcmp_pin_venv: {p}", file=sys.stderr)
     print("ok" if not problems else "FAILED")

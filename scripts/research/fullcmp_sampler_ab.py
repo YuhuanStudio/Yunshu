@@ -27,6 +27,7 @@ Usage (inside a gpuq job):
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -45,10 +46,9 @@ from yunshu_verify import paths as host  # noqa: E402  (machine paths: one sourc
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-# The pinned Yunshu tree this A/B runs (yunshu_pin.json). Defaults only: set in a copy of the
-# environment at launch, never in os.environ at import (that leaked into other tests' process env).
-PIN_YUNSHU_BIN = str(host.BUILD_ROOT / "venv-fullcmp-yunshu/bin/yunshu")
-PIN_YUNSHU_SRC = str(host.BUILD_ROOT / "wt-fullcmp-yunshu/python")
+# Populated for the duration of a run; imports never change the process environment.
+PIN_YUNSHU_BIN = ""
+PIN_YUNSHU_SRC = ""
 
 import bench_engines as be  # noqa: E402
 import fullcmp_telemetry as tm  # noqa: E402
@@ -56,7 +56,7 @@ import tfbench as tb  # noqa: E402
 
 from yunshu_verify.psrun import ps_run  # noqa: E402
 
-TREE = str(host.BUILD_ROOT / "wt-fullcmp-yunshu")
+TREE = ""
 RAW = Path(host.FULLCMP_ROOT / "sampler_ab")
 PORT = 18991  # one port, reused: each server is killed and confirmed closed before the next starts
 OUT_TOKENS = 128
@@ -65,6 +65,48 @@ CONFIGS = {"A": None, "B": tm.ALL_PROBES, "C": FOOTPRINT_FREE}
 PROFILE_RE = re.compile(
     r"DFlash round profile: (\d+) rounds, ([\d.]+) nodes/round, draft ([\d.]+) ms, verify ([\d.]+) ms"
 )
+
+
+def resolve_pin(engine: str = "yunshu"):
+    """Resolve a run pin before creating output, including from a harness snapshot."""
+    import fullcmp_checkout as checkout
+    import fullcmp_provenance as fp
+
+    path = os.environ.get("TFB_YUNSHU_PIN") or fp.pin_path_for(engine)
+    pin = fp.load_json(path)
+    source = os.environ.get("TFB_YUNSHU_SRC", "")
+    source_repo = Path(source).parent if source else None
+    repo = (
+        source_repo
+        if source_repo and (source_repo / ".git").exists()
+        else Path(__file__).resolve().parents[2]
+    )
+    pin["sha"] = checkout.resolve_commit(repo, pin["sha"])
+    return pin, repo
+
+
+@contextlib.contextmanager
+def pinned_source(output: Path, engine: str = "yunshu"):
+    """Own a detached source checkout for one A/B or standalone trace."""
+    import fullcmp_checkout as checkout
+
+    pin, repo = resolve_pin(engine)
+    global PIN_YUNSHU_BIN, PIN_YUNSHU_SRC, TREE
+    previous = PIN_YUNSHU_BIN, PIN_YUNSHU_SRC, TREE
+    with checkout.Checkouts(repo, output) as trees:
+        tree = trees.checkout(pin["sha"])
+        bound = dict(pin)
+        bound["worktree"] = str(tree)
+        bound["launch"] = dict(pin["launch"])
+        env = dict(bound["launch"]["harness_env"])
+        PIN_YUNSHU_BIN = env["TFB_YUNSHU_BIN"]
+        PIN_YUNSHU_SRC, TREE = str(tree / "python"), str(tree)
+        env["TFB_YUNSHU_SRC"] = env["PYTHONPATH"] = PIN_YUNSHU_SRC
+        bound["launch"]["harness_env"] = env
+        try:
+            yield bound
+        finally:
+            PIN_YUNSHU_BIN, PIN_YUNSHU_SRC, TREE = previous
 
 
 def top5_cpu() -> list[str]:
@@ -112,8 +154,8 @@ def run_one(letter: str, idx: int, tag: str, out_path: Path) -> dict:
 
     environ = dict(
         os.environ,
-        TFB_YUNSHU_BIN=os.environ.get("TFB_YUNSHU_BIN", PIN_YUNSHU_BIN),
-        TFB_YUNSHU_SRC=os.environ.get("TFB_YUNSHU_SRC", PIN_YUNSHU_SRC),
+        TFB_YUNSHU_BIN=PIN_YUNSHU_BIN,
+        TFB_YUNSHU_SRC=PIN_YUNSHU_SRC,
     )
     launch = be.build_launch("yunshu-main", PORT, home, environ)
     for path, text in launch.files.items():
@@ -241,14 +283,24 @@ def main() -> int:
     if bad:
         print(f"unknown config(s): {bad}", file=sys.stderr)
         return 2
+    import fullcmp_checkout as checkout
+
     out_path = RAW / args.tag / "results.jsonl"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    for idx, letter in enumerate(args.seq):
-        try:
-            run_one(letter, idx, args.tag, out_path)
-        except Exception as exc:  # noqa: BLE001 - fail fast on the first invalid rep
-            print(f"INVALID REP {letter}{idx}: {exc!r}", file=sys.stderr, flush=True)
-            return 1
+    try:
+        with pinned_source(out_path.parent):
+            for idx, letter in enumerate(args.seq):
+                try:
+                    run_one(letter, idx, args.tag, out_path)
+                except Exception as exc:  # noqa: BLE001 - fail fast on the first invalid rep
+                    print(
+                        f"INVALID REP {letter}{idx}: {exc!r}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    return 1
+    except checkout.UnknownCommitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     return 0
 
 
