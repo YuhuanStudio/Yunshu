@@ -216,6 +216,15 @@ def _reference(model: Any, ref: Any) -> Any:
     return load_audio(ref, sample_rate=model.sample_rate, volume_normalize=spark)
 
 
+async def _read_reference(model: Any, gen_kwargs: dict[str, Any]) -> None:
+    """Decode the reference recording of a request (no GPU work) on a worker thread: a long one takes seconds, and
+    neither the event loop nor the MLX thread waits for it. Call it where the temporary file is deleted afterwards."""
+    if gen_kwargs.get("ref_audio"):
+        gen_kwargs["ref_audio"] = await asyncio.to_thread(
+            _reference, model, gen_kwargs["ref_audio"]
+        )
+
+
 def _traits(model: Any) -> SpeechTraits:
     kind = getattr(getattr(model, "config", None), "model_type", None)
     module = type(model).__module__
@@ -530,7 +539,7 @@ class TTSEngine(ModalityEngine):
         _ref_tmp: str | None = None
         if "ref_audio" in gen_kwargs and gen_kwargs["ref_audio"]:
             resolved, _ref_tmp = materialize_ref_audio(gen_kwargs["ref_audio"])
-            gen_kwargs["ref_audio"] = _reference(model, resolved)
+            gen_kwargs["ref_audio"] = resolved
 
         from . import settings as _settings
 
@@ -592,6 +601,7 @@ class TTSEngine(ModalityEngine):
 
         t0 = time.monotonic()
         try:
+            await _read_reference(model, gen_kwargs)
             async with self._one_at_a_time():
                 if _sliced:
                     # one engine task per chunk: decode rounds of the main LLM run between chunks
@@ -718,7 +728,7 @@ class TTSEngine(ModalityEngine):
         _ref_tmp: str | None = None
         if "ref_audio" in gen_kwargs and gen_kwargs["ref_audio"]:
             resolved, _ref_tmp = materialize_ref_audio(gen_kwargs["ref_audio"])
-            gen_kwargs["ref_audio"] = _reference(model, resolved)
+            gen_kwargs["ref_audio"] = resolved
 
         sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
         # One chunk per executor task: the GPU thread never waits for the client. Between chunks
@@ -766,6 +776,7 @@ class TTSEngine(ModalityEngine):
         loop = asyncio.get_running_loop()
         stream_t0 = time.monotonic()
         try:
+            await _read_reference(model, gen_kwargs)
             _produced = False
 
             async def _made():

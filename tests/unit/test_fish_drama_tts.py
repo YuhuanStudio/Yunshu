@@ -130,6 +130,8 @@ async def test_drama_unknown_named_voice_is_not_silently_ignored():
 @pytest.mark.asyncio
 async def test_drama_stream_passes_reference_audio_and_transcript(tmp_path):
     class ReferenceStub(DramaStub):
+        preserve_ref_audio_path = True  # as Drama-3 says: it reads the file itself
+
         def generate(
             self,
             text,

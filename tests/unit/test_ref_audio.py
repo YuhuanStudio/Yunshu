@@ -43,3 +43,61 @@ def test_anything_else_is_the_callers_error_and_is_not_quoted_in_full(value):
 
 def test_nothing_is_nothing():
     assert materialize_ref_audio(None) == (None, None)
+
+
+def test_a_relative_path_names_a_file_of_the_media_directory_only(
+    tmp_path, monkeypatch
+):
+    """It was opened below the directory the server runs in, whatever lay there."""
+    media, cwd = tmp_path / "media", tmp_path / "cwd"
+    (cwd / "private").mkdir(parents=True)
+    (media / "voices").mkdir(parents=True)
+    (cwd / "private" / "a.wav").write_bytes(WAV)
+    (media / "voices" / "b.wav").write_bytes(WAV)
+    (media / "out.wav").symlink_to(cwd / "private" / "a.wav")
+    monkeypatch.setenv("YUNSHU_MEDIA_DIR", str(media))
+    monkeypatch.chdir(cwd)
+    path, tmp = materialize_ref_audio("voices/b.wav")
+    assert Path(path).samefile(media / "voices" / "b.wav") and tmp is None
+    for other in ("private/a.wav", "out.wav"):
+        with pytest.raises(ValueError, match="neither an existing file"):
+            materialize_ref_audio(other)
+    monkeypatch.setenv("YUNSHU_ALLOW_LOCAL_FILES", "1")
+    assert materialize_ref_audio("private/a.wav") == ("private/a.wav", None)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_recording_that_cannot_be_read_leaves_no_file_and_stops_nobody(
+    monkeypatch, stream
+):
+    """It is decoded on a worker thread, where the temporary file is deleted afterwards whatever happens."""
+    import asyncio
+    import threading
+
+    from tests.unit.test_tts_named_voices import _engine
+    from yunshu_engine import tts_engine
+
+    seen = {}
+
+    def unreadable(model, ref):
+        seen.update(path=ref, thread=threading.current_thread())
+        assert Path(ref).exists()
+        raise RuntimeError("cannot decode")
+
+    monkeypatch.setattr(tts_engine, "_reference", unreadable)
+    engine = _engine(["text", "voice", "ref_audio"], "fish_qwen3_omni")
+    engine._stats_lock = threading.Lock()
+    engine._stream_count = engine._total_stream_ms = 0
+    ref = base64.b64encode(WAV).decode()
+
+    async def main():
+        if stream:
+            return [c async for c in engine.synthesize_stream("hi", ref_audio=ref)]
+        with pytest.raises(RuntimeError, match="cannot decode"):
+            await engine.synthesize("hi", ref_audio=ref)
+
+    chunks = asyncio.run(main())
+    if stream:
+        assert chunks[-1]["is_final"] and "cannot decode" in chunks[-1]["error"]
+    assert not Path(seen["path"]).exists()
+    assert seen["thread"] is not threading.main_thread()
