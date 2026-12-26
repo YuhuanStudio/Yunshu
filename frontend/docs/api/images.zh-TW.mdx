@@ -73,8 +73,10 @@ description: OpenAI 風格的本機圖像生成、編輯與變體端點，以及
 | `size` | string | 否 | 同圖像生成。 | 支援 |
 | `response_format` | string | 否 | `b64_json`（預設）或 `url`（data URI，不含 `b64_json`）。 | 支援 |
 | `num_inference_steps`、`seed` | | 否 | 同圖像生成。 | 擴充 |
-| `denoise_strength` | number | 否 | 0 到 1。決定結果可偏離來源圖多遠：編輯預設 0.8，變體預設 0.45。 | 擴充 |
+| `denoise_strength` | number | 否 | 0 到 1，也接受 `strength`。結果可偏離來源圖多遠：編輯預設 0.6（Qwen-Image 依指令編輯，未指定時保留來源圖），變體預設 0.45。 | 擴充 |
 | `mask` | file 或 base64 字串 | 否 | 僅限 edits。與 `image` 同尺寸的 PNG，透明區域依 prompt 重畫，其餘保留。不支援 inpaint 的模型回 `400`。 | 支援 |
+
+這些路由不讀的欄位會回 `400` 並指出欄位名稱。
 
 沒有 `mask` 的 edits 是圖生圖：以原圖為起點，`denoise_strength` 決定結果可以偏離多少。有 `mask` 時只改透明區域（`denoise_strength` 預設 1）。不使用 guidance 的模型收到 `negative_prompt` 或 `guidance_scale` 回 `400`。
 

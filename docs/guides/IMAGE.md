@@ -63,7 +63,7 @@ instruction editing. The model code is mflux's (`mflux.models.qwen21`, MIT): `uv
 stepping (one engine task per denoise step, so a decode round of the main LLM runs between two steps), cancellation at a
 step boundary, the engine lifecycle and the HTTP contract. See "Backend decision" below.
 
-Above 1 megapixel a step also pauses between transformer blocks and the VAE decodes in parts, with the same pixels as
+Above half a megapixel a step also pauses between transformer blocks and the VAE decodes in parts, with the same pixels as
 a whole decode, so a chat beside a 2048 px picture keeps answering.
 
 ```bash
