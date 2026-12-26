@@ -16,6 +16,7 @@ before using tools, structured output, logprobs or media. See
 | Tier 1 | The rest of the Qwen3.5 family (`qwen3_5`, `qwen3_6`, `qwen3_5_moe`: dense and MoE, any size) | Same packed layer, drafting and prefix cache as the first tier; exact feature support depends on checkpoint and backend | Per-checkpoint receipts below |
 | Generic | Every other mlx-vlm model (Gemma 4, Qwen3-Omni, DeepSeek-V4, GLM-5.3, Inkling-2-Mini, ...) and every text-only model mlx-vlm can load | The model's own upstream forward, one call per row, on the round driver: prefix cache, sampling, constrained decoding, tools, concurrency; no packed kernels, no MTP / DFlash | Upstream support alone is not an endpoint certification; model-specific media, template and capability restrictions apply |
 | Decisions | Clef / Clef-flash MLX joint schema head | Separate forward-only engine; [guide](DECISIONS.md); other decision heads are rejected | |
+| Fish Audio voice (user-supplied, converted locally) | Realtime1-Mini-ATD (turn detection), Drama-3 (speech, voice cloning), Realtime1-Mini-Thinker (hears audio; experimental) | Switched on per part; not bundled, never a default | [Realtime guide](TRANSPORTS.md), Fish Audio Community License |
 | Other modalities | Audio, embeddings, image/video generation | Optional extras and model-specific routes; see API and configuration docs | |
 
 ## Serving layer per family

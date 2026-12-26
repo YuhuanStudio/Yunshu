@@ -114,18 +114,8 @@ family = "llama"
 devices = ["m3", "m5"]
 dir = "mlx-community/Llama-3.1-8B-Instruct-4bit"
 traits = ["chat", "text_engine", "draft_lm_host", "kv_int8", "constrained"]  # draft_lm_host: engaged_draftlm_spec_generic (its own 4-bit weights stand in as the draft model)
+cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]  # the spec stages of a text model need a drafter on the generic round driver
 note = "representative text model (llama3.1 community licence); the generic layer with a real reply"
-
-[[model]]
-id = "qwen3-1.7b-4bit"
-name = "mlx-community/Qwen3-1.7B-4bit"
-engine = "LLM"
-family = "qwen3"
-devices = ["m5"]
-dir = "Qwen3-1.7B-4bit"
-traits = ["chat", "text_engine", "kv_int8", "constrained"]
-mem_gb = 8
-note = "real Qwen3 dense checkpoint (QK-norm attention, SwiGLU): the real-weights pin of the text dense layer's QK-norm block next to tiny-qwen3dense (11-24)"
 
 [[model]]
 id = "gemma-3-1b-it-4bit"
@@ -137,17 +127,6 @@ dir = "gemma-3-1b-it-4bit"
 traits = ["chat", "text_engine", "kv_int8", "constrained"]
 mem_gb = 8
 note = "Gemma-3 text: dense GeGLU (gelu_approx(gate) * up) with sliding-window layers: the real checkpoint for MODM's GegluDense adoption row (11-24)"
-
-[[model]]
-id = "qwen2.5-7b-instruct-4bit"
-name = "Qwen2.5-7B-Instruct-4bit"
-engine = "LLM"
-family = "qwen2"
-devices = ["m5"]
-dir = "Qwen2.5-7B-Instruct-4bit"
-traits = ["chat", "text_engine", "kv_int8", "constrained"]
-cand_env = ["YUNSHU_NGRAM_DEFAULT=1"]
-note = "text-only mlx-lm model; the spec stages need it on the generic round driver"
 
 [[model]]
 id = "gemma-4-e4b-it-bf16"

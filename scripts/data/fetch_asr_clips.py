@@ -98,11 +98,47 @@ def zh(out: Path) -> None:
     )
 
 
+def ted(out: Path, count: int = 3) -> None:
+    """The ``count`` shortest whole talks of TED-LIUM long form (one speaker, one take, their own pauses): the
+    recordings the joined clips above do not stand for."""
+    import pyarrow.parquet as pq
+
+    name = "data/test-00000-of-00001-7a1bb92f62e929b8.parquet"
+    local = out / "tedlium-test.parquet"
+    if not local.exists():
+        local.write_bytes(
+            _get(
+                "https://huggingface.co/datasets/distil-whisper/tedlium-long-form/resolve/main/"
+                + name
+            )
+        )
+    rows = pq.read_table(local).to_pylist()
+    talks = []
+    for row in rows:
+        data, sr = sf.read(io.BytesIO(row["audio"]["bytes"]), dtype="float32")
+        if data.ndim > 1:
+            data = data.mean(axis=1)
+        if sr != 16000:
+            import scipy.signal as ss
+
+            data = ss.resample_poly(data, 16000, sr).astype("float32")
+        talks.append((len(data) / 16000, row["text"], data))
+    refs = []
+    for i, (sec, text, data) in enumerate(sorted(talks, key=lambda t: t[0])[:count]):
+        p = out / "ted" / f"{i}.wav"
+        p.parent.mkdir(exist_ok=True)
+        sf.write(p, data, 16000, subtype="PCM_16")
+        refs.append({"file": str(p), "ref": text, "sec": sec})
+    (out / "ted.jsonl").write_text("\n".join(json.dumps(x) for x in refs) + "\n")
+
+
 def main(out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     if not (out / "long.json").exists():
         libri(out)
-    zh(out)
+    if not (out / "zh.jsonl").exists():
+        zh(out)
+    ted(out)
     print("done")
 
 

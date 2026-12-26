@@ -105,6 +105,10 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- `YUNSHU_BF16_ACTIVATIONS` (off by default, lossy): a checkpoint that stores its norms in fp32 (the converted Fish
+  Thinker) runs its activations in bf16. These numbers hold for that model (realtime1-mini-thinker, 4-bit and 8-bit) and were not measured on any other. Gain on an M5 Max: decoding 78 -> 123 tokens/s (4-bit) and 68 -> 104 (8-bit).
+  Loss, against an fp32 pass over the original weights: bf16 activations alone cost KL 0.0096 per token (top-1 0.954),
+  about what 8-bit weights cost (0.0084, 0.957); 4-bit weights cost 0.096 (0.847).
 - Qwen-Image-2.1 and -2.1-Turbo: inpainting with `mask`, image to image with `denoise_strength`, negative prompt and
   guidance (not Turbo), ControlNet-Union, and LoRA / LoKr adapters.
 - Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
@@ -160,6 +164,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Voice cloning: a relative `ref_audio` path names a file under `YUNSHU_MEDIA_DIR` only; it was opened below the directory the server runs in. A recording that cannot be decoded leaves no temporary file, and a long one no longer stops the server while it is read.
 - The picture routes refuse a field they do not read with a `400` that names it; before, a picture was drawn without it (`strength` looked applied). `strength` is read as `denoise_strength`.
 - Qwen4: a load no longer fails with "There is no Stream(cpu, 0) in current thread" when memory became free between reading the files and building the model.
 - gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.

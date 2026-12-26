@@ -182,7 +182,9 @@ def speak_questions(client, url, tts: str) -> list[np.ndarray]:
         body = {"model": tts, "input": text}
         if voice:
             body["instruct"] = voice[0]
-        r = client.post(f"{url}/v1/audio/speech", json=body)
+        r = client.post(
+            f"{url}/v1/audio/speech", json={**body, "response_format": "wav"}
+        )
         if r.status_code != 200:
             raise RuntimeError(f"speech: {r.status_code} {r.text[:300]}")
         clips.append(pcm24(r.content))

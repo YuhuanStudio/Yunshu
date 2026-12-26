@@ -25,9 +25,13 @@ from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
+from .stt_segment import cuts
 from .stt_steps import Family, Pacer, TextPieces
 
 logger = logging.getLogger(__name__)
+
+_WINDOW_S, _TARGET_S = 35.0, 26.0  # upstream's window; cuts aim below it
+_BATCH = 8  # windows decoded side by side
 
 LANGUAGES = (
     "ar",
@@ -128,8 +132,8 @@ def _encode(
     return memory, valid, states
 
 
-def _greedy(model, ids, memory, valid, cache, budget: int) -> Generator[int]:
-    """The greedy tokens of one window, at most ``budget`` (the end-of-text token included, when it comes)."""
+def _greedy(model, ids, memory, valid, cache, budget: int) -> Generator[list[int]]:
+    """The greedy tokens of a batch of windows, one list per step, at most ``budget`` steps."""
     import mlx.core as mx
 
     def step(ids):
@@ -140,10 +144,28 @@ def _greedy(model, ids, memory, valid, cache, budget: int) -> Generator[int]:
     token = step(ids)
     for n in range(budget):
         following = step(token[:, None]) if n + 1 < budget else None
-        yield int(token.item())  # type: ignore[arg-type]
+        yield token.tolist()  # type: ignore[misc]
         if following is None:
             return
         token = following
+
+
+def _side_by_side(memories: list, valids: list) -> tuple[Any, Any]:
+    """Encoded windows of different lengths as one batch: the shorter ones padded, the padding masked."""
+    import mlx.core as mx
+
+    if len(memories) == 1:
+        return memories[0], valids[0]
+    longest = max(m.shape[1] for m in memories)
+
+    def pad(x):
+        short = longest - x.shape[1]
+        return mx.pad(x, [(0, 0), (0, short)] + [(0, 0)] * (x.ndim - 2))
+
+    return (
+        mx.concatenate([pad(m) for m in memories]),
+        mx.concatenate([pad(v) for v in valids]),
+    )
 
 
 def cohere_v2_steps(
@@ -159,6 +181,7 @@ def cohere_v2_steps(
 ) -> Generator[Any, None, Any]:
     """``model.generate(audio, language=..., ...)`` of ``cohere_asr_v2`` as a generator (returns the ``STTOutput``)."""
     import mlx.core as mx
+    import numpy as np
     from mlx_audio.stt.models.base import STTOutput
     from mlx_audio.stt.models.cohere_asr_v2.alignment import (
         WordAligner,
@@ -185,104 +208,127 @@ def cohere_v2_steps(
         model.config.decoder_config.get("max_position_embeddings", 4096) - len(prompt),
     )
     encoder = model.model["encoder"]
-    chunk_size, search_size, window = (
-        35 * model.sample_rate,
-        5 * model.sample_rate,
-        1600,
-    )
     segments: list[dict] = []
-    generated, position = 0, 0
+    generated = 0
     detected = None
     capture = (
         (model.config.word_timestamp_layer, model.config.word_boundary_layer)
         if word_timestamps
         else ()
     )
-    yield  # the audio is decoded; the first device work is its own task
+    # a long recording is cut at its pauses and its windows are decoded side by side
+    bounds = cuts(np.array(waveform), model.sample_rate, _WINDOW_S, target_s=_TARGET_S)
+    yield  # the audio is decoded and cut; the first device work is its own task
     pacer.reset()
-    while position < len(waveform):
-        end = min(position + chunk_size, len(waveform))
-        if end < len(waveform):
-            start = end - search_size
-            candidates = range(start, end - window, window)
-            end = min(
-                candidates,
-                key=lambda i: float(mx.mean(waveform[i : i + window] ** 2).item()),  # type: ignore[arg-type]
+    for first in range(0, len(bounds), _BATCH):
+        windows = []  # (start, end, features, lengths, states)
+        memories, valids = [], []
+        for start, end in bounds[first : first + _BATCH]:
+            features, lengths = model._frontend([waveform[start:end]])
+            dtype = encoder.subsampler.layers[0].weight.dtype
+            features = features.astype(dtype)
+            mx.eval(features, lengths)
+            yield
+            pacer.reset()
+            memory, valid, states = yield from _encode(
+                model, features, lengths, capture, pacer
             )
-        features, lengths = model._frontend([waveform[position:end]])
-        dtype = encoder.subsampler.layers[0].weight.dtype
-        features = features.astype(dtype)
-        mx.eval(features, lengths)
-        yield
-        pacer.reset()
-        memory, valid, states = yield from _encode(
-            model, features, lengths, capture, pacer
-        )
-        yield
-        pacer.reset()
+            memories.append(memory)
+            valids.append(valid)
+            windows.append((start, end, features, lengths, states))
+            yield
+            pacer.reset()
+        memory, valid = _side_by_side(memories, valids)
         if language == "auto" and detected is None:
-            code, prob = detect_language(model, memory, valid, transcript_mode)
+            code, prob = detect_language(model, memory[:1], valid[:1], transcript_mode)
             if code is not None and prob >= _LID_MIN_PROB:
                 detected = code
-        cache, ids, tokens = model.make_cache(), mx.array([prompt]), []
-        pieces = TextPieces(
-            lambda t: model._tokenizer.decode(t, skip_special_tokens=True)
-        )
-        said = False
+        rows = len(windows)
+        cache, ids = model.make_cache(), mx.array([prompt] * rows)
+        tokens: list[list[int]] = [[] for _ in range(rows)]
+        done = [False] * rows
+        said = [""] * rows  # text of each row not yet given out
+        readers = [
+            TextPieces(lambda t: model._tokenizer.decode(t, skip_special_tokens=True))
+            for _ in range(rows)
+        ]
+        head, opened = 0, False  # rows speak in their order
         # The next step is submitted before this token is read, so the GPU never waits for the loop. A step submitted
         # behind the end-of-text token is thrown away with its cache.
-        for token in _greedy(model, ids, memory, valid, cache, budget):
-            if token == model.config.eos_token_id:
+        for step in _greedy(model, ids, memory, valid, cache, budget):
+            for row, token in enumerate(step):
+                if done[row]:
+                    continue
+                if token == model.config.eos_token_id:
+                    done[row] = True
+                    continue
+                tokens[row].append(token)
+                said[row] += readers[row].new(tokens[row])
+            while head < rows:
+                if said[head]:
+                    before = (
+                        model._tokenizer.decode(
+                            tokens[head - 1], skip_special_tokens=True
+                        )
+                        if head
+                        else segments[-1]["text"]
+                        if segments
+                        else ""
+                    )
+                    gap = (
+                        not opened
+                        and before.strip()
+                        and not _is_chinese_or_japanese_script(before)
+                    )
+                    yield (" " if gap else "") + said[head]
+                    said[head], opened = "", True
+                if not done[head]:
+                    break
+                head, opened = head + 1, False
+            if all(done):
                 break
-            tokens.append(token)
-            piece = pieces.new(tokens)
-            if piece:
-                gap = (
-                    segments
-                    and not said
-                    and not _is_chinese_or_japanese_script(segments[-1]["text"])
-                )
-                yield (" " if gap else "") + piece
-                said = True
             if pacer.due():
                 yield
                 pacer.reset()
-        text = model._tokenizer.decode(tokens, skip_special_tokens=True).strip()
-        segment = {
-            "start": position / model.sample_rate,
-            "end": end / model.sample_rate,
-            "text": text,
-        }
-        if word_timestamps:
-            yield  # the alignment pass is its own task
-            c = model.config
-            aligner = WordAligner(model._tokenizer)
-            length = int(lengths[0].item())
-            ctc = model.word_timestamp_head[c.word_timestamp_layer](
-                states[c.word_timestamp_layer].astype(mx.float32)
-            )
-            boundary = model.word_boundary_head(
-                states[c.word_boundary_layer][:, : (length + 7) // 8].astype(
-                    mx.float32
-                ),
-                features[:, :length].astype(mx.float32),
-            )
-            alignment_language = language
-            if language in (None, "auto") and _is_chinese_or_japanese_script(text):
-                alignment_language = "zh"
-            import numpy as np
-
-            segment["words"] = aligner.align(
-                text,
-                alignment_language,
-                np.array(ctc[0]),
-                np.array(boundary[0]),
-                length,
-                position / model.sample_rate,
-            )
-        segments.append(segment)
-        generated += len(tokens)
-        position = end
+        for row, (start, end, features, lengths, states) in enumerate(windows):
+            # a row cut off by the budget never finished: give out what it still holds
+            if row >= head and said[row]:
+                yield said[row]
+            text = model._tokenizer.decode(
+                tokens[row], skip_special_tokens=True
+            ).strip()
+            segment = {
+                "start": start / model.sample_rate,
+                "end": end / model.sample_rate,
+                "text": text,
+            }
+            if word_timestamps:
+                yield  # the alignment pass is its own task
+                c = model.config
+                aligner = WordAligner(model._tokenizer)
+                length = int(lengths[0].item())
+                ctc = model.word_timestamp_head[c.word_timestamp_layer](
+                    states[c.word_timestamp_layer].astype(mx.float32)
+                )
+                boundary = model.word_boundary_head(
+                    states[c.word_boundary_layer][:, : (length + 7) // 8].astype(
+                        mx.float32
+                    ),
+                    features[:, :length].astype(mx.float32),
+                )
+                alignment_language = language
+                if language in (None, "auto") and _is_chinese_or_japanese_script(text):
+                    alignment_language = "zh"
+                segment["words"] = aligner.align(
+                    text,
+                    alignment_language,
+                    np.array(ctc[0]),
+                    np.array(boundary[0]),
+                    length,
+                    start / model.sample_rate,
+                )
+            segments.append(segment)
+            generated += len(tokens[row])
         yield
         pacer.reset()
     no_space = language in ("ja", "zh") or (

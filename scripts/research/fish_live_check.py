@@ -152,7 +152,9 @@ def realtime_turns(url, token, model, session, clips, rows=None) -> list[dict]:
     """One socket, one turn per clip: sent at speaking pace, then silence until the reply is over."""
     from websockets.sync.client import connect
 
-    rows = [] if rows is None else rows  # a caller's list keeps the turns before a failure
+    rows = (
+        [] if rows is None else rows
+    )  # a caller's list keeps the turns before a failure
     chunk = 4800  # 100 ms of 24 kHz PCM16
     with connect(
         f"{url.replace('http', 'ws')}/v1/realtime?model={model}",
@@ -330,6 +332,7 @@ def main():
                         "input": text,
                         "voice": voice or "alloy",
                         "seed": 11 + i,
+                        "response_format": "wav",
                     },
                 )
                 r.raise_for_status()

@@ -68,3 +68,27 @@ def test_only_a_head_whose_fp32_norms_were_narrowed_leaves_its_old_namespace():
     assert salt(mx.bfloat16, True) == salt(mx.bfloat16, False) == _salt(drafting=True)
     assert salt(mx.float32, True) != salt(mx.float32, False)
     assert salt(mx.float32, True, drafting=False) == _salt(drafting=False)
+
+
+def test_a_target_whose_fp32_norms_were_narrowed_leaves_its_old_namespace():
+    import mlx.core as mx
+    import mlx.nn as nn
+
+    from yunshu_engine.kernels.norm_dtype import keep_input_dtype
+
+    def salt(mark):
+        lm = nn.Sequential(nn.RMSNorm(8))
+        lm.layers[0].weight = lm.layers[0].weight.astype(mx.float32)
+        if mark:
+            keep_input_dtype(lm)
+        me = SimpleNamespace(
+            lm=lm,
+            dflash=None,
+            head=None,
+            plan=SimpleNamespace(gdn_kernel_id=lambda **_: "gdn"),
+            layer=SimpleNamespace(apc_suffix=lambda: ""),
+        )
+        return RoundDriver.apc_salt(me, 0, False)
+
+    with mx.stream(mx.cpu):
+        assert salt(True) != salt(False)

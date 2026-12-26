@@ -103,6 +103,7 @@ def main():
     parser.add_argument("--batch", type=int, default=4)
     args = parser.parse_args()
     os.environ["MLX_ENABLE_TF32"] = "0"  # before mlx is loaded
+    os.environ["MLX_ENABLE_INT8_QMM"] = "0"  # as the engine serves (B-548)
     sys.path.insert(0, str(REPO / "python"))
     parity = parity_module()
 
@@ -111,6 +112,7 @@ def main():
     from mlx_vlm.models.cache import KVCache
 
     from yunshu_engine.arch import fish_omni
+    from yunshu_engine.kernels import norm_dtype
 
     fish_omni.install()
     from mlx_vlm.models.qwen3_5_moe.language import Qwen3_5MoeDecoderLayer
@@ -130,15 +132,24 @@ def main():
     )
     source = parity.Source(args.source)
     stores = {p.name: parity.Source(p) for p in args.converted}
+    for name in list(
+        stores
+    ):  # each checkpoint as served once its fp32 norms stop widening
+        stores[f"{name}+bf16"] = stores[name]
+        configs[f"{name}+bf16"] = configs[name]
     builds = ["bf16_activations", *stores]
     batches = [
         mx.array(ids[i : i + args.batch]) for i in range(0, len(ids), args.batch)
     ]
     causal = nn.MultiHeadAttention.create_additive_causal_mask(args.length)
-    dtype = {name: mx.float32 for name in stores} | {
-        "teacher": mx.float32,
-        "bf16_activations": mx.bfloat16,
-    }
+    dtype = (
+        {name: mx.float32 for name in stores}
+        | {
+            "teacher": mx.float32,
+            "bf16_activations": mx.bfloat16,
+        }
+        | {name: mx.bfloat16 for name in stores if name.endswith("+bf16")}
+    )
 
     def widen(x):
         return x.astype(mx.float32) if mx.issubdtype(x.dtype, mx.floating) else x
@@ -166,7 +177,7 @@ def main():
             list(store.under("language_model.model.embed_tokens.").items())
         )
         embed.apply(widen)
-        hidden[name] = [embed(b) for b in batches]
+        hidden[name] = [embed(b).astype(dtype[name]) for b in batches]
     single = hidden["teacher"][0][:1]  # the first window alone
     mx.eval(single, *[h for hs in hidden.values() for h in hs])
     del table
@@ -189,7 +200,10 @@ def main():
 
         nn.quantize(layer, class_predicate=spec)
         layer.load_weights(list(weights.items()), strict=True)
-        layer.apply(widen)
+        if name.endswith("+bf16"):  # stored dtypes, and the repair the server makes
+            norm_dtype.keep_input_dtype(layer)
+        else:
+            layer.apply(widen)
         return layer
 
     def mixer(layer, x):
@@ -277,8 +291,11 @@ def main():
             text.hidden_size, text.vocab_size, False, 64, bits(name)["bits"]
         )
         linear.load_weights(list(store.under("language_model.lm_head.").items()))
-        linear.apply(widen)
-        heads[name] = head(widen(store.get("language_model.model.norm.weight")), linear)
+        norm = store.get("language_model.model.norm.weight")
+        if not name.endswith("+bf16"):
+            linear.apply(widen)
+            norm = widen(norm)
+        heads[name] = head(norm, linear)
 
     rows = {name: [] for name in builds}
     for b in range(len(batches)):

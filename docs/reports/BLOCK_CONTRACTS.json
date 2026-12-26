@@ -237,157 +237,78 @@
    },
    "mode": "plain"
   },
-  "qwen2.5-7b-instruct-4bit:plain": {
+  "llama-3.1-8b-instruct-4bit:plain": {
    "budget": {
-    "decode_bytes": 4740553461,
-    "decode_dispatches": 599,
-    "decode_gpu_us": 9810.8,
-    "prefill_dispatches": 608
+    "decode_bytes": 5198235735,
+    "decode_dispatches": 587,
+    "decode_gpu_us": 11037.2,
+    "prefill_dispatches": 601
    },
-   "commit": "30a8f44d220bf9afb061840baa4c90fabf84ecd7",
+   "commit": "4d114641fa1e67e34f14c6ea187ae050f1760525",
    "ctx": 1024,
    "measured": {
     "decode": {
-     "bytes": 4514812820,
+     "bytes": 4950700700,
      "device": "m5",
-     "dispatches": 599,
+     "dispatches": 587,
      "execution_device": "m5",
-     "gpu_us": 8918.9,
-     "predicted_us": 9334.2,
-     "remote_host": null,
-     "roofline_pct": 104.7,
+     "gpu_us": 10033.8,
+     "predicted_us": 9911.3,
+     "remote_host": "mac",
+     "roofline_pct": 98.8,
      "top_gpu": [
       [
        "affine_qmv_fast_float16_t_gs_64_b_4_hgs_0_batch_0_pr_0_r_4",
-       4099.0
+       4996.8
+      ],
+      [
+       "rmsfloat16",
+       1581.1
       ],
       [
        "vv_Addfloat16",
-       1683.9
-      ],
-      [
-       "rmsfloat16",
-       1420.5
+       1493.9
       ],
       [
        "Cf2ISigmoidADf2IBroadcastACEf2IBroadcastCAFf2IMultiplyDEGf2IBroadcastFBHf2IBroadcastBFIf2OMultiplyGH_VV_f2f2_11160318154034397263_contiguous",
-       1010.6
+       1088.5
       ],
       [
-       "rope_single_float16_",
-       201.8
+       "sdpa_vector_2pass_1_float16_t_128_128_nomask_qnt_nc_nosinks_64_nw",
+       306.4
       ]
      ],
      "unfinished": 0
     },
     "prefill": {
-     "bytes": 14324264268,
+     "bytes": 15622881660,
      "device": "m5",
-     "dispatches": 608,
+     "dispatches": 601,
      "execution_device": "m5",
-     "gpu_us": 251943.5,
-     "predicted_us": 26612.5,
-     "remote_host": null,
-     "roofline_pct": 10.6,
+     "gpu_us": 267658.7,
+     "predicted_us": 28931.3,
+     "remote_host": "mac",
+     "roofline_pct": 10.8,
      "top_gpu": [
       [
        "affine_qmm_t_nax_float16_t_gs_64_b_4_hgs_0_alN_1_batch_0_bm_64_bn_64_wm_4_wn_1",
-       186843.2
+       199155.5
       ],
       [
        "Cf2ISigmoidADf2IBroadcastACEf2IBroadcastCAFf2IMultiplyDEGf2IBroadcastFBHf2IBroadcastBFIf2OMultiplyGH_VV_f2f2_11160318154034397263_contiguous",
-       35954.0
-      ],
-      [
-       "g2_Addfloat16",
-       15969.9
+       34720.5
       ],
       [
        "steel_attention_float16_bq64_bk32_bd128_bv128_wm4_wn1_maskfloat16_align_Q_n_align_K_n_has_mask_n_do_causal_t_has_sinks_n_save_lse_n_window_n",
-       9416.8
+       13443.1
       ],
       [
-       "rmsfloat16",
-       1248.3
-      ]
-     ],
-     "unfinished": 0
-    }
-   },
-   "mode": "plain"
-  },
-  "qwen3-1.7b-4bit:plain": {
-   "budget": {
-    "decode_bytes": 1577231061,
-    "decode_dispatches": 571,
-    "decode_gpu_us": 3743.7,
-    "prefill_dispatches": 580
-   },
-   "commit": "30a8f44d220bf9afb061840baa4c90fabf84ecd7",
-   "ctx": 1024,
-   "measured": {
-    "decode": {
-     "bytes": 1502124820,
-     "device": "m5",
-     "dispatches": 571,
-     "execution_device": "m5",
-     "gpu_us": 3403.4,
-     "predicted_us": 3665.9,
-     "remote_host": null,
-     "roofline_pct": 107.7,
-     "top_gpu": [
-      [
-       "affine_qmv_fast_bfloat16_t_gs_64_b_4_hgs_0_batch_0_pr_0_r_4",
-       1385.8
+       "rope_freqs_float16_",
+       6974.0
       ],
       [
-       "rmsbfloat16",
-       725.6
-      ],
-      [
-       "vv_Addbfloat16",
-       401.9
-      ],
-      [
-       "CV2ISigmoidADV2IBroadcastACEV2IBroadcastCAFV2IMultiplyDEGV2IBroadcastFBHV2IBroadcastBFIV2OMultiplyGH_VV_V2V2_11160318154034397263_contiguous",
-       245.8
-      ],
-      [
-       "sdpa_vector_2pass_1_bfloat16_t_128_128_nomask_qnt_nc_nosinks_64_nw",
-       226.3
-      ]
-     ],
-     "unfinished": 0
-    },
-    "prefill": {
-     "bytes": 6269110348,
-     "device": "m5",
-     "dispatches": 580,
-     "execution_device": "m5",
-     "gpu_us": 62050.9,
-     "predicted_us": 11609.5,
-     "remote_host": null,
-     "roofline_pct": 18.7,
-     "top_gpu": [
-      [
-       "affine_qmm_t_nax_bfloat16_t_gs_64_b_4_hgs_0_alN_1_batch_0_bm_64_bn_64_wm_4_wn_1",
-       36189.2
-      ],
-      [
-       "rmsbfloat16",
-       7032.2
-      ],
-      [
-       "CV2ISigmoidADV2IBroadcastACEV2IBroadcastCAFV2IMultiplyDEGV2IBroadcastFBHV2IBroadcastBFIV2OMultiplyGH_VV_V2V2_11160318154034397263_contiguous",
-       6788.2
-      ],
-      [
-       "vvn_Addbfloat16",
-       4686.8
-      ],
-      [
-       "steel_attention_bfloat16_bq64_bk32_bd128_bv128_wm4_wn1_maskbfloat16_align_Q_n_align_K_n_has_mask_n_do_causal_t_has_sinks_n_save_lse_n_window_n",
-       3357.5
+       "sn_copyfloat16float16",
+       6763.3
       ]
      ],
      "unfinished": 0
@@ -627,6 +548,85 @@
     }
    },
    "mode": "mtp"
+  },
+  "tiny-qwen3dense:plain": {
+   "budget": {
+    "decode_bytes": 568527738,
+    "decode_dispatches": 91,
+    "decode_gpu_us": 1048.7,
+    "prefill_dispatches": 84
+   },
+   "commit": "4d114641fa1e67e34f14c6ea187ae050f1760525",
+   "ctx": 1024,
+   "measured": {
+    "decode": {
+     "bytes": 541454988,
+     "device": "m5",
+     "dispatches": 91,
+     "execution_device": "m5",
+     "gpu_us": 953.4,
+     "predicted_us": 1171.3,
+     "remote_host": "mac",
+     "roofline_pct": 122.9,
+     "top_gpu": [
+      [
+       "affine_qmv_fast_bfloat16_t_gs_64_b_4_hgs_0_batch_0_pr_0_r_4",
+       354.7
+      ],
+      [
+       "rmsbfloat16",
+       268.0
+      ],
+      [
+       "vv_Addbfloat16",
+       83.5
+      ],
+      [
+       "affine_qmv_bfloat16_t_gs_64_b_4_hgs_0_batch_0_pr_0_r_4",
+       64.4
+      ],
+      [
+       "CV2ISigmoidADV2IBroadcastACEV2IBroadcastCAFV2IMultiplyDEGV2IBroadcastFBHV2IBroadcastBFIV2OMultiplyGH_VV_V2V2_11160318154034397263_contiguous",
+       59.3
+      ]
+     ],
+     "unfinished": 0
+    },
+    "prefill": {
+     "bytes": 1033758988,
+     "device": "m5",
+     "dispatches": 84,
+     "execution_device": "m5",
+     "gpu_us": 10041.4,
+     "predicted_us": 1946.3,
+     "remote_host": "mac",
+     "roofline_pct": 19.4,
+     "top_gpu": [
+      [
+       "affine_qmm_t_nax_bfloat16_t_gs_64_b_4_hgs_0_alN_1_batch_0_bm_64_bn_64_wm_4_wn_1",
+       4385.9
+      ],
+      [
+       "vvn_Addbfloat16",
+       1589.3
+      ],
+      [
+       "rmsbfloat16",
+       1567.1
+      ],
+      [
+       "CV2ISigmoidADV2IBroadcastACEV2IBroadcastCAFV2IMultiplyDEGV2IBroadcastFBHV2IBroadcastBFIV2OMultiplyGH_VV_V2V2_11160318154034397263_contiguous",
+       1314.3
+      ],
+      [
+       "rope_bfloat16_",
+       274.6
+      ]
+     ],
+     "unfinished": 0
+    }
+   },
+   "mode": "plain"
   }
  },
  "schema": 1

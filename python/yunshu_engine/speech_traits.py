@@ -12,6 +12,7 @@ class SpeechTraits:
         True  # False: the speaker is sampled unless a reference recording is given
     )
     instruct: bool = True  # False: ``generate`` refuses a voice description
+    default_instruct: bool = True  # False: none is made up when the request has none
     native_speed: bool = True  # False: ``speed`` is applied to the produced audio
     chunks_long_text: bool = (
         False  # splits it itself and keeps the speaker across the pieces
@@ -26,6 +27,8 @@ class SpeechTraits:
     own_token_limit: bool = False  # the engine's default ``max_tokens`` does not fit
     reference_needs_text: bool = False
     streams_by_interval: bool = False  # yields chunks only with ``stream=True``: every YUNSHU_TTS_STREAM_INTERVAL, 0 = never
+    # the method that yields a reply's frames one by one: a reply that is not streamed is stopped between two
+    frame_loop: str = ""
     first_sentence_apart: bool = False  # audio only per whole segment: the first sentence is its own when streaming
 
 
@@ -36,6 +39,18 @@ SPEECH_TRAITS: dict[str, SpeechTraits] = {
         native_speed=False, stream_keeps_state=True, streams_by_interval=True
     ),
     "kokoro": SpeechTraits(first_sentence_apart=True),
+    # S2 Pro: takes a ``voice`` argument and drops it; cloning needs the recording's words; a long text is
+    # generated in batches that keep the speaker; the causal codec carries state only when streaming
+    "fish_qwen3_omni": SpeechTraits(
+        named_voices=False,
+        default_instruct=False,
+        native_speed=False,
+        chunks_long_text=True,
+        stream_keeps_state=True,
+        streams_by_interval=True,
+        own_token_limit=True,
+        reference_needs_text=True,
+    ),
     # Orpheus: the codec decodes a window of frames with its neighbours and keeps nothing between calls
     "llama": SpeechTraits(streams_by_interval=True),
     # CSM: the Mimi streaming decoder keeps its state on the model (reset before each synthesis)
@@ -51,6 +66,7 @@ SPEECH_TRAITS: dict[str, SpeechTraits] = {
         own_token_limit=True,
         streams_by_interval=True,
         reference_needs_text=True,
+        frame_loop="_frames",
     ),
 }
 

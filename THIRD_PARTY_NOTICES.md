@@ -14,7 +14,7 @@ comment. Summary of upstreams and licenses:
 | mflux-community/mflux | MIT | derived `mflux_decode.py`: the walks of the Z-Image and Qwen-Image VAE decoders, with pauses |
 | aigc-apps/VideoX-Fun | Apache-2.0 | inspired `mflux_layer.py`: the Z-Image ControlNet's refiner hints also enter the main transformer |
 | Blaizzy/mlx-vlm | MIT | patched (speculative verifier, Qwen4 sampled-verify logit stash and row QSA, DFlash/MTP rounds, batch generator, audio patches, APC checkpoint policy and lookup provenance, `ArraysCache.update_window` interior-checkpoint capture); derived `vision_steps.py` (the GLM-OCR vision tower as a generator, one engine task per slice of blocks); inspired `round_driver/generic.py` (single-row prefill / decode call recipe); derived `kernels/qwen4_qsa/source.py`, `dflash_context.py`, patched `penalty_context.py`, `dflash_apc_window.py`, `dflash_copy.py`, `mtp_tree.py`, `kernels/vision_head_pad.py`; tool-format registry, DFlash chain depth, structured-output wiring |
-| Blaizzy/mlx-audio | MIT | patched `audio_patches.py` (Whisper `no_speech`, Kokoro voices, Qwen3-ASR per-chunk language); derived `asr_steps.py`, `whisper_steps.py`, `cohere_steps.py` and `tts_steps.py` (the Qwen3-ASR, Whisper and Cohere Transcribe 2 transcription and Qwen3-TTS VoiceDesign / CustomVoice synthesis call paths as generators, one engine task per step); Cohere Transcribe 2 / Nano (`cohere_asr_v2`) is served through mlx-audio's own model code |
+| Blaizzy/mlx-audio | MIT | patched `audio_patches.py` (Whisper `no_speech`, Kokoro voices, Qwen3-ASR per-chunk language); the Drama 3 frame loop is wrapped in `tts_engine.py` to stop a reply whose client left; derived `asr_steps.py`, `whisper_steps.py`, `cohere_steps.py` and `tts_steps.py` (the Qwen3-ASR, Whisper and Cohere Transcribe 2 transcription and Qwen3-TTS VoiceDesign / CustomVoice synthesis call paths as generators, one engine task per step); Cohere Transcribe 2 / Nano (`cohere_asr_v2`) is served through mlx-audio's own model code |
 | ml-explore/mlx-lm | MIT | tool parsers; derived `rope_scaling.py` (`rope_scaling` on the stablelm, phi, starcoder2, gemma and cohere text classes, mlx-lm c99e51b) |
 | ml-explore/mlx | MIT | patched `nn.QuantizedLinear.__call__` for batch-invariant decode; derived native NAX prefill loader (`nax_prefill.py`) and fixed-tile NAX dense bf16 matmul (`nax_dense.py`); inspired multi-row bf16 GEMV with the one-row accumulation order (`row_lockstep.py`) |
 | vllm-project/vllm, vllm-omni | Apache-2.0 | derived `gemma4_assistant.py`; inspired Qwen3 reasoning ends at a tool-call marker (`engine.py`), `structured_outputs` request field and entrypoint request-validation / route checks (`schemas/structured_outputs.py`, `scripts/research/route_checks_vllm.py`), n-gram / suffix proposers, block pool, mRoPE state |
@@ -130,6 +130,33 @@ Collecting once and calling `gc.freeze()` on the startup heap after model load f
 
 Submitting the next decoder step before the last token is read, and evaluating the encoder once, follow ninehills/cohere-asr-mlx
 (MIT, https://github.com/ninehills/cohere-asr-mlx, read at 0fabd5f). No code is copied.
+
+`python/yunshu_engine/stt_segment.py` is a shortened rewrite of its `segmenter.py` (pause cuts chosen by dynamic
+programming), under its license:
+
+```
+MIT License
+
+Copyright (c) 2026 Tao Yang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
 
 ## mlx2 telemetry
 

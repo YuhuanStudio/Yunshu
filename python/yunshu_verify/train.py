@@ -21,7 +21,7 @@ GATE_MODELS = (
     "qwen3.8-27b-oq4e-mtp",
     "qwen3.8-flash-next-oq2.5e-mtp",
     "gemma-4-e4b-it-bf16",
-    "qwen2.5-7b-instruct-4bit",
+    "llama-3.1-8b-instruct-4bit",
 )
 
 

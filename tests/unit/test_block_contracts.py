@@ -112,7 +112,7 @@ def test_harvest_baselines_the_file_from_captures_without_submitting(
     row = ct.row_from_ready(ready())
     out = tmp_path / "res" / "contracts" / "abcdef12"
     out.mkdir(parents=True)
-    (out / "qwen2.5-7b-instruct-4bit-plain.json").write_text(json.dumps(row))
+    (out / "llama-3.1-8b-instruct-4bit-plain.json").write_text(json.dumps(row))
     monkeypatch.setattr(cr, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(
         cr.abrun,
@@ -125,7 +125,7 @@ def test_harvest_baselines_the_file_from_captures_without_submitting(
     monkeypatch.setattr(cr.queue, "TREE", tmp_path)
     (tmp_path / "docs" / "reports").mkdir(parents=True)
     a = SimpleNamespace(
-        model=["qwen2.5-7b-instruct-4bit"],
+        model=["llama-3.1-8b-instruct-4bit"],
         tree="x",
         write=True,
         harvest=True,
@@ -148,7 +148,7 @@ def test_harvest_baselines_the_file_from_captures_without_submitting(
     )
     assert (
         ct.problems(doc) == []
-        and doc["rows"]["qwen2.5-7b-instruct-4bit:plain"]["commit"]
+        and doc["rows"]["llama-3.1-8b-instruct-4bit:plain"]["commit"]
         == "abcdef1234567890"
     )
     a.write = False
