@@ -320,6 +320,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
     #   failed      no               none     -       (the generous bound stays: the formula reads ten times too little)
     #   settled     no               none     -       (both passes applied)
     # A first pass that measured and then an error or no figure: settled with the first figure (with its margin).
+    # No room even for the short probe: it waits while other work runs; with nothing running the short one goes ahead.
     # Cancelled or unloaded: the task ends, nothing is waited for.
     # No "retry" for ever: asked only while unmeasured, and an asked pass cannot give way before it measured.
     async def _measure_when_idle(self, then_calibrate: bool = False) -> None:
@@ -415,8 +416,8 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     gate.second_due = again and getattr(gate, "one_pass", False)
 
     def _probe_room(self, gate: Any) -> tuple[bool, int | None]:
-        """``(deep, bytes to book)`` for a put-off probe beside running replies: the deep one, else the short one, else
-        ``(False, None)``. Its need is taken from the generous bound of an unprobed model."""
+        """``(deep, bytes to book)`` for a put-off probe: the deep one, else the short one, else ``(False, None)`` while
+        other work runs. Its need is taken from the generous bound of an unprobed model."""
         from .memory_admission import (
             PREFILL_STEP,
             kv_bytes_per_token,
@@ -430,7 +431,10 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         room = gate.available() if hasattr(gate, "available") else None
         if room is None or room >= deep:
             return True, deep
-        return False, short if room >= short else None
+        if room >= short or not self._other_work():
+            # nothing else runs: measure as a load does, or a Mac that never has this room refuses with "later" for ever
+            return False, short
+        return False, None
 
     def _apply_probe(
         self,

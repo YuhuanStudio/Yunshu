@@ -552,9 +552,14 @@ def test_the_probe_looks_at_the_room_first(tmp_path, monkeypatch, room, deep):
         return (65536, 0, 0), (1000, 2)
 
     monkeypatch.setattr(eng, "_probe_memory", probe)
+    monkeypatch.setattr(eng, "_other_work", lambda: True)
     eng._probe_and_apply(runner, lambda: False)
     if deep is None:
         assert not seen and eng._probe_pending is not None and gate.unmeasured
+        # a Mac that never has the room: once nothing else runs the short probe goes ahead, so "later" ends
+        monkeypatch.setattr(eng, "_other_work", lambda: False)
+        eng._probe_and_apply(runner, lambda: False)
+        assert seen[0] is False and not gate.unmeasured
     else:
         assert seen[0] is True
 
