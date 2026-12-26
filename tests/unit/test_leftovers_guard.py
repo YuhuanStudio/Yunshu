@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from tests.support import cpu_only
 from tests.support.leftovers import Watch, is_fake
 
 
@@ -95,3 +96,15 @@ def test_a_module_imported_and_patched_within_one_test_is_listed(monkeypatch):
     assert watch.installs() == [
         "mlx_vlm.models.guardlate.kernel  first replaced in t::loads_and_installs"
     ]
+
+
+@pytest.mark.skipif(not cpu_only.requested(), reason="the CPU-only stand-in for MLX")
+def test_the_cpu_only_kernel_is_no_value_of_a_test():
+    """A module that is imported for the first time during a test keeps such a kernel (mlx_lm's bitlinear layers)."""
+    import mlx.core as mx
+
+    kernel = mx.fast.metal_kernel(name="k", input_names=[], output_names=[], source="")
+    assert not is_fake(kernel)
+    with pytest.raises(pytest.skip.Exception):
+        kernel(inputs=[])
+    assert is_fake(lambda: None)

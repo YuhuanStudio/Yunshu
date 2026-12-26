@@ -157,19 +157,14 @@ def test_cancel_can_name_one_job_and_returns_the_helper_status(remote):
     assert "1795908598-5588-3898" in (tmp / "log").read_text()
 
 
-def test_the_census_chains_need_an_explicit_request_on_the_bench_machine(monkeypatch):
+def test_the_census_chains_need_an_explicit_request_on_the_bench_machine(
+    monkeypatch, request
+):
     """A broad pytest run on the machine that holds the census must not start the 2 h chains by collecting them (W-ZEROADAPT, 11-30)."""
-    sys_path = str(ROOT / "tests" / "unit")
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "unit_conftest_probe", ROOT / "tests" / "unit" / "conftest.py"
-    )
-    mod = importlib.util.module_from_spec(spec)
-    monkeypatch.syspath_prepend(sys_path)
-    monkeypatch.syspath_prepend(str(ROOT))
-    monkeypatch.syspath_prepend(str(ROOT / "tests" / "support"))
-    spec.loader.exec_module(mod)
+    # Re-executing conftest also changes HOME and installs new CPU-only MLX wrappers.
+    # Exercise the plugin pytest already loaded, with its session setup intact.
+    mod = request.config.pluginmanager.get_plugin(str(ROOT / "tests/unit/conftest.py"))
+    assert mod is not None
 
     class Cfg:
         def __init__(self, m=""):
@@ -234,3 +229,48 @@ def test_cancel_without_a_job_touches_only_this_worktrees_live_run(remote, tmp_p
             if pr.poll() is None:
                 pr.terminate()
                 pr.wait(timeout=10)
+
+
+def test_the_log_preserves_command_arguments_and_file_order(remote):
+    tmp, env = remote
+    argv = [
+        "python",
+        "-m",
+        "pytest",
+        "tests/unit/test_z.py",
+        "tests/unit/test_a.py",
+        "-k",
+        "a or b",
+        "line\nbreak",
+        "$(touch should-not-exist)",
+    ]
+    # Refuse before shipping; this only exercises the local log, never the helper.
+    result = subprocess.run(
+        [str(M3RUN), "--also-tree", "lower=HEAD", "--", *argv],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 2, result.stderr
+    command = next(
+        line.removeprefix("m3run: command: ")
+        for line in result.stderr.splitlines()
+        if line.startswith("m3run: command: ")
+    )
+    decoded = subprocess.run(
+        ["bash", "-c", 'eval "set -- $1"; printf "%s\\0" "$@"', "_", command],
+        cwd=tmp,
+        capture_output=True,
+        check=True,
+    )
+    assert decoded.stdout.decode().split("\0")[:-1] == argv
+    indices = [
+        line.split("=", 1)[0]
+        for line in result.stderr.splitlines()
+        if line.startswith("m3run: argv[")
+    ]
+    assert indices == [f"m3run: argv[{i}]" for i in range(len(argv))]
+    assert not (tmp / "should-not-exist").exists()
+    assert not (tmp / "log").exists(), "no request went to the helper"

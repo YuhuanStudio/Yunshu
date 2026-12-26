@@ -139,10 +139,35 @@ def test_a_tight_ring_drafts_as_a_roomy_one_after_the_window_drops_rows():
     d = _drafter(window=window)
     keep = window - 1
     rounds = _rounds(16, [3, 16, 5, 9, 16, 2, 7], first=keep)
-    roomy = _ring_rounds(d, rounds, 15, cap=2 * keep + 64)
-    tight = _ring_rounds(d, rounds, 15, cap=keep + 16)
-    for r, t in zip(roomy, tight, strict=True):
-        assert mx.array_equal(r, t)
+    rings = [dflash_ring.Ring(d, cap, keep) for cap in (2 * keep + 64, keep + 16)]
+    for hidden, count, bonus in rounds:
+        contexts, proposals = [], []
+        for ring in rings:
+            ring.append(d, hidden, mx.array([count], dtype=mx.int32))
+            pos = int(ring.pos.item())
+            live = sorted(
+                (mark, slot)
+                for slot, mark in enumerate(ring.slot_pos.tolist())
+                if pos - keep <= mark < pos
+            )
+            assert [mark for mark, _ in live] == list(range(pos - keep, pos))
+            slots = mx.array([slot for _, slot in live], dtype=mx.int32)
+            mask_slots = mx.concatenate([slots, ring.cap + mx.arange(16)])
+            contexts.append(
+                [a[:, :, slots, :] for a in ring.keys + ring.values]
+                + [ring.mask(16)[:, :, :, mask_slots]]
+            )
+            proposals.append(dflash_ring.draft_hidden(d, ring, mx.array([bonus]), 15))
+        # Wrapping must preserve every live KV element and each query's visibility.
+        for roomy, tight in zip(*contexts, strict=True):
+            assert mx.array_equal(roomy, tight).item()
+        # Capacity changes the attention reduction width/order. BF16 proposals can
+        # round differently despite identical live context; the vendor comparison
+        # above uses this same bound. The target verifier decides emitted tokens.
+        roomy, tight = proposals
+        err = mx.abs(roomy.astype(mx.float32) - tight.astype(mx.float32)).max().item()
+        scale = mx.abs(roomy.astype(mx.float32)).max().item()
+        assert err <= 0.02 * scale, (err, scale)
 
 
 def test_only_the_first_append_may_fill_past_the_window():

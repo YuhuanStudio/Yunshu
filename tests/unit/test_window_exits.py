@@ -16,6 +16,11 @@ import pytest
 from tests.support.driver_layers import assert_no_row_state
 
 mx = pytest.importorskip("mlx.core")
+# These real checkpoint cases rely on Metal for the load and multi-reply exit
+# scenarios. File availability alone must not admit them into a CPU-only run.
+pytestmark = pytest.mark.skipif(
+    not mx.metal.is_available(), reason="real checkpoint window exits need Metal"
+)
 
 from yunshu_verify import paths
 

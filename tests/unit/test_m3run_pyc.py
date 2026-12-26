@@ -19,7 +19,6 @@ def _repo(path: Path, body: str) -> Path:
     for cmd in (
         ["init", "-q"],
         ["add", "-A"],
-        ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"],
     ):
         subprocess.run(["git", *cmd], cwd=path, check=True)
     return path
