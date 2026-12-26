@@ -21,7 +21,8 @@ sys.path.insert(0, str(HERE))
 
 PLAIN = "The keeper climbed the stairs at dusk and lit the lamp for the boats outside."
 CLONE = "Please hold the line, somebody will answer your question in a moment."
-CHINESE = "今天下午三點，我們在圖書館門口集合，然後一起去看展覽。"
+# simplified: the recogniser writes simplified, and a traditional reference counts each such character as an error
+CHINESE = "今天下午三点，我们在图书馆门口集合，然后一起去看展览。"
 PAIR = (
     "The first caller would like to know when the museum opens on Saturday morning.",
     "The second caller asks whether the evening tour can still be booked for four people.",
