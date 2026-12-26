@@ -2989,7 +2989,7 @@
       ]
     },
     {
-      "kind": "derived",
+      "kind": "inspired",
       "path": "python/yunshu_engine/mflux_decode.py",
       "repo": "https://github.com/mflux-community/mflux",
       "clone": "reference/mflux",

@@ -66,7 +66,7 @@ def fixed_host(
     monkeypatch.setattr(memory_ledger.MemoryLedger, "__init__", ledger_init_fixed)
     existing = memory_ledger.__dict__.get("_ledger")
     if existing is not None:  # a ledger an autouse fixture already made
-        existing._read = read
+        monkeypatch.setattr(existing, "_read", read)
 
     from yunshu_engine import memory_admission
 
