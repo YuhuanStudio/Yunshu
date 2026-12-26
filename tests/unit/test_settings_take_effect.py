@@ -44,7 +44,8 @@ def test_every_setting_is_named_by_a_test():
     text = "".join(p.read_text() for p in (ROOT / "tests").rglob("*.py"))
     missing = {n for n in settings.REGISTRY if not re.search(rf"\b{n}\b", text)}
     # no flip test yet, the reader sits inside a model load or needs the Neural Engine: shrink-only
-    unproven = {"YUNSHU_ANE" + suffix for suffix in ("_FFN_SHARE", "_FFN_TRACE")} | {
+    unproven = {
+        "YUNSHU_ANE" + "_FFN_TRACE",
         "YUNSHU_" + "PREFILL_BUFFER_CACHE_GB",
         "YUNSHU_" + "VISION_CACHE_GB",
     }
