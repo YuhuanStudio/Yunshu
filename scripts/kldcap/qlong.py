@@ -80,21 +80,43 @@ def build(tok) -> list[qplan.Group]:
     return out
 
 
+def behind_a_restore(tok, kind: str) -> list[qplan.Group]:
+    """The texts on a server with a prefix cache (``kind``: ``qplan.APC_LONG``): the first half of a text, then the whole of it, whose second half is computed behind the
+    restored first. No reply is scored: 768 steps on each of forty texts would take longer than everything else."""
+    out = []
+    for w in corpus():
+        ids = qplan.canonical(tok, w["text"])
+        half = qplan.stable_cut(tok, ids, len(ids) // 2 // 64 * 64)
+        seed = qplan.Req(w["id"] + "#seed", tok.decode(ids[:half]), half, ids[:half], [], ids[half - qplan.TAIL : half], 1, seed=True)  # fmt: skip
+        whole = qplan.Req(w["id"], w["text"], len(ids), ids, [], ids[-qplan.TAIL :], 1, record_prefill=True)  # fmt: skip
+        out += [qplan.Group(kind, [seed]), qplan.Group(kind, [whole])]
+    return out
+
+
 def kinds() -> dict[str, str]:
     """Every text ``long_prefill`` is judged on, and what kind of text it is."""
     return WINDOWS | {w["id"]: w["kind"] for w in corpus()}
 
 
-def records(arm: Path) -> dict[str, dict]:
-    return qjudge.load_path(arm, "id", "long_prefill") | qjudge.load_path(
-        beside(arm), "id", PATH
+JUDGED = ("long_prefill", "apc_long_prefill")  # by text
+
+
+def records(arm: Path, path: str = "long_prefill") -> dict[str, dict]:
+    """The windows and the texts of a path; those of ``long_prefill`` are a capture of their own."""
+    own = qjudge.load_path(arm, "id", path)
+    return own | (
+        qjudge.load_path(beside(arm), "id", PATH) if path == "long_prefill" else {}
     )
 
 
 def compare(
-    ref, base: dict[str, dict], arm: dict[str, dict], shared: bool = False
+    ref,
+    base: dict[str, dict],
+    arm: dict[str, dict],
+    shared: bool = False,
+    path: str = "long_prefill",
 ) -> dict:
-    """The comparison of ``long_prefill`` by text, in the shape ``qrule.judge`` reads: the cell ``kld`` is the mean of log(KLD arm / KLD base) over the texts, ``top1``
+    """The comparison of ``path`` by text, in the shape ``qrule.judge`` reads: the cell ``kld`` is the mean of log(KLD arm / KLD base) over the texts, ``top1``
     the mean loss of top-1 agreement, their errors come from the spread between texts. The arms' own KLD is the geometric mean over texts. ``shared``: the arms may
     be of two capture levels, whose windows end at different places; what both have is compared."""
     names, rows, same, moved, tokens = kinds(), [], [], [], 0
@@ -105,13 +127,13 @@ def compare(
             for recs in (base, arm)
         ]
         if not all(mine):
-            raise qjudge.RecordError(f"long_prefill: {name} was not captured")
+            raise qjudge.RecordError(f"{path}: {name} was not captured")
         for recs in mine:
-            _check_whole(ref, name, recs)
+            _check_whole(ref, name, recs, path)
         same_tokens = qjudge.common if shared else qjudge.align
         b, a = same_tokens(*(qjudge.scores(ref, m, STRATA) for m in mine))
         if not (b.kld.any() and a.kld.any()):
-            raise qjudge.RecordError(f"long_prefill: {name} is the reference itself")
+            raise qjudge.RecordError(f"{path}: {name} is the reference itself")
         rows.append([f(x) for x in (b, a) for f in (_kld, _top1, _nll)])
         same.append(b.identical(a))
         kind = "windows" if name in WINDOWS else names[name]
@@ -159,14 +181,20 @@ def compare(
     )
 
 
-def _check_whole(ref, name: str, recs: dict[str, dict]) -> None:
-    """The record of a text holds all of it; that of a window all but the forced reply."""
+def _check_whole(ref, name: str, recs: dict[str, dict], path: str) -> None:
+    """The record of a text holds all of it, that of a window all but the forced reply; behind a restore from half of the text on at the latest."""
     n = len(ref[name].ids) if name in ref else 0
     missing = 0 if name not in WINDOWS else 2 * qplan.STEPS["long"]
     pos = np.sort(recs[name]["pos"]) if name in recs else np.zeros(0)
-    if len(pos) < max(n - missing, 1) or not np.array_equal(pos, np.arange(len(pos))):
+    first, last = (int(pos[0]), int(pos[-1])) if len(pos) else (0, -1)
+    latest = 0 if path == "long_prefill" else n // 2
+    if (
+        last < max(n - missing, 1) - 1
+        or first > latest
+        or not np.array_equal(pos, np.arange(first, last + 1))
+    ):
         raise qjudge.RecordError(
-            f"long_prefill: {name} holds {len(pos)} of {n} positions"
+            f"{path}: {name} holds {len(pos)} of {n} positions, {first} to {last}"
         )
 
 

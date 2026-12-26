@@ -326,10 +326,10 @@ def since(
 ) -> dict[str, tuple[dict, Judged]]:
     """The candidate against a fixed old arm: path -> comparison and verdict, over the positions both scored (another capture level scores more), the
     decode paths together included. Each merge is compared with the one before it, so losses under the detection limit could add up; against an arm that
-    does not move they cannot. ``long_prefill`` is judged by text, kind and band where both have the long texts."""
+    does not move they cannot. The paths of ``qlong.JUDGED`` are judged by text, kind and band where both have the long texts."""
     pairs = {}
     for path in qjudge.PATHS:
-        a, c = (qjudge.load_path(d, "id", path) for d in (anchor, cand))
+        a, c = (qjudge.windows_of(d, "id", path) for d in (anchor, cand))
         shared = set(a) & set(c)
         if not a or not c:
             continue  # not captured
@@ -343,10 +343,15 @@ def since(
     out = {}
     for path, (x, y) in pairs.items():
         cmp = qjudge.compare_scores(x, y, boot=boot)
-        if path == "long_prefill":
-            a, c = qlong.records(anchor), qlong.records(cand)
+        if path in qlong.JUDGED:
+            a, c = (qlong.records(d, path) for d in (anchor, cand))
             if set(qlong.kinds()) <= set(a) and set(qlong.kinds()) <= set(c):
-                cmp = qlong.compare(ref, a, c, shared=True) | {"windows": cmp}
+                try:
+                    cmp = qlong.compare(ref, a, c, True, path) | {"windows": cmp}
+                except qjudge.RecordError as exc:
+                    # one text that was restored too late takes the verdict of this path, not of all
+                    out[path] = (cmp, Judged("INCONCLUSIVE", str(exc)))
+                    continue
         out[path] = (cmp, judge(cmp, path))
     together = pooled(pairs, boot=boot)
     if together is not None:
@@ -384,6 +389,25 @@ def noise_check(comparisons: dict[str, dict[str, dict]]) -> dict:
         perturbing=moving,
         arms=arms,
     )
+
+
+def unreliable(checked: dict, moved: set[str]) -> list[str]:
+    """Why verdicts on the paths a candidate moves cannot be relied on (lead, 2026-12-26: a noise check counts for the paths that move, and only for them).
+    ``moved``: every path of which a recorded field differs or which was not captured; ``rows`` counts like any other, however far the base lies from itself."""
+    if not moved:
+        return []
+    arms = {n: a for n, a in checked.get("arms", {}).items() if n in checked.get("perturbing", [])}  # fmt: skip
+    if not arms:
+        return checked["failed"] or ["no neutral arm perturbs it"]
+    out = []
+    for path in sorted(moved):
+        seen = {n: a["paths"][path] for n, a in checked["arms"].items() if path in a["paths"]}  # fmt: skip
+        bad = [f"{n} t {j['t']:.1f} {j['reason']}" for n, j in seen.items() if j["verdict"] == "FAIL"]  # fmt: skip
+        if bad:
+            out.append(f"{path}: a neutral arm FAILs it ({'; '.join(bad)})")
+        elif not set(seen) & set(arms):
+            out.append(f"{path}: no neutral arm was judged on it")
+    return out
 
 
 def main(argv=None) -> int:

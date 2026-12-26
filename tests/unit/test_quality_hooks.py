@@ -309,6 +309,9 @@ def test_each_part_of_a_server_keeps_its_own_switches(tmp_path, monkeypatch):
         # through the hook of the driver: a seed is no recorded request (12-27: its part had no record, and every SSD capture would have been refused)
         monkeypatch.setattr(rd.RoundDriver, "_logits", lambda self, h: h)
         monkeypatch.setattr(rd.RoundDriver, "_draw", lambda self, items, h, t, **k: [(items[0], None, None)])  # fmt: skip
+        # the hooks of a capture server stay for its whole life: these two go back with the others when the test ends
+        for name in ("_forced_window", "_pipeline_ok"):
+            monkeypatch.setattr(rd.RoundDriver, name, getattr(rd.RoundDriver, name))
         rec = qhooks.Recorder(tmp_path, ("id",))
         rec.plan = _plan(tmp_path, [], group="apcssd")
         qhooks.install_decode(rec)

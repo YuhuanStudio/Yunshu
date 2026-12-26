@@ -26,7 +26,7 @@ STEPS = {
     "apclong": 1024,
     "apcssd": 1024,
 }
-PER_DOMAIN = {"apc": 7, "spec": 5}
+PER_DOMAIN: dict[str, int] = {}  # as at the other level: every window there is
 LONG = ("long", "apclong", "apcssd")
 DEPTHS = (0.86, 0.72, 0.58, 0.44)  # of a window of at least DEEP tokens
 DEEP = 40_000

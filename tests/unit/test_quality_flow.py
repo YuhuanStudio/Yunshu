@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from kldcap import metrics, qjudge, qrule  # noqa: E402
+from kldcap import metrics, qjudge, qplan, qrule  # noqa: E402
 
 from yunshu_verify import quality  # noqa: E402
 
@@ -217,10 +217,18 @@ def _short(monkeypatch):
     )
 
 
+def _noise_doc(failing=(), arms=("n-a",), left_out=()):
+    """The file a noise check leaves: every path judged for every arm."""
+    paths = [p for p in (*qplan.PATHS, qrule.POOLED) if p not in left_out]
+    one = {p: dict(verdict="FAIL" if p in failing else "PASS", t=9.0, reason="kld worse") for p in paths}  # fmt: skip
+    failed = [f"{a}/{p}: t 9" for a in arms for p in failing]
+    return dict(ok=not failed, failed=failed, plan="p", perturbing=list(arms), arms={a: dict(paths=one) for a in arms})  # fmt: skip
+
+
 def _noise_ok(ctx, ok=True):
     f = quality.noise_file(ctx)
     f.parent.mkdir(parents=True)
-    f.write_text(json.dumps(dict(ok=ok, failed=[] if ok else ["n-a/prefill: t 9"])))
+    f.write_text(json.dumps(_noise_doc(() if ok else ("prefill",))))
 
 
 def test_candidate_verdict_per_path_and_missing_paths_are_inconclusive(
@@ -590,9 +598,73 @@ def test_a_path_that_is_missing_or_differs_is_not_identical(tmp_path, monkeypatc
         return root
 
     monkeypatch.setitem(globals(), "_arm", other)
-    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, noise=False)
+    monkeypatch.setitem(globals(), "_noise_ok", _failing("decode"))
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True)
     assert code == quality.EXIT["INCONCLUSIVE"] and "IDENTICAL:" not in out, out
-    assert "does not hold on this model" in out
+    assert "does not hold on this model where the candidate moves it: decode:" in out
+
+
+def _failing(*paths, **kw):
+    def write(ctx, ok=True):
+        f = quality.noise_file(ctx)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(_noise_doc(paths, **kw)))
+
+    return write
+
+
+def test_a_failed_noise_check_counts_only_where_the_candidate_moves(tmp_path, monkeypatch, capsys):  # fmt: skip
+    """Lead, 12-26. The candidate moves ``decode`` alone."""
+    make = _arm
+
+    def other(tmp, name, ref, noise, seed, **kw):
+        root = make(tmp, name, ref, noise, 1, **kw)
+        if name == "cand":
+            _write(root, "A", "id", "decode", ref, noise, np.random.default_rng(9))
+        return root
+
+    monkeypatch.setitem(globals(), "_arm", other)
+
+    def verdict(where, *paths, **kw):
+        monkeypatch.setitem(globals(), "_noise_ok", _failing(*paths, **kw))
+        (tmp_path / where).mkdir()
+        code, out, _ = _verdict(tmp_path / where, monkeypatch, capsys, entered=True)
+        return {v: k for k, v in quality.EXIT.items()}[code], out
+
+    assert verdict("unmoved", "prefill")[0] == "PASS"  # it fails where nothing moves
+    assert verdict("moved", "prefill", "decode")[0] == "INCONCLUSIVE"
+    assert (
+        verdict("together", qrule.POOLED)[0] == "INCONCLUSIVE"
+    )  # it moves with decode
+    got, out = verdict("unseen", left_out=("decode",))
+    assert got == "INCONCLUSIVE" and "decode: no neutral arm was judged on it" in out
+
+
+def test_a_path_that_was_not_captured_and_rows_that_differ_are_moved():
+    doc = _noise_doc(("rows",))
+    assert qrule.unreliable(doc, set()) == []
+    assert qrule.unreliable(doc, {"decode"}) == []
+    assert "rows: a neutral arm FAILs it" in qrule.unreliable(doc, {"rows", "decode"})[0]  # fmt: skip
+    assert qrule.unreliable(dict(ok=False, failed=["never checked"]), {"rows"}) == ["never checked"]  # fmt: skip
+    # an arm that moves nothing is no witness
+    assert "no neutral arm perturbs it" in qrule.unreliable(_noise_doc() | dict(perturbing=[]), {"rows"})  # fmt: skip
+
+
+def test_a_path_without_records_is_moved(tmp_path, monkeypatch, capsys):
+    """Not captured is not unmoved: the noise check of that path counts, and the path itself has no verdict."""
+    make = _arm
+
+    def other(tmp, name, ref, noise, seed, **kw):
+        root = make(tmp, name, ref, noise, 1, **kw)
+        if name == "cand":
+            shutil.rmtree(root / "A" / "id" / "decode")
+        return root
+
+    monkeypatch.setitem(globals(), "_arm", other)
+    monkeypatch.setitem(globals(), "_noise_ok", _failing("decode"))
+    code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True)
+    assert code == quality.EXIT["INCONCLUSIVE"] and "no records captured" in out
+    assert "decode: a neutral arm FAILs it" in out and "IDENTICAL:" not in out
 
 
 def test_the_noise_check_judges_the_decode_paths_together(tmp_path):
@@ -612,7 +684,9 @@ def test_the_noise_check_judges_the_decode_paths_together(tmp_path):
 
 def test_a_model_the_rule_does_not_hold_on_gets_no_pass(tmp_path, monkeypatch, capsys):
     code, out, _ = _verdict(tmp_path, monkeypatch, capsys, entered=True, noise=False)
-    assert code == quality.EXIT["INCONCLUSIVE"] and "n-a/prefill: t 9" in out
+    assert code == quality.EXIT["INCONCLUSIVE"]
+    assert "prefill: a neutral arm FAILs it (n-a t 9.0 kld worse)" in out
+    assert "decode: a neutral arm" not in out
 
 
 def test_the_neutral_arms_of_a_run_can_be_named():
@@ -680,7 +754,7 @@ def test_a_verdict_says_how_many_neutral_arms_stand_behind_it(tmp_path, monkeypa
         def write(ctx, ok=True):
             f = quality.noise_file(ctx)
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps(dict(ok=True, failed=[], perturbing=["x"] * n)))
+            f.write_text(json.dumps(_noise_doc(arms=[f"x{i}" for i in range(n)])))
 
         return write
 
@@ -885,7 +959,7 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
 def test_the_teacher_does_not_depend_on_the_base_or_on_the_paths_of_the_plan(
     monkeypatch,
 ):
-    from kldcap import qask, qplan
+    from kldcap import qask
 
     from yunshu_verify import quality_teacher as qt
 

@@ -39,6 +39,23 @@ def is_fake(value) -> bool:
     return owner == "conftest" or owner.startswith(("test_", "tests."))
 
 
+PRODUCT = (
+    "yunshu_engine.apc_manager",
+    "yunshu_engine.batch_runner",
+    "yunshu_engine.round_driver.driver",
+    "yunshu_engine.round_driver.generic",
+)
+
+
+def is_fake_or_hook(value) -> bool:
+    """A test's own value, or a hook of the capture tool: it belongs into a capture server, and left behind on the driver
+    it stopped 370 tests after it (2026-12-27)."""
+    inner = value.__func__ if isinstance(value, (staticmethod, classmethod)) else value
+    owner = getattr(inner, "__module__", None)
+    tool = isinstance(owner, str) and owner.removeprefix("scripts.").startswith("kldcap")  # fmt: skip
+    return is_fake(value) or (tool and callable(inner))
+
+
 def _patchable(value) -> bool:
     return callable(value) or isinstance(value, (staticmethod, classmethod, property))
 

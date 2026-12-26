@@ -310,6 +310,11 @@ def main(argv=None) -> int:
     p.add_argument("--shard", default="0/1")
     p.add_argument("--level", choices=qlevel.LEVELS, default="change")
     p.add_argument(
+        "--texts",
+        action="store_true",
+        help="the forty long texts too on the long cache server (D)",
+    )
+    p.add_argument(
         "--limit",
         type=int,
         default=0,
@@ -365,6 +370,8 @@ def main(argv=None) -> int:
             if kind not in qplan.GROUPS[a.server]:
                 raise SystemExit(f"path {kind} is not served by server {a.server}")
             built = qlevel.build(tok, rows, kind, a.level)
+            if a.texts and kind in qplan.APC_LONG:
+                built += qlong.behind_a_restore(tok, kind)
             groups += (
                 built[: a.limit * (2 if kind == "apc" else 1)] if a.limit else built
             )

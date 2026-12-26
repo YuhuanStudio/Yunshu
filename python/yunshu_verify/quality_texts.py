@@ -45,12 +45,27 @@ def beside(arm: Path) -> Path:
     return Path(qlong.beside(arm))
 
 
-def compare(ref, dirs: dict[str, Path], arm: str, windows: dict | None) -> dict:
-    """``long_prefill`` of ``arm`` against the base, by text. ``windows``: the comparison of the two long windows alone, kept beside it."""
+def judged(dirs: dict[str, Path], arm: str) -> list[str]:
+    """The paths judged by text. The long cache server captures the texts with the windows, so a capture without them has no verdict there; an arm that does not
+    capture that server at all is the base there."""
+    from kldcap import qjudge, qlong
+
+    return [p for p in qlong.JUDGED if p == JUDGED or qjudge.load_path(dirs[arm], "id", p)]  # fmt: skip
+
+
+def compare(
+    ref,
+    dirs: dict[str, Path],
+    arm: str,
+    windows: dict | None,
+    path: str = JUDGED,
+    shared: bool = False,
+) -> dict:
+    """``path`` of ``arm`` against the base, by text. ``windows``: the comparison of the two long windows alone, kept beside it."""
     from kldcap import qlong
 
-    mine, base = (qlong.records(dirs[n]) for n in (arm, "base"))
-    out: dict = qlong.compare(ref, base, mine)
+    mine, base = (qlong.records(dirs[n], path) for n in (arm, "base"))
+    out: dict = qlong.compare(ref, base, mine, shared, path)
     return out | {"windows": windows}
 
 
@@ -72,18 +87,18 @@ def control(ref, base: Path) -> dict[str, dict]:
     }
 
 
-def lines(cmp: dict, qrule) -> list[str]:
+def lines(cmp: dict, qrule, path: str = JUDGED) -> list[str]:
     from kldcap import qlong
 
-    j = qrule.judge(cmp, JUDGED)
+    j = qrule.judge(cmp, path)
     k = cmp["cells"]["kld"]
     out = [
-        f"{JUDGED} is judged by text: {len(cmp['texts'])} texts of equal weight, KLD {100 * math.expm1(k['diff']):+.1f} % (t {k['t']:+.2f}), {j.verdict}."
+        f"{path} is judged by text: {len(cmp['texts'])} texts of equal weight, KLD {100 * math.expm1(k['diff']):+.1f} % (t {k['t']:+.2f}), {j.verdict}."
         " Per text: change of the KLD in % / loss of top-1 in points",
         *qlong.lines(cmp),
     ]
     if cmp.get("windows"):
-        w = qrule.judge(cmp["windows"], JUDGED)
+        w = qrule.judge(cmp["windows"], path)
         out.append(
             f"  second condition, the 17K and 65K window alone by blocks: {w.verdict} t {w.t:.2f} {w.reason}"
         )

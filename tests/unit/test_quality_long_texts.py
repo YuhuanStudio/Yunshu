@@ -190,6 +190,214 @@ def test_the_caps_are_the_margins_that_were_there():
     assert judge(kld=0.0, top1=0.011).verdict == "INCONCLUSIVE"
 
 
+def _cached(root, recs, path, start=0.5, texts=True):
+    """The records of a long cache server: what lies behind a restore of the first ``start`` of each text."""
+    d = root / "D" / "id" / path
+    d.mkdir(parents=True, exist_ok=True)
+    for w, r in recs.items():
+        if texts or w in qlong.WINDOWS:
+            at = r["pos"] >= int(start * len(r["pos"]))
+            np.savez(d / f"{w}.npz", **{k: v[at] for k, v in r.items()})
+
+
+def test_the_long_cache_paths_are_judged_by_text_too(made):
+    ref, arm = made
+    path = "apc_long_prefill"
+    base, cand, hurt = arm("base"), arm("cand"), arm("hurt", text_10=1.3, text_28=1.3)
+    dirs = {"base": base, "cand": cand, "hurt": hurt}
+    assert quality_texts.judged(dirs, "cand") == ["long_prefill"]
+    recs = {n: qlong.records(d) for n, d in dirs.items()}
+    for n, d in dirs.items():
+        _cached(d, recs[n], path)
+    assert quality_texts.judged(dirs, "cand") == ["long_prefill", path]
+    judge = lambda n, **k: qrule.judge(
+        quality_texts.compare(ref, dirs, n, None, path, **k), path
+    )  # noqa: E731
+    assert judge("cand").verdict == "PASS"
+    assert judge("hurt").verdict == "FAIL"
+    # the block rule goes on with the two windows, and the anchor compares the texts where both have them
+    assert set(qjudge.windows_of(cand, "id", path)) == set(qlong.WINDOWS)
+    assert qrule.since(ref, base, hurt, 60)[path][1].verdict == "FAIL"
+    # another place of the checkpoint: the noise check compares what both computed, a candidate is refused
+    _cached(cand, recs["cand"], path, 0.4)
+    with pytest.raises(qjudge.RecordError, match="share only"):
+        judge("cand")
+    assert judge("cand", shared=True).verdict == "PASS"
+    # a text whose second half is not whole, and an arm without the texts
+    _cached(cand, recs["cand"], path, 0.6)
+    with pytest.raises(qjudge.RecordError, match="apc_long_prefill: long-0 holds"):
+        judge("cand")
+    shutil.rmtree(cand / "D")
+    assert quality_texts.judged(dirs, "cand") == ["long_prefill"]  # not captured there
+    _cached(cand, recs["cand"], path, texts=False)
+    assert quality_texts.judged(dirs, "cand") == ["long_prefill", path]
+    with pytest.raises(qjudge.RecordError, match="was not captured"):
+        judge("cand")
+
+
+def _both(arm, start=0.5, **factor):
+    """Two arms with both paths judged by text; the candidate's second half begins at ``start``."""
+    got = arm("base"), arm("cand", **factor)
+    for d, at in zip(got, (0.5, start), strict=True):
+        _cached(d, qlong.records(d), "apc_long_prefill", at)
+        (d / "D" / "_engage.json").write_text(json.dumps({"restored": {"x": 9000}}))
+    return got
+
+
+BOTH = ("long_prefill", "apc_long_prefill")
+
+
+def _only_behind_the_restore(base, cand):
+    """``cand`` with the base's records everywhere but on the texts behind a restore."""
+    shutil.rmtree(cand / "B")
+    shutil.copytree(base / "B", cand / "B")
+    shutil.rmtree(qlong.beside(cand))
+    shutil.copytree(qlong.beside(base), qlong.beside(cand))
+    for w in qlong.WINDOWS:
+        shutil.copy(base / "D" / "id" / BOTH[1] / f"{w}.npz", cand / "D" / "id" / BOTH[1])  # fmt: skip
+
+
+@pytest.fixture
+def restored(monkeypatch):
+    monkeypatch.setattr(quality, "engaged", lambda path, eng: None)
+
+
+def test_the_verdict_behind_a_restore_is_the_one_by_text(made, tmp_path, monkeypatch, capsys, restored):  # fmt: skip
+    """H144: the wiring for the candidate. Only the forty texts are worse, and only there: the two windows see nothing."""
+    ref, arm = made
+    base, cand = _both(arm, every=1.1)
+    _only_behind_the_restore(base, cand)
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, paths=BOTH)
+    assert got == "FAIL" and "apc_long_prefill is judged by text" in out, out
+
+
+def test_a_text_restored_at_another_place_takes_the_verdict_of_its_path_alone(made, tmp_path, monkeypatch, capsys, restored):  # fmt: skip
+    """H144 L1: c-proj=6, a FAIL on five paths, came out as a bare INCONCLUSIVE. The candidate is not compared on what both happen to share."""
+    ref, arm = made
+    base, cand = _both(arm, every=1.1)
+    recs = qlong.records(cand)
+    _cached(cand, {"text-20": recs["text-20"]}, BOTH[1], 0.4)
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, paths=BOTH)
+    assert got == "FAIL" and "share only" in out, out  # long_prefill has its verdict
+
+
+def test_a_sound_candidate_restored_at_another_place_is_no_pass(made, tmp_path, monkeypatch, capsys, restored):  # fmt: skip
+    ref, arm = made
+    base, cand = _both(arm, 0.4)
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, paths=BOTH)
+    assert got == "INCONCLUSIVE" and "share only" in out, out
+
+
+def test_the_anchor_gives_no_verdict_on_a_path_with_a_text_restored_too_late(made):
+    ref, arm = made
+    base, cand = _both(arm, every=1.1)
+    _cached(cand, {"text-20": qlong.records(cand)["text-20"]}, BOTH[1], 0.6)
+    got = {p: j for p, (_, j) in qrule.since(ref, base, cand, 60).items()}
+    assert got["long_prefill"].verdict == "FAIL"
+    assert got[BOTH[1]].verdict == "INCONCLUSIVE" and "text-20 holds" in got[BOTH[1]].reason  # fmt: skip
+
+
+def test_texts_missing_from_both_arms_are_no_verdict_by_the_windows(made, tmp_path, monkeypatch, capsys, restored):  # fmt: skip
+    ref, arm = made
+    base, cand = _both(arm)
+    for d in (base, cand):
+        for f in (d / "D" / "id" / BOTH[1]).glob("text-*.npz"):
+            f.unlink()
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, paths=BOTH)
+    assert got == "INCONCLUSIVE" and "text-01 was not captured" in out, out
+
+
+def test_a_text_that_ends_early_behind_a_restore_is_refused(made):
+    ref, arm = made
+    base, cand = _both(arm)
+    f = cand / "D" / "id" / BOTH[1] / "text-20.npz"
+    z = dict(np.load(f))
+    np.savez(f, **{k: v[:-1] for k, v in z.items()})
+    for shared in (False, True):
+        with pytest.raises(qjudge.RecordError, match="text-20 holds"):
+            quality_texts.compare(ref, dict(base=base, cand=cand), "cand", None, BOTH[1], shared)  # fmt: skip
+
+
+def test_a_path_is_unmoved_only_when_every_field_is_the_same(made, tmp_path, monkeypatch, capsys):  # fmt: skip
+    """The probability of the true token alone moved, on one text: the KLD says nothing, and the noise check still counts."""
+    ref, arm = made
+    base = arm("base")
+    cand = tmp_path / "cand"
+    shutil.copytree(base, cand)
+    shutil.copytree(qlong.beside(base), qlong.beside(cand))
+    f = qlong.beside(cand) / "L" / "id" / qlong.PATH / "text-20.npz"
+    z = dict(np.load(f))
+    np.savez(f, **z | dict(next_lp=z["next_lp"] + np.float32(1e-6)))
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, plan="other")
+    assert got == "INCONCLUSIVE" and "asked other requests (plan other)" in out, out
+
+
+def test_a_noise_check_of_another_plan_does_not_count(made, tmp_path, monkeypatch, capsys):  # fmt: skip
+    ref, arm = made
+    got, out = _candidate(tmp_path, monkeypatch, capsys, ref, arm("base"), arm("cand"), plan="old")  # fmt: skip
+    assert got == "INCONCLUSIVE" and "asked other requests (plan old)" in out, out
+
+
+def _checked(tmp_path, monkeypatch, ref, dirs):
+    monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
+    monkeypatch.setattr(qjudge, "PATHS", BOTH)
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="plan and level", ref_plan="p")  # fmt: skip
+    base, n = (quality.ArmSpec(x, SimpleNamespace(key=x)) for x in ("base", "n-x"))
+    args = SimpleNamespace(boot=60, controls=False)
+    quality.check_noise(args, ctx, ref, dirs, base, [n], [], qjudge, qrule, True)
+    return json.loads(quality.noise_file(ctx).read_text())
+
+
+def test_the_noise_check_judges_the_path_behind_a_restore_by_text(made, tmp_path, monkeypatch):  # fmt: skip
+    """H144: the wiring for the noise check. An arm with its checkpoints at other places is compared on what both computed."""
+    ref, arm = made
+    base, n = _both(arm, 0.4)
+    doc = _checked(tmp_path, monkeypatch, ref, {"base": base, "n-x": n})
+    assert doc["ok"] and doc["plan"] == "p"
+    base, n = _both(arm, every=1.1)
+    _only_behind_the_restore(base, n)
+    doc = _checked(tmp_path / "hurt", monkeypatch, ref, {"base": base, "n-x": n})
+    assert doc["arms"]["n-x"]["paths"][BOTH[1]]["verdict"] == "FAIL" and not doc["ok"]
+
+
+def test_every_path_of_the_short_windows_has_seven_texts_of_a_kind():
+    rows = qplan.corpus()[0]
+    for kind in ("plain", "rows", "chunk", "spec", "apc"):
+        got = collections.Counter(r["group"] for r in qplan.windows_of(rows, kind))
+        assert got == dict.fromkeys(qplan.DOMAINS, 7), kind
+
+
+def test_the_five_neutral_arms_of_the_criteria_capture_the_long_cache_servers():
+    for name in ("n-chunk768", "n-chunk1536", "n-gdn-chunked", "n-hc-stock", "n-qsa-dense"):  # fmt: skip
+        assert name.startswith(quality.EVERY_PATH), name
+
+
+def test_a_text_on_a_cache_server_is_asked_by_half_and_then_whole():
+    class Tok:
+        def encode(self, text, add_special_tokens=False):
+            return [ord(c) for c in text]
+
+        def decode(self, ids):
+            return "".join(chr(i) for i in ids)
+
+    groups = qlong.behind_a_restore(Tok(), "apclong")
+    assert len(groups) == 80
+    for seed, whole in zip(groups[::2], groups[1::2], strict=True):
+        (s,), (w,) = seed.reqs, whole.reqs
+        assert s.seed and not w.seed and w.record_prefill and w.max_tokens == 1
+        assert w.ids[: s.prompt_len] == s.ids and s.prompt_len >= qplan.MIN_RESTORED
+        assert len(w.ids) - 256 <= 2 * s.prompt_len <= len(w.ids)
+
+
+def test_only_a_checkpoint_with_a_teacher_captures_the_texts_behind_a_restore():
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
+    spec = quality.ArmSpec("n", SimpleNamespace(key="k", path="/t", python=None))
+    asked = lambda server: "--texts" in quality._argv(ctx, spec, server, Path("/o"), [])  # noqa: E731
+    assert [s for s in "ABCDEL" if asked(s)] == ["D"]
+    ctx.older_ref = "too large"
+    assert not asked("D")
+
+
 def test_another_probability_of_the_true_token_is_neither_identical_nor_a_pass(made):
     """H124 R3: every ``next_lp`` half a nat worse was "bit-identical on every scored token"."""
     ref, arm = made
@@ -215,8 +423,8 @@ def test_both_arms_cut_short_or_equal_to_the_reference_are_refused(made):
         qlong.compare(ref, base, exact)
 
 
-def _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, where="long"):
-    """The whole of ``judge_candidate`` on ``long_prefill``; the engine gained one function, which the capture ``where`` ran."""
+def _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, where="long", paths=("long_prefill",), plan="p"):  # fmt: skip
+    """The whole of ``judge_candidate`` on ``paths``; the engine gained one function, which the capture ``where`` ran."""
     tree = {n: tmp_path / f"tree-{n}" for n in ("base", "cand")}
     for t in tree.values():
         (t / "python" / "yunshu_engine").mkdir(parents=True)
@@ -227,12 +435,13 @@ def _candidate(tmp_path, monkeypatch, capsys, ref, base, cand, where="long"):
         load = {"lines": {new: [1]}, "counters": {}}
         (place / "_ran.json").write_text(json.dumps({"load": load, group: ran}))
     monkeypatch.setattr(quality, "ROOT", tmp_path / "cache")
-    monkeypatch.setattr(qjudge, "PATHS", ("long_prefill",))
+    monkeypatch.setattr(qjudge, "PATHS", paths)
     monkeypatch.setattr(qrule, "positive_controls", lambda *a, **k: {})
     ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0, plan_sha="p")
     f = quality.noise_file(ctx)
     f.parent.mkdir(parents=True)
-    f.write_text(json.dumps(dict(ok=True, failed=[])))
+    sound = dict(paths={p: dict(verdict="PASS", t=0.0, reason="") for p in paths})
+    f.write_text(json.dumps(dict(plan=plan, ok=True, failed=[], perturbing=["n"], arms=dict(n=sound))))  # fmt: skip
     specs = {
         n: quality.ArmSpec(n, SimpleNamespace(key=n, path=t, commit=n, dirty="", python=None))
         for n, t in tree.items()
