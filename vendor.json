@@ -2145,7 +2145,7 @@
       "path": "python/yunshu_engine/stt_segment.py",
       "status": "active",
       "repo": "https://github.com/ninehills/cohere-asr-mlx",
-      "clone": "/Volumes/P5Plus/yunshu-build/k-ref/cohere-asr-mlx",
+      "clone": "reference/cohere-asr-mlx",
       "upstream_paths": [
         "src/cohere_asr_opt/segmenter.py"
       ],
