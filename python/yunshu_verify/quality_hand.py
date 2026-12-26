@@ -41,7 +41,7 @@ def ensure(ctx: Ctx, specs: list[ArmSpec]) -> None:
 
 def judge(ref: dict, dirs: dict[str, Path], boot: int) -> dict:
     """``dirs``: the arms' main directories. ``paths``: candidate against base; ``self``: each arm against its own cold run."""
-    from kldcap import qhandover
+    from kldcap import qhand, qhandover, ran
 
     where = {n: beside(d) for n, d in dirs.items()}
 
@@ -54,6 +54,10 @@ def judge(ref: dict, dirs: dict[str, Path], boot: int) -> dict:
     return dict(
         paths=rows(qhandover.against(ref, where["base"], where["cand"], boot)),
         self={n: rows(qhandover.alone(ref, d, boot)) for n, d in where.items()},
+        adopted={
+            n: qhand.adopted(ran.load(d / qhand.SERVER / ran.FILE))
+            for n, d in where.items()
+        },
     )
 
 
@@ -74,6 +78,11 @@ def false_alarms(ref: dict, arms: list[Path]) -> tuple[int, list[str]]:
 
 def reasons(doc: dict, level: str) -> list[str]:
     out = []
+    took = doc["adopted"]
+    if took["base"] and not took["cand"]:
+        out.append(
+            f"the base took a checkpoint over in place ({took['base']} requests of the handover cell), the candidate never: its next turns copy it"
+        )
     for p, c in doc["self"]["cand"].items():
         bad = c["verdict"] == "FAIL"
         if bad and doc["self"]["base"][p]["verdict"] != "FAIL":
@@ -94,6 +103,10 @@ def lines(doc: dict) -> list[str]:
             f"  top-1 {x['cmp']['base']['top1']:.3f} / {x['cmp']['cand']['top1']:.3f}  t {x['judged']['t']:.1f}  {x['verdict']} {x['reason']}"
             for p, x in d.items()
         ]
+    if not any(doc["adopted"].values()):
+        out.append(
+            "  the takeover of a checkpoint in place was NOT REACHED by either arm: no stored checkpoint had room for the next prompt"
+        )
     out.append(
         "  proven here: a prefix served from an unfinished disk write (the SPEC-67 defect FAILs). NOT proven: the takeover of a checkpoint in place; its requests"
         " run, but the defective commit gave the same tokens as the repaired one, so a change there needs its own tests"

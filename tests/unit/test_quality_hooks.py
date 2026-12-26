@@ -336,3 +336,59 @@ def test_a_failed_request_brings_the_last_lines_of_the_server(tmp_path, monkeypa
         RuntimeError, match="(?s)w: /v1/completions 500.*other switches"
     ):
         qrun.run_group(srv, tmp_path, group, ["id"], [])
+
+
+def test_a_checkpoint_without_room_for_the_prompt_is_counted(monkeypatch):
+    """The engine declines it without a trace; one that is not there, or that is taken over, is not counted."""
+    from types import SimpleNamespace as N
+
+    from kldcap import qhand
+
+    from yunshu_engine import apc_manager, engagement
+
+    cls = apc_manager.YunshuAPCManager
+    monkeypatch.setattr(cls, "_try_adopt_exact_entry", cls._try_adopt_exact_entry)
+    qhooks.install_adoption_count()
+    manager = cls(num_blocks=8, block_size=16)
+    count = lambda: engagement.snapshot().get(qhand.TOO_SMALL, {}).get("count", 0)  # noqa: E731
+
+    def ask(length, room, prompt):
+        kv = mx.zeros((1, 1, room, 4))
+        entry = N(token_ids=tuple(range(length)), extra_hash=manager._extra_of((), {}), prompt_cache=[N(keys=kv, values=kv)])  # fmt: skip
+        manager._exact_cache.clear()
+        manager._exact_cache["k"] = entry
+        before = count()
+        manager._try_adopt_exact_entry(list(range(prompt)), (), {}, 64)
+        return count() - before
+
+    assert ask(64, 64, 100) == 1
+    assert ask(48, 48, 100) == 0  # no checkpoint of that length
+    assert ask(64, 128, 100) == 0  # room enough: whatever stops it, it is not the room
+
+
+def test_a_client_leaves_in_the_reply_and_not_at_a_keep_alive(monkeypatch):
+    """1226-224550: a prompt of more than 5 s brings a second keep-alive, which counted as the reply: 4 rows were dropped in one and 128 in a prompt."""
+    from types import SimpleNamespace as N
+
+    from kldcap import qrun
+
+    def client(*events):
+        left: list = []
+        stream = iter([line for e in events for line in (e + "\n", "\n")])
+
+        class Reply:
+            status = 200
+
+            def __iter__(self):
+                return (x.encode() for x in stream)
+
+        con = N(request=lambda *a: None, getresponse=Reply, close=lambda: left.extend(stream))  # fmt: skip
+        monkeypatch.setattr(qrun.http.client, "HTTPConnection", lambda *a, **k: con)
+        return qrun.give_up("http://h:1", "m", "text", "tokens"), left
+
+    empty, word = (
+        "data: " + json.dumps(dict(choices=[dict(text=t)])) for t in ("", "a")
+    )
+    open_, left = client(": keep-alive", ": keep-alive", empty, word, word, "data: [DONE]")  # fmt: skip
+    assert open_ and left[1:] == [word + "\n", "\n", "data: [DONE]\n", "\n"]
+    assert client(": keep-alive", empty, "data: [DONE]") == (False, [])

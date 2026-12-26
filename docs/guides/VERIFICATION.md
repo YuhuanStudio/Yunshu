@@ -1127,7 +1127,7 @@ gave 96 replies and none was called broken; one of the four was the base again, 
 
 **A handover** (`scripts/kldcap/qhand.py`). SPEC-67 took a prefix out of an unfinished disk write, and let the next turn take over the last turn's checkpoint in place. Both need long prefixes
 and a request that follows at once. This cell uses the 17K and 65K windows, and its disk writes start 2 s late: two concurrent prompts behind a checkpoint that lives only in its write (0.1 GiB of cache), a next turn
-sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. The tokens are
+sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. One exception: where every next turn finds its checkpoint in memory with less room than its prompt needs, no takeover can happen (Qwen3.8-27B and Qwen3.5-9B on 2026-12-27; on Qwen4-35B-A3B a checkpoint is stored with room for 32,768 more tokens). This cell sets `YUNSHU_APC_REFERENCE_MIN_GB=0.05`, so that its 9K to 57K prompts are stored this way; with the default of 4 GiB, as in production, it begins on Qwen4 at 209,715 tokens. A takeover seen here is therefore no evidence that a prompt of this length is taken over in production. The report then says NOT REACHED and the rest is judged; a candidate that lost a takeover its base has is no PASS. The tokens are
 scored against the teacher, the base, and the arm's own cold run. `--paths hand` runs it alone.
 
 A reply is also judged on its own: more than 0.05 nats and 3 times above the same tokens of its arm's cold run is a FAIL, because foreign state ruins single replies and a mean over all of
@@ -1136,9 +1136,9 @@ repaired one at most 0.017. **What is not:** the takeover in place. Its requests
 eviction or draft rollback therefore still needs tests of its own and a second review.
 
 **A busy cache.** A third server has room for a few checkpoints only; before anything is scored, texts of their own fill it until checkpoints are evicted. The three turns of a conversation arrive at once, beside a request that continues the conversation and
-whose client leaves, once after the first tokens and once while its long prompt is computed (orphan adoption is off here, so leaving is a cancel); then the three turns are asked again. Their replies are scored against the reference and
+whose client leaves, once after the first text of its reply (a keep-alive during a long prompt is none) and once while its long prompt is computed (orphan adoption is off here, so leaving is a cancel); then the three turns are asked again. Their replies are scored against the reference and
 against the same reply decoded alone (`short_busy:decode`). A capture
-without 24 rows dropped in a reply, 24 in a prompt, 24 evictions and restores in half of the second requests fails.
+without 24 rows dropped in a reply, 24 in a prompt, 24 evictions and restores in half of the second requests fails. A capture that is started again begins anew, because the proof is what the whole load did.
 
 The errors of this suite are wider than the bootstrap says: Student's tails for 96 conversations, and 1.6 for `short_reject` and `short_busy`, whose concurrent rows
 join at another step in every run (the factor of `rows`). The short paths keep 25 % / 2 points at `--level release` too. The replay of a repeated prompt's last tokens, which

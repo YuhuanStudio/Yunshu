@@ -12,7 +12,9 @@ Server ``J`` runs four phases, each a server of its own, over the two long windo
   server is killed, so the files are those of the first turns.
 * ``disk``: the same home again. What was written during the handover is restored and continued (``hand_disk_prefill``, ``hand_disk``).
 
-How it is judged is ``qhandover.py``, which can change without new captures. ``entered`` fails the capture when a way the arm's code has was not taken (its engagement counter is 0)."""
+How it is judged is ``qhandover.py``, which can change without new captures. ``entered`` fails the capture when a way the arm's code has was not taken (its engagement counter is 0),
+except the takeover in place where no request could take it: a checkpoint is taken over only when its buffers have room for the whole next prompt, and a model whose
+rows are copied into the decode batch (the packed Qwen3.5 layer) stores it with the room of its own prompt. The hooks count these (``TOO_SMALL``)."""
 
 from __future__ import annotations
 
@@ -44,6 +46,7 @@ WAYS = {
     "apc_lookup_served_inflight": "handserve",
     "apc_lookup_adopted": "handadopt",
 }  # counter -> the group it must move in
+TOO_SMALL = "quality_adoption_too_small"  # counted by the hooks: the checkpoint was there, its buffers were shorter than the prompt
 CUTS = (0.55, 0.88)  # where the shared prefixes end, as shares of a window
 REPLY = 4  # forced tokens of a first turn: the next request must come while its checkpoint is being written
 SLOW_WRITE = 2.0  # seconds a disk write waits before it starts, in the hooks: as behind a busy disk. A short prompt is written in 0.15 s
@@ -190,8 +193,15 @@ def shared(req: qplan.Req) -> int:
     return req.prompt_len - more
 
 
-def entered(tree: Path, ran: dict, cells: dict) -> None:
-    """Fail closed: every way this tree has was taken by the requests made for it, and the prefixes came from the cache."""
+def adopted(ran: dict) -> int:
+    """How many requests of the cell took a checkpoint over in place."""
+    counters = (ran.get("handadopt") or {}).get("counters", {})
+    return int(counters.get("apc_lookup_adopted") or 0)
+
+
+def entered(tree: Path, ran: dict, cells: dict) -> str:
+    """Fail closed: every way this tree has was taken by the requests made for it, and the prefixes came from the cache. Returns what to say when no request could
+    take the takeover in place (every one of them found its checkpoint and too little room in it), else nothing."""
     source = (Path(tree) / "python" / "yunshu_engine" / "apc_manager.py").read_text()
     missed = [
         f"{counter} in {group}"
@@ -199,6 +209,12 @@ def entered(tree: Path, ran: dict, cells: dict) -> None:
         if f'"{counter}"' in source
         and not (ran.get(group) or {}).get("counters", {}).get(counter)
     ]
+    asked = sum(c.get("kind") == "handadopt" for c in cells.values())
+    small = (ran.get("handadopt") or {}).get("counters", {}).get(TOO_SMALL) or 0
+    unreachable = ""
+    if asked and small >= asked and "apc_lookup_adopted in handadopt" in missed:
+        missed.remove("apc_lookup_adopted in handadopt")
+        unreachable = f"no takeover in place can happen here: the checkpoint of each of the {asked} requests was in memory, with less room than the next prompt needs"
     if missed:
         raise RuntimeError(
             f"handover: the code has these ways and no request took them: {', '.join(missed)}"
@@ -210,3 +226,4 @@ def entered(tree: Path, ran: dict, cells: dict) -> None:
             raise RuntimeError(
                 f"handover: only {sum(full)} of {len(full)} requests of {group} got their prefix from the cache"
             )
+    return unreachable

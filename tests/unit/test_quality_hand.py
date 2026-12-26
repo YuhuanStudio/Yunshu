@@ -110,6 +110,34 @@ def test_a_way_the_code_has_and_no_request_took_fails_the_capture(tmp_path):
         qhand.entered(both, _ran(), _cells(cached=64))
 
 
+def test_a_takeover_no_request_could_take_is_said_and_the_rest_is_judged(tmp_path):
+    """12-27, Qwen3.8-27B: its checkpoints have the room of their own prompt, so none is taken over in place, and both arms were refused."""
+    both = _tree(tmp_path, *qhand.WAYS)
+    assert qhand.entered(both, _ran(), _cells()) == ""
+
+    def ran(small, serve=1):
+        got = _ran(serve=serve, adopt=0)
+        got["handadopt"]["counters"][qhand.TOO_SMALL] = small
+        return got
+
+    assert "less room than the next prompt" in qhand.entered(both, ran(4), _cells())
+    with pytest.raises(RuntimeError, match="adopted in handadopt"):
+        qhand.entered(both, ran(3), _cells())  # one had the room and was not taken over
+    with pytest.raises(RuntimeError, match="served_inflight in handserve"):
+        qhand.entered(both, ran(4, serve=0), _cells())
+    with pytest.raises(RuntimeError, match="from the cache"):
+        qhand.entered(both, ran(4), _cells(cached=64))
+
+
+def test_a_candidate_that_lost_the_takeover_is_no_pass():
+    doc = dict(self=dict(base={}, cand={}), adopted=dict(base=2, cand=0))
+    assert "the candidate never" in quality_hand.reasons(doc, "change")[0]
+    for took in (dict(base=0, cand=0), dict(base=0, cand=2), dict(base=2, cand=1)):
+        assert quality_hand.reasons(doc | dict(adopted=took), "change") == []
+        said = "NOT REACHED" in "\n".join(quality_hand.lines(doc | dict(adopted=took)))
+        assert said == (not any(took.values()))
+
+
 def _records(rng, lg, nxt, at, noise):
     x = lg[at] + rng.normal(0, noise, (len(at), lg.shape[1]))
     lp = x - np.log(np.exp(x).sum(-1, keepdims=True))
@@ -235,8 +263,9 @@ def test_a_defect_of_the_candidate_alone_is_named_and_a_release_asks_for_all():
         return dict(verdict=verdict, reason="why", cmp={}, judged={})
 
     doc = SimpleNamespace(self=dict(base={"p:cold": row("PASS")}, cand={"p:cold": row("FAIL")}))  # fmt: skip
-    got = quality_hand.reasons(dict(self=doc.self), "change")
+    took = dict(base=2, cand=2)
+    got = quality_hand.reasons(dict(self=doc.self, adopted=took), "change")
     assert len(got) == 1 and "behind a handover" in got[0]
     doc.self["base"]["p:cold"] = row("FAIL")
-    assert quality_hand.reasons(dict(self=doc.self), "change") == []
-    assert quality_hand.reasons(dict(self=doc.self), "release")
+    assert quality_hand.reasons(dict(self=doc.self, adopted=took), "change") == []
+    assert quality_hand.reasons(dict(self=doc.self, adopted=took), "release")
