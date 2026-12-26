@@ -3220,13 +3220,21 @@ class _Coordinator(APCCoordinator):
         self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
         # set by the driver, not an argument: the upstream coordinator takes none
         target = self.__dict__.get("target_layers")
-        policy = self.request(token_ids)
+        # everything a lookup does outside the parts the log already names (dtail, points, probe,
+        # exact, touch) has a name of its own, so a lookup the log cannot explain can be explained
+        # from the next line (SPEC-131 item 5: 1.3 s of a 357K-token lookup had none)
+        with hit_stages.stage("policy"):
+            policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             find = self._lookup_canonical
         else:
             find = functools.partial(self._lookup_planned, policy)
         hit = self._lookup_choosing(token_ids, find, **kwargs)
-        if hit is not None and not _index_fits((hit.get("warm_cache") or ())[:target]):
+        # ``fits`` reads the restored state's indexer on the device (one sync): named, because it is
+        # the last thing a lookup does and it was in no part
+        with hit_stages.stage("fits"):
+            fits = hit is None or _index_fits((hit.get("warm_cache") or ())[:target])
+        if hit is not None and not fits:
             self._drop_misindexed(token_ids, hit)
             return None
         return hit
@@ -3263,11 +3271,16 @@ class _Coordinator(APCCoordinator):
         checkpoints of the later ones, and one the plan refuses must not cost the reply cache)."""
         with hit_stages.stage("dtail"):
             reply = self._reply_length(token_ids, **kwargs)
-        if reply and self._held_beyond(token_ids, reply, **kwargs):
+        # ``choose`` is what the reply cache costs beside the candidate search itself: the search
+        # runs inside ``_longer_than`` and its own parts are named there, so it stays out of here
+        with hit_stages.stage("choose"):
+            held = bool(reply) and self._held_beyond(token_ids, reply, **kwargs)
+        if held:
             floor = max(int(kwargs.get("safe_lookup_min", 0) or 0), reply)
             hit = self._longer_than(reply, find, token_ids, floor, kwargs)
             if hit is not None:
-                self._retire_standing()
+                with hit_stages.stage("choose"):
+                    self._retire_standing()
                 return hit
         with hit_stages.stage("dtail"):
             tail = self._lookup_decode_tail(token_ids, **kwargs)
@@ -3408,7 +3421,10 @@ class _Coordinator(APCCoordinator):
         """The longest checkpoint this request's plan may restore."""
         with hit_stages.stage("points"):
             points = self.checkpoint_lengths(token_ids, set(), begin=False)
-        whole = ids_array(token_ids)  # converted once; each probe hashes a view of it
+        with hit_stages.stage(
+            "array"
+        ):  # the prompt as one array; every probe hashes a view of it
+            whole = ids_array(token_ids)
         candidates = policy.get("lookup_points", [n for n, _ in policy["points"]])
         maximum = max(candidates, default=0)
         extra_hash = kwargs["extra_hash"]
@@ -3438,17 +3454,25 @@ class _Coordinator(APCCoordinator):
                     token_ids, extra_hash, maximum, minimum, snapshot=probe
                 )
             if probed:
-                pkey = _sequence_hash(
-                    whole[:probed] if whole is not None else tuple(token_ids[:probed]),
-                    extra_hash,
-                    self.manager.block_size,
-                )
-                if not acceptable(probed, pkey):
+                with hit_stages.stage(
+                    "key"
+                ):  # the candidate's own hash, over a view of the prompt
+                    pkey = _sequence_hash(
+                        whole[:probed]
+                        if whole is not None
+                        else tuple(token_ids[:probed]),
+                        extra_hash,
+                        self.manager.block_size,
+                    )
+                with hit_stages.stage("refuse"):
+                    okay = acceptable(probed, pkey)
+                if not okay:
                     maximum = probed - 1
                     if probe is None:
-                        probe = self.manager.probe_exact_snapshot(
-                            token_ids, extra_hash, maximum
-                        )
+                        with hit_stages.stage("probe"):
+                            probe = self.manager.probe_exact_snapshot(
+                                token_ids, extra_hash, maximum
+                            )
                     continue
             with hit_stages.stage("exact"):
                 cache, n = self.manager.lookup_exact_cache(
@@ -3465,12 +3489,15 @@ class _Coordinator(APCCoordinator):
                 )
             if cache is None or not n:
                 return None
-            key = _sequence_hash(
-                whole[:n] if whole is not None else tuple(token_ids[:n]),
-                extra_hash,
-                self.manager.block_size,
-            )
-            if acceptable(n, key):
+            with hit_stages.stage("key"):
+                key = _sequence_hash(
+                    whole[:n] if whole is not None else tuple(token_ids[:n]),
+                    extra_hash,
+                    self.manager.block_size,
+                )
+            with hit_stages.stage("refuse"):
+                okay = acceptable(n, key)
+            if okay:
                 with hit_stages.stage("touch"):
                     self.manager.touch_boundary(token_ids[:n], extra_hash)
                 return {
@@ -3481,7 +3508,8 @@ class _Coordinator(APCCoordinator):
                     "full_input_ids": list(token_ids),
                 }
             # Refused after the restore: it served nothing, so it is not a hit.
-            self.manager.retract_lookup(n)
+            with hit_stages.stage("refuse"):
+                self.manager.retract_lookup(n)
             maximum = n - 1
         return None
 
@@ -5669,6 +5697,35 @@ class YunshuAPCManager(APCManager):
         with self._plock:
             self._head_prefixes.add(_prefix_id(head_tokens))
 
+    def _store_counters(self) -> tuple[int, int, int]:
+        """(memory skips, exact stores, rejects): what a store's own bookkeeping says about it."""
+        s = self.stats
+        return (s.memory_skips, s.exact_stores, s.rejects)
+
+    def _store_refusal(self, n: int, before: tuple[int, int, int]) -> str:
+        """One word for why the upstream store answered False (SPEC-131 item 6: 336064, 355264 and
+        357184 tokens on 12-26 logged ``ok=False`` and nothing else). The upstream returns a bare
+        False from five places; the counters around the call say which one ran. Read-only: the store
+        itself is untouched, so what gets stored cannot change."""
+        skips, stores, rejects = self._store_counters()
+        if not n:
+            return "empty"
+        if n < self.exact_cache_min_tokens:
+            return f"shorter than the store minimum {self.exact_cache_min_tokens}"
+        if self._exact_cache_max <= 0 and self.disk is None:
+            return "no tier to store in"
+        if rejects > before[2]:
+            return "the prompt cache cannot be cloned"
+        if skips > before[0]:
+            if self.disk is None:
+                return "no room in the memory budget"
+            return (
+                "spilled to the disk, which refused it"
+                if stores == before[1]
+                else "spilled"
+            )
+        return "unknown"
+
     def store_exact_cache(self, token_ids, prompt_cache, **kwargs) -> bool:
         """Store a checkpoint, then bring the retained anchors under their budget.
 
@@ -5829,6 +5886,7 @@ class YunshuAPCManager(APCManager):
             self._note_fresh_tip(
                 _sequence_hash(tuple(map(int, token_ids)), extra_hash, self.block_size)
             )
+        counters = self._store_counters()
         try:
             with _phase("upstream_store"):
                 ok = super().store_exact_cache(
@@ -5842,9 +5900,10 @@ class YunshuAPCManager(APCManager):
             _OWNED_SNAPSHOT.reset(token)
         store_ms = (time.perf_counter() - t_store) * 1e3
         logger.info(
-            "APC store: %d tokens ok=%s in %.1f ms (owned snapshot %s)%s",
+            "APC store: %d tokens ok=%s%s in %.1f ms (owned snapshot %s)%s",
             n,
             bool(ok),
+            "" if ok else f" ({self._store_refusal(n, counters)})",
             store_ms,
             bool(_owned),
             # where a slow store went: making room (evicting, freeing buffers) and the SSD writes of the

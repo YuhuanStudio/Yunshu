@@ -36,8 +36,22 @@ _NAMES = (
     "salt",
     "tail",
 )
-# parts of ``lookup`` (SPEC-69 part 3: an SSD hit's lookup was 138-168 ms on the driver thread, in no finer stage); printed after the line
-LOOKUP_PARTS = ("dtail", "points", "probe", "exact", "touch")
+# parts of ``lookup`` (SPEC-69 part 3: an SSD hit's lookup was 138-168 ms on the driver thread, in no finer
+# stage; SPEC-131 item 5: a 357K-token lookup spent 1.3 s with none of the five naming it, so the rest of
+# the lookup is named too). Printed after the line, in the order the lookup runs them.
+LOOKUP_PARTS = (
+    "policy",  # the request's own cache plan, rendered for this prompt
+    "dtail",  # the previous reply's cache
+    "choose",  # what the reply cache costs beside the candidate search
+    "points",  # the checkpoints the plan may restore
+    "array",  # the prompt as one array, once
+    "probe",  # how long the stored prefix reaches
+    "key",  # a candidate's own hash
+    "refuse",  # deciding a candidate is not acceptable, and undoing a restore
+    "exact",  # the restore itself (it copies the KV)
+    "touch",  # the boundary's retention
+    "fits",  # the restored state's indexer checked on the device (one sync)
+)
 
 
 def begin(owner: int | None = None) -> None:

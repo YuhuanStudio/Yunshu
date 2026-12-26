@@ -442,6 +442,7 @@ class _Row:
     cache: list | None  # prefill caches (None once the row joined the batch)
     mtp_cache: list | None
     tm: Any = None  # fn_ttft stage timer (cold Flash-Next requests)
+    stood_s: float = 0.0  # turns of other rows this row's prefill steps waited between (RunStats.wait_s)
     head_lazy: int = (
         0  # bytes of prompt HC states the head's queued (unevaluated) prefill holds
     )
@@ -3392,6 +3393,7 @@ class RoundDriver:
                 entry = replay.lookup(
                     tail_key, items[0].row.cache, items[0].start, items[0].end
                 )
+        tm.mark_part("replay")
         snaps: dict[
             int, dict
         ] = {}  # per item whose checkpoint lies inside a layer-major step: per-layer clones
@@ -3399,6 +3401,7 @@ class RoundDriver:
         if entry is not None:
             assert items[0].row.cache is not None
             replay.restore(entry, tail_key, items[0].row.cache)
+            tm.mark_part("replay")
             hidden = entry.hidden
             captures = list(entry.captures)
         else:
@@ -3422,8 +3425,10 @@ class RoundDriver:
                         if it.seg is None:
                             return
                         reserve_prompt_kv(it.row.cache, len(it.row.req.ids))
+                        tm.mark_part("kv")
                         if pf is not None:
                             pf.begin(len(it.row.req.ids), it.start, it.end)
+                        tm.mark_part("ple")
                         got: list[mx.array] = []
                         at = it.row.inline_at
                         with (
@@ -3445,6 +3450,7 @@ class RoundDriver:
                                 else (),
                                 captured=got if self.dflash else None,
                             )
+                        tm.mark_part("pre")
                         if out is not None:
                             parts.append(out)
                         if (
@@ -3477,6 +3483,7 @@ class RoundDriver:
                                 pf.cache_lookups,
                                 pf.cache_bytes() / 1e6,
                             )
+                        tm.mark_part("ple")
 
                     why = "" if pf is None else "ple prefetch"
                     if self._streamed:
@@ -3503,6 +3510,7 @@ class RoundDriver:
                                 "clones": [None] * len(cast(list, it.row.cache))
                             }
                             taps[j] = self._snapshot_tap(it, snaps[id(it)])
+                    tm.mark_part("snap")
                     if self._streamed and not why:
                         # streamed experts: the step's spans run layer by layer, each layer's experts read once
                         expert_stream.layer_major(
@@ -3513,9 +3521,11 @@ class RoundDriver:
                             run_item(it)
                             if taps[j] is not None:
                                 taps[j](0, None)
+                                tm.mark_part("snap")
                     if pf is not None:
                         pf.end_span()
                         self._ple_lookahead(pf, items, budget, decoding)
+                    tm.mark_part("ple")
                     span_t.append(time.perf_counter())
                     if not self.layer.caps.per_token_rows:
                         # rows of ``hidden`` are the logits of the prompts finished this step: an item
@@ -3545,7 +3555,7 @@ class RoundDriver:
                 if pf is not None:
                     pf.cancel()
                 raise
-        tm.mark("submit")
+        tm.mark_part("rest")  # submit ends here: it is the sum of its parts
         # hidden is None on a generic-layer step where no prompt ends (_draw then picks nothing)
         draws = self._draw(items, hidden)
         tm.mark("draw")
@@ -3679,6 +3689,10 @@ class RoundDriver:
             if r.tm is None:
                 r.tm = fn_ttft.Timer()
                 r.tm.t0 = tm.t0
+            else:
+                # the turns of other rows between this row's own prefill steps: real time inside the
+                # request's span that no stage claimed (fn_ttft ``stand``, ``x_yunshu.wait_ms``)
+                r.stood_s += r.tm.note_gap(tm.t0)
             r.tm.merge(tm)
             if (
                 r.done == len(r.req.ids)

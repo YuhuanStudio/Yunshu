@@ -146,6 +146,10 @@ class RunStats:
     t_first: float = 0.0  # first generated token
     t_last: float = 0.0  # latest generated token
     stood_s: float = 0.0  # between these two it stood still for other requests
+    # turns of OTHER rows this request's own prefill atoms waited between (the round driver
+    # interleaves rows on one Metal thread): ``x_yunshu.wait_ms``. Separate from ``stood_s``,
+    # which is decode standing and comes off the decode speed.
+    wait_s: float = 0.0
     prefill_done: int = 0  # prompt tokens computed so far (cache hits excluded)
     prefill_total: int = 0  # prompt tokens to compute (cache hits excluded)
     # False from admission until the cache hit is known: before that ``prefill_total`` is the whole
@@ -2615,6 +2619,9 @@ class BatchRunner(SliceHost):
         try:
             for row in (driver or self.driver).rows:
                 st = row.req.handle.stats
+                stood = getattr(row, "stood_s", 0.0)
+                if stood:
+                    st.wait_s = stood
                 if st.t_first == 0.0:
                     st.prefill_done = min(row.done - row.hit, st.prefill_total)
                     if st.prefill_done >= st.prefill_total and not st.t_prefill_end:

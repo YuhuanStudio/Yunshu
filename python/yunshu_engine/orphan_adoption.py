@@ -524,7 +524,14 @@ def _publish_stats(
         import dataclasses
 
         mine = dataclasses.replace(orig)
+        # EVERY timestamp of the request comes from one clock, the adopter's. ``t_prefill_start`` is
+        # the one that matters: ``prefill_began`` prefers it over ``t_admit``, so leaving the
+        # original's there put ``queue_wait = t_prefill_start - t_submit`` below zero and let the
+        # adopter report the orphan's whole prefill as its own (two served rows on 12-26:
+        # -4587.2 ms with prefill_ms 4587.2, -542.8 ms with 542.8). The adopter prefilled nothing,
+        # so its prefill is unknown, not borrowed.
         mine.t_submit = mine.t_admit = mine.t_first = mine.t_last = now
+        mine.t_prefill_start = mine.t_prefill_end = now
         mine.prefill_done = mine.prefill_total
         mine.generated = 0
         mine.replayed = replay_n  # type: ignore[attr-defined]
