@@ -15,6 +15,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.fixed_host import fixed_host
 from yunshu_engine import module_cache
 from yunshu_engine.blocks import mlp_experts, owned
 from yunshu_engine.kernels import gpu_probe, moe_prefill
@@ -183,7 +184,8 @@ def test_a_tiny_moe_checkpoint_gets_a_verdict_at_load_and_serves(monkeypatch):
         finally:
             await engine.stop()
 
-    assert asyncio.run(run())
+    with fixed_host(monkeypatch):
+        assert asyncio.run(run())
     assert verdicts and verdicts[0]["certified"] + sum(verdicts[0]["refused"].values())
     assert "self_test_differs" not in verdicts[0]["refused"]
 

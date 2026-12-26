@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
 from tests.support.tf32 import without_tf32
 from yunshu_verify import paths
 
@@ -140,7 +141,8 @@ def test_a_new_picture_keeps_the_prefix_and_another_picture_never_shares_it(
             await engine.stop()
         return warm, swapped, fresh, cold
 
-    warm, swapped, fresh, cold = asyncio.run(run())
+    with fixed_host(monkeypatch):
+        warm, swapped, fresh, cold = asyncio.run(run())
     cached = [w[0] for w in warm]
     prompt = [w[1] for w in warm]
     assert [c[0] for c in cold] == [0] * len(cold), cold

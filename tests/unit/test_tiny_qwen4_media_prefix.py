@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
 pytest.importorskip("mlx.core")
@@ -71,7 +72,8 @@ def test_a_turn_with_a_new_image_restores_the_turns_before_it(monkeypatch):
             await engine.stop()
         return cached
 
-    cached = asyncio.run(run())
+    with fixed_host(monkeypatch):
+        cached = asyncio.run(run())
     assert cached[0] == 0
     assert cached[1] > 0 and cached[2] > cached[1], cached
 
@@ -145,4 +147,5 @@ def test_every_declared_trait_engages_on_the_loaded_checkpoint(name, monkeypatch
         finally:
             await engine.stop()
 
-    asyncio.run(run())
+    with fixed_host(monkeypatch):
+        asyncio.run(run())

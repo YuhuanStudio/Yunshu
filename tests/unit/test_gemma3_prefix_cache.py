@@ -7,6 +7,8 @@ import json
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
@@ -21,7 +23,7 @@ def _cpu_device():
     mx.set_default_device(previous)
 
 
-def test_the_prefix_cache_admits_gemma3_as_the_engine_loads_it(tmp_path):
+def test_the_prefix_cache_admits_gemma3_as_the_engine_loads_it(tmp_path, monkeypatch):
     from mlx_vlm.models.cache import RotatingKVCache
 
     from yunshu_engine.apc_manager import prefix_cache_refusal
@@ -37,7 +39,10 @@ def test_the_prefix_cache_admits_gemma3_as_the_engine_loads_it(tmp_path):
     eng._estream_resident = 0.0
     eng._text_only = True
     eng._has_vision = False
-    with scope.family_scope(registry.load_hooks(config).family):
+    with (
+        scope.family_scope(registry.load_hooks(config).family),
+        fixed_host(monkeypatch),  # SPEC-116: the load asks the ledger about the host
+    ):
         model = eng._load_vision_model(out)
     lm = model.language_model
     caches = lm.make_cache()

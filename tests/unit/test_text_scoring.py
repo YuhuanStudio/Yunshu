@@ -6,6 +6,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.support.fixed_host import fixed_host
 from tests.support.harness_path import harness_path, use_harness
 from yunshu_engine.model_manager import ModelType, _detect_model_type
 from yunshu_engine.scoring_engine import (
@@ -149,6 +150,14 @@ def test_qwen_truncation_preserves_suffix():
         98,
         99,
     ]
+
+
+@pytest.fixture(autouse=True)
+def _fixed_machine(monkeypatch):
+    """SPEC-116: the engine is built and loaded here, and the load asks the ledger how much room the host has.
+    These tests are about the scoring head, not the machine's free memory."""
+    with fixed_host(monkeypatch):
+        yield
 
 
 @pytest.fixture

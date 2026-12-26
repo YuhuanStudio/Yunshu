@@ -22,6 +22,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.fixed_host import fixed_host
 from tests.support.row_state import differences, everything
 from yunshu_engine import batch_runner as br
 from yunshu_engine.round_driver.driver import RoundDriver
@@ -246,7 +247,8 @@ def test_a_move_beside_two_others_changes_no_state_and_costs_no_token_its_place(
         finally:
             await engine.stop()
 
-    asyncio.run(main())
+    with fixed_host(monkeypatch):
+        asyncio.run(main())
     print("RESULT", json.dumps({k: v for k, v in found.items() if k != "runs"}))
     # ``alone_repeats`` is only printed: draft widths follow measured times, so even a row alone may take the other of two level tokens
     assert found["head"]

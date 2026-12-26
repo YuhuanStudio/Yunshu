@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
 mx = pytest.importorskip("mlx.core")
@@ -75,7 +76,8 @@ def test_loading_a_qwen35_model_does_not_change_another_models_rows(other, monke
         finally:
             await engine.stop()
 
-    before, loaded, after = asyncio.run(go())
+    with fixed_host(monkeypatch):
+        before, loaded, after = asyncio.run(go())
     assert loaded == before, "a loaded Qwen3.5 model changed this model's rows"
     assert after == before, "a stopped Qwen3.5 model left this model's rows changed"
 

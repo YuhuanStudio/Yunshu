@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
 pytest.importorskip("mlx.core")
@@ -64,4 +65,6 @@ def test_probe_result(name, monkeypatch):
         finally:
             await engine.stop()
 
-    assert asyncio.run(run()) == FOUND[name]
+    # SPEC-112/116: the gate reads the host; this test is about the probe, not the machine's free memory
+    with fixed_host(monkeypatch):
+        assert asyncio.run(run()) == FOUND[name]

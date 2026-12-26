@@ -9,6 +9,7 @@ mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
 from tests.support.cpu_models import build_qwen3_dir, qwen_vocab_gguf, session_dir  # noqa: E402
+from tests.support.fixed_host import fixed_host  # noqa: E402
 from tests.unit.test_load_reserve import GB, WEIGHTS, Mac, _open  # noqa: E402
 from yunshu_engine.memory_ledger import run_read  # noqa: E402
 
@@ -79,7 +80,11 @@ def test_load_takes_the_prefetched_weights_and_reads_no_file_again(monkeypatch):
         raise AssertionError("a weight file was read twice")
 
     monkeypatch.setattr(mx, "load", no_read)
-    eng.load()
+    # SPEC-116: load is where the runner and its gate are built, and the gate reads the host. This test is
+    # about the prefetch promise, not the machine's free memory. The other tests here build their engine with
+    # Engine.__new__ and no model, so they reach no gate.
+    with fixed_host(monkeypatch):
+        eng.load()
     weight = eng._model.language_model.model.layers[0].mlp.gate_proj.weight
     mx.eval(weight * 1)  # a graph over a prefetched array, evaluated on this thread
     assert eng._prefetched is None

@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths as host
 
 mx = pytest.importorskip("mlx.core")
@@ -25,6 +26,14 @@ TINY = Path(os.environ.get("YUNSHU_TINY_QWEN35", str(host.TINY_ROOT / "qwen35"))
 def _no_ssd_tier(monkeypatch):
     """A cold engine must not read the checkpoints another engine wrote; the restart test turns the tier on itself."""
     monkeypatch.setenv("YUNSHU_APC_DISK", "0")
+
+
+@pytest.fixture(autouse=True)
+def _fixed_machine(monkeypatch):
+    """SPEC-116: every engine here is loaded and served, and the runner's gate reads the host. These tests are
+    about the reply cache across turns, so the machine's free memory is not part of them."""
+    with fixed_host(monkeypatch):
+        yield
 
 
 @pytest.fixture
