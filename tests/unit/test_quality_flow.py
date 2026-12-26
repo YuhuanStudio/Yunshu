@@ -460,6 +460,40 @@ def test_arms_whose_servers_had_other_switches_are_refused(tmp_path, monkeypatch
     assert "n-gram table was in ['ssd-rows']" in why
 
 
+def test_each_part_of_a_server_started_twice_is_compared_with_the_same_part(tmp_path, monkeypatch):  # fmt: skip
+    """12-26: server J of the hand-over suite has a small cache in its first part and a large one in its second, and was refused."""
+    monkeypatch.setattr(quality, "ROOT", tmp_path)
+    monkeypatch.setattr(quality.ArmSpec, "key", lambda self, ctx: self.name)
+    ctx = quality.Ctx(Path("/m/x"), "ident", "corpus", None, 1.0)
+    first, second = ({"YUNSHU_APC_MEMORY_GB": gb} for gb in ("0.1", "8"))
+
+    def capture(name, *parts, place=2, server="J"):
+        spec = quality.ArmSpec(name, SimpleNamespace(key=name))
+        d = quality.quality_short.places(spec.dir(ctx))[place] / server
+        d.mkdir(parents=True)
+        (d / f"_done.{server}.0of1.json").write_text("{}")
+        for f, env in zip(("_env.json", "_env.1.json"), parts, strict=False):
+            (d / f).write_text(json.dumps(env))
+        return spec
+
+    base = capture("base", first, second)
+    said = lambda s: quality.other_conditions(base, s, ctx, suites=True)  # noqa: E731
+    assert said(capture("alike", first, second)) == []
+    (why,) = said(capture("part-2", first, second | {"MLX_ENABLE_TF32": "0"}))
+    assert "J/_env.1.json: " in why and "MLX_ENABLE_TF32=0 (None)" in why
+    (why,) = said(capture("part-1", first | {"MLX_ENABLE_TF32": "0"}, second))
+    assert "_env.1.json" not in why and "MLX_ENABLE_TF32=0 (None)" in why
+    (why,) = said(capture("one-part", first))  # its second part left no record
+    assert "YUNSHU_APC_MEMORY_GB=0.1 (8)" in why
+    assert "no record" in said(capture("none"))[0]
+    # a server whose two parts have the same settings, captured when one record stood for both
+    for place, server in ((0, "F"), (1, "I")):
+        capture("base", first, place=place, server=server)
+        assert said(capture(f"new-{server}", first, first, place=place, server=server)) == []  # fmt: skip
+        leak = capture(f"leak-{server}", first | {"MLX_ENABLE_TF32": "0"}, place=place, server=server)  # fmt: skip
+        assert len(said(leak)) == 1
+
+
 def test_the_run_and_the_change_are_told_apart_on_concurrent_rows(tmp_path, monkeypatch):  # fmt: skip
     rng = np.random.default_rng(0)
     ref = _ref(rng)
@@ -837,8 +871,9 @@ def test_failed_jobs_of_the_short_suite_are_collected_apart(tmp_path, monkeypatc
     assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
     a.level = "change"
     with monkeypatch.context() as m:
-        m.setattr(quality, "other_conditions", lambda b, s, ctx: [s.name] * (s.name == "again"))  # fmt: skip
-        assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
+        for bad in (("again", False), ("cand", True)):  # the suites beside too
+            m.setattr(quality, "other_conditions", lambda b, s, ctx, suites=False: ["other"] * ((s.name, suites) == bad))  # fmt: skip  # noqa: B023
+            assert quality.run(a) == quality.EXIT["INCONCLUSIVE"] and not seen
 
     def short(*args):
         raise qjudge.RecordError("decode/x holds 5 steps")

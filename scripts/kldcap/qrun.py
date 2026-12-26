@@ -251,7 +251,9 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
         for i, r in enumerate(group.reqs):
             one(i, r)
     if errors:
-        raise RuntimeError("; ".join(errors))
+        raise RuntimeError(
+            "; ".join(errors) + "\nthe server's last lines:\n" + srv.tail()
+        )
     log.extend(results)
     if group.name in qplan.APC_LONG and not group.reqs[0].seed:
         long_cell_check(out, group, results)
@@ -430,7 +432,7 @@ def main(argv=None) -> int:
             {},
             out / f"_server.{a.server}.{k}of{n}.{phase}.log",
             argv=[*argv_srv, *sets, "--port"],
-            proc_env=proc_env,
+            proc_env={**proc_env, "QG_PART": str(phase)},
             home=str(home) if home is not None else None,
         )
         srv.wait_ready()

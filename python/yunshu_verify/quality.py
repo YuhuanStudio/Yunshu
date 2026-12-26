@@ -473,41 +473,51 @@ def capture_health(gq: Gpuq, arm_dirs: list[Path]) -> tuple[list[str], dict]:
     return bad, stats
 
 
-def other_conditions(base: ArmSpec, arm: ArmSpec, ctx: Ctx) -> list[str]:
-    """What two arms were captured with that their settings do not say: the switches the servers really had (``_env.json``), and the place of Qwen4's n-gram table,
-    which is chosen by the room there is at load."""
+def other_conditions(
+    base: ArmSpec, arm: ArmSpec, ctx: Ctx, suites: bool = False
+) -> list[str]:
+    """What two arms were captured with that their settings do not say: the switches the servers really had (``_env.json``, and ``_env.1.json`` for
+    the second part of a server that is started twice: each part is compared with the same part), and the place of Qwen4's n-gram table, which
+    is chosen by the room there is at load. ``suites``: the captures of the short, busy and hand-over suites instead of the main ones."""
     out: list[str] = []
 
     def table(d: Path) -> set[str]:
         logs = (f.read_text(errors="replace") for f in d.glob("_server*.log"))
         return {w for x in logs for w in re.findall(r"n-gram table storage (\S+)", x)}
 
-    def switches(spec: ArmSpec, d: Path) -> dict | None:
-        """Without what the arm asks for by name; None: a capture of an older tool."""
-        f = d / "_env.json"
-        if not f.is_file():
-            return None
-        got: dict = json.loads(f.read_text())
-        for k, v in spec.env.items():
-            if got.get(k) != v:
-                out.append(f"{d.relative_to(ROOT)}: {k}={v} was asked for, the server had {got.get(k)}")  # fmt: skip
-        return {k: v for k, v in got.items() if k.isupper() and k not in spec.env}
+    def switches(spec: ArmSpec, d: Path) -> dict[str, dict]:
+        """By record, without what the arm asks for by name; empty: a capture of an older tool."""
+        parts = {}
+        for f in sorted(d.glob("_env*.json")):
+            got: dict = json.loads(f.read_text())
+            for k, v in spec.env.items():
+                if got.get(k) != v:
+                    out.append(f"{f.relative_to(ROOT)}: {k}={v} was asked for, the server had {got.get(k)}")  # fmt: skip
+            parts[f.name] = {k: v for k, v in got.items() if k.isupper() and k not in spec.env}  # fmt: skip
+        return parts
 
-    roots = [(base.dir(ctx), arm.dir(ctx))]
-    roots += [(quality_texts.beside(roots[0][0]), quality_texts.beside(roots[0][1]))]
+    mine, its = base.dir(ctx), arm.dir(ctx)
+    if suites:
+        roots = list(zip(quality_short.places(mine), quality_short.places(its), strict=True))  # fmt: skip
+    else:
+        roots = [(mine, its), (quality_texts.beside(mine), quality_texts.beside(its))]
     for a, b in roots:
         for d in sorted(x for x in b.glob("*") if any(x.glob("_done.*.json"))):
             other, name = a / d.name, d.relative_to(ROOT)
             if not any(other.glob("_done.*.json")):
                 continue
-            x, y = switches(base, other), switches(arm, d)
-            if x is None or y is None:
+            xs, ys = switches(base, other), switches(arm, d)
+            if "_env.json" not in xs or "_env.json" not in ys:
                 out.append(f"{name}: no record of the switches its server or the base's had")  # fmt: skip
-            else:
-                asked = {*base.env, *arm.env}
+                continue
+            asked = {*base.env, *arm.env}
+            for part in sorted({*xs, *ys}):
+                # a capture from before the parts had records of their own has one for all of them
+                x, y = (p.get(part, p["_env.json"]) for p in (xs, ys))
                 differ = [k for k in sorted({*x, *y} - asked) if x.get(k) != y.get(k)]
                 if differ:
-                    out.append(f"{name}: other values than the base's: " + ", ".join(f"{k}={y.get(k)} ({x.get(k)})" for k in differ))  # fmt: skip
+                    where = name if part == "_env.json" else name / part
+                    out.append(f"{where}: other values than the base's: " + ", ".join(f"{k}={y.get(k)} ({x.get(k)})" for k in differ))  # fmt: skip
             if table(other) != table(d):
                 out.append(f"{name}: the n-gram table was in {sorted(table(d))}, for the base in {sorted(table(other))}")  # fmt: skip
     return out
@@ -895,6 +905,8 @@ def run(a) -> int:
             qjudge.check_whole(ref, d, qjudge.PATHS)
         twice = [again(base)] if cand else []
         unlike = [x for s in (*need, *twice) for x in other_conditions(base, s, ctx)]
+        if short and cand is not None:
+            unlike += other_conditions(base, cand, ctx, suites=True)
         if unlike:
             print("INCONCLUSIVE: " + "; ".join(unlike))
             return EXIT["INCONCLUSIVE"]

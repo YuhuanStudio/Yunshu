@@ -140,6 +140,7 @@ class Recorder:
         self.engage: dict = {}
         self.pre: dict[str, dict] = {}
         self.restored: dict[str, int] = {}
+        self.switches: dict | None = None
 
     def note(self, key: str, value=1, **kw) -> None:
         with self.lock:
@@ -166,19 +167,28 @@ class Recorder:
                 tmp.rename(self.outdir / "_engage.json")
 
     def note_switches(self) -> None:
-        """``_env.json``: every variable that can change the arithmetic, as this server has it once a prompt has run (its load sets some itself)."""
-        f = self.outdir / "_env.json"
+        """Every variable that can change the arithmetic, as this server has it once a prompt has run (its load sets some itself).
+        One record for each part of a server that is started more than once with settings of their own (server J): ``_env.json``, then
+        ``_env.1.json``. All shards of a part must have had the same."""
+        part = os.environ.get("QG_PART", "0")
+        f = self.outdir / ("_env.json" if part == "0" else f"_env.{part}.json")
         got = {
             k: v
             for k, v in sorted(os.environ.items())
             if k.startswith(("YUNSHU_", "MLX_", "METAL_", "MTL_", "AGX_"))
             and not any(x in k for x in ("TOKEN", "KEY", "SECRET", "PASSWORD"))
         }
-        if not f.is_file():
+        if got == self.switches:
+            return
+        if f.is_file():
+            # gpuq adds fields of its own to the JSON files of a finished job
+            had = {k: v for k, v in json.loads(f.read_text()).items() if k.isupper()}
+            differ = [f"{k}={got.get(k)} ({had.get(k)})" for k in sorted({*had, *got}) if had.get(k) != got.get(k)]  # fmt: skip
+            if differ:
+                raise RuntimeError(f"part {part} of this capture server had other switches before: " + ", ".join(differ))  # fmt: skip
+        else:
             f.write_text(json.dumps(got, indent=1))
-        # gpuq adds fields of its own to the JSON files of a finished job
-        elif {k: v for k, v in json.loads(f.read_text()).items() if k.isupper()} != got:
-            raise RuntimeError("the capture servers of one arm had other switches")
+        self.switches = got
 
     def write(self, path: str, wid: str, parts: dict) -> None:
         """``parts[variant]``: dict of lists (pos, ids, lp, next, tokens, width)."""
@@ -206,6 +216,8 @@ class Recorder:
         """One prompt segment ``seg_tokens`` starting at cache offset ``offset``; ``hidden`` [1, T, D] (or a logits provider via ``head``)."""
         import mlx.core as mx
 
+        if self.plan.group():  # a part that only seeds a cache writes no record
+            self.note_switches()
         req = self.plan.recording()
         if req is None or offset is None:
             return
