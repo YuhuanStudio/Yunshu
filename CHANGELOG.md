@@ -160,6 +160,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A long conversation with a picture no longer holds the server before each reply: its prompt was read once for every stored turn (2.4 s seen).
+- The picture routes refuse a field they do not read with a `400` that names it; before, a picture was drawn without it (`strength` looked applied). `strength` is read as `denoise_strength`.
 - Qwen4: a load no longer fails with "There is no Stream(cpu, 0) in current thread" when memory became free between reading the files and building the model.
 - gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,

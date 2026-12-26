@@ -1295,19 +1295,16 @@ class RoundDriver:
             # checkpoint cuts a media span (main: PromptProcessingBatch callbacks). Content keys (``media_keys``)
             # need no such rule: the row brings the embeddings of its whole prompt and the keys bind each image.
             keyed = bool(getattr(row.req, "span_keys", False))
+            # one pass over the prompt, not one for each stored point the lookup asks about
+            spans = _apc.media_token_spans(ids, media)
+            media_end = max((end for _, end in spans), default=0)
             t_lookup = time.perf_counter()
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,
-                safe_lookup_min=0
-                if keyed
-                else max(0, _apc.media_safe_prefix_min(ids, media) - 1),
-                suffix_is_text_only=lambda n: (
-                    keyed or _apc.prefix_leaves_text_only_suffix(ids, n, media)
-                ),
-                prefix_has_media=lambda n: _apc.prefix_contains_media_tokens(
-                    ids, n, media
-                ),
+                safe_lookup_min=0 if keyed else max(0, media_end - 1),
+                suffix_is_text_only=lambda n: keyed or n >= media_end,
+                prefix_has_media=lambda n: bool(spans) and n > spans[0][0],
             )
             hit_stages.add("lookup", time.perf_counter() - t_lookup)
             assert row.cache is not None
