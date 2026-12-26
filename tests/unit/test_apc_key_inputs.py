@@ -46,19 +46,6 @@ def test_every_lossy_setting_is_in_the_inventory():
         settings.get(name)  # gone settings leave the inventory
 
 
-def test_the_recorded_gaps_are_still_gaps():
-    """``key_settings.KEY_GAPS``: settings that change the K/V bytes and reach neither key (SPEC-115).
-    Wiring one up means putting it in a key table and deleting its line here."""
-    for name in key_settings.KEY_GAPS:
-        settings.get(name)  # a deleted setting leaves the list
-        assert name not in key_settings.KEYED_WHEN_SET, (
-            f"{name} is in the key now: delete the gap"
-        )
-        assert name not in key_settings.KEYED_ELSEWHERE, (
-            f"{name} is documented: delete the gap"
-        )
-
-
 def test_only_non_default_values_change_the_namespace(monkeypatch):
     assert key_settings.numeric_settings_key() == {}
     real = settings.get
@@ -67,6 +54,10 @@ def test_only_non_default_values_change_the_namespace(monkeypatch):
         ("YUNSHU_MLX_INT8_QMM", "on"),
         ("YUNSHU_SDPA_CHUNK", True),
         ("YUNSHU_APC_WARM", "int8"),
+        ("YUNSHU_QUANT_CONFIG", "4,64"),
+        ("YUNSHU_QUANT_CONFIG", "8,64"),
+        ("YUNSHU_ANE_FFN_SHARE", 0.25),
+        ("YUNSHU_ANE_FFN_MIN_ROWS", 512),
     ):
         monkeypatch.setattr(settings, "get", lambda n: value if n == name else real(n))
         assert key_settings.numeric_settings_key() == {name: str(value)}
