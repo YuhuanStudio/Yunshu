@@ -152,6 +152,10 @@ own nanosecond fields (below). Real response, Qwen3.8-27B (MTP):
 | Field | Meaning |
 |---|---|
 | `queue_wait_ms` | Time between reaching the engine and the start of its prefill. |
+| `gateway_ms` | Time before the request reached the engine: checks, chat template, loading the model, a pause. `gateway_ms` + `queue_wait_ms` + `prefill_ms` make up `ttft_ms`. |
+| `wait_ms` | Part of `prefill_ms`: other requests had their turn. |
+| `restore_ms` | Part of `queue_wait_ms`: taking the cached prefix from memory or the SSD. |
+| `paused_ms` | Part of `gateway_ms`: the request waited until a pause of the server ended. |
 | `ttft_ms` | Request arrival to first generated token (what the client sees). |
 | `prefill_tokens` | Uncached prompt tokens (prompt minus `cached_tokens`) this request prefilled. |
 | `prefill_tps` | `prefill_tokens` / prefill time. For a mostly cached turn the prefill time is the cache restore and scheduling, so this per-request number is small and is not a prefill speed; aggregates use `cold_prefill_tps` (below). |
