@@ -955,6 +955,17 @@ and limit stays: 10 % and 1.0 point for a kind and a band, 25 % and 2.0 for a si
 * **Neutral arms**: `n-chunk768`, `n-chunk1536`, `n-gdn-chunked`, `n-hc-stock`, `n-qsa-dense`. Each must move at least half of the tokens, PASS `long_prefill` by text with no cap exceeded, as the candidate and as the base, and FAIL no other path either way.
 * If one of them does not come out so, no limit moves and the rule does not go in.
 
+**Result** (2026-12-26, `48ddd373d`). Not all of it came out so, and no limit was moved.
+
+* **The two windows stay a second condition.** `n-ulp1` slips through the rule by text: 3.8 % worse, t 3.2, PASS; the two windows FAIL it (t 5.9). `c-int8` (+42 %), `c-proj=5` (+35 %) and `c-proj=6` (+14 %) FAIL by text in every form the windows FAIL: whole,
+  behind 16,000 and in the last 2,048. Alone in code, Chinese, prose or tables they FAIL too, where the windows see nothing. Alone in the agent transcripts `c-int8` FAILs, `c-proj=5` and `c-proj=6` pass both rules.
+* **`long_prefill` holds for the neutral arms.** All five moved every path and PASS it as the candidate and as the base, by text and by the windows, and no cap is exceeded (largest part +5.8 %, tables). `n-hc-stock`, which failed the windows with `MLX_ENABLE_TF32=0`,
+  passes them here.
+* **`n-qsa-dense` FAILs another path, `chunk`:** t 3.57, KLD 23 % worse on mathematics. That is the block rule on three texts of that kind, the weakness `long_prefill` had; on `prefill`, with seven, the same arm passes. So the noise check does not hold on
+  Qwen4-35B-A3B, and a verdict there on a change that moves the arithmetic is read by hand.
+* Between two neutral arms one single text goes beyond its cap: `text-35`, a CSV file whose KLD is 0.0003 (69 % at a cap that the 0.0002 nats raise to 66 %).
+* Sound arms differ from text to text by 3.4 % in code, 2.0 in agent transcripts, 2.7 in Chinese, 4.1 in prose and 11 in tables, where that CSV weighs as much as the others.
+
 ### A loss must have a size
 
 A share of a KLD says nothing when the KLD is next to nothing: on Qwen3.5-9B it is 0.001 nats, and 10 % of that is 0.0001. So on every path and every model a loss of KLD, or of the probability of the true next token, counts only
