@@ -33,6 +33,7 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol, cast
@@ -128,6 +129,13 @@ class LoadLease(Lease):
         # what the load waits for (None: nothing), for the status and the log
         self.says = says
 
+    def brought(self, nbytes: int) -> None:
+        """``nbytes`` of weights are in memory now: they leave the promise in one step (the reading thread says so per
+        file, for what it read itself; nothing else is told apart from other work there)."""
+        with self._host._lock:
+            HostAdmission.forget_all()
+            self.nbytes = max(0, self.nbytes - nbytes)
+
     def job_begins(self) -> None:
         with self._host._lock:
             self._jobs += 1
@@ -166,6 +174,52 @@ class LoadLease(Lease):
 current_load: contextvars.ContextVar[LoadLease | None] = contextvars.ContextVar(
     "yunshu_current_load", default=None
 )
+
+
+# the thread that reads weight files beside the MLX thread: one, so it keeps one MLX CPU stream for good
+_READER = ThreadPoolExecutor(1, thread_name_prefix="yunshu-weights")
+_reads = [
+    0,
+    0,
+]  # reads ever started, reads running: a probe beside a read measures that model's weights too
+_reads_lock = threading.Lock()
+
+
+def reads() -> tuple[int, int]:
+    """``(started, running)`` reads on the reading thread; a probe is clean when none ran and none started."""
+    with _reads_lock:
+        return _reads[0], _reads[1]
+
+
+def _counted(fn: Callable[..., Any]) -> Callable[..., Any]:
+    def run(*args: Any) -> Any:
+        with _reads_lock:
+            _reads[0] += 1
+            _reads[1] += 1
+        try:
+            return fn(*args)
+        finally:
+            with _reads_lock:
+                _reads[1] -= 1
+
+    return run
+
+
+async def run_read(fn: Callable[[Callable[[int], None] | None], Any]) -> Any:
+    """``fn(handed)``, the part of a load that reads files and touches no GPU stream, on the reading thread: the MLX
+    thread goes on serving. ``handed(n)`` takes ``n`` bytes out of the load's promise (None outside a load). Like
+    ``run_load``, the load keeps its promise until the job is over, even if the caller is cancelled."""
+    load = current_load.get()
+    if load is None:
+        return await asyncio.wrap_future(_READER.submit(_counted(fn), None))
+    load.job_begins()
+    try:
+        job = _READER.submit(_counted(fn), load.brought)
+    except BaseException:
+        load.job_ends()
+        raise
+    job.add_done_callback(lambda _: load.job_ends())
+    return await asyncio.wrap_future(job)
 
 
 async def run_load(executor: Any, fn: Callable[[], Any], *, on_mlx: bool = True) -> Any:
@@ -209,6 +263,13 @@ SETTLE_S = 1.0
 # the next turn came within 541 s in 90 % of them, and 1,800 s would cover 1 % more.
 AGENT_TURN_S = 600.0
 
+
+# How long idle weights stay unwired after somebody needed their place, and after the Mac was short of room by itself.
+WEIGHTS_OFF_S = 30.0
+WEIGHTS_REST_S = 300.0
+# How long released weights are in no reading of free memory: wired for a second, then on the active list. On the M5 1.4 of
+# 16 GiB were back after 2.5 s, 4.9 after 3.5 (gpuq 1225-115343). Less than ``IDLE_WAIT_S``, or the request is refused before.
+UNWIRE_S = 4.0
 
 # How long an eviction after a load waits for bytes the SSD writer still holds.
 RECLAIM_WAIT_S = 5.0
@@ -289,6 +350,10 @@ class MemoryLedger:
         footprint: Callable[[], int] = process_footprint,
     ) -> None:
         self._footprint = footprint
+        self._weights_off_until = float("-inf")
+        self._weights_kept = False
+        self._unwired_at = float("-inf")
+        self._beside_job = False
         self._model_left_at = float("-inf")
         self._lock = threading.RLock()
         self._leases: list[Lease] = []
@@ -715,6 +780,11 @@ class MemoryLedger:
                     idle_at = None
                 elif idle_at is None:
                     idle_at = self._clock()
+                if not background_now() and self.let_weights_go():
+                    # idle weights that were wired are room for it before anything of ours is dropped
+                    await asyncio.sleep(self.HOLD_POLL_S)
+                    self.admission().forget()
+                    continue
                 if not decision.models and await self.areclaim(int(estimate)) > 0:
                     self.admission().forget()
                     continue
@@ -786,6 +856,8 @@ class MemoryLedger:
             or (held_s >= IDLE_WAIT_S and self.other_models(asking)[0] >= short)
         ):
             return
+        if self.let_weights_go():
+            return  # idle weights that were wired are room for it first: a little compressed is better than a model gone
         # a part of the model that goes may have been counted as room already; not under the ceiling, which counts all of it
         ours = (gate or self.admission()).perhaps_ours()
         sure = short + (0 if decision.limit_bytes is not None else ours)
@@ -887,6 +959,54 @@ class MemoryLedger:
         if host is None:
             return 0
         return max(0, host.room(squeeze=False) + self.reclaimable_bytes() - taken)
+
+    def keep_weights(self, loaded: bool, beside_job: bool) -> None:
+        """The gateway's tick: whether idle weights stay wired. ``beside_job``: a job outside the server holds memory, and what
+        is not wired would be compressed for it, so they stay whatever the room is."""
+        self._beside_job = beside_job
+        # asked in any case: it remembers what it saw
+        room = self.weights_may_stay_wired()
+        self.idle().protect(loaded and (beside_job or room))
+
+    def weights_may_stay_wired(self) -> bool:
+        """Whether this Mac has room to spare for idle weights that stay wired. Not on a Mac under pressure or one that swaps,
+        and not with less than the reserve really free (twice that to begin). Released weights come back into the
+        reading as room that macOS could take, so after a release by this rule it does not begin again for ``WEIGHTS_REST_S``:
+        each change is a call on the MLX thread that an arriving request waits for."""
+        gate = self.admission()
+        host = gate.host()
+        now = self._clock()
+        calm = host is not None and gate.reserve > 0 and not gate.strained(host)
+        if calm:
+            assert host is not None
+            free = host.room(squeeze=False) + self.reclaimable_bytes()
+            calm = free >= gate.reserve * (1 if self._weights_kept else 2)
+        if self._weights_kept and not calm:
+            self._weights_off_until = now + WEIGHTS_REST_S
+        self._weights_kept = calm and now >= self._weights_off_until
+        return self._weights_kept
+
+    def let_weights_go(self) -> bool:
+        """Somebody needs room, a load or a request: weights that are wired only because there was some are released. True while
+        what was released is not in the reading yet: until then nothing else should go for it, no model of ours first."""
+        now = self._clock()
+        if not self._beside_job:
+            self._weights_off_until = max(self._weights_off_until, now + WEIGHTS_OFF_S)
+            self._weights_kept = False
+            if self.idle().let_go():
+                self._unwired_at = now + UNWIRE_S
+        return now < self._unwired_at
+
+    def reserve_left(self) -> float:
+        """How much of what is kept free for macOS is really free now, no promise counted: 1.0 all of it or more. 1.0 too when
+        the host cannot be read: nothing is ended on a guess."""
+        gate = self.admission()
+        gate.forget()
+        host = gate.host()
+        if host is None or gate.reserve <= 0:
+            return 1.0
+        free = host.room(squeeze=False) + self.reclaimable_bytes()
+        return min(1.0, free / gate.reserve)
 
     def reply_shortfall(self, nbytes: int, scope: Any) -> int:
         """What would still be missing for a reply of ``nbytes`` with every other model gone: the models ``scope`` holds do not

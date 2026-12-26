@@ -39,6 +39,7 @@ from yunshu_engine.tool_format import tool_formats
 from ..auth_guard import check_permission as _check_permission
 from ..continuous_usage import update_usage, with_continuous_usage
 from ..error_envelope import EngineStreamError, server_error_body
+from ..large_body import LargeBodyRoute
 from ..streaming import (
     ClosingStreamingResponse,
     format_openai_done,
@@ -101,7 +102,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-router = APIRouter(tags=["chat"])
+router = APIRouter(tags=["chat"], route_class=LargeBodyRoute)
 
 
 # ── Request / Response schemas (OpenAI-compatible) ──

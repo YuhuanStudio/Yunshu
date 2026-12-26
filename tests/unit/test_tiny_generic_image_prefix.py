@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.tf32 import without_tf32
 from yunshu_verify import paths
 
 mx = pytest.importorskip("mlx.core")
@@ -53,6 +54,7 @@ def _conversation(*images: int) -> list[list[dict]]:
     return turns
 
 
+@without_tf32  # M5 NAX: fp32 matmul in TF32 differs more between splits than the tolerance
 def test_a_new_picture_keeps_the_prefix_and_another_picture_never_shares_it(
     monkeypatch,
 ):

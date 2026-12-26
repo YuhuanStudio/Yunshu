@@ -6,7 +6,7 @@ class TestImageVariationsRequest:
         from yunshu_gateway.routers.images import ImageVariationsRequest
 
         req = ImageVariationsRequest(image="dGVzdA==")
-        assert req.model == "Z-Image-Turbo-MLX-4bit"
+        assert req.model == "Z-Image-Turbo-mflux-4bit"
         assert req.n == 1
         assert req.num_inference_steps == 4
 
@@ -34,9 +34,9 @@ class TestImageEditsRequest:
         from yunshu_gateway.routers.images import ImageEditsRequest
 
         req = ImageEditsRequest(image="dGVzdA==", prompt="edit")
-        assert req.model == "Z-Image-Turbo-MLX-4bit"
+        assert req.model == "Z-Image-Turbo-mflux-4bit"
         assert req.n == 1
-        assert req.denoise_strength == 0.8
+        assert req.denoise_strength == 0.6
 
     def test_denoise_strength_custom(self):
         from yunshu_gateway.routers.images import ImageEditsRequest

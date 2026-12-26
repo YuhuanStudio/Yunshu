@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
+import m3run_guard  # noqa: E402
 from gpuq_contention import job_lock  # noqa: E402
 from gpuq_process import proc_start  # noqa: E402
 
@@ -32,7 +33,7 @@ M3_MODELS = frozenset(
         "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
         "Qwen3-ASR-1.7B-bf16",
         "GLM-OCR-bf16",
-        "Z-Image-Turbo-MLX-4bit",
+        "Z-Image-Turbo-mflux-4bit",
         "Qwen3-Embedding-0.6B",
         # EmbeddingGemma 2 (1.5 GB): text / image / audio / video embeddings, next to the Qwen3
         # recipe above (last-token pooling vs mean pooling are different code paths)
@@ -717,6 +718,14 @@ class Remote:
             index.unlink(missing_ok=True)
         self.check_space(models)
         for source, dest in models.items():
+            # the same model cache as m3run; rsync writes through the link at dest
+            real, link = m3run_guard.place_of(source, Path(source).name)
+            code = Path(m3run_guard.__file__).read_text()
+            args = [
+                "place", "--repo", self.repo, "--real", real, "--link", link,
+                "--incoming", str(dir_bytes(source)), "--limit", str(m3run_guard.limit_gib()), "--job", self.job["id"],
+            ]  # fmt: skip
+            self.call(self.ssh_cmd(shlex.join(["python3", "-c", code, *args])))
             self.sync(source + "/", self.host + ":" + dest + "/")
         for source, dest in input_files(
             self.job["cmd"], self.job["env"], self.repo

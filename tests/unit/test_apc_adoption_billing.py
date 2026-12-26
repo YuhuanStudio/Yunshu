@@ -382,3 +382,23 @@ def test_the_tokens_a_reply_has_generated_no_longer_count_as_still_to_grow():
         stats=SimpleNamespace(cached_tokens=0, prefill_done=10, generated=25),
     )
     assert BatchRunner._committed_bytes(SimpleNamespace(memory_gate=gate), [job]) == 65
+
+
+def test_a_model_that_was_not_measured_yet_never_says_too_long():
+    """The bound of a load beside running replies refuses with "busy, retry" and asks for the probe (H119 L2)."""
+    import threading
+
+    from yunshu_engine.memory_admission import MemoryBusyError
+
+    runner_self, job = _fake_runner((0, 0))
+    wanted = threading.Event()
+    runner_self.memory_gate.unmeasured = True
+    runner_self.memory_gate.probe_wanted = wanted
+    runner_self.ledger.RETRY_AFTER_S = 5
+    runner_self.ledger.judge = lambda *a, **k: SimpleNamespace(
+        refuse=True, admit=False, reason="memory", detail="needs 40 GiB",
+        busy=False, limit_bytes=8 * GIB, short_bytes=0,
+    )  # fmt: skip
+    with pytest.raises(MemoryBusyError, match="not measured yet"):
+        BatchRunner._memory_wait(runner_self, job, [])
+    assert wanted.is_set()

@@ -106,11 +106,11 @@ def test_png_keeps_alpha_only_when_transparent():
     ) == (1, 2, 3)
 
 
-def test_z_image_only_features_refuse_by_name():
+def test_features_it_does_not_have_refuse_by_name():
     import asyncio
 
     engine = Qwen21ImageEngine.__new__(Qwen21ImageEngine)
     with pytest.raises(NotImplementedError):
         asyncio.run(engine.inpaint())
     with pytest.raises(NotImplementedError):
-        engine.load_lora_adapter()
+        asyncio.run(anext(engine.generate_image_stream()))

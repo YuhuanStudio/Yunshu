@@ -95,7 +95,7 @@ MEDIA = {
         "translate=whisper-large-v3-mlx",
     ],
     "routes-ocr": ["ocr=GLM-OCR-bf16"],
-    "routes-image": ["image=Z-Image-Turbo-MLX-4bit"],
+    "routes-image": ["image=Z-Image-Turbo-mflux-4bit"],
     "routes-embed": ["embed=Qwen3-Embedding-0.6B"],
     # EmbeddingGemma 2: text / image / audio / video; its reference is the transformers-only recipe
     "routes-embed2": ["embed2=google/embeddinggemma-2"],
@@ -115,7 +115,7 @@ M3_MODELS = frozenset(
         "Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
         "Qwen3-ASR-1.7B-bf16",
         "GLM-OCR-bf16",
-        "Z-Image-Turbo-MLX-4bit",
+        "Z-Image-Turbo-mflux-4bit",
         "Qwen3-Embedding-0.6B",
         "embeddinggemma-2",
         "gemma-4-e4b-it-4bit",
@@ -296,6 +296,13 @@ def m3run_argv(name: str, tree: Path) -> list[str]:
     ]
 
 
+def drop_models(top: str, names: list[str]) -> None:
+    """The sweep's checkpoints leave the helper when the sweep ends: its disk is the user's, and a copy over the local
+    network costs a minute. The 0.8B stays (m3run keeps it, as every tiny checkpoint)."""
+    if names:
+        sh([str(Path(top) / M3RUN), "--drop", *names])
+
+
 def run_m3run(cmd: list[str], cwd: Path) -> tuple[int, list[str]]:
     """Run one m3run session; returns (exit code, the VERIFY-M3SWEEP records it printed). Other output is echoed."""
     proc = subprocess.Popen(
@@ -376,6 +383,9 @@ def run(commit="HEAD", only=None, results=None, dry_run=False) -> int:
                 (outdir / f"{k}.json").write_text(json.dumps(out, indent=1))
     finally:
         sh(["git", "-C", top, "worktree", "remove", "--force", str(tree)])
+        drop_models(
+            top, sorted({Path(n).name for k in timing for n in referenced_models(k)})
+        )
     coverage_problems = route_coverage(outputs, keys)
     if coverage_problems:
         results_by_key["route-coverage"] = ("FAIL", coverage_problems)

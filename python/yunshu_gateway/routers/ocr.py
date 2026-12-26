@@ -6,12 +6,13 @@ import os
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
+from ..large_body import LargeBodyRoute
 from ..model_guards import wrong_modality_detail
 from ._api_common import load_media_engine, resolved_model_id
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(tags=["ocr"])
+router = APIRouter(tags=["ocr"], route_class=LargeBodyRoute)
 
 
 @router.post("/v1/ocr")

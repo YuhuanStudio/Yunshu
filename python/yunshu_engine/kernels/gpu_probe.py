@@ -216,6 +216,38 @@ def _cert_file():
     return paths.home() / "cache" / "device_certs.json"
 
 
+def _stored(path: Any) -> dict:
+    """The entries of ``device_certs.json``; anything unreadable, or no JSON object, is empty."""
+    import json
+
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(key: str, value: Any) -> None:
+    """Add one entry, the writers of every thread and process taking turns; errors of the disk are swallowed."""
+    import fcntl
+    import json
+    import os
+    import threading
+
+    path = _cert_file()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path.with_suffix(".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            stored = _stored(path)
+            stored[key] = value
+            tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(stored, indent=1))
+            os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def certified(name: str, run: Callable[[], bool], *, version: str = "1") -> bool:
     """Run a hardware self-test once per device + OS + MLX (``DeviceCaps.fingerprint``) and remember a PASS.
 
@@ -223,45 +255,24 @@ def certified(name: str, run: Callable[[], bool], *, version: str = "1") -> bool
     ``fingerprint|name|version``, so a restart does not recompile the probe kernels; a failure is never stored (a transient
     GPU error must not disable a kernel until the OS or MLX changes). ``version`` invalidates stored passes when the self-test changes.
     """
-    import json
-    import os
 
     key = f"{caps().fingerprint()}|{name}|{version}"
     if key in _CERTS:
         return _CERTS[key]
-    path = _cert_file()
-    try:
-        if json.loads(path.read_text()).get(key) is True:
-            _CERTS[key] = True
-            return True
-    except (OSError, ValueError, AttributeError):
-        pass
+    if _stored(_cert_file()).get(key) is True:
+        _CERTS[key] = True
+        return True
     with gpu_scope():
         ok = bool(run())
     _CERTS[key] = ok
     if ok:
-        try:
-            try:
-                stored = json.loads(path.read_text())
-            except (OSError, ValueError):
-                stored = {}
-            stored[key] = True
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(stored, indent=1))
-            os.replace(tmp, path)
-        except OSError:
-            pass
+        _write(key, True)
     return ok
 
 
 def recall(name: str, *, version: str = "1") -> Any:
     """The value ``remember`` stored under ``fingerprint|name|version`` in ``device_certs.json`` (KeyError when absent)."""
-    import json
-
-    value = json.loads(_cert_file().read_text())[
-        f"{caps().fingerprint()}|{name}|{version}"
-    ]
+    value = _stored(_cert_file())[f"{caps().fingerprint()}|{name}|{version}"]
     if value is True:
         raise KeyError(name)
     return value
@@ -269,12 +280,7 @@ def recall(name: str, *, version: str = "1") -> Any:
 
 def recall_like(prefix: str) -> list[Any]:
     """Every value ``remember`` stored on this device under a name starting with ``prefix``, oldest first."""
-    import json
-
-    try:
-        stored = json.loads(_cert_file().read_text())
-    except (OSError, ValueError):
-        return []
+    stored = _stored(_cert_file())
     head = f"{caps().fingerprint()}|{prefix}"
     return [v for k, v in stored.items() if k.startswith(head) and v is not True]
 
@@ -282,22 +288,7 @@ def recall_like(prefix: str) -> list[Any]:
 def remember(name: str, value: Any, *, version: str = "1") -> None:
     """Keep a measured value (any JSON) beside the self-test passes, per device + OS + MLX (``DeviceCaps.fingerprint``): the
     pattern of ``certified`` for answers that are not a pass / fail (a spec choice per checkpoint)."""
-    import json
-    import os
-
-    path = _cert_file()
-    try:
-        try:
-            stored = json.loads(path.read_text())
-        except (OSError, ValueError):
-            stored = {}
-        stored[f"{caps().fingerprint()}|{name}|{version}"] = value
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(stored, indent=1))
-        os.replace(tmp, path)
-    except OSError:
-        pass
+    _write(f"{caps().fingerprint()}|{name}|{version}", value)
 
 
 def nax_note(c: DeviceCaps) -> str | None:

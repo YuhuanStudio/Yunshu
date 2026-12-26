@@ -361,6 +361,7 @@ BUDGET_BY_MECHANISM: dict[str, int] = {}
 # Every kernel module under yunshu_engine/kernels/, yunshu_engine/blocks/ and yunshu_engine/arch/*/kernels/,
 # with the mechanism it implements ("other" = not a census mechanism: infrastructure, probes, vendored caches).
 KNOWN_KERNEL_MODULES: dict[str, str] = {
+    "yunshu_engine/kernels/vision_head_pad.py": "other",  # pads a vision head of 72 / 80 to 96 before mx.fast attention: MLX's kernel, no kernel of ours
     "yunshu_engine/blocks/mlp_experts.py": "3 moe",
     "yunshu_engine/arch/qwen4/kernels/omlx_decode.py": "3 moe",  # oMLX routed-decode + HC v2 decode (Qwen4 plain decode, YUNSHU_QWEN4_OMLX_DECODE); shares its MoE Metal header with kernels/omlx/moe_verify_gather.py (COPIES)
     "yunshu_engine/arch/qwen4/kernels/qwen4_moe_prefill.py": "3 moe",  # Rapid-MLX-derived counting-sort MoE prefill installed on the served Qwen4 block call (qwen4_moe_prefill_fused)

@@ -31,7 +31,7 @@ GOLDEN = {
     "omni-gemma": f"omni --mode small --model {_vpaths.MODELS_PRIMARY}/gemma-4-e2b-it-4bit --tts {_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --asr {_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16",
     "routes-speech": f"routes --media tts={_vpaths.MODELS_PRIMARY}/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16 --media asr={_vpaths.MODELS_PRIMARY}/Qwen3-ASR-1.7B-bf16 --media translate={_vpaths.MODELS_PRIMARY}/whisper-large-v3-mlx",
     "routes-ocr": f"routes --media ocr={_vpaths.MODELS_PRIMARY}/GLM-OCR-bf16",
-    "routes-image": f"routes --media image={_vpaths.MODELS_PRIMARY}/Z-Image-Turbo-MLX-4bit",
+    "routes-image": f"routes --media image={_vpaths.MODELS_PRIMARY}/Z-Image-Turbo-mflux-4bit",
     "routes-embed": f"routes --media embed={_vpaths.MODELS_PRIMARY}/Qwen3-Embedding-0.6B",
     "routes-embed2": f"routes --media embed2={_vpaths.MODELS_PRIMARY}/google/embeddinggemma-2",
     "agent-q35-2b": f"agent --strict --model {_vpaths.MODELS_PRIMARY}/Qwen3.5-9B-MLX-4bit",
@@ -230,7 +230,18 @@ def _fake_lane(monkeypatch, root, fail=(), no_record=(), infra=()):
         m, "clean_worktree", lambda top, sha, path: str(tmp_path / "tree")
     )
     monkeypatch.setattr(m, "route_coverage", lambda outputs, selected: [])
+    monkeypatch.setattr(m, "drop_models", lambda top, names: DROPPED.append(names))
     return sessions
+
+
+DROPPED: list[list[str]] = []
+
+
+def test_the_sweep_takes_its_checkpoints_off_the_helper(monkeypatch, tmp_path):
+    _fake_lane(monkeypatch, tmp_path)
+    DROPPED.clear()
+    m.run(only=["units"], results=str(tmp_path / "store"))
+    assert DROPPED == [["Qwen3.5-0.8B-MLX-bf16", "gemma-4-e4b-it-4bit"]]
 
 
 def test_one_session_per_key_and_store_cells(monkeypatch, tmp_path):

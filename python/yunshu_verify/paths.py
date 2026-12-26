@@ -81,7 +81,7 @@ TEST_CACHE = Path(os.environ.get("YV_TEST_CACHE", "/Volumes/P5Plus/yunshu-test-c
 PERIPH_TOOLS = os.environ.get("YV_RANDOM_TOOLS", str(BUILD_ROOT / "periph-pytools"))
 SVC_FIXTURES = Path(os.environ.get("SVC_FIXTURES", str(BUILD_ROOT / "svc/fixtures")))
 ZIMAGE_MODEL = os.environ.get(
-    "SVC_ZIMAGE", str(MODELS_PRIMARY / "Z-Image-Turbo-MLX-4bit")
+    "SVC_ZIMAGE", str(MODELS_PRIMARY / "Z-Image-Turbo-mflux-4bit")
 )
 # the code sandbox (srt + node) the HumanEval grader runs in
 SRT_BIN = BUILD_ROOT / "srt/node_modules/.bin"
