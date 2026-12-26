@@ -32,9 +32,22 @@ def _isolated(tmp_path, monkeypatch):
     settings.clear_overrides()
 
 
+def _engine(request: httpx.Request) -> httpx.Response:
+    """An engine keyed by this test's store: the key list is for admins."""
+    secret = request.headers.get("authorization", "").removeprefix("Bearer ")
+    store = key_store.get_store()
+    try:
+        scopes = store.authenticate(secret).scopes
+    except Exception:
+        return httpx.Response(401, json={"error": {"message": "Invalid API key"}})
+    if "admin" not in scopes:
+        return httpx.Response(403, json={"error": {"message": "needs admin scope"}})
+    return httpx.Response(200, json={})
+
+
 def _console(peer: str) -> httpx.AsyncClient:
     upstream = httpx.AsyncClient(
-        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})),
+        transport=httpx.MockTransport(_engine),
         base_url="http://127.0.0.1:8000",
     )
     app = console_app("http://127.0.0.1:8000", client=upstream, poll=False)

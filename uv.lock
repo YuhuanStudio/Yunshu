@@ -5195,7 +5195,7 @@ requires-dist = [
     { name = "llguidance", specifier = ">=1.9.1" },
     { name = "lz4", marker = "extra == 'compression'", specifier = ">=4.3.0" },
     { name = "matplotlib", marker = "extra == 'bench'", specifier = ">=3.9.0" },
-    { name = "mflux", marker = "extra == 'imagegen'", specifier = ">=0.24.0" },
+    { name = "mflux", marker = "extra == 'imagegen'", specifier = ">=0.24.0,<0.25" },
     { name = "misaki", extras = ["en", "zh"], marker = "extra == 'audio'", specifier = ">=0.9.4,<1" },
     { name = "mlx", git = "https://github.com/ml-explore/mlx?rev=9898e992508cf607584fb1ed5d7194fc7f44661e" },
     { name = "mlx-audio", marker = "extra == 'audio'", specifier = ">=0.6.10" },

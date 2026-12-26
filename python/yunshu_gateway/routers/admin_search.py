@@ -19,10 +19,13 @@ from pydantic import BaseModel, Field
 from yunshu_engine import settings
 
 from ..auth_guard import check_permission as _check_permission
-from ..server_tools import catalog
+from ..server_tools import catalog, metasearch
 from ..server_tools.search import SearchError
 
 router = APIRouter(tags=["yunshu-admin"])
+
+
+_next_test: dict[str, float] = {}
 
 
 class SearchTest(BaseModel):
@@ -48,9 +51,16 @@ async def search_test(body: SearchTest, request: Request) -> dict:
     prov = catalog.build_provider(body.provider)
     if prov is None:
         return {"ok": False, "ms": 0, "rows": [], "error": "not_configured"}
+    # a test asks the source really, paused or not, at most once a second
+    prov.by_hand = True
+    wait = _next_test.get(body.provider, 0.0) - time.monotonic()
+    _next_test[body.provider] = time.monotonic() + max(0.0, wait) + 1.0
+    if wait > 0:
+        await asyncio.sleep(wait)
     timeout = float(settings.get("YUNSHU_WEB_SEARCH_PROVIDER_TIMEOUT"))
     started = time.perf_counter()
     error = None
+    failed: BaseException | None = None
     rows: list = []
     try:
         async with httpx.AsyncClient(
@@ -60,14 +70,19 @@ async def search_test(body: SearchTest, request: Request) -> dict:
                 prov.search(body.query, limit=5, client=client), timeout
             )
     except SearchError as exc:
-        error = exc.code
-    except TimeoutError:
-        error = "timeout"
+        error, failed = exc.code, exc
+    except TimeoutError as exc:
+        error, failed = "timeout", exc
     except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-        error = type(exc).__name__
+        error, failed = type(exc).__name__, exc
+    reason, status = metasearch.failure(failed) if failed else (None, None)
+    await asyncio.to_thread(metasearch.record_test, prov, failed)
     return {
         "ok": error is None and bool(rows),
         "ms": round((time.perf_counter() - started) * 1000),
         "rows": [{"title": r.title, "url": r.url} for r in rows[:5]],
         "error": error if error else (None if rows else "no_results"),
+        "reason": reason if failed else (None if rows else "no_results"),
+        "status": status,
+        "retry_after": getattr(failed, "retry_after", None),
     }

@@ -17,13 +17,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+import jinja2.exceptions
 import mlx.core as mx
+
+from yunshu_common.big_text import compact
 
 from . import (
     answer_now,
 )
 from .arch import registry
 from .chat_profile import template_text as chat_template_text
+from .context_budget import TemplateRefusalError
 from .request_tracker import may_keep
 from .special_tokens import neutralize_special_text
 
@@ -101,7 +105,7 @@ class _VLMTextPromptCache:
         import json
 
         h = hashlib.blake2b(digest_size=16)
-        h.update(json.dumps(messages, ensure_ascii=False).encode())
+        h.update(json.dumps(compact(messages), ensure_ascii=False).encode())
         if enable_thinking is not None:
             h.update(str(enable_thinking).encode())
         return h.hexdigest()
@@ -762,6 +766,11 @@ class PromptMixin:
         while True:
             try:
                 return render()
+            except jinja2.exceptions.TemplateError as e:
+                # a template's raise_exception raises exactly this class; a broken template raises a subclass
+                if type(e) is not jinja2.exceptions.TemplateError:
+                    raise
+                raise TemplateRefusalError(f"{TemplateRefusalError.prefix}{e}") from e
             except (TypeError, ValueError) as e:
                 _es = str(e)
                 if "continue_final_message" in _es and tpl_kwargs.pop(
@@ -796,6 +805,8 @@ class PromptMixin:
                 )
                 if text:
                     return text
+            except TemplateRefusalError:
+                raise
             except Exception as exc:
                 # A model that has a chat template must be prompted with it; a
                 # silent plaintext prompt gives the model a format it was never
@@ -884,7 +895,7 @@ class PromptMixin:
                 entries.
         """
         # Build cache key from messages + template kwargs, key order included: a template writes it
-        key_parts = [json.dumps(messages, ensure_ascii=False)]
+        key_parts = [json.dumps(compact(messages), ensure_ascii=False)]
         if enable_thinking is not None:
             key_parts.append(f"thinking={enable_thinking}")
         if num_audios > 0:
@@ -929,6 +940,8 @@ class PromptMixin:
                     extra,
                     num_audios=num_audios,
                 )
+            except TemplateRefusalError:
+                raise
             except (ValueError, AttributeError) as e:
                 # Some omni processors (e.g. NVIDIA Nemotron-Omni) ship no chat template on the PROCESSOR, it lives
                 # on the tokenizer

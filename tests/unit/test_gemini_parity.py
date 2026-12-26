@@ -234,7 +234,7 @@ def test_models_embedding_methods_limits_and_paging(client, monkeypatch):
                     "max_tokens": 1024,
                     "default_parameters": {"temperature": 0.7, "top_p": 0.9},
                 },
-                {"id": "emb-1", "model_type": "embedding", "context_length": 512},
+                {"id": "emb-1", "yunshu": {"kind": "embedding"}, "context_length": 512},
                 {"id": "chat-2"},
             ]
         }

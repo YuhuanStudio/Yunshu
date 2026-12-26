@@ -110,7 +110,7 @@ async def case_llm_embed(eng) -> dict:
 CASES = {
     "tts": ("Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16", "TTS", case_tts),
     "asr": ("Qwen3-ASR-1.7B-bf16", "ASR", case_asr),
-    "image": ("Z-Image-Turbo-MLX-4bit", "IMAGE_GEN", case_image),
+    "image": ("Z-Image-Turbo-mflux-4bit", "IMAGE_GEN", case_image),
     "vl_embed": ("Qwen3-VL-Embedding-2B-4bit", "EMBEDDING", case_embed),
     "vl_rerank": ("Qwen3-VL-Reranker-2B-4bit", "RERANKER", case_rerank),
     "gemma_embed": ("embeddinggemma-2-4bit", "EMBEDDING", case_embed),

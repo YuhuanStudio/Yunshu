@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from yunshu_engine.sse_frames import SSEFramer
 from yunshu_engine.version import yunshu_version
 
+from ..large_body import LargeBodyRoute
 from ..streaming import abandon_on_disconnect, fold_unless_disconnected
 from ..wire.errors import public_failure
 from ..wire.fold import canonical, parse_arguments
@@ -35,7 +36,7 @@ from .chat import chat_round
 if TYPE_CHECKING:
     from ..registry import EngineRegistry
 
-router = APIRouter(prefix="/api", tags=["ollama"])
+router = APIRouter(prefix="/api", tags=["ollama"], route_class=LargeBodyRoute)
 
 _NS = 1_000_000_000
 
@@ -824,7 +825,7 @@ async def ps(request: Request):
     for m in await _list_models(request):
         if loaded is not None and m["id"] not in loaded:
             continue
-        if m.get("loaded") is False or m.get("state") == "not-loaded":
+        if (m.get("yunshu") or {}).get("state", {}).get("loaded") is False:
             continue
         mid = m["id"]
         details, size = _card_details(m)

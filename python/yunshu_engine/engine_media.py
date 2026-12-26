@@ -7,7 +7,6 @@ Moved verbatim from engine.py (ARCH s12, no behaviour change). Engine inherits M
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import contextvars
 import logging
@@ -19,6 +18,8 @@ import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+
+from yunshu_common.big_text import decode_base64
 
 from . import engagement, fallbacks, netguard, settings
 from .arch import registry
@@ -292,7 +293,7 @@ class MediaMixin:
             # MB-size base64 decode + write blocks event loop;
             # move to executor.
             try:
-                tmp.write(base64.b64decode(data))
+                tmp.write(decode_base64(data))
                 tmp.close()
             except Exception:
                 tmp.close()
@@ -322,7 +323,7 @@ class MediaMixin:
         def _sync_decode_write() -> None:
             # offload sync I/O off the event loop.
             try:
-                tmp.write(base64.b64decode(data))
+                tmp.write(decode_base64(data))
                 tmp.close()
             except Exception:
                 tmp.close()
@@ -700,7 +701,7 @@ class MediaMixin:
         def _sync_decode_write() -> None:
             # offload sync decode+write off the event loop.
             try:
-                tmp.write(base64.b64decode(data))
+                tmp.write(decode_base64(data))
                 tmp.close()
             except Exception:
                 tmp.close()

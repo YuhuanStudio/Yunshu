@@ -77,7 +77,7 @@ def is_console_path(path: str, method: str = "GET") -> bool:
 
 ADMIN_KEY_MESSAGE = (
     "An admin API key exists, so keys, settings, CORS and model registration ask for it on this Mac too. "
-    "Send it as a bearer token (the console asks for it); `yunshu keys create NAME --scope admin` makes a new one."
+    "Send it as a bearer token (the console asks for it); `yunshu keys create console --scope admin` makes a new one."
 )
 
 

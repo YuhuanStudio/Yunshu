@@ -47,6 +47,15 @@ request against the key's quotas, and so is each turn of a transcription session
 
 **Once an admin key exists**, writes that decide who may call the engine and what it runs ask for it on this Mac too: keys, settings, CORS origins, model registration and downloads. The console asks once per tab. `yunshu keys` and `yunshu config` write the files directly and need nothing, so a lost key is not a lockout. Without an admin key, the person at this Mac does these writes freely.
 
+### Getting an admin key into the console
+
+When the console needs an admin key it shows the command for the server it talks to (that install's own path, its
+state directory when it is not `~/.yunshu`), with a copy button, and the engine's address. Run it on the Mac with the
+server: `yunshu keys create console --scope admin --copy`. Only the key is printed on stdout; the console also takes
+the `ysk-...` key out of pasted text. A refusal says why (unknown key, no admin scope, too many tries, another origin,
+an engine without any key, which takes such requests only from its own Mac). The console process checks a key against
+the engine it follows, so a key is good for that engine only.
+
 ### What a key can see and spend
 
 - `tokens_per_day` is held while a request runs: chat, completions, Responses and Messages reserve their `max_tokens`
@@ -58,7 +67,8 @@ request against the key's quotas, and so is each turn of a transcription session
   research task and `/tavily/logs` rows belong to the calling key, and the MCP client's server and tool names
   (`/v1/mcp/client/tools`, the detail of `/mcp/client/status`) are admin-only.
 - `/debug/*` accepts the static token or an admin-scope key. Console reads (history, requests, logs and the engine proxy)
-  need the token, an admin-scope key, or the local operator (a loopback caller); an infer-only key gets `403`.
+  need the token, an admin-scope key of the engine the console follows, or the local operator (a loopback caller); an
+  infer-only key gets `403`. On an engine with no key or token, the network may read them, except the request history.
 - The Files store refuses an upload that would take the disk under the cache free-space reserve
   (`YUNSHU_CACHE_RESERVE_PCT` / `YUNSHU_CACHE_RESERVE_GB`) with `507 insufficient_storage` (with the space still needed).
 

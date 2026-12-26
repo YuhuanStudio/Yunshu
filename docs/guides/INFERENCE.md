@@ -175,11 +175,20 @@ grid and a hit equals a cold run at those cuts. Cold outputs may differ from
 0.1.5 within the accuracy gate (n=240: 132 vs 131 correct). Related settings:
 `YUNSHU_PREFILL_MATMUL`, `YUNSHU_PREFILL_GDN`, `YUNSHU_PREFILL_ATTENTION`.
 
+**MLX's int8 activation path** (`YUNSHU_MLX_INT8_QMM`, off by default, lossy) reaches only prefill that runs MLX's
+quantized matmul, such as Qwen4's. **Qwen3.5 / Qwen3.8 (27B, 9B, 2B, 35B) are not affected**: their prompt
+projections run on Yunshu's NAX kernel, and with the setting on a log line says so at load. Stock mlx-vlm leaves MLX's
+default (int8 on) and so reads a cold prompt of these models faster, by the approximation: 7,500 tokens on an M5 Max,
+27B 5.8 s with int8 against 6.8 s without (ours 6.9 s), 9B 1.6 s against 2.0 s (ours 2.0 s). Wiring the setting to
+these models was measured and left out: prompts 8 to 12% faster on the 27B, decode at about half the speed
+(measured 2026-12-26 with the CPU busy).
+
 Idle keep-warm: after a request a 1 Hz heartbeat (a tiny matmul touching no model array) keeps
-Metal keeping the weights resident for up to 30 s. Without it Metal stops keeping the weights
+Metal keeping the weights resident: for 30 s, and for as long after that as the Mac has room (no memory pressure, no swap
+growth, the memory kept for macOS really free). Without it Metal stops keeping the weights
 resident after about 2 s and the next request re-pins them (measured 2026-12-16: a follow-up after
 1 s+ idle costs 0.40 s TTFT without the raised wired-memory limit, 0.066 s with it). The raised
-limit is held by generation — every model generates under it and the idle trim gives it back; the
+limit is held by generation — every model generates under it, and it is given back when the Mac lacks room; the
 heartbeat never raises it, because a request arriving inside the raise would wait for admission
 (100-260 ms measured, 2026-12-16). SSD restore reads checkpoints with MLX's native safetensors
 reader.

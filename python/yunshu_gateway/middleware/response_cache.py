@@ -14,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ..x_yunshu import CACHE_STORE_HEADER, cache_store_off
-from .body import ClientDisconnected, read_body
+from .body import ClientDisconnected, outline_of, read_body
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,8 @@ class ResponseCacheMiddleware:
         except ClientDisconnected:
             return
         try:
-            body_json = json.loads(body)
+            outline = outline_of(scope, body)
+            body_json = outline.light()
             stream = body_json.get("stream", False)
             if stream:
                 # Must provide the cached body back to downstream via a
@@ -85,14 +86,14 @@ class ResponseCacheMiddleware:
             # or deletion, store edits), and a HIT would skip the route's validation.
             # Scan the decoded form too: a JSON escape (u005f for "_") hides a key from a raw byte scan.
             _decoded = json.dumps(body_json, ensure_ascii=False).encode("utf-8")
-            if any(m in body or m in _decoded for m in _STATEFUL_MARKERS):
+            if any(m in outline.skeleton or m in _decoded for m in _STATEFUL_MARKERS):
                 await self.app(scope, receive, send)
                 return
             # The engine generation (which loaded model instance serves the request) is
             # part of the key so an unload / reload / swap never serves old output.
             # The endpoint too: one body can be valid for both Chat and Completions
             # (each ignores the other's fields) and they return different shapes.
-            cache_key = hashlib.sha256(
+            named = (
                 _auth.encode("utf-8")
                 + b"\x00"
                 + request.url.path.encode("utf-8")
@@ -100,7 +101,13 @@ class ResponseCacheMiddleware:
                 + str(request.app.state.registry.generation()).encode("utf-8")
                 + b"\x00"
                 + body
-            ).hexdigest()
+            )
+            digest = (
+                await asyncio.to_thread(hashlib.sha256, named)
+                if len(named) > 1 << 20
+                else hashlib.sha256(named)
+            )
+            cache_key = digest.hexdigest()
 
             # Skip caching for non-deterministic sampling (temperature > 0, no seed)
             temperature = body_json.get("temperature", 1.0)

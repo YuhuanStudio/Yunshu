@@ -22,14 +22,14 @@ description: OpenAI 風格的本機圖像生成、編輯與變體端點，以及
 | 參數 | 型別 | 必填 | 說明 | 狀態 |
 | --- | --- | --- | --- | --- |
 | `prompt` | string | 是 | 提示詞，不可為空白。 | 支援 |
-| `model` | string | 否 | 圖像模型 id，預設 `Z-Image-Turbo-MLX-4bit`。若與已載入的圖像模型都不相符、但剛好只載入了一個圖像模型，就使用那一個。 | 支援 |
+| `model` | string | 否 | 圖像模型 id，預設 `Z-Image-Turbo-mflux-4bit`。若與已載入的圖像模型都不相符、但剛好只載入了一個圖像模型，就使用那一個。 | 支援 |
 | `n` | integer | 否 | 1 到 10，預設 1。圖片依序逐張生成。 | 支援 |
 | `size` | string | 否 | `WIDTHxHEIGHT`，預設 `1024x1024`。兩邊都必須介於 64 到 2048，且為 64 的倍數。 | 支援 |
 | `response_format` | string | 否 | `b64_json`（預設）或 `url`。 | 支援 |
 | `num_inference_steps` | integer | 否 | 1 到 100，預設 4（針對 Turbo 模型調整）。 | 擴充 |
 | `seed` | integer | 否 | 第 `i` 張使用 `seed + i`。未提供 seed 時，每張圖各自使用新的隨機 seed。 | 擴充 |
 | `control_image` | string | 否 | 作為控制訊號的 base64 圖片（可帶 `data:` URL 前綴）。 | 擴充 |
-| `control_scale` | number | 否 | 0 到 2，預設 0.8。僅在有 `control_image` 時使用。 | 擴充 |
+| `control_scale` | number | 否 | 0 到 2；不設時用模型自己的值（Z-Image 0.9，Qwen-Image 0.8）。僅在有 `control_image` 時使用。 | 擴充 |
 | `preview_interval` | integer | 否 | 僅串流路由：每 N 步輸出一張解碼後的預覽（0 表示關閉）。 | 擴充 |
 | `quality`、`style`、`background`、`output_format`、`moderation` | | 否 | 不在結構內的 OpenAI 欄位，會被忽略。 | 接受但忽略 |
 
@@ -73,8 +73,10 @@ description: OpenAI 風格的本機圖像生成、編輯與變體端點，以及
 | `size` | string | 否 | 同圖像生成。 | 支援 |
 | `response_format` | string | 否 | `b64_json`（預設）或 `url`（data URI，不含 `b64_json`）。 | 支援 |
 | `num_inference_steps`、`seed` | | 否 | 同圖像生成。 | 擴充 |
-| `denoise_strength` | number | 否 | 0 到 1。決定結果可偏離來源圖多遠：編輯預設 0.8，變體預設 0.45。 | 擴充 |
+| `denoise_strength` | number | 否 | 0 到 1，也接受 `strength`。結果可偏離來源圖多遠：編輯預設 0.6（Qwen-Image 依指令編輯，未指定時保留來源圖），變體預設 0.45。 | 擴充 |
 | `mask` | file 或 base64 字串 | 否 | 僅限 edits。與 `image` 同尺寸的 PNG，透明區域依 prompt 重畫，其餘保留。不支援 inpaint 的模型回 `400`。 | 支援 |
+
+這些路由不讀的欄位會回 `400` 並指出欄位名稱。
 
 沒有 `mask` 的 edits 是圖生圖：以原圖為起點，`denoise_strength` 決定結果可以偏離多少。有 `mask` 時只改透明區域（`denoise_strength` 預設 1）。不使用 guidance 的模型收到 `negative_prompt` 或 `guidance_scale` 回 `400`。
 
@@ -119,7 +121,7 @@ description: OpenAI 風格的本機圖像生成、編輯與變體端點，以及
 ```bash
 curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
-  -d '{"model": "Z-Image-Turbo-MLX-4bit", "prompt": "a red bicycle in the rain", "size": "1024x1024", "seed": 7}' \
+  -d '{"model": "Z-Image-Turbo-mflux-4bit", "prompt": "a red bicycle in the rain", "size": "1024x1024", "seed": 7}' \
   | python3 -c "import sys,json,base64; open('out.png','wb').write(base64.b64decode(json.load(sys.stdin)['data'][0]['b64_json']))"
 
 curl http://localhost:8000/v1/images/edits \
@@ -140,7 +142,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
 img = client.images.generate(
-    model="Z-Image-Turbo-MLX-4bit",
+    model="Z-Image-Turbo-mflux-4bit",
     prompt="a red bicycle in the rain",
     size="1024x1024",
     response_format="b64_json",
@@ -150,7 +152,7 @@ with open("out.png", "wb") as f:
 
 with open("out.png", "rb") as f:
     edited = client.images.edit(
-        model="Z-Image-Turbo-MLX-4bit",
+        model="Z-Image-Turbo-mflux-4bit",
         image=f,
         prompt="make it night",
         response_format="b64_json",
@@ -167,7 +169,7 @@ import fs from "node:fs";
 const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "not-needed" });
 
 const img = await client.images.generate({
-  model: "Z-Image-Turbo-MLX-4bit",
+  model: "Z-Image-Turbo-mflux-4bit",
   prompt: "a red bicycle in the rain",
   size: "1024x1024",
   response_format: "b64_json",

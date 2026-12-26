@@ -22,14 +22,14 @@ Authentication is only enforced when `YUNSHU_AUTH_TOKEN` is set. Image generatio
 | Parameter | Type | Required | Description | Status |
 | --- | --- | --- | --- | --- |
 | `prompt` | string | yes | Text prompt. Must not be blank. | supported |
-| `model` | string | no | Image model id. Default `Z-Image-Turbo-MLX-4bit`. If it does not match a loaded image model but exactly one image model is loaded, that one is used. | supported |
+| `model` | string | no | Image model id. Default `Z-Image-Turbo-mflux-4bit`. If it does not match a loaded image model but exactly one image model is loaded, that one is used. | supported |
 | `n` | integer | no | 1 to 10, default 1. Images are generated one after another. | supported |
 | `size` | string | no | `WIDTHxHEIGHT`, default `1024x1024`. Both sides must be between 64 and 2048 and multiples of 64. | supported |
 | `response_format` | string | no | `b64_json` (default) or `url`. | supported |
 | `num_inference_steps` | integer | no | 1 to 100, default 4 (tuned for Turbo models). | extension |
 | `seed` | integer | no | Image `i` uses `seed + i`. Without a seed each image gets a fresh random seed. | extension |
 | `control_image` | string | no | Base64 image (a `data:` URL prefix is allowed) used as a control signal. | extension |
-| `control_scale` | number | no | 0 to 2, default 0.8. Only used with `control_image`. | extension |
+| `control_scale` | number | no | 0 to 2; unset, the model's own (Z-Image 0.9, Qwen-Image 0.8). Only used with `control_image`. | extension |
 | `preview_interval` | integer | no | Streaming route only: emit a decoded preview every N steps (0 = off). | extension |
 | `quality`, `style`, `background`, `output_format`, `moderation` | | no | OpenAI fields that are not part of the schema; ignored. | accepted and ignored |
 
@@ -73,8 +73,10 @@ The streaming route produces a single image; `n` and `control_image` are not use
 | `size` | string | no | As for generations. | supported |
 | `response_format` | string | no | `b64_json` (default) or `url` (a data URI, without `b64_json`). | supported |
 | `num_inference_steps`, `seed` | | no | As for generations. | extension |
-| `denoise_strength` | number | no | 0 to 1. How much of the source is re-denoised: default 0.8 for edits, 0.45 for variations. | extension |
+| `denoise_strength` | number | no | 0 to 1, also read as `strength`. How far the result moves from the source: edits default 0.6 (Qwen-Image edits by instruction and keeps the source unless asked), variations 0.45. | extension |
 | `mask` | file or base64 string | no | Edits only. A PNG the size of `image` whose transparent areas are painted anew from the prompt; the rest is kept. Models that cannot inpaint answer `400`. | supported |
+
+A field these routes do not read is a `400` that names it.
 
 Edits without a `mask` are image-to-image: the source image is the starting point and `denoise_strength` sets how far the result may move away from it. With a `mask`, only its transparent areas change (`denoise_strength` defaults to 1). `negative_prompt` and `guidance_scale` answer `400` on a model that runs without guidance.
 
@@ -119,7 +121,7 @@ Engine selection: a loaded OCR-type model (for example a GLM-OCR checkpoint) is 
 ```bash
 curl http://localhost:8000/v1/images/generations \
   -H "Content-Type: application/json" \
-  -d '{"model": "Z-Image-Turbo-MLX-4bit", "prompt": "a red bicycle in the rain", "size": "1024x1024", "seed": 7}' \
+  -d '{"model": "Z-Image-Turbo-mflux-4bit", "prompt": "a red bicycle in the rain", "size": "1024x1024", "seed": 7}' \
   | python3 -c "import sys,json,base64; open('out.png','wb').write(base64.b64decode(json.load(sys.stdin)['data'][0]['b64_json']))"
 
 curl http://localhost:8000/v1/images/edits \
@@ -140,7 +142,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed")
 
 img = client.images.generate(
-    model="Z-Image-Turbo-MLX-4bit",
+    model="Z-Image-Turbo-mflux-4bit",
     prompt="a red bicycle in the rain",
     size="1024x1024",
     response_format="b64_json",
@@ -150,7 +152,7 @@ with open("out.png", "wb") as f:
 
 with open("out.png", "rb") as f:
     edited = client.images.edit(
-        model="Z-Image-Turbo-MLX-4bit",
+        model="Z-Image-Turbo-mflux-4bit",
         image=f,
         prompt="make it night",
         response_format="b64_json",
@@ -167,7 +169,7 @@ import fs from "node:fs";
 const client = new OpenAI({ baseURL: "http://localhost:8000/v1", apiKey: "not-needed" });
 
 const img = await client.images.generate({
-  model: "Z-Image-Turbo-MLX-4bit",
+  model: "Z-Image-Turbo-mflux-4bit",
   prompt: "a red bicycle in the rain",
   size: "1024x1024",
   response_format: "b64_json",

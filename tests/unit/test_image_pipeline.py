@@ -77,7 +77,7 @@ class TestRegistry:
     def test_zimage_turbo_registered(self):
         from yunshu_engine.image_pipeline import get_pipeline_info
 
-        info = get_pipeline_info("z-image-turbo-mlx-4bit")
+        info = get_pipeline_info("z-image-turbo-mflux-4bit")
         assert info is not None
         assert "text2img" in info.supported_features
         assert "inpaint" in info.supported_features
@@ -101,7 +101,7 @@ class TestDetectPipelineType:
         from yunshu_engine.image_pipeline import PipelineType, detect_pipeline_type
 
         assert (
-            detect_pipeline_type("/models/Z-Image-Turbo-MLX-4bit")
+            detect_pipeline_type("/models/Z-Image-Turbo-mflux-4bit")
             == PipelineType.Z_IMAGE
         )
 
@@ -156,8 +156,8 @@ class TestGetPipelineInfoForPath:
     def test_known_path(self):
         from yunshu_engine.image_pipeline import get_pipeline_info_for_path
 
-        info = get_pipeline_info_for_path("/models/Z-Image-Turbo-MLX-4bit")
-        assert info.name == "Z-Image-Turbo-MLX-4bit"
+        info = get_pipeline_info_for_path("/models/Z-Image-Turbo-mflux-4bit")
+        assert info.name == "Z-Image-Turbo-mflux-4bit"
 
     def test_unknown_path_fallback(self):
         from yunshu_engine.image_pipeline import get_pipeline_info_for_path
@@ -171,7 +171,7 @@ class TestCreatePipeline:
         from yunshu_engine.image_engine import ImageGenEngine
         from yunshu_engine.image_pipeline import create_pipeline_for_path
 
-        pipeline = create_pipeline_for_path("/models/Z-Image-Turbo-MLX-4bit")
+        pipeline = create_pipeline_for_path("/models/Z-Image-Turbo-mflux-4bit")
         assert isinstance(pipeline, ImageGenEngine)
 
     def test_create_flux_fallback(self):

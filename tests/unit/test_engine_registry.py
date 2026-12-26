@@ -59,6 +59,8 @@ class FakeManager:
     async def get_engine(self, model_id):
         return self.entries[model_id].engine
 
+    _replacement = ModelManager._replacement
+
     def resolve_model_id(self, model_id):
         # the real rule (exact, case, provider prefix, aliases) over these entries
         self._entries = self.entries

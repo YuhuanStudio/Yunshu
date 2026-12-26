@@ -271,6 +271,7 @@ def _auth(c: Ctx):
 
 @check(
     "api_keys",
+    "GET /v1/yunshu/key-help",
     "GET /v1/yunshu/keys",
     "POST /v1/yunshu/keys",
     "PATCH /v1/yunshu/keys/{key_id}",
@@ -280,6 +281,11 @@ def _auth(c: Ctx):
     served=True,
 )
 def _api_keys(c: Ctx):
+    h = c.http.get("/v1/yunshu/key-help")
+    expect(
+        h.status_code == 200 and "keys create" in h.json().get("command", ""),
+        f"key-help {h.status_code} {h.text[:120]}",
+    )
     r = c.req(
         "POST",
         "/v1/yunshu/keys",
@@ -1249,8 +1255,18 @@ def _gemini_generate(c: Ctx):
 # ── models ───────────────────────────────────────────────────────────────────────────────
 
 
-@check("models", "GET /v1/models", "GET /v1/models/{model_id:path}", served=True)
+@check(
+    "models",
+    "GET /v1/models",
+    "GET /v1/models/{model_id:path}",
+    "GET /model/info",
+    "GET /v1/model/info",
+    served=True,
+)
 def _models(c: Ctx):
+    for path in ("/model/info", "/v1/model/info"):
+        rows = c.req("GET", path).json()["data"]
+        expect(rows and rows[0]["model_info"].get("mode"), f"{path}: {str(rows)[:120]}")
     ml = c.oa.models.list()
     expect(ml.data and ml.data[0].id, "openai models.list empty")
     m = c.oa.models.retrieve(ml.data[0].id)

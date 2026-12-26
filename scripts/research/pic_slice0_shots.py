@@ -186,6 +186,43 @@ def main(argv=None) -> int:
             "/v1/images/generations",
             {"prompt": room, **common},
         )
+        ask(
+            client,
+            "8-2048",
+            "/v1/images/generations",
+            {
+                "prompt": fox,
+                "size": "2048x2048",
+                "num_inference_steps": STEPS,
+                "seed": SEED,
+            },
+        )
+        t0 = time.monotonic()
+        events = 0
+        with client.stream(
+            "POST",
+            "/v1/images/generations/stream",
+            json={
+                "prompt": fox,
+                "size": "1024x1024",
+                "num_inference_steps": STEPS,
+                "seed": SEED,
+                "preview_interval": 2,
+            },
+        ) as r:
+            # a preview is one SSE line of over 1 MiB, more than iter_lines takes
+            text = "".join(r.iter_text())
+            events = text.count("data: {")
+            ended = text.rstrip().endswith("data: [DONE]")
+        row = {
+            "shot": "9-stream",
+            "status": r.status_code,
+            "events": events,
+            "done": ended,
+            "s": round(time.monotonic() - t0, 2),
+        }
+        log.append(row)
+        print(row, flush=True)
     same = (out / "5-lora-off.png").read_bytes() == (
         out / "7-after-error.png"
     ).read_bytes()

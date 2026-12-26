@@ -299,6 +299,9 @@ def _detect_model_type(model_path: str) -> ModelType:
         if "depth_anything" in _model_name or "depth_anything" in _config_str:
             return ModelType.ENCODER
 
+    if kind := engine_kind.audio_kind_from_config(model_type, config, name_lower):
+        return ModelType[kind]
+
     # Image gen: known diffusion model types
     if engine_kind.is_diffusion_type(model_type):
         return ModelType.IMAGE_GEN
@@ -447,6 +450,7 @@ class _RoomWait:
     since: float = 0.0
     ours: bool = True  # our own work holds the room (else: other programs)
     memory: bool = False  # memory is missing (else: a slot or the models' budget)
+    began: bool = False  # it has looked for room once
     released: bool = False  # our caches were asked once
     gave_up_on_others: bool = False
     hold: Any = None  # PRESENCE.hold while an interactive request waits for memory
@@ -645,6 +649,12 @@ async def instantiate_engine(
             else "an encoder that does not generate text (a masked language model or an RL agent's encoder)"
         )
         raise RuntimeError(f"'{model_path}' is {what}.")
+    from .model_offer import REASONS, reason_left_out
+
+    # positively not a model (used by name as a part of another): say so instead of failing inside a loader
+    why = reason_left_out(model_path, model_type.name) if model_type else None
+    if why in ("part", "weights_only", "former_packing"):
+        raise RuntimeError(f"'{model_path}' cannot answer requests: {REASONS[why]}.")
     if model_type == ModelType.STS:
         raise RuntimeError(
             f"'{model_path}' is a {model_type.name.lower()} model; speech-to-speech is "
@@ -715,6 +725,9 @@ class ModelManager:
             "slot_evictions": 0,
         }
         self._shutting_down = False
+        self._loads: dict[
+            str, Any
+        ] = {}  # model_id -> the lease of its load while its files are read
         # Maintenance pause: {"reason", "since", "retry_after_s", "reload"} while set (pause_serving / resume_serving)
         self._paused: dict | None = None
         #: inference requests the gateway holds until the pause ends (``pause_serving(wait_s=)``)
@@ -792,7 +805,7 @@ class ModelManager:
     def set_pinned(self, model_id: str, pinned: bool = True) -> bool:
         """Pin (or unpin) a registered model: a pinned model is never chosen for eviction. False when unknown."""
         with self._sync_lock:
-            entry = self._entries.get(model_id)
+            entry = self._entries.get(self._current_name(model_id))
             if entry is None:
                 return False
             entry.is_pinned = pinned
@@ -857,6 +870,7 @@ class ModelManager:
     @contextlib.asynccontextmanager
     async def lease(self, model_id: str, engine_config: EngineConfig | None = None):
         """Hold a model loaded from acquire to release (unload/TTL/eviction skip it)."""
+        model_id = self._current_name(model_id)
         engine = await self._get_engine(model_id, engine_config)
         entry = self._entries[model_id]
         entry.leases += 1
@@ -871,6 +885,7 @@ class ModelManager:
         engine_config: EngineConfig | None = None,
     ) -> Any:
         """Hand out the engine; inside a LeaseScope the request also holds a lease."""
+        model_id = self._current_name(model_id)
         info = current_request_info.get()
         marks = getattr(info, "latency_marks", None)
         if marks is not None:
@@ -912,6 +927,8 @@ class ModelManager:
         if entry is None or not (entry.is_loading or self._room_waiters[model_id]):
             return False
         self._cancelled_loads.add(model_id)
+        if (load := self._loads.get(model_id)) is not None:
+            load.given_up.set()
         return True
 
     async def _get_engine(
@@ -921,6 +938,7 @@ class ModelManager:
     ) -> Any:
         """The model's engine, loaded if necessary. A load that finds no room waits for it instead of failing: the
         model that holds it may be in the middle of a request."""
+        model_id = self._current_name(model_id)
         wait = _RoomWait()
         try:
             while True:
@@ -1110,11 +1128,13 @@ class ModelManager:
                     gpu_work(),
                 ):
                     load.more_room = functools.partial(self._more_room, entry)
+                    self._loads[model_id] = load
                     try:
                         engine = await self._create_and_load_engine(
                             entry, engine_config
                         )
                     finally:
+                        self._loads.pop(model_id, None)
                         entry.first_bytes = load.first or entry.first_bytes
 
                 if model_id in self._cancelled_loads:
@@ -1559,6 +1579,10 @@ class ModelManager:
         needed = entry.estimated_bytes + self._kv_reserve_bytes(entry)
         self._refuse_what_never_fits(entry, needed)
         wait.ours, wait.memory = True, False
+        if not wait.began:
+            # how a model is served may be chosen by what is free while it loads (its n-gram table, a draft head), and stays so
+            wait.began = True
+            self._ledger.let_weights_go()
         background = background_now()
         if background and PRESENCE.interactive_present():
             return "an interactive request is served"
@@ -1587,6 +1611,11 @@ class ModelManager:
         victims = order[:take]
         freed = sum(e.estimated_bytes for e in victims)
         short = self._ledger.load_shortfall(entry.estimated_bytes - freed)
+        if short > 0 and self._ledger.let_weights_go():
+            wait.memory = (
+                True  # what is still wired is in no reading: no model goes before it is
+            )
+            return "the idle models are being released"
         if short > 0 and not wait.released and self._ledger.evictable_bytes() > 0:
             wait.released = True  # once per wait: looking again must not empty the prefix cache entry by entry
             await self._ledger.areclaim(short)
@@ -2296,6 +2325,8 @@ class ModelManager:
 
     def resolve_model_id(self, model_id: str) -> str | None:
         """Resolve a model ID with case-insensitive + prefix stripping fallback."""
+        if replacement := self._replacement(model_id):
+            return replacement
         if model_id in self._entries:
             return model_id
 
@@ -2313,6 +2344,27 @@ class ModelManager:
                     return mid
 
         return self._resolve_alias(model_id)
+
+    def _current_name(self, model_id: str) -> str:
+        """The name to load for one that was stored earlier (a pin, a reload after a pause, a setting)."""
+        return self._replacement(model_id) or model_id
+
+    def _replacement(self, model_id: str) -> str | None:
+        """The registered folder that stands for a former packing's name, so that a saved setting keeps working."""
+        from .model_offer import REPLACED, packed_by_yunshu
+
+        new = REPLACED.get(model_id.rsplit("/", 1)[-1].lower())
+        if new is None or new not in self._entries:
+            return None
+        old = next(
+            (
+                e
+                for m, e in self._entries.items()
+                if m.lower() == model_id.rsplit("/", 1)[-1].lower()
+            ),
+            None,
+        )
+        return None if old is not None and not packed_by_yunshu(old.model_path) else new
 
     def _resolve_alias(self, model_id: str) -> str | None:
         """``YUNSHU_MODEL_ALIASES``: agents ask for names like ``claude-sonnet-4-5``, ``opus`` or
@@ -2434,6 +2486,8 @@ class ModelManager:
         """
         # No new load starts from here, whether or not a model is resident yet
         self._shutting_down = True
+        for load in self._loads.values():
+            load.given_up.set()
         self._ledger.unload_idle_models = lambda missing, least: None
         # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):

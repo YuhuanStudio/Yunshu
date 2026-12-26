@@ -6,8 +6,6 @@ from __future__ import annotations
 import contextlib
 import json
 
-import pytest
-
 from yunshu_engine.reasoning_parser import get_reasoning_parser
 from yunshu_engine.tool_format import fallback_formats, parse_tool_output
 
@@ -93,24 +91,3 @@ def test_tool_call_multiple_calls_in_one_reply():
 
 
 # ── verify_image_lora_remap ──
-
-
-@pytest.mark.parametrize(
-    ("key", "want"),
-    [
-        (
-            "diffusion_model.layers.3.attention.to_out.0",
-            "layers.3.attention.to_out",
-        ),
-        ("layers.0.adaLN_modulation.0", "layers.0.adaLN_modulation"),
-        ("diffusion_model.layers.1.attention.to_q", "layers.1.attention.to_q"),
-    ],
-)
-def test_image_lora_remap_collapses_the_sequential_index_of_flat_linears(key, want):
-    from yunshu_engine.image_engine import ImageGenEngine
-
-    got = ImageGenEngine._zimage_lora_key_remap(key)
-    assert got == want
-    assert not (got.endswith(".0") and ("to_out" in got or "adaLN" in got)), (
-        "a trailing .0 is read as a list index and the projection is silently skipped"
-    )

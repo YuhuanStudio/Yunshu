@@ -8,12 +8,12 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import gc
-import time
 import weakref
 
 import pytest
 
 from tests.support.cpu_models import qwen_vocab_gguf
+from tests.support.still_alive import alive_ids, alive_text, soon_gone
 from tests.unit.test_cpu_gateway_hybrid_e2e import (  # noqa: F401
     WARM,
     model_dir,
@@ -117,73 +117,6 @@ def test_whether_the_client_left_is_still_known_afterwards(leave):
 # ── the whole gateway ──────────────────────────────────────────────────────────────────────
 
 
-def _alive_ids(ids: list[int]) -> list[str]:
-    """What still holds these token ids in a row, as a list, tuple, array.array or numpy array (an mx.array is not looked into)."""
-    import array
-
-    import numpy as np
-
-    first, n = ids[0], len(ids)
-
-    def holds(o) -> bool:
-        kind = type(o)
-        if kind is np.ndarray:
-            if o.ndim != 1 or o.dtype.kind not in "iu" or len(o) < n:
-                return False
-            starts = np.flatnonzero(o[: len(o) - n + 1] == first)
-            return any(o[k : k + n].tolist() == ids for k in starts)
-        if kind is array.array:
-            if o.typecode in "fdu":
-                return False
-        elif kind not in (list, tuple):
-            return False
-        if len(o) < n or type(o[0]) is not int or type(o[-1]) is not int:
-            return False
-        k = -1
-        try:
-            while True:
-                k = o.index(first, k + 1)
-                if list(o[k : k + n]) == ids:
-                    return True
-        except ValueError:
-            return False
-
-    gc.unfreeze()  # as below
-    gc.collect()
-    found, seen = [], {id(ids)}
-    for o in gc.get_objects():
-        # numbers in an array or a plain tuple are not listed themselves: they are entered from what refers to them
-        for x in (o, *(r for r in gc.get_referents(o) if not gc.is_tracked(r))):
-            if id(x) not in seen and holds(x):
-                seen.add(id(x))
-                found.append(f"{type(o).__name__}: {type(x).__name__} of {len(x)}")
-    return found
-
-
-def _alive_with(mark: str) -> list[str]:
-    """What still holds a string or bytes with ``mark``. The collector does not list a dict that has only strings in it, so
-    those are entered from what refers to them."""
-    gc.unfreeze()  # the engine freezes its long-lived objects (gc_policy): the collector does not list those
-    gc.collect()
-    found, seen, todo = [], set(), [(o, "") for o in gc.get_objects()]
-    while todo:
-        o, by = todo.pop()
-        if isinstance(o, (str, bytes, bytearray)):
-            if (
-                len(o) > len(mark)
-                and (mark if isinstance(o, str) else mark.encode()) in o
-            ):
-                found.append(f"{by}: {type(o).__name__} of {len(o)}")
-        elif id(o) not in seen:
-            seen.add(id(o))
-            todo += [
-                (r, type(o).__name__)
-                for r in gc.get_referents(o)
-                if isinstance(r, (str, bytes, bytearray)) or not gc.is_tracked(r)
-            ]
-    return found
-
-
 @pytest.mark.skipif(qwen_vocab_gguf() is None, reason="no tokenizer to build from")
 @pytest.mark.parametrize("store", [None, "off"])
 @pytest.mark.parametrize("path", ["chat/completions", "messages", "responses"])
@@ -205,7 +138,15 @@ def test_nothing_of_a_finished_request_stays_in_the_server(
         if path == "responses":
             # with the header it need not say that it is not to be stored
             named = {} if store else {"store": False}
-            return {"model": "x", "max_output_tokens": 4, "input": text, **named}
+            tool = {"type": "function", "name": "f", "description": f"{mark} tool"}
+            return {
+                "model": "x",
+                "max_output_tokens": 4,
+                "input": text,
+                "instructions": f"{mark} system",
+                "tools": [tool],
+                **named,
+            }
         return {
             "model": "x",
             "max_tokens": 4,
@@ -213,7 +154,7 @@ def test_nothing_of_a_finished_request_stays_in_the_server(
         }
 
     with serve(model_dir, **WARM) as (client, engine):
-        text = "word and more " * 100
+        text = "word and more " * 20
         # numbers that no other prompt has in this order
         text += " ".join(str(7919 * k % 9973) for k in range(60))
         for k in range(3):
@@ -226,20 +167,11 @@ def test_nothing_of_a_finished_request_stays_in_the_server(
         assert len(numbers) == 64
         if store is None:
             # an ordinary prompt leaves its ids in the prefix cache and its text in the token-prefix cache, and nowhere else
-            assert _alive_ids(numbers), "the search finds what is there"
+            assert alive_ids(numbers), "the search finds what is there"
             engine._text_prompt_cache.clear()
-        assert _soon_gone(lambda: _alive_with(mark)) == []
+        assert soon_gone(lambda: alive_text(mark)) == []
         if store == "off":
-            assert _soon_gone(lambda: _alive_ids(numbers)) == []
-
-
-def _soon_gone(search) -> list[str]:
-    """The last step of a request may still be ending."""
-    for _ in range(10):
-        if not (left := search()):
-            break
-        time.sleep(0.2)
-    return left
+            assert soon_gone(lambda: alive_ids(numbers)) == []
 
 
 @pytest.mark.parametrize(
@@ -292,11 +224,61 @@ def test_nothing_of_an_opted_out_request_stays_in_the_engine_of_a_real_model(
             for k in range(2):
                 await ask(engine, k, False)
             await asyncio.sleep(0.2)
-            assert _soon_gone(lambda: _alive_with(mark)) == []
-            assert _soon_gone(lambda: _alive_ids(numbers)) == []
+            assert soon_gone(lambda: alive_text(mark)) == []
+            assert soon_gone(lambda: alive_ids(numbers)) == []
             await ask(engine, 2, True)
-            assert _alive_ids(numbers), "the search finds what is there"
+            assert alive_ids(numbers), "the search finds what is there"
         finally:
             await engine.stop()
 
     asyncio.run(main())
+
+
+def test_what_a_request_gave_away_is_emptied_with_it_and_not_before():
+    """A background response runs on after the request that started it: with a dict, and a scope, of its own."""
+    from yunshu_engine.serving.lease_scope import clear_with_request, lease_scope
+
+    first, second = {"instructions": "a"}, {"instructions": "b"}
+    clear_with_request({"no": "request"})  # nothing to wait for
+    with lease_scope() as outer:
+        clear_with_request(first)
+        with lease_scope():
+            clear_with_request(second)
+            assert first and second
+        assert first and not second
+    assert not first and not outer.held
+    with lease_scope() as scope:
+        pass
+    assert scope.closed and not scope.held
+
+
+def test_the_pdfs_of_a_background_response_outlive_its_request(monkeypatch):
+    import base64
+
+    from yunshu_engine.serving.lease_scope import lease_scope
+    from yunshu_gateway.wire.parsers import responses_messages as rm
+
+    read = []
+    monkeypatch.setattr(
+        rm, "_pdf_input_text", lambda name, raw: read.append(name) or "text of it"
+    )
+    data = "data:application/pdf;base64," + base64.b64encode(b"%PDF").decode()
+    block = {"type": "input_file", "filename": "a.pdf", "file_data": data}
+
+    async def main():
+        with lease_scope():
+            await rm.extract_input_files([block])
+
+            async def runner():
+                with lease_scope():
+                    await rm.extract_input_files([block])
+                    await asyncio.sleep(0.05)  # the request has ended by now
+                    return rm.input_file_text(block)
+
+            job = asyncio.create_task(runner())
+            await asyncio.sleep(0)
+        assert not rm._PARSED.get()
+        return await job
+
+    assert asyncio.run(main()) == "text of it"
+    assert read == ["a.pdf"]

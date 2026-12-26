@@ -24,14 +24,13 @@ const settings: Shape<typeof zh> = {
   "search.keyClear": "Remove key",
   "search.keySaved": "Key saved",
   "search.keySet": "A key is set. Enter a new one to replace it.",
-  "search.test": "Test",
+  "search.test": "Test source",
   "search.testing": "Testing…",
   "search.testOk": "{n} results in {ms} ms",
   "search.testFail": "Failed: {error}",
   "search.health": "{rate} success of {n} requests, {ms} ms",
   "search.today": "Today: {n} calls",
   "search.healthNone": "No requests yet",
-  "search.healthError": "last error {error}",
   "search.backoff": "paused for {s} s",
   "search.saveFailed": "The change was not saved.",
   "search.needsKey": "Needs an API key before it can be switched on.",
@@ -78,8 +77,7 @@ const settings: Shape<typeof zh> = {
   "admin.dismiss": "Dismiss",
   "admin.error.network":
     "Could not reach the engine. Check that the server is running.",
-  "admin.error.denied":
-    "An admin token is required. Enter the server's YUNSHU_AUTH_TOKEN under Engine connection.",
+  "admin.error.denied": "An admin key is needed for this.",
   "admin.error.unsupported":
     "This engine version does not support this action.",
   "admin.error.conflict": "This cannot be done in the current state.",

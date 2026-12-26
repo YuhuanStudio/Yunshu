@@ -4,6 +4,7 @@ import json
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,7 +61,14 @@ def test_with_no_auth_a_lan_caller_cannot_move_the_console(monkeypatch, tmp_path
         "yunshu_common.keys.default_path", lambda: tmp_path / "keys.json"
     )
     monkeypatch.setattr(console, "_KEYS", None)
-    app = console.create_app("http://127.0.0.1:8000", poll=False, bind_host="0.0.0.0")
+    # an engine with no auth: it serves its model list to anyone
+    engine = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})),
+        base_url="http://127.0.0.1:1",
+    )
+    app = console.create_app(
+        "http://127.0.0.1:1", client=engine, poll=False, bind_host="0.0.0.0"
+    )
     lan = TestClient(app, client=("192.168.1.9", 5000), base_url="http://192.168.1.2")
     assert lan.post("/v1/yunshu/console/engines", json={"url": None}).status_code == 403
     assert lan.get("/v1/yunshu/console/engines").status_code == 200  # reading stays

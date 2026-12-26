@@ -203,7 +203,7 @@ requests = [
 
 [cell.image_http_png]
 tiers = ["quick", "merge", "release", "nightly", "bringup"]  # nightly stated explicitly (it was the implicit default until 2026-11-17)
-covers = ["route:POST /v1/images/generations", "engine:IMAGE_GEN", "pipeline:z-image-turbo-mlx-4bit"]
+covers = ["route:POST /v1/images/generations", "engine:IMAGE_GEN", "pipeline:z-image-turbo-mflux-4bit"]
 level = "L1"
 kind = "modality"
 target = ["server"]

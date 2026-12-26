@@ -331,6 +331,33 @@ def activation_bytes_per_token(config: dict) -> int:
     return int(tc.get("hidden_size") or 0) * 2 * ACT_EXPANSION
 
 
+def one_pass_share(context: int) -> float:
+    """What one probe pass is raised by until a second: the spread of the whole workspace between passes (99th
+    percentile against the median) over about 5,000 stored probes of five cache sizes was 1 to 15 % at 32,768 context
+    tokens, where it is measured, 12 to 49 % at 60,000 and up to 2 times at 160,000 (review H131, 2026-12-26)."""
+    points = (
+        (32768, 1.15),
+        (65536, 1.5),
+        (160000, 2.0),
+    )  # straight lines between the measured places
+    if context <= points[0][0]:
+        return points[0][1]
+    for (x0, y0), (x1, y1) in zip(points, points[1:], strict=False):
+        if context <= x1:
+            return y0 + (y1 - y0) * (context - x0) / (x1 - x0)
+    return points[-1][1]
+
+
+def unmeasured_workspace(config: dict) -> tuple[int, int]:
+    """``(fixed, per context token)`` bytes a full prefill chunk is taken to need before the model was probed (a load
+    beside running replies measures when idle). Well above what probes read: 2.3 GB fixed and 18 KB per context token
+    on the 27B (hidden 2816) against 3.0 GB and 64 KB here; the config's dense formula reads ten times too little."""
+    text = config.get("text_config") or config
+    hidden = int(text.get("hidden_size") or 0) or 4096
+    heads = int(text.get("num_attention_heads") or 0) or 32
+    return PREFILL_STEP * hidden * 512, PREFILL_STEP * heads * 2
+
+
 def weights_bytes_on_disk(
     model_path: str | Path, resident: float = 0.0, prune: float = 0.0
 ) -> int:
@@ -702,6 +729,13 @@ class HostAdmission:
         host = self.host()
         return self._bounded(None if host is None else host.room(squeeze=True))
 
+    def strained(self, host: HostMemory) -> bool:
+        """macOS reports memory pressure, or swap has grown within the last minute."""
+        return host.level > LEVEL_NORMAL or (
+            self._swap_floor is not None
+            and host.swap_used - self._swap_floor > SWAP_GROWTH_BYTES
+        )
+
     def missing_without_ours(self, need: int) -> int:
         """Bytes of ``need`` that macOS would take from our own idle memory (at most)."""
         host = self.host()
@@ -832,6 +866,9 @@ class HostAdmission:
 
 
 class MemoryGate(HostAdmission):
+    # measured once: the workspace carries a margin (``one_pass_share``)
+    one_pass: bool = False
+
     def __init__(
         self,
         *,
@@ -886,6 +923,13 @@ class MemoryGate(HostAdmission):
         self.workspace = workspace
         # (bytes per context token, from this many context tokens): the family's declared long-context bound of the workspace slope (see chunk_workspace)
         self.workspace_bound: tuple[int, int] | None = None
+        # a load beside running replies: judged on a generous bound until probed (never "prompt too long")
+        self.unmeasured = False
+        self.second_due = False  # one pass applied and the second still to come: a refusal is "later", not "never"
+        self.rev = 0  # counts the measurements applied to this gate
+        self.probe_wanted: threading.Event | None = (
+            None  # set when the bound refuses: probe now
+        )
 
     def estimate(
         self, prompt_tokens: int, max_tokens: int, cached_tokens: int = 0
@@ -990,7 +1034,8 @@ class MemoryGate(HostAdmission):
                 )
             else:
                 scaled = per_ctx * ctx
-            return int(chunk / PREFILL_STEP * (fixed + scaled))
+            total = int(chunk / PREFILL_STEP * (fixed + scaled))
+            return int(total * one_pass_share(ctx)) if self.one_pass else total
         return (
             chunk * self.act_per_token + chunk * max(0, context) * self.attn_heads * 2
         )

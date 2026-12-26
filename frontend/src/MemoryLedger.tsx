@@ -1,3 +1,4 @@
+import { AdminKeyButton } from "./AdminKeyButton";
 import { pairText } from "./pair-text.ts";
 import {
   Gauge,
@@ -407,7 +408,8 @@ export function MemoryLedgerView({
  */
 export function MemoryLedger({ compact = false }: { compact?: boolean }) {
   useLocale();
-  const { data, unsupported, error } = useSignals().ledgerState;
+  const { ledgerState, address } = useSignals();
+  const { data, unsupported, error, denied } = ledgerState;
   if (unsupported)
     return (
       <p
@@ -419,11 +421,14 @@ export function MemoryLedger({ compact = false }: { compact?: boolean }) {
     );
   if (!data)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
-        {error
-          ? t("overview.ledger.error", { error })
-          : t("overview.ledger.loading")}
-      </p>
+      <div>
+        <p role="status" className="text-sm text-muted-foreground">
+          {error
+            ? t("overview.ledger.error", { error })
+            : t("overview.ledger.loading")}
+        </p>
+        {denied && <AdminKeyButton baseUrl={address} />}
+      </div>
     );
   return <MemoryLedgerView data={data} compact={compact} />;
 }

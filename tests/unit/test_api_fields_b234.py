@@ -14,14 +14,14 @@ from yunshu_gateway.wire.parsers.openai_chat import ChatCompletionRequest
 
 def test_image_size_auto_and_unserved_fields():
     assert ImageGenerateRequest(prompt="a", size="auto").size == "1024x1024"
-    for field in ({"stream": True}, {"output_format": "webp"}):
-        with pytest.raises(ValueError):
-            ImageGenerateRequest(prompt="a", **field)
+    # what these do is checked against the engine (test_openai_media_fields)
+    ImageGenerateRequest(prompt="a", stream=True, output_format="webp")
 
 
 def test_speech_and_transcription_stream_fields():
+    assert TTSRequest(model="m", input="x", stream_format="sse").stream_format == "sse"
     with pytest.raises(ValueError):
-        TTSRequest(model="m", input="x", stream_format="sse")
+        TTSRequest(model="m", input="x", stream_format="other")
     body = _transcript_events("你好").body.decode()
     assert '"transcript.text.delta", "delta": "你好"' in body
     assert body.index("delta") < body.index("transcript.text.done")
