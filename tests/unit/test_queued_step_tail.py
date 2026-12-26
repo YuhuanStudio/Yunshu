@@ -17,6 +17,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
 PROMPT = (
@@ -108,7 +109,8 @@ def _run(model: str, max_tokens: int, stop_at: int | None, monkeypatch) -> dict:
         finally:
             await engine.stop()
 
-    asyncio.run(go())
+    with fixed_host(monkeypatch):
+        asyncio.run(go())
     monkeypatch.undo()
     assert seen["stored"], f"no reply cache was stored ({seen['layer']})"
     return {**seen["stored"][-1], "dropped": seen["dropped"], "layer": seen["layer"]}

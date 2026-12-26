@@ -11,6 +11,8 @@ import json
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_lm")
 
@@ -53,8 +55,10 @@ def engine():
     from yunshu_engine.engine import Engine
 
     path = build_qwen3_dir(session_dir("qwen3-text-driver"), vocab_size=151936)
-    eng = Engine(str(path))
-    eng.load()
+    # SPEC-116: load builds the runner and its gate, which reads the host; the tests are about the layer
+    with pytest.MonkeyPatch.context() as mp, fixed_host(mp):
+        eng = Engine(str(path))
+        eng.load()
     return eng
 
 

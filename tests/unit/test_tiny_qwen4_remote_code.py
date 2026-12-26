@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
 
@@ -17,6 +18,14 @@ def _model() -> Path:
     if not (model / "model.safetensors").is_file():
         pytest.skip("tiny/qwen4_moe is not installed")
     return model
+
+
+@pytest.fixture(autouse=True)
+def _fixed_machine(monkeypatch):
+    """SPEC-116: the engine is started and served here, and the runner's gate reads the host. The test is about
+    remote code, not the machine's free memory."""
+    with fixed_host(monkeypatch):
+        yield
 
 
 async def test_text_and_image_load_without_the_checkpoints_code(monkeypatch):

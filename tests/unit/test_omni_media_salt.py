@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
@@ -85,6 +87,14 @@ class _Detok:
         text = "".join(f"<{i}>" for i in self.ids)
         seg, self.off = text[self.off :], len(text)
         return seg
+
+
+@pytest.fixture(autouse=True)
+def _fixed_machine(monkeypatch):
+    """SPEC-116: the engine is built and loaded here, and the load asks the ledger how much room the host has.
+    These tests are about which clip a speech row restores, not the machine's free memory."""
+    with fixed_host(monkeypatch):
+        yield
 
 
 def _setup(monkeypatch, *, cached=True):

@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.support.driver_layers import layer_for
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths as host
 
 mx = pytest.importorskip("mlx.core")
@@ -44,11 +45,14 @@ def engine():
     from yunshu_engine.types import EngineConfig
 
     settings.set_override("YUNSHU_APC_MEMORY_GB", 1.0)
-    eng = Engine(str(MODEL), EngineConfig(prefill_step_size=512))
-    asyncio.run(eng.start())
-    lm_ref = weakref.ref(eng._model.language_model)
-    yield eng
-    asyncio.run(eng.stop())
+    # SPEC-116: the runner's gate reads the host; this test is about the fused head, not the machine.
+    # A module-scoped fixture takes no function-scoped monkeypatch, so it makes its own.
+    with pytest.MonkeyPatch.context() as mp, fixed_host(mp):
+        eng = Engine(str(MODEL), EngineConfig(prefill_step_size=512))
+        asyncio.run(eng.start())
+        lm_ref = weakref.ref(eng._model.language_model)
+        yield eng
+        asyncio.run(eng.stop())
     del eng
     gc.collect()
     if lm_ref() is not None:  # name what keeps the language model alive

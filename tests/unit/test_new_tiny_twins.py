@@ -15,6 +15,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths  # noqa: E402
 
 # twin: (the driver layer it must be served by, whether it takes a picture)
@@ -85,7 +86,9 @@ def test_a_twin_is_served_like_its_full_checkpoint(name, monkeypatch):
         finally:
             await engine.stop()
 
-    asyncio.run(go())
+    # SPEC-116: the runner's gate reads the host; the test is about the twins, not the machine
+    with fixed_host(monkeypatch):
+        asyncio.run(go())
 
 
 @pytest.mark.parametrize(
@@ -115,4 +118,6 @@ def test_the_full_checkpoint_names_the_same_layer(name, full, monkeypatch):
         finally:
             await engine.stop()
 
-    asyncio.run(go())
+    # SPEC-116: the runner's gate reads the host; the test is about the twins, not the machine
+    with fixed_host(monkeypatch):
+        asyncio.run(go())
