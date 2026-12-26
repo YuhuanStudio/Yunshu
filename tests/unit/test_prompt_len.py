@@ -100,6 +100,7 @@ LENGTH_ARG = re.compile(
     r"""["']--[a-z0-9-]*(?:ctx|size|words|chars|pp|prompt-?len|prompt-?tokens|context|lengths?)[a-z0-9-]*["']"""
 )
 ALLOW = {
+    "b630_yield_probe.py": "--context sizes the filler of the background conversation; every turn records the served prompt tokens, all arms run the same text",
     "reasoning_reuse.py": "max_tokens bounds are reply limits; the script compares cached tokens of the served prompts",
     "sdk_check.py": "sizes are picture sizes; max_tokens bounds are small fixed replies, no prompt length is labelled",
     "image_count.py": "SIZES are picture sizes in pixels; the script compares count_tokens with the served prompt tokens",

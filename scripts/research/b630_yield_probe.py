@@ -231,7 +231,7 @@ def main() -> None:
         return
     os.makedirs(a.out, exist_ok=True)
     name = os.path.basename(a.model.rstrip("/"))
-    proc, url = serve(a.tree, a.model, a.port, a.out, a.recent_s, a.layer_atoms)
+    proc, url = serve(a.tree, a.model, a.port, a.out, a.recent_s)
     side = None
     try:
         chat(url, name, "Warm up: say hello.")
