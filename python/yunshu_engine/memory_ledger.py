@@ -33,6 +33,7 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol, cast
@@ -128,6 +129,13 @@ class LoadLease(Lease):
         # what the load waits for (None: nothing), for the status and the log
         self.says = says
 
+    def brought(self, nbytes: int) -> None:
+        """``nbytes`` of weights are in memory now: they leave the promise in one step (the reading thread says so per
+        file, for what it read itself; nothing else is told apart from other work there)."""
+        with self._host._lock:
+            HostAdmission.forget_all()
+            self.nbytes = max(0, self.nbytes - nbytes)
+
     def job_begins(self) -> None:
         with self._host._lock:
             self._jobs += 1
@@ -166,6 +174,52 @@ class LoadLease(Lease):
 current_load: contextvars.ContextVar[LoadLease | None] = contextvars.ContextVar(
     "yunshu_current_load", default=None
 )
+
+
+# the thread that reads weight files beside the MLX thread: one, so it keeps one MLX CPU stream for good
+_READER = ThreadPoolExecutor(1, thread_name_prefix="yunshu-weights")
+_reads = [
+    0,
+    0,
+]  # reads ever started, reads running: a probe beside a read measures that model's weights too
+_reads_lock = threading.Lock()
+
+
+def reads() -> tuple[int, int]:
+    """``(started, running)`` reads on the reading thread; a probe is clean when none ran and none started."""
+    with _reads_lock:
+        return _reads[0], _reads[1]
+
+
+def _counted(fn: Callable[..., Any]) -> Callable[..., Any]:
+    def run(*args: Any) -> Any:
+        with _reads_lock:
+            _reads[0] += 1
+            _reads[1] += 1
+        try:
+            return fn(*args)
+        finally:
+            with _reads_lock:
+                _reads[1] -= 1
+
+    return run
+
+
+async def run_read(fn: Callable[[Callable[[int], None] | None], Any]) -> Any:
+    """``fn(handed)``, the part of a load that reads files and touches no GPU stream, on the reading thread: the MLX
+    thread goes on serving. ``handed(n)`` takes ``n`` bytes out of the load's promise (None outside a load). Like
+    ``run_load``, the load keeps its promise until the job is over, even if the caller is cancelled."""
+    load = current_load.get()
+    if load is None:
+        return await asyncio.wrap_future(_READER.submit(_counted(fn), None))
+    load.job_begins()
+    try:
+        job = _READER.submit(_counted(fn), load.brought)
+    except BaseException:
+        load.job_ends()
+        raise
+    job.add_done_callback(lambda _: load.job_ends())
+    return await asyncio.wrap_future(job)
 
 
 async def run_load(executor: Any, fn: Callable[[], Any], *, on_mlx: bool = True) -> Any:

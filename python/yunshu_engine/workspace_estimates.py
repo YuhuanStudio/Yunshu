@@ -21,8 +21,9 @@ GIB = 1 << 30
 
 Points = tuple[tuple[float, float], ...]
 
-# image: key = width * height (pixels). Untiled VAE decode up to 1 megapixel (the cliff: 1024^2 13.3 GiB), tiled above
-# 1 MP (the engine's own rule, ``width * height > 1024 * 1024``) at a flat ~5.06 GiB, measured at 1280^2 / 1536^2 / 2048^2.
+# image: key = width * height (pixels). VAE decode of one piece up to 1 megapixel (the cliff: 1024^2 13.3 GiB), in
+# parts above 1 MP (the engine's own rule, ``width * height > 1024 * 1024``) at a flat ~5.06 GiB, measured at 1280^2 /
+# 1536^2 / 2048^2 and again for the decode in parts at 2048^2 (VAE alone, peak 5.16 with 0.15 of weights, 12-26).
 IMAGE_UNTILED: Points = ((512 * 512, 5.055), (768 * 768, 7.479), (1024 * 1024, 13.298))
 # flat from 1280^2 to 2048^2 (b43-ws2-image)
 IMAGE_TILED: Points = ((2048 * 2048, 5.059),)

@@ -84,17 +84,24 @@ async function load(next: Locale) {
 // Settings owns the generated `settingdesc` namespace and `service`, the Playground `playground` and the Studio `studio`; each loads before
 // its route's first render and before an already-open page changes to another locale, so none sits in the entry chunk.
 type LazyNamespace =
-  "adminKey" | "agent" | "logs" | "playground" | "qa" | "service" | "settingdesc" | "studio";
+  | "parts"
+  | "agent"
+  | "logs"
+  | "playground"
+  | "qa"
+  | "service"
+  | "settingdesc"
+  | "studio";
 const lazyUsed = new Set<LazyNamespace>();
 const lazyLoads = new Map<string, Promise<void>>();
 const lazyLoaders: Record<
   LazyNamespace,
   Record<Locale, () => Promise<{ default: object }>>
 > = {
-  adminKey: {
-    "zh-TW": () => import("./locales/zh-TW/adminKey.ts"),
-    "zh-CN": () => import("./locales/zh-CN/adminKey.ts"),
-    en: () => import("./locales/en/adminKey.ts"),
+  parts: {
+    "zh-TW": () => import("./locales/zh-TW/parts.ts"),
+    "zh-CN": () => import("./locales/zh-CN/parts.ts"),
+    en: () => import("./locales/en/parts.ts"),
   },
   agent: {
     "zh-TW": () => import("./locales/zh-TW/agent.ts"),
@@ -158,7 +165,7 @@ export const loadSettingsMessages = async () => {
 };
 export const loadPlaygroundMessages = () => loadLazy("playground");
 export const loadStudioMessages = () => loadLazy("studio");
-export const loadAdminKeyMessages = () => loadLazy("adminKey");
+export const loadPartMessages = () => loadLazy("parts");
 export const loadAgentMessages = () => loadLazy("agent");
 export const loadLogsMessages = () => loadLazy("logs");
 export const loadQaMessages = () => loadLazy("qa");

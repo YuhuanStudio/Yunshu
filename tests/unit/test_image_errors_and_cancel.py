@@ -14,9 +14,8 @@ from yunshu_gateway.main import create_app
 
 def _engine(steps):
     eng = ImageGenEngine("/models/test-image")
-    eng._transformer = object()
-    eng._apply_inline_loras = lambda tags: False
-    eng._pipeline_steps = steps
+    eng._model = object()
+    eng._parts = steps
     return eng
 
 
@@ -32,7 +31,7 @@ def client(monkeypatch):
     return make
 
 
-def _boom(prompt, **kw):
+def _boom(**kw):
     yield
     raise RuntimeError("out of luck")
 

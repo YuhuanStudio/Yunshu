@@ -1,4 +1,4 @@
-"""Test ImageGenEngine with real Z-Image-Turbo-MLX-4bit model."""
+"""Test ImageGenEngine with real Z-Image-Turbo-mflux-4bit model."""
 
 import asyncio
 import sys
@@ -10,7 +10,7 @@ sys.path.insert(0, ".")
 async def main():
     from yunshu_engine.image_engine import ImageGenEngine
 
-    model_path = "models/Z-Image-Turbo-MLX-4bit"
+    model_path = "models/Z-Image-Turbo-mflux-4bit"
     engine = ImageGenEngine(model_path)
 
     print(f"[1/3] Loading {model_path}...")

@@ -45,8 +45,8 @@ function reason({ status, text, retry }: Refusal): string | null {
   const kind = refusalKind(status, text);
   if (!retry && (kind === "unknown" || kind === "other")) return null;
   if (kind === "other" && text) return text;
-  // i18n-keys: adminKey.why.
-  return t(`adminKey.why.${kind}`);
+  // i18n-keys: parts.adminKey.why.
+  return t(`parts.adminKey.why.${kind}`);
 }
 
 /** Asked when the server refuses: paste an admin key and the call is sent again. */
@@ -74,7 +74,7 @@ export default function AdminKeyDialog() {
   const why = request?.refusal ? reason(request.refusal) : null;
   return (
     <Dialog open={!!request} onOpenChange={(open) => !open && close(null)}>
-      <DialogContent closeLabel={t("adminKey.cancel")}>
+      <DialogContent closeLabel={t("parts.adminKey.cancel")}>
         <form
           className="min-w-0 space-y-3"
           data-testid="admin-key-dialog"
@@ -83,10 +83,14 @@ export default function AdminKeyDialog() {
             if (key.trim()) close(key);
           }}
         >
-          <DialogTitle>{t("adminKey.title")}</DialogTitle>
-          <DialogDescription>{t("adminKey.body")}</DialogDescription>
+          <DialogTitle>{t("parts.adminKey.title")}</DialogTitle>
+          <DialogDescription>{t("parts.adminKey.body")}</DialogDescription>
           <p className="text-sm text-muted-foreground">
-            {t(help?.elsewhere ? "adminKey.runThere" : "adminKey.runHere")}
+            {t(
+              help?.elsewhere
+                ? "parts.adminKey.runThere"
+                : "parts.adminKey.runHere",
+            )}
           </p>
           <div className="flex items-start gap-2">
             <p
@@ -110,8 +114,8 @@ export default function AdminKeyDialog() {
             </Button>
           </div>
           <PasswordInput
-            aria-label={t("adminKey.field")}
-            placeholder={t("adminKey.field")}
+            aria-label={t("parts.adminKey.field")}
+            placeholder={t("parts.adminKey.field")}
             autoComplete="off"
             value={key}
             labels={{
@@ -130,7 +134,7 @@ export default function AdminKeyDialog() {
               className="text-xs break-all text-muted-foreground"
               data-testid="admin-key-engine"
             >
-              {t("adminKey.engine", { url: help.engine })}
+              {t("parts.adminKey.engine", { url: help.engine })}
             </p>
           )}
           <div className="flex justify-end gap-2">
@@ -139,10 +143,10 @@ export default function AdminKeyDialog() {
               variant="secondary"
               onClick={() => close(null)}
             >
-              {t("adminKey.cancel")}
+              {t("parts.adminKey.cancel")}
             </Button>
             <Button type="submit" disabled={!key.trim()}>
-              {t("adminKey.submit")}
+              {t("parts.adminKey.submit")}
             </Button>
           </div>
         </form>

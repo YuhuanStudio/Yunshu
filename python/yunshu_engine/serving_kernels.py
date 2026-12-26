@@ -163,6 +163,11 @@ def _route_verify_stack(c: _Setup) -> None:
     from .blocks import linear as lane_linear
     from .kernels import arming, attn_prefill, nax_prefill
 
+    if settings.get("YUNSHU_MLX_INT8_QMM") == "on":
+        logger.warning(
+            "YUNSHU_MLX_INT8_QMM=on has no effect on this model's prompt speed: its projections run on Yunshu's NAX "
+            "kernel, not on MLX's quantized matmul"
+        )
     lm, hooks, drafter = c.lm, c.hooks, c.drafter
     draft_kind, driver_lanes, tokenizer, model_path = (
         c.draft_kind,
