@@ -137,6 +137,39 @@ def test_an_unstored_reply_is_not_held(monkeypatch):
     assert coord.standing == [] and offered == [caches]
 
 
+def test_a_reply_the_store_refuses_stays_held_while_the_runner_is_idle(monkeypatch):
+    """B-641: over the RAM budget the store says no; dropped, every later turn read a longer tail."""
+    offered, coord, group = _setup(monkeypatch, stored=False)
+    coord.manager.NO_ROOM_REFUSALS = {"no room in the memory budget"}
+
+    def refuse(*a, **k):
+        coord.manager.last_store_refusal = "no room in the memory budget"
+        return False
+
+    monkeypatch.setattr(BatchRunner, "_store_decode_cache", staticmethod(refuse))
+    caches = [_kv(6)]
+    r = _runner()
+    pending = (group, _job([1, 2, 3, 4], [10, 11, 12]), caches, None)
+    r._decode_pending = pending
+    r._busy_for_decode_store = lambda: False
+    r._flush_decode_cache_if_idle(pending)
+    assert r._decode_pending is pending and offered == []
+    assert r.held_decode_bytes() > 0  # counted: admission can ask for it
+    # another conversation's reply takes its place: stored or not, this one is let go
+    r._flush_decode_cache(stand=False)
+    assert "_decode_pending" not in r.__dict__ and offered == [caches]
+
+
+def test_a_background_reply_the_store_refuses_is_not_held(monkeypatch):
+    offered, coord, group = _setup(monkeypatch, stored=False)
+    job = _job([1, 2, 3, 4], [10, 11, 12])
+    job.priority = -1
+    r = _runner()
+    r._decode_pending = (group, job, [_kv(6)], None)
+    r._flush_decode_cache(keep_refused=True)
+    assert "_decode_pending" not in r.__dict__ and len(offered) == 1
+
+
 def test_an_unclaimed_standing_cache_goes_to_the_pool_at_the_next_reply(monkeypatch):
     from yunshu_engine.blocks import window_store
 

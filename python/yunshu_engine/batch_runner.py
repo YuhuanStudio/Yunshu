@@ -48,7 +48,7 @@ from . import (
     settings,
     token_prefix,
 )
-from .apc_manager import background_row, on_background_row
+from .apc_manager import background_row, on_background_row, recurrent_state_finite
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
 from .idle_memory import gpu_work
@@ -2156,7 +2156,9 @@ class BatchRunner(SliceHost):
         if self._reply_refusals(row):
             return False
         # a reply held now is stored when this one takes its place, which may copy it: the same bound
-        if max(nbytes, self.held_decode_bytes()) > BESIDE_COPY_MAX_BYTES:
+        # (a kept reply is dropped, not copied, when another takes its place)
+        behind = 0 if self._reply_kept() else self.held_decode_bytes()
+        if max(nbytes, behind) > BESIDE_COPY_MAX_BYTES:
             engagement.count("reply_cache_copy_too_long")
             return False
         gate = getattr(self, "memory_gate", None)
@@ -2275,14 +2277,32 @@ class BatchRunner(SliceHost):
         conversation's follow-up (before its lookup) or when the runner goes idle."""
         from yunshu_engine.blocks import window_store
 
+        if self._reply_kept() and POLICY.is_background(getattr(job, "priority", 0)):
+            # the slot keeps a person's reply for their follow-up: a background reply is stored as if there were none
+            slot = self.__dict__.pop("_decode_pending")
+            self._decode_pending = (
+                group,
+                job,
+                list(caches),
+                window_store.take_decode_tail(),
+            )
+            try:
+                self._flush_decode_cache(stand=False)
+            finally:
+                self._decode_pending = slot
+            return
         if self.__dict__.get("_decode_pending") is not None:
             # A newer reply finished before the runner went idle: the older one is stored
             # now. Dropping it (as before 2026-11-09) made a follow-up restore its reply when
             # it ran alone but re-prefill it when another reply finished first, and decode
             # state and a re-prefill differ in the last bits: concurrent != solo output.
-            logger.info("decode cache stored early: a newer reply finished first")
-            # no standing copy: the newer reply takes the standing slot right after
-            self._flush_decode_cache(stand=False)
+            if self._reply_kept():
+                # the store refused it once already: it goes without being offered again
+                self.discard_held_decode()
+            else:
+                logger.info("decode cache stored early: a newer reply finished first")
+                # no standing copy: the newer reply takes the standing slot right after
+                self._flush_decode_cache(stand=False)
         coordinator = getattr(group.gen, "apc", None)
         if (
             coordinator is not None
@@ -2323,6 +2343,44 @@ class BatchRunner(SliceHost):
         timer = threading.Timer(DECODE_STORE_IDLE_S, _schedule)
         timer.daemon = True
         timer.start()
+
+    def _reply_kept(self) -> bool:
+        """Whether the held reply is one the store refused for room: it stays for its follow-up (B-641)."""
+        token = self.__dict__.get("_decode_kept_token")
+        return (
+            self.__dict__.get("_decode_pending") is not None
+            and token is not None
+            and token is self.__dict__.get("_decode_token")
+        )
+
+    def _keep_reply(self, pending: tuple) -> None:
+        """Hold a refused reply until its follow-up, a newer reply, memory pressure or too long a wait takes it."""
+        self._decode_pending = pending
+        self._decode_token = self._decode_kept_token = token = object()
+        ttl = float(settings.get("YUNSHU_APC_CONVERSATION_IDLE_S"))
+        if self.held_decode_bytes() > KEPT_REPLY_LARGE_BYTES:
+            ttl = min(ttl, KEPT_REPLY_LARGE_S)
+        executor = self.__dict__.get("_executor")
+        if executor is None:
+            return
+        runner = weakref.ref(self)
+
+        def _expire() -> None:
+            me = runner()
+            if me is None:
+                return
+            with contextlib.suppress(RuntimeError):  # the executor shut down meanwhile
+                executor.submit(me._drop_kept_reply, token)
+
+        timer = threading.Timer(ttl, _expire)
+        timer.daemon = True
+        timer.start()
+
+    def _drop_kept_reply(self, token: object) -> None:
+        """On the MLX thread: no follow-up came in time."""
+        if self._reply_kept() and self.__dict__.get("_decode_kept_token") is token:
+            logger.info("decode cache kept for a follow-up released: none came")
+            self.release_held_decode()
 
     def held_decode_bytes(self) -> int:
         """Bytes of the finished reply's cache held for its follow-up (0 when none)."""
@@ -2431,7 +2489,11 @@ class BatchRunner(SliceHost):
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes.
         For a background request a conversation's reply is stored instead of dropped: its next turn needs it."""
-        if on_background_row() and self._holds_interactive_reply():
+        if (
+            on_background_row()
+            and self._holds_interactive_reply()
+            and not self._reply_kept()  # it was refused: storing it again frees nothing
+        ):
             self._flush_decode_cache()
             return 0
         freed = self.held_decode_bytes()
@@ -2476,18 +2538,27 @@ class BatchRunner(SliceHost):
         reply cache, owed from the reply's end (held, or its store waiting for the SSD writer) until the store returns.
         The writer's own pending arrays are already allocated, so the live host reading counts them; this is the part
         that is not."""
-        return self.held_decode_bytes() + int(
-            self.__dict__.get("_decode_store_bytes", 0)
-        )
+        # (a reply the store refused owes no copy: it is memory in use, which its ledger source gives back)
+        held = 0 if self._reply_kept() else self.held_decode_bytes()
+        return held + int(self.__dict__.get("_decode_store_bytes", 0))
 
-    def _flush_decode_cache(self, stand: bool = True) -> None:
-        """Store the held reply into the prefix cache; ``stand``: and leave it standing for its follow-up."""
+    def _flush_decode_cache(
+        self, stand: bool = True, keep_refused: bool = False
+    ) -> None:
+        """Store the held reply into the prefix cache; ``stand``: and leave it standing for its follow-up.
+        ``keep_refused``: a reply the store does not take stays held."""
         held = self.held_decode_bytes()
         pending = self.__dict__.pop("_decode_pending", None)
         if pending is None:
             return
         group, job, caches, tail = pending
-        staged = owned = False
+        staged = owned = kept = False
+        # an earlier store's "no room" must not keep this reply (it may be one that can never resume)
+        manager = getattr(
+            getattr(getattr(group, "gen", None), "apc", None), "manager", None
+        )
+        if manager is not None:
+            manager.last_store_refusal = None
         self._decode_store_bytes = held
         try:
             # the standing slot is a person's: a background reply is only stored (B-541)
@@ -2509,6 +2580,23 @@ class BatchRunner(SliceHost):
             owned = owned and bool(stored)
             if stand and stored and plan is not None:
                 staged = _stage_standing(group, job, caches, copy=owned)
+            # Refused (over the RAM budget with an SSD copy that is not old enough to write again): dropping it
+            # would make each turn of this conversation read a longer tail from that copy. It costs nothing that was
+            # not held already, and memory admission or a newer reply takes it (B-641)
+            if (
+                keep_refused
+                and not stored
+                and not POLICY.is_background(getattr(job, "priority", 0))
+                and _refused_for_room(getattr(group.gen, "apc", None))
+                # the follow-up resumes these very arrays: a state gone non-finite is let go (the store may have
+                # said "no room" before it looked)
+                and recurrent_state_finite(caches)
+            ):
+                self._keep_reply(pending)
+                kept = True
+                logger.info(
+                    "decode cache kept for its follow-up: the prefix cache has no room for it"
+                )
         except Exception as exc:  # an optimisation only: the next turn re-prefills
             from . import fallbacks
 
@@ -2524,7 +2612,7 @@ class BatchRunner(SliceHost):
             from .kernels.buffer_cache import offer_restore_buffers
 
             # buffers the APC took (owned) are its own: never pooled for overwriting
-            if not staged and not owned:
+            if not staged and not owned and not kept:
                 with contextlib.suppress(Exception):
                     offer_restore_buffers(caches)
 
@@ -3317,6 +3405,10 @@ class BatchRunner(SliceHost):
         want = gate.pressure_shortfall()
         if want <= 0:
             return
+        if self._reply_kept():  # before any entry of the prefix cache
+            want -= self.release_held_decode()
+            if want <= 0:
+                return
         if now < getattr(self, "_shed_stalled_until", 0.0):
             host = getattr(gate, "host", lambda: None)()
             if host is None or host.level < LEVEL_CRITICAL:
@@ -3940,7 +4032,7 @@ class BatchRunner(SliceHost):
         if self._busy_for_decode_store():
             self._arm_decode_timer()
         else:
-            self._flush_decode_cache()
+            self._flush_decode_cache(keep_refused=True)
 
     def _drive_slice_body(self, resubmit: bool) -> None:
         # Jobs already popped from ``_pending`` live only in these locals until they are
@@ -4251,6 +4343,11 @@ class RowParams:
     mirostat_eta: float = 0.1
 
 
+# a refused reply kept for its follow-up: over this size it waits this long at most
+KEPT_REPLY_LARGE_BYTES = 1 << 30
+KEPT_REPLY_LARGE_S = 600.0
+
+
 _DONE = object()
 # ``Retry-After`` of a background row stopped for an interactive request's memory
 BACKGROUND_RETRY_S = 30
@@ -4298,6 +4395,15 @@ def _held_rows(c) -> int | None:
 # own prefill (> 2 s) dwarfs. Only the standing copy has it: the cut-out and the stored checkpoint stay
 # exact (a cut-out with this room raised the 96K memory-suite peak by 7 GiB, fu-mem-attrib 2026-11-13).
 STANDING_ROOM = 2048
+
+
+def _refused_for_room(coordinator: Any) -> bool:
+    """Whether the last store said no only for room, by the manager's own word for it."""
+    if not hasattr(coordinator, "offer_standing"):
+        return False
+    manager = getattr(coordinator, "manager", None)
+    word = getattr(manager, "last_store_refusal", None)
+    return word in getattr(manager, "NO_ROOM_REFUSALS", ())
 
 
 def _standing_plan(caches: list) -> str | None:

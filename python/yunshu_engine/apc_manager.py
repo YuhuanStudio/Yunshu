@@ -3559,6 +3559,7 @@ class _Coordinator(APCCoordinator):
         (YUNSHU_NEXT_TURN_PREFILL=decode, user 2026-11-02). ``owned``: ``prompt_cache`` is a private
         copy (the decode batch's cut-out) the checkpoint keeps as it is; retained anchors then view
         it, as they view a stored copy."""
+        self.manager.last_store_refusal = None
         if not self.enabled:
             return False
         from mlx_vlm.apc import snapshot_prompt_cache_row
@@ -5708,6 +5709,13 @@ class YunshuAPCManager(APCManager):
         s = self.stats
         return (s.memory_skips, s.exact_stores, s.rejects)
 
+    #: the word of the last store that answered False (``_store_refusal``); None: it took it, or never reached a store
+    last_store_refusal: str | None = None
+    #: the refusals that only say there was no room: what was offered is sound
+    NO_ROOM_REFUSALS = frozenset(
+        {"no room in the memory budget", "spilled to the disk, which refused it"}
+    )
+
     def _store_refusal(self, n: int, before: tuple[int, int, int]) -> str:
         """One word for why the upstream store answered False (SPEC-131 item 6: 336064, 355264 and
         357184 tokens on 12-26 logged ``ok=False`` and nothing else). The upstream returns a bare
@@ -5827,6 +5835,7 @@ class YunshuAPCManager(APCManager):
         if not fork_store:
             if self.kept_out(prompt_cache):
                 self.stats.memory_skips += 1
+                self.last_store_refusal = "no room in the memory budget"
                 return False
             with _phase("supersede"):
                 self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
@@ -5905,11 +5914,12 @@ class YunshuAPCManager(APCManager):
             _ADMISSION.reset(adm)
             _OWNED_SNAPSHOT.reset(token)
         store_ms = (time.perf_counter() - t_store) * 1e3
+        self.last_store_refusal = None if ok else self._store_refusal(n, counters)
         logger.info(
             "APC store: %d tokens ok=%s%s in %.1f ms (owned snapshot %s)%s",
             n,
             bool(ok),
-            "" if ok else f" ({self._store_refusal(n, counters)})",
+            "" if ok else f" ({self.last_store_refusal})",
             store_ms,
             bool(_owned),
             # where a slow store went: making room (evicting, freeing buffers) and the SSD writes of the
