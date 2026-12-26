@@ -851,6 +851,26 @@ def build_stats(info: RequestInfo, usage: dict | None = None) -> dict:
         # this request's inter-token gaps as the engine handed tokens out (max exact, p95 bucketed)
         "itl_ms": _itl_ms(st),
         "queue_wait_ms": _ms(queue_wait),
+        # The TTFT in three parts that do not overlap: what the gateway spent before it handed the
+        # request to the engine (auth, request class, template, the model lease, any maintenance
+        # pause), the engine's own queue wait (which contains the prefix take), and the prefill.
+        # One served request of 12-26 tiles exactly: 226186.7 + 11490.7 + 1181.3 against a
+        # 238858.6 ms TTFT, and 185.5 s of the first part was a pause it waited out.
+        # ``wait_ms`` and ``restore_ms`` are parts OF those two, not more of the TTFT: the turns of
+        # OTHER rows this request's own prefill atoms waited between (the round driver interleaves
+        # rows, so this is inside the prefill), and the time its prefix took out of the RAM / SSD
+        # tier (the engine's own number, the measurement ``cache.reload_ms`` reports, inside the
+        # queue wait). ``paused_ms`` is inside the gateway part. None when not observed.
+        "gateway_ms": (
+            _ms(st.t_submit - info.arrived) if st is not None and st.t_submit else None
+        ),
+        "wait_ms": _ms(getattr(st, "wait_s", 0.0)) if st is not None else None,
+        "restore_ms": (
+            round(st.cache_reload_ms, 1)
+            if st is not None and st.cache_reload_ms is not None
+            else None
+        ),
+        "paused_ms": _ms((info.scope_state or {}).get("paused_s")),
         **({"load_ms": round(info.load_ms, 1)} if info.load_ms is not None else {}),
         "ttft_ms": _ms(ttft),
         "prompt_tokens": prompt_tokens,

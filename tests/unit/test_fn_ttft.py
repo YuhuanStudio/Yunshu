@@ -6,18 +6,21 @@ import re
 from yunshu_engine import fn_ttft
 
 LINE = re.compile(
-    r"fn_ttft path=(driver|lane) ids=\d+ hit=\d+ segs=\d+ \| (\w+=[\d.]+ )+other=-?[\d.]+ total=[\d.]+ ms$"
+    r"fn_ttft path=(driver|lane) ids=\d+ hit=\d+ segs=\d+ \| submit=[\d.]+ "
+    r"\w+=[\d.]+(?: \w+=[\d.]+)* \(submit: \w+=[\d.]+(?: \w+=[\d.]+)*\) "
+    r"other=-?[\d.]+ total=[\d.]+ ms$"
 )
 
 
 def test_timer_charges_stage_and_formats_one_line():
     t = fn_ttft.Timer()
     t.segs = 2
-    t.mark("submit")
+    t.mark_part("pre")
+    t.mark_part("rest")
     t.mark("wait")
     line = t.line("driver", 100, 0)
     assert LINE.match(line), line
-    for k in fn_ttft.STAGES:
+    for k in (*fn_ttft.STAGES, "submit", *fn_ttft.SUBMIT_PARTS):
         assert f"{k}=" in line
 
 

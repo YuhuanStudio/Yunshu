@@ -169,6 +169,13 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "ctx_bucket": ctx_bucket(int(prompt)) if prompt is not None else None,
         "class": label(stats.get("class")),
         "queue_wait_ms": _num(stats.get("queue_wait_ms")),
+        # the TTFT in non-overlapping parts (SPEC-131): the gateway's own, the engine's queue wait
+        # and the prefill; plus the parts inside them (other rows' turns, the prefix's take from
+        # RAM / SSD, a maintenance pause the request waited out)
+        "gateway_ms": _num(stats.get("gateway_ms")),
+        "wait_ms": _num(stats.get("wait_ms")),
+        "restore_ms": _num(stats.get("restore_ms")),
+        "paused_ms": _num(stats.get("paused_ms")),
         "ttft_ms": _num(stats.get("ttft_ms")),
         "prefill_ms": _num(stats.get("prefill_ms")),
         "decode_ms": _num(stats.get("decode_ms")),
