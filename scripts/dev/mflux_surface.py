@@ -98,6 +98,7 @@ _GROUPS: dict[str, tuple[str, str]] = {
     ),
     "quantize": ("quantization at load", "quantize"),
     "memory": ("memory limits", "low_ram mlx_cache_limit_gb"),
+    "battery": ("stopping on battery power", "battery_percentage_stop_limit"),
     "output": ("where the file goes", "output dir format save_full_image"),
     "metadata": (
         "settings saved in and read from the picture",
@@ -106,7 +107,7 @@ _GROUPS: dict[str, tuple[str, str]] = {
     "preview": ("pictures of the steps", "stepwise_image_output_dir"),
     "tooling": (
         "mflux's own command line",
-        "command fix print update check hf_symlink config resume dry_run paths i s r make_conf battery_percentage_stop_limit",
+        "command fix print update check hf_symlink config resume dry_run paths i s r make_conf",
     ),
 }
 CAPABILITY = {
@@ -146,16 +147,26 @@ _QWEN_TEXT = "picture READY-108-shots/qwen-turbo-first/1-text"
 #: cell is here only with a test or a picture that was looked at and accepted; built but not yet seen is in ``PENDING``.
 OFFERED: dict[str, dict[str, tuple[str, str]]] = {
     "z_image": {
-        "strength": ("HTTP:denoise_strength", "tests/unit/test_mflux_layer.py"),
-        "prompt": ("HTTP:prompt", _IMAGE_TESTS),
-        "seed": ("HTTP:seed", _IMAGE_TESTS),
-        "size": ("HTTP:size", _IMAGE_TESTS),
-        "steps": ("HTTP:num_inference_steps", _IMAGE_TESTS),
-        "count": ("HTTP:n", "tests/unit/test_images_multipart.py"),
-        "model": ("HTTP:model", _IMAGE_TESTS),
-        "mask": ("HTTP:mask", "picture READY-108-shots/mflux-routes/3-mask"),
+        "strength": (
+            "HTTP:denoise_strength (images.py:663, :898)",
+            "tests/unit/test_mflux_layer.py",
+        ),
+        "prompt": ("HTTP:prompt (images.py:188)", _IMAGE_TESTS),
+        "seed": ("HTTP:seed (images.py:212)", _IMAGE_TESTS),
+        "size": ("HTTP:size (images.py:191)", _IMAGE_TESTS),
+        "steps": ("HTTP:num_inference_steps (images.py:209)", _IMAGE_TESTS),
+        "count": ("HTTP:n (images.py:190)", "tests/unit/test_images_multipart.py"),
+        "model": ("HTTP:model (images.py:189)", _IMAGE_TESTS),
+        "mask": (
+            "HTTP:mask (images.py:910)",
+            "picture READY-108-shots/mflux-routes/3-mask",
+        ),
+        "preview": (
+            "HTTP:stream, HTTP:partial_images, HTTP:preview_interval (images.py:196-197, :213, :394)",
+            "tests/unit/test_image_engine.py",
+        ),
         "control": (
-            "HTTP:control_image, HTTP:control_scale",
+            "HTTP:control_image, HTTP:control_scale (images.py:222-223)",
             "picture READY-108-shots/mflux-routes/4-controlnet",
         ),
         "control_weights": (
@@ -168,11 +179,20 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
         ),
     },
     "qwen21": {
-        "strength": ("HTTP:denoise_strength", "tests/unit/test_mflux_layer_qwen.py"),
-        "negative_prompt": ("HTTP:negative_prompt (not Turbo)", _QWEN_PARITY),
-        "guidance": ("HTTP:guidance_scale (not Turbo)", _QWEN_PARITY),
-        "mask": ("HTTP:mask", _QWEN_PARITY),
-        "control": ("HTTP:control_image, HTTP:control_scale", _QWEN_PARITY),
+        "strength": (
+            "HTTP:denoise_strength (images.py:898)",
+            "tests/unit/test_mflux_layer_qwen.py",
+        ),
+        "negative_prompt": (
+            "HTTP:negative_prompt (not Turbo) (images.py:226)",
+            _QWEN_PARITY,
+        ),
+        "guidance": ("HTTP:guidance_scale (not Turbo) (images.py:227)", _QWEN_PARITY),
+        "mask": ("HTTP:mask (images.py:910)", _QWEN_PARITY),
+        "control": (
+            "HTTP:control_image, HTTP:control_scale (images.py:222-223)",
+            _QWEN_PARITY,
+        ),
         "control_weights": (
             "Qwen*ControlNet*.safetensors in the models directory",
             _QWEN_PARITY,
@@ -181,21 +201,118 @@ OFFERED: dict[str, dict[str, tuple[str, str]]] = {
             "<lora:name:scale> in the prompt, found in the models directory",
             _QWEN_PARITY,
         ),
-        "prompt": ("HTTP:prompt", _QWEN_TEXT),
-        "seed": ("HTTP:seed", _QWEN_TEXT),
-        "size": ("HTTP:size", _QWEN_TEXT),
-        "steps": ("HTTP:num_inference_steps", _QWEN_TEXT),
-        "model": ("HTTP:model", _QWEN_TEXT),
-        "count": ("HTTP:n", "tests/unit/test_images_route_qwen21.py"),
+        "prompt": ("HTTP:prompt (images.py:188)", _QWEN_TEXT),
+        "seed": ("HTTP:seed (images.py:212)", _QWEN_TEXT),
+        "size": ("HTTP:size (images.py:191)", _QWEN_TEXT),
+        "steps": ("HTTP:num_inference_steps (images.py:209)", _QWEN_TEXT),
+        "model": ("HTTP:model (images.py:189)", _QWEN_TEXT),
+        "count": ("HTTP:n (images.py:190)", "tests/unit/test_images_route_qwen21.py"),
         "references": (
-            "HTTP:image, HTTP:images",
+            "HTTP:image, HTTP:images (images.py:905)",
             "tests/unit/test_images_route_qwen21.py",
         ),
-        "alpha": ("HTTP:background", "tests/unit/test_qwen21_image_engine.py"),
+        "alpha": (
+            "HTTP:background (images.py:221)",
+            "tests/unit/test_qwen21_image_engine.py",
+        ),
     },
 }
 #: family -> capabilities that are wired but whose picture has not been accepted
 PENDING: dict[str, tuple[str, ...]] = {}
+
+#: the families a person can serve today; the guide's table is about these (the others are model support, not interface)
+SERVED = ("z_image", "qwen21")
+#: which of them a capability belongs to, in the guide's words
+_FAMILY_WORD = {"z_image": "Z-Image-Turbo", "qwen21": "Qwen-Image-2.1"}
+
+#: capability -> what it is, in the words of somebody at home (``docs/guides/IMAGE.md``)
+USER_WORDS: dict[str, str] = {
+    "prompt": "what to draw",
+    "prompt_file": "the text read from a file",
+    "negative_prompt": "what to keep out of the picture",
+    "guidance": "how strongly the text is followed",
+    "steps": "how many passes (quality against time)",
+    "seed": "the same picture again",
+    "count": "several pictures at once",
+    "size": "the picture's width and height",
+    "scheduler": "the noise schedule",
+    "strength": "how far the result moves from a picture you send",
+    "references": "pictures an edit works from",
+    "references_redux": "several pictures mixed, each with its own weight",
+    "mask": "change only part of the picture",
+    "auto_mask": "pick the area from words instead of drawing a mask",
+    "outpaint": "carry the picture past its edges",
+    "control": "a sketch, edge or depth map that shapes the composition",
+    "control_weights": "which control file to use",
+    "control_output": "save the computed edge or depth map",
+    "depth": "a depth map",
+    "lora": "a style or character add-on",
+    "lora_bake": "fuse an add-on into the weights",
+    "step_cache": "skip passes for speed (loses detail)",
+    "kv_cache": "reuse attention between passes",
+    "vae_tiling": "make a big picture in pieces",
+    "precision": "the arithmetic precision",
+    "small_parts": "a smaller decoder or text encoder (loses detail)",
+    "prompt_enhance": "a model rewrites your text first",
+    "verify": "a model checks the picture and tries again",
+    "captions": "text drawn inside the picture",
+    "alpha": "a transparent background",
+    "pixel_decode": "the pixel-space decoder",
+    "concept": "heatmaps of what the model looked at",
+    "try_on": "trying clothes on a photo of you",
+    "preset": "a named set of settings",
+    "model": "which model file",
+    "quantize": "shrink the model's weights as it loads",
+    "memory": "a limit on memory",
+    "battery": "stop making pictures when the battery runs low",
+    "output": "write the picture to a file you name",
+    "metadata": "the settings saved inside the picture",
+    "preview": "pictures of the halfway steps",
+    "tooling": "mflux's own command-line tools",
+}
+
+#: capability -> the answer for somebody at home. A cell here wins over what ``OFFERED``/``REFUSED`` compute, because
+#: the guide says what a person can do, not which request field carries it.
+WITH_US: dict[str, str] = {
+    "prompt": "yes — `prompt`",
+    "steps": "yes — `num_inference_steps` (4 for Z-Image-Turbo, 40 for Qwen-Image-2.1, 8 for its Turbo)",
+    "seed": "yes — `seed`",
+    "count": "yes — `n`, up to 10",
+    "size": "yes — `size`; a side is at most 2048 px",
+    "negative_prompt": "yes for Qwen-Image-2.1; Z-Image-Turbo runs without guidance and answers `400`",
+    "guidance": "yes for Qwen-Image-2.1 as `guidance_scale`; Z-Image-Turbo answers `400`",
+    "strength": "yes — `denoise_strength` on an edit (0 keeps your picture, 1 ignores it)",
+    "references": "yes for Qwen-Image-2.1 — up to 10 pictures on an edit",
+    "mask": "yes — `mask` on an edit; its transparent areas are painted anew",
+    "control": "yes — `control_image` and `control_scale`; bring your own edge, depth or pose map",
+    "control_weights": "yes — a `*controlnet*.safetensors` in the models directory",
+    "lora": "yes — `<lora:name:scale>` in the text, or `load_lora_adapter`",
+    "alpha": "yes for Qwen-Image-2.1 — `background: transparent`",
+    "model": "yes — `model`",
+    "vae_tiling": "yes, by itself above a megapixel, so a chat beside a big picture keeps answering",
+    "preview": "yes for Z-Image-Turbo — a stream of halfway pictures; Qwen-Image-2.1 answers `501`",
+    "scheduler": "not yet — the model's own schedule",
+    "references_redux": "not yet",
+    "auto_mask": "not yet — you draw the mask yourself",
+    "outpaint": "not yet",
+    "control_output": "not yet — Yunshu runs no preprocessor, so make the map yourself",
+    "depth": "not yet — send your own depth map as `control_image`",
+    "lora_bake": "not yet",
+    "step_cache": "not yet — it loses detail, and a lossy shortcut is never on by default",
+    "kv_cache": "not yet",
+    "precision": "not yet — the checkpoint's own",
+    "small_parts": "not yet — it loses detail",
+    "prompt_enhance": "not yet",
+    "verify": "not yet",
+    "captions": "not yet",
+    "pixel_decode": "not yet",
+    "concept": "not yet",
+    "try_on": "not yet",
+    "preset": "not yet",
+    "quantize": "not yet — load a picture model already made 4- or 8-bit (`mflux-save` makes one)",
+    "metadata": "not yet — the picture carries no settings",
+    "battery": "not yet",
+}
 
 
 def package_dir() -> Path | None:
@@ -326,14 +443,80 @@ def render(pkg: Path) -> str:
     return "".join("\t".join(row) + "\n" for row in [HEADER, *rows(pkg)])
 
 
+DOC_BEGIN = (
+    "<!-- BEGIN mflux-surface (written by scripts/dev/mflux_surface.py --doc) -->"
+)
+DOC_END = "<!-- END mflux-surface -->"
+GUIDE = Path(__file__).resolve().parents[2] / "docs" / "guides" / "IMAGE.md"
+
+
+def _flag(name: str) -> str:
+    return "--" + name.replace("_", "-")
+
+
+def doc_names(pkg: Path) -> dict[str, list[str]]:
+    """capability -> the command-line spellings of mflux that mean it. Only real flags: a name that exists as a Python
+    parameter alone is left out rather than dressed up as an option."""
+    out: dict[str, list[str]] = {}
+    for _family, _command, name in cli_interfaces(pkg):
+        if (cap := CAPABILITY.get(name)) and _flag(name) not in out.setdefault(cap, []):
+            out[cap].append(_flag(name))
+    return out
+
+
+def with_us(cap: str) -> str:
+    if cap in WITH_US:
+        return WITH_US[cap]
+    if reason := REFUSED.get(cap):
+        return f"no — {reason}"
+    return "not yet"
+
+
+def render_doc(pkg: Path) -> str:
+    """The guide's table without its markers: what a person can ask for, what mflux calls it, what happens when they
+    ask. ``write_doc`` puts the markers around it; the test compares this with what the guide holds between them."""
+    names = doc_names(pkg)
+    lines = [
+        "",
+        "## Every picture interface mflux has",
+        "",
+        "What a person can ask of a picture model, and what happens when they ask. Read from the mflux that is installed",
+        "(`uv sync --extra imagegen`). The table is written by `python scripts/dev/mflux_surface.py --doc`, and a test",
+        "fails when an upgrade of mflux brings an option this table does not answer.",
+        "",
+        "| what you can ask for | mflux calls it | with us |",
+        "|---|---|---|",
+    ]
+    for cap in _GROUPS:
+        spelled = ", ".join(f"`{n}`" for n in names.get(cap, [])) or "its Python call"
+        lines.append(f"| {USER_WORDS[cap]} | {spelled} | {with_us(cap)} |")
+    lines += [""]
+    return "\n".join(lines)
+
+
+def write_doc(pkg: Path) -> None:
+    """Put ``render_doc`` between the guide's markers, replacing whatever was there."""
+    block = f"{DOC_BEGIN}\n{render_doc(pkg)}{DOC_END}\n"
+    text = GUIDE.read_text()
+    if DOC_BEGIN in text and DOC_END in text:
+        head, _, rest = text.partition(DOC_BEGIN)
+        text = head + block + rest.partition(DOC_END)[2]
+    else:
+        text = text.rstrip("\n") + "\n\n" + block
+    GUIDE.write_text(text)
+
+
 def main(argv: list[str] | None = None) -> int:
     pkg = package_dir()
     if pkg is None:
         print("mflux is not installed (the imagegen extra)", file=sys.stderr)
         return 1
     table = rows(pkg)
-    if "--write" in (argv if argv is not None else sys.argv[1:]):
+    argv = argv if argv is not None else sys.argv[1:]
+    if "--write" in argv:
         TABLE.write_text(render(pkg))
+    if "--doc" in argv:
+        write_doc(pkg)
     unknown = sorted({r[2] for r in table if not r[3]})
     print(len(table), "rows", dict(collections.Counter(r[4] for r in table)))
     print("names without a capability:", unknown)
