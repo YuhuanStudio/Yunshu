@@ -135,7 +135,7 @@ def measure_prefill_workspace(
     try:
         run(0, 0)
         run(1, step)
-        if _extend(cache, deep - 2 * step):
+        if deep > 2 * step and _extend(cache, deep - 2 * step):
             run(2, deep)
             slope = (work[2] - work[1]) // (deep - step)
             return max(0, work[1] - slope * step), max(0, slope)

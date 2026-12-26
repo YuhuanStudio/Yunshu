@@ -499,22 +499,36 @@ class LoadMixin:
         external = hooks.ple_from_files(config, model_path)
         weights: dict = {}
         stop = self._reading_stop
-        for wf in glob.glob(str(model_path / "*.safetensors")):
-            if stop is not None and stop.is_set():
-                return
-            if wf.endswith("consolidated.safetensors"):
-                continue
-            part = cast("dict[str, Any]", mx.load(wf))
-            read = [
-                v
-                for k, v in part.items()
-                if not (external and hooks.is_external_tensor(k))
-            ]
-            mx.eval(*read)
-            if handed is not None:
-                handed(sum(v.nbytes for v in read))
-            weights.update(part)
-        if weights and not (stop is not None and stop.is_set()):
+        lease_up = getattr(getattr(handed, "__self__", None), "given_up", None)
+
+        def check() -> None:
+            # the load ends here: going on to ``load`` would read every file again
+            if (stop is not None and stop.is_set()) or (
+                lease_up is not None and lease_up.is_set()
+            ):
+                raise RuntimeError("Model load cancelled")
+
+        try:
+            for wf in glob.glob(str(model_path / "*.safetensors")):
+                check()
+                if wf.endswith("consolidated.safetensors"):
+                    continue
+                part = cast("dict[str, Any]", mx.load(wf))
+                read = [
+                    v
+                    for k, v in part.items()
+                    if not (external and hooks.is_external_tensor(k))
+                ]
+                mx.eval(*read)
+                if handed is not None:
+                    handed(sum(v.nbytes for v in read))
+                weights.update(part)
+            check()
+        except BaseException:
+            weights.clear()  # the error's traceback holds this frame: nothing read stays with it
+            part = read = None  # type: ignore[assignment]
+            raise
+        if weights:
             self._prefetched = (str(model_path), weights, bool(external))
 
     def _take_weights(
