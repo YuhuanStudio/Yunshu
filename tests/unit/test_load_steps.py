@@ -178,3 +178,34 @@ def test_a_cancelled_start_stops_the_reading_at_once(tmp_path, monkeypatch):
         return eng._reading_stop.is_set()
 
     assert asyncio.run(run())
+
+
+@pytest.mark.parametrize("first, then", [(True, False), (False, True), (True, True)])
+def test_the_table_may_change_its_place_between_reading_and_load(
+    tmp_path, monkeypatch, first, then
+):
+    """Read with little memory the table stays in its files; with more memory a moment later the load wants it resident.
+    Its arrays then hung on the reading thread's stream: "There is no Stream(cpu, 0) in current thread"."""
+    from yunshu_engine import engine_load
+
+    eng = _reading_engine(tmp_path, monkeypatch, files=2)
+
+    class Hooks:
+        max_ops_per_buffer = None
+
+        def ple_from_files(self, config, path):
+            return first
+
+        def is_external_tensor(self, key):
+            return key == "w1"
+
+    monkeypatch.setattr(engine_load.registry, "load_hooks", lambda c: Hooks())
+    reader = threading.Thread(target=eng.prefetch_weights)
+    reader.start()
+    reader.join(60)
+    files = sorted(str(f) for f in tmp_path.glob("*.safetensors"))
+    weights = eng._take_weights(tmp_path, files, Hooks(), then)
+    assert set(weights) == {"w0", "w1"} and eng._prefetched is None
+    needed = [v for k, v in weights.items() if not (then and k == "w1")]
+    mx.eval(*needed)
+    assert all(v.sum().item() == 4 for v in needed)

@@ -253,6 +253,27 @@ def test_a_held_request_is_refused_when_the_pause_does_not_end():
     assert c.get("/v1/models").status_code == 200
 
 
+def test_a_background_request_waits_out_the_pause_and_is_not_counted():
+    """It would end the pause it waits for, and past ``wait_s`` it would be refused although nobody waits for it."""
+    c, manager = _held_app({"reason": "w", "retry_after_s": 5, "wait_s": 0.1})
+    seen = []
+
+    def end_it_later():
+        for _ in range(40):  # four times wait_s
+            seen.append(manager.waiting_requests)
+            time.sleep(0.01)
+        manager.paused = None
+
+    t = threading.Thread(target=end_it_later)
+    t.start()
+    r = c.post(
+        "/v1/chat/completions", json={"a": 1}, headers={"X-Yunshu-Class": "background"}
+    )
+    t.join()
+    assert r.status_code == 200 and set(seen) == {0}
+    assert manager.waiting_requests == 0
+
+
 @pytest.mark.asyncio
 async def test_the_state_of_a_pause_says_how_many_wait():
     mgr, _ = _mgr()
