@@ -2793,6 +2793,18 @@ class BatchRunner(SliceHost):
             int, max(0, min(ticket.allocated, len(job.ids) * gate.kv_per_token))
         )
 
+    def _estimate_job(self, job: _Job, gate: Any) -> int:
+        """The request's bytes, the first time and after a measurement: without the flush copy a reference checkpoint or a
+        skipped store does not make (the adoption is billed on top by ``_bill_adoption``)."""
+        need = gate.estimate(len(job.ids), job.max_tokens)
+        if job.reference_only:
+            need += self._reference_pad_bytes(job, gate) - gate.flush_bytes(
+                len(job.ids)
+            )
+        elif job.flush_off:
+            need -= gate.flush_bytes(len(job.ids))
+        return cast(int, need)
+
     def _memory_wait(self, job: _Job, active: list) -> bool:
         """Hold ``job`` in the queue (True) while the host has no headroom for it. The first
         request of an idle runner is always admitted; the reason is reported through
@@ -2807,7 +2819,7 @@ class BatchRunner(SliceHost):
                 job.mem_est = job.adopt_saved = job.adopted_tokens = 0
             job.mem_rev = getattr(gate, "rev", 0)
             if job.mem_est == 0:
-                job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
+                job.mem_est = BatchRunner._estimate_job(self, job, gate)
                 if len(job.ids) >= 8192:
                     logger.info(
                         "Memory admission: %d-token prompt (+%d max) estimated %.2f GiB, free under the working set %s",
@@ -2860,9 +2872,10 @@ class BatchRunner(SliceHost):
             ):
                 # the final checkpoint of a prompt this long is a reference checkpoint (the row's own buffers move into the prefix cache:
                 # nothing is copied), so the flush copy is not part of what this request will need
-                job.mem_est -= gate.flush_bytes(len(job.ids))
-                job.mem_est += self._reference_pad_bytes(job, gate)
                 job.reference_only = True
+                job.mem_est = (
+                    BatchRunner._estimate_job(self, job, gate) - job.adopt_saved
+                )
                 logger.info(
                     "Memory admission: %d-token prompt admitted at %.2f GiB (its final checkpoint is a reference: no flush copy)",
                     len(job.ids),
@@ -2897,6 +2910,7 @@ class BatchRunner(SliceHost):
                         lean / (1 << 30),
                     )
                     job.cache_store = False
+                    job.flush_off = True
                     job.mem_est = lean
                     engagement.count("apc_store_skipped_memory")
             decision = BatchRunner._judge_job(self, job, gate, own, running)
@@ -2926,8 +2940,11 @@ class BatchRunner(SliceHost):
                 load.first = int(job.mem_est * (1 + ESTIMATE_MARGIN))
             if getattr(decision, "busy", False):
                 raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
-            if getattr(gate, "unmeasured", False):
-                # the bound is generous, not a measurement: say "later", never "too long" (the probe is asked above)
+            if getattr(gate, "unmeasured", False) or (
+                getattr(gate, "one_pass", False) and getattr(gate, "second_due", False)
+            ):
+                # a generous bound, or one pass with its margin and the second to come: say "later", never "too long"
+                # (the probe is asked above)
                 raise MemoryBusyError(
                     f"this model was not measured yet ({decision.detail}); retry in {self.ledger.RETRY_AFTER_S} s",
                     self.ledger.RETRY_AFTER_S,
@@ -4388,6 +4405,7 @@ class _Job:
     adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
     adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
     mem_rev: int = 0  # the gate measurement mem_est was computed from (MemoryGate.rev)
+    flush_off: bool = False  # admitted without its checkpoint's flush copy
     adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...
     adopt_state: Any = None  # ... and the cache state it was asked in
     mem_held_at: float = 0.0

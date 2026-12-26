@@ -335,9 +335,17 @@ def one_pass_share(context: int) -> float:
     """What one probe pass is raised by until a second: the spread of the whole workspace between passes (99th
     percentile against the median) over about 5,000 stored probes of five cache sizes was 1 to 15 % at 32,768 context
     tokens, where it is measured, 12 to 49 % at 60,000 and up to 2 times at 160,000 (review H131, 2026-12-26)."""
-    if context <= 32768:
-        return 1.15
-    return 1.5 if context <= 65536 else 2.0
+    points = (
+        (32768, 1.15),
+        (65536, 1.5),
+        (160000, 2.0),
+    )  # straight lines between the measured places
+    if context <= points[0][0]:
+        return points[0][1]
+    for (x0, y0), (x1, y1) in zip(points, points[1:], strict=False):
+        if context <= x1:
+            return y0 + (y1 - y0) * (context - x0) / (x1 - x0)
+    return points[-1][1]
 
 
 def unmeasured_workspace(config: dict) -> tuple[int, int]:
@@ -917,6 +925,7 @@ class MemoryGate(HostAdmission):
         self.one_pass = (
             False  # measured once: the workspace carries a margin (``one_pass_share``)
         )
+        self.second_due = False  # one pass applied and the second still to come: a refusal is "later", not "never"
         self.rev = 0  # counts the measurements applied to this gate
         self.probe_wanted: threading.Event | None = (
             None  # set when the bound refuses: probe now

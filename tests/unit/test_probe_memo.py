@@ -388,11 +388,9 @@ def test_a_read_that_lasts_is_no_spin_on_the_mlx_thread(tmp_path, monkeypatch):
 def test_one_pass_raises_the_total_by_the_share_of_the_context():
     from yunshu_engine.memory_admission import MemoryGate, one_pass_share
 
-    assert (one_pass_share(2000), one_pass_share(60000), one_pass_share(100000)) == (
-        1.15,
-        1.5,
-        2.0,
-    )
+    assert one_pass_share(2000) == one_pass_share(32768) == 1.15
+    assert one_pass_share(65536) == 1.5 and 1.15 < one_pass_share(60000) < 1.5
+    assert one_pass_share(200000) == 2.0
     gate = MemoryGate.__new__(MemoryGate)
     gate.workspace, gate.workspace_bound, gate.one_pass = (1 << 30, 1000), None, False
     plain = gate.chunk_workspace(2048, 2000)
@@ -452,9 +450,142 @@ def test_a_held_request_asks_for_the_next_pass(tmp_path, monkeypatch):
             adopted_tokens=0,
             priority=0,
             terminal=False,
+            reference_only=False,
+            flush_off=False,
             stats=SimpleNamespace(queue_reason=None, queue_detail=None, extra={}),
         )
         assert runner._memory_wait(job, []) is True
         assert gate.probe_wanted.is_set(), unfinished
         gate.rev, gate.estimate = 1, lambda *a: 200  # measured meanwhile
         assert runner._memory_wait(job, []) is True and job.mem_est == 200
+
+
+# --- H131 J1-J3 --------------------------------------------------------------------------------------------------
+
+
+def _memory_runner(monkeypatch, gate, admit_up_to):
+    from yunshu_engine import batch_runner as br
+
+    runner = br.BatchRunner.__new__(br.BatchRunner)
+    runner.memory_gate = gate
+    runner.ledger = SimpleNamespace(
+        would_refuse=lambda *a, **k: False, want_idle_models=lambda *a, **k: None,
+        go_for=lambda *a, **k: None, RETRY_AFTER_S=5,
+    )  # fmt: skip
+
+    def judge(self, job, g, own, running):
+        ok = job.mem_est <= admit_up_to
+        return SimpleNamespace(
+            admit=ok, refuse=not ok, detail="d", busy=False, reason="memory",
+            limit_bytes=admit_up_to, short_bytes=0,
+        )  # fmt: skip
+
+    monkeypatch.setattr(br.BatchRunner, "_judge_job", judge)
+    monkeypatch.setattr(br.BatchRunner, "_bill_adoption", lambda self, job: None)
+    monkeypatch.setattr(
+        br.BatchRunner, "_ticket_held_bytes", staticmethod(lambda job, gate: 0)
+    )
+    monkeypatch.setattr(br.BatchRunner, "_decode_follows", lambda self, job: False)
+    monkeypatch.setattr(br.BatchRunner, "_promised_bytes", lambda self, running, job: 0)
+    monkeypatch.setattr(br.BatchRunner, "_any_active", lambda self, running, job: False)
+    monkeypatch.setattr(br.BatchRunner, "_other_bytes", lambda self: 0)
+    job = br._Job.__new__(br._Job)
+    job.ids, job.max_tokens, job.mem_est, job.mem_held_at = [1] * 34900, 4, 0, 0.0
+    job.adopt_saved, job.adopted_tokens, job.priority, job.mem_rev = 0, 0, 0, 0
+    job.reference_only, job.flush_off, job.cache_store, job.load = (
+        False,
+        False,
+        False,
+        None,
+    )
+    job.stats = SimpleNamespace(queue_reason=None, queue_detail=None, extra={})
+    return runner, job
+
+
+def _gate(estimate, **kw):
+    return SimpleNamespace(
+        estimate=lambda *a: int(estimate() * (1 << 30)), probe_wanted=threading.Event(), holds=0,
+        flush_bytes=lambda n: 1 << 30, flush_per_token=0, kv_per_token=0, hard_free=lambda: None,
+        needs_held_release=lambda n: False, **kw,
+    )  # fmt: skip
+
+
+def test_a_prompt_stopped_only_by_the_margin_of_one_pass_hears_later(monkeypatch):
+    """J1: 27B, 34,900 tokens, 10 GiB free: 11.43 GiB with the margin of one pass, 8.69 once measured twice."""
+    from yunshu_engine.memory_admission import MemoryBusyError
+
+    state = {"need": 11.43}
+    gate = _gate(
+        lambda: state["need"], unmeasured=False, one_pass=True, second_due=True, rev=0
+    )
+    runner, job = _memory_runner(monkeypatch, gate, 10 * (1 << 30))
+    with pytest.raises(MemoryBusyError):
+        runner._memory_wait(job, [])
+    assert gate.probe_wanted.is_set()
+    state["need"], gate.rev, gate.one_pass, gate.second_due = 8.69, 1, False, False
+    assert runner._memory_wait(job, []) is False  # admitted after the second round
+
+
+def test_a_later_estimate_keeps_what_was_taken_off(monkeypatch):
+    """J2: a reference checkpoint (or a skipped store) makes no flush copy, the first time and after a measurement."""
+    gate = _gate(
+        lambda: 17.68, unmeasured=False, one_pass=False, second_due=False, rev=0
+    )
+    runner, job = _memory_runner(monkeypatch, gate, 100 * (1 << 30))
+    job.flush_off = True
+    runner._memory_wait(job, [])
+    first = job.mem_est
+    gate.rev = 1
+    runner._memory_wait(job, [])
+    assert job.mem_est == first == int(17.68 * (1 << 30)) - (1 << 30)
+
+
+@pytest.mark.parametrize("room, deep", [(None, True), (1 << 45, True), (1 << 30, None)])
+def test_the_probe_looks_at_the_room_first(tmp_path, monkeypatch, room, deep):
+    """J3: the deep probe when it fits, else nothing now (a request hears "later")."""
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    gate.available = lambda: room
+    seen = []
+
+    def probe(measure, chunk, between, deep=True):
+        seen.append(deep)
+        return (65536, 0, 0), (1000, 2)
+
+    monkeypatch.setattr(eng, "_probe_memory", probe)
+    eng._probe_and_apply(runner, lambda: False)
+    if deep is None:
+        assert not seen and eng._probe_pending is not None and gate.unmeasured
+    else:
+        assert seen[0] is True
+
+
+def test_a_probe_that_only_fits_short_runs_short_and_books_its_memory(
+    tmp_path, monkeypatch
+):
+    from yunshu_engine import memory_ledger
+    from yunshu_engine.memory_admission import PREFILL_STEP, unmeasured_workspace
+
+    eng, gate, runner = _pending(tmp_path, monkeypatch)
+    fixed, per = unmeasured_workspace(CONFIG)
+    gate.available = lambda: fixed + (per + 2000) * 3 * PREFILL_STEP * 2
+    booked = []
+
+    def probe(measure, chunk, between, deep=True):
+        booked.append(
+            (
+                deep,
+                sum(
+                    x.nbytes
+                    for x in memory_ledger.get_ledger()._leases
+                    if x.owner == "probe:memory"
+                ),
+            )
+        )
+        return (65536, 0, 0), (1000, 2)
+
+    monkeypatch.setattr(eng, "_probe_memory", probe)
+    eng._probe_and_apply(runner, lambda: False)
+    assert booked and booked[0][0] is False and booked[0][1] > 0
+    assert not [
+        x for x in memory_ledger.get_ledger()._leases if x.owner == "probe:memory"
+    ]
