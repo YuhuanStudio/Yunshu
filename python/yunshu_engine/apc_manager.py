@@ -3412,10 +3412,15 @@ class _Coordinator(APCCoordinator):
     def _reply_length(self, token_ids, **kwargs) -> int:
         """Length of the reply cache ``_lookup_decode_tail`` would resume, restoring nothing (0: none)."""
         if self._standing_for_this_row() is not None:
-            reach = self._standing_reach(token_ids, **kwargs)[1]
+            # comparing this prompt against the standing reply's ids, over the whole prompt
+            with hit_stages.stage("reach"):
+                reach = self._standing_reach(token_ids, **kwargs)[1]
             if reach:
                 return reach
-        return next(self._stored_replies(token_ids, **kwargs), 0)
+        # one digest of the prompt's first n tokens per stored reply
+        with hit_stages.stage("digests"):
+            found = next(self._stored_replies(token_ids, **kwargs), 0)
+        return found
 
     def _lookup_planned(self, policy, token_ids, **kwargs):
         """The longest checkpoint this request's plan may restore."""
@@ -3629,7 +3634,8 @@ class _Coordinator(APCCoordinator):
         if standing is not None:
             tokens, rows, salt = standing
             n = len(tokens)
-            same, reach = self._standing_reach(token_ids, **kwargs)
+            with hit_stages.stage("reach"):
+                same, reach = self._standing_reach(token_ids, **kwargs)
             if reach == n:
                 self.manager._standing = None
                 with self.manager.lock:

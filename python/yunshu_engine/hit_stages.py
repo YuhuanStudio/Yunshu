@@ -52,6 +52,18 @@ LOOKUP_PARTS = (
     "touch",  # the boundary's retention
     "fits",  # the restored state's indexer checked on the device (one sync)
 )
+# parts of ``standing`` (the admission-time reply-cache hand-over) and of ``dtail`` inside it
+# (SPEC-135: together they were 98-575 ms of a warm turn at 100-200K in one figure each).
+# Printed after the line, like the lookup's.
+STANDING_PARTS = (
+    "stand_offer",  # the live cache handed to the follow-up in place, no copy
+    "stand_copy",  # the reply stored into the APC (a copy)
+    "snapshot",  # the reply cache cut into rows
+    "offer",  # the hand-over or the store itself
+    "window",  # the drafter's context window
+    "reach",  # this prompt compared against the standing reply's ids
+    "digests",  # one prompt digest per stored reply
+)
 
 
 def begin(owner: int | None = None) -> None:
@@ -143,4 +155,7 @@ def finish(
     parts = [f"{k}={ms(k):.1f}" for k in LOOKUP_PARTS if k in rec]
     if parts:
         logger.info("lookup parts: %s ms", " ".join(parts))
+    stood = [f"{k}={ms(k):.1f}" for k in STANDING_PARTS if k in rec]
+    if stood:
+        logger.info("standing parts: %s ms", " ".join(stood))
     return stages

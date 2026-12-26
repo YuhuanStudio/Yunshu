@@ -1387,9 +1387,18 @@ class BatchRunner(SliceHost):
             # before this follow-up looks up its prefix: resume in place when the cache can
             # stand, else copy it into the APC as before
             with hit_stages.stage("standing"):
-                # a background row never stands a reply (the slot is a person's): it is stored
-                if POLICY.is_background(job.priority) or not self._stand_decode_cache():
-                    self._flush_decode_cache()
+                # a background row never stands a reply (the slot is a person's): it is stored.
+                # The two ways apart, because they cost very different amounts (SPEC-135:
+                # `standing` was 98-575 ms of a warm turn and said nothing about which ran).
+                if POLICY.is_background(job.priority):
+                    with hit_stages.stage("stand_copy"):
+                        self._flush_decode_cache()
+                else:
+                    with hit_stages.stage("stand_offer"):
+                        stood = self._stand_decode_cache()
+                    if not stood:
+                        with hit_stages.stage("stand_copy"):
+                            self._flush_decode_cache()
 
         job.stats.t_admit = time.perf_counter()
         job.stats.tracks_prefill_start = True
@@ -1992,16 +2001,19 @@ class BatchRunner(SliceHost):
 
             from yunshu_engine.blocks import window_store
 
-            rows = snapshot_prompt_cache_row(caches, 0, clone=False)
+            with hit_stages.stage("snapshot"):
+                rows = snapshot_prompt_cache_row(caches, 0, clone=False)
             if rows is None:
                 return False
-            offer(tokens[:held], rows, extra_hash=salt)
-            window = window_store.store_decode_window(
-                tokens[:held],
-                getattr(group, "window_salt", salt),
-                tail=window_tail,
-                target=getattr(group, "window_target", None),
-            )
+            with hit_stages.stage("offer"):
+                offer(tokens[:held], rows, extra_hash=salt)
+            with hit_stages.stage("window"):
+                window = window_store.store_decode_window(
+                    tokens[:held],
+                    getattr(group, "window_salt", salt),
+                    tail=window_tail,
+                    target=getattr(group, "window_target", None),
+                )
             logger.info(
                 "decode cache standing for its follow-up: %d prompt + %d reply tokens "
                 "(drafter window %s)",
