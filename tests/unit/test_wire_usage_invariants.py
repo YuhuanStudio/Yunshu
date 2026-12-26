@@ -3,6 +3,8 @@ prompt split adds up, stream usage exact when asked, n choices billed once for t
 
 from __future__ import annotations
 
+import pytest
+
 from tests.support.wire_clients import DIALECTS, Clients, run
 from tests.support.wire_harness import Script, install
 
@@ -172,3 +174,93 @@ def test_n_choices_stream_usage_equals_non_stream_and_the_shared_merge(monkeypat
         )
         == (4, 6)
     )
+
+
+@pytest.mark.parametrize(
+    "tier",
+    [
+        None,
+        "auto",
+        "default",
+        "flex",
+        "scale",
+        "priority",
+        "fast",
+        "standard",
+        "on_demand",
+        "performance",
+        "",
+    ],
+)
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_reports_actual_tier_and_usage_details(monkeypatch, tier, stream):
+    import json
+
+    client, _ = install(
+        monkeypatch, Script(pieces=["hello"], prompt_tokens=7, cached_tokens=3)
+    )
+    r = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": "m",
+            "messages": USER,
+            "service_tier": tier,
+            "stream": stream,
+            **({"stream_options": {"include_usage": True}} if stream else {}),
+        },
+    )
+    assert r.status_code == 200, r.text
+    frames = (
+        [
+            json.loads(line[6:])
+            for line in r.text.splitlines()
+            if line.startswith("data: ") and line != "data: [DONE]"
+        ]
+        if stream
+        else [r.json()]
+    )
+    assert all(f["service_tier"] == "default" for f in frames)
+    if tier in ("standard", "on_demand", "performance", ""):
+        assert "service_tier" in frames[-1]["x_yunshu"]["ignored_fields"]
+        if not stream:
+            assert "service_tier" in r.headers["x-yunshu-ignored-fields"]
+    usage = frames[-1]["usage"]
+    assert usage["prompt_tokens_details"]["cached_tokens"] == 3
+    assert usage["completion_tokens_details"]["reasoning_tokens"] == 0
+    assert usage["total_tokens"] == 8
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_zero_token_completions_have_usage_details_even_in_sse(monkeypatch, stream):
+    import json
+
+    client, eng = install(monkeypatch, Script())
+    r = client.post(
+        "/v1/completions",
+        json={
+            "model": "m",
+            "prompt": "hi",
+            "max_tokens": 0,
+            "echo": True,
+            "stream": stream,
+            **({"stream_options": {"include_usage": True}} if stream else {}),
+        },
+    )
+    assert r.status_code == 200, r.text
+    frames = (
+        [
+            json.loads(line[6:])
+            for line in r.text.splitlines()
+            if line.startswith("data: ") and line != "data: [DONE]"
+        ]
+        if stream
+        else [r.json()]
+    )
+    assert frames[0]["choices"][0]["text"] == "hi"
+    assert frames[-1]["usage"]["prompt_tokens_details"] == {"cached_tokens": 0}
+    assert frames[-1]["usage"]["completion_tokens_details"] == {"reasoning_tokens": 0}
+    assert not eng.calls
+    if stream:
+        assert r.headers["content-type"].startswith("text/event-stream")
+        assert frames[-1]["choices"] == []
+        assert r.text.rstrip().endswith("data: [DONE]")

@@ -371,7 +371,8 @@ def test_image_mime_is_sniffed(client, b64, mime):
     assert url.startswith(f"data:{mime};base64,")
 
 
-def test_generate_raw_and_suffix_use_the_completions_route(client, monkeypatch):
+@pytest.mark.parametrize("top", [None, 6, 20])
+def test_generate_raw_and_suffix_use_the_completions_route(client, monkeypatch, top):
     from fastapi.responses import JSONResponse, StreamingResponse
 
     seen = []
@@ -403,6 +404,9 @@ def test_generate_raw_and_suffix_use_the_completions_route(client, monkeypatch):
             "model": "demo-4bit",
             "prompt": "def f(",
             "suffix": "return 1",
+            "keep_alive": "10m",
+            "logprobs": top is not None,
+            "top_logprobs": top,
             "stream": False,
             "raw": True,
         },
@@ -410,9 +414,18 @@ def test_generate_raw_and_suffix_use_the_completions_route(client, monkeypatch):
     assert j["response"] == "mid" and j["done"] and j["done_reason"] == "stop"
     assert j["prompt_eval_count"] == 3 and j["eval_count"] == 1
     assert seen[0].suffix == "return 1" and seen[0].prompt == "def f("
+    assert seen[0].keep_alive == "10m"
+    assert seen[0].logprobs == (0 if top is None else 5)
     chunks = _ndjson(
         client.post(
-            "/api/generate", json={"model": "demo-4bit", "prompt": "p", "raw": True}
+            "/api/generate",
+            json={
+                "model": "demo-4bit",
+                "prompt": "p",
+                "raw": True,
+                "logprobs": top is not None,
+                "top_logprobs": top,
+            },
         )
     )
     assert [c["response"] for c in chunks] == ["a", "b", ""]
@@ -420,6 +433,7 @@ def test_generate_raw_and_suffix_use_the_completions_route(client, monkeypatch):
     assert chunks[-1]["eval_count"] == 2
     # the chat route was not involved
     assert not client.seen
+    assert seen[1].logprobs == (0 if top is None else 5)
 
 
 @pytest.mark.parametrize("field", ["template", "context"])
@@ -502,3 +516,171 @@ def test_ps_says_when_a_loaded_model_unloads(client, monkeypatch):
         [m] = client.get("/api/ps").json()["models"]
         at = datetime.fromisoformat(m["expires_at"].replace("Z", "+00:00"))
         assert low < (at - datetime.now(UTC)).total_seconds() < high
+
+
+@pytest.mark.parametrize(
+    "route,body",
+    [
+        ("chat", {"messages": [{"role": "user", "content": "hi"}]}),
+        ("generate", {"prompt": "hi"}),
+    ],
+)
+@pytest.mark.parametrize(
+    "option,value",
+    [
+        ("top_p", 1.01),
+        ("temperature", 2.01),
+        ("min_p", -0.1),
+        ("repeat_penalty", 2.01),
+        ("frequency_penalty", -2.01),
+        ("presence_penalty", 2.01),
+        ("num_predict", True),
+        ("num_predict", "128"),
+        ("num_predict", 1048577),
+        ("mirostat", 1),
+        ("mirostat_tau", 0),
+        ("mirostat_eta", 11),
+        ("typical_p", 0),
+        ("stop", 1),
+    ],
+)
+def test_options_obey_shared_limits(client, route, body, option, value):
+    r = client.post(
+        "/api/" + route,
+        json={
+            "model": "demo-4bit",
+            "stream": False,
+            "options": {option: value},
+            **body,
+        },
+    )
+    assert r.status_code == 400, r.text
+    field = {"repeat_penalty": "repetition_penalty", "num_predict": "max_tokens"}.get(
+        option, option
+    )
+    assert option in r.json()["error"] or field in r.json()["error"]
+
+
+@pytest.mark.parametrize("top_k", [-1, 0, 1, 1000000])
+def test_top_k_disabled_and_large_values_match_chat(client, top_k):
+    r = client.post(
+        "/api/chat",
+        json={
+            "model": "demo-4bit",
+            "stream": False,
+            "messages": [{"role": "user", "content": "hi"}],
+            "options": {"top_k": top_k},
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert client.seen[-1]["top_k"] == max(0, top_k)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_load_duration_uses_the_current_requests_real_load_measurement(
+    client, monkeypatch, stream
+):
+    # An in-process chat round has no x_yunshu JSON envelope to read; use its registry measurement.
+    monkeypatch.setattr(ollama, "_request_load_ms", lambda: 12.5)
+    r = client.post(
+        "/api/chat",
+        json={
+            "model": "demo-4bit",
+            "stream": stream,
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+    assert r.status_code == 200, r.text
+    last = json.loads(r.text.splitlines()[-1])
+    assert last["load_duration"] == 12500000
+    monkeypatch.setattr(ollama, "_request_load_ms", lambda: None)
+    r = client.post(
+        "/api/chat",
+        json={
+            "model": "demo-4bit",
+            "stream": stream,
+            "messages": [{"role": "user", "content": "hi"}],
+        },
+    )
+    assert json.loads(r.text.splitlines()[-1])["load_duration"] == 0
+
+
+def test_embedding_options_are_ignored(client):
+    r = client.post(
+        "/api/embed", json={"model": "m", "input": "hi", "options": {"num_ctx": 1024}}
+    )
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("route", ["chat", "generate", "embed", "embeddings"])
+def test_unmapped_options_are_logged_once_per_name(client, monkeypatch, caplog, route):
+    monkeypatch.setattr(ollama, "_ignored_options", set())
+    options = dict.fromkeys(
+        [
+            "num_ctx",
+            "num_gpu",
+            "num_thread",
+            "num_batch",
+            "num_keep",
+            "use_mmap",
+            "repeat_last_n",
+            "f16_kv",
+            "penalize_newline",
+            "draft_num_predict",
+            "unknown_option",
+        ],
+        1,
+    )
+    body = {"model": "demo-4bit", "stream": False, "options": options}
+    body.update(
+        {
+            "chat": {"messages": [{"role": "user", "content": "hi"}]},
+            "generate": {"prompt": "hi"},
+            "embed": {"input": "hi"},
+            "embeddings": {"prompt": "hi"},
+        }[route]
+    )
+    for _ in range(2):
+        r = client.post("/api/" + route, json=body)
+        assert r.status_code == 200, r.text
+        assert "ignored_fields" not in r.json()
+    assert sorted(
+        record.args[0]
+        for record in caplog.records
+        if "ignoring unsupported Ollama option" in record.msg
+    ) == sorted(options)
+
+
+@pytest.mark.parametrize(
+    "n,expected", [(0, None), (-3, None), (128.0, 128), (128.9, 128)]
+)
+def test_num_predict_ollama_numeric_conversion(client, n, expected):
+    r = client.post(
+        "/api/chat",
+        json={
+            "model": "demo-4bit",
+            "stream": False,
+            "messages": [{"role": "user", "content": "hi"}],
+            "options": {"num_predict": n},
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert client.seen[-1].get("max_tokens") == expected
+
+
+@pytest.mark.parametrize("route", ["chat", "generate", "embed", "embeddings"])
+@pytest.mark.parametrize("options", [[], "bad", 1])
+def test_options_must_be_objects(client, route, options):
+    r = client.post(
+        "/api/" + route,
+        json={
+            "model": "demo-4bit",
+            "stream": False,
+            "messages": [{"role": "user", "content": "hi"}],
+            "prompt": "hi",
+            "input": "hi",
+            "options": options,
+        },
+    )
+    assert r.status_code == 400, r.text
+    assert "options" in r.json()["error"]

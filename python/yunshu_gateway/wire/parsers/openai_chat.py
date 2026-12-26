@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PrivateAttr, field_validator, model_validator
 
 from yunshu_engine.output_limits import (
     MAX_THINKING_BUDGET,
@@ -21,6 +22,7 @@ from ...wire.parsers.openai_messages import (
     StreamOptions,
     ToolChoiceFunction,
     ToolDefinition,
+    ToolFunction,
 )
 from ...wire.request import (
     validate_logit_bias,
@@ -85,6 +87,22 @@ class ChatCompletionRequest(RequestCommon):
     # Ollama-style: how long the model stays loaded after this request ("5m", 300, -1, 0).
     keep_alive: str | int | float | None = None
     # OpenAI stored completions: store=true keeps the completion for GET /chat/completions/{id}.
+    service_tier: str | None = None
+    _input_messages: list[dict] | None = PrivateAttr(default=None)
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def _remember_input_messages(cls, data, handler):
+        messages = (
+            deepcopy(data.get("messages"))
+            if isinstance(data, dict) and data.get("store")
+            else None
+        )
+        req = handler(data)
+        if isinstance(messages, list):
+            req._input_messages = messages
+        return req
+
     store: bool | None = None
     metadata: dict[str, str] | None = None
     # Accepted (an SDK sends them) and reported in x_yunshu.ignored_fields: no search runs, predicted outputs are an
@@ -125,6 +143,8 @@ class ChatCompletionRequest(RequestCommon):
         return [v] if isinstance(v, str) else v
 
     enable_thinking: bool | None = None
+    functions: list[ToolFunction] | None = None
+    function_call: str | dict | None = None
     tools: list[ToolDefinition] | None = None
     tool_choice: str | ToolChoiceFunction | None = None
     parallel_tool_calls: bool = True
@@ -189,9 +209,10 @@ class ChatCompletionRequest(RequestCommon):
 
     @classmethod
     def _after_clean(cls, data):
+        from ...chat_tool_compat import fold_legacy
         from ...schemas.nulls import fold_allowed_tools
 
-        return fold_allowed_tools(data)
+        return fold_allowed_tools(fold_legacy(data))
 
     @model_validator(mode="after")
     def validate_request(self):

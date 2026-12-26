@@ -5476,3 +5476,12 @@ reason = "The encoder and SDK accumulator tests cover incomplete block signaling
 owner = "lead"
 expires = 2027-01-31
 tests = ["tests/unit/test_anthropic_encoder.py::test_resumption_marks_only_cut_open_block", "tests/unit/test_anthropic_encoder.py::test_sdk_accumulator_moves_cut_block_to_incomplete_content"]
+
+
+[[exclude]]
+id = "apicell:client_builtin_tools/chat/*"
+kind = "unit-tested"
+reason = "SPEC-127: scripted engine through the real chat route checks forced custom text calls, raw input escaping, history, streaming/nonstreaming and stored completions; custom grammar formats are refused by name. No new served-model receipt is claimed."
+owner = "codex-127"
+expires = 2027-01-31
+tests = ["tests/unit/test_chat_tool_compat.py::test_custom_chat_input_is_raw_and_history_is_preserved", "tests/unit/test_chat_tool_compat.py::test_stored_stream_preserves_outward_tool_dialect", "tests/unit/test_chat_tool_compat.py::test_legacy_history_and_named_refusals"]

@@ -2857,13 +2857,15 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         audio_paths: list[str],
         enable_thinking: bool | None,
         template_extra: dict | None,
-        raw_text: str | None = None,
+        raw_text: str | list[int] | None = None,
         videos: list | None = None,
         staged: tuple | None = None,
     ):
         """Template + tokenize (and encode media) for one request on the MLX
         thread. Returns ``(token_ids, prompt_kwargs, apc_semantic_hash)``. ``staged``: the vision tower's result
         from ``_stage_vision`` (already run as several tasks)."""
+        if isinstance(raw_text, list):
+            return self._non_empty_ids(list(raw_text)), None, None
         if raw_text is not None:
             # Raw completion: tokenize the string exactly as the text engines do.
             from .text_utils import encode_raw_prompt

@@ -1997,6 +1997,10 @@
       [
        "tests/unit/test_completions.py",
        "test_vlm_prompt_logprobs_round_trip"
+      ],
+      [
+       "tests/unit/test_completions_best_of_and_prompt_billing_routes.py",
+       "test_token_prompts_preserve_ids_and_echo_decoded_text"
       ]
      ]
     },
@@ -2012,6 +2016,10 @@
       [
        "tests/unit/test_completions_streaming_echo_logprobs.py",
        "test_streaming_echo_chunk_carries_prompt_logprobs"
+      ],
+      [
+       "tests/unit/test_completions_best_of_and_prompt_billing_routes.py",
+       "test_streamed_token_prompts_echo_and_bill_each_prompt_once"
       ]
      ]
     }
@@ -2021,7 +2029,9 @@
    "what": "function tools declared, calls returned (tool_calls / function_call / tool_use), streamed arguments",
    "fields": {
     "c": [
-     "tools"
+     "tools",
+     "functions",
+     "function_call"
     ],
     "r": [
      "tools"
@@ -2049,6 +2059,10 @@
       [
        "tests/unit/test_wire_tools_matrix.py",
        "test_single_tool_call"
+      ],
+      [
+       "tests/unit/test_chat_tool_compat.py",
+       "test_legacy_function_round_trip"
       ]
      ]
     },
@@ -2065,6 +2079,10 @@
       [
        "tests/unit/test_wire_tools_matrix.py",
        "test_single_tool_call"
+      ],
+      [
+       "tests/unit/test_chat_tool_compat.py",
+       "test_legacy_function_round_trip"
       ]
      ]
     },
@@ -2457,28 +2475,32 @@
    "probes": [],
    "cells": {
     "chat/nonstream": {
-     "s": "missing",
-     "why": "a chat tool of type custom is rejected with 400 (the OpenAI chat schema allows it); Codex / opencode use Responses, so the agent impact is small",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
-       "req.tools"
+       "python/yunshu_gateway/chat_tool_compat.py",
+       "def adapt_response"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_chat_tool_compat.py",
+       "test_custom_chat_input_is_raw_and_history_is_preserved"
       ]
      ]
     },
     "chat/stream": {
-     "s": "missing",
-     "why": "a chat tool of type custom is rejected with 400 (the OpenAI chat schema allows it); Codex / opencode use Responses, so the agent impact is small",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
-       "req.tools"
+       "python/yunshu_gateway/chat_tool_compat.py",
+       "def adapt_response"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_chat_tool_compat.py",
+       "test_custom_chat_input_is_raw_and_history_is_preserved"
       ]
      ]
     },
@@ -5935,9 +5957,11 @@
    }
   },
   "service_tier": {
-   "what": "service_tier request value and echo in the response",
+   "what": "service_tier reports the actual local tier; unknown chat tier strings are named in ignored_fields",
    "fields": {
-    "c": [],
+    "c": [
+     "service_tier"
+    ],
     "r": [
      "service_tier"
     ],
@@ -5958,7 +5982,13 @@
        "\"service_tier\": \"default\""
       ]
      ],
-     "probe": "service_tier_echo"
+     "probe": "service_tier_echo",
+     "tests": [
+      [
+       "tests/unit/test_wire_usage_invariants.py",
+       "test_chat_reports_actual_tier_and_usage_details"
+      ]
+     ]
     },
     "chat/stream": {
      "s": "engaged",
@@ -5968,7 +5998,13 @@
        "\"service_tier\": \"default\""
       ]
      ],
-     "probe": "service_tier_echo"
+     "probe": "service_tier_echo",
+     "tests": [
+      [
+       "tests/unit/test_wire_usage_invariants.py",
+       "test_chat_reports_actual_tier_and_usage_details"
+      ]
+     ]
     },
     "responses/nonstream": {
      "s": "engaged",
@@ -7524,5 +7560,5 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 47
+ "gap_budget": 45
 }

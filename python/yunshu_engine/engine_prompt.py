@@ -241,11 +241,22 @@ class PromptMixin:
         return None
 
     @staticmethod
-    def _raw_prompt_text(messages: list[dict], kwargs: dict) -> str | None:
+    def _raw_prompt_text(messages: list[dict], kwargs: dict) -> str | list[int] | None:
         """The text of a ``/v1/completions`` string prompt (sent as-is, no chat template),
         or None for a chat prompt."""
         if not kwargs.get("raw_prompt"):
             return None
+        ids = kwargs.get("raw_prompt_ids")
+        if ids is not None:
+            if (
+                not isinstance(ids, list)
+                or not ids
+                or any(type(t) is not int or t < 0 for t in ids)
+            ):
+                raise ValueError(
+                    "prompt: token ids must be non-empty non-negative integers"
+                )
+            return list(ids)
         content = messages[0].get("content") if len(messages) == 1 else None
         if not isinstance(content, str):
             raise ValueError("raw_prompt needs exactly one string prompt")
