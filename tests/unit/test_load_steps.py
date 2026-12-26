@@ -115,7 +115,8 @@ def test_a_load_given_up_stops_reading_and_keeps_nothing(tmp_path, monkeypatch):
         read.append(n)
         eng._reading_stop.set()
 
-    eng.prefetch_weights(handed)
+    with pytest.raises(RuntimeError, match="cancelled"):
+        eng.prefetch_weights(handed)
     assert len(read) == 1 and eng._prefetched is None
 
 
@@ -147,8 +148,9 @@ def _reading_engine(tmp_path, monkeypatch, files):
 
 def test_a_stop_during_the_last_file_keeps_nothing(tmp_path, monkeypatch):
     eng = _reading_engine(tmp_path, monkeypatch, 1)
-    eng.prefetch_weights(lambda n: eng._reading_stop.set())
-    assert eng._prefetched is None
+    with pytest.raises(RuntimeError, match="cancelled"):
+        eng.prefetch_weights(lambda n: eng._reading_stop.set())
+    assert eng._prefetched is None  # the last file: nothing is kept
 
 
 def test_a_cancelled_start_stops_the_reading_at_once(tmp_path, monkeypatch):
@@ -178,3 +180,80 @@ def test_a_cancelled_start_stops_the_reading_at_once(tmp_path, monkeypatch):
         return eng._reading_stop.is_set()
 
     assert asyncio.run(run())
+
+
+def test_a_load_given_up_by_the_manager_ends_at_the_next_file():
+    """Cancel or shutdown during the reading: the lease says so and the read raises (B-615)."""
+    from yunshu_engine.memory_ledger import MemoryLedger
+
+    ledger = MemoryLedger()
+    with ledger.loading("load:x", 100, lambda why: None) as load:
+        load.brought(10)
+        load.given_up.set()
+        with pytest.raises(RuntimeError, match="cancelled"):
+            load.brought(10)
+
+
+def test_cancel_and_shutdown_tell_the_running_load():
+    import asyncio
+
+    from yunshu_engine.model_manager import ModelManager
+
+    manager = ModelManager.__new__(ModelManager)
+    manager._cancelled_loads, manager._loads = set(), {}
+    entry = type("E", (), {"is_loading": True, "is_loaded": False})()
+    manager._entries, manager._room_waiters = {"x": entry}, {}
+    load = type("L", (), {"given_up": threading.Event()})()
+    manager._loads["x"] = load
+    manager._room_waiters = {"x": 0}
+    assert manager.cancel_load("x") and load.given_up.is_set()
+
+    load.given_up.clear()
+    manager._loading_events, manager._shutting_down = {}, False
+    manager._ledger = type("G", (), {"unload_idle_models": None})()
+    manager._entries = {"x": entry}
+    asyncio.run(manager.shutdown())
+    assert load.given_up.is_set()
+
+
+def test_a_load_given_up_before_the_read_reads_no_file_and_keeps_nothing(
+    tmp_path, monkeypatch
+):
+    """H131 P3."""
+    eng = _reading_engine(tmp_path, monkeypatch, 2)
+    eng._reading_stop.set()
+    monkeypatch.setattr(mx, "load", lambda *a, **k: pytest.fail("a file was read"))
+    with pytest.raises(RuntimeError, match="cancelled"):
+        eng.prefetch_weights(None)
+    assert eng._prefetched is None
+
+
+@pytest.mark.parametrize("first, then", [(True, False), (False, True), (True, True)])
+def test_the_table_may_change_its_place_between_reading_and_load(
+    tmp_path, monkeypatch, first, then
+):
+    """Read with little memory the table stays in its files; with more memory a moment later the load wants it resident.
+    Its arrays then hung on the reading thread's stream: "There is no Stream(cpu, 0) in current thread"."""
+    from yunshu_engine import engine_load
+
+    eng = _reading_engine(tmp_path, monkeypatch, files=2)
+
+    class Hooks:
+        max_ops_per_buffer = None
+
+        def ple_from_files(self, config, path):
+            return first
+
+        def is_external_tensor(self, key):
+            return key == "w1"
+
+    monkeypatch.setattr(engine_load.registry, "load_hooks", lambda c: Hooks())
+    reader = threading.Thread(target=eng.prefetch_weights)
+    reader.start()
+    reader.join(60)
+    files = sorted(str(f) for f in tmp_path.glob("*.safetensors"))
+    weights = eng._take_weights(tmp_path, files, Hooks(), then)
+    assert set(weights) == {"w0", "w1"} and eng._prefetched is None
+    needed = [v for k, v in weights.items() if not (then and k == "w1")]
+    mx.eval(*needed)
+    assert all(v.sum().item() == 4 for v in needed)

@@ -460,7 +460,8 @@ class LoadMixin:
     _model_default_thinking: Any
     _batch_runner: Any
 
-    _prefetched: tuple[str, dict] | None = None
+    #: (checkpoint, its arrays, whether the external table was left unread)
+    _prefetched: tuple[str, dict, bool] | None = None
     #: set when the load that reads is given up: the reading stops at the next file and keeps nothing
     _reading_stop: threading.Event | None = None
 
@@ -498,23 +499,61 @@ class LoadMixin:
         external = hooks.ple_from_files(config, model_path)
         weights: dict = {}
         stop = self._reading_stop
-        for wf in glob.glob(str(model_path / "*.safetensors")):
-            if stop is not None and stop.is_set():
-                return
-            if wf.endswith("consolidated.safetensors"):
-                continue
-            part = cast("dict[str, Any]", mx.load(wf))
-            read = [
-                v
-                for k, v in part.items()
-                if not (external and hooks.is_external_tensor(k))
-            ]
-            mx.eval(*read)
-            if handed is not None:
-                handed(sum(v.nbytes for v in read))
-            weights.update(part)
-        if weights and not (stop is not None and stop.is_set()):
-            self._prefetched = (str(model_path), weights)
+        lease_up = getattr(getattr(handed, "__self__", None), "given_up", None)
+
+        def check() -> None:
+            # the load ends here: going on to ``load`` would read every file again
+            if (stop is not None and stop.is_set()) or (
+                lease_up is not None and lease_up.is_set()
+            ):
+                raise RuntimeError("Model load cancelled")
+
+        try:
+            for wf in glob.glob(str(model_path / "*.safetensors")):
+                check()
+                if wf.endswith("consolidated.safetensors"):
+                    continue
+                part = cast("dict[str, Any]", mx.load(wf))
+                read = [
+                    v
+                    for k, v in part.items()
+                    if not (external and hooks.is_external_tensor(k))
+                ]
+                mx.eval(*read)
+                if handed is not None:
+                    handed(sum(v.nbytes for v in read))
+                weights.update(part)
+            check()
+        except BaseException:
+            weights.clear()  # the error's traceback holds this frame: nothing read stays with it
+            part = read = None  # type: ignore[assignment]
+            raise
+        if weights:
+            self._prefetched = (str(model_path), weights, bool(external))
+
+    def _take_weights(
+        self, model_path: Path, files: list[str], hooks: Any, external: bool
+    ) -> dict[str, Any]:
+        """The checkpoint's arrays: what ``prefetch_weights`` read, else the files (lazy). Whether the external table stays in
+        its files depends on the memory free at that moment, so the reading and the load can answer differently. A table the
+        reading left out still hangs on the reading thread's stream and cannot be evaluated here: it is taken from the files again."""
+        import mlx.core as mx
+
+        prefetched, self._prefetched = self._prefetched, None
+        if prefetched is None or prefetched[0] != str(model_path):
+            prefetched = (str(model_path), {}, False)
+            again = files
+        else:
+            again = files if prefetched[2] and not external else []
+        weights = prefetched[1]
+        only_table = bool(weights)
+        for wf in again:
+            weights.update(
+                (k, v)
+                for k, v in cast("dict[str, Any]", mx.load(wf)).items()
+                if not only_table or hooks.is_external_tensor(k)
+            )
+        return weights
 
     def load(self) -> None:
         """Load under this checkpoint's family scope (kernels/scope.py), then ``_load_impl``."""
@@ -757,13 +796,7 @@ class LoadMixin:
             raise FileNotFoundError(f"No safetensors in {model_path}")
 
         ple_from_files = hooks.ple_from_files(config, model_path)
-        prefetched, self._prefetched = self._prefetched, None
-        if prefetched is not None and prefetched[0] == str(model_path):
-            weights = prefetched[1]
-        else:
-            weights = {}
-            for wf in weight_files:
-                weights.update(mx.load(wf))
+        weights = self._take_weights(model_path, weight_files, hooks, ple_from_files)
         hooks.check_weights(config, weights)
         if ple_from_files:
             # the n-gram table is read row by row from these files (ple_ssd); mx.load is lazy, so

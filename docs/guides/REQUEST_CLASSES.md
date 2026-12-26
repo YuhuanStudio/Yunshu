@@ -32,6 +32,7 @@ A key may change its own requests. What a key's class, the header or an admin ma
 - A background text request waits in its model's queue. A streaming client gets progress comments with `"queue_reason": "background"`.
 - Its rows run on their own driver, which steps only while nothing interactive is served by any model in the process. An interactive request that arrives waits for the step already on the GPU, never for the background reply.
 - Background image, video, speech and embedding requests wait until nothing interactive is running before they start, and pause between two steps when something interactive arrives. One that an interactive request waits for (the same model makes one picture at a time, or memory is short) goes on.
+- While serving is paused with a waiting time (`POST /v1/yunshu/maintenance` with `wait_s`), a request with the `X-Yunshu-Class: background` header is held until the pause ends and is not counted in `paused.waiting`. The class of a key alone is not known at that point.
 - Under continuous interactive use, background work does not progress. There is no share kept for it.
 
 ## What happens to memory

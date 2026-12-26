@@ -144,6 +144,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Changed
 
+- A request with `X-Yunshu-Class: background` waits out a maintenance pause and no longer counts as somebody waiting.
 - The first answer after a pause comes as fast as in the middle of a conversation: 0.07 s to the first token of Qwen4-35B after 45 s of rest on an M5 Max, 0.43 to 0.55 s before. The model stays ready in memory while the Mac has room for it, and lets go as soon as memory is needed.
 - A compaction, a tool run or a queue wait no longer leaves a server-tool stream silent: `response.in_progress` (Responses) or `ping` events (Messages) are sent while it waits.
 - Requests with `temperature` above 0 also draft from text that repeats in the prompt: +17.5 % decode speed on edits of existing text, with the same output distribution.
@@ -163,6 +164,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- Qwen4: a load no longer fails with "There is no Stream(cpu, 0) in current thread" when memory became free between reading the files and building the model.
 - gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
   after the call was already complete: about one request in six on a small Qwen3.5.

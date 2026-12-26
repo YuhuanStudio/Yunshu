@@ -212,15 +212,17 @@ def _manager(app):
 PAUSE_POLL_S = 0.05  # how soon a held request goes on after the pause has ended
 
 
-async def _wait_out_pause(app) -> dict | None:
+async def _wait_out_pause(app, background: bool = False) -> dict | None:
     """The pause that refuses this request, or None when it may go on. A pause with ``wait_s`` holds the request
-    until serving is back, for that long at most; the count of held ones is what ends such a pause."""
+    until serving is back, for that long at most; the count of held ones is what ends such a pause. A request that calls
+    itself background is held to the end of the pause and not counted: nobody waits for it, so it ends no pause."""
     manager = _manager(app)
     paused: dict | None = getattr(manager, "paused", None)
     if paused is None or not paused.get("wait_s"):
         return paused
-    until = time.monotonic() + paused["wait_s"]
-    manager.waiting_requests += 1
+    until = float("inf") if background else time.monotonic() + paused["wait_s"]
+    counted = 0 if background else 1
+    manager.waiting_requests += counted
     try:
         while paused is not None and time.monotonic() < until:
             if (
@@ -232,7 +234,7 @@ async def _wait_out_pause(app) -> dict | None:
             paused = manager.paused
         return paused
     finally:
-        manager.waiting_requests -= 1
+        manager.waiting_requests -= counted
 
 
 class GatewayGuardsMiddleware:
@@ -312,7 +314,11 @@ class GatewayGuardsMiddleware:
 
     async def _gated(self, scope, receive, send, path):
         if is_inference_path(path):
-            paused = await _wait_out_pause(scope["app"])
+            from .request_class import says_background
+
+            paused = await _wait_out_pause(
+                scope["app"], says_background(dict(scope.get("headers") or []))
+            )
             if paused is not None:
                 await paused_response(path, paused["reason"], paused["retry_after_s"])(
                     scope, receive, send
