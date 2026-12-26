@@ -35,6 +35,23 @@ _AUDIO_MAGIC = (
 )
 
 
+def _local_file(ref: str) -> str | None:
+    """The file a path names, or None. A relative path comes from a request and names a file of the media directory,
+    never one below the directory the server was started in; the route refuses an absolute one."""
+    from . import settings
+    from .paths import confine_local_media, media_dir
+
+    if _os.path.isabs(ref) or settings.get_bool("YUNSHU_ALLOW_LOCAL_FILES"):
+        return ref if _os.path.isfile(ref) else None
+    inside = _os.path.join(media_dir(), ref)
+    if not _os.path.isfile(inside):
+        return None
+    try:
+        return confine_local_media(inside)  # a link may lead out of it
+    except ValueError:
+        return None
+
+
 def materialize_ref_audio(ref_audio: str | None) -> tuple[str | None, str | None]:
     """Resolve a ref_audio argument to a local filesystem path.
 
@@ -53,8 +70,8 @@ def materialize_ref_audio(ref_audio: str | None) -> tuple[str | None, str | None
     is_url = payload.startswith("data:") and "," in payload
     if is_url:
         payload = payload.split(",", 1)[1]
-    elif len(ref_audio) < 4096 and _os.path.isfile(ref_audio):
-        return ref_audio, None
+    elif len(ref_audio) < 4096 and (local := _local_file(ref_audio)):
+        return local, None
     # "/" is a base64 digit: it does not make a string a path. What decodes is the audio; the rest is a path that does not exist.
     try:
         audio_bytes = _base64.b64decode("".join(payload.split()), validate=True)

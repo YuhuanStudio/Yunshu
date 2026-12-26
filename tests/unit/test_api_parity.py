@@ -119,7 +119,12 @@ def _model_fields(rel: str, cls: str) -> set[str]:
     node = next(
         n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == cls
     )
-    return {b.target.id for b in node.body if isinstance(b, ast.AnnAssign)}
+    # Pydantic reserves underscore names for private attributes, never HTTP fields.
+    return {
+        b.target.id
+        for b in node.body
+        if isinstance(b, ast.AnnAssign) and not b.target.id.startswith("_")
+    }
 
 
 def test_new_request_fields_need_a_row():

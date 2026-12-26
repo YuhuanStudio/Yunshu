@@ -10,6 +10,8 @@ new system covers it. The earlier `yv` tool (`scripts/dev/yv`) is deleted: its A
 [Probe scripts that run directly](#probe-scripts-that-run-directly) or are dropped. `python/yunshu_verify/yv_retired.toml`
 says where every old stage went. This guide describes only what exists today.
 
+Decode speed results report `copied`, the share of reply tokens in matching runs of at least eight tokens from the prompt or an earlier reply; exact captured IDs take precedence, local retokenization is labelled `approximate (retokenized)`, and missing IDs and tokenizer evidence say `not known`. New short-instruction code, prose and Chinese prompts request at least 300 tokens alongside the historical prompts, with copied shares reported separately and all verdict rules unchanged.
+
 ## The idea
 
 1. **A manifest generated from the code.** Everything that must be verified is read from the code's own registries,
@@ -864,12 +866,12 @@ A path whose records are bit-identical to the base's passes as such (no NaN from
 |---|---|---|
 | `prefill` | cold single-row prefill of 28 windows x 1,919 positions (7 per domain: prose, code, math, zh) | 53,732 |
 | `decode` | the same requests' forced decode steps through the one-row decode kernels | 3,584 |
-| `rows` | four rows (one window of each domain) decoding in one batch | 8,192 |
-| `chunk` | cold prefill with 512-token chunks instead of 2,048 | 24,564 |
-| `long_prefill`, `long_decode` | a 17K and a 65K window: cold prefill, then 768 forced steps each past the 16K keys where the decode attention kernel changes | about 82,000 prefill + 1,536 decode |
-| `spec` | verify windows of T = 2, 3, 4, 6, 8 (the tile verify's window is at most 8) with an ORACLE draft: the true continuation is fed as the draft, so every position is conditioned on the true prefix, the verify forward is the real one, and the drafter (MTP or DFlash) is not needed: only the target's logits are scored | 4,608 |
-| `apc_prefill`, `apc_decode` | after a prefix-cache restore (APC on, a seed request then the full prompt): the prefill of the uncached suffix and the decode behind it, scored against the COLD reference at the same positions | about 11,000 prefill + 1,536 decode |
-| `apc_long_prefill`, `apc_long_decode` | the same behind a RAM-tier restore of an 8K and a 32K prefix of the two long windows (at least 4,096 tokens restored); server D | about 33,000 prefill + 256 decode |
+| `rows` | four rows (one window of each domain) decoding in one batch, seven times | 14,336 |
+| `chunk` | cold prefill of the 28 windows with 512-token chunks instead of 2,048 | 57,316 |
+| `long_prefill`, `long_decode` | a 17K and a 65K window: cold prefill, then 768 forced steps each past the 16K keys where the decode attention kernel changes ; the prefill is judged together with forty more texts of 16,000 tokens, see [Long prompts are judged by text](#long-prompts-are-judged-by-text) | about 274,000 prefill + 1,536 decode |
+| `spec` | verify windows of T = 2, 3, 4, 6, 8 (the tile verify's window is at most 8) with an ORACLE draft: the true continuation is fed as the draft, so every position is conditioned on the true prefix, the verify forward is the real one, and the drafter (MTP or DFlash) is not needed: only the target's logits are scored | 10,752 |
+| `apc_prefill`, `apc_decode` | after a prefix-cache restore (APC on, a seed request then the full prompt): the prefill of the uncached suffix and the decode behind it, scored against the COLD reference at the same positions | about 30,000 prefill + 3,584 decode |
+| `apc_long_prefill`, `apc_long_decode` | the same behind a RAM-tier restore of an 8K and a 32K prefix of the two long windows (at least 4,096 tokens restored), and of the first half of the forty long texts, whose second half is scored; server D | about 360,000 prefill + 1,536 decode |
 | `apc_ssd_prefill`, `apc_ssd_decode` | the same behind an SSD-tier hit: the seeds run on one server, which persists its checkpoints when it stops, and the requests on a second server on the same HOME (its RAM tier is empty), so the hit is a promotion from the SSD tier; the job fails unless every reply reports `cache.tier = ssd` and at least 4,096 cached tokens; server E | same |
 
 The reference is the base tree's own engine with dense fp32 attention and an exact fp32 per-token GatedDeltaNet recurrence (independent of both trees),
@@ -891,6 +893,22 @@ the teacher the same captures are 23 to 41 % closer on every path, and the way b
 A checkpoint whose teacher would need more than 96 GB (Flash-Next) keeps the older arm. The report says so in its second line, and a FAIL there is read
 by hand. The short prompts are left out. The noise check is kept per reference.
 
+### One model's verdict is not another's
+
+Qwen4-35B-A3B reacts to a change of arithmetic far more than the other models. Plain bf16 against exact float32, both with the stock mlx-vlm model, at the first answer token of 80 tool
+prompts with a checkpoint in the middle (2026-12-24/25):
+
+| model | mean KLD | the most likely token changes |
+| --- | --- | --- |
+| Qwen3.5-9B 4-bit | 0.0003 | 0 of 80 |
+| Gemma 4 E4B 4-bit | 0.0006 | 0 of 80 |
+| Qwen3.8-27B oQ4e | 0.0013 | 0 of 80 |
+| Qwen3.5-35B-A3B 4-bit | 0.0029 | 0 of 80 |
+| Qwen4-35B-A3B oQ4e | 0.26 to 0.30 | not counted |
+
+So a kernel, a dtype or another cut that shows on Qwen4 may be nothing on the others, and one that is quiet on the others may still move Qwen4's answers. Judge a shared change on Qwen4
+**and** on another family, and carry no number from one to the other. The table is about the models; it does not say how exactly the engine serves them.
+
 ### What a neutral arm is
 
 A neutral arm computes the same weights in another way: another order, width or kernel. The rule must not FAIL it. An arm with other weights is another model.
@@ -910,18 +928,206 @@ BY HAND`.
 Both are captured on every path, the long cache paths too. Each must PASS on every path at the limits as they were on that day, and must move at least half of the tokens on most paths, or it proves
 nothing. If one fails, no limit is moved. Qwen3.8-27B has neither hyper-connections nor
 the sparse attention of `n-qsa-dense`. Its three arms, chosen on the same day and before any capture of them against the teacher: `n-chunk1024`, `n-prefill-lanemm` (the row-invariant matmul instead of MLX's) and
-`n-prefill-stock` (MLX's attention instead of our tile kernel).
+`n-prefill-stock` (MLX's attention instead of our tile kernel). Qwen3.5-9B, the second family for a shared change, has the same three (chosen
+2026-12-25, before any capture of them against the teacher).
 
 **Result** (2026-12-24). Both arms moved 99.8 % of the tokens. `n-chunk1024` passed every path (largest t 2.12). **`n-hc-stock` FAILed `long_prefill`** (t 3.71 at a limit of 3.5, KLD 4.4 % higher) and
 could not be decided on `long_decode` and `long_spec`; it passed the other eleven. The error estimate is not the reason: blocks of 128 to 8,192 tokens give t 3.5 to 4.1. So the noise check does not hold on this
 model, no verdict on it is a PASS, and no limit was moved. Open: whether upstream's loop is really a little less exact
 on long cold prompts, or whether it is these two texts. Its hyper-connections as they are served are 20 % more exact than ours on the mixed output and 30 % less on the injection gate, and on 28 short
-texts the arm is 1.6 % better. Twelve new long texts will decide it.
-
-**State on Qwen4-35B-A3B: the noise check is open, every verdict is read by hand.** The tool prints INCONCLUSIVE with the reason; the numbers of each path stand in the report.
+texts the arm is 1.6 % better. Twelve more long texts answered it (next section): over 14 texts the arm is 1.3 % better, t -1.1. It was the two texts.
 
 A path that passes with less than 5 % of a limit to spare is printed as `NEAR THE LIMIT`, in a verdict and in the noise check. On Qwen4-35B-A3B one neutral arm
 (`n-qsa-dense` on `chunk`) reaches t 3.48 of 3.5.
+
+### MLX's reduced float32 matmul
+
+An M5 computes a float32 matmul in a reduced precision (TF32) unless `MLX_ENABLE_TF32=0`. The installed server does not set it. Against the exact teacher it makes no clear difference (2026-12-26, `48ddd373d`): on Qwen3.5-9B not one of
+the recorded positions changes; on Qwen4-35B-A3B nearly all do, in both directions: with TF32 off `prefill` is 3.5 % worse (t 2.5), the two long windows 1.8 % better (t 1.7), the fourteen long texts of that day 0.7 % worse (t 0.7).
+
+### Forty texts, and what decides then
+
+**Eight texts of each kind since 2026-12-25**: code, agent transcripts, Chinese, prose, tables; the first twelve are among them unchanged. With the two windows `long_prefill` stands on 42 texts of equal weight (Student, 95 % factor 2.02). Every cap
+and limit stays: 10 % and 1.0 point for a kind and a band, 25 % and 2.0 for a single text, t 3.5, 0.0002 nats. The mean of eight texts varies by about 1.4 % between sound arms (prose 2 %), so a cap of 10 % is no longer near what they do.
+
+**Written down before any capture of these texts, in the arithmetic of the installed server** (Qwen4-35B-A3B; the earlier captures had `MLX_ENABLE_TF32=0`):
+
+* **Planted losses**: `c-int8`, `c-proj=5`, `c-proj=6` and `n-ulp1`, each in four forms: whole, only behind token 16,000, only in the last 2,048 tokens of every text, only in one kind of text (each of the five). The rule by text, with its caps and
+  bands and without the two windows, must FAIL every form that the two windows by blocks FAIL. Then the windows are only printed. If one slips through, they stay a second condition.
+* **Neutral arms**: `n-chunk768`, `n-chunk1536`, `n-gdn-chunked`, `n-hc-stock`, `n-qsa-dense`. Each must move at least half of the tokens, PASS `long_prefill` by text with no cap exceeded, as the candidate and as the base, and FAIL no other path either way.
+* If one of them does not come out so, no limit moves and the rule does not go in.
+
+**Result** (2026-12-26, `48ddd373d`). Not all of it came out so, and no limit was moved.
+
+* **The two windows stay a second condition.** `n-ulp1` slips through the rule by text: 3.8 % worse, t 3.2, PASS; the two windows FAIL it (t 5.9). `c-int8` (+42 %), `c-proj=5` (+35 %) and `c-proj=6` (+14 %) FAIL by text in every form the windows FAIL: whole,
+  behind 16,000 and in the last 2,048. Alone in code, Chinese, prose or tables they FAIL too, where the windows see nothing. Alone in the agent transcripts `c-int8` FAILs, `c-proj=5` and `c-proj=6` pass both rules.
+* **`long_prefill` holds for the neutral arms.** All five moved every path and PASS it as the candidate and as the base, by text and by the windows, and no cap is exceeded (largest part +5.8 %, tables). `n-hc-stock`, which failed the windows with `MLX_ENABLE_TF32=0`,
+  passes them here.
+* **Two conditions are not met.** What was written is "FAIL no other path". Two of the five neutral arms FAIL one, as candidates against the base:
+  * `n-qsa-dense` FAILs `chunk`, t 3.57 at a limit of 3.5: KLD 23 % worse on mathematics (three texts).
+  * `n-hc-stock` FAILs `decode_pooled`, the decode paths together, t 3.64: the probability of the true next token 44 % worse on code. The noise check did not compare that path, although a verdict judges it, so this was first missed and the count was wrong.
+
+  Compared all with one another in both directions, the base among them, the sound arms give 410 comparisons: 365 PASS, 39 INCONCLUSIVE, **6 FAIL, in 6 of 30 ordered pairs** (three on `chunk`, two on `decode_pooled`, one on `long_prefill`, the single text below). The rule
+  went in all the same, by decision of the project lead on 2026-12-26, because the gate before it computed with another arithmetic than the installed server and left out missing numbers. No limit was moved.
+* Between two neutral arms one single text goes beyond its cap: `text-35`, a CSV file whose KLD is 0.0003 (69 % at a cap that the 0.0002 nats raise to 66 %).
+* Sound arms differ from text to text by 3.4 % in code, 2.0 in agent transcripts, 2.7 in Chinese, 4.1 in prose and 11 in tables, where that CSV weighs as much as the others.
+
+### What a verdict needs from the noise check
+
+A noise check counts for the paths a candidate moves, and only for them. A path moves when any recorded field differs from the base's; `rows` too, however far the base lies from itself. A path that was not captured counts as moved.
+
+* **Nothing moves, nothing is missing**: PASS as far as the numbers go, and the report says `IDENTICAL`. (That the change ran is asked for all the same.)
+* **Some paths move, and no neutral arm FAILs one of them**: the rule decides.
+* **A neutral arm FAILs a path that moves, or none was judged on it, or the model has no noise check**: the verdict is no PASS but INCONCLUSIVE, names the path, and is read by hand. A FAIL stands. A model gets a noise check with `--calibrate`, which captures its base and
+  neutral arms.
+
+State on 2026-12-27: on Qwen4-35B-A3B it holds (next section). Qwen3.5-9B has none in the installed server's arithmetic yet. Every other model has none. A check counts only for the requests it was made with: after a change of `qplan.py` it has to be made again.
+
+### Seven of each kind on every path
+
+`chunk`, `spec` and `apc_*` had three texts of a kind and `rows` four, `prefill` seven. With three, one kind decided `chunk` and a sound arm failed it. Since 2026-12-26 every path of the short windows takes all 28, seven of a kind. The two
+long cache paths had no kinds at all, only the 17K and the 65K window. `apc_long_prefill` now also computes the second half of each of the forty long texts behind a restored first half, and is judged by text like `long_prefill`, with the same
+caps and with the two windows as the second condition. If one text was not captured, or was restored at another place than in the other arm, this path alone has no verdict. `apc_ssd_prefill` keeps the two windows: a restore from the SSD gives the numbers of one from memory (425 of 438 stored pairs of records are equal in every field, the other 13 restored at another place),
+and forty more texts there would double the time of the round. `long_decode`, `long_spec` and the replies behind the long restores stay on the two windows too: 768 forced steps on forty texts would take longer than everything else together.
+These have no kinds and are the weakest paths here.
+
+**Written down before any of these captures** (Qwen4-35B-A3B, base `48ddd373d`):
+
+* The five neutral arms (`n-chunk768`, `n-chunk1536`, `n-gdn-chunked`, `n-hc-stock`, `n-qsa-dense`) FAIL no path, as the candidate and as the base, and exceed no cap on the two paths judged by text. Then the noise check holds and the tool decides alone.
+* `c-int8`, `c-proj=5` and `c-proj=6` FAIL `chunk` and `apc_long_prefill`. `n-ulp1` does not PASS a path that the two windows FAIL.
+* Qwen3.5-9B gets its noise check in the same round, with `n-prefill-lanemm`, `n-prefill-stock` and `n-gdn-chunked` (`n-chunk1024` moves nothing there). The same must come out; an arm that moves less than half of the tokens does not count.
+* A pilot had run before the last change of this list, on the long cache servers with the base and `c-int8`. It showed the time and that writing forty prefixes to the SSD in a row loses one; no comparison was made on it, and its captures were deleted.
+* No limit is changed after the numbers are seen. What does not come out so is written here.
+
+**What came out** (2026-12-27, Qwen4-35B-A3B, base `48ddd373d`, all five neutral arms on all paths):
+
+* **The noise check holds.** No neutral arm FAILs a path against the base, in either direction. The largest t is 3.36 of 3.5 (`decode_pooled` of `n-gdn-chunked`), so there is little room left there. With three and four texts of a kind `n-qsa-dense` had
+  failed `chunk` (t 3.57) and `n-hc-stock` `decode_pooled` (t 3.64); both pass now.
+* `c-int8`, `c-proj=5` and `c-proj=6` FAIL `prefill`, `chunk`, `long_prefill`, `apc_long_prefill` and `apc_ssd_prefill`. `n-ulp1` FAILs `chunk` and `apc_long_prefill`, and is INCONCLUSIVE on `long_prefill`, where the two windows FAIL.
+* The decode paths see less. The four losses were captured on four of the eight only: `decode`, `long_decode` and the replies behind the two long restores. `c-proj=6`, 13 to 15 % worse in the prompt, FAILs none of these four, though its `decode` is 41 % worse;
+  on `rows`, `spec`, `long_spec` and `apc_decode` nothing is known about any of the losses.
+* **What a PASS can hide in the replies** (H144, planted in the stored records): a loss of 3.6 % on all decode paths together PASSes, one of 8 % FAILs. On one path alone more passes: 11 % on `apc_decode`, 14 % on the replies behind the two long restores. That is within the
+  margin of 25 %.
+* **A person still reads most verdicts.** Against the base, four of the five neutral arms come out INCONCLUSIVE, nearly always on `decode`; of 30 pairs of sound arms 14 PASS, 15 are INCONCLUSIVE and one is a FAIL. So a sound change that moves tokens is usually read by hand until `decode` is
+  judged by text (B-644). What the tool decides alone is a FAIL, and that records are identical.
+* Of all 450 comparisons, with every arm as the base of every other, two are a FAIL. Both are `n-chunk768` against `n-gdn-chunked`; the next paragraph says why.
+* Qwen3.5-9B: its captures are made, its reference on the long texts is not complete. Until its check is run the tool says for this model that the rule was never checked.
+
+**"Exceeds no cap" was not met.** `n-chunk768` against the base lies 12 % above it on the tables of `apc_long_prefill` (cap 10 %, t 2.3). It is one text of eight, `text-35`: its KLD is 0.00002 nats with the base and 0.00004 with `n-chunk768`. That difference is
+a ninth of the 0.0002 nats a loss must have, but a kind is the mean of the ratios of its texts, and as a ratio it is large. Without this text the tables are 1.6 % worse; as a mean in nats over all eight they are 2.2 % worse (0.00015 nats). For the same reason
+`n-chunk768` FAILs both paths judged by text when `n-gdn-chunked` is taken as the base.
+
+*What it means for a verdict.* A kind above its cap is a FAIL only above t 3.5; below that the path is INCONCLUSIVE. So a candidate that changes where a prompt is cut can come out INCONCLUSIVE on `apc_long_prefill`, or in the worst case FAIL, for this reason
+alone. Then read the kind in nats, text by text. The rule was not changed after these numbers; whether a kind must also lose its cap in nats is open (B-636) and has to be shown on planted losses and on new captures.
+
+### A loss must have a size
+
+A share of a KLD says nothing when the KLD is next to nothing: on Qwen3.5-9B it is 0.001 nats, and 10 % of that is 0.0001. So on every path and every model a loss of KLD, or of the probability of the true next token, counts only
+from **0.0002 nats** per token. It then has to pass the shares as before; a margin or a cap below 0.0002 nats is raised to it.
+
+*Where the number comes from.* What a user notices is another decision: another word, a call that is not made. By Pinsker's inequality a KLD of *d* at a token changes the chance of anything decided there by at most
+the square root of *d* / 2, and a loss of *d* on top of any KLD adds at most that much. The gate already lets a prefill path PASS with up to 1.0 point less top-1 agreement. The KLD that can cost no more than this one
+point is 2 x 0.01² = 0.0002. For scale: this gate's tool prompts can tell 3 to 5 points apart, which would be 0.0018 to 0.005 nats.
+
+*What it lets through.* On a model with a very small KLD a large share is still nothing: on Qwen3.5-9B, whose `decode` lies 0.00045 nats from the teacher, a decode that is evenly 30 % worse (0.00014 nats) PASSES, and so does an
+`apc_prefill` 5 % worse. A loss of top-1 agreement is caught there as before.
+
+*What it does not say.* It is a mean over tokens: a loss that sits on few tokens can be larger there, which is what the bands, the kinds and the tails are for. And over a long answer small changes add up. The number was fixed on
+2026-12-25 before the three fresh neutral arms were captured, but after the Qwen3.5-9B arms had been read, and it was not fitted to them: single texts of `n-prefill-lanemm` there still go beyond it. On Qwen4-35B-A3B it changes next to nothing
+(1.3 % of the KLD on `prefill`).
+
+### Rows that decode together
+
+`rows` cannot be identical on Qwen4-35B-A3B: the four rows join the batch at another step in every run, and what one row gets depends a little on who decodes beside it (on Qwen3.5-9B it does not, and the path is identical there). So the base's
+rows are captured twice for every candidate, and the report puts the distance between these two beside that of the candidate. If the two captures of the base are identical and the candidate is not, it is the change. The verdict on the
+path is still the error times 1.6 and the margin.
+
+### A capture server computes like the installed one
+
+It starts from the environment launchd gives the installed server (`yunshu_cli.service.launch_env`), not from that of the shell or the tool. Every `YUNSHU_*`, `MLX_*`, `METAL_*`, `MTL_*` and `AGX_*` variable the server has once a prompt
+has run is written to `_env.json` beside the records, and arms whose servers had other values are refused unless an arm asks for the value by name. The same goes for the place of Qwen4's n-gram table.
+A server that is started twice with settings of its own (J of the hand-over suite) has one record for each part (`_env.json`, `_env.1.json`), and each part is compared with the same part of the base. The short, busy and hand-over suites are compared like the main captures.
+
+**Captures before this are void as production's arithmetic.** From 2026-12-24 09:43 to 2026-12-25 (short, busy and handover captures from 12-23 14:02) every capture server ran with `MLX_ENABLE_TF32=0`. The exact teacher needs that; the tool
+imported the teacher's module and handed its own environment on. The arms compared with each other had the same value, so what was equal is equal, but the numbers in this chapter marked with those dates (neutral arms, planted losses, caps, the
+anchor's table) are not those of the installed server and are being measured again.
+
+### Every number must be there
+
+A capture with a missing number is refused, whichever arm it is in: NaN or inf in any record (only the last position of a text has no next token), a record with gaps, one that is shorter than its text or its
+forced reply, or two arms that scored different positions (that path is INCONCLUSIVE, the others are judged). The noise check and the comparison with the anchor may compare what both arms
+computed, at least half of the smaller one. Until 2026-12-25 such positions were left out, up to 2 % of them without a word, and both arms cut at the same place passed. "Bit-identical" now means every
+recorded field: the listed tokens, their log-probabilities and that of the true next token.
+
+### Long prompts are judged by text
+
+`long_prefill` was two texts, and its error came from blocks inside them. That error says how well the difference on *these two texts* is known, not whether another text would show it. So
+a sound arm failed. Since 2026-12-25 (rule 4; rule 3 was the same without caps) the path is judged by text:
+
+* **14 texts**: the 17K and the 65K window, and twelve of 16,000 tokens (`scripts/data/quality_long.jsonl`): four of code, three agent transcripts, two Chinese, two of prose, one of tables.
+* **One value per text**, log(KLD of the candidate / KLD of the base), and the change of its top-1 agreement. Every text weighs the same. By a mean over tokens the three agent transcripts would
+  decide alone: their KLD is about 0.36, that of the others 0.003 to 0.016.
+* **The error is the spread between the texts** (Student, 14 texts). FAIL: worse by at least 0.3 % with t above 3.5. PASS: no FAIL, and the 95 % range stays under 10 % KLD and 1.0 top-1 point. No limit
+  changed.
+* **A cap on every part.** A mean over 14 texts hides a loss that sits in one kind of text, or behind token 16,384, where one text alone reaches. So no part may be measured worse by more than its
+  cap: 10 % KLD and 1.0 top-1 point for a kind of text (code, agent, Chinese, prose, tables, the two windows) and for a position band (below 4K, 4K to 16K, above 16K, and the last 2,048 tokens of every text, which other kernels compute and where answers come from), 25 % and 2.0 points for a
+  single text. These are the margins of the prefill and of the decode paths, no new numbers. Beyond the cap the path does not PASS; it is a FAIL when the loss is also above t 3.5 by blocks inside
+  the texts, else INCONCLUSIVE. A loss below the cap in one part alone passes. Every verdict checks this on the base's records: another first choice on 2 % of the tokens behind 16,384 only must not PASS.
+* **The probability of the true next token** is a third value per text beside KLD and top-1. It can FAIL the path and has no margin.
+* **The report prints every text beside the mean**, by kind, and the bands.
+* **The two windows by blocks are a second condition**, until there are more texts of each kind. A PASS needs both. When the rule by text passes and the windows do not, the path is INCONCLUSIVE and the
+  report says that the two rules disagree: a sound arm (`n-hc-stock`) fails the windows, so they take a PASS away but give no FAIL.
+* **What still passes: a loss under 10 % in one kind of text alone.** `c-proj=5` in the three agent transcripts only (+8 % there) and `c-proj=6` (+3 %) PASS. The second condition does not catch them either: the
+  two windows hold no agent text and are identical there. More texts would: sound arms differ by about 4 % from text to text inside a kind (prose 6 %, agent 2 %), so eight texts of each kind, 40 in place
+  of 12, would fail a loss of about 6 % in one kind four times in five (prose about 9 %). It would cost about 3.5 GPU minutes more per arm. Proposed, not built.
+* On a checkpoint without an exact teacher (Flash-Next) the path keeps the two windows and the block rule.
+
+What it can see, simulated on the stored captures of Qwen4-35B-A3B by adding an **even** loss: 3 % fails in about 36 % of cases, 5 % in 79 %, 8 % in 98 %. The others PASS: about 64 % of the cases at 3 %
+and 21 % at 5 %. The report's "smallest loss this run would have failed" holds for even losses only; for a loss in one part the cap is the limit.
+
+`apc_long_prefill` and `apc_ssd_prefill` still stand on the two windows and the block rule. They have the same weakness; the neutral arms pass there today.
+
+**Planted losses, written down with the rule and before any of them was captured on these texts** (2026-12-25, Qwen4-35B-A3B, base `5ea63a255`). If one gets through, the rule is not used.
+
+| arm | what it does | what must come out |
+| --- | --- | --- |
+| `c-int8` | MLX's int8 activations in the prefill (`YUNSHU_MLX_INT8_QMM=on`), 28 % more KLD on `prefill` in an earlier measurement | FAIL on `prefill` and on `long_prefill` |
+| `n-ulp1` | one unit in 1/64 of the unpacked weights, 6 to 10 % on the two windows | no PASS on `long_prefill` |
+| `c-proj=6`, `c-proj=5` | the mixer's output projection of every fourth layer, its scales and biases rounded a second time to 6 or 5 bits (bf16 has 7). Two strengths, because the size of the loss is not known; one should lie near 5 % | no PASS on `long_prefill` when the measured loss is 5 % or more. Below that the verdict shows the power and decides nothing |
+
+**Result** (the same day, before the caps). None got through, and the noise check holds on Qwen4-35B-A3B:
+
+| arm | KLD on `long_prefill`, 14 texts | t | verdict | `prefill` |
+| --- | --- | --- | --- | --- |
+| `c-int8` | +42 % | 11.1 | FAIL | FAIL, +37 % |
+| `c-proj=5` | +34 % | 8.0 (top-1 9.3) | FAIL | FAIL, +28 % |
+| `c-proj=6` | +12 % | 6.7 | FAIL | FAIL, on the Chinese texts |
+| `n-ulp1` | +4.8 % | 4.3 | FAIL | PASS, t 3.2 |
+| `n-hc-stock`, `n-chunk1024`, `n-qsa-dense` | -1.3, -2.2, -1.9 % | -1.1, -1.8, -2.4 | PASS | PASS |
+
+**What this does not show.** The three neutral arms were captured before the rule was fixed, so their PASS confirms nothing; only the four FAILs do. All three are better than the base. Compared the other way
+round, with a neutral arm as the base, t reaches 2.4, so the room to the limit of 3.5 is about 1.1.
+
+The caps came later the same day, after a review: with `c-int8` behind token 16,000 only, the rule without caps gave a PASS (t 0.1) where the two windows are 34 % worse, and the same with `c-int8` in the three
+agent texts only. The review had already listed the largest differences between sound arms by kind of text (up to 9.2 %), so the caps were not chosen blind. Three neutral arms captured after the caps were
+committed have to confirm them: `n-chunk768`, `n-chunk1536` (prompts cut at other places) and `n-prefill-lanemm` (the row-invariant matmul in the place of MLX's). Each must move at least half of the tokens and
+must PASS `long_prefill`; if one does not, no cap is moved.
+
+**Two of the three confirm the caps, the third says nothing** (2026-12-25). `n-chunk768` and `n-chunk1536` moved 99.8 % of the tokens. On `long_prefill` they PASS as candidate and as base, by text, by the two windows and under every cap
+(largest difference of a kind or band +8.9 %, prose, at a cap of 10), and they FAIL no other path either way. `n-prefill-lanemm` moved nothing: the setting has no effect on Qwen4, whose prefill keeps MLX's matmul. An arm that does not
+move is no evidence, and the two others are of one kind. In its place, named before its capture: **`n-gdn-chunked`**, the recurrence of a prompt by MLX's `gated_delta_update` in the place of the per-token kernel. It is the same recurrence in
+float32; the MLX release 0.32.4 read its decay in bf16 and was wrong, which the pinned build no longer does. What must come out is the same: more than half of the tokens moved, PASS on `long_prefill` and no cap exceeded, both ways, no FAIL
+elsewhere. If it fails, the rule does not go in.
+
+**Result: it does not meet this, so the rule is not in use and no cap was moved** (2026-12-25). `n-gdn-chunked` ran the other kernel, moved 99.9 % of the tokens, and as a candidate it passes `long_prefill` with no cap exceeded. The way
+back, with it as the base, prose is 10.1 % worse at a cap of 10 %, and the path is INCONCLUSIVE. It has no FAIL on any path in either direction. Over all 42 ordered pairs of the seven sound arms this is the only one beyond a cap, and the
+five closest are all prose. Prose is two texts whose differences vary by about 6 % from text to text, so their mean varies by about 4 %: a cap of 10 % stands only a little above what sound arms do. The remedy is more texts, not
+another cap.
+
+The loss near 5 % turned out to be `n-ulp1`; `c-proj=6` is larger than expected. The agent transcripts react least: 3 to 17 % where the code texts lose 6 to 56 %.
+
+**The tool prompts do not see such losses.** With int8 activations on, 160 tool prompts gave no more missing and no more wrong calls than without (all four differences inside the margins of 5 and 3
+points). So "no worse on the tool prompts" says that decisions hold, not that the arithmetic is as exact; only the KLD paths say that.
 
 ### Short prompts: a restore against the same prompt in one span
 
@@ -960,7 +1166,7 @@ gave 96 replies and none was called broken; one of the four was the base again, 
 
 **A handover** (`scripts/kldcap/qhand.py`). SPEC-67 took a prefix out of an unfinished disk write, and let the next turn take over the last turn's checkpoint in place. Both need long prefixes
 and a request that follows at once. This cell uses the 17K and 65K windows, and its disk writes start 2 s late: two concurrent prompts behind a checkpoint that lives only in its write (0.1 GiB of cache), a next turn
-sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. The tokens are
+sent at once, then a killed server and a restore of the files written meanwhile. Its captures fail when the code has one of the two ways and its counter stayed 0. One exception: where every next turn finds its checkpoint in memory with less room than its prompt needs, no takeover can happen (Qwen3.8-27B and Qwen3.5-9B on 2026-12-27; on Qwen4-35B-A3B a checkpoint is stored with room for 32,768 more tokens). This cell sets `YUNSHU_APC_REFERENCE_MIN_GB=0.05`, so that its 9K to 57K prompts are stored this way; with the default of 4 GiB, as in production, it begins on Qwen4 at 209,715 tokens. A takeover seen here is therefore no evidence that a prompt of this length is taken over in production. The report then says NOT REACHED and the rest is judged; a candidate that lost a takeover its base has is no PASS. The tokens are
 scored against the teacher, the base, and the arm's own cold run. `--paths hand` runs it alone.
 
 A reply is also judged on its own: more than 0.05 nats and 3 times above the same tokens of its arm's cold run is a FAIL, because foreign state ruins single replies and a mean over all of
@@ -969,9 +1175,9 @@ repaired one at most 0.017. **What is not:** the takeover in place. Its requests
 eviction or draft rollback therefore still needs tests of its own and a second review.
 
 **A busy cache.** A third server has room for a few checkpoints only; before anything is scored, texts of their own fill it until checkpoints are evicted. The three turns of a conversation arrive at once, beside a request that continues the conversation and
-whose client leaves, once after the first tokens and once while its long prompt is computed (orphan adoption is off here, so leaving is a cancel); then the three turns are asked again. Their replies are scored against the reference and
+whose client leaves, once after the first text of its reply (a keep-alive during a long prompt is none) and once while its long prompt is computed (orphan adoption is off here, so leaving is a cancel); then the three turns are asked again. Their replies are scored against the reference and
 against the same reply decoded alone (`short_busy:decode`). A capture
-without 24 rows dropped in a reply, 24 in a prompt, 24 evictions and restores in half of the second requests fails.
+without 24 rows dropped in a reply, 24 in a prompt, 24 evictions and restores in half of the second requests fails. A capture that is started again begins anew, because the proof is what the whole load did.
 
 The errors of this suite are wider than the bootstrap says: Student's tails for 96 conversations, and 1.6 for `short_reject` and `short_busy`, whose concurrent rows
 join at another step in every run (the factor of `rows`). The short paths keep 25 % / 2 points at `--level release` too. The replay of a repeated prompt's last tokens, which
@@ -1025,7 +1231,7 @@ The rule is `scripts/kldcap/qrule.py`. Measured on stored captures of Qwen4-35B-
 
 | | significance | margin of a PASS (KLD / top-1 points) |
 |---|---|---|
-| prefill-type paths | t > 3.5 | 10 % / 1.0 |
+| prefill-type paths | t > 3.5 (`long_prefill`: the error between texts) | 10 % / 1.0 |
 | single-row decode paths, each | t > 3.5 | 25 % / 2.0 |
 | single-row decode paths that differ, together (`decode_pooled`) | t > 3.5 | 10 % / 1.0 |
 | `rows` | t > 3.5 with the SE x 1.6 | 15 % / 1.5 |
@@ -1049,7 +1255,8 @@ What a change that perturbs every token (another attention kernel, another numer
 
 | path | tokens | KLD | top-1 points |
 |---|---|---|---|
-| `long_prefill`, `apc_long_prefill`, `apc_ssd_prefill` | 80,462 / 40,462 | 5 to 6 % | 0.3 |
+| `long_prefill` | 14 texts, 272,000 | 5 % | 0.3 |
+| `apc_long_prefill`, `apc_ssd_prefill` | 40,462 | 5 to 6 % | 0.3 |
 | `prefill` | 53,732 | 8 % | 0.4 |
 | `chunk` | 24,564 | 12 % | 0.5 |
 | `apc_prefill` | 13,044 | 18 % | 0.7 |
@@ -1067,8 +1274,29 @@ lowers the decode rows of this table.
 path to 10 % / 1 point. It costs about 15 GPU minutes per arm on Qwen4-35B-A3B instead of 7; the reference serves both levels.
 
 **The long-term anchor.** Each change is compared with the one before it, so losses under the limit could add up. Every verdict therefore also compares the candidate
-with one arm that does not move (`scripts/data/quality_anchor.json`: 2026-12-10, `b783ed4f9c84`), on the positions both scored, at no GPU cost. Worse than the anchor means
-no PASS. A release needs the comparison, and it must exclude a loss too. The anchor's records are checked against a digest; moving the anchor is a commit.
+with one arm that does not move (`scripts/data/quality_anchor.json`), on the positions both scored, at no GPU cost: every path, and `long_prefill` by text, kind and position band. Worse than the anchor means
+no PASS. A release needs the comparison, and it must exclude a loss too. The anchor's records are checked against a digest; moving the anchor is a commit, and the file keeps the one before it.
+
+The anchor of Qwen4-35B-A3B oQ4e was moved on 2026-12-26 from 2026-12-10 (`b783ed4f9c84`) to `48ddd373d`, the server installed that day, because the engine had become so much closer to the teacher that a loss of about 30 % would
+have fitted in between. (A first move, to `048d49b9d` on 12-25, held captures with `MLX_ENABLE_TF32=0`; it is undone.) A reset forgives what was lost until then, so this is what had changed. Nothing was lost on any path the old anchor has:
+
+| path | tokens | KLD 12-10 | KLD `48ddd373d` | change | top-1 % 12-10 | top-1 % `48ddd373d` |
+|---|---|---|---|---|---|---|
+| `prefill` | 53,732 | 0.0205 | 0.0144 | -30 % | 94.6 | 95.6 |
+| `decode` | 3,584 | 0.0226 | 0.0133 | -41 % | 94.9 | 96.2 |
+| `rows` | 8,192 | 0.0173 | 0.0116 | -33 % | 95.4 | 96.3 |
+| `chunk` | 24,564 | 0.0185 | 0.0129 | -30 % | 95.3 | 95.9 |
+| `long_prefill`, the two windows | 80,462 | 0.0112 | 0.0079 | -30 % | 96.2 | 96.8 |
+| `long_decode` | 1,536 | 0.0191 | 0.0128 | -33 % | 92.5 | 93.9 |
+| `spec` | 4,608 | 0.0190 | 0.0124 | -35 % | 95.3 | 96.1 |
+| `apc_prefill` | 13,044 | 0.0166 | 0.0119 | -28 % | 95.7 | 96.5 |
+| `apc_decode` | 1,536 | 0.0213 | 0.0132 | -38 % | 94.3 | 96.0 |
+| `long_spec` | 1,536 | not captured | 0.0128 | | | 93.9 |
+| `apc_long_prefill`, `apc_ssd_prefill` | 40,462 | not captured | 0.0080 | | | 96.7 |
+| `apc_long_decode`, `apc_ssd_decode` | 1,536 | not captured | 0.0127 | | | 93.9 |
+
+Where the old anchor has no capture, nothing is known about what was lost before. No other model has an anchor. For scale, `48ddd373d` on Qwen3.5-9B 4-bit: KLD 0.0010 on `prefill` and `long_prefill`, 0.0013 on `chunk`, 0.0021 on
+`apc_prefill`, 0.0011 on the long restored prefills, 0.0005 to 0.0007 on the decode paths; top-1 97.6 to 98.7 %.
 
 | positive control | paths FAILed |
 |---|---|

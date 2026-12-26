@@ -6,6 +6,7 @@ from pathlib import Path
 
 import mlx.core as mx
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
@@ -153,9 +154,10 @@ def test_an_ulp_flip_changes_a_few_entries_by_one_unit_in_the_last_place():
 
 def test_the_teacher_is_float32_everywhere_and_scores_like_one_forward(monkeypatch):
     """Every parameter and layer output is float32; a prompt in two spans and the nudged input are runs of the same window."""
-    import pytest
-
     pytest.importorskip("mlx_vlm.models.qwen4_exp.language")
+    monkeypatch.setenv(
+        "MLX_ENABLE_TF32", "0"
+    )  # its import sets it: given back after the test
     from kldcap import teacher
 
     from tests.support.round_driver_flashnext_support import make_tiny
@@ -292,3 +294,112 @@ def test_the_two_neutral_arms_change_the_cut_and_the_kernel_and_nothing_else(tmp
     plan(512)  # the path that has a width of its own keeps it
     step(driver)
     assert seen == [2048, 1024, 512]
+
+
+def test_each_part_of_a_server_keeps_its_own_switches(tmp_path, monkeypatch):
+    """12-26: server J is started twice with other settings on purpose; the second start was refused by the record of the first."""
+    from types import SimpleNamespace as N
+
+    from yunshu_engine.round_driver import driver as rd
+
+    def serve(part, value):
+        monkeypatch.setenv("QG_PART", part)
+        monkeypatch.setenv("YUNSHU_APC_MEMORY_GB", value)
+        monkeypatch.setenv("MLX_SOME_TOKEN", "hidden")
+        # through the hook of the driver: a seed is no recorded request (12-27: its part had no record, and every SSD capture would have been refused)
+        monkeypatch.setattr(rd.RoundDriver, "_logits", lambda self, h: h)
+        monkeypatch.setattr(rd.RoundDriver, "_draw", lambda self, items, h, t, **k: [(items[0], None, None)])  # fmt: skip
+        # the hooks of a capture server stay for its whole life: these two go back with the others when the test ends
+        for name in ("_forced_window", "_pipeline_ok"):
+            monkeypatch.setattr(rd.RoundDriver, name, getattr(rd.RoundDriver, name))
+        rec = qhooks.Recorder(tmp_path, ("id",))
+        rec.plan = _plan(tmp_path, [], group="apcssd")
+        qhooks.install_decode(rec)
+        prompt = N(kind="p", end=1, row=N(req=N(ids=[1])))
+        rd.RoundDriver._draw(None, [prompt], None, mx.zeros((1, 4)))
+
+    serve("0", "0.1")
+    serve("1", "8")
+    kept = [json.loads((tmp_path / f).read_text()) for f in ("_env.json", "_env.1.json")]  # fmt: skip
+    assert [k["YUNSHU_APC_MEMORY_GB"] for k in kept] == ["0.1", "8"]
+    assert not any("MLX_SOME_TOKEN" in k for k in kept)
+    (tmp_path / "_env.1.json").write_text(json.dumps(kept[1] | {"gpuq_device": "m5"}))
+    serve("0", "0.1")  # another shard of the same part
+    serve("1", "8")
+    with pytest.raises(RuntimeError, match=r"part 1 .*YUNSHU_APC_MEMORY_GB=4 \(8\)"):
+        serve("1", "4")
+
+
+def test_a_failed_request_brings_the_last_lines_of_the_server(tmp_path, monkeypatch):
+    from types import SimpleNamespace as N
+
+    from kldcap import qrun
+
+    def refuse(*a):
+        raise RuntimeError("/v1/completions 500")
+
+    monkeypatch.setattr(qrun, "ask", refuse)
+    monkeypatch.setattr(qrun, "outputs", lambda *a: [])
+    monkeypatch.setattr(qrun.qbusy, "given_up", lambda g: None)
+    group = N(name="plain", concurrent=False, doc=dict, reqs=[N(wid="w", text="", max_tokens=1)])  # fmt: skip
+    srv = N(url="", model_id="", tail=lambda: "EngineStreamError: other switches")
+    with pytest.raises(
+        RuntimeError, match="(?s)w: /v1/completions 500.*other switches"
+    ):
+        qrun.run_group(srv, tmp_path, group, ["id"], [])
+
+
+def test_a_checkpoint_without_room_for_the_prompt_is_counted(monkeypatch):
+    """The engine declines it without a trace; one that is not there, or that is taken over, is not counted."""
+    from types import SimpleNamespace as N
+
+    from kldcap import qhand
+
+    from yunshu_engine import apc_manager, engagement
+
+    cls = apc_manager.YunshuAPCManager
+    monkeypatch.setattr(cls, "_try_adopt_exact_entry", cls._try_adopt_exact_entry)
+    qhooks.install_adoption_count()
+    manager = cls(num_blocks=8, block_size=16)
+    count = lambda: engagement.snapshot().get(qhand.TOO_SMALL, {}).get("count", 0)  # noqa: E731
+
+    def ask(length, room, prompt):
+        kv = mx.zeros((1, 1, room, 4))
+        entry = N(token_ids=tuple(range(length)), extra_hash=manager._extra_of((), {}), prompt_cache=[N(keys=kv, values=kv)])  # fmt: skip
+        manager._exact_cache.clear()
+        manager._exact_cache["k"] = entry
+        before = count()
+        manager._try_adopt_exact_entry(list(range(prompt)), (), {}, 64)
+        return count() - before
+
+    assert ask(64, 64, 100) == 1
+    assert ask(48, 48, 100) == 0  # no checkpoint of that length
+    assert ask(64, 128, 100) == 0  # room enough: whatever stops it, it is not the room
+
+
+def test_a_client_leaves_in_the_reply_and_not_at_a_keep_alive(monkeypatch):
+    """1226-224550: a prompt of more than 5 s brings a second keep-alive, which counted as the reply: 4 rows were dropped in one and 128 in a prompt."""
+    from types import SimpleNamespace as N
+
+    from kldcap import qrun
+
+    def client(*events):
+        left: list = []
+        stream = iter([line for e in events for line in (e + "\n", "\n")])
+
+        class Reply:
+            status = 200
+
+            def __iter__(self):
+                return (x.encode() for x in stream)
+
+        con = N(request=lambda *a: None, getresponse=Reply, close=lambda: left.extend(stream))  # fmt: skip
+        monkeypatch.setattr(qrun.http.client, "HTTPConnection", lambda *a, **k: con)
+        return qrun.give_up("http://h:1", "m", "text", "tokens"), left
+
+    empty, word = (
+        "data: " + json.dumps(dict(choices=[dict(text=t)])) for t in ("", "a")
+    )
+    open_, left = client(": keep-alive", ": keep-alive", empty, word, word, "data: [DONE]")  # fmt: skip
+    assert open_ and left[1:] == [word + "\n", "\n", "data: [DONE]\n", "\n"]
+    assert client(": keep-alive", empty, "data: [DONE]") == (False, [])

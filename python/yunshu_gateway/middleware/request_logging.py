@@ -124,7 +124,10 @@ class RequestLoggingMiddleware:
                 status = message["status"]
                 if path not in self.SKIP_PATHS:
                     level = logging.DEBUG
-                    if status >= 500:
+                    if status == 499:
+                        # the client hung up: nothing the server did was wrong (SPEC-131 item 7)
+                        level = logging.INFO
+                    elif status >= 500:
                         level = logging.ERROR
                     elif status >= 400:
                         level = logging.WARNING

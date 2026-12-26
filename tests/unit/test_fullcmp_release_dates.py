@@ -27,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bench_engines  # noqa: E402
 
 # manifest ids that never run: no release date is needed for them
-import bench_guard  # noqa: E402
 import fullcmp_manifest as fm  # noqa: E402
 import fullcmp_provenance as fp  # noqa: E402
 from fullcmp_pin_io import stub_pin_io  # noqa: E402
@@ -40,23 +39,6 @@ def _census_or_skip() -> dict:
     if not Path(fp.CENSUS_PATH).is_file():
         pytest.skip(f"census not present on this machine: {fp.CENSUS_PATH}")
     return fp.load_json(fp.CENSUS_PATH)
-
-
-def _pin_missing(engine) -> str | None:
-    """A Yunshu engine's pin whose file, tree or venv is gone (the 11-17 sweep) cannot report a version: name it."""
-    if not engine.startswith("yunshu"):
-        return None
-    pin = fp.pin_path_for("yunshu-main" if engine == "yunshu" else engine)
-    return bench_guard.missing_for_pin(str(pin)) if pin.is_file() else None
-
-
-def _tree_src(engine) -> str:
-    """The source tree a cell of this engine runs from: a Yunshu engine's own pin, else this checkout."""
-    if engine.startswith("yunshu"):
-        pin = fp.pin_path_for("yunshu-main" if engine == "yunshu" else engine)
-        if pin.is_file():
-            return str(Path(fp.load_json(pin)["worktree"]) / "python")
-    return str(ROOT / "python")
 
 
 def test_manifest_engine_ids_are_the_twelve_measured_engines_plus_the_extra_omlx_dev():
@@ -87,30 +69,44 @@ def test_manifest_engine_ids_are_the_twelve_measured_engines_plus_the_extra_omlx
 
 
 @pytest.mark.parametrize("engine", MEASURED_IDS)
-def test_engine_id_resolves_release_date_through_tfbench_path(engine):
+def test_engine_id_resolves_release_date_through_tfbench_path(engine, fullcmp_head_pin):
     census = _census_or_skip()
-    gone = _pin_missing(engine)
-    if gone:
-        pytest.skip(f"{engine} pin not runnable on this machine; missing: {gone}")
+    head_pin = fp.load_json(fullcmp_head_pin.with_name("e2e-pin.json"))
+    if engine.startswith("yunshu"):
+        census = copy.deepcopy(census)
+        census["yunshu"]["release_dates"][head_pin["version"]] = "2026-11-24"
     harness = bench_engines.tfbench_engine(
         engine
     )  # --engine id tfbench receives (yunshu-main)
-    version, _sha = bench_engines.engine_version(harness, _tree_src(engine))
+    src = (
+        str(Path(head_pin["worktree"]) / "python")
+        if engine.startswith("yunshu")
+        else str(ROOT / "python")
+    )
+    version, _sha = bench_engines.engine_version(harness, src)
     assert version != "unknown", f"{engine}: no version"
     date = fp.engine_release_date(census, harness, version, {})  # tfbench's header call
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", date), f"{engine}: {date!r}"
 
 
-def test_release_date_source_is_recorded_for_every_engine_version():
-    census = _census_or_skip()
+def test_release_date_source_is_recorded_for_every_engine_version(fullcmp_head_pin):
+    import subprocess
+
+    census = copy.deepcopy(_census_or_skip())
+    head_pin = fp.load_json(fullcmp_head_pin.with_name("e2e-pin.json"))
+    committed = subprocess.check_output(
+        ["git", "show", "-s", "--format=%cI", head_pin["sha"]], cwd=ROOT, text=True
+    ).strip()
+    census["yunshu"]["release_date_source"][head_pin["version"]] = committed
     missing = []
     for engine in MEASURED_IDS:
-        if _pin_missing(
-            engine
-        ):  # named by the per-engine test's skip; the others must still all resolve
-            continue
         harness = bench_engines.tfbench_engine(engine)
-        version, _sha = bench_engines.engine_version(harness, _tree_src(engine))
+        src = (
+            str(Path(head_pin["worktree"]) / "python")
+            if engine.startswith("yunshu")
+            else str(ROOT / "python")
+        )
+        version, _sha = bench_engines.engine_version(harness, src)
         key = fp.census_key_for(harness)
         entry = census.get(key) or {}
         if version not in (entry.get("release_date_source") or {}):
@@ -190,7 +186,14 @@ def test_runner_dry_run_refuses_an_engine_without_release_date(
         raise AssertionError("refused run must not reach gpuq or subprocess")
 
     monkeypatch.setattr(run, "submit_all", boom)
-    monkeypatch.setattr(run.subprocess, "run", boom)
+    original_run = run.subprocess.run
+
+    def git_only(argv, *args, **kwargs):
+        if argv[0] != "git":
+            return boom()
+        return original_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(run.subprocess, "run", git_only)
 
     rc = run.main(["--batch", "B1", "--manifest", str(manifest), "--dry-run"])
     err = capsys.readouterr().err

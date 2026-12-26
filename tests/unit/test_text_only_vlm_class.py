@@ -8,6 +8,8 @@ import json
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
@@ -31,6 +33,7 @@ def _config() -> dict:
 
 def test_a_text_only_qwen3_5_checkpoint_loads_and_matches_the_saved_language_model(
     tmp_path,
+    monkeypatch,
 ):
     from mlx.utils import tree_flatten, tree_map
     from mlx_vlm.models import qwen3_5
@@ -63,7 +66,10 @@ def test_a_text_only_qwen3_5_checkpoint_loads_and_matches_the_saved_language_mod
     eng._estream_resident = 0.0
     eng._text_only = True
     eng._has_vision = False
-    with scope.family_scope(registry.load_hooks(config).family):
+    with (
+        scope.family_scope(registry.load_hooks(config).family),
+        fixed_host(monkeypatch),  # SPEC-116: the load asks the ledger about the host
+    ):
         model = eng._load_vision_model(tmp_path)
     assert (
         model.vision_tower is None

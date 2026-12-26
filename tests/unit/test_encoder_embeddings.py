@@ -7,8 +7,19 @@ import json
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm.models.bert")
+
+
+@pytest.fixture(autouse=True)
+def _fixed_machine(monkeypatch):
+    """SPEC-116: the engine is built and loaded here, and the load asks the ledger how much room the host has.
+    These tests are about the pooling of an encoder, not the machine's free memory."""
+    with fixed_host(monkeypatch):
+        yield
+
 
 from yunshu_engine.encoder_embedding_engine import EncoderEmbeddingEngine  # noqa: E402
 from yunshu_engine.exceptions import ModelLoadError  # noqa: E402

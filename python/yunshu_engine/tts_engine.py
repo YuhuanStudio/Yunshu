@@ -1,3 +1,4 @@
+# Patches upstream (MIT): mlx-audio fish_drama3 Model._frames, stopped between frames (tracked in vendor.json).
 """MLX-native text-to-speech engine (mlx-audio)."""
 
 from __future__ import annotations
@@ -139,6 +140,44 @@ async def _read_ahead(source):
             await task
 
 
+class _Left(threading.Event):
+    """An event that also counts as set once ``event`` (the request's cancel event) is."""
+
+    def __init__(self, event: Any) -> None:
+        super().__init__()
+        self._event = event
+
+    def is_set(self) -> bool:
+        return super().is_set() or (self._event is not None and self._event.is_set())
+
+
+@contextlib.contextmanager
+def _stops_between_frames(model: Any, cancelled: threading.Event):
+    """A reply made in one pass yields only when a whole segment is done, seconds after its client left. The model's
+    frame loop is asked between two frames instead; the frames themselves pass through untouched."""
+    name = _traits(model).frame_loop
+    loop = getattr(model, name, None) if name else None
+    if loop is None:
+        yield
+        return
+
+    def frames(*args, **kwargs):
+        for frame in loop(*args, **kwargs):
+            if cancelled.is_set():
+                raise asyncio.CancelledError("speech synthesis cancelled")
+            yield frame
+
+    own = name in vars(model)
+    setattr(model, name, frames)
+    try:
+        yield
+    finally:
+        if own:
+            setattr(model, name, loop)
+        else:
+            delattr(model, name)
+
+
 def _reset_codec(model: Any) -> None:
     """On the MLX thread, before a synthesis: a streaming codec decoder (CSM's) keeps its state on the model, and
     upstream resets it only when streaming, so one request's audio would be decoded into the next one's."""
@@ -159,6 +198,31 @@ def _generator_of(model: Any):
     ):
         return stream
     return model.generate
+
+
+def _reference(model: Any, ref: Any) -> Any:
+    """The reference recording as ``model.generate`` takes it: mlx-audio's own rule (``generate_audio``). A model
+    that reads the file itself gets the path, every other one the samples (S2 Pro fails on a path)."""
+    if (
+        not isinstance(ref, str)
+        or getattr(model, "preserve_ref_audio_path", False) is True
+    ):
+        return ref
+    if not _os.path.exists(ref):
+        return ref
+    from mlx_audio.utils import load_audio
+
+    spark = getattr(model, "model_type", None) == "spark"
+    return load_audio(ref, sample_rate=model.sample_rate, volume_normalize=spark)
+
+
+async def _read_reference(model: Any, gen_kwargs: dict[str, Any]) -> None:
+    """Decode the reference recording of a request (no GPU work) on a worker thread: a long one takes seconds, and
+    neither the event loop nor the MLX thread waits for it. Call it where the temporary file is deleted afterwards."""
+    if gen_kwargs.get("ref_audio"):
+        gen_kwargs["ref_audio"] = await asyncio.to_thread(
+            _reference, model, gen_kwargs["ref_audio"]
+        )
 
 
 def _traits(model: Any) -> SpeechTraits:
@@ -271,7 +335,8 @@ class TTSEngine(ModalityEngine):
     def takes_default_instruct(self) -> bool:
         """False for a model that rejects a voice description (Drama-3 takes delivery cues inside the text), so
         a route must not make one up for it."""
-        return _traits(self._model).instruct
+        traits = _traits(self._model)
+        return traits.instruct and traits.default_instruct
 
     @property
     def has_named_voices(self) -> bool:
@@ -435,7 +500,12 @@ class TTSEngine(ModalityEngine):
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs and traits.instruct:
+        elif (
+            has_instruct_param
+            and "instruct" not in gen_kwargs
+            and traits.instruct
+            and traits.default_instruct
+        ):
             # VoiceDesign models require instruct — provide sensible default
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
         if speed != 1.0 and "speed" in gen_params and traits.native_speed:
@@ -499,13 +569,14 @@ class TTSEngine(ModalityEngine):
             sample_rate = getattr(model, "sample_rate", DEFAULT_SAMPLE_RATE)
             audio_chunks = []
             cut = False
-            for result in results:
-                if cancel_flag.is_set():
-                    raise asyncio.CancelledError("speech synthesis cancelled")
-                if result is not None:
-                    audio_chunks.append(np.array(result.audio))
-                    cut = cut or _hit_limit(result, gen_kwargs.get("max_tokens"))
-                yield
+            with _stops_between_frames(model, cancel_flag):
+                for result in results:
+                    if cancel_flag.is_set():
+                        raise asyncio.CancelledError("speech synthesis cancelled")
+                    if result is not None:
+                        audio_chunks.append(np.array(result.audio))
+                        cut = cut or _hit_limit(result, gen_kwargs.get("max_tokens"))
+                    yield
             if not audio_chunks:
                 raise RuntimeError("TTS model produced no audio output")
             audio = np.concatenate(audio_chunks, axis=0)
@@ -530,10 +601,12 @@ class TTSEngine(ModalityEngine):
 
         t0 = time.monotonic()
         try:
+            await _read_reference(model, gen_kwargs)
             async with self._one_at_a_time():
                 if _sliced:
                     # one engine task per chunk: decode rounds of the main LLM run between chunks
-                    _flag = threading.Event()
+                    # set by the client's leaving, also while a step runs: run_stepped looks between steps only
+                    _flag = _Left(cancel_event)
                     try:
                         result = await run_stepped(
                             self,
@@ -609,7 +682,12 @@ class TTSEngine(ModalityEngine):
                 gen_kwargs["instruct"] = voice
         if instruct is not None and has_instruct_param:
             gen_kwargs["instruct"] = instruct
-        elif has_instruct_param and "instruct" not in gen_kwargs and traits.instruct:
+        elif (
+            has_instruct_param
+            and "instruct" not in gen_kwargs
+            and traits.instruct
+            and traits.default_instruct
+        ):
             gen_kwargs["instruct"] = "A clear, natural-sounding voice"
         if speed != 1.0 and "speed" in gen_params and traits.native_speed:
             gen_kwargs["speed"] = speed
@@ -698,6 +776,7 @@ class TTSEngine(ModalityEngine):
         loop = asyncio.get_running_loop()
         stream_t0 = time.monotonic()
         try:
+            await _read_reference(model, gen_kwargs)
             _produced = False
 
             async def _made():

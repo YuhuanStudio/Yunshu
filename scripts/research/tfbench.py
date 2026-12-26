@@ -27,6 +27,7 @@ import jsonschema
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "python"))
 from yunshu_verify import paths as host  # noqa: E402
+from yunshu_verify.copied import measure  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "dev"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1117,6 +1118,7 @@ def _send_impl(
     tf = None
     content, reasoning, tools = [], [], {}
     lp_tokens, lps = [], []
+    reply_ids, ids_complete = [], True
     usage = finish = xy = None
     done = False
     nchunks = 0
@@ -1178,6 +1180,9 @@ def _send_impl(
                 if got:
                     ew_last = time.time()
                 for e in (ch.get("logprobs") or {}).get("content") or []:
+                    ids_complete = ids_complete and isinstance(e.get("token_id"), int)
+                    if isinstance(e.get("token_id"), int):
+                        reply_ids.append(e["token_id"])
                     lp_tokens.append(e.get("token"))
                     lps.append(e.get("logprob"))
                 finish = ch.get("finish_reason") or finish
@@ -1186,6 +1191,7 @@ def _send_impl(
     if not done or finish is None or usage is None:
         raise RuntimeError("incomplete stream")
     ct = usage["completion_tokens"]
+    ids_complete = ids_complete and len(reply_ids) == ct
     _mark("end", req=rid, chunks=nchunks, completion_tokens=ct)
     c = "".join(content)
     rs = "".join(reasoning)
@@ -1245,6 +1251,23 @@ def _send_impl(
         if xy
         else None,
     )
+    # Outside the request clock: keep the actual messages for later CPU census runs.
+    prompt_text = "\n".join(
+        m["content"]
+        for m in body.get("messages", [])
+        if isinstance(m.get("content"), str)
+    )
+    result.update(
+        measure(
+            prompt_text,
+            rs + c,
+            reply_ids=reply_ids if ids_complete and reply_ids else None,
+            model=body.get("model", ""),
+        )
+    )
+    result["prompt_text"] = prompt_text
+    result["reply_text"] = rs + c
+    result["reply_ids"] = reply_ids if ids_complete and reply_ids else None
     result["_tools"] = [tools[i] for i in sorted(tools)]
     result["_image_tokens"] = (usage.get("prompt_tokens_details") or {}).get(
         "image_tokens"

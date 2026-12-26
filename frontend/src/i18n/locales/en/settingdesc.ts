@@ -464,6 +464,8 @@ const settingdesc = {
     "Directory of the compiled ANE programs' sources and the remembered calibration. Unset: ~/.yunshu/ane_cache/ffn.",
   YUNSHU_ANE_FFN_TRACE:
     "Log, per split prompt step, the ANE's milliseconds per layer and the GPU-side gap between layers (diagnostics).",
+  YUNSHU_BF16_ACTIVATIONS:
+    "For checkpoints that store fp32 norms (the converted Fish Thinker): run activations in bf16. Faster decoding, slightly less exact. Off by default.",
   YUNSHU_YARN_FACTOR:
     "YaRN context extension factor for Qwen3.5-family models (quality option, read at model load). 1 = the checkpoint's native rope; 4 = declare YaRN factor 4 (262144 -> 1048576 on Qwen3.8-27B). Every request then runs the YaRN arithmetic (a small loss on short text).",
   YUNSHU_RESPONSES_STORE_MAX_BYTES:

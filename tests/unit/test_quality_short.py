@@ -302,6 +302,14 @@ def test_first_tokens_ruined_in_a_few_prompts_do_not_pass(tmp_path, seed):
     assert got["short_cold:answer"][1].verdict == "PASS"
 
 
+def test_a_prompt_only_one_arm_answered_is_refused(tmp_path):
+    rng, ref, truth = _world()
+    a, b = (_arm(tmp_path / n, rng, truth) for n in ("a", "b"))
+    next((b / "X" / "id" / "short_restore").glob("*.npz")).unlink()
+    with pytest.raises(qjudge.RecordError, match="1 prompts have a record of one arm"):
+        qshort.against(ref, a, b, 200)
+
+
 def test_a_cell_in_which_nothing_changes_has_a_verdict(tmp_path):
     """H75 G2: the first choices are all the same, so that cell's error is 0."""
     rng, ref, truth = _world()
@@ -536,10 +544,12 @@ def _tokens(groups):
 def test_the_release_level_scores_more_decode_tokens_and_leaves_the_plan_alone():
     rows, tok = _windows(), Bytes()
     steps, domains = dict(qplan.STEPS), dict(qplan.PER_DOMAIN)
-    for kind, least in (("plain", 19000), ("apc", 9000), ("spec", 7000), ("long", 6000), ("apclong", 6000)):  # fmt: skip
+    for kind, least in (("plain", 19000), ("apc", 9000), ("long", 6000), ("apclong", 6000)):  # fmt: skip
         small = _tokens(qlevel.build(tok, rows, kind))
         assert small == _tokens(qplan.build(tok, rows, kind))
         assert _tokens(qlevel.build(tok, rows, kind, "release")) >= least > small
+    # ``spec`` takes every short window at both levels
+    assert _tokens(qlevel.build(tok, rows, "spec", "release")) == _tokens(qplan.build(tok, rows, "spec"))  # fmt: skip
     assert (steps, domains) == (qplan.STEPS, qplan.PER_DOMAIN)
     with pytest.raises(ValueError, match="no capture level"):
         qlevel.build(tok, rows, "plain", "huge")

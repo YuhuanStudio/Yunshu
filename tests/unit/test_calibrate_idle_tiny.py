@@ -11,6 +11,7 @@ import pytest
 
 mx = pytest.importorskip("mlx.core")
 
+from tests.support.fixed_host import fixed_host
 from yunshu_engine import paths as engine_paths  # noqa: E402
 from yunshu_engine import spec_calibrate  # noqa: E402
 from yunshu_verify import paths  # noqa: E402
@@ -67,7 +68,10 @@ def test_the_load_does_not_measure_and_the_idle_measurement_completes(
         finally:
             await second.stop()
 
-    with caplog.at_level("INFO", logger="yunshu_engine.engine"):
+    with (
+        caplog.at_level("INFO", logger="yunshu_engine.engine"),
+        fixed_host(monkeypatch),
+    ):
         asyncio.run(go())
     line = next(
         r.getMessage()

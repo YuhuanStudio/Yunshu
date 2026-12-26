@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
 from yunshu_verify import paths
 
 mx = pytest.importorskip("mlx.core")
@@ -105,7 +106,10 @@ def test_a_long_conversation_keeps_no_copy_per_turn(
     gc.collect()
     gc.disable()
     try:
-        seen = asyncio.run(run())
+        # SPEC-112: on a short host the gate holds the turn and the idle shedder drops APC RAM entries, so what the
+        # engine says it holds and what Metal holds part company; this test is about the accounting, not the host
+        with fixed_host(monkeypatch):
+            seen = asyncio.run(run())
     finally:
         gc.enable()
     print("turn_memory", budget_gb, pause, [(t, u >> 20) for t, u, _ in seen])

@@ -36,9 +36,7 @@ A/A gap when that is higher. If the cell still disagrees after rep 3 beyond 2 x 
 disagree beyond the noise threshold gets an automatic 3rd rep" (`docs/research/DECISIONS.md`).
 
 **Engines and version pins.** Each engine is a pinned artifact recorded in the census (`census.json`): version,
-release date, binary sha256 (or pinned source tree for Yunshu). The run fails closed when the census is missing or lacks an engine's pin. Yunshu runs from a pinned tree (`yunshu_pin.json`: git sha and the tree's own `.venv/bin/python`); the server
-starts as `<pinned python> -m yunshu_cli`, and the provenance check verifies the version and process command line
-after launch. Other engines start from their recorded binary; the driver checks the sha before use.
+release date, binary sha256 (or pinned source commit for Yunshu). The run fails closed when the census is missing or lacks an engine's pin. The driver resolves the commit in `yunshu_pin.json` and creates a detached checkout under the run's work directory; `--yunshu-commit SHA` selects another commit. Each run removes its own checkouts on normal exit, errors and SIGTERM. The recorded venv supplies Python, and the server starts as `<pinned python> -m yunshu_cli` using that checkout. The provenance check verifies the version and process command line after launch. Other engines start from their recorded binary; the driver checks the sha before use.
 
 Self-updating engines are the main hazard. Kapitsa replaced its own binary during the 2026-11-04 run, so one table
 row mixed four binaries. The rules now are:

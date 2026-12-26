@@ -124,6 +124,8 @@ class LoadLease(Lease):
         # Set by the model manager: unload idle models for so many bytes, for the load's own test request. It holds the lock
         # an unload needs, so nobody else could. False: there is none.
         self.more_room: Callable[[int], Awaitable[bool]] | None = None
+        # set by the model manager when the load is cancelled or the server stops: the reading ends at the next file
+        self.given_up = threading.Event()
         self.short = 0  # what its test request lacked when it was refused
         self.first = 0  # what its test request needs in all
         # what the load waits for (None: nothing), for the status and the log
@@ -131,7 +133,10 @@ class LoadLease(Lease):
 
     def brought(self, nbytes: int) -> None:
         """``nbytes`` of weights are in memory now: they leave the promise in one step (the reading thread says so per
-        file, for what it read itself; nothing else is told apart from other work there)."""
+        file, for what it read itself; nothing else is told apart from other work there). Raises when the load was
+        given up meanwhile."""
+        if self.given_up.is_set():
+            raise RuntimeError("Model load cancelled")
         with self._host._lock:
             HostAdmission.forget_all()
             self.nbytes = max(0, self.nbytes - nbytes)
@@ -439,6 +444,10 @@ class MemoryLedger:
         with self._lock:
             with contextlib.suppress(ValueError):
                 self._leases.remove(lease)
+
+    def has_weights(self) -> bool:
+        with self._lock:
+            return any(lease.kind == Kind.WEIGHTS for lease in self._leases)
 
     def total(self, kind: str | None = None, owner: str | None = None) -> int:
         with self._lock:
@@ -1222,7 +1231,7 @@ class MemoryLedger:
                     def submit(fn):  # noqa: E306
                         return get_mlx_executor().submit(fn)
 
-                self._idle = IdleMemory(submit, self.busy)
+                self._idle = IdleMemory(submit, self.busy, has_weights=self.has_weights)
             return self._idle
 
     def register_idle_releaser(

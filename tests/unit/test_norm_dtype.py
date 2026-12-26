@@ -43,3 +43,45 @@ def test_a_draft_head_with_fp32_norms_hands_bf16_to_the_vocabulary_head():
     load_quantized_head(head, weights, lambda *_: False, "test head")
     assert head.norm.weight.dtype == mx.float32
     assert head(mx.ones((1, 8), dtype=mx.bfloat16)).dtype == mx.bfloat16
+
+
+def test_the_norm_before_the_vocabulary_head_can_stay_wide():
+    with mx.stream(mx.cpu):
+
+        class Model(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.layers = [nn.RMSNorm(8)]
+                self.norm = nn.RMSNorm(8)
+
+        model = Model()
+        assert keep_input_dtype(model, keep_final=True) == 1
+        x = mx.ones((1, 8), dtype=mx.bfloat16)
+        assert model.layers[0](x).dtype == mx.bfloat16
+        assert model.norm(x).dtype == mx.float32
+
+
+def test_the_exact_form_is_the_default(monkeypatch):
+    from yunshu_engine import settings
+
+    assert settings.get("YUNSHU_BF16_ACTIVATIONS") is False
+    monkeypatch.setenv("YUNSHU_BF16_ACTIVATIONS", "1")
+    assert settings.get("YUNSHU_BF16_ACTIVATIONS") is True
+
+
+def test_a_served_target_changes_only_when_the_setting_asks(monkeypatch):
+    from yunshu_engine.kernels.norm_dtype import serve
+
+    with mx.stream(mx.cpu):
+
+        class Model(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.layers = [nn.RMSNorm(8)]
+
+        model = Model()
+        x = mx.ones((1, 8), dtype=mx.bfloat16)
+        monkeypatch.delenv("YUNSHU_BF16_ACTIVATIONS", raising=False)
+        assert serve(model) == 0 and model.layers[0](x).dtype == mx.float32
+        monkeypatch.setenv("YUNSHU_BF16_ACTIVATIONS", "1")
+        assert serve(model) == 1 and model.layers[0](x).dtype == mx.bfloat16

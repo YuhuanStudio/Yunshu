@@ -36,6 +36,7 @@ import time
 import uuid
 from typing import cast
 
+from ..copied import aggregate, measure
 from ..spec import Cell
 from ..tokensize import fit, fmt_tokens
 from . import Ctx, Fail, Outcome, TooFewTokens, register
@@ -288,6 +289,7 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
         return r
 
     metrics, noisy = [], []
+    copied = {}
     for kd in kinds:
         res, nz = repeat(
             lambda k=kd: one(k["name"], k["text"]),
@@ -296,11 +298,25 @@ def _decode(cell: Cell, ctx: Ctx) -> Outcome:
             mx_noise,
             "decode_tps",
         )
+        copy_rows = [
+            measure(
+                r.get("prompt"),
+                r.get("text"),
+                prompt_ids=r.get("prompt_ids"),
+                reply_ids=r.get("reply_ids"),
+                model=str(ctx.vars.get("model_dir") or m),
+            )
+            for r in res
+        ]
+        copy_result = aggregate(copy_rows)
+        copied[kd["name"] or "default"] = copy_result
         name = f"decode_tps_{kd['name']}" if kd["name"] else "decode_tps"
-        metrics.append(metric(name, [r["decode_tps"] for r in res], "tok/s", nz))
+        metrics.append(
+            {**metric(name, [r["decode_tps"] for r in res], "tok/s", nz), **copy_result}
+        )
         if nz > mx_noise:
             noisy.append(name)
-    return _verdict([], noisy, metrics, mx_noise, {"spec": spec})
+    return _verdict([], noisy, metrics, mx_noise, {"spec": spec, "copied": copied})
 
 
 # a decode rate needs a long reply (a short answer stopped at 48 tokens)

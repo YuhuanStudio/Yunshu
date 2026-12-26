@@ -353,6 +353,25 @@ def discover_hf_cache_models(
     return models
 
 
+def _replacing(ref: str, models_dir: Path) -> str | None:
+    """The folder that stands for a former packing named by ``ref`` (a name or its old path), when it is on disk and
+    the old one is gone or is the former packing."""
+    from .model_offer import REPLACED, packed_by_yunshu
+
+    old = Path(ref).expanduser()
+    new = REPLACED.get(old.name.lower())
+    if new is None:
+        return None
+    if not old.is_dir():
+        old = models_dir / old.name
+    if old.is_dir() and not packed_by_yunshu(old):
+        return None
+    for cand in (old.parent / new, models_dir / new):
+        if cand.is_dir() and _is_model_dir(cand):
+            return str(cand)
+    return None
+
+
 def resolve_model_ref(ref: str | None, models_dir: Path | None = None) -> str | None:
     """A local directory for a model reference, when one is on disk.
 
@@ -363,15 +382,17 @@ def resolve_model_ref(ref: str | None, models_dir: Path | None = None) -> str | 
     """
     if not ref:
         return ref
+    if models_dir is None:
+        from .paths import models_dir as _models_dir
+
+        models_dir = _models_dir()
+    if stands_in := _replacing(ref, models_dir):
+        return stands_in
     p = Path(ref).expanduser()
     if p.exists():
         return str(p)
     if ref.startswith(("/", ".", "~")):
         return ref
-    if models_dir is None:
-        from .paths import models_dir as _models_dir
-
-        models_dir = _models_dir()
     for cand in (models_dir / ref, models_dir / ref.rsplit("/", 1)[-1]):
         if cand.is_dir() and _is_model_dir(cand):
             return str(cand)

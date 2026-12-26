@@ -101,6 +101,7 @@ To start the server at login, run `yunshu service install -m <model>`.
 | MiniMax-H3 | `MiniMaxAI/MiniMax-H3` (8-bit bundle) | Text-to-video **with stereo audio** on `/v1/videos` (create, poll, MP4; optional 4-8 step Turbo LoRA). MiniMax H3 Community License: not for the EU, UK, South Korea or US. See [docs/guides/VIDEO.md](docs/guides/VIDEO.md). |
 | Text models from mlx-lm | | Tools, JSON schema and logprobs. |
 | Speech to text: Whisper, Qwen3-ASR, Cohere Transcribe 2 and Transcribe 2 Nano | `CohereLabs/cohere-transcribe-2.0-nano` | `/v1/audio/transcriptions` through mlx-audio. A long clip runs in slices, so the main model keeps decoding meanwhile. Cohere Transcribe 2 covers 14 languages, detects the language and returns word times. |
+| Fish Audio voice (you supply the checkpoints) | `realtime1-mini-atd`, `drama-3`, `realtime1-mini-thinker`, converted on this Mac | Turn detection, speech with voice cloning, and a chat model that hears. Fish Audio Community License: personal and research use free, no hosted service without Fish's licence. See [docs/guides/TRANSPORTS.md](docs/guides/TRANSPORTS.md). |
 
 Run `yunshu doctor -m <model>` to see whether a model fits in memory.
 Per-family status is in [Model support](docs/guides/MODEL_SUPPORT.md).

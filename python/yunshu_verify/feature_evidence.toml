@@ -101,7 +101,7 @@ models = ["qwen3.8-27b-oq4e-mtp"]
 
 [[row]]
 item = "feature:copy_rounds@generic"
-cells = ["ab_gspec_identity", "ab_gspec_speed_decode"]
+cells = ["ab_gspec_identity", "ab_gspec_speed_decode", "ab_new_decode"]
 evidence = "real"
 models = ["deepseek-v4-flash", "gemma-4-e2b-it-4bit", "nemotron-3-nano-omni-30b-a3b-4bit", "qwen2.5-7b-instruct-4bit", "qwen3-omni-30b-a3b-instruct-4bit", "qwen3.8-27b-oq4e-mtp", "qwen3.8-flash-next-oq2.5e-mtp"]
 

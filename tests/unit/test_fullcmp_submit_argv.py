@@ -8,6 +8,7 @@ fullcmp_run.script_problems (gpuq preflight cannot see inside a job body).
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -61,7 +62,7 @@ def _row(rid, engine, ctx=1024, kind="code", conc=1, group="27B"):
 
 
 @pytest.fixture
-def fake_world(tmp_path, monkeypatch):
+def fake_world(tmp_path, monkeypatch, fullcmp_head_pin):
     """Every input the job names exists under tmp_path, every output root is under tmp_path too.
     Real engine dirs do not exist on a dev checkout, so the model and the pinned tree are fakes."""
     model = tmp_path / "models" / "fake-27b"
@@ -87,7 +88,7 @@ def fake_world(tmp_path, monkeypatch):
     monkeypatch.setattr(fr, "TFOUT_ROOT", tmp_path / "tfout")
     pin = {
         "version": "0.1.7.dev0",
-        "sha": "0f2960047855546a9f13b2631b680352b1c57cfe",
+        "sha": json.loads(fullcmp_head_pin.read_text())["sha"],
         "python_executable": str(py),
         "launch": {
             "harness_env": {
@@ -97,6 +98,15 @@ def fake_world(tmp_path, monkeypatch):
             }
         },
     }
+    preview = json.loads(fullcmp_head_pin.read_text())
+    preview["python_executable"] = str(py)
+    preview["venv"] = str(tmp_path / "venv")
+    preview["launch"]["harness_env"]["TFB_YUNSHU_BIN"] = str(bin_yunshu)
+    monkeypatch.setattr(
+        fr,
+        "engine_pin",
+        lambda engine, main_pin: preview if engine in fr.OWN_PIN_ENGINES else main_pin,
+    )
     return {"pin": pin, "tmp": tmp_path}
 
 

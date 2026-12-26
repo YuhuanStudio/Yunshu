@@ -9,8 +9,12 @@ from fastapi.responses import JSONResponse
 from .error_envelope import ANTHROPIC_PATHS
 from .health import ServerState
 from .middleware.body import BodyTooLarge, ClientDisconnected, read_body
+from .middleware.disconnect import SCOPE_KEY as CLIENT_GONE_KEY
 
 logger = logging.getLogger(__name__)
+
+#: ``_wait_out_pause`` answers this very dict when the client left while the request was held
+CLIENT_GONE: dict = {}
 
 
 class ActiveRequests:
@@ -212,15 +216,27 @@ def _manager(app):
 PAUSE_POLL_S = 0.05  # how soon a held request goes on after the pause has ended
 
 
-async def _wait_out_pause(app) -> dict | None:
+async def _wait_out_pause(
+    app, background: bool = False, scope: dict | None = None
+) -> dict | None:
     """The pause that refuses this request, or None when it may go on. A pause with ``wait_s`` holds the request
-    until serving is back, for that long at most; the count of held ones is what ends such a pause."""
+    until serving is back, for that long at most; the count of held ones is what ends such a pause. A request that calls
+    itself background is held to the end of the pause and not counted: nobody waits for it, so it ends no pause.
+
+    How long it was held is written to ``scope["state"]["paused_s"]`` (the same dict the tracking
+    middleware keeps as ``RequestInfo.scope_state``): a request that waited out a maintenance window
+    says so in its own log row instead of showing the wait as unexplained time before its first
+    token (one served background request on 12-26 spent 185.5 s of its 238.9 s TTFT here, between
+    ``gateway_admit`` and ``model_lease_start``, in no named stage at all)."""
     manager = _manager(app)
     paused: dict | None = getattr(manager, "paused", None)
     if paused is None or not paused.get("wait_s"):
         return paused
-    until = time.monotonic() + paused["wait_s"]
-    manager.waiting_requests += 1
+    until = float("inf") if background else time.monotonic() + paused["wait_s"]
+    counted = 0 if background else 1
+    manager.waiting_requests += counted
+    began = time.monotonic()
+    gone = scope.get(CLIENT_GONE_KEY) if scope is not None else None
     try:
         while paused is not None and time.monotonic() < until:
             if (
@@ -228,11 +244,18 @@ async def _wait_out_pause(app) -> dict | None:
                 != ServerState.RUNNING
             ):
                 return None  # the shutdown guard answers
+            if gone is not None and gone.is_set():
+                # Nobody is going to read the answer (SPEC-131 item 7: one request of 12-26 was
+                # held 2877 s through pauses and then answered 503 to a client that had left).
+                return CLIENT_GONE
             await asyncio.sleep(PAUSE_POLL_S)
             paused = manager.paused
         return paused
     finally:
-        manager.waiting_requests -= 1
+        manager.waiting_requests -= counted
+        if scope is not None:
+            state = scope.setdefault("state", {})
+            state["paused_s"] = state.get("paused_s", 0.0) + (time.monotonic() - began)
 
 
 class GatewayGuardsMiddleware:
@@ -312,7 +335,21 @@ class GatewayGuardsMiddleware:
 
     async def _gated(self, scope, receive, send, path):
         if is_inference_path(path):
-            paused = await _wait_out_pause(scope["app"])
+            from .request_class import says_background
+
+            paused = await _wait_out_pause(
+                scope["app"],
+                says_background(dict(scope.get("headers") or [])),
+                scope,
+            )
+            if paused is CLIENT_GONE:
+                # the client left while it waited: end it, and let the log say 499 as it does for
+                # every other request whose client went away
+                await JSONResponse(
+                    status_code=499,
+                    content={"error": {"message": "Client disconnected"}},
+                )(scope, receive, send)
+                return
             if paused is not None:
                 await paused_response(path, paused["reason"], paused["retry_after_s"])(
                     scope, receive, send

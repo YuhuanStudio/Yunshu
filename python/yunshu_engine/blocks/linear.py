@@ -50,27 +50,34 @@ WINDOW_MAX_ROWS = 8
 
 def eligible(module: Any) -> bool:
     """An affine bias-free-or-biased QuantizedLinear the lane kernel reads."""
+    return unsupported_reason(module) is None
+
+
+def unsupported_reason(module: Any) -> str | None:
+    """The lane admission gate, with the property that keeps a projection on stock ops."""
     if type(module) is not nn.QuantizedLinear:
-        return False
+        return f"projection class={type(module).__name__}, requires QuantizedLinear"
     if getattr(module, "mode", "affine") != "affine":
-        return False
-    if module.get("biases") is None or module.scales.dtype != mx.bfloat16:
-        return False
+        return f"quantization mode={module.mode}, requires affine"
+    if module.get("biases") is None:
+        return "quantization biases absent, requires affine scale/bias pairs"
+    if module.scales.dtype != mx.bfloat16:
+        return f"scales dtype={module.scales.dtype}, requires bfloat16"
     bits, group = int(module.bits), int(module.group_size)
     if group == WIDE_GROUP:
         group = group // 2  # read as two 64-groups sharing one scale and bias
-    if not lane_qmm.readable(bits, group) or not lane_qmm.ready():
-        return False
+    if not lane_qmm.readable(bits, group):
+        return f"quantization bits={bits} group_size={module.group_size} not readable"
+    if not lane_qmm.ready():
+        return "lane_qmm device/ABI self-test not ready"
     n = int(module.weight.shape[0])
     k = int(module.weight.shape[1]) * 32 // bits
-    # columns not a multiple of NT stay untiled: the kernel slices the whole weight tensor
     tiled = n % lane_qmm.NT == 0
-    return (
-        k % int(module.group_size) == 0
-        and k % 64 == 0
-        and n % 4 == 0
-        and lane_qmm.slice_offset_ok(n, k, bits, tiled=tiled)
-    )
+    if k % int(module.group_size) or k % 64 or n % 4:
+        return f"projection K={k} N={n} group_size={module.group_size}: requires K aligned to group/64 and N to 4"
+    if not lane_qmm.slice_offset_ok(n, k, bits, tiled=tiled):
+        return f"projection K={k} N={n} bits={bits} tiled={tiled}: slice offset exceeds kernel limit"
+    return None
 
 
 def _note_stock_prefill(m: int, k: int, n: int, bits: int) -> None:
@@ -544,13 +551,18 @@ def convert(language_model: Any, *, skip: tuple[str, ...] = ()) -> dict:
             path = f"{name}.{key}" if name else key
             if any(tail in path for tail in skip):
                 continue
-            if eligible(child):
+            reason = unsupported_reason(child)
+            if reason is None:
                 lane = LaneLinear.from_quantized(child)
                 updates[key] = lane
                 pending += [lane.weight, lane.sbt]
                 converted += 1
             else:
-                skipped.append(f"{name}.{key}" if name else key)
+                from .. import fallbacks
+
+                fallbacks.record("lane_projection_refused", f"{path}: {reason}")
+                engagement.count("lane_projection_refused")
+                skipped.append(path)
         if updates:
             module.update_modules(updates)
         # the replaced layers' last references (rebinding, not del: child is unbound when a module has none)

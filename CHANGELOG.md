@@ -104,6 +104,13 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- Messages streams mark cut blocks as incomplete when resumption is enabled.
+- Messages validates `server_timeout_minutes` and `resumption`, enforces the requested deadline, and reports unavailable resumption at a max-token stop.
+
+- `YUNSHU_BF16_ACTIVATIONS` (off by default, lossy): a checkpoint that stores its norms in fp32 (the converted Fish
+  Thinker) runs its activations in bf16. These numbers hold for that model (realtime1-mini-thinker, 4-bit and 8-bit) and were not measured on any other. Gain on an M5 Max: decoding 78 -> 123 tokens/s (4-bit) and 68 -> 104 (8-bit).
+  Loss, against an fp32 pass over the original weights: bf16 activations alone cost KL 0.0096 per token (top-1 0.954),
+  about what 8-bit weights cost (0.0084, 0.957); 4-bit weights cost 0.096 (0.847).
 - Qwen-Image-2.1 and -2.1-Turbo: inpainting with `mask`, image to image with `denoise_strength`, negative prompt and
   guidance (not Turbo), ControlNet-Union, and LoRA / LoKr adapters.
 - Chinese answers without stray English words or, in Traditional Chinese, Simplified characters (off by default): `YUNSHU_CHINESE_ENGLISH_PENALTY`, or `chinese_english_penalty` on a request, makes lower-case English word tokens the prompt does not use less likely while the answer is in Chinese prose. Code, math, names, units, tool calls, thinking and schema-constrained replies are untouched, and drafting stays on.
@@ -139,6 +146,7 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Changed
 
+- A request with `X-Yunshu-Class: background` waits out a maintenance pause and no longer counts as somebody waiting.
 - The first answer after a pause comes as fast as in the middle of a conversation: 0.07 s to the first token of Qwen4-35B after 45 s of rest on an M5 Max, 0.43 to 0.55 s before. The model stays ready in memory while the Mac has room for it, and lets go as soon as memory is needed.
 - A compaction, a tool run or a queue wait no longer leaves a server-tool stream silent: `response.in_progress` (Responses) or `ping` events (Messages) are sent while it waits.
 - Requests with `temperature` above 0 also draft from text that repeats in the prompt: +17.5 % decode speed on edits of existing text, with the same output distribution.
@@ -158,6 +166,13 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Fixed
 
+- A chat that arrives while a background request (a worker agent, a batch) is at work no longer waits for that turn: on the packed Qwen3.5 layer the background turn reads its prompt in short steps and looks for it between them (9B at 200K tokens: median first token 196 ms before, about 100 ms now), and does not start a new one within 1.5 seconds of the last chat (`YUNSHU_BACKGROUND_LINGER_S`). `queue_wait_ms` now includes the wait for the GPU thread before the request could be submitted. A job outside the server (gpuq) is stopped when a request is counted, not up to two seconds later.
+- A prefix cache on the SSD is no longer shared between two values of `YUNSHU_QUANT_CONFIG` (weights quantized in memory), nor between two shares of the ANE feed-forward split.
+- Voice cloning: a relative `ref_audio` path names a file under `YUNSHU_MEDIA_DIR` only; it was opened below the directory the server runs in. A recording that cannot be decoded leaves no temporary file, and a long one no longer stops the server while it is read.
+- A long conversation with a picture no longer holds the server before each reply: its prompt was read once for every stored turn (2.4 s seen).
+- Whisper: a 30-second window whose decode fails the repetition or confidence check at every temperature now comes back with the best of those tries instead of the last one, the least likely and usually the longest sample of the ladder (as faster-whisper and whisper.cpp do). A window that passes at any temperature is answered exactly as before.
+- The picture routes refuse a field they do not read with a `400` that names it; before, a picture was drawn without it (`strength` looked applied). `strength` is read as `denoise_strength`.
+- Qwen4: a load no longer fails with "There is no Stream(cpu, 0) in current thread" when memory became free between reading the files and building the model.
 - gpt-oss: the answer no longer carries the channel markers, the analysis channel arrives as reasoning, and a second turn that sends the reply back works instead of answering 500.
 - A forced tool call (`tool_choice` `required` or a named tool, also with server web search) failed now and then with speculative decoding on,
   after the call was already complete: about one request in six on a small Qwen3.5.
@@ -246,7 +261,8 @@ The newcomer trades some time for the streams beside it: while others stream, it
 - Native speech-to-speech works with a model loaded on demand, not only a pinned one; video encoding no longer blocks chat.
 - An audio codec (SNAC) is no longer listed as a chat model; agent tools are found with the login shell's `PATH`; a token set after the console started is used without a restart.
 - LoRA and ControlNet files are looked for in the models directory and beside the model, not in a `models` folder under the working directory.
-- A chat beside a 2048 px Qwen-Image picture stops for under a second (10 s before), and the picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
+- A chat that starts while a 1024 px Z-Image picture is drawn gets its first token in 1.0 s at the worst (2.1 s before) and stops for 0.7 s at most (1.4 s before); such a picture takes 6.1 s instead of 5.6 s.
+- A chat beside a 2048 px picture keeps answering. Longest stop on an idle M5 Max: 0.7 s beside Qwen-Image-2.1-Turbo (10 s before; the picture takes 93 s), 1.6 s beside Z-Image-Turbo (42 s). A Qwen picture takes about 29 GB at its peak instead of 98 GB: steps pause between transformer blocks and the VAE decodes in parts, without changing the picture.
 - Z-Image ControlNet keeps the scene of the prompt at the strengths the model card names: the hints of the branch's refiner blocks now reach the main transformer too, as in the original; before, the background went flat grey. `control_scale` defaults to 0.9.
 - A LoRA that is not found or does not fit the model is a `400` with the reason (the picture was made without it); `negative_prompt` and `guidance_scale` are refused by a model without guidance (they were ignored); a LoRA also applies to ControlNet pictures.
 

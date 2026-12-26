@@ -152,11 +152,11 @@ def test_entry_is_compact_and_carries_the_numbers(tmp_path):
         and "rid-g" in text
     )
     assert (
-        "| speed | decode_tps_code | 70 | 66.5 | -5.0% | noise 1.2%, n=3 | regression |"
+        "| speed | decode_tps_code | 70 | 66.5 | -5.0% | noise 1.2%, n=3 | not known | regression |"
         in text
     )
     assert (
-        "| conc | conc_decode:2 | 39.8 | 39.9 | +0.3% | CI [-0.2, 0.8]%, 12 pairs | ok |"
+        "| conc | conc_decode:2 | 39.8 | 39.9 | +0.3% | CI [-0.2, 0.8]%, 12 pairs | not known | ok |"
         in text
     )
     assert (

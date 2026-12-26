@@ -310,6 +310,8 @@ def alone(a, ctx: Ctx, specs: list[ArmSpec]) -> int:
         bad, _ = quality.capture_health(
             ctx.gq, [teacher_root(ctx), *(p for s in specs for p in places(s.dir(ctx)))]
         )
+    if not bad:
+        bad = quality.other_conditions(specs[0], specs[1], ctx, suites=True)
     if bad:
         print("INCONCLUSIVE: " + "; ".join(bad))
         return quality.EXIT["INCONCLUSIVE"]

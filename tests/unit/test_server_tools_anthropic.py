@@ -323,6 +323,56 @@ def test_pause_turn_after_iteration_limit(make, monkeypatch):
     assert inner.requests[1].tools is None
 
 
+def test_resumption_reports_server_tool_pause(make, monkeypatch):
+    monkeypatch.setenv("YUNSHU_SERVER_TOOL_MAX_ITERATIONS", "2")
+    search.set_provider_for_tests(FakeSearch())
+    c, _ = make(
+        [
+            ([call("web_search", {"query": "a"}, "t1")], "tool_use"),
+            ([call("web_search", {"query": "b"}, "t2")], "tool_use"),
+        ]
+    )
+    r = c.post("/v1/messages", json=body([WS], resumption={"type": "enabled"}))
+    assert r.status_code == 200
+    assert r.json()["stop_reason"] == "pause_turn"
+    assert r.json()["stop_details"] == {
+        "type": "pause_turn",
+        "resumption": {"type": "unavailable"},
+    }
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_resumption_reports_server_tool_max_tokens(make, stream, monkeypatch):
+    c, _ = make([([text("unfinished")], "max_tokens")])
+    original = anthropic_loop.engine_round
+
+    async def marked_round(req, request):
+        from yunshu_gateway.server_tools.round_stream import RoundStream
+
+        rnd = await original(req, request)
+
+        async def marked_events():
+            async for name, event in rnd:
+                if isinstance(event, dict) and name == "content_block_stop":
+                    event["incomplete"] = True
+                yield event
+
+        return RoundStream(marked_events())
+
+    monkeypatch.setattr(anthropic_loop, "engine_round", marked_round)
+    r = c.post(
+        "/v1/messages", json=body([WS], stream=stream, resumption={"type": "enabled"})
+    )
+    assert r.status_code == 200
+    if stream:
+        delta = next(e for n, e in parse_sse(r.text) if n == "message_delta")
+        details = delta["delta"]["stop_details"]
+    else:
+        assert r.json()["content"] == []
+        details = r.json()["stop_details"]
+    assert details == {"type": "max_tokens", "resumption": {"type": "unavailable"}}
+
+
 def test_final_round_runs_without_server_tools(make, monkeypatch):
     """The /v1/messages mirror of lead ruling 12-18 (§8): the round that reaches the
     tool-iteration cap runs without the server tools, so the model answers from what it
@@ -914,3 +964,28 @@ def test_a_citation_is_sent_while_the_text_streams(make):
         "citations_delta",
         "text_delta",
     ], order
+
+
+def test_server_tool_stream_preserves_incomplete_stop(make, monkeypatch):
+    c, _ = make([([text("unfinished")], "max_tokens")])
+    original = anthropic_loop.engine_round
+
+    async def marked_round(req, request):
+        from yunshu_gateway.server_tools.round_stream import RoundStream
+
+        rnd = await original(req, request)
+
+        async def marked_events():
+            async for name, event in rnd:
+                if isinstance(event, dict) and name == "content_block_stop":
+                    event["incomplete"] = True
+                yield event
+
+        return RoundStream(marked_events())
+
+    monkeypatch.setattr(anthropic_loop, "engine_round", marked_round)
+    r = c.post(
+        "/v1/messages", json=body([WS], stream=True, resumption={"type": "enabled"})
+    )
+    stop = next(e for n, e in parse_sse(r.text) if n == "content_block_stop")
+    assert stop["incomplete"] is True

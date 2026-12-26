@@ -1997,6 +1997,10 @@
       [
        "tests/unit/test_completions.py",
        "test_vlm_prompt_logprobs_round_trip"
+      ],
+      [
+       "tests/unit/test_completions_best_of_and_prompt_billing_routes.py",
+       "test_token_prompts_preserve_ids_and_echo_decoded_text"
       ]
      ]
     },
@@ -2012,6 +2016,10 @@
       [
        "tests/unit/test_completions_streaming_echo_logprobs.py",
        "test_streaming_echo_chunk_carries_prompt_logprobs"
+      ],
+      [
+       "tests/unit/test_completions_best_of_and_prompt_billing_routes.py",
+       "test_streamed_token_prompts_echo_and_bill_each_prompt_once"
       ]
      ]
     }
@@ -2021,7 +2029,9 @@
    "what": "function tools declared, calls returned (tool_calls / function_call / tool_use), streamed arguments",
    "fields": {
     "c": [
-     "tools"
+     "tools",
+     "functions",
+     "function_call"
     ],
     "r": [
      "tools"
@@ -2049,6 +2059,10 @@
       [
        "tests/unit/test_wire_tools_matrix.py",
        "test_single_tool_call"
+      ],
+      [
+       "tests/unit/test_chat_tool_compat.py",
+       "test_legacy_function_round_trip"
       ]
      ]
     },
@@ -2065,6 +2079,10 @@
       [
        "tests/unit/test_wire_tools_matrix.py",
        "test_single_tool_call"
+      ],
+      [
+       "tests/unit/test_chat_tool_compat.py",
+       "test_legacy_function_round_trip"
       ]
      ]
     },
@@ -2457,28 +2475,32 @@
    "probes": [],
    "cells": {
     "chat/nonstream": {
-     "s": "missing",
-     "why": "a chat tool of type custom is rejected with 400 (the OpenAI chat schema allows it); Codex / opencode use Responses, so the agent impact is small",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
-       "req.tools"
+       "python/yunshu_gateway/chat_tool_compat.py",
+       "def adapt_response"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_chat_tool_compat.py",
+       "test_custom_chat_input_is_raw_and_history_is_preserved"
       ]
      ]
     },
     "chat/stream": {
-     "s": "missing",
-     "why": "a chat tool of type custom is rejected with 400 (the OpenAI chat schema allows it); Codex / opencode use Responses, so the agent impact is small",
-     "kind": "unimplemented",
-     "impact": "low",
-     "owner": "unassigned",
+     "s": "engaged",
      "ev": [
       [
-       "python/yunshu_gateway/routers/chat.py",
-       "req.tools"
+       "python/yunshu_gateway/chat_tool_compat.py",
+       "def adapt_response"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/test_chat_tool_compat.py",
+       "test_custom_chat_input_is_raw_and_history_is_preserved"
       ]
      ]
     },
@@ -4914,6 +4936,144 @@
     }
    }
   },
+  "server_timeout_minutes": {
+   "what": "server_timeout_minutes on Anthropic Messages",
+   "fields": {
+    "m": [
+     "server_timeout_minutes"
+    ]
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "chat/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/background": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/anthropic.py",
+       "_SERVER_TIMEOUT_MINUTE_MS"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/faults/test_admission.py",
+       "test_anthropic_server_timeout_cancels_row"
+      ]
+     ]
+    },
+    "messages/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/anthropic.py",
+       "_SERVER_TIMEOUT_MINUTE_MS"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/faults/test_admission.py",
+       "test_anthropic_server_timeout_cancels_row"
+      ]
+     ]
+    },
+    "completions/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "completions/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    }
+   }
+  },
+  "resumption": {
+   "what": "resumption on Anthropic Messages",
+   "fields": {
+    "m": [
+     "resumption"
+    ]
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "chat/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/background": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/anthropic.py",
+       "incomplete"
+      ],
+      [
+       "python/yunshu_gateway/routers/anthropic.py",
+       "resumption"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/faults/test_admission.py",
+       "test_resumption_timeout_without_complete_block_errors"
+      ],
+      [
+       "tests/unit/test_cut_tool_calls.py",
+       "test_resumption_keeps_complete_call_and_drops_cut_json"
+      ]
+     ]
+    },
+    "messages/stream": {
+     "s": "partial",
+     "why": "Server-tool and timeout resumption handling and stream incomplete-block signaling are not verified.",
+     "kind": "untested",
+     "impact": "medium",
+     "owner": "agentcompat"
+    },
+    "completions/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "completions/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    }
+   }
+  },
   "cache_salt": {
    "what": "cache_salt separates the prefix cache between users of one server",
    "fields": {
@@ -5797,9 +5957,11 @@
    }
   },
   "service_tier": {
-   "what": "service_tier request value and echo in the response",
+   "what": "service_tier reports the actual local tier; unknown chat tier strings are named in ignored_fields",
    "fields": {
-    "c": [],
+    "c": [
+     "service_tier"
+    ],
     "r": [
      "service_tier"
     ],
@@ -5820,7 +5982,13 @@
        "\"service_tier\": \"default\""
       ]
      ],
-     "probe": "service_tier_echo"
+     "probe": "service_tier_echo",
+     "tests": [
+      [
+       "tests/unit/test_wire_usage_invariants.py",
+       "test_chat_reports_actual_tier_and_usage_details"
+      ]
+     ]
     },
     "chat/stream": {
      "s": "engaged",
@@ -5830,7 +5998,13 @@
        "\"service_tier\": \"default\""
       ]
      ],
-     "probe": "service_tier_echo"
+     "probe": "service_tier_echo",
+     "tests": [
+      [
+       "tests/unit/test_wire_usage_invariants.py",
+       "test_chat_reports_actual_tier_and_usage_details"
+      ]
+     ]
     },
     "responses/nonstream": {
      "s": "engaged",
@@ -7386,5 +7560,5 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 46
+ "gap_budget": 45
 }

@@ -159,6 +159,26 @@ prompts = [
   {name = "prose_free", text = "Write a long, original story about a lighthouse keeper who finds a message in a bottle. Do not stop early and do not repeat yourself."},
 ]
 
+[cell.ab_new_decode]
+covers = ["feature:copy_rounds@generic"]
+level = "L2"
+kind = "speed"
+target = ["server"]
+requires = ["chat"]
+tiers = ["ab"]
+est_s = 70
+timing = true
+mode = "decode"
+max_tokens = 384
+min_tokens = 300
+reps = 2
+max_noise = 1.0
+prompts = [
+  {name = "code_new", text = "Write a complete Python implementation of a tiny chess move validator with examples and tests, at least 300 tokens long."},
+  {name = "prose_new", text = "Write an original story of at least 500 words about an astronomer finding a mysterious clock. Continue until the story is complete."},
+  {name = "zh_new", text = "請用中文創作一篇至少五百字的原創故事，描述一位修鐘師發現奇異的森林，寫到故事完整結束。"},
+]
+
 [cell.ab_smoke]
 covers = ["route:POST /v1/chat/completions"]
 level = "L1"

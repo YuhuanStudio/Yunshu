@@ -443,6 +443,8 @@ const settingdesc = {
     "已編譯 ANE 程式原始碼與校準紀錄的目錄。未設定：~/.yunshu/ane_cache/ffn。",
   YUNSHU_ANE_FFN_TRACE:
     "對每個分擔的 prompt 步長記錄 ANE 每層毫秒與 GPU 層間空檔（診斷用）。",
+  YUNSHU_BF16_ACTIVATIONS:
+    "用於以 fp32 儲存 norm 的檢查點（轉換後的 Fish Thinker）：activation 改用 bf16 運算。解碼較快，精度略低。預設關閉。",
   YUNSHU_YARN_FACTOR:
     "以 YaRN 延伸 Qwen3.5 系列的上下文（品質選項，載入模型時讀取）。1＝檢查點原生 rope；4＝宣告 YaRN 係數 4（Qwen3.8-27B：262144 → 1048576）。之後每個請求都走 YaRN 運算（短文本略有損失）。",
   YUNSHU_RESPONSES_STORE_MAX_BYTES:

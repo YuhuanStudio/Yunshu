@@ -115,6 +115,10 @@ async def run(args) -> int:
     long_en = json.loads((data / "long.json").read_text())
     engine = ASREngine(args.model)
     await engine.start()
+    if args.batch:
+        import yunshu_engine.cohere_steps as steps
+
+        steps._BATCH = args.batch
     marks: list = []
     instrument(engine._model, marks)
     failed = 0
@@ -128,6 +132,14 @@ async def run(args) -> int:
             for name, rows in sets.items()
             for r in rows[: args.limit]
         ]
+        if (data / "ted.jsonl").exists():  # whole talks, their own pauses
+            longs += [
+                (f"long-ted{i}", "en", r)
+                for i, r in enumerate(
+                    json.loads(x) for x in (data / "ted.jsonl").read_text().splitlines()
+                )
+                if r["sec"] > 60
+            ]
         for warm in (jobs[0], jobs[-1], *longs):  # kernels and graphs are compiled once
             await engine.transcribe(warm[2]["file"], language=warm[1])
         for name, lang, r in [*jobs, *longs]:
@@ -189,6 +201,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("data")
     ap.add_argument("out")
     ap.add_argument("--limit", type=int, default=100)
+    ap.add_argument("--batch", type=int, default=0, help="windows decoded side by side")
     return asyncio.run(run(ap.parse_args(argv)))
 
 

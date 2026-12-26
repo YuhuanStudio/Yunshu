@@ -124,6 +124,21 @@ class Policy:
     # opencode launches its title request before the agent turn it belongs to: this long a gateway-side wait
     # keeps the title out of the non-preemptible first prefill of an idle server.
     TITLE_GRACE_S = 0.5
+    # A forward cannot be left once submitted, so a person who arrives waits for the one at work: a background
+    # row's prefill steps are kept short (at 200K tokens a 2048-token step of the 9B took 2 to 4 s). Short steps
+    # cost throughput (every step reads the whole KV), so they are this short only while somebody has been here
+    # lately; with nobody there they are three times as long, the most a first chat after the break waits.
+    BACKGROUND_SPAN_S = 0.1
+    BACKGROUND_AWAY_SPAN_S = 0.3
+    BACKGROUND_RECENT_S = 600.0
+    # a turn that has waited this long starts in the next gap, however short: requests every few seconds would
+    # otherwise keep it out for ever
+    BACKGROUND_AGED_S = 180.0
+
+    @classmethod
+    def background_away(cls, quiet_s: float) -> bool:
+        """Whether nobody has been served for so long that background rows may take longer steps."""
+        return quiet_s >= cls.BACKGROUND_RECENT_S
 
     @staticmethod
     def is_background(priority: int) -> bool:
@@ -134,9 +149,20 @@ class Policy:
         return cls.CLASSES[priority < 0]
 
     @staticmethod
-    def may_start(priority: int, interactive_present: bool) -> bool:
-        """Interactive work always starts; background work waits while interactive work exists."""
-        return priority >= 0 or not interactive_present
+    def may_start(
+        priority: int,
+        interactive_present: bool,
+        quiet_s: float,
+        linger_s: float,
+        waited_s: float = 0.0,
+    ) -> bool:
+        """Interactive work always starts. Background work waits while interactive work exists, and a new background
+        turn does not begin until ``linger_s`` seconds have passed without any: the next request of an agent's tool
+        loop or a person's follow-up finds the GPU free instead of inside an indivisible cache restore."""
+        if priority >= 0:
+            return True
+        aged = waited_s >= Policy.BACKGROUND_AGED_S
+        return not interactive_present and (quiet_s >= linger_s or aged)
 
     @staticmethod
     def blocks_later(priority: int, held_s: float) -> bool:
@@ -254,8 +280,9 @@ class WorkClass:
         self.change(Policy.BACKGROUND_PRIORITY, reason)
 
     @contextlib.contextmanager
-    def served(self) -> Iterator[None]:
-        """The request is being served: while it is interactive, background work waits for it."""
+    def served(self, talks: bool = False) -> Iterator[None]:
+        """The request is being served: while it is interactive, background work waits for it. ``talks``: it is part
+        of a conversation (a person reads its answer), so a new background turn lingers after it."""
         with self._lock:
             self._served += 1
             self._count()
@@ -265,6 +292,8 @@ class WorkClass:
             with self._lock:
                 self._served -= 1
                 self._count()
+            if talks and not self.background:
+                PRESENCE.spoke()
 
     def _count(self) -> None:
         present = self._served > 0 and not self.background
@@ -319,14 +348,19 @@ class Presence:
         self._lock = threading.Lock()
         self._served, self._held = _Count(), _Count()
         self._yielded_at = float("-inf")
+        self.spoke_at = float("-inf")
         # jobs outside the server hold memory: they are ended before any background row
         self.external_holds: Callable[[], bool] = lambda: False
+        # told the moment an interactive request is counted, on the counting thread
+        self.on_arrival: Callable[[], None] = lambda: None
         # runners also answer for rows no HTTP request stands behind (realtime, detached responses, embedding use)
         self._runners: weakref.WeakSet[_Runner] = weakref.WeakSet()
 
     def enter(self) -> _Held:
         """An interactive request is served from now until ``leave``."""
-        return _Held(self._served)
+        held = _Held(self._served)
+        self.on_arrival()
+        return held
 
     def hold(self) -> _Held:
         """An interactive request that is no row of a runner waits for memory until ``leave``."""
@@ -342,6 +376,14 @@ class Presence:
         with self._lock:
             runners = list(self._runners)
         return any(r.interactive_work() for r in runners)
+
+    def spoke(self) -> None:
+        """A person was here just now: a conversation's request ended, or a voice session heard or said something."""
+        self.spoke_at = time.monotonic()
+
+    def quiet_s(self) -> float:
+        """Seconds since a person was last here (infinite before the first)."""
+        return time.monotonic() - self.spoke_at
 
     def memory_wanted(self) -> bool:
         """An interactive request is held for memory somewhere: background rows give theirs up."""

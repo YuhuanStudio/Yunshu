@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class TextContent(BaseModel):
@@ -66,6 +66,13 @@ class ChatMessage(BaseModel):
     reasoning_content: str | None = None
     reasoning: str | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _compat_message(cls, data):
+        from ...chat_tool_compat import fold_message
+
+        return fold_message(data)
+
     @model_validator(mode="after")
     def validate_message(self):
         _VALID_ROLES = {"system", "user", "assistant", "tool", "function", "developer"}
@@ -95,6 +102,15 @@ class ToolFunction(BaseModel):
 
 
 class ToolDefinition(BaseModel):
+    custom: dict | None = Field(default=None, exclude=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _compat_tool(cls, data):
+        from ...chat_tool_compat import fold_tool
+
+        return fold_tool(data)
+
     type: str = "function"
     function: ToolFunction
 

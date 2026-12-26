@@ -48,7 +48,7 @@ from . import (
     settings,
     token_prefix,
 )
-from .apc_manager import background_row, on_background_row
+from .apc_manager import background_row, on_background_row, recurrent_state_finite
 from .constraint_eos import GrammarDeadEndError
 from .exceptions import EngineStoppedError
 from .idle_memory import gpu_work
@@ -146,6 +146,10 @@ class RunStats:
     t_first: float = 0.0  # first generated token
     t_last: float = 0.0  # latest generated token
     stood_s: float = 0.0  # between these two it stood still for other requests
+    # turns of OTHER rows this request's own prefill atoms waited between (the round driver
+    # interleaves rows on one Metal thread): ``x_yunshu.wait_ms``. Separate from ``stood_s``,
+    # which is decode standing and comes off the decode speed.
+    wait_s: float = 0.0
     prefill_done: int = 0  # prompt tokens computed so far (cache hits excluded)
     prefill_total: int = 0  # prompt tokens to compute (cache hits excluded)
     # False from admission until the cache hit is known: before that ``prefill_total`` is the whole
@@ -1383,9 +1387,18 @@ class BatchRunner(SliceHost):
             # before this follow-up looks up its prefix: resume in place when the cache can
             # stand, else copy it into the APC as before
             with hit_stages.stage("standing"):
-                # a background row never stands a reply (the slot is a person's): it is stored
-                if POLICY.is_background(job.priority) or not self._stand_decode_cache():
-                    self._flush_decode_cache()
+                # a background row never stands a reply (the slot is a person's): it is stored.
+                # The two ways apart, because they cost very different amounts (SPEC-135:
+                # `standing` was 98-575 ms of a warm turn and said nothing about which ran).
+                if POLICY.is_background(job.priority):
+                    with hit_stages.stage("stand_copy"):
+                        self._flush_decode_cache()
+                else:
+                    with hit_stages.stage("stand_offer"):
+                        stood = self._stand_decode_cache()
+                    if not stood:
+                        with hit_stages.stage("stand_copy"):
+                            self._flush_decode_cache()
 
         job.stats.t_admit = time.perf_counter()
         job.stats.tracks_prefill_start = True
@@ -1545,7 +1558,7 @@ class BatchRunner(SliceHost):
         layer = ComposedLayer(
             main.layer.adapter, main.lm, share_bound=main.layer, **main.layer.init_kw
         )
-        return RoundDriver(
+        driver = RoundDriver(
             self.model,
             layer=layer,
             plan=main.plan,
@@ -1559,6 +1572,16 @@ class BatchRunner(SliceHost):
             apc=main._apc_manager,
             apc_plan=main._plan_manager,
             kv_format=main.kv_format,
+        )
+        driver.span_s = POLICY.BACKGROUND_SPAN_S
+        return driver
+
+    def _pace_background(self, driver: Any) -> None:
+        """How long the background rows' next prefill step may be: short while somebody was here lately."""
+        driver.span_s = (
+            POLICY.BACKGROUND_AWAY_SPAN_S
+            if POLICY.background_away(PRESENCE.quiet_s())
+            else POLICY.BACKGROUND_SPAN_S
         )
 
     def _admit_driver(self, job: _Job, use_apc: bool) -> None:
@@ -1825,6 +1848,8 @@ class BatchRunner(SliceHost):
             ):
                 vocab.set_context([t for row in driver.rows for t in row.req.ids])
                 self._vocab_owner = driver
+            if driver is self._background_driver:
+                self._pace_background(driver)
             if getattr(self, "memory_gate", None) is not None:
                 driver.chunk_gate = self._chunk_refusal
             with (
@@ -1835,6 +1860,7 @@ class BatchRunner(SliceHost):
             stepped.append(driver)
             self._note_driver_prefill(driver)
         self._deliver(events)
+        self._eval_held_reply()  # behind the reply's last token, which left just now
         for driver in stepped:
             self._fail_rows(driver)  # behind the tokens the same step had sent
         prompt_ids.forget_others(j.ids for j in self._driver_jobs.values())
@@ -1988,16 +2014,21 @@ class BatchRunner(SliceHost):
 
             from yunshu_engine.blocks import window_store
 
-            rows = snapshot_prompt_cache_row(caches, 0, clone=False)
+            with hit_stages.stage("snapshot"):
+                rows = _own_row(caches) or snapshot_prompt_cache_row(
+                    caches, 0, clone=False
+                )
             if rows is None:
                 return False
-            offer(tokens[:held], rows, extra_hash=salt)
-            window = window_store.store_decode_window(
-                tokens[:held],
-                getattr(group, "window_salt", salt),
-                tail=window_tail,
-                target=getattr(group, "window_target", None),
-            )
+            with hit_stages.stage("offer"):
+                offer(tokens[:held], rows, extra_hash=salt)
+            with hit_stages.stage("window"):
+                window = window_store.store_decode_window(
+                    tokens[:held],
+                    getattr(group, "window_salt", salt),
+                    tail=window_tail,
+                    target=getattr(group, "window_target", None),
+                )
             logger.info(
                 "decode cache standing for its follow-up: %d prompt + %d reply tokens "
                 "(drafter window %s)",
@@ -2128,7 +2159,9 @@ class BatchRunner(SliceHost):
         if self._reply_refusals(row):
             return False
         # a reply held now is stored when this one takes its place, which may copy it: the same bound
-        if max(nbytes, self.held_decode_bytes()) > BESIDE_COPY_MAX_BYTES:
+        # (a kept reply is dropped, not copied, when another takes its place)
+        behind = 0 if self._reply_kept() else self.held_decode_bytes()
+        if max(nbytes, behind) > BESIDE_COPY_MAX_BYTES:
             engagement.count("reply_cache_copy_too_long")
             return False
         gate = getattr(self, "memory_gate", None)
@@ -2247,14 +2280,32 @@ class BatchRunner(SliceHost):
         conversation's follow-up (before its lookup) or when the runner goes idle."""
         from yunshu_engine.blocks import window_store
 
+        if self._reply_kept() and POLICY.is_background(getattr(job, "priority", 0)):
+            # the slot keeps a person's reply for their follow-up: a background reply is stored as if there were none
+            slot = self.__dict__.pop("_decode_pending")
+            self._decode_pending = (
+                group,
+                job,
+                list(caches),
+                window_store.take_decode_tail(),
+            )
+            try:
+                self._flush_decode_cache(stand=False)
+            finally:
+                self._decode_pending = slot
+            return
         if self.__dict__.get("_decode_pending") is not None:
             # A newer reply finished before the runner went idle: the older one is stored
             # now. Dropping it (as before 2026-11-09) made a follow-up restore its reply when
             # it ran alone but re-prefill it when another reply finished first, and decode
             # state and a re-prefill differ in the last bits: concurrent != solo output.
-            logger.info("decode cache stored early: a newer reply finished first")
-            # no standing copy: the newer reply takes the standing slot right after
-            self._flush_decode_cache(stand=False)
+            if self._reply_kept():
+                # the store refused it once already: it goes without being offered again
+                self.discard_held_decode()
+            else:
+                logger.info("decode cache stored early: a newer reply finished first")
+                # no standing copy: the newer reply takes the standing slot right after
+                self._flush_decode_cache(stand=False)
         coordinator = getattr(group.gen, "apc", None)
         if (
             coordinator is not None
@@ -2271,10 +2322,40 @@ class BatchRunner(SliceHost):
                     offer_restore_buffers(unclaimed[1])
         pending = (group, job, list(caches), window_store.take_decode_tail())
         self._decode_pending = pending
+        self._eval_due = True  # once this step's tokens are out (``_eval_held_reply``)
         # The timer holds only this token: closing over ``pending`` kept the reply's whole cache list alive until
         # the timer fired, so a release inside that window freed nothing.
         self._decode_token = object()
         self._arm_decode_timer()
+
+    def _eval_held_reply(self) -> None:
+        """What the last decode step left unevaluated in a held reply's caches is computed now, with nobody waiting:
+        the follow-up's hand-over waited 75 ms for it at 150K tokens on Qwen4. All of each cache's state: an
+        indexer's arrays are no K/V buffers, and are the ones still lazy."""
+        if not self.__dict__.pop("_eval_due", False):
+            return
+        pending = self.__dict__.get("_decode_pending")
+        if pending is None:
+            return
+        try:
+            from mlx.utils import tree_flatten
+
+            lazy: list = []
+            for c in pending[2]:
+                for item in tree_flatten(getattr(c, "state", None)):
+                    value = item[1] if isinstance(item, tuple) else item
+                    if isinstance(value, mx.array):
+                        lazy.append(value)
+            if lazy:
+                mx.async_eval(*lazy)
+        except Exception as exc:
+            # the arrays are broken: the reply is held no longer, and its buffers go to nobody
+            self.__dict__.pop("_decode_pending", None)
+            fallbacks.record("apc_store_failed", repr(exc))
+            logger.warning(
+                "held reply cache dropped: its evaluation failed", exc_info=True
+            )
+            self._saw(exc)
 
     def _arm_decode_timer(self) -> None:
         """Ask for the idle store of the held reply in ``DECODE_STORE_IDLE_S``."""
@@ -2295,6 +2376,44 @@ class BatchRunner(SliceHost):
         timer = threading.Timer(DECODE_STORE_IDLE_S, _schedule)
         timer.daemon = True
         timer.start()
+
+    def _reply_kept(self) -> bool:
+        """Whether the held reply is one the store refused for room: it stays for its follow-up (B-641)."""
+        token = self.__dict__.get("_decode_kept_token")
+        return (
+            self.__dict__.get("_decode_pending") is not None
+            and token is not None
+            and token is self.__dict__.get("_decode_token")
+        )
+
+    def _keep_reply(self, pending: tuple) -> None:
+        """Hold a refused reply until its follow-up, a newer reply, memory pressure or too long a wait takes it."""
+        self._decode_pending = pending
+        self._decode_token = self._decode_kept_token = token = object()
+        ttl = float(settings.get("YUNSHU_APC_CONVERSATION_IDLE_S"))
+        if self.held_decode_bytes() > KEPT_REPLY_LARGE_BYTES:
+            ttl = min(ttl, KEPT_REPLY_LARGE_S)
+        executor = self.__dict__.get("_executor")
+        if executor is None:
+            return
+        runner = weakref.ref(self)
+
+        def _expire() -> None:
+            me = runner()
+            if me is None:
+                return
+            with contextlib.suppress(RuntimeError):  # the executor shut down meanwhile
+                executor.submit(me._drop_kept_reply, token)
+
+        timer = threading.Timer(ttl, _expire)
+        timer.daemon = True
+        timer.start()
+
+    def _drop_kept_reply(self, token: object) -> None:
+        """On the MLX thread: no follow-up came in time."""
+        if self._reply_kept() and self.__dict__.get("_decode_kept_token") is token:
+            logger.info("decode cache kept for a follow-up released: none came")
+            self.release_held_decode()
 
     def held_decode_bytes(self) -> int:
         """Bytes of the finished reply's cache held for its follow-up (0 when none)."""
@@ -2403,7 +2522,11 @@ class BatchRunner(SliceHost):
     def release_held_decode(self) -> int:
         """Drop the held reply cache so its memory is free now (no store, no buffer pooling); returns its bytes.
         For a background request a conversation's reply is stored instead of dropped: its next turn needs it."""
-        if on_background_row() and self._holds_interactive_reply():
+        if (
+            on_background_row()
+            and self._holds_interactive_reply()
+            and not self._reply_kept()  # it was refused: storing it again frees nothing
+        ):
             self._flush_decode_cache()
             return 0
         freed = self.held_decode_bytes()
@@ -2448,18 +2571,27 @@ class BatchRunner(SliceHost):
         reply cache, owed from the reply's end (held, or its store waiting for the SSD writer) until the store returns.
         The writer's own pending arrays are already allocated, so the live host reading counts them; this is the part
         that is not."""
-        return self.held_decode_bytes() + int(
-            self.__dict__.get("_decode_store_bytes", 0)
-        )
+        # (a reply the store refused owes no copy: it is memory in use, which its ledger source gives back)
+        held = 0 if self._reply_kept() else self.held_decode_bytes()
+        return held + int(self.__dict__.get("_decode_store_bytes", 0))
 
-    def _flush_decode_cache(self, stand: bool = True) -> None:
-        """Store the held reply into the prefix cache; ``stand``: and leave it standing for its follow-up."""
+    def _flush_decode_cache(
+        self, stand: bool = True, keep_refused: bool = False
+    ) -> None:
+        """Store the held reply into the prefix cache; ``stand``: and leave it standing for its follow-up.
+        ``keep_refused``: a reply the store does not take stays held."""
         held = self.held_decode_bytes()
         pending = self.__dict__.pop("_decode_pending", None)
         if pending is None:
             return
         group, job, caches, tail = pending
-        staged = owned = False
+        staged = owned = kept = False
+        # an earlier store's "no room" must not keep this reply (it may be one that can never resume)
+        manager = getattr(
+            getattr(getattr(group, "gen", None), "apc", None), "manager", None
+        )
+        if manager is not None:
+            manager.last_store_refusal = None
         self._decode_store_bytes = held
         try:
             # the standing slot is a person's: a background reply is only stored (B-541)
@@ -2481,6 +2613,23 @@ class BatchRunner(SliceHost):
             owned = owned and bool(stored)
             if stand and stored and plan is not None:
                 staged = _stage_standing(group, job, caches, copy=owned)
+            # Refused (over the RAM budget with an SSD copy that is not old enough to write again): dropping it
+            # would make each turn of this conversation read a longer tail from that copy. It costs nothing that was
+            # not held already, and memory admission or a newer reply takes it (B-641)
+            if (
+                keep_refused
+                and not stored
+                and not POLICY.is_background(getattr(job, "priority", 0))
+                and _refused_for_room(getattr(group.gen, "apc", None))
+                # the follow-up resumes these very arrays: a state gone non-finite is let go (the store may have
+                # said "no room" before it looked)
+                and recurrent_state_finite(caches)
+            ):
+                self._keep_reply(pending)
+                kept = True
+                logger.info(
+                    "decode cache kept for its follow-up: the prefix cache has no room for it"
+                )
         except Exception as exc:  # an optimisation only: the next turn re-prefills
             from . import fallbacks
 
@@ -2496,7 +2645,7 @@ class BatchRunner(SliceHost):
             from .kernels.buffer_cache import offer_restore_buffers
 
             # buffers the APC took (owned) are its own: never pooled for overwriting
-            if not staged and not owned:
+            if not staged and not owned and not kept:
                 with contextlib.suppress(Exception):
                     offer_restore_buffers(caches)
 
@@ -2615,6 +2764,9 @@ class BatchRunner(SliceHost):
         try:
             for row in (driver or self.driver).rows:
                 st = row.req.handle.stats
+                stood = getattr(row, "stood_s", 0.0)
+                if stood:
+                    st.wait_s = stood
                 if st.t_first == 0.0:
                     st.prefill_done = min(row.done - row.hit, st.prefill_total)
                     if st.prefill_done >= st.prefill_total and not st.t_prefill_end:
@@ -2793,6 +2945,18 @@ class BatchRunner(SliceHost):
             int, max(0, min(ticket.allocated, len(job.ids) * gate.kv_per_token))
         )
 
+    def _estimate_job(self, job: _Job, gate: Any) -> int:
+        """The request's bytes, the first time and after a measurement: without the flush copy a reference checkpoint or a
+        skipped store does not make (the adoption is billed on top by ``_bill_adoption``)."""
+        need = gate.estimate(len(job.ids), job.max_tokens)
+        if getattr(job, "reference_only", False):
+            need += self._reference_pad_bytes(job, gate) - gate.flush_bytes(
+                len(job.ids)
+            )
+        elif getattr(job, "flush_off", False):
+            need -= gate.flush_bytes(len(job.ids))
+        return cast(int, need)
+
     def _memory_wait(self, job: _Job, active: list) -> bool:
         """Hold ``job`` in the queue (True) while the host has no headroom for it. The first
         request of an idle runner is always admitted; the reason is reported through
@@ -2802,8 +2966,12 @@ class BatchRunner(SliceHost):
             return False
         try:
             running = [j for j in active if not j.terminal]
+            if job.mem_est and job.mem_rev != getattr(gate, "rev", 0):
+                # measured since this request was estimated: judge it on the new figures
+                job.mem_est = job.adopt_saved = job.adopted_tokens = 0
+            job.mem_rev = getattr(gate, "rev", 0)
             if job.mem_est == 0:
-                job.mem_est = gate.estimate(len(job.ids), job.max_tokens)
+                job.mem_est = BatchRunner._estimate_job(self, job, gate)
                 if len(job.ids) >= 8192:
                     logger.info(
                         "Memory admission: %d-token prompt (+%d max) estimated %.2f GiB, free under the working set %s",
@@ -2856,9 +3024,10 @@ class BatchRunner(SliceHost):
             ):
                 # the final checkpoint of a prompt this long is a reference checkpoint (the row's own buffers move into the prefix cache:
                 # nothing is copied), so the flush copy is not part of what this request will need
-                job.mem_est -= gate.flush_bytes(len(job.ids))
-                job.mem_est += self._reference_pad_bytes(job, gate)
                 job.reference_only = True
+                job.mem_est = BatchRunner._estimate_job(self, job, gate) - getattr(
+                    job, "adopt_saved", 0
+                )
                 logger.info(
                     "Memory admission: %d-token prompt admitted at %.2f GiB (its final checkpoint is a reference: no flush copy)",
                     len(job.ids),
@@ -2893,6 +3062,7 @@ class BatchRunner(SliceHost):
                         lean / (1 << 30),
                     )
                     job.cache_store = False
+                    job.flush_off = True
                     job.mem_est = lean
                     engagement.count("apc_store_skipped_memory")
             decision = BatchRunner._judge_job(self, job, gate, own, running)
@@ -2904,6 +3074,12 @@ class BatchRunner(SliceHost):
             )
             fallbacks.record("memory_gate_failed", repr(exc))
             return False
+        if (
+            not decision.admit
+            and (getattr(gate, "unmeasured", False) or getattr(gate, "one_pass", False))
+            and getattr(gate, "probe_wanted", None) is not None
+        ):
+            gate.probe_wanted.set()  # held or refused on an unfinished measurement: the next pass runs now
         if decision.refuse:
             from .memory_admission import (
                 MemoryAdmissionError,
@@ -2916,10 +3092,11 @@ class BatchRunner(SliceHost):
                 load.first = int(job.mem_est * (1 + ESTIMATE_MARGIN))
             if getattr(decision, "busy", False):
                 raise MemoryBusyError(decision.detail, self.ledger.RETRY_AFTER_S)
-            if getattr(gate, "unmeasured", False):
-                # the bound is generous, not a measurement: ask for the probe and say "later", never "too long"
-                if gate.probe_wanted is not None:
-                    gate.probe_wanted.set()
+            if getattr(gate, "unmeasured", False) or (
+                getattr(gate, "one_pass", False) and getattr(gate, "second_due", False)
+            ):
+                # a generous bound, or one pass with its margin and the second to come: say "later", never "too long"
+                # (the probe is asked above)
                 raise MemoryBusyError(
                     f"this model was not measured yet ({decision.detail}); retry in {self.ledger.RETRY_AFTER_S} s",
                     self.ledger.RETRY_AFTER_S,
@@ -3261,6 +3438,10 @@ class BatchRunner(SliceHost):
         want = gate.pressure_shortfall()
         if want <= 0:
             return
+        if self._reply_kept():  # before any entry of the prefix cache
+            want -= self.release_held_decode()
+            if want <= 0:
+                return
         if now < getattr(self, "_shed_stalled_until", 0.0):
             host = getattr(gate, "host", lambda: None)()
             if host is None or host.level < LEVEL_CRITICAL:
@@ -3884,7 +4065,7 @@ class BatchRunner(SliceHost):
         if self._busy_for_decode_store():
             self._arm_decode_timer()
         else:
-            self._flush_decode_cache()
+            self._flush_decode_cache(keep_refused=True)
 
     def _drive_slice_body(self, resubmit: bool) -> None:
         # Jobs already popped from ``_pending`` live only in these locals until they are
@@ -3908,8 +4089,15 @@ class BatchRunner(SliceHost):
                 rest = not primary
                 primary = primary or PRESENCE.interactive_present()
                 rest = rest and primary
+                linger = settings.get("YUNSHU_BACKGROUND_LINGER_S")
+                quiet = PRESENCE.quiet_s()
+                now = time.perf_counter()
                 pending = [
-                    j for j in self._pending if POLICY.may_start(j.priority, primary)
+                    j
+                    for j in self._pending
+                    if POLICY.may_start(
+                        j.priority, primary, quiet, linger, now - j.queued
+                    )
                 ]
                 selected_ids = {id(j) for j in pending}
                 self._pending = [j for j in self._pending if id(j) not in selected_ids]
@@ -3998,6 +4186,17 @@ class BatchRunner(SliceHost):
                         waiting.append(job)
                         pending.remove(job)
                         continue
+                # somebody may have come while an earlier admission of this slice was at work (a long restore
+                # is one call): a background turn does not start in front of them
+                if (
+                    POLICY.is_background(job.priority)
+                    and PRESENCE.interactive_present()
+                ):
+                    self._restore_release(job)
+                    job.__dict__.pop("_restore_tried", None)
+                    waiting.append(job)
+                    pending.remove(job)
+                    continue
                 try:
                     with background_row(POLICY.is_background(job.priority)):
                         memory_hold = self._memory_wait(job, [*active, *admitted])
@@ -4075,11 +4274,20 @@ class BatchRunner(SliceHost):
             if PRESENCE.memory_wanted():
                 self._yield_background()
             self._chunk_short = False  # the next step asks again
+            # asked again: admission above may have taken long, and a person may have come meanwhile
+            primary = primary or PRESENCE.interactive_present()
             self._step_restore(primary)
             if self._driver_jobs:
                 with gpu_work():
                     self._step_driver(primary)
-            self._resting = rest or idle_hold
+            # only turns that wait out the quiet time: leave the thread alone until then. Never beside somebody's
+            # own request: a restore of theirs takes one step a slice
+            lingering = (
+                not (runs or admitted or self.__dict__.get("_restore_tickets"))
+                and bool(self._pending)
+                and all(POLICY.is_background(j.priority) for j in self._pending)
+            )
+            self._resting = rest or idle_hold or lingering
         except Exception as exc:
             logger.exception("batch runner step failed; failing active requests")
             # a reply kept for later may hold arrays the failed step was still writing (rows that keep their own
@@ -4168,6 +4376,11 @@ class RowParams:
     mirostat_eta: float = 0.1
 
 
+# a refused reply kept for its follow-up: over this size it waits this long at most
+KEPT_REPLY_LARGE_BYTES = 1 << 30
+KEPT_REPLY_LARGE_S = 600.0
+
+
 _DONE = object()
 # ``Retry-After`` of a background row stopped for an interactive request's memory
 BACKGROUND_RETRY_S = 30
@@ -4215,6 +4428,39 @@ def _held_rows(c) -> int | None:
 # own prefill (> 2 s) dwarfs. Only the standing copy has it: the cut-out and the stored checkpoint stay
 # exact (a cut-out with this room raised the 96K memory-suite peak by 7 GiB, fu-mem-attrib 2026-11-13).
 STANDING_ROOM = 2048
+
+
+def _own_row(caches: list) -> list | None:
+    """The finished row's own caches for its follow-up, without copying their K/V, or None (another layout: the row
+    snapshot). Upstream's snapshot takes each cache apart and evaluates slices of it: 18 to 22 ms at 150K tokens on
+    Qwen4, and for a plain cache with spare room a second copy of all the K/V that has lost that room. A row's caches
+    hold that row alone, so new cache objects over the same arrays are the same state; their offsets are their own."""
+    import copy
+
+    from mlx_vlm.models.cache import ArraysCache, KVCache
+
+    from .arch import registry
+
+    # plain caches and the subclasses a family declares that hold their K/V the same way (Qwen4's)
+    kv = {KVCache, *registry.collect("defer_cache_types")}
+    out: list = []
+    for c in caches:
+        if type(c) is ArraysCache:
+            out.append(c.extract(0))
+        elif type(c) in kv and c.keys is not None and c.keys.shape[0] == 1:
+            out.append(copy.copy(c))
+        else:
+            return None
+    return out
+
+
+def _refused_for_room(coordinator: Any) -> bool:
+    """Whether the last store said no only for room, by the manager's own word for it."""
+    if not hasattr(coordinator, "offer_standing"):
+        return False
+    manager = getattr(coordinator, "manager", None)
+    word = getattr(manager, "last_store_refusal", None)
+    return word in getattr(manager, "NO_ROOM_REFUSALS", ())
 
 
 def _standing_plan(caches: list) -> str | None:
@@ -4379,6 +4625,8 @@ class _Job:
     mem_est: int = 0  # bytes the memory gate reserved for this request (KV + workspace)
     adopted_tokens: int = 0  # prompt tokens the lookup adopts in place from the resident tip (not in mem_est)
     adopt_saved: int = 0  # the bytes taken off mem_est for them, billed back if the lookup does not adopt
+    mem_rev: int = 0  # the gate measurement mem_est was computed from (MemoryGate.rev)
+    flush_off: bool = False  # admitted without its checkpoint's flush copy
     adopt_probe: tuple = (0, 0)  # the last answer of the adoption probe ...
     adopt_state: Any = None  # ... and the cache state it was asked in
     mem_held_at: float = 0.0

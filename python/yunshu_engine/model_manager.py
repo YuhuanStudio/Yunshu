@@ -725,6 +725,9 @@ class ModelManager:
             "slot_evictions": 0,
         }
         self._shutting_down = False
+        self._loads: dict[
+            str, Any
+        ] = {}  # model_id -> the lease of its load while its files are read
         # Maintenance pause: {"reason", "since", "retry_after_s", "reload"} while set (pause_serving / resume_serving)
         self._paused: dict | None = None
         #: inference requests the gateway holds until the pause ends (``pause_serving(wait_s=)``)
@@ -802,7 +805,7 @@ class ModelManager:
     def set_pinned(self, model_id: str, pinned: bool = True) -> bool:
         """Pin (or unpin) a registered model: a pinned model is never chosen for eviction. False when unknown."""
         with self._sync_lock:
-            entry = self._entries.get(model_id)
+            entry = self._entries.get(self._current_name(model_id))
             if entry is None:
                 return False
             entry.is_pinned = pinned
@@ -867,6 +870,7 @@ class ModelManager:
     @contextlib.asynccontextmanager
     async def lease(self, model_id: str, engine_config: EngineConfig | None = None):
         """Hold a model loaded from acquire to release (unload/TTL/eviction skip it)."""
+        model_id = self._current_name(model_id)
         engine = await self._get_engine(model_id, engine_config)
         entry = self._entries[model_id]
         entry.leases += 1
@@ -881,6 +885,7 @@ class ModelManager:
         engine_config: EngineConfig | None = None,
     ) -> Any:
         """Hand out the engine; inside a LeaseScope the request also holds a lease."""
+        model_id = self._current_name(model_id)
         info = current_request_info.get()
         marks = getattr(info, "latency_marks", None)
         if marks is not None:
@@ -922,6 +927,8 @@ class ModelManager:
         if entry is None or not (entry.is_loading or self._room_waiters[model_id]):
             return False
         self._cancelled_loads.add(model_id)
+        if (load := self._loads.get(model_id)) is not None:
+            load.given_up.set()
         return True
 
     async def _get_engine(
@@ -931,6 +938,7 @@ class ModelManager:
     ) -> Any:
         """The model's engine, loaded if necessary. A load that finds no room waits for it instead of failing: the
         model that holds it may be in the middle of a request."""
+        model_id = self._current_name(model_id)
         wait = _RoomWait()
         try:
             while True:
@@ -1120,11 +1128,13 @@ class ModelManager:
                     gpu_work(),
                 ):
                     load.more_room = functools.partial(self._more_room, entry)
+                    self._loads[model_id] = load
                     try:
                         engine = await self._create_and_load_engine(
                             entry, engine_config
                         )
                     finally:
+                        self._loads.pop(model_id, None)
                         entry.first_bytes = load.first or entry.first_bytes
 
                 if model_id in self._cancelled_loads:
@@ -2335,6 +2345,10 @@ class ModelManager:
 
         return self._resolve_alias(model_id)
 
+    def _current_name(self, model_id: str) -> str:
+        """The name to load for one that was stored earlier (a pin, a reload after a pause, a setting)."""
+        return self._replacement(model_id) or model_id
+
     def _replacement(self, model_id: str) -> str | None:
         """The registered folder that stands for a former packing's name, so that a saved setting keeps working."""
         from .model_offer import REPLACED, packed_by_yunshu
@@ -2472,6 +2486,8 @@ class ModelManager:
         """
         # No new load starts from here, whether or not a model is resident yet
         self._shutting_down = True
+        for load in self._loads.values():
+            load.given_up.set()
         self._ledger.unload_idle_models = lambda missing, least: None
         # Signal all loading events so any waiters unblock (the loader's own finally pops its event)
         for _model_id, event in list(self._loading_events.items()):

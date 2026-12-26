@@ -12,6 +12,8 @@ import json
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("transformers")
 pytest.importorskip("gguf")
@@ -58,8 +60,10 @@ def _conversation(turns: int) -> list[dict]:
 @pytest.fixture(scope="module")
 def engine():
     path = build_qwen35_dir(session_dir("qwen35-runner"))
-    eng = Engine(str(path))
-    eng.load()  # on this thread: the runner below is driven from it too
+    # SPEC-116: load builds the runner and its gate, which reads the host; the test is about the prefix cache
+    with pytest.MonkeyPatch.context() as mp, fixed_host(mp):
+        eng = Engine(str(path))
+        eng.load()  # on this thread: the runner below is driven from it too
     return eng
 
 

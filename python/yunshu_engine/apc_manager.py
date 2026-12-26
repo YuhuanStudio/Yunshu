@@ -68,6 +68,37 @@ from .token_prefix import starts_with
 logger = logging.getLogger(__name__)
 
 
+class ExactProbe:
+    """One pass of ``YunshuAPCManager.probe_exact_snapshot`` (SPEC-130): the RAM tier's matches for one
+    prompt, longest first, and what the pass saw so a second question can be answered from it.
+
+    A snapshot is a question about a moment, not a promise: the writer thread adds entries and eviction
+    removes them under ``self.lock``, so ``still_current`` is asked before the list answers anything,
+    and the restore that follows still checks what it takes."""
+
+    __slots__ = ("count", "seen", "lengths", "rest")
+
+    def __init__(self, count: int, seen: tuple, lengths: tuple, rest: tuple):
+        self.count = count  # the tier's size when the pass ran
+        # ((key, entry), …) of the whole tier, other salts too: in a full tier a store evicts one entry, so the size
+        # alone does not show that one came
+        self.seen = seen
+        # (tokens, key, cuttable) of the entries that matched the prompt from its first token, longest
+        # first: one of them longer than a later question answers with that question floored to a
+        # block when its K/V is cuttable, and with nothing when it is not
+        self.lengths = lengths
+        # the entries that diverged somewhere: their longest common prefix is not a length this list
+        # holds, so a later question still compares them — those few, not the whole tier
+        self.rest = rest
+
+    def still_current(self, exact_cache) -> bool:
+        """True when nothing has been added, replaced or dropped since. An entry's tokens and K/V are never changed in
+        place while it is in the tier (adoption takes it out, promotion makes a new one), so identity is enough."""
+        if len(exact_cache) != self.count:
+            return False
+        return all(exact_cache.get(key) is entry for key, entry in self.seen)
+
+
 def _sequence_hash(token_ids, extra_hash: int, block_size: int) -> int:
     """``mlx_vlm.apc._sequence_hash`` without its per-token ``int(t)`` loop (b9f5305: convert
     the ids to bytes once). Same digest: the upstream builds the same int32 array, just from
@@ -3067,16 +3098,14 @@ class _Coordinator(APCCoordinator):
         """Largest 64-aligned point <= ``n`` that cuts no media span: a split-invariant
         prefill resumes only at aligned points, and the unaligned plan's move past an
         image would leave the point unaligned."""
-        has_media = bool(media_token_ids.intersection(token_ids))
+        if n <= 0:
+            return 0
+        media_end = _media_end(token_ids, media_token_ids)
         while n > 0:
             aligned = self.manager.align_prefill_boundary(n)
-            if not has_media:
+            if not media_end:
                 return aligned
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
-            safe = adjust_prefix_to_text_suffix_boundary(
-                token_ids, aligned, media_token_ids, max_prefix_tokens=aligned
-            )
+            safe = _behind_media(aligned, media_end, aligned)
             if safe == aligned:
                 return aligned
             n = safe
@@ -3191,13 +3220,21 @@ class _Coordinator(APCCoordinator):
         self._lookup_extra = int(kwargs.get("extra_hash", 0) or 0)
         # set by the driver, not an argument: the upstream coordinator takes none
         target = self.__dict__.get("target_layers")
-        policy = self.request(token_ids)
+        # everything a lookup does outside the parts the log already names (dtail, points, probe,
+        # exact, touch) has a name of its own, so a lookup the log cannot explain can be explained
+        # from the next line (SPEC-131 item 5: 1.3 s of a 357K-token lookup had none)
+        with hit_stages.stage("policy"):
+            policy = self.request(token_ids)
         if not policy or not self.is_checkpoint:
             find = self._lookup_canonical
         else:
             find = functools.partial(self._lookup_planned, policy)
         hit = self._lookup_choosing(token_ids, find, **kwargs)
-        if hit is not None and not _index_fits((hit.get("warm_cache") or ())[:target]):
+        # ``fits`` reads the restored state's indexer on the device (one sync): named, because it is
+        # the last thing a lookup does and it was in no part
+        with hit_stages.stage("fits"):
+            fits = hit is None or _index_fits((hit.get("warm_cache") or ())[:target])
+        if hit is not None and not fits:
             self._drop_misindexed(token_ids, hit)
             return None
         return hit
@@ -3234,11 +3271,16 @@ class _Coordinator(APCCoordinator):
         checkpoints of the later ones, and one the plan refuses must not cost the reply cache)."""
         with hit_stages.stage("dtail"):
             reply = self._reply_length(token_ids, **kwargs)
-        if reply and self._held_beyond(token_ids, reply, **kwargs):
+        # ``choose`` is what the reply cache costs beside the candidate search itself: the search
+        # runs inside ``_longer_than`` and its own parts are named there, so it stays out of here
+        with hit_stages.stage("choose"):
+            held = bool(reply) and self._held_beyond(token_ids, reply, **kwargs)
+        if held:
             floor = max(int(kwargs.get("safe_lookup_min", 0) or 0), reply)
             hit = self._longer_than(reply, find, token_ids, floor, kwargs)
             if hit is not None:
-                self._retire_standing()
+                with hit_stages.stage("choose"):
+                    self._retire_standing()
                 return hit
         with hit_stages.stage("dtail"):
             tail = self._lookup_decode_tail(token_ids, **kwargs)
@@ -3370,16 +3412,24 @@ class _Coordinator(APCCoordinator):
     def _reply_length(self, token_ids, **kwargs) -> int:
         """Length of the reply cache ``_lookup_decode_tail`` would resume, restoring nothing (0: none)."""
         if self._standing_for_this_row() is not None:
-            reach = self._standing_reach(token_ids, **kwargs)[1]
+            # comparing this prompt against the standing reply's ids, over the whole prompt
+            with hit_stages.stage("reach"):
+                reach = self._standing_reach(token_ids, **kwargs)[1]
             if reach:
                 return reach
-        return next(self._stored_replies(token_ids, **kwargs), 0)
+        # one digest of the prompt's first n tokens per stored reply
+        with hit_stages.stage("digests"):
+            found = next(self._stored_replies(token_ids, **kwargs), 0)
+        return found
 
     def _lookup_planned(self, policy, token_ids, **kwargs):
         """The longest checkpoint this request's plan may restore."""
         with hit_stages.stage("points"):
             points = self.checkpoint_lengths(token_ids, set(), begin=False)
-        whole = ids_array(token_ids)  # converted once; each probe hashes a view of it
+        with hit_stages.stage(
+            "array"
+        ):  # the prompt as one array; every probe hashes a view of it
+            whole = ids_array(token_ids)
         candidates = policy.get("lookup_points", [n for n, _ in policy["points"]])
         maximum = max(candidates, default=0)
         extra_hash = kwargs["extra_hash"]
@@ -3398,20 +3448,36 @@ class _Coordinator(APCCoordinator):
                 and kwargs["suffix_is_text_only"](n)
             )
 
+        # SPEC-130: the descending re-probe compared the prompt with every entry of the salt again for
+        # every refusal (measured: 56 ms once, 3.0 s over 100 refusals on a 200K prompt). The pass is
+        # taken at the first refusal — a request that is not refused never pays for one.
+        probe = None
         while maximum > 0:
             # Decide on the candidate before restoring it: a restore copies the whole KV.
             with hit_stages.stage("probe"):
                 probed = self.manager.probe_exact_length(
-                    token_ids, extra_hash, maximum, minimum
+                    token_ids, extra_hash, maximum, minimum, snapshot=probe
                 )
             if probed:
-                pkey = _sequence_hash(
-                    whole[:probed] if whole is not None else tuple(token_ids[:probed]),
-                    extra_hash,
-                    self.manager.block_size,
-                )
-                if not acceptable(probed, pkey):
+                with hit_stages.stage(
+                    "key"
+                ):  # the candidate's own hash, over a view of the prompt
+                    pkey = _sequence_hash(
+                        whole[:probed]
+                        if whole is not None
+                        else tuple(token_ids[:probed]),
+                        extra_hash,
+                        self.manager.block_size,
+                    )
+                with hit_stages.stage("refuse"):
+                    okay = acceptable(probed, pkey)
+                if not okay:
                     maximum = probed - 1
+                    if probe is None:
+                        with hit_stages.stage("probe"):
+                            probe = self.manager.probe_exact_snapshot(
+                                token_ids, extra_hash, maximum
+                            )
                     continue
             with hit_stages.stage("exact"):
                 cache, n = self.manager.lookup_exact_cache(
@@ -3428,12 +3494,15 @@ class _Coordinator(APCCoordinator):
                 )
             if cache is None or not n:
                 return None
-            key = _sequence_hash(
-                whole[:n] if whole is not None else tuple(token_ids[:n]),
-                extra_hash,
-                self.manager.block_size,
-            )
-            if acceptable(n, key):
+            with hit_stages.stage("key"):
+                key = _sequence_hash(
+                    whole[:n] if whole is not None else tuple(token_ids[:n]),
+                    extra_hash,
+                    self.manager.block_size,
+                )
+            with hit_stages.stage("refuse"):
+                okay = acceptable(n, key)
+            if okay:
                 with hit_stages.stage("touch"):
                     self.manager.touch_boundary(token_ids[:n], extra_hash)
                 return {
@@ -3444,7 +3513,8 @@ class _Coordinator(APCCoordinator):
                     "full_input_ids": list(token_ids),
                 }
             # Refused after the restore: it served nothing, so it is not a hit.
-            self.manager.retract_lookup(n)
+            with hit_stages.stage("refuse"):
+                self.manager.retract_lookup(n)
             maximum = n - 1
         return None
 
@@ -3489,6 +3559,7 @@ class _Coordinator(APCCoordinator):
         (YUNSHU_NEXT_TURN_PREFILL=decode, user 2026-11-02). ``owned``: ``prompt_cache`` is a private
         copy (the decode batch's cut-out) the checkpoint keeps as it is; retained anchors then view
         it, as they view a stored copy."""
+        self.manager.last_store_refusal = None
         if not self.enabled:
             return False
         from mlx_vlm.apc import snapshot_prompt_cache_row
@@ -3564,7 +3635,8 @@ class _Coordinator(APCCoordinator):
         if standing is not None:
             tokens, rows, salt = standing
             n = len(tokens)
-            same, reach = self._standing_reach(token_ids, **kwargs)
+            with hit_stages.stage("reach"):
+                same, reach = self._standing_reach(token_ids, **kwargs)
             if reach == n:
                 self.manager._standing = None
                 with self.manager.lock:
@@ -4109,7 +4181,8 @@ class _Coordinator(APCCoordinator):
         final = cut(self.checkpoint_len(token_ids, media_token_ids))
         mgr = self.manager
         policy = self.request(token_ids)
-        has_media = bool(media_token_ids.intersection(token_ids))
+        media_end = _media_end(token_ids, media_token_ids)
+        has_media = media_end > 0
         tail = (
             0
             if policy
@@ -4118,14 +4191,7 @@ class _Coordinator(APCCoordinator):
         tail = cut(tail) if tail else 0
         if tail and has_media:
             # the cut may not split a media span: the suffix after it must be text only (a prompt that ends inside its image has none)
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
-            if (
-                adjust_prefix_to_text_suffix_boundary(
-                    token_ids, tail, media_token_ids, max_prefix_tokens=tail
-                )
-                != tail
-            ):
+            if _behind_media(tail, media_end, tail) != tail:
                 tail = 0
         if final <= 0 and not tail:
             return []
@@ -4133,8 +4199,6 @@ class _Coordinator(APCCoordinator):
         if has_media:
             stride = 0
         if policy:
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
             lengths = []
             dropped = 0
             for n, _ in policy["points"]:
@@ -4145,9 +4209,7 @@ class _Coordinator(APCCoordinator):
                 if mgr.aligned_points and not mgr.on_alignment(n):
                     dropped += 1
                     continue
-                safe = adjust_prefix_to_text_suffix_boundary(
-                    token_ids, n, media_token_ids, max_prefix_tokens=final
-                )
+                safe = _behind_media(n, media_end, final)
                 if safe != n:
                     dropped += 1
                     continue
@@ -4184,8 +4246,6 @@ class _Coordinator(APCCoordinator):
             mgr.register_tail_cut(token_ids, tail)
         interval = mgr.checkpoint_interval_tokens
         if interval > 0 and mgr.keep_interval_checkpoint:
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
             block = mgr.block_size
             interval = ((interval + block - 1) // block) * block
             last = ((final - 1) // interval) * interval
@@ -4194,9 +4254,7 @@ class _Coordinator(APCCoordinator):
             if mgr.aligned_points:
                 last = self._aligned_media_safe(token_ids, last, media_token_ids)
             else:
-                last = adjust_prefix_to_text_suffix_boundary(
-                    token_ids, last, media_token_ids, max_prefix_tokens=final
-                )
+                last = _behind_media(last, media_end, final)
             last = cut(last)
             if mgr.exact_cache_min_tokens <= last < final:
                 lengths.add(last)
@@ -4206,15 +4264,8 @@ class _Coordinator(APCCoordinator):
                 lengths.add(turn)
         head = cut(mgr.head_boundary(token_ids))
         if head:
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
             # media tokens (an image inside the system turn) must not be cut in half
-            if (
-                adjust_prefix_to_text_suffix_boundary(
-                    token_ids, head, media_token_ids, max_prefix_tokens=final
-                )
-                != head
-            ):
+            if _behind_media(head, media_end, final) != head:
                 head = 0
         if head and mgr.exact_cache_min_tokens <= head < final:
             lengths.add(head)
@@ -4226,14 +4277,9 @@ class _Coordinator(APCCoordinator):
         )
         div = cut(div) if div else 0
         if div:
-            from mlx_vlm.apc import adjust_prefix_to_text_suffix_boundary
-
             if (
                 mgr.exact_cache_min_tokens <= div < final
-                and adjust_prefix_to_text_suffix_boundary(
-                    token_ids, div, media_token_ids, max_prefix_tokens=final
-                )
-                == div
+                and _behind_media(div, media_end, final) == div
             ):
                 lengths.add(div)
         if not has_media:
@@ -4252,6 +4298,23 @@ class _Coordinator(APCCoordinator):
                 n for n in map(cut, mgr.semantic_boundaries(token_ids)) if 0 < n < final
             )
         return sorted(lengths)
+
+
+def _media_end(token_ids, media_token_ids) -> int:
+    """Where the last media span ends, 0 without media: one pass over the prompt for all the points that are asked about."""
+    from mlx_vlm.apc import media_safe_prefix_min
+
+    return int(media_safe_prefix_min(token_ids, media_token_ids))
+
+
+def _behind_media(n: int, media_end: int, limit: int) -> int:
+    """mlx-vlm's ``adjust_prefix_to_text_suffix_boundary`` with the end of the media known: ``n`` moved behind it, 0
+    past ``limit``. Upstream reads the whole prompt at each call: a long conversation with a picture and hundreds of points
+    held the MLX thread for 2.4 s (production, 2026-12-26)."""
+    if limit <= 0 or n <= 0:
+        return 0
+    n = max(int(n), media_end)
+    return n if n <= limit else 0
 
 
 def _disk_tiers(disk) -> list[dict]:
@@ -5641,6 +5704,42 @@ class YunshuAPCManager(APCManager):
         with self._plock:
             self._head_prefixes.add(_prefix_id(head_tokens))
 
+    def _store_counters(self) -> tuple[int, int, int]:
+        """(memory skips, exact stores, rejects): what a store's own bookkeeping says about it."""
+        s = self.stats
+        return (s.memory_skips, s.exact_stores, s.rejects)
+
+    #: the word of the last store that answered False (``_store_refusal``); None: it took it, or never reached a store
+    last_store_refusal: str | None = None
+    #: the refusals that only say there was no room: what was offered is sound
+    NO_ROOM_REFUSALS = frozenset(
+        {"no room in the memory budget", "spilled to the disk, which refused it"}
+    )
+
+    def _store_refusal(self, n: int, before: tuple[int, int, int]) -> str:
+        """One word for why the upstream store answered False (SPEC-131 item 6: 336064, 355264 and
+        357184 tokens on 12-26 logged ``ok=False`` and nothing else). The upstream returns a bare
+        False from five places; the counters around the call say which one ran. Read-only: the store
+        itself is untouched, so what gets stored cannot change."""
+        skips, stores, rejects = self._store_counters()
+        if not n:
+            return "empty"
+        if n < self.exact_cache_min_tokens:
+            return f"shorter than the store minimum {self.exact_cache_min_tokens}"
+        if self._exact_cache_max <= 0 and self.disk is None:
+            return "no tier to store in"
+        if rejects > before[2]:
+            return "the prompt cache cannot be cloned"
+        if skips > before[0]:
+            if self.disk is None:
+                return "no room in the memory budget"
+            return (
+                "spilled to the disk, which refused it"
+                if stores == before[1]
+                else "spilled"
+            )
+        return "unknown"
+
     def store_exact_cache(self, token_ids, prompt_cache, **kwargs) -> bool:
         """Store a checkpoint, then bring the retained anchors under their budget.
 
@@ -5736,6 +5835,7 @@ class YunshuAPCManager(APCManager):
         if not fork_store:
             if self.kept_out(prompt_cache):
                 self.stats.memory_skips += 1
+                self.last_store_refusal = "no room in the memory budget"
                 return False
             with _phase("supersede"):
                 self._supersede(token_ids, extra_hash, gen, decode_tail=_any_length)
@@ -5801,6 +5901,7 @@ class YunshuAPCManager(APCManager):
             self._note_fresh_tip(
                 _sequence_hash(tuple(map(int, token_ids)), extra_hash, self.block_size)
             )
+        counters = self._store_counters()
         try:
             with _phase("upstream_store"):
                 ok = super().store_exact_cache(
@@ -5813,10 +5914,12 @@ class YunshuAPCManager(APCManager):
             _ADMISSION.reset(adm)
             _OWNED_SNAPSHOT.reset(token)
         store_ms = (time.perf_counter() - t_store) * 1e3
+        self.last_store_refusal = None if ok else self._store_refusal(n, counters)
         logger.info(
-            "APC store: %d tokens ok=%s in %.1f ms (owned snapshot %s)%s",
+            "APC store: %d tokens ok=%s%s in %.1f ms (owned snapshot %s)%s",
             n,
             bool(ok),
+            "" if ok else f" ({self.last_store_refusal})",
             store_ms,
             bool(_owned),
             # where a slow store went: making room (evicting, freeing buffers) and the SSD writes of the
@@ -7888,11 +7991,61 @@ class YunshuAPCManager(APCManager):
             )
         return prefetcher.ready(files)
 
+    def probe_exact_snapshot(self, token_ids, extra_hash, maximum) -> ExactProbe:
+        """One pass over the RAM tier for one prompt (SPEC-130), so a caller that asks again with a
+        smaller maximum walks the answer instead of comparing the prompt with every entry again.
+
+        An entry that matches from its first token is a length; one that diverges has a longest common
+        prefix that is not, so it goes to ``ExactProbe.rest`` and is still compared — those few, not the
+        whole tier. Entries are changed by the writer thread and dropped by eviction under
+        ``self.lock``, so the pass records what it saw and ``probe_exact_length`` checks it is still
+        what it saw before trusting it; a stale pass costs one scan, never a wrong number."""
+        if type(token_ids) in (list, tuple) and token_ids and type(token_ids[0]) is int:
+            tokens = tuple(token_ids)
+        else:
+            tokens = tuple(map(int, token_ids))
+        maximum = min(len(tokens) - 1, int(maximum))
+        lengths: list[tuple[int, int, bool]] = []
+        rest: list[Any] = []
+        seen: list[tuple[int, Any]] = []
+        with self.lock:
+            count = len(self._exact_cache)
+            for key, e in self._exact_cache.items():
+                seen.append((key, e))
+                if e.extra_hash != extra_hash:
+                    continue
+                if (
+                    len(e.token_ids) <= maximum
+                    and tokens[: len(e.token_ids)] == e.token_ids
+                ):
+                    lengths.append(
+                        (
+                            len(e.token_ids),
+                            key,
+                            _upstream_apc._dense_checkpoint_trimmable(
+                                e.prompt_cache, len(e.token_ids)
+                            ),
+                        )
+                    )
+                else:
+                    rest.append(e)
+            lengths.sort(reverse=True)
+            return ExactProbe(count, tuple(seen), tuple(lengths), tuple(rest))
+
     def probe_exact_length(
-        self, token_ids, extra_hash, maximum, minimum, include_disk=True
+        self,
+        token_ids,
+        extra_hash,
+        maximum,
+        minimum,
+        include_disk=True,
+        snapshot: ExactProbe | None = None,
     ) -> int:
         """Length the next lookup_exact_cache would restore (HOT / WARM / SSD index), read from
-        metadata only: no restore, no promotion. 0 when nothing qualifies."""
+        metadata only: no restore, no promotion. 0 when nothing qualifies.
+
+        ``snapshot`` (``probe_exact_snapshot``) replaces the RAM scan with the list it took: the same
+        numbers, when the tier has not moved since. WARM and SSD keep their own search either way."""
         if type(token_ids) in (list, tuple) and token_ids and type(token_ids[0]) is int:
             tokens = tuple(token_ids)  # a long prompt: no per-id conversion
         else:
@@ -7902,20 +8055,49 @@ class YunshuAPCManager(APCManager):
             return 0
         best = 0
         with self.lock:
-            for e in self._exact_cache.values():
-                if e.extra_hash != extra_hash:
-                    continue
-                n = _upstream_apc._checkpoint_match_len(
-                    tokens,
-                    e.token_ids,
-                    maximum,
-                    self.block_size,
-                    _upstream_apc._dense_checkpoint_trimmable(
-                        e.prompt_cache, len(e.token_ids)
-                    ),
-                )
-                if n > max(minimum, best):
-                    best = n
+            if snapshot is not None and snapshot.still_current(self._exact_cache):
+                under = 0
+                cuttable_above = False
+                for n, _key, cuttable in snapshot.lengths:  # longest first
+                    if n <= maximum:
+                        under = n
+                        break
+                    cuttable_above = cuttable_above or cuttable
+                # an entry longer than the question cannot be compared from its first token, so it
+                # answers with the question's own block-aligned length when its K/V is cuttable
+                if cuttable_above:
+                    under = max(under, maximum // self.block_size * self.block_size)
+                for e in (
+                    snapshot.rest
+                ):  # the ones that diverged: compared, as the scan would
+                    n = _upstream_apc._checkpoint_match_len(
+                        tokens,
+                        e.token_ids,
+                        maximum,
+                        self.block_size,
+                        _upstream_apc._dense_checkpoint_trimmable(
+                            e.prompt_cache, len(e.token_ids)
+                        ),
+                    )
+                    if n > max(minimum, under):
+                        under = n
+                if under > minimum:
+                    best = under
+            else:
+                for e in self._exact_cache.values():
+                    if e.extra_hash != extra_hash:
+                        continue
+                    n = _upstream_apc._checkpoint_match_len(
+                        tokens,
+                        e.token_ids,
+                        maximum,
+                        self.block_size,
+                        _upstream_apc._dense_checkpoint_trimmable(
+                            e.prompt_cache, len(e.token_ids)
+                        ),
+                    )
+                    if n > max(minimum, best):
+                        best = n
         if self.warm is not None:
             found = self.warm.find(tokens, extra_hash, maximum, max(minimum, best))
             if found is not None:

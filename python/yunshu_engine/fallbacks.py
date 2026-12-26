@@ -26,11 +26,12 @@ def _detail_text(detail) -> str:
         return f"<detail unavailable: {type(exc).__name__}: {exc}>"
 
 
-def record(kind: str, detail) -> bool:
+def record(kind: str, detail, *, expected: bool = False) -> bool:
     """Count one fallback of ``kind``; log it once per process. Returns True on the first one.
 
     ``detail`` may be a zero-argument callable: it is evaluated only for the first event of a kind,
-    so hot-path call sites pay one lock and one dict update per fallback.
+    so hot-path call sites pay one lock and one dict update per fallback. ``expected``: this Mac has no such hardware,
+    which is nothing to warn about.
     """
     with _LOCK:
         _COUNTS[kind] = _COUNTS.get(kind, 0) + 1
@@ -42,7 +43,12 @@ def record(kind: str, detail) -> bool:
         text = _detail_text(detail)
         with _LOCK:
             _FIRST[kind] = text
-        logger.warning("Kernel fallback (%s): %s; using the upstream path", kind, text)
+        logger.log(
+            logging.INFO if expected else logging.WARNING,
+            "Kernel fallback (%s): %s; using the upstream path",
+            kind,
+            text,
+        )
     return first
 
 

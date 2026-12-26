@@ -14,6 +14,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
+import math
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
@@ -39,6 +41,18 @@ if TYPE_CHECKING:
 router = APIRouter(prefix="/api", tags=["ollama"], route_class=LargeBodyRoute)
 
 _NS = 1_000_000_000
+_logger = logging.getLogger(__name__)
+_ignored_options: set[str] = set()
+
+
+def _note_ignored_options(options, served=()):
+    if options is not None and not isinstance(options, dict):
+        raise OllamaError(400, "options must be an object")
+    for name in sorted((options or {}).keys() - set(served)):
+        # a client's text: quoted, cut, and told for so many names at most
+        if name not in _ignored_options and len(_ignored_options) < 200:
+            _ignored_options.add(name)
+            _logger.warning("ignoring unsupported Ollama option: %.80r", str(name))
 
 
 class OllamaError(Exception):
@@ -155,9 +169,11 @@ def _digest(model_id: str) -> str:
 
 def _sampling(options: dict | None, fmt: Any, body: dict) -> dict:
     """Map Ollama `options` / `format` / `think` / `keep_alive` onto OpenAI-route fields."""
+    if options is not None and not isinstance(options, dict):
+        raise OllamaError(400, "options must be an object")
     o = options or {}
     out: dict[str, Any] = {}
-    for src, dst in (
+    mappings = (
         ("temperature", "temperature"),
         ("top_p", "top_p"),
         ("top_k", "top_k"),
@@ -170,17 +186,26 @@ def _sampling(options: dict | None, fmt: Any, body: dict) -> dict:
         ("mirostat", "mirostat"),
         ("mirostat_tau", "mirostat_tau"),
         ("mirostat_eta", "mirostat_eta"),
-    ):
+    )
+    unknown = o.keys() - {src for src, _ in mappings} - {"num_predict", "stop"}
+    _note_ignored_options(dict.fromkeys(unknown))
+    for src, dst in mappings:
         if o.get(src) is not None:
             out[dst] = o[src]
     n = o.get("num_predict")
-    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
-        out["max_tokens"] = n
-    # unset / -1 (no limit) / -2 (fill the context): no max_tokens, so the request runs to the model's output limit
+    if n is not None:
+        if type(n) not in (int, float) or (
+            isinstance(n, float) and not math.isfinite(n)
+        ):
+            raise OllamaError(400, "options.num_predict must be a number")
+        n = int(n)  # Ollama FromMap truncates JSON numbers to integers.
+        if n > 0:
+            out["max_tokens"] = n
+    # unset / nonpositive (Ollama MLX runner): no max_tokens, so the request runs to the model's output limit
     # or the context window like every other route (an invented 8192 cut long answers short).
     stop = o.get("stop")
     if stop:
-        out["stop"] = [stop] if isinstance(stop, str) else list(stop)
+        out["stop"] = [stop] if isinstance(stop, str) else stop
     if fmt == "json":
         out["response_format"] = {"type": "json_object"}
     elif isinstance(fmt, dict):
@@ -188,6 +213,8 @@ def _sampling(options: dict | None, fmt: Any, body: dict) -> dict:
             "type": "json_schema",
             "json_schema": {"name": "response", "schema": fmt, "strict": True},
         }
+    elif fmt not in (None, ""):
+        raise OllamaError(400, "format must be json or a JSON schema object")
     if body.get("logprobs"):
         out["logprobs"] = True
         top = body.get("top_logprobs")
@@ -198,6 +225,8 @@ def _sampling(options: dict | None, fmt: Any, body: dict) -> dict:
         out["enable_thinking"] = think
     elif isinstance(think, str):  # "low" | "medium" | "high"
         out["reasoning_effort"] = think
+    elif think is not None:
+        raise OllamaError(400, "think must be a boolean or reasoning effort string")
     return out
 
 
@@ -270,6 +299,13 @@ def _done_reason(fr: str | None) -> str:
     )
 
 
+def _request_load_ms() -> float | None:
+    """The registry's measured lease/load time for this request, also on in-process rounds."""
+    from yunshu_engine.request_tracker import current_request_info
+
+    return getattr(current_request_info.get(), "load_ms", None)
+
+
 def _timing(
     t0: float, usage: dict | None, t_first: float | None, xy: dict | None = None
 ) -> dict:
@@ -294,7 +330,7 @@ def _timing(
     u = usage or {}
     out = {
         "total_duration": total,
-        "load_duration": ns(xy.get("load_ms")) or 0,
+        "load_duration": ns(xy.get("load_ms", _request_load_ms())) or 0,
         "prompt_eval_count": xy.get("prompt_tokens") or u.get("prompt_tokens", 0),
         "prompt_eval_duration": pe,
         "eval_count": xy.get("completion_tokens") or u.get("completion_tokens", 0),
@@ -347,7 +383,11 @@ async def _run_completion(request: Request, body: dict, model: str, stream: bool
     }
     if body.get("logprobs"):
         top = body.get("top_logprobs")
-        kw["logprobs"] = min(top, 5) if isinstance(top, int) and top > 0 else 1
+        if top is not None and (type(top) is not int or not 0 <= top <= 20):
+            raise OllamaError(
+                400, "top_logprobs must be between 0 and 20 with raw or suffix"
+            )
+        kw["logprobs"] = min(top, 5) if top else 1
     if body.get("images"):
         raise OllamaError(400, "images are not supported with raw or suffix")
     try:
@@ -356,6 +396,7 @@ async def _run_completion(request: Request, body: dict, model: str, stream: bool
             prompt=body.get("prompt", ""),
             suffix=body.get("suffix"),
             stream=stream,
+            keep_alive=body.get("keep_alive"),
             stream_options=cast(Any, {"include_usage": True} if stream else None),
             **kw,
         )
@@ -442,6 +483,7 @@ async def _load_or_unload(request: Request, body: dict, *, generate: bool):
     except ValueError as exc:
         raise OllamaError(400, str(exc)) from exc
     unload = seconds == 0
+    load_ns = 0
     # the permission of /v1/models/unload and /load: an unload that is not allowed is refused, a load is not done
     # (the next chat loads the model as any request does, with the server's own idle time)
     from ..auth_guard import check_permission, is_admin
@@ -452,7 +494,13 @@ async def _load_or_unload(request: Request, body: dict, *, generate: bool):
         if manager is not None and manager.get_entry(mid) is not None:
             await manager.unload_model(mid)
     elif is_admin(request):
+        manager = registry.model_manager
+        entry = manager.get_entry(mid) if manager is not None else None
+        cold = entry is not None and not entry.is_loaded
+        started = time.perf_counter()
         await registry.get_engine_for_model(mid)
+        if cold:
+            load_ns = int((time.perf_counter() - started) * _NS)
         from ..x_yunshu import apply_keep_alive
 
         apply_keep_alive(registry, mid, body.get("keep_alive"), request)
@@ -463,6 +511,7 @@ async def _load_or_unload(request: Request, body: dict, *, generate: bool):
     else:
         out["message"] = {"role": "assistant", "content": ""}
     out["done_reason"] = reason
+    out["load_duration"] = load_ns
     return JSONResponse(out)
 
 
@@ -731,6 +780,7 @@ async def embed(request: Request):
     if inp is None:
         raise OllamaError(400, "input is required")
     inp = _embed_input(inp)
+    _note_ignored_options(body.get("options"))
     if body.get("keep_alive") is not None:
         from ..x_yunshu import apply_keep_alive
 
@@ -766,6 +816,7 @@ async def embeddings_legacy(request: Request):
     registry = request.app.state.registry
     body = await _json_body(request)
     model = _model_name(body)
+    _note_ignored_options(body.get("options"))
     async with _client(request) as c:
         resp = await c.post(
             "/v1/embeddings",

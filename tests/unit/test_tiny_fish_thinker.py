@@ -7,6 +7,8 @@ import logging
 
 import pytest
 
+from tests.support.fixed_host import fixed_host
+
 mx = pytest.importorskip("mlx.core")
 pytest.importorskip("mlx_vlm")
 
@@ -200,7 +202,8 @@ def test_a_spoken_question_is_answered_through_the_engine(
         finally:
             await engine.stop()
 
-    has_audio, loaded, first, second = asyncio.run(run())
+    with fixed_host(monkeypatch):
+        has_audio, loaded, first, second = asyncio.run(run())
     assert has_audio and loaded is not None
     assert "Round driver layer: packed" in caplog.text  # the layer the real one uses
     assert first["completion_tokens"] and second["completion_tokens"]

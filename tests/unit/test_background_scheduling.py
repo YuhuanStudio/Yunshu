@@ -869,3 +869,117 @@ def test_a_running_chats_next_chunk_waits_for_background_memory(runner, presence
     assert presence.memory_wanted()
     runner._driver_jobs.clear()  # a failed step ends every row
     assert not presence.memory_wanted()
+
+
+def test_a_new_background_turn_waits_out_the_quiet_time(runner, presence, monkeypatch):
+    presence.spoke()  # a person's request has just ended
+    bg = job(-1)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 0 and bg.stats.queue_reason == "background"
+    assert runner._resting  # nothing to run: the thread is left alone
+    monkeypatch.setenv("YUNSHU_BACKGROUND_LINGER_S", "0")
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 1
+
+
+def test_somebody_who_comes_during_admission_goes_first(runner, presence, monkeypatch):
+    bg = job(-1)
+    admit = runner._admit
+    held = []
+
+    def slow_admit(job, alone):
+        admit(job, alone)
+        held.append(presence.enter())  # arrives while the restore is at work
+
+    monkeypatch.setattr(runner, "_admit", slow_admit)
+    runner._submit(bg)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 0  # admitted, and no step is made in front of them
+    held[0].leave()
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 1
+
+
+@pytest.mark.parametrize(
+    "rate, atom", [(2560.0, 256), (640.0, 64), (10.0, 64), (1e9, 2048)]
+)
+def test_a_background_prefill_step_is_short_and_on_the_grid(rate, atom):
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    driver = RoundDriver.__new__(RoundDriver)
+    driver.span_s, driver._paced_rate, driver.long_chunk = 0.1, rate, 2048
+    assert driver._paced_atom() == atom
+
+
+def _driver(span_s, split=False, name="generic"):
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    driver = RoundDriver.__new__(RoundDriver)
+    driver.span_s, driver.plan_split = span_s, split
+    exact = name != "flash_next"  # what the manifests declare (test below)
+    driver.layer = SimpleNamespace(name=name, caps=SimpleNamespace(exact_cuts=exact))
+    driver.chunk, driver.long_chunk, driver.long_from = 512, 2048, 1 << 60
+    driver.idle_budget = 2048
+    driver._paced_rate = 640.0
+    return driver
+
+
+@pytest.mark.parametrize(
+    "split, name", [(False, "generic"), (False, "qwen3_5"), (True, "flash_next")]
+)
+def test_where_the_cuts_decide_the_bits_background_reads_as_interactive(split, name):
+    """Small steps would give those layers other bits (Qwen4 at 256 tokens: the quality gate did not pass it)."""
+    for decoding in (False, True):
+        behind = _driver(0.1, split, name)._prefill_plan(decoding)
+        ahead = _driver(None, split, name)._prefill_plan(decoding)
+        assert behind[0] == ahead[0] and behind[1](0) == ahead[1](0)
+
+
+@pytest.mark.parametrize(
+    "arch, exact",
+    [("qwen35", True), ("qwen4", False), ("generic", False), ("dense", False)],
+)
+def test_the_layers_declare_whether_a_cut_changes_bits(arch, exact):
+    from yunshu_engine.arch.manifest import caps_view
+    from yunshu_engine.arch.registry import load
+
+    assert caps_view(load(arch).MANIFEST)["exact_cuts"] is exact
+
+
+def test_the_packed_layer_is_paced_in_the_background_only():
+    budget, atom = _driver(0.1, True, "qwen3_5")._prefill_plan(False)
+    assert (budget, atom(0)) == (64, 64)
+    budget, atom = _driver(None, True, "qwen3_5")._prefill_plan(False)
+    assert (budget, atom(0)) == (2048, 512)
+
+
+def test_only_the_background_rows_are_paced():
+    from yunshu_engine.round_driver.driver import RoundDriver
+
+    assert RoundDriver.span_s is None
+
+
+@pytest.mark.parametrize("since, span", [(1.0, 0.1), (601.0, 0.3)])
+def test_the_steps_are_longer_when_nobody_has_been_here(runner, presence, since, span):
+    presence.spoke()
+    presence.spoke_at -= since
+    driver = SimpleNamespace()
+    runner._pace_background(driver)
+    assert driver.span_s == span
+
+
+def test_a_restore_of_a_persons_own_prompt_is_not_rested_beside_a_waiting_turn(
+    runner, presence, monkeypatch
+):
+    """Y1: their long prompt is restored one step a slice; a resting runner would add 20 ms to every step."""
+    presence.spoke()
+    bg = job(-1)
+    runner._submit(bg)
+    ticket = SimpleNamespace(ended=False, step=lambda: None, release=lambda: None)
+    monkeypatch.setattr(runner, "_restore_tickets", [ticket], raising=False)
+    runner._drive_slice(resubmit=False)
+    assert bg.stats.generated == 0 and not runner._resting
+    runner._restore_tickets = []
+    runner._drive_slice(resubmit=False)
+    assert runner._resting  # nothing but the waiting turn: the thread is left alone

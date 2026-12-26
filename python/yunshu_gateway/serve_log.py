@@ -161,6 +161,9 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "route": label(ctx.get("route")),
         "dialect": label(ctx.get("dialect")),
         "client": label(ctx.get("client")),
+        # ours, not a client's (B-137): listed like any request so nothing is hidden, and every
+        # figure computed from these rows leaves it out — a probe is a short row with no reply to wait for
+        "internal": bool(ctx.get("internal")),
         "stream": bool(ctx.get("stream")),
         "model": label(ctx.get("model")),
         "prompt_tokens": prompt,
@@ -169,6 +172,13 @@ def event_from_stats(stats: dict, ctx: dict) -> dict:
         "ctx_bucket": ctx_bucket(int(prompt)) if prompt is not None else None,
         "class": label(stats.get("class")),
         "queue_wait_ms": _num(stats.get("queue_wait_ms")),
+        # the TTFT in non-overlapping parts (SPEC-131): the gateway's own, the engine's queue wait
+        # and the prefill; plus the parts inside them (other rows' turns, the prefix's take from
+        # RAM / SSD, a maintenance pause the request waited out)
+        "gateway_ms": _num(stats.get("gateway_ms")),
+        "wait_ms": _num(stats.get("wait_ms")),
+        "restore_ms": _num(stats.get("restore_ms")),
+        "paused_ms": _num(stats.get("paused_ms")),
         "ttft_ms": _num(stats.get("ttft_ms")),
         "prefill_ms": _num(stats.get("prefill_ms")),
         "decode_ms": _num(stats.get("decode_ms")),
@@ -195,7 +205,7 @@ def history_row(raw: dict) -> dict:
 
     safe = event_from_stats({}, {})
     for key in safe:
-        if key in ("schema", "stream", "cancelled"):
+        if key in ("schema", "stream", "cancelled", "internal"):
             safe[key] = bool(raw.get(key)) if key != "schema" else SCHEMA
         elif key == "request_id":
             safe[key] = request_label(raw.get(key))
@@ -238,6 +248,7 @@ def history_row(raw: dict) -> dict:
         "model": safe["model"],
         "path": safe["route"],
         "stream": safe["stream"],
+        "internal": safe["internal"],
         "status": safe["status"],
         **{
             k: safe[k]
@@ -438,6 +449,7 @@ def record(info: Any, stats: dict, concurrency_end: int | None = None) -> None:
         "route": path,
         "dialect": dialect(path),
         "client": getattr(info, "client", None),
+        "internal": bool(getattr(info, "internal", False)),
         "stream": getattr(info, "stream", False),
         "model": getattr(gen, "model", None),
         "finish_reason": finish_of(st, getattr(info, "ending", None)),

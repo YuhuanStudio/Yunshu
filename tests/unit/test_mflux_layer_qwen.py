@@ -289,7 +289,9 @@ def test_image_to_image_follows_the_strength(engine, monkeypatch):
     slots = mx.concatenate(
         [mx.zeros((1, 5), dtype=mx.int32), mx.ones((1, 1024), dtype=mx.int32)], axis=1
     )
-    embeds = model.prompt_cache["a fox"][0]
+    # one embedding for each slot, as the encoder gives them: with fewer the model reads past their end (it crashed on an M3)
+    width = model.prompt_cache["a fox"][0].shape[-1]
+    embeds = mx.random.normal((1, slots.shape[1], width), key=mx.random.key(1))
     monkeypatch.setitem(
         model.__dict__,
         "_encode_prompt",

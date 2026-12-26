@@ -152,6 +152,10 @@ own nanosecond fields (below). Real response, Qwen3.8-27B (MTP):
 | Field | Meaning |
 |---|---|
 | `queue_wait_ms` | Time between reaching the engine and the start of its prefill. |
+| `gateway_ms` | Time before the request reached the engine: checks, chat template, loading the model, a pause. `gateway_ms` + `queue_wait_ms` + `prefill_ms` make up `ttft_ms`. |
+| `wait_ms` | Part of `prefill_ms`: other requests had their turn. |
+| `restore_ms` | Part of `queue_wait_ms`: taking the cached prefix from memory or the SSD. |
+| `paused_ms` | Part of `gateway_ms`: the request waited until a pause of the server ended. |
 | `ttft_ms` | Request arrival to first generated token (what the client sees). |
 | `prefill_tokens` | Uncached prompt tokens (prompt minus `cached_tokens`) this request prefilled. |
 | `prefill_tps` | `prefill_tokens` / prefill time. For a mostly cached turn the prefill time is the cache restore and scheduling, so this per-request number is small and is not a prefill speed; aggregates use `cold_prefill_tps` (below). |
@@ -208,6 +212,18 @@ that prefilled a few hundred tokens after a restore is excluded, because its pre
 
 With the admin scope the reply also has `optimizations` (how often each faster path ran) and `fallbacks` (how often
 a step down to a slower one happened, by kind); a key without it sees both empty.
+
+### Whose request a logged row was
+
+`GET /v1/yunshu/requests/history` (metadata-only pages over the opt-in serve log) gives every row an
+`internal` boolean. `true` marks a request of the server's own — a warm-up generation at boot, or a probe
+that sent `X-Yunshu-Internal: 1` from a direct loopback peer — instead of one a client sent. The row is
+listed like any other, so nothing is hidden; a figure computed from these rows (a latency median, a cache
+hit rate, a usage total) should leave the `internal` ones out, because a probe is a short row with no
+reply for anybody to wait for. A client's own requests, background ones included, are always `false`:
+they have their class. The same mark keeps a probe out of `yunshu_requests_finished_total`, the KV hit /
+miss counters and the totals behind the console, so `POST /v1/embeddings` during a boot warm-up does not
+move them.
 
 ### keep_alive and warmup
 

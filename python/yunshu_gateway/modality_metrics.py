@@ -25,6 +25,7 @@ from yunshu_engine.serving.work_scheduler import WorkClass
 MODALITY_PATHS: dict[str, str] = {
     "/v1/embeddings": "embedding",
     "/v1/pooling": "embedding",
+    "/pooling": "embedding",
     "/v1/audio/speech": "tts",
     "/v1/audio/speech/stream": "tts",
     "/v1/audio/transcriptions": "asr",

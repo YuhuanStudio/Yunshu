@@ -605,13 +605,24 @@ def decode_slot(env, live):
     return {"reply": lambda: contents(cut)}, {"row": live}
 
 
+def own_row(env, caches):
+    """The follow-up takes the finished row's cells as they are (``_own_row``): new cache objects over its arrays. Nobody
+    else holds them, the row's own objects are dropped, so the follow-up is the only one that steps."""
+    from yunshu_engine import batch_runner as br
+
+    rows = br._own_row(caches)
+    if rows is None:
+        raise DeclinedError
+    return {}, {"follow-up": rows}
+
+
 HANDOVERS = {
     f.__name__: f
     for f in (
         store_clone, restore_clone, ssd_promotion, ram_lookup, ssd_lookup,
         deferred_capture, deferred_capture_head, deferred_store, deferred_store_over_budget, queued_write, inflight_serve, adoption, adoption_retracted,
         reference_snapshot, reference_end, reference_join, reference_quantized, standing_copy, standing_own, restore_point, merge_rows,
-        warm_demotion, anchor_views, replay_block, quantized_join, quantized_join_q4, int8_resume, decode_slot,
+        warm_demotion, anchor_views, replay_block, quantized_join, quantized_join_q4, int8_resume, decode_slot, own_row,
     )
 }  # fmt: skip
 
@@ -660,6 +671,16 @@ DECLINES: dict[str, set[str]] = {
     "quantized_join_q4": _only(*PLAIN),
     "int8_resume": _only(*INT8),
     "decode_slot": _only(*PLAIN),
+    "own_row": _only(
+        *PLAIN,
+        "arrays",
+        "qsa",
+        "qsa-spare",
+        *SPLIT,
+        "hybrid",
+        "hybrid-spare",
+        "hybrid-qsa",
+    ),
 }
 
 # Classes the SSD file format has no kind for: their checkpoints live in RAM only, a queued write of one leaves no file.
@@ -750,6 +771,9 @@ CLASSIFIED: dict[str, str] = {
     "apc_manager:YunshuAPCManager.cache_overview": READS,
     "apc_manager:YunshuAPCManager.console_snapshot": READS,
     "apc_manager:YunshuAPCManager.probe_exact_length": READS,
+    # SPEC-130: one pass of the same question, so a refusal walks the list. It reads each entry's
+    # prompt_cache only to ask whether its K/V is cuttable — no cell is copied or handed over.
+    "apc_manager:YunshuAPCManager.probe_exact_snapshot": READS,
     "apc_manager:YunshuAPCManager.shed_ram": DROPS,
     "apc_manager:YunshuAPCManager.stored_donor": "anchor_views",
     "apc_manager:_Coordinator.merge_rows": "merge_rows",
@@ -762,6 +786,7 @@ CLASSIFIED: dict[str, str] = {
     "apc_warm:WarmTier.demote": "warm_demotion",
     "batch_runner:BatchRunner._store_decode_cache": "standing_own",
     "batch_runner:_standing_copy": "standing_copy",
+    "batch_runner:_own_row": "own_row",
     "driver:RoundDriver._can_snapshot": "probes whether a clone exists and drops it",
     "driver:RoundDriver._inline_caches": "deferred_capture_head",
     "driver:RoundDriver._capture_point": "reference_end",

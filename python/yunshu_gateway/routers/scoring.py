@@ -9,7 +9,7 @@ import logging
 import math
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["scoring"])
+pooling_router = APIRouter(tags=["scoring"])
 
 _VALID_POOLING_TYPES = {"CLS", "MEAN", "LAST"}
 _VALID_SCORING_TYPES = {"cosine", "dot", "euclidean"}
@@ -46,6 +47,8 @@ _MAX_DOCUMENT_LENGTH = 8192  # max characters per document for rerank
 # a 36GB Mac). Apply the same caps as embeddings at the schema boundary.
 _MAX_INPUT_TEXT_LENGTH = 8192  # chars per scoring text input
 _MAX_INPUT_TEXTS = 2048  # elements per scoring list input
+_MAX_TOKEN_POOLING_TEXTS = 32
+_MAX_TOKEN_EMBED_CHARS = 4 * 8192  # a 1024-wide vector per token: about 80 MB of JSON
 
 
 def _reject_overlong_texts(field: str, texts: list[str]) -> None:
@@ -62,6 +65,7 @@ class PoolingRequest(BaseModel):
     input: str | list[str]
     pooling_type: str = "CLS"  # CLS, MEAN, LAST
     encoding_format: str = "float"
+    task: Literal["embed", "token_embed", "token_classify"] | None = None
 
     @model_validator(mode="after")
     def validate_request(self):
@@ -90,6 +94,21 @@ class PoolingRequest(BaseModel):
         _reject_overlong_texts(
             "input", self.input if isinstance(self.input, list) else [self.input]
         )
+        if self.task in ("token_embed", "token_classify"):
+            texts = self.input if isinstance(self.input, list) else [self.input]
+            if len(texts) > _MAX_TOKEN_POOLING_TEXTS:
+                raise ValueError(
+                    f"input: maximum {_MAX_TOKEN_POOLING_TEXTS} texts for {self.task}"
+                )
+            if (
+                self.task == "token_embed"
+                and sum(map(len, texts)) > _MAX_TOKEN_EMBED_CHARS
+            ):
+                raise ValueError(
+                    f"input: maximum {_MAX_TOKEN_EMBED_CHARS} characters in all for token_embed (one vector per token)"
+                )
+            if self.encoding_format != "float":
+                raise ValueError("token pooling encoding_format must be 'float'")
         return self
 
 
@@ -305,6 +324,7 @@ class ClassifyRequest(BaseModel):
 
 
 @router.post("/pooling", response_model=None)
+@pooling_router.post("/pooling", response_model=None)
 @abandon_on_disconnect
 async def create_pooling(req: PoolingRequest, request: Request):
     registry = request.app.state.registry
@@ -321,7 +341,12 @@ async def create_pooling(req: PoolingRequest, request: Request):
         raise HTTPException(status_code=404, detail=f"Model '{req.model}' not found")
 
     try:
-        raw = await _get_hidden_states(engine, texts, req.pooling_type.upper())
+        if req.task in ("token_embed", "token_classify"):
+            return await _token_pooling_response(engine, texts, req)
+        if req.task == "embed":
+            raw = await get_embeddings(engine, texts)
+        else:
+            raw = await _get_hidden_states(engine, texts, req.pooling_type.upper())
     except HTTPException:
         raise  # the engine-kind refusal (400) must not be turned into "Pooling failed"
     except MemoryError:
@@ -385,6 +410,37 @@ async def create_pooling(req: PoolingRequest, request: Request):
             "data": data,
             "model": req.model,
             "usage": {"prompt_tokens": total_tokens, "total_tokens": total_tokens},
+        }
+    )
+
+
+async def _token_pooling_response(engine, texts: list[str], req: PoolingRequest):
+    from yunshu_engine.engine_work import run_sliced
+
+    method = getattr(engine, "token_pool", None)
+    if not callable(method):
+        head = "colbert_linear" if req.task == "token_embed" else "sparse_linear"
+        raise ValueError(
+            f"{req.task} requires missing {head} head (.pt or .safetensors)"
+        )
+    try:
+        raw = await run_sliced(engine, lambda part: method(part, req.task), texts)
+        total = await engine_run_on_mlx(engine, engine.pooling_token_count, texts)
+    finally:
+        release = getattr(engine, "release_batch", None)
+        if callable(release):
+            await engine_run_on_mlx(engine, release)
+    return JSONResponse(
+        {
+            "id": f"pool-{uuid.uuid4().hex}",
+            "object": "list",
+            "created": int(time.time()),
+            "model": req.model,
+            "data": [
+                {"object": "pooling", "index": i, "data": values}
+                for i, values in enumerate(raw)
+            ],
+            "usage": {"prompt_tokens": total, "total_tokens": total},
         }
     )
 

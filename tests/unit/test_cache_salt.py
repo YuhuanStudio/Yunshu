@@ -232,6 +232,7 @@ def test_a_reply_is_followed_only_under_its_own_salt():
     runner = types.SimpleNamespace(_decode_pending=(None, held))
     assert BatchRunner._decode_follows(runner, Job([1, 2, 5, 9], "a"))
     assert not BatchRunner._decode_follows(runner, Job([1, 2, 5, 9], None))
+    assert not BatchRunner._decode_follows(runner, Job([1, 2, 5, 9], "b"))
 
 
 def test_the_salt_keeps_unsalted_keys():

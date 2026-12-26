@@ -443,7 +443,7 @@ def main():
                 str(inputs),
                 "--child",
             ],
-            env={**os.environ, "MLX_ENABLE_TF32": tf32},
+            env={**os.environ, "MLX_ENABLE_TF32": tf32, "MLX_ENABLE_INT8_QMM": "0"},
             check=True,
         )
         merged[f"tf32_{tf32}"] = json.loads(part.read_text())

@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from . import qask, qbusy, qhand, qlevel, qplan, ran
+from . import qask, qbusy, qhand, qlevel, qlong, qplan, ran
 
 HERE = Path(__file__).resolve().parent
 
@@ -103,6 +103,7 @@ EXPECT = {  # request group -> the paths its records land in
     **qask.RECORDED,
     **qbusy.RECORDED,
     **qhand.RECORDED,
+    **qlong.RECORDED,
 }
 
 
@@ -132,7 +133,8 @@ def ask(url: str, model: str, text: str, max_tokens: int) -> dict:
 
 
 def give_up(url: str, model: str, text: str, when: str) -> bool:
-    """A client that closes its stream: after the second event (``tokens``), or 0.25 s after sending, while its long prompt is computed (``prompt``). True when the reply was still open."""
+    """A client that closes its stream: after the first text of the reply (``tokens``; the keep-alives a server sends while it computes a long
+    prompt are none), or 0.25 s after sending, while its long prompt is computed (``prompt``). True when the reply was still open."""
     host = urllib.parse.urlsplit(url)
     con = http.client.HTTPConnection(host.hostname or "", host.port, timeout=600)
     body = dict(model=model, prompt=text, max_tokens=256, temperature=0, stream=True)
@@ -149,8 +151,12 @@ def give_up(url: str, model: str, text: str, when: str) -> bool:
         reply = con.getresponse()
         if reply.status != 200:
             raise RuntimeError(f"/v1/completions {reply.status}")
-        lines = [reply.readline() for _ in range(3)]  # event, blank, event
-        return not any(b"[DONE]" in x for x in lines)
+        for line in reply:
+            if line.startswith(b"data:") and b"[DONE]" not in line:
+                choices = json.loads(line[5:]).get("choices") or [{}]
+                if choices[0].get("text"):
+                    return True
+        return False
     finally:
         con.close()
 
@@ -250,7 +256,9 @@ def run_group(srv, out: Path, group, variants: list[str], log: list) -> None:
         for i, r in enumerate(group.reqs):
             one(i, r)
     if errors:
-        raise RuntimeError("; ".join(errors))
+        raise RuntimeError(
+            "; ".join(errors) + "\nthe server's last lines:\n" + srv.tail()
+        )
     log.extend(results)
     if group.name in qplan.APC_LONG and not group.reqs[0].seed:
         long_cell_check(out, group, results)
@@ -291,6 +299,7 @@ def main(argv=None) -> int:
             *qask.SETTINGS,
             qbusy.SERVER,
             qhand.SERVER,
+            qlong.SERVER,
         ],
         required=True,
     )
@@ -300,6 +309,11 @@ def main(argv=None) -> int:
     p.add_argument("--env", action="append", default=[])
     p.add_argument("--shard", default="0/1")
     p.add_argument("--level", choices=qlevel.LEVELS, default="change")
+    p.add_argument(
+        "--texts",
+        action="store_true",
+        help="the forty long texts too on the long cache server (D)",
+    )
     p.add_argument(
         "--limit",
         type=int,
@@ -338,6 +352,9 @@ def main(argv=None) -> int:
             if a.server == qbusy.SERVER
             else qask.build(tok, conversations, a.server)
         )
+    elif a.server == qlong.SERVER:
+        kinds = list(qlong.GROUPS)
+        groups = qlong.build(tok)
     elif a.server == qhand.SERVER:
         for old in ("id", "_cells.json", "_ran.json"):
             shutil.rmtree(out / old, ignore_errors=True)
@@ -353,6 +370,8 @@ def main(argv=None) -> int:
             if kind not in qplan.GROUPS[a.server]:
                 raise SystemExit(f"path {kind} is not served by server {a.server}")
             built = qlevel.build(tok, rows, kind, a.level)
+            if a.texts and kind in qplan.APC_LONG:
+                built += qlong.behind_a_restore(tok, kind)
             groups += (
                 built[: a.limit * (2 if kind == "apc" else 1)] if a.limit else built
             )
@@ -364,6 +383,7 @@ def main(argv=None) -> int:
         "E": SETTINGS_E,
         **qask.SETTINGS,
         qbusy.SERVER: qbusy.SETTINGS,
+        qlong.SERVER: SETTINGS_A,
         qhand.SERVER: {},  # each phase has its own
         "ref": SETTINGS_REF,
     }[a.server]
@@ -401,6 +421,10 @@ def main(argv=None) -> int:
         qbusy.SERVER,
     ):  # the counts of a failed capture before are not this one's
         (out / "_engage.json").unlink(missing_ok=True)
+    if a.server == qbusy.SERVER:
+        # its proof is what the whole load did: a run that skips the replies a failed one had scored would drop no row
+        for v in variants:
+            shutil.rmtree(out / v, ignore_errors=True)
     t0 = time.perf_counter()
     # QG_HOME_ROOT: a volume with room above the APC disk reserve (a full volume skips every checkpoint write and the SSD cell then misses)
     home_root = _home_root(out) if a.server in OWN_HOME else out
@@ -424,7 +448,7 @@ def main(argv=None) -> int:
             {},
             out / f"_server.{a.server}.{k}of{n}.{phase}.log",
             argv=[*argv_srv, *sets, "--port"],
-            proc_env=proc_env,
+            proc_env={**proc_env, "QG_PART": str(phase)},
             home=str(home) if home is not None else None,
         )
         srv.wait_ready()
@@ -472,11 +496,13 @@ def main(argv=None) -> int:
         if home is not None:
             shutil.rmtree(home, ignore_errors=True)
     if a.server == qhand.SERVER:
-        qhand.entered(
+        unreachable = qhand.entered(
             tree,
             ran.load(out / ran.FILE),
             json.loads((out / "_cells.json").read_text()),
         )
+        if unreachable:
+            print(unreachable, flush=True)
     if a.server == "G":
         qask.reject_check(json.loads((out / "_engage.json").read_text()))
     if a.server == qbusy.SERVER:

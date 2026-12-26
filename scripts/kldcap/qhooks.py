@@ -140,6 +140,7 @@ class Recorder:
         self.engage: dict = {}
         self.pre: dict[str, dict] = {}
         self.restored: dict[str, int] = {}
+        self.switches: dict | None = None
 
     def note(self, key: str, value=1, **kw) -> None:
         with self.lock:
@@ -165,9 +166,34 @@ class Recorder:
                 tmp.write_text(json.dumps(self.engage))
                 tmp.rename(self.outdir / "_engage.json")
 
+    def note_switches(self) -> None:
+        """Every variable that can change the arithmetic, as this server has it once a prompt has run (its load sets some itself).
+        One record for each part of a server that is started more than once with settings of their own (server J): ``_env.json``, then
+        ``_env.1.json``. All shards of a part must have had the same."""
+        part = os.environ.get("QG_PART", "0")
+        f = self.outdir / ("_env.json" if part == "0" else f"_env.{part}.json")
+        got = {
+            k: v
+            for k, v in sorted(os.environ.items())
+            if k.startswith(("YUNSHU_", "MLX_", "METAL_", "MTL_", "AGX_"))
+            and not any(x in k for x in ("TOKEN", "KEY", "SECRET", "PASSWORD"))
+        }
+        if got == self.switches:
+            return
+        if f.is_file():
+            # gpuq adds fields of its own to the JSON files of a finished job
+            had = {k: v for k, v in json.loads(f.read_text()).items() if k.isupper()}
+            differ = [f"{k}={got.get(k)} ({had.get(k)})" for k in sorted({*had, *got}) if had.get(k) != got.get(k)]  # fmt: skip
+            if differ:
+                raise RuntimeError(f"part {part} of this capture server had other switches before: " + ", ".join(differ))  # fmt: skip
+        else:
+            f.write_text(json.dumps(got, indent=1))
+        self.switches = got
+
     def write(self, path: str, wid: str, parts: dict) -> None:
         """``parts[variant]``: dict of lists (pos, ids, lp, next, tokens, width)."""
         self.note_counters()
+        self.note_switches()
         for v, p in parts.items():
             d = self.outdir / v / path
             d.mkdir(parents=True, exist_ok=True)
@@ -257,6 +283,7 @@ SCORED_PREFILL = {
     "handcold": "hand_cold",
     "handadopt": "hand_adopt_prefill",
     "handdisk": "hand_disk_prefill",
+    "longtexts": "long_texts",
 }
 SCORED_DECODE = {
     "plain": "decode",
@@ -345,6 +372,7 @@ def install(
     install_eviction_count(rec)
     install_removal_count(rec)
     install_slow_writes(rec)
+    install_adoption_count()
     apply_mode(mode, rec)
     return rec
 
@@ -448,6 +476,37 @@ def install_removal_count(rec: Recorder) -> None:
     rd.RoundDriver.remove = remove
 
 
+def install_adoption_count() -> None:
+    """Counts the lookups that found the checkpoint to take over in place and too little room in its buffers for the prompt (``qhand.TOO_SMALL``). The engine declines
+    these without a trace, so a cell without a takeover could not say whether the way was broken or not there."""
+    from kldcap import qhand
+    from yunshu_engine import apc_manager, engagement
+
+    manager = apc_manager.YunshuAPCManager
+    original = getattr(manager, "_try_adopt_exact_entry", None)
+    if original is None:  # an older tree has no such way
+        return
+
+    def adopt(self, token_ids, args, kwargs, n):
+        got = original(self, token_ids, args, kwargs, n)
+        if got is None and n > 0:
+            tokens, extra = tuple(map(int, token_ids)), int(self._extra_of(args, kwargs))  # fmt: skip
+            with self.lock:
+                held = [
+                    e
+                    for e in self._exact_cache.values()
+                    if len(e.token_ids) == n
+                    and int(getattr(e, "extra_hash", 0) or 0) == extra
+                    and tuple(e.token_ids) == tokens[:n]
+                ]
+            room = [int(c.keys.shape[2]) for e in held[:1] for c in apc_manager._kv_cells(e.prompt_cache)]  # fmt: skip
+            if room and min(room) < len(tokens):
+                engagement.count(qhand.TOO_SMALL)
+        return got
+
+    manager._try_adopt_exact_entry = adopt
+
+
 def install_slow_writes(rec: Recorder) -> None:
     """The handover cell: a checkpoint's disk write starts ``qhand.SLOW_WRITE`` seconds late, so the next request always meets it unfinished."""
     import time
@@ -506,6 +565,8 @@ def install_decode(rec: Recorder) -> None:
         if tap is not False:
             return tap
         group = rec.plan.group()
+        if group:  # here, because a part that only seeds a cache records nothing
+            rec.note_switches()
         path = SCORED_DECODE.get(group)
         req = rec.plan.match(row.req.ids) if path else None
         if req is None or not req["forced"]:
@@ -777,6 +838,28 @@ def apply_mode(mode: str, rec: Recorder) -> None:
             ]
             layer.update(tree_unflatten(changed))
             rec.note("layer_arrays_rounded", len(changed))
+
+        _lm_of_first_prefill(patch)
+    elif name == "c-proj":
+        # a loss of a few per cent: the output projection of the mixer in every fourth layer, its scales and biases rounded a second time (bf16 has 7 bits)
+        from mlx.utils import tree_flatten, tree_unflatten
+
+        bits = int(arg or 6)
+
+        def patch(lm):
+            n = 0
+            for layer in lm.model.layers[::4]:
+                changed = [
+                    (k, round_mantissa(v, bits))
+                    for k, v in tree_flatten(layer.parameters())
+                    if k.split(".")[-1] in ("scales", "biases", "sbt")
+                    and {"out_proj", "o_proj"} & set(k.split("."))
+                ]
+                if not changed:
+                    raise RuntimeError("c-proj: a layer without an output projection")
+                layer.update(tree_unflatten(changed))
+                n += len(changed)
+            rec.note("projection_arrays_rounded", n)
 
         _lm_of_first_prefill(patch)
     elif name == "sdpa1row":

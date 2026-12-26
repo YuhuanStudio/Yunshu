@@ -4,7 +4,8 @@
 unloads every model (memory back to the machine) and answers inference with 503 + Retry-After; /v1/models, /health,
 /metrics and the console keep working. ``{"paused": false}`` ends it and reloads the models that were loaded.
 With ``wait_s`` a request that arrives is not refused but held for up to that long and answered when the pause ends;
-``paused.waiting`` counts them, so whoever paused can give the machine back at the first one.
+``paused.waiting`` counts them, so whoever paused can give the machine back at the first one. A request with
+``X-Yunshu-Class: background`` is held until the pause ends and is not counted.
 A pause ends by itself after ``max_s`` (4 h; post it again to renew) and is kept
 across a restart of the server. ``GET /v1/yunshu/maintenance`` shows the state. An operator route (like model load / unload).
 """

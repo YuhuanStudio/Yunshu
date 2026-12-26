@@ -59,8 +59,11 @@ def to_sse(event: dict) -> str:
     return f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
 
 
-def _stop(index: int) -> dict:
-    return {"type": "content_block_stop", "index": index}
+def _stop(index: int, *, incomplete: bool = False) -> dict:
+    event = {"type": "content_block_stop", "index": index}
+    if incomplete:
+        event["incomplete"] = True
+    return event
 
 
 class AnthropicEncoder:
@@ -78,9 +81,11 @@ class AnthropicEncoder:
         cache_split: Callable[[int, int], tuple[int, int, int]],
         tool_arg_chunk: int = _TOOL_ARG_CHUNK,
         toolsets: dict[str, str] | None = None,
+        resumption: bool = False,
     ):
         # member tools of a declared toolset: their tool_use blocks name it
         self._toolsets = toolsets or {}
+        self.resumption = resumption
         self.message_id = message_id
         self.model = model
         self._cache_split = cache_split
@@ -96,6 +101,7 @@ class AnthropicEncoder:
         # a tool_use block that is receiving its input (its call id), while the model writes it
         self._live_tool: str | None = None
         self._tool_sent = 0
+        self._tool_json = ""
         self.has_tool_calls = False
         self.message_started = False
         # running totals (read by the router for metrics)
@@ -279,9 +285,12 @@ class AnthropicEncoder:
         elif kind == "tool_start":
             out.extend(self._open_tool(ev.tool))
             self._live_tool, self._tool_sent = ev.tool.id, 0
+            self._tool_json = ""
         elif kind == "tool_args":
             if self._live_tool is not None:
                 self._tool_sent += len(ev.text)
+                if self.resumption:
+                    self._tool_json += ev.text
                 out.append(self._input_delta(ev.text))
         elif kind == "tool_call":
             out.extend(self._tool_use(ev.tool))
@@ -332,16 +341,8 @@ class AnthropicEncoder:
         out: list[dict] = []
         if not self.message_started:
             out.append(self.message_start())
+        had_open = self.tool_open or self.text_open or self.thinking_open
         out.extend(self._ensure_block())
-        # a tool_use block pending here closes before message_delta (spec ordering)
-        closing_index = self.block_index
-        if self.tool_open:
-            out.append(_stop(self._tool_idx))
-            self.tool_open = False
-        if self.text_open or self.thinking_open:
-            out.append(_stop(closing_index))
-            self.text_open = self.thinking_open = False
-
         matched = self.matched_stop
         stop_reason = (
             "max_tokens"
@@ -350,6 +351,23 @@ class AnthropicEncoder:
                 self._finish_reason, matched, has_tool_calls=self.has_tool_calls
             )
         )
+        incomplete = self.resumption and stop_reason == "max_tokens" and had_open
+        # a tool_use block pending here closes before message_delta (spec ordering)
+        closing_index = self.block_index
+        if self.tool_open:
+            tool_incomplete = incomplete
+            if tool_incomplete:
+                try:
+                    json.loads(self._tool_json)
+                    tool_incomplete = False
+                except (ValueError, TypeError):
+                    pass
+            out.append(_stop(self._tool_idx, incomplete=tool_incomplete))
+            self.tool_open = False
+        if self.text_open or self.thinking_open:
+            out.append(_stop(closing_index, incomplete=incomplete))
+            self.text_open = self.thinking_open = False
+
         # Cumulative usage, as the final message reports it: the prompt split is restated here
         # because message_start went out with whatever the first engine output knew.
         d_input, d_creation, d_read = self._cache_split(
@@ -384,6 +402,11 @@ class AnthropicEncoder:
                 "usage": usage,
             }
         )
+        if self.resumption and stop_reason == "max_tokens":
+            out[-1]["delta"]["stop_details"] = {
+                "type": "max_tokens",
+                "resumption": {"type": "unavailable"},
+            }
         return out
 
     @staticmethod
@@ -405,6 +428,7 @@ class AnthropicBody:
         self._json: dict[int, str] = {}
         self.stop_reason: str | None = None
         self.stop_sequence: str | None = None
+        self.stop_details: dict | None = None
         self.usage: dict[str, Any] = {}
         self.logprobs: list[dict] | None = None
 
@@ -426,9 +450,12 @@ class AnthropicBody:
                 block["thinking"] = block.get("thinking", "") + delta["thinking"]
             elif dtype == "input_json_delta":
                 self._json[index] += delta["partial_json"]
+        elif kind == "content_block_stop" and event.get("incomplete"):
+            self._blocks.pop(event["index"], None)
         elif kind == "message_delta":
             self.stop_reason = event["delta"].get("stop_reason")
             self.stop_sequence = event["delta"].get("stop_sequence")
+            self.stop_details = event["delta"].get("stop_details")
             self.usage = event.get("usage") or {}
 
     def content(self) -> list[dict]:
@@ -456,7 +483,7 @@ class AnthropicBody:
         return out
 
     def message(self, *, message_id: str, model: str) -> dict:
-        return {
+        result = {
             "id": message_id,
             "type": "message",
             "role": "assistant",
@@ -466,3 +493,6 @@ class AnthropicBody:
             "stop_sequence": self.stop_sequence,
             "usage": {**self.usage, "service_tier": "standard"},
         }
+        if self.stop_details is not None:
+            result["stop_details"] = self.stop_details
+        return result

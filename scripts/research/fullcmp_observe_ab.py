@@ -141,8 +141,8 @@ def run_one(prompt: str, letter: str, idx: int, tag: str) -> dict:
     quiet = quiet_record()
     environ = dict(
         os.environ,
-        TFB_YUNSHU_BIN=os.environ.get("TFB_YUNSHU_BIN", ab.PIN_YUNSHU_BIN),
-        TFB_YUNSHU_SRC=os.environ.get("TFB_YUNSHU_SRC", ab.PIN_YUNSHU_SRC),
+        TFB_YUNSHU_BIN=ab.PIN_YUNSHU_BIN,
+        TFB_YUNSHU_SRC=ab.PIN_YUNSHU_SRC,
     )
     launch = be.build_launch("yunshu-main", PORT, home, environ)
     launch.env = arm_env(launch.env, arm)
@@ -442,7 +442,14 @@ def main() -> int:
     sub.add_parser("summarize")
     args = ap.parse_args()
     if args.cmd == "run":
-        return run_cmd(args.prompt, args.seq, args.idx0, args.tag)
+        import fullcmp_checkout as checkout
+
+        try:
+            with ab.pinned_source(RAW / args.tag):
+                return run_cmd(args.prompt, args.seq, args.idx0, args.tag)
+        except checkout.UnknownCommitError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
     return summarize_cmd()
 
 

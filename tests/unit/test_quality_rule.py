@@ -54,6 +54,18 @@ def test_no_significant_loss_from_too_few_tokens_is_not_a_pass():
     assert qrule.judge(_cmp(kld=(0.0, 0.08)), "decode").verdict == "PASS"
 
 
+def test_a_missing_number_never_passes_and_the_texts_are_judged_with_student():
+    """H124 R4: both weakenings left every test green."""
+    cell = dict(diff=0.0, se=0.001, t=0.0)
+    broken = dict(identical=False, cells=dict(kld=dict(diff=float("nan"), se=0.1, t=float("nan")), top1=cell), tmax=float("nan"), base=dict(kld=KLD))  # fmt: skip
+    for path in ("prefill", "long_prefill"):
+        assert qrule.judge(broken, path).verdict == "INCONCLUSIVE"
+    # 5 % +- 2.3 % over 42 texts: the one-sided value of the other paths ends at 9.2 %, the two-sided one of Student at 10.1 %
+    near = dict(identical=False, cells=dict(kld=dict(diff=0.05, se=0.023, t=2.17), top1=cell), tmax=2.17, base=dict(kld=KLD))  # fmt: skip
+    got = qrule.judge(near | dict(texts={}, parts={}), "long_prefill")
+    assert got.verdict == "INCONCLUSIVE" and got.upper[0] == pytest.approx(0.1013, abs=1e-3)  # fmt: skip
+
+
 def test_a_path_without_the_two_headline_cells_is_inconclusive():
     c = _cmp()
     del c["cells"]["top1"]

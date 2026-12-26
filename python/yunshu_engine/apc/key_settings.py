@@ -14,6 +14,11 @@ KEYED_WHEN_SET: dict[str, tuple] = {
     "YUNSHU_SDPA_CHUNK": (False,),  # about one bf16 ulp on long prefills
     # a lossy warm hit puts dequantized K/V under every later checkpoint of that conversation
     "YUNSHU_APC_WARM": ("off", "lossless"),
+    # weights quantized in memory by bits and group size: the files, and so the fingerprint, stay the same
+    "YUNSHU_QUANT_CONFIG": (None, ""),
+    # how much of the FFN, and which prompt steps, the ANE takes: the kernel id only says that it takes some
+    "YUNSHU_ANE_FFN_SHARE": (None,),
+    "YUNSHU_ANE_FFN_MIN_ROWS": (None,),
 }
 
 # the others, and where they reach the key (or why they need not)
@@ -23,6 +28,8 @@ KEYED_ELSEWHERE: dict[str, str] = {
     "YUNSHU_ESTREAM_PRUNE_MODE": "engine fingerprint extra estream_prune_mode",
     "YUNSHU_ESTREAM_PRUNE_CRITERION": "engine fingerprint extra estream_prune_criterion",
     "YUNSHU_DECODE_ATTN_QUANT": "the family hooks, fingerprint_extra",
+    "YUNSHU_YARN_FACTOR": "engine fingerprint extra yarn_factor (the Qwen3.5 family hook: the only family that declares extend_context)",
+    "YUNSHU_BF16_ACTIVATIONS": 'round driver key, ":narrow-norms" (RoundDriver, norm_dtype.narrowed)',
     "YUNSHU_ANE_FFN_SPLIT": "prefill kernel id (ane_ffn_runtime.kernel_suffix)",
     "YUNSHU_APC_DISK_ENCODING": "storage only, never lossy",
     "YUNSHU_AUX_PLACEMENT": "non-LLM engines; they keep no prefix cache",

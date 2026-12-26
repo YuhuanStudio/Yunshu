@@ -87,6 +87,7 @@ def pin_file(tmp_path, monkeypatch):
     monkeypatch.setattr(run, "PIN_PATH", p)
     monkeypatch.setattr(run, "AUDIT_DIR", tmp_path / "audit")
     monkeypatch.setattr(run, "PREFLIGHT_DIR", tmp_path / "preflight")
+    monkeypatch.setattr(run.host, "FULLCMP_ROOT", tmp_path / "fullcmp")
     return p
 
 
@@ -333,7 +334,14 @@ def test_dry_run_touches_no_gpu_or_queue(pin_file, tmp_path, monkeypatch, capsys
     monkeypatch.setattr(run, "submit_all", boom)
     monkeypatch.setattr(run, "swap_gate", boom)
     monkeypatch.setattr(run, "wait_all", boom)
-    monkeypatch.setattr(run.subprocess, "run", boom)
+    original_run = run.subprocess.run
+
+    def git_only(argv, *args, **kwargs):
+        if argv[0] != "git":
+            return boom()
+        return original_run(argv, *args, **kwargs)
+
+    monkeypatch.setattr(run.subprocess, "run", git_only)
     # the engine-table check builds the pins (its own subprocesses); this test is about the queue
     import fullcmp_engine_tables as fet
 
@@ -1474,3 +1482,87 @@ def test_harness_snapshot_carries_what_the_pre_submit_conftest_imports():
     for needed in ("tests/__init__.py", "tests/unit", "tests/support"):
         assert needed in run.HARNESS_ARCHIVE
     assert tuple(run.HARNESS_DIRTY_PATHS) == tuple(run.HARNESS_ARCHIVE)
+
+
+def test_unknown_commit_refused_before_manifest_or_output(pin_file, tmp_path, capsys):
+    output = tmp_path / "never-created"
+    pin_file.unlink()  # unknown revisions fail even when metadata is unavailable
+    assert (
+        run.main(
+            [
+                "--batch",
+                "B1",
+                "--manifest",
+                str(tmp_path / "missing"),
+                "--work-dir",
+                str(output),
+                "--yunshu-commit",
+                "missing-commit-spec-111",
+            ]
+        )
+        == 2
+    )
+    assert capsys.readouterr().err.strip() == "Unknown commit: missing-commit-spec-111"
+    assert not output.exists()
+
+
+def test_requested_commit_binds_version_and_checkout(pin_file, tmp_path, monkeypatch):
+    import subprocess
+    import tomllib
+
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    seen = []
+
+    def inspect(_args, pin):
+        tree = Path(pin["worktree"])
+        assert tree.is_dir() and pin["sha"] == sha
+        with (tree / "pyproject.toml").open("rb") as project:
+            assert pin["version"] == tomllib.load(project)["project"]["version"]
+        seen.append(tree)
+        return 0
+
+    monkeypatch.setattr(run, "_run_main", inspect)
+    assert (
+        run.main(
+            [
+                "--batch",
+                "B1",
+                "--manifest",
+                str(tmp_path / "unused"),
+                "--work-dir",
+                str(tmp_path),
+                "--yunshu-commit",
+                "HEAD",
+            ]
+        )
+        == 0
+    )
+    assert seen and not seen[0].exists()
+
+
+def test_unknown_preview_commit_refused_before_output(
+    pin_file, tmp_path, monkeypatch, capsys
+):
+    missing = tmp_path / "preview.json"
+    missing.write_text(json.dumps({"sha": "no-preview-commit-111"}))
+    monkeypatch.setattr(run.fp, "NEXT_PIN_PATH", missing)
+    output = tmp_path / "unused-output"
+    assert (
+        run.main(
+            [
+                "--batch",
+                "B1",
+                "--manifest",
+                str(tmp_path / "missing"),
+                "--work-dir",
+                str(output),
+                "--engines",
+                "yunshu-next",
+            ]
+        )
+        == 2
+    )
+    assert capsys.readouterr().err.strip() == "Unknown commit: no-preview-commit-111"
+    assert not output.exists()

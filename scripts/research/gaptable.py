@@ -293,7 +293,9 @@ def prompt_problems(out):
 
 def summary(out):
     """Summarize completed independent reps; never collapse them to the last row."""
-    groups = {}
+    from yunshu_verify.copied import aggregate, display
+
+    groups, copies = {}, {}
     for path in Path(out).glob("*.jsonl"):
         rows = [json.loads(line) for line in path.read_text().splitlines()]
         if any(r.get("part") == "failure" for r in rows):
@@ -315,6 +317,7 @@ def summary(out):
                 cell = "8-concurrent 1K"
             else:
                 continue
+            copies.setdefault((r["engine"], cell), []).append(r)
             for field, value in values.items():
                 key = (r["engine"], cell, field)
                 rep = r["snapshot_rep"]
@@ -322,15 +325,15 @@ def summary(out):
                     raise ValueError(f"duplicate rep {rep}: {key}")
                 groups[key][rep] = value
     lines = [
-        "| engine | cell | metric | median | min–max | reps | status |",
-        "|---|---|---|---:|---|---:|---|",
+        "| engine | cell | metric | median | min–max | reps | copied | status |",
+        "|---|---|---|---:|---|---:|---|---|",
     ]
     for (engine, cell, field), reps in sorted(groups.items()):
         values = list(reps.values())
         status = "3+ reps" if len(reps) >= 3 else "direction only"
         lines.append(
             f"| {engine} | {cell} | {field} | {statistics.median(values):.3f} | "
-            f"{min(values):.3f}–{max(values):.3f} | {len(reps)} | {status} |"
+            f"{min(values):.3f}–{max(values):.3f} | {len(reps)} | {display(aggregate(copies[(engine, cell)]))} | {status} |"
         )
     return "\n".join(lines)
 

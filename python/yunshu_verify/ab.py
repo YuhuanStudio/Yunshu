@@ -13,6 +13,7 @@ import statistics
 from collections.abc import Collection, Iterable
 from typing import Any, cast
 
+from .copied import aggregate, display
 from .executors import golden
 from .runner import tally_line
 
@@ -351,6 +352,7 @@ def speed_compare(
             tol_pct=tol_pct,
             robust=key in robust,
         )
+        row.update(s.get("copy_result", aggregate([])))
         rows.append(row)
         if row["verdict"] == "regression":
             regress.append(row)
@@ -398,9 +400,16 @@ def series_of(
         tag = m.get("size") or m.get("ctx")
         key = f"{m['name']}@{tag}" if tag else m["name"]
         s = by.setdefault(
-            key, {"unit": m.get("unit", "s"), "cell": m.get("cell_id"), "rounds": {}}
+            key,
+            {
+                "unit": m.get("unit", "s"),
+                "cell": m.get("cell_id"),
+                "rounds": {},
+                "copies": [],
+            },
         )
         s["rounds"].setdefault(int(m["round"]), {})[m["arm"]] = float(m["value"])
+        s["copies"].append(m)
     out = {}
     for key, s in by.items():
         paired = [
@@ -413,6 +422,7 @@ def series_of(
             "base": [r["base"] for r in paired],
             "cand": [r["cand"] for r in paired],
             "unpaired_rounds": unpaired,
+            "copy_result": aggregate(s["copies"]),
             "rounds": [
                 i for i, r in sorted(s["rounds"].items()) if "base" in r and "cand" in r
             ],
@@ -770,7 +780,7 @@ def _numbers_text(s: dict) -> str:
         "cells"
     ):
         parts = [
-            f"{c['metric']} {c['base_median']}->{c['cand_median']} ({c['delta_pct']:+.1f}%, noise +-{c['noise_pct']:.1f}%, rounds {c['round_deltas_pct']})"
+            f"{c['metric']} {c['base_median']}->{c['cand_median']} ({c['delta_pct']:+.1f}%, noise +-{c['noise_pct']:.1f}%, rounds {c['round_deltas_pct']}; copied {display(c)})"
             for c in n["cells"]
         ]
         cf = n.get("confirmation")
@@ -782,7 +792,7 @@ def _numbers_text(s: dict) -> str:
         return "; ".join(parts)
     if s["name"] in ("speed", "conc") and n.get("pairs"):
         parts = [
-            f"{r['metric']} {r.get('base_median')}->{r.get('cand_median')} ({r.get('delta_pct', 0):+.1f}%, 95% CI {r.get('ci_pct')}, {r['n_pairs']} pairs, {r['verdict']})"
+            f"{r['metric']} {r.get('base_median')}->{r.get('cand_median')} ({r.get('delta_pct', 0):+.1f}%, 95% CI {r.get('ci_pct')}, {r['n_pairs']} pairs, {r['verdict']}; copied {display(r)})"
             for r in n["pairs"]
             if r.get("n_pairs")
         ]

@@ -259,19 +259,7 @@ class Server:
         self._home = (
             home if home is not None else tempfile.mkdtemp(prefix="verify-server-")
         )
-        self._proc_env = {
-            k: v
-            for k, v in os.environ.items()
-            if not k.startswith(hermetic.DROP_PREFIXES)
-        }
-        self._proc_env.update(
-            {
-                "HOME": self._home,
-                "NO_PROXY": "127.0.0.1",
-                "HF_HUB_OFFLINE": "1",
-                **proc_env,
-            }
-        )
+        self._proc_env = hermetic.server_env(self._home, proc_env)
         if argv is None:
             # one tree only: the server imports exactly the tree this runner was started from, and fails closed otherwise
             root = Path(tree) if tree else REPO_ROOT

@@ -6,7 +6,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from tests.support.leftovers import Watch, is_fake
+from tests.support import cpu_only
+from tests.support.leftovers import PRODUCT, Watch, is_fake, is_fake_or_hook
 
 
 def _real_forward(self, x):
@@ -95,3 +96,38 @@ def test_a_module_imported_and_patched_within_one_test_is_listed(monkeypatch):
     assert watch.installs() == [
         "mlx_vlm.models.guardlate.kernel  first replaced in t::loads_and_installs"
     ]
+
+
+@pytest.mark.skipif(not cpu_only.requested(), reason="the CPU-only stand-in for MLX")
+def test_the_cpu_only_kernel_is_no_value_of_a_test():
+    """A module that is imported for the first time during a test keeps such a kernel (mlx_lm's bitlinear layers)."""
+    import mlx.core as mx
+
+    kernel = mx.fast.metal_kernel(name="k", input_names=[], output_names=[], source="")
+    assert not is_fake(kernel)
+    with pytest.raises(pytest.skip.Exception):
+        kernel(inputs=[])
+    assert is_fake(lambda: None)
+
+
+def test_a_hook_of_the_capture_tool_left_on_the_driver_is_named_and_put_back():
+    """Two hooks of a capture server stayed on the round driver and stopped 370 tests after them (2026-12-27)."""
+    from yunshu_engine.round_driver import driver
+
+    real = driver.RoundDriver._pipeline_ok
+
+    def hook(self):
+        return False
+
+    hook.__module__ = "kldcap.qhooks"
+    watch = Watch(names=PRODUCT.__contains__, fake=is_fake_or_hook)
+    watch.check(None)
+    driver.RoundDriver._pipeline_ok = hook
+    try:
+        watch.check("test_x")
+        assert watch.take_fakes() == [
+            "test_x left its own value on yunshu_engine.round_driver.driver.RoundDriver._pipeline_ok"
+        ]
+        assert driver.RoundDriver._pipeline_ok is real
+    finally:
+        driver.RoundDriver._pipeline_ok = real

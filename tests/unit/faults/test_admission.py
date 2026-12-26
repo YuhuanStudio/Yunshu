@@ -25,6 +25,132 @@ from .harness import (
 DIALECT_NAMES = ["openai", "anthropic", "responses"]
 
 
+@pytest.mark.parametrize("stream", [False, True])
+async def test_anthropic_server_timeout_cancels_row(
+    make_app, audit, monkeypatch, stream
+):
+    from yunshu_gateway.routers import anthropic
+
+    monkeypatch.setattr(anthropic, "_SERVER_TIMEOUT_MINUTE_MS", 10)
+    eng = FakeEngine(Script.hang_after(2))
+    app = make_app(eng)
+    path, body = request_for("anthropic", stream)
+    body["server_timeout_minutes"] = 15
+    async with running_app(app):
+        a = audit(eng)
+        r = await asgi_call(app, "POST", path, body)
+        if stream:
+            assert assert_one_terminal("anthropic", r.text) == "error"
+            assert "timeout_error" in r.text
+        else:
+            assert r.status == 504
+            assert r.json()["error"]["type"] == "timeout_error"
+        await a.settle()
+        assert eng.cancel_events[0].is_set()
+        a.assert_clean()
+
+
+async def test_resumption_timeout_without_complete_block_errors(
+    make_app, audit, monkeypatch
+):
+    from yunshu_gateway.routers import anthropic
+
+    monkeypatch.setattr(anthropic, "_SERVER_TIMEOUT_MINUTE_MS", 10)
+    eng = FakeEngine(Script.hang_after(2))
+    app = make_app(eng)
+    path, body = request_for("anthropic", False)
+    body.update(
+        max_tokens=2048,
+        server_timeout_minutes=15,
+        resumption={"type": "enabled"},
+        thinking={"type": "enabled", "budget_tokens": 1024},
+    )
+    async with running_app(app):
+        a = audit(eng)
+        r = await asgi_call(app, "POST", path, body)
+        assert r.status == 504
+        assert r.json()["error"]["type"] == "timeout_error"
+        await a.settle()
+        a.assert_clean()
+
+
+async def test_anthropic_server_timeout_includes_engine_queue(
+    make_app, audit, monkeypatch
+):
+    from yunshu_gateway.routers import anthropic
+
+    monkeypatch.setattr(anthropic, "_SERVER_TIMEOUT_MINUTE_MS", 10)
+    eng = FakeEngine(Script.hang_after())
+    eng.serial = asyncio.Semaphore(1)
+    app = make_app(eng)
+    path, body = request_for("anthropic", False)
+    async with running_app(app):
+        a = audit(eng)
+        first = asyncio.create_task(asgi_call(app, "POST", path, body))
+        for _ in range(500):
+            if eng.inflight:
+                break
+            await asyncio.sleep(0.01)
+        assert eng.inflight == 1
+        queued = {**body, "server_timeout_minutes": 15}
+        r = await asgi_call(app, "POST", path, queued)
+        assert r.status == 504
+        assert r.json()["error"]["type"] == "timeout_error"
+        assert eng.inflight == 1
+        await asgi_call(app, "POST", "/v1/cancel", {"cancel_all": True})
+        await first
+        await a.settle()
+        a.assert_clean()
+
+
+async def test_resumption_max_tokens_drops_cut_text(make_app):
+    eng = FakeEngine(Script(("text", "partial"), ("finish", "length")))
+    app = make_app(eng)
+    path, body = request_for("anthropic", False)
+    body["resumption"] = {"type": "enabled"}
+    async with running_app(app):
+        r = await asgi_call(app, "POST", path, body)
+        assert r.status == 200
+        assert r.json()["stop_reason"] == "max_tokens"
+        assert r.json()["content"] == []
+        assert r.json()["stop_details"] == {
+            "type": "max_tokens",
+            "resumption": {"type": "unavailable"},
+        }
+
+
+async def test_resumption_enabled_accepts_null_token(make_app):
+    app = make_app(FakeEngine())
+    path, body = request_for("anthropic", False)
+    body["resumption"] = {"type": "enabled", "token": None}
+    async with running_app(app):
+        r = await asgi_call(app, "POST", path, body)
+        assert r.status == 200
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("server_timeout_minutes", 14),
+        ("server_timeout_minutes", 61),
+        ("server_timeout_minutes", True),
+        ("server_timeout_minutes", "15"),
+        ("resumption", {}),
+        ("resumption", {"type": "enabled", "token": "unknown"}),
+        ("resumption", {"type": "disabled", "extra": 1}),
+    ],
+)
+async def test_anthropic_limit_validation(make_app, field, value):
+    app = make_app(FakeEngine())
+    path, body = request_for("anthropic", False)
+    body[field] = value
+    async with running_app(app):
+        r = await asgi_call(app, "POST", path, body)
+        assert r.status == 400
+        assert r.json()["error"]["type"] == "invalid_request_error"
+        assert field in r.json()["error"]["message"]
+
+
 async def _fill(app, engine, n, dialect="openai"):
     """n requests that stay in flight until cancelled."""
     path, body = request_for(dialect, True)
@@ -264,3 +390,34 @@ async def test_explicit_cancel_marks_the_cut_short_answer(make_app, dialect, str
                 else payload["usage"]["x_yunshu"]
             )
             assert x["cancelled"] is True
+
+
+@pytest.mark.parametrize("field", ["server_timeout_minutes", "resumption"])
+async def test_anthropic_null_limit_is_omitted(make_app, field):
+    app = make_app(FakeEngine())
+    path, body = request_for("anthropic", False)
+    body[field] = None
+    async with running_app(app):
+        response = await asgi_call(app, "POST", path, body)
+        assert response.status == 200
+
+
+@pytest.mark.parametrize("server_limit", [False, True])
+async def test_deadline_during_slow_json_send(make_app, monkeypatch, server_limit):
+    from yunshu_gateway.routers import anthropic
+
+    monkeypatch.setattr(anthropic, "_SERVER_TIMEOUT_MINUTE_MS", 10)
+    app = make_app(FakeEngine())
+    path, body = request_for("anthropic", False)
+    headers = {}
+    if server_limit:
+        body["server_timeout_minutes"] = 15
+    else:
+        headers["X-Yunshu-Deadline-Ms"] = "150"
+    async with running_app(app):
+        response = await asgi_call(
+            app, "POST", path, body, headers=headers, slow_start=0.3
+        )
+        assert response.status == 200
+        assert response.json()["type"] == "message"
+        assert len(response.chunks) == 1

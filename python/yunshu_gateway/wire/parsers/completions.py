@@ -180,6 +180,8 @@ class CompletionRequest(RequestCommon):
         if self.stream_options is not None and not self.stream:
             raise ValueError("stream_options: only allowed when stream is true")
         if isinstance(self.prompt, list):
+            if any(isinstance(p, list) and not p for p in self.prompt):
+                raise ValueError("prompt: token-id prompts cannot be empty")
             _flat = [
                 t for p in self.prompt for t in (p if isinstance(p, list) else [p])
             ]

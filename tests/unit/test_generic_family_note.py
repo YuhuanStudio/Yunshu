@@ -70,3 +70,46 @@ def test_an_undeclared_tiny_counts(monkeypatch):
         monkeypatch, {"model_type": "a_tiny_undeclared_family"}
     )
     assert engagement.snapshot()["generic_family"]["count"] == 1
+
+
+def test_unknown_type_with_known_structure_names_properties(monkeypatch, caplog):
+    import logging
+
+    from yunshu_engine import fallbacks
+    from yunshu_engine.arch import registry
+
+    for properties, family in (
+        (
+            {
+                "linear_key_head_dim": 128,
+                "linear_value_head_dim": 128,
+                "linear_num_key_heads": 2,
+                "full_attention_interval": 4,
+            },
+            "qwen35",
+        ),
+        ({"hc_count": 2, "indexer_head_dim": 128, "ple_layer_ids": [1]}, "qwen4"),
+    ):
+        fallbacks.reset()
+        engagement.reset()
+        config = {"model_type": "next_qwen", "text_config": properties}
+        assert registry.load_hooks(config).family == "generic"
+        with caplog.at_level(logging.WARNING):
+            _note(monkeypatch, config)
+        detail = str(fallbacks.counts()["generic_known_structure"]["first"])
+        assert family in detail and "next_qwen" in detail
+        assert all(key in detail for key in properties)
+        assert engagement.snapshot()["generic_known_structure_refused"]["count"] == 1
+        assert "generic hooks" in caplog.text
+
+
+def test_partial_structural_signature_does_not_guess_a_family():
+    from yunshu_engine.arch import registry
+
+    assert (
+        registry.structural_family_hint(
+            {"hidden_size": 5120, "num_attention_heads": 40}
+        )
+        is None
+    )
+    assert registry.structural_family_hint({"hc_count": 2}) is None

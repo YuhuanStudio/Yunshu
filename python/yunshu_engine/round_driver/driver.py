@@ -442,6 +442,7 @@ class _Row:
     cache: list | None  # prefill caches (None once the row joined the batch)
     mtp_cache: list | None
     tm: Any = None  # fn_ttft stage timer (cold Flash-Next requests)
+    stood_s: float = 0.0  # turns of other rows this row's prefill steps waited between (RunStats.wait_s)
     head_lazy: int = (
         0  # bytes of prompt HC states the head's queued (unevaluated) prefill holds
     )
@@ -1162,6 +1163,12 @@ class RoundDriver:
         if drafting and norm_dtype.narrowed(getattr(self.head, "drafter", None)):
             # head K/V an earlier version stored in fp32 cannot be appended to in bf16
             arith += ":head-bf16"
+        narrowed = getattr(self, "_narrowed", None)
+        if narrowed is None:  # asked once: it walks every module
+            narrowed = self._narrowed = norm_dtype.narrowed(getattr(self, "lm", None))
+        if narrowed:
+            # the target's fp32 norms now hand on bf16: its K/V and numerics are not those of earlier entries
+            arith += ":narrow-norms"
         if ngram:
             # T>1 windows round differently from T=1 on stock kernels: their replies stay out of the plain namespace
             arith += ":ngram"
@@ -1295,19 +1302,16 @@ class RoundDriver:
             # checkpoint cuts a media span (main: PromptProcessingBatch callbacks). Content keys (``media_keys``)
             # need no such rule: the row brings the embeddings of its whole prompt and the keys bind each image.
             keyed = bool(getattr(row.req, "span_keys", False))
+            # one pass over the prompt, not one for each stored point the lookup asks about
+            spans = _apc.media_token_spans(ids, media)
+            media_end = max((end for _, end in spans), default=0)
             t_lookup = time.perf_counter()
             hit = row.apc.lookup(
                 ids,
                 extra_hash=row.salt,
-                safe_lookup_min=0
-                if keyed
-                else max(0, _apc.media_safe_prefix_min(ids, media) - 1),
-                suffix_is_text_only=lambda n: (
-                    keyed or _apc.prefix_leaves_text_only_suffix(ids, n, media)
-                ),
-                prefix_has_media=lambda n: _apc.prefix_contains_media_tokens(
-                    ids, n, media
-                ),
+                safe_lookup_min=0 if keyed else max(0, media_end - 1),
+                suffix_is_text_only=lambda n: keyed or n >= media_end,
+                prefix_has_media=lambda n: bool(spans) and n > spans[0][0],
             )
             hit_stages.add("lookup", time.perf_counter() - t_lookup)
             assert row.cache is not None
@@ -1743,6 +1747,40 @@ class RoundDriver:
     def atom(self, pos: int) -> int:
         """Atom size of the prompt span that starts at ``pos``."""
         return self.long_chunk if pos >= self.long_from else self.chunk
+
+    #: set on the background rows' driver: a prefill step takes about this long at most
+    span_s: float | None = None
+    #: prompt tokens a second of the last paced prefill step (before the first: a guess on the short side)
+    _paced_rate = 2560.0
+
+    @property
+    def exact_cuts(self) -> bool:
+        """Whether a prompt cut anywhere on the 64 grid gives the same bits: the split plan is installed and the
+        layer declares it (``Feature.CUTS_CHANGE_NO_BIT``)."""
+        return self.plan_split and self.layer.caps.exact_cuts
+
+    def _paced_atom(self) -> int:
+        """Exact cuts: the power of two of ``TAIL_ALIGN`` tokens that ``span_s`` seconds prefill, so a background
+        row's cuts fall on the layer's own grid."""
+        assert self.span_s is not None
+        want, size = self._paced_rate * self.span_s, span.TAIL_ALIGN
+        while size * 2 <= min(want, self.long_chunk):
+            size *= 2
+        return size
+
+    def _prefill_plan(self, decoding: bool) -> tuple[int, Callable[[int], int]]:
+        """One prefill step's token budget and atom. Background rows of a layer with exact cuts are paced; where the
+        cuts decide the bits they read in the layer's own atoms, as interactive rows do (B-630: small steps there
+        did not pass the quality gate, INCONCLUSIVE on Qwen4 at 256 tokens)."""
+        budget = self._prefill_budget(decoding)
+        if self.span_s is None or not self.exact_cuts:
+            return budget, self.atom
+        paced = self._paced_atom()
+
+        def atom(pos: int) -> int:
+            return min(self.atom(pos), paced)
+
+        return min(budget, paced), atom
 
     def _prefill_budget(self, decoding: bool) -> int:
         """Tokens the planner may spend on one prefill span. While rows decode the span is capped
@@ -2889,7 +2927,8 @@ class RoundDriver:
         # bounds each span; this loop multiplied the cap per step -- vLLM's decode-
         # first rule (decode before any prefill chunk each iteration) is what the
         # step owes a streaming row. Alone, the trailing atoms still run now.
-        if not decoding:
+        # (not beside a paced step: somebody may have come, and this one is long enough)
+        if not decoding and (self.span_s is None or not self.exact_cuts):
             for _ in range(FINISH_STEPS):
                 if any(r.memory_wait_until for r in self.rows):
                     break  # a row waits for room: no extra atoms past it
@@ -3318,7 +3357,7 @@ class RoundDriver:
             "prefill"
         )  # a prefill is not steady decode: no window spans it
         items: list[Item] = []
-        budget = self._prefill_budget(decoding)
+        budget, atom = self._prefill_plan(decoding)
         budget_at_start = budget
         at = 0
         blocked = False
@@ -3336,7 +3375,7 @@ class RoundDriver:
                     r,
                     start,
                     budget,
-                    atom=self.atom,
+                    atom=atom,
                     scoring=r.req.prompt_logprobs is not None,
                 )
                 assert r.cache is not None
@@ -3389,6 +3428,7 @@ class RoundDriver:
                 entry = replay.lookup(
                     tail_key, items[0].row.cache, items[0].start, items[0].end
                 )
+        tm.mark_part("replay")
         snaps: dict[
             int, dict
         ] = {}  # per item whose checkpoint lies inside a layer-major step: per-layer clones
@@ -3396,6 +3436,7 @@ class RoundDriver:
         if entry is not None:
             assert items[0].row.cache is not None
             replay.restore(entry, tail_key, items[0].row.cache)
+            tm.mark_part("replay")
             hidden = entry.hidden
             captures = list(entry.captures)
         else:
@@ -3419,8 +3460,10 @@ class RoundDriver:
                         if it.seg is None:
                             return
                         reserve_prompt_kv(it.row.cache, len(it.row.req.ids))
+                        tm.mark_part("kv")
                         if pf is not None:
                             pf.begin(len(it.row.req.ids), it.start, it.end)
+                        tm.mark_part("ple")
                         got: list[mx.array] = []
                         at = it.row.inline_at
                         with (
@@ -3442,6 +3485,7 @@ class RoundDriver:
                                 else (),
                                 captured=got if self.dflash else None,
                             )
+                        tm.mark_part("pre")
                         if out is not None:
                             parts.append(out)
                         if (
@@ -3474,6 +3518,7 @@ class RoundDriver:
                                 pf.cache_lookups,
                                 pf.cache_bytes() / 1e6,
                             )
+                        tm.mark_part("ple")
 
                     why = "" if pf is None else "ple prefetch"
                     if self._streamed:
@@ -3500,6 +3545,7 @@ class RoundDriver:
                                 "clones": [None] * len(cast(list, it.row.cache))
                             }
                             taps[j] = self._snapshot_tap(it, snaps[id(it)])
+                    tm.mark_part("snap")
                     if self._streamed and not why:
                         # streamed experts: the step's spans run layer by layer, each layer's experts read once
                         expert_stream.layer_major(
@@ -3510,9 +3556,11 @@ class RoundDriver:
                             run_item(it)
                             if taps[j] is not None:
                                 taps[j](0, None)
+                                tm.mark_part("snap")
                     if pf is not None:
                         pf.end_span()
                         self._ple_lookahead(pf, items, budget, decoding)
+                    tm.mark_part("ple")
                     span_t.append(time.perf_counter())
                     if not self.layer.caps.per_token_rows:
                         # rows of ``hidden`` are the logits of the prompts finished this step: an item
@@ -3542,7 +3590,7 @@ class RoundDriver:
                 if pf is not None:
                     pf.cancel()
                 raise
-        tm.mark("submit")
+        tm.mark_part("rest")  # submit ends here: it is the sum of its parts
         # hidden is None on a generic-layer step where no prompt ends (_draw then picks nothing)
         draws = self._draw(items, hidden)
         tm.mark("draw")
@@ -3557,6 +3605,8 @@ class RoundDriver:
             *[a for d in draws if d[2] for a in d[2]],
             *[a for r in advanced.values() for a in cache_buffers(cast(list, r.cache))],
         )
+        if self.span_s is not None and at:
+            self._paced_rate = at / max(time.perf_counter() - span_t[0], 1e-3)
         # from here on the step writes shared state (drafter rings, head batch): a failure fails everyone
         self._prefill_open = None
         tm.mark("wait")
@@ -3676,6 +3726,10 @@ class RoundDriver:
             if r.tm is None:
                 r.tm = fn_ttft.Timer()
                 r.tm.t0 = tm.t0
+            else:
+                # the turns of other rows between this row's own prefill steps: real time inside the
+                # request's span that no stage claimed (fn_ttft ``stand``, ``x_yunshu.wait_ms``)
+                r.stood_s += r.tm.note_gap(tm.t0)
             r.tm.merge(tm)
             if (
                 r.done == len(r.req.ids)
