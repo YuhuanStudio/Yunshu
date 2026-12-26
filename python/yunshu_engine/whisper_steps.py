@@ -229,7 +229,36 @@ def _build() -> dict[str, Any]:
             ),
             (
                 "decode_result = self.decode(segment, options)",
-                "decode_result = yield from _decode_steps(self, segment, options, pacer, rng)",
+                "decode_result = yield from _decode_steps(self, segment, options, pacer, rng)\n"
+                "            _attempts.append(decode_result)\n"
+                "            if (\n"
+                "                compression_ratio_threshold is not None\n"
+                "                and decode_result.compression_ratio <= compression_ratio_threshold\n"
+                "            ):\n"
+                "                _below_ratio.append(decode_result)",
+            ),
+            (
+                # SPEC-114: the ladder's tries are kept, so a window that fails every one of them can come back
+                # with the best of them instead of the last (the selection is at the end of the ladder)
+                "        decode_result = None\n",
+                "        decode_result = None\n"
+                "        _attempts: list = []\n"
+                "        _below_ratio: list = []\n"
+                "        _passed = False\n",
+            ),
+            (
+                "            if not needs_fallback:\n                break\n",
+                "            if not needs_fallback:\n                _passed = True\n                break\n",
+            ),
+            (
+                # faster-whisper (faster_whisper/transcribe.py:1551-1556): when the whole ladder fails it returns
+                # the try with the highest average log probability, first among the tries whose compression ratio
+                # is below the threshold and all of them only when none is; mlx-audio returns the last one, the
+                # hottest sample of the ladder (SPEC-114, from READY-S110 step 3)
+                "        return decode_result\n",
+                "        if not _passed and _attempts:\n"
+                "            decode_result = max(_below_ratio or _attempts, key=lambda r: r.avg_logprob)\n"
+                "        return decode_result\n",
             ),
             (
                 "result: DecodingResult = decode_with_fallback(mel_segment)",
