@@ -136,7 +136,14 @@ def _log_stream_failure(exc: BaseException, req_id: str, prompt_tokens: int) -> 
 def _record_completion(
     model_id: str, prompt: int, completion: int, cached: int, finish: str | None
 ) -> None:
-    """One finished (``finish`` "error" for a failed one, None when abandoned) generation in the totals behind the console and ``/metrics``."""
+    """One finished (``finish`` "error" for a failed one, None when abandoned) generation in the totals behind the console and ``/metrics``.
+
+    A probe of ours is not one (B-137, ``request_tracker.is_probe``): a warm-up generation or an
+    internal request would otherwise put a 15-token row into the totals, the hit rate and ``/metrics``."""
+    from .request_tracker import is_probe
+
+    if is_probe():
+        return
     try:
         from .server_metrics import get_server_metrics
 

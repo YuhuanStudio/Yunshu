@@ -332,33 +332,38 @@ class OmniEngine:
         warmup_thinker_max = 8
         start = asyncio.get_running_loop().time()
         await self.aload()
-        for _ in range(max(1, rounds)):
-            async for _chunk in self.stream(
-                "Hello, please say a short greeting out loud.",
-                thinker_max_new_tokens=warmup_thinker_max,
-            ):
-                pass  # discard — we only want kernels compiled and the path primed
-        # One audio-in pass to compile the speech-encoder kernels (best-effort).
-        audio_path = self._make_warmup_audio()
-        if audio_path is not None:
-            try:
+        # Nobody asked for these (B-137): they prime kernels, so they are not finished requests and
+        # must not enter the totals, the hit rate or /metrics.
+        from .request_tracker import not_counted
+
+        with not_counted():
+            for _ in range(max(1, rounds)):
                 async for _chunk in self.stream(
-                    "Respond to the user.",
-                    audio_path=audio_path,
+                    "Hello, please say a short greeting out loud.",
                     thinker_max_new_tokens=warmup_thinker_max,
                 ):
-                    pass
-            except Exception:  # noqa: BLE001 — encoder priming is best-effort
-                logger.warning(
-                    "OmniEngine audio-in warmup failed; first speech turn may be cold",
-                    exc_info=True,
-                )
-            finally:
-                import contextlib
-                import os
+                    pass  # discard — we only want kernels compiled and the path primed
+            # One audio-in pass to compile the speech-encoder kernels (best-effort).
+            audio_path = self._make_warmup_audio()
+            if audio_path is not None:
+                try:
+                    async for _chunk in self.stream(
+                        "Respond to the user.",
+                        audio_path=audio_path,
+                        thinker_max_new_tokens=warmup_thinker_max,
+                    ):
+                        pass
+                except Exception:  # noqa: BLE001 — encoder priming is best-effort
+                    logger.warning(
+                        "OmniEngine audio-in warmup failed; first speech turn may be cold",
+                        exc_info=True,
+                    )
+                finally:
+                    import contextlib
+                    import os
 
-                with contextlib.suppress(OSError):
-                    os.unlink(audio_path)
+                    with contextlib.suppress(OSError):
+                        os.unlink(audio_path)
         elapsed = asyncio.get_running_loop().time() - start
         logger.info(
             "OmniEngine warmup done in %.1fs (first request now warm).", elapsed

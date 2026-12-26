@@ -213,6 +213,18 @@ that prefilled a few hundred tokens after a restore is excluded, because its pre
 With the admin scope the reply also has `optimizations` (how often each faster path ran) and `fallbacks` (how often
 a step down to a slower one happened, by kind); a key without it sees both empty.
 
+### Whose request a logged row was
+
+`GET /v1/yunshu/requests/history` (metadata-only pages over the opt-in serve log) gives every row an
+`internal` boolean. `true` marks a request of the server's own — a warm-up generation at boot, or a probe
+that sent `X-Yunshu-Internal: 1` from a direct loopback peer — instead of one a client sent. The row is
+listed like any other, so nothing is hidden; a figure computed from these rows (a latency median, a cache
+hit rate, a usage total) should leave the `internal` ones out, because a probe is a short row with no
+reply for anybody to wait for. A client's own requests, background ones included, are always `false`:
+they have their class. The same mark keeps a probe out of `yunshu_requests_finished_total`, the KV hit /
+miss counters and the totals behind the console, so `POST /v1/embeddings` during a boot warm-up does not
+move them.
+
 ### keep_alive and warmup
 
 `keep_alive` on `/v1/chat/completions` and `/v1/completions` (and on the warmup call) follows Ollama:

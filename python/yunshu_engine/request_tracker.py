@@ -46,6 +46,32 @@ def may_keep() -> bool:
     return bool(getattr(current_request_info.get(), "cache_store", True))
 
 
+_probe: ContextVar[bool] = ContextVar("yunshu_probe_work", default=False)
+
+
+def is_probe() -> bool:
+    """True while the work in hand is **ours**, not a client's: a warm-up generation at boot, a rehearsal, a probe of the
+    model. It runs the same code as a request and must not be counted as one (B-137): a probe in the finished-request
+    totals, in ``/metrics`` or in the serve log puts a 15-token row into every latency median and hit rate.
+
+    Two ways to be one, and either is enough: an HTTP request that asked not to be counted
+    (``X-Yunshu-Internal: 1`` from a direct loopback peer, ``RequestInfo.internal``), or work that entered
+    ``not_counted`` itself. On another thread the request's context is missing: enter ``not_counted`` there."""
+    if _probe.get():
+        return True
+    return bool(getattr(current_request_info.get(), "internal", False))
+
+
+@contextlib.contextmanager
+def not_counted():
+    """Mark this task's work as a probe of ours (see :func:`is_probe`)."""
+    token = _probe.set(True)
+    try:
+        yield
+    finally:
+        _probe.reset(token)
+
+
 @contextlib.contextmanager
 def keeping(cancel_event):
     """Work for the request of ``cancel_event`` on a thread without its context (the MLX thread)."""
