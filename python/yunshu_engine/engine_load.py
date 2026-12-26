@@ -658,6 +658,15 @@ class LoadMixin:
         name = next((t for t in types if isinstance(t, str) and t), "?")
         from . import engagement
 
+        hint = registry.structural_family_hint(config)
+        if hint is not None:
+            from . import fallbacks
+
+            fallbacks.record(
+                "generic_known_structure",
+                f"model_type {name!r} served by generic hooks resembles {hint}; registry has no family entry for this model_type",
+            )
+            engagement.count("generic_known_structure_refused")
         engagement.count("generic_family")
         logger.info(
             "model_type %r has no Yunshu family entry: serving it on mlx-vlm's own forward (generic layer: no drafter, "

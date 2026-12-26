@@ -396,6 +396,12 @@ def install(language_model: Any, short: bool = True) -> dict[str, Any]:
         grouped = moe_prefill.certified(sw)
         why = rule(sw) if short else None
         if why is not None:
+            from .. import fallbacks
+
+            fallbacks.record(
+                "fused_experts_refused", f"{type(sw).__name__}: rule={why}"
+            )
+            engagement.count("fused_experts_refused")
             refused[why] = refused.get(why, 0) + 1
         fused = short and why is None  # ``rule`` limits the short kernels only
         if fused or grouped:

@@ -51,32 +51,38 @@ class Qwen35Hooks(SpecInstall, LoadHooks):
         from yunshu_engine.arch.qwen35 import forward
         from yunshu_engine.kernels.tensorfold.lane_qmm import ready
 
-        if not forward.supports(lm):
-            logger.info("Round driver: not a Qwen3.5-family model (dense or MoE)")
+        reason = forward.unsupported_reason(lm)
+        if reason is not None:
+            from yunshu_engine import engagement, fallbacks
+
+            fallbacks.record("qwen35_packed_structure", reason)
+            engagement.count("qwen35_packed_structure_refused")
             return False
         from yunshu_engine.blocks.kv import non_bf16_attention
 
         wrong = non_bf16_attention(lm)
         if wrong is not None:
             # the packed forward's attention (tile / ragged kernels) reads bf16 and has no other-dtype variant
-            from yunshu_engine import fallbacks
+            from yunshu_engine import engagement, fallbacks
 
             fallbacks.record(
                 "packed_layer_dtype",
                 f"packed layer off: attention computes in {wrong}, the Qwen3.5 kernels take bf16 (serving on the generic layer)",
             )
+            engagement.count("packed_layer_dtype_refused")
             logger.info("Round driver: packed layer needs bf16 attention (%s)", wrong)
             return False
         quantized = any(
             isinstance(m, nn.QuantizedLinear) for _, m in lm.named_modules()
         )
         if quantized and not ready():
-            from yunshu_engine import fallbacks
+            from yunshu_engine import engagement, fallbacks
 
             fallbacks.record(
                 "lane_selftest_failed",
                 "packed layer off: the lane arithmetic self-test failed (serving on the generic layer: other arithmetic, no speculation)",
             )
+            engagement.count("lane_selftest_refused")
             logger.warning(
                 "Round driver: lane arithmetic self-test failed; serving on the generic layer"
             )

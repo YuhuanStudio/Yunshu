@@ -278,6 +278,27 @@ def collect(func_name: str) -> list:
     return out
 
 
+def structural_family_hint(config: dict) -> str | None:
+    """A diagnostic hint, never permission to change a model's serving arithmetic.
+
+    Sizes may change; require the distinctive groups of configuration properties instead of a name.
+    """
+    text = family_text_config(config)
+    if all(key in text for key in ("hc_count", "indexer_head_dim", "ple_layer_ids")):
+        return "qwen4 (hc_count, indexer_head_dim, ple_layer_ids)"
+    if all(
+        key in text
+        for key in (
+            "linear_key_head_dim",
+            "linear_value_head_dim",
+            "linear_num_key_heads",
+            "full_attention_interval",
+        )
+    ):
+        return "qwen35 (linear_key_head_dim, linear_value_head_dim, linear_num_key_heads, full_attention_interval)"
+    return None
+
+
 def load_hooks(config: dict | None) -> LoadHooks:
     """A fresh ``LoadHooks`` for a checkpoint config: the ``LOAD_HOOKS`` of the arch serving its (or its text
     sub-config's) ``model_type``; the no-op defaults when none declares any."""

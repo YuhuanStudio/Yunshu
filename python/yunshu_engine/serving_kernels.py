@@ -63,17 +63,45 @@ def split_prefill_ready(
     """Whether the jointly qualified split-invariant prefill kernels can all run: NAX and tile attention engaged,
     the GDN prefill recurrence (the per-token step kernel or the chunked one; ``off`` disables split mode), and every lane projection ``(output_dims, input_dims, bits, group_size, tiled)`` either narrow, wide
     (fixed per-row reductions) or accepted by ``split_eligible`` at 64 rows."""
-    return bool(
-        nax_prefill_id
-        and attn_prefill_id
-        and prefill_gdn in ("step", "chunked")
-        and all(
+    return (
+        split_prefill_refusal_reason(
+            nax_prefill_id,
+            attn_prefill_id,
+            prefill_gdn,
+            projections,
+            narrow=narrow,
+            wide=wide,
+            split_eligible=split_eligible,
+        )
+        is None
+    )
+
+
+def split_prefill_refusal_reason(
+    nax_prefill_id: Any,
+    attn_prefill_id: Any,
+    prefill_gdn: str,
+    projections: Iterable[tuple[int, int, int, int, bool]],
+    *,
+    narrow: int,
+    wide: int,
+    split_eligible: Callable[[int, int, int, int, int, bool], bool],
+) -> str | None:
+    """The joint prefill gate's first refused property (same short-circuit order as admission)."""
+    if not nax_prefill_id:
+        return "nax_prefill arithmetic id absent (device/ABI or lane projections not admitted)"
+    if not attn_prefill_id:
+        return "attn_prefill arithmetic id absent (tile attention not admitted)"
+    if prefill_gdn not in ("step", "chunked"):
+        return f"prefill_gdn={prefill_gdn!r}, requires step or chunked"
+    for out, inp, bits, group, tiled in projections:
+        if not (
             out < narrow
             or out >= wide
             or split_eligible(64, inp, out, bits, group, tiled)
-            for out, inp, bits, group, tiled in projections
-        )
-    )
+        ):
+            return f"projection K={inp} N={out} bits={bits} group_size={group} tiled={tiled}: split_eligible refused 64 rows"
+    return None
 
 
 def linear_prefill_engaged(kernels: dict, split_label: str | None) -> bool:
@@ -258,6 +286,22 @@ def _route_verify_stack(c: _Setup) -> None:
         wide=100_000,
         split_eligible=nax_prefill.split_eligible,
     )
+    if not split_ready:
+        from . import fallbacks
+
+        reason = split_prefill_refusal_reason(
+            kernels.get("nax_prefill"),
+            kernels.get("attn_prefill"),
+            settings.get("YUNSHU_PREFILL_GDN"),
+            lane_projections(),
+            narrow=lane_linear.NARROW,
+            wide=100_000,
+            split_eligible=nax_prefill.split_eligible,
+        )
+        fallbacks.record(
+            "split_prefill_refused", reason, expected=not kernels.get("nax_prefill")
+        )
+        engagement.count("split_prefill_refused")
     # Flash-Next shared gate: row-invariant f32 dot, so a prefill tail == cold prefill.
     from .kernels import sgate_rowwise
 

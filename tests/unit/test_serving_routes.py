@@ -170,3 +170,31 @@ def test_the_default_gdn_prefill_mode_is_the_step_recurrence():
         "chunked",
         "off",
     }
+
+
+def test_split_refusal_names_first_property_and_matches_admission():
+    for nax, attn, gdn, projections in itertools.product(
+        ("nax", None), ("tile", None), ("step", "off"), PROJECTIONS
+    ):
+        reason = sk.split_prefill_refusal_reason(
+            nax,
+            attn,
+            gdn,
+            projections,
+            narrow=NARROW,
+            wide=WIDE,
+            split_eligible=_eligible,
+        )
+        assert (reason is None) == _old_split_ready(
+            nax, attn, gdn, projections, _eligible
+        )
+        if not nax:
+            assert "nax_prefill" in reason
+        elif not attn:
+            assert "attn_prefill" in reason
+        elif gdn == "off":
+            assert "prefill_gdn='off'" in reason
+        elif reason:
+            assert all(
+                key in reason for key in ("K=", "N=", "bits=", "group_size=", "tiled=")
+            )
