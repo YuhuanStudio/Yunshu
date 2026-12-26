@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_SERVER_TIMEOUT_MINUTE_MS = 60_000
+
 import contextlib
 import os
 
@@ -95,6 +97,38 @@ router = APIRouter(tags=["anthropic"], route_class=LargeBodyRoute)
 @router.post("/messages", response_model=None)
 async def create_message(req: AnthropicMessagesRequest, request: Request):
     """Run the Messages endpoint; unlink staged images unless a stream owns them."""
+    timeout = req.server_timeout_minutes
+    if timeout is not None and (type(timeout) is not int or not 15 <= timeout <= 60):
+        return ad.anthropic_error(
+            400,
+            "invalid_request_error",
+            "server_timeout_minutes must be an integer from 15 to 60",
+        )
+    resume = req.resumption
+    if resume is not None:
+        if not isinstance(resume, dict) or resume.get("type") not in (
+            "enabled",
+            "disabled",
+        ):
+            return ad.anthropic_error(
+                400, "invalid_request_error", "invalid resumption"
+            )
+        if "token" in resume and (
+            resume["token"] is not None or resume["type"] != "enabled"
+        ):
+            return ad.anthropic_error(
+                400,
+                "invalid_request_error",
+                "resumption.token was not issued by this server",
+            )
+        if set(resume) - {"type", "token"}:
+            return ad.anthropic_error(
+                400, "invalid_request_error", "invalid resumption"
+            )
+    if timeout is not None:
+        set_deadline = request.scope.get("yunshu_set_server_deadline")
+        if set_deadline is not None:
+            set_deadline(timeout * _SERVER_TIMEOUT_MINUTE_MS)
     schema = resolve_json_schema(req)
     if tools_conflict_with_schema(req.tools, req.tool_choice, schema):
         raise HTTPException(
@@ -426,6 +460,8 @@ async def _non_stream(
                 body.add(d)
         for d in enc.finish(events.state):
             body.add(d)
+        if enc.resumption and body.stop_reason == "max_tokens":
+            body._placeholder = False
         return True
 
     try:
@@ -531,6 +567,8 @@ def _open_stream(
         model=req.model,
         cache_split=_split,
         toolsets=toolset_members(req.tools),
+        resumption=isinstance(req.resumption, dict)
+        and req.resumption.get("type") == "enabled",
     )
     events = OutputEvents(
         engine.generate_stream(

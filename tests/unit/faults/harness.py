@@ -265,6 +265,7 @@ async def asgi_call(
     disconnect_after_s: float | None = None,
     fail_send_after_chunks: int | None = None,
     timeout: float = 15.0,
+    slow_start: float = 0,
 ) -> Reply:
     """Drive one request through the whole ASGI stack. ``disconnect_after_*`` makes the client
     vanish (``http.disconnect``) after that many body chunks / seconds, the way a closed socket
@@ -306,6 +307,8 @@ async def asgi_call(
 
     async def send(msg):
         if msg["type"] == "http.response.start":
+            if slow_start:
+                await asyncio.sleep(slow_start)
             reply.status = msg["status"]
             reply.headers = {
                 k.decode().lower(): v.decode() for k, v in msg.get("headers", [])

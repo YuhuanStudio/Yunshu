@@ -105,6 +105,9 @@ The newcomer trades some time for the streams beside it: while others stream, it
 
 ### Added
 
+- Messages streams mark cut blocks as incomplete when resumption is enabled.
+- Messages validates `server_timeout_minutes` and `resumption`, enforces the requested deadline, and reports unavailable resumption at a max-token stop.
+
 - `YUNSHU_BF16_ACTIVATIONS` (off by default, lossy): a checkpoint that stores its norms in fp32 (the converted Fish
   Thinker) runs its activations in bf16. These numbers hold for that model (realtime1-mini-thinker, 4-bit and 8-bit) and were not measured on any other. Gain on an M5 Max: decoding 78 -> 123 tokens/s (4-bit) and 68 -> 104 (8-bit).
   Loss, against an fp32 pass over the original weights: bf16 activations alone cost KL 0.0096 per token (top-1 0.954),

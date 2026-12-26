@@ -419,6 +419,16 @@ async def _over_http(make_app, name, dialect, stream, where, finish):
         assert "/w/b" not in r.text
 
 
+async def test_resumption_keeps_complete_call_and_drops_cut_json(make_app):
+    eng = FakeEngine(_script(_cuts(_format("hermes")[1])["string"], "length"))
+    r, calls, ending = await _reply(
+        make_app, eng, "hermes", "anthropic", False, resumption={"type": "enabled"}
+    )
+    assert calls == [FIRST]
+    assert ending == "max_tokens"
+    assert r.json()["stop_details"]["resumption"] == {"type": "unavailable"}
+
+
 @pytest.mark.parametrize("where", ["name", "parameter", "string", "between"])
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("dialect", ["openai", "anthropic", "responses"])

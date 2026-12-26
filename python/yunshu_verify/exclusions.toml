@@ -5444,3 +5444,35 @@ reason = "a vision head of 72 or 80 is padded to 96 before MLX's fused attention
 owner = "refactor"
 expires = 2027-01-31
 tests = ["tests/unit/test_vision_head_pad.py::test_padded_scores_are_the_unpadded_ones"]
+
+[[exclude]]
+id = "apicell:server_timeout_minutes/messages/nonstream"
+kind = "unit-tested"
+reason = "The injected deadline exercises cancellation and the non-streaming timeout envelope without a model."
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/faults/test_admission.py::test_anthropic_server_timeout_cancels_row"]
+
+[[exclude]]
+id = "apicell:server_timeout_minutes/messages/stream"
+kind = "unit-tested"
+reason = "The injected deadline exercises cancellation and the terminal streaming error without a model."
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/faults/test_admission.py::test_anthropic_server_timeout_cancels_row"]
+
+[[exclude]]
+id = "apicell:resumption/messages/nonstream"
+kind = "unit-tested"
+reason = "Timeout, max-token and cut-tool route tests cover non-streaming resumption."
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/faults/test_admission.py::test_resumption_timeout_without_complete_block_errors", "tests/unit/test_cut_tool_calls.py::test_resumption_keeps_complete_call_and_drops_cut_json"]
+
+[[exclude]]
+id = "apicell:resumption/messages/stream"
+kind = "unit-tested"
+reason = "The encoder and SDK accumulator tests cover incomplete block signaling."
+owner = "lead"
+expires = 2027-01-31
+tests = ["tests/unit/test_anthropic_encoder.py::test_resumption_marks_only_cut_open_block", "tests/unit/test_anthropic_encoder.py::test_sdk_accumulator_moves_cut_block_to_incomplete_content"]

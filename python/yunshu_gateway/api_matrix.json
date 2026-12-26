@@ -4914,6 +4914,144 @@
     }
    }
   },
+  "server_timeout_minutes": {
+   "what": "server_timeout_minutes on Anthropic Messages",
+   "fields": {
+    "m": [
+     "server_timeout_minutes"
+    ]
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "chat/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/background": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/anthropic.py",
+       "_SERVER_TIMEOUT_MINUTE_MS"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/faults/test_admission.py",
+       "test_anthropic_server_timeout_cancels_row"
+      ]
+     ]
+    },
+    "messages/stream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/routers/anthropic.py",
+       "_SERVER_TIMEOUT_MINUTE_MS"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/faults/test_admission.py",
+       "test_anthropic_server_timeout_cancels_row"
+      ]
+     ]
+    },
+    "completions/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "completions/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    }
+   }
+  },
+  "resumption": {
+   "what": "resumption on Anthropic Messages",
+   "fields": {
+    "m": [
+     "resumption"
+    ]
+   },
+   "probes": [],
+   "cells": {
+    "chat/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "chat/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "responses/background": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "messages/nonstream": {
+     "s": "engaged",
+     "ev": [
+      [
+       "python/yunshu_gateway/wire/encoders/anthropic.py",
+       "incomplete"
+      ],
+      [
+       "python/yunshu_gateway/routers/anthropic.py",
+       "resumption"
+      ]
+     ],
+     "tests": [
+      [
+       "tests/unit/faults/test_admission.py",
+       "test_resumption_timeout_without_complete_block_errors"
+      ],
+      [
+       "tests/unit/test_cut_tool_calls.py",
+       "test_resumption_keeps_complete_call_and_drops_cut_json"
+      ]
+     ]
+    },
+    "messages/stream": {
+     "s": "partial",
+     "why": "Server-tool and timeout resumption handling and stream incomplete-block signaling are not verified.",
+     "kind": "untested",
+     "impact": "medium",
+     "owner": "agentcompat"
+    },
+    "completions/nonstream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    },
+    "completions/stream": {
+     "s": "na",
+     "why": "Anthropic Messages request field."
+    }
+   }
+  },
   "cache_salt": {
    "what": "cache_salt separates the prefix cache between users of one server",
    "fields": {
@@ -7386,5 +7524,5 @@
   "agentcompat",
   "unassigned"
  ],
- "gap_budget": 46
+ "gap_budget": 47
 }

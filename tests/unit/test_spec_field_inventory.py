@@ -58,10 +58,6 @@ ACCEPTED_IGNORED = {
     },
     "messages-beta": {
         "diagnostics": HOSTED,
-        # anthropic 2.25 (B-553): a continuation token after a stopped reply, and the hosted request
-        # timeout; neither is implemented
-        "resumption": "no continuation token is issued; the incomplete block is returned as usual (B-553)",
-        "server_timeout_minutes": "the hosted service's own deadline; X-Yunshu-Deadline-Ms is ours (B-553)",
         "inference_geo": HOSTED,
         "user_profile_id": HOSTED,
         "workspace_id": HOSTED,

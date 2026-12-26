@@ -229,6 +229,9 @@ class AnthropicMessagesRequest(RequestCommon):
     context_management: dict | None = None
     service_tier: str | None = None
     container: str | dict | None = None
+    # Validated explicitly by the Messages handler to retain Anthropic's 400 envelope.
+    server_timeout_minutes: Any = None
+    resumption: Any = None
 
     # ── Yunshu-extended fields (forwarded to engine) ──
     lora_adapter: str | None = None
