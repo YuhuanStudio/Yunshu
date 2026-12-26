@@ -131,6 +131,33 @@ Collecting once and calling `gc.freeze()` on the startup heap after model load f
 Submitting the next decoder step before the last token is read, and evaluating the encoder once, follow ninehills/cohere-asr-mlx
 (MIT, https://github.com/ninehills/cohere-asr-mlx, read at 0fabd5f). No code is copied.
 
+`python/yunshu_engine/stt_segment.py` is a shortened rewrite of its `segmenter.py` (pause cuts chosen by dynamic
+programming), under its license:
+
+```
+MIT License
+
+Copyright (c) 2026 Tao Yang
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## mlx2 telemetry
 
 `python/yunshu_engine/telemetry/apple.py` is derived from pierre427/mlx2
