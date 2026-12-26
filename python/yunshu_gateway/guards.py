@@ -13,8 +13,8 @@ from .middleware.disconnect import SCOPE_KEY as CLIENT_GONE_KEY
 
 logger = logging.getLogger(__name__)
 
-#: ``_wait_out_pause`` answers this when the client left while the request was held
-CLIENT_GONE = object()
+#: ``_wait_out_pause`` answers this very dict when the client left while the request was held
+CLIENT_GONE: dict = {}
 
 
 class ActiveRequests:
@@ -346,7 +346,8 @@ class GatewayGuardsMiddleware:
                 # the client left while it waited: end it, and let the log say 499 as it does for
                 # every other request whose client went away
                 await JSONResponse(
-                    status_code=499, content={"error": {"message": "Client disconnected"}}
+                    status_code=499,
+                    content={"error": {"message": "Client disconnected"}},
                 )(scope, receive, send)
                 return
             if paused is not None:
