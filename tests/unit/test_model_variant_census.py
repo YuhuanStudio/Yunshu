@@ -107,7 +107,10 @@ def test_qwen4_split_refusal_is_logged_and_counted(
     monkeypatch.setenv("YUNSHU_PREFILL_GDN", mode)
     engagement.reset()
     fallbacks.reset()
-    assert Qwen4Hooks().install_split_prefill(None) is None
-    assert property_name in caplog.text
+    with caplog.at_level("INFO"):
+        assert Qwen4Hooks().install_split_prefill(None) is None
+    said = [r for r in caplog.records if property_name in r.getMessage()]
+    # hardware this Mac does not have is no warning, a setting that turns a kernel off is one
+    assert [r.levelname for r in said] == ["WARNING" if nax else "INFO"]
     assert engagement.snapshot()["qwen4_split_prefill_refused"]["count"] == 1
     assert property_name in fallbacks.counts()["qwen4_split_prefill_refused"]["first"]
