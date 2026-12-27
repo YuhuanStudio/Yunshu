@@ -77,10 +77,30 @@ def test_a_long_conversation_keeps_no_copy_per_turn(
         runner = engine._batch_runner
         apc = runner.apc_manager
         per_token = runner.memory_gate.kv_per_token
-        # what an earlier test's engine still lets go would lower the reading after ``base`` (97 MiB, seen since 12-24):
-        # the base is read when the figure stands still
+
+        def known() -> int:
+            """What the engine says it holds."""
+            standing = apc.__dict__.get("_standing")
+            return (
+                apc.resident_bytes()
+                + (_nbytes(standing[1]) if standing else 0)
+                + runner.held_decode_bytes()
+                + buffer_cache.restore_buffer_bytes()
+            )
+
+        # what an earlier test's engine left in a module (97 MiB, seen since 12-24) goes with this engine's first request:
+        # the base is read after one request of its own, when the figure stands still
+        warm = [rng.randrange(10, 900) for _ in range(64)]
+        list(runner.iter_tokens(warm, max_tokens=8, stats=RunStats()))
+
+        def forget() -> None:
+            """The warm request leaves nothing: its reply's buffers have room for a next turn that nobody counts."""
+            runner.release_held_decode()
+            apc.clear()
+
+        engine._executor.submit(forget).result()
         base = -1
-        while base != (base := _settled()):
+        while base != (base := _settled() - known()):
             time.sleep(0.05)
         ids = [rng.randrange(10, 900) for _ in range(STEP)]
         seen = []
@@ -93,14 +113,7 @@ def test_a_long_conversation_keeps_no_copy_per_turn(
                     apc.disk.flush()
                 mx.synchronize()
                 mx.clear_cache()
-                standing = apc.__dict__.get("_standing")
-                known = (
-                    apc.resident_bytes()
-                    + (_nbytes(standing[1]) if standing else 0)
-                    + runner.held_decode_bytes()
-                    + buffer_cache.restore_buffer_bytes()
-                )
-                unknown = mx.get_active_memory() - base - known
+                unknown = mx.get_active_memory() - base - known()
                 # and the other way: a cache that says it holds more than Metal does would hide a leak above
                 # (8 MiB: a buffer of the test before this one may go after ``base`` was read; a checkpoint is far larger)
                 assert apc.resident_bytes() <= mx.get_active_memory() - base + (8 << 20)
