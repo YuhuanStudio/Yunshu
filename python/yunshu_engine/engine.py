@@ -2837,7 +2837,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
                     num_audios=0,
                     max_images=len(image_paths),
                     template_extra=template_extra,
-                    frame_counts=None,
+                    frame_groups=None,
                 )
 
         prompt = await loop.run_in_executor(self._executor, render)
@@ -2874,21 +2874,21 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
             return self._non_empty_ids(list(raw_ids)), None, None
         if image_paths or audio_paths or videos:
             whole = [v for v in videos or () if isinstance(v, LoadedVideo)]
-            counts = [v.count for v in videos or () if isinstance(v, FrameGroup)]
+            groups = [v for v in videos or () if isinstance(v, FrameGroup)]
             prompt = self._apply_vlm_template_with_cache(
                 messages,
                 enable_thinking=enable_thinking,
                 num_audios=len(audio_paths),
                 max_images=len(image_paths) if image_paths else None,
                 template_extra=template_extra,
-                frame_counts=counts or None,
+                frame_groups=groups or None,
             )
             ids, pkw, salt = self._batch_runner.prepare_media(
                 prompt,
                 image_paths=image_paths,
                 audio=self._audio_arg(audio_paths) if audio_paths else None,
                 videos=[v.frames for v in whole] if whole else None,
-                video_metadata=[v.metadata for v in whole] if whole else None,
+                video_metadata=[v.processor_metadata for v in whole] if whole else None,
                 staged=staged,
             )
             return self._non_empty_ids(cast(list[int], ids.tolist())), pkw, salt

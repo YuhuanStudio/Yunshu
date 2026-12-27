@@ -30,6 +30,7 @@ from .chat_profile import template_text as chat_template_text
 from .context_budget import TemplateRefusalError
 from .request_tracker import may_keep
 from .special_tokens import neutralize_special_text
+from .video_input import FrameGroup, time_marker
 
 logger = logging.getLogger("yunshu_engine.engine")
 
@@ -296,7 +297,7 @@ class PromptMixin:
         self,
         messages: list[dict],
         max_images: int | None = None,
-        frame_counts: list[int] | None = None,
+        frame_groups: list[FrameGroup] | None = None,
     ) -> list[dict]:
         """The messages of a request with media: what ``_template_messages_clean`` hands the text path, except that
         a message with media keeps a part list with a placeholder where each medium stands (text runs joined as
@@ -317,10 +318,13 @@ class PromptMixin:
         # emit). Pre-count to derive it, then emit them at the FIRST video part (frames
         # are appended after real images, so this keeps the count exact + order sane).
         native_video = self._native_video_for(messages)
-        # frames of a video the model takes as images: one image placeholder per frame, where the video part stands
-        # (``frame_counts`` per video part in order); without counts they are deferred to the end of the message
-        in_place = iter(frame_counts or ())
-        place_frames = frame_counts is not None
+        # frames of a video the model takes as images: one image placeholder per frame, where the video part stands,
+        # each with the family's own words for when that frame was in front of it (``frame_groups`` per video part in
+        # order); without groups they are deferred to the end of the message
+        in_place = iter(frame_groups or ())
+        place_frames = frame_groups is not None
+        traits = registry.traits(self._config.get("model_type"), self.model_name)
+        pattern = traits.frame_time_pattern
         _num_img_parts = 0
         _has_video = False
         for _m in messages:
@@ -380,6 +384,26 @@ class PromptMixin:
                     parts.extend({"type": kind} for _ in range(count))
                     keep_parts = True
 
+            def place_frames_of(group: FrameGroup) -> None:
+                """One picture per frame of ``group``, each with the family's own words for when it was beside it
+                (before the picture, or after it where the family writes them there)."""
+                nonlocal keep_parts
+                times = iter(group.times)
+                for _ in range(group.count):
+                    seconds = next(times, None)
+                    mark = (
+                        {"type": "text", "text": time_marker(seconds, pattern)}
+                        if seconds is not None
+                        else None
+                    )
+                    if mark is not None and not traits.frame_time_after:
+                        flush()
+                        parts.append(mark)
+                    parts.append({"type": "image"})
+                    if mark is not None and traits.frame_time_after:
+                        parts.append(mark)
+                    keep_parts = True
+
             for part in content:
                 if isinstance(part, str):
                     part = {"type": "text", "text": part}
@@ -397,7 +421,7 @@ class PromptMixin:
                         # pixel_values_videos
                         place("video")
                     elif place_frames:
-                        place("image", next(in_place, 0))
+                        place_frames_of(next(in_place, FrameGroup(0)))
                     elif not _video_emitted:
                         # deferred to the END of this message: image_paths is [images] + [frames]
                         _emit_video_frames_here = True
@@ -891,7 +915,7 @@ class PromptMixin:
         num_audios: int = 0,
         max_images: int | None = None,
         template_extra: dict | None = None,
-        frame_counts: list[int] | None = None,
+        frame_groups: list[FrameGroup] | None = None,
     ) -> str:
         """Apply VLM processor chat template with caching.
 
@@ -913,8 +937,9 @@ class PromptMixin:
             key_parts.append(f"audios={num_audios}")
         if max_images is not None:
             key_parts.append(f"max_images={max_images}")
-        if frame_counts:
-            key_parts.append(f"frames={frame_counts}")
+        if frame_groups:
+            # the frames and when each was both shape the render, so both belong in the key
+            key_parts.append(f"frames={[(g.count, g.times) for g in frame_groups]}")
         extra = template_extra or {}
         if extra:
             key_parts.append(json.dumps(extra))
@@ -931,7 +956,7 @@ class PromptMixin:
         vlm_messages = self._build_vlm_messages(
             self._prepare_template_messages(messages),
             max_images=max_images,
-            frame_counts=frame_counts,
+            frame_groups=frame_groups,
         )
         tokenizer: Any = getattr(self, "_tokenizer", None)
         vlm_messages = self._tool_media_to_user_turn(vlm_messages)

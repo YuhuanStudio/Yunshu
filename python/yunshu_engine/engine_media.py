@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import dataclasses
 import logging
 import math
 import os
@@ -24,7 +25,12 @@ from yunshu_common.big_text import decode_base64
 from . import engagement, fallbacks, netguard, settings
 from .arch import registry
 from .paths import confine_local_media, private_media_dir
-from .video_input import FrameGroup, load_video_file
+from .video_input import (
+    FrameGroup,
+    decode_budget_bytes,
+    frame_times,
+    load_video_file,
+)
 
 logger = logging.getLogger("yunshu_engine.engine")
 
@@ -468,21 +474,25 @@ class MediaMixin:
         Frames are extracted with OpenCV at the given fps, up to max_frames.
         """
         groups = await self._video_frame_groups(messages, fps, max_frames)
-        return [f for g in groups for f in g]
+        return [f for g in groups for f in g.paths]
 
     async def _video_frame_groups(
         self, messages: list[dict], fps: float = 1.0, max_frames: int = 8
-    ) -> list[list[str]]:
-        """Frame image paths of each video part, in document order; at most ``max_frames`` frames in all (a later
-        video is cut first)."""
-        groups: list[list[str]] = []
+    ) -> list[FrameGroup]:
+        """Each video part's frames as one ``FrameGroup`` (its JPEGs and when each was), in document order; at most
+        ``max_frames`` frames in all (a later video is cut first)."""
+        groups: list[FrameGroup] = []
         room = max_frames
         for vp in await self._video_file_paths(messages):
-            frames = await self._extract_frames_from_file(
+            group = await self._extract_frames_from_file(
                 vp, fps=fps, max_frames=max_frames
             )
-            groups.append(frames[: max(room, 0)])
-            room -= len(groups[-1])
+            paths = group.paths[: max(room, 0)]
+            kept = dataclasses.replace(
+                group, paths=paths, times=group.times[: len(paths)]
+            )
+            groups.append(kept)
+            room -= len(paths)
         return groups
 
     async def _video_file_paths(self, messages: list[dict]) -> list[str]:
@@ -617,15 +627,21 @@ class MediaMixin:
                         if path is not None:
                             merged.append(path)
                     elif kind in ("video_url", "video_file"):
-                        merged.extend(next(frames, []))
+                        group = next(frames, None)
+                        merged.extend(group.paths if group is not None else ())
             image_paths[:] = merged
-            return [FrameGroup(len(g)) for g in groups]
+            return groups
         paths = await self._video_file_paths(messages)
         loop = asyncio.get_running_loop()
-        loaded = [
-            await loop.run_in_executor(None, load_video_file, self._processor, p)
-            for p in paths
-        ]
+        # The decoded-byte bound is this request's, not one clip's: three clips each taking all of it would hold
+        # three times it before the processor saw a frame (SPEC-144). Each clip gets an equal share, and a share
+        # of one frame at least, so a long clip beside short ones is the one that gives way.
+        share = max(1, decode_budget_bytes() // max(1, len(paths)))
+
+        def one(path: str):
+            return load_video_file(self._processor, path, budget_bytes=share)
+
+        loaded = [await loop.run_in_executor(None, one, p) for p in paths]
         engagement.count("video_native", len(loaded))
         return loaded
 
@@ -634,8 +650,8 @@ class MediaMixin:
         video_path: str,
         fps: float = 1.0,
         max_frames: int = 8,
-    ) -> list[str]:
-        """Extract up to `max_frames` JPEG frames, about `fps` per second, from a video file (OpenCV)."""
+    ) -> FrameGroup:
+        """Up to `max_frames` JPEG frames of one clip, about `fps` per second (OpenCV), and when each of them was."""
         tmpdir = tempfile.mkdtemp(prefix="yunshu_video_", dir=private_media_dir())
         # LEAK fix: eager-register tmpdir into _temp_files BEFORE
         # the await call so asyncio.CancelledError from a client disconnect
@@ -650,8 +666,14 @@ class MediaMixin:
                 if f.startswith("frame_") and f.endswith(".jpg")
             )
 
-        await loop.run_in_executor(
-            None, self._opencv_frames, video_path, tmpdir, fps, max_frames
+        times: tuple[float, ...] = await loop.run_in_executor(
+            None,
+            self._sampled_frames,
+            video_path,
+            tmpdir,
+            getattr(self, "_processor", None),
+            fps,
+            max_frames,
         )
         frames = _frames()
         if not frames:
@@ -664,32 +686,37 @@ class MediaMixin:
             )
         # tmpdir was already eagerly registered above; don't append it a
         # second time (was a double entry in _temp_files).
-        return frames
+        return FrameGroup(
+            count=len(frames),
+            times=times[: len(frames)],
+            paths=tuple(frames),
+        )
 
     @staticmethod
-    def _opencv_frames(
-        video_path: str, tmpdir: str, fps: float, max_frames: int
-    ) -> None:
-        """Write up to `max_frames` JPEG frames, about `fps` per second, with OpenCV."""
-        try:
-            import cv2
-        except ImportError:
-            return
-        cap = cv2.VideoCapture(video_path)
-        try:
-            src_fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
-            step = max(1, round(src_fps / fps)) if src_fps > 0 and fps > 0 else 1
-            i = written = 0
-            while written < max_frames:
-                ok, frame = cap.read()
-                if not ok:
-                    break
-                if i % step == 0:
-                    written += 1
-                    cv2.imwrite(os.path.join(tmpdir, f"frame_{written:04d}.jpg"), frame)
-                i += 1
-        finally:
-            cap.release()
+    def _sampled_frames(
+        video_path: str,
+        tmpdir: str,
+        processor: Any,
+        fps: float,
+        max_frames: int,
+    ) -> tuple[float, ...]:
+        """Write up to `max_frames` JPEG frames of one clip, **spread over its whole length**.
+
+        The reader this replaces took every ``src_fps / fps``-th frame from the START of the clip and stopped at
+        `max_frames`, so a ten-minute clip was answered from its first eight seconds and a question about minute
+        nine was answered from minute none (SPEC-144, B-420). mlx-vlm's own rule spaces its frames over the clip
+        and reports which source frames they were; the frames of a request's videos are chosen the same way as
+        the frames of a video the processor takes whole. Returns when each frame written was, in the clip.
+        """
+        import cv2
+
+        loaded = load_video_file(processor, video_path, fps=fps, max_frames=max_frames)
+        for i, frame in enumerate(loaded.frames):
+            cv2.imwrite(
+                os.path.join(tmpdir, f"frame_{i + 1:04d}.jpg"),
+                cv2.cvtColor(frame.transpose(1, 2, 0), cv2.COLOR_RGB2BGR),
+            )
+        return frame_times(loaded)
 
     async def _save_base64_file(self, data: str, ext: str = "mp4") -> str:
         """Save base64-encoded data to a temp file."""

@@ -520,7 +520,9 @@ def test_video_https_uses_guarded_download(monkeypatch, tmp_path):
 
     async def frames(path, *args, **kwargs):
         assert path == paths[0]
-        return ["frame.png"]
+        from yunshu_engine.video_input import FrameGroup
+
+        return FrameGroup(count=1, times=(2.5,), paths=("frame.png",))
 
     monkeypatch.setattr(engine_media, "_resolve_media_target", resolve)
     monkeypatch.setattr(engine_media.netguard, "download_to_file", download)
