@@ -72,4 +72,9 @@ def fixed_host(
 
     monkeypatch.setattr(memory_admission, "total_memory_bytes", lambda: total_gib * GIB)
     monkeypatch.setattr(apc_manager, "total_memory_bytes", lambda: total_gib * GIB)
+    # the prefix cache asks the machine itself before a restore (12-27: "restore was skipped for memory (headroom
+    # 1.4 GiB)" on the laptop, and a reply that was stored counted as lost)
+    monkeypatch.setattr(
+        apc_manager.APCManager, "_memory_headroom", lambda self: free_gib * GIB
+    )
     yield host

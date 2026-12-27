@@ -420,6 +420,7 @@ def test_a_held_request_asks_for_the_next_pass(tmp_path, monkeypatch):
             hard_free=lambda: None,
             estimate=lambda *a: 100,
             needs_held_release=lambda n: False,
+            kv_per_token=1,
         )
         held = SimpleNamespace(
             admit=False,
