@@ -897,7 +897,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         self._estream_arenas = None
         runner = self._batch_runner
         if runner is not None:
-            runner.close()
+            await self._stop_step("closing the batch runner", runner.close)
         self._hooks = None
         self._model = None
         self._tokenizer = None
@@ -925,7 +925,7 @@ class Engine(LoadMixin, MediaMixin, StatsMixin, PromptMixin, GenerateMixin):
         from .mlx_executor import sync_and_clear_cache
 
         # the pooled K/V buffers of a finished reply have nothing left to serve (tens of MiB to GiB, held until the
-        # next idle trim); standing reply caches are their conversations' and stay
+        # next idle trim); this model's standing reply was released at close
         await self._stop_step("dropping the restore buffers", release_pool)
         await self._stop_step("clearing the cache", sync_and_clear_cache)
 

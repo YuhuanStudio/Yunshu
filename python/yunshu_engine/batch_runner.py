@@ -2435,6 +2435,27 @@ class BatchRunner(SliceHost):
             total += n or int(getattr(c, "nbytes", 0) or 0)
         return total
 
+    def retained_reply_bytes(self) -> int:
+        """The one reply held before or after its idle store, available to memory admission.
+
+        Standing arrays already exist: they are reclaimable, but owe no handover
+        copy. Keep that distinction from ``held_decode_bytes`` / ``handover_bytes``.
+        """
+        from .round_driver.contracts import cache_buffers
+
+        standing = getattr(getattr(self, "apc_manager", None), "_standing", None)
+        if standing is None:
+            return self.held_decode_bytes()
+        pending = self.__dict__.get("_decode_pending")
+        caches = list(standing[1]) + ([] if pending is None else list(pending[2]))
+        seen: set[int] = set()
+        total = 0
+        for a in cache_buffers(caches):
+            if id(a) not in seen:
+                seen.add(id(a))
+                total += int(a.nbytes)
+        return total
+
     def reclaim_judged(self, reclaim: Callable[[int], int], want: int) -> int:
         """A cache shed asked for from outside the runner, under the same judgment as its own pressure path
         (``_judge_last_shed``): after a shed that freed nothing the cache is left alone for a while."""
@@ -2477,7 +2498,7 @@ class BatchRunner(SliceHost):
         self.ledger.register_yieldable(owner, self.background_bytes)
 
     def close(self) -> None:
-        """The engine is unloading: stop the idle timers (each holds this runner, hence the model) and drop the held reply cache."""
+        """On the MLX thread: stop idle timers and drop held/standing reply caches and their ledger registrations."""
         self._stopping = True  # a request that arrives from here on is told to retry, not handed to no driver
         if (stop := self.__dict__.get("_pressure_stop")) is not None:
             stop.set()
@@ -2508,6 +2529,7 @@ class BatchRunner(SliceHost):
             gate.apc_resident = lambda: 0
         apc = self.apc_manager
         if apc is not None:
+            apc.__dict__.pop("_standing", None)
             apc.reserve_policy = None
         self.memory_gate = None
         self.apc_manager = None
@@ -2535,7 +2557,10 @@ class BatchRunner(SliceHost):
         ):
             self._flush_decode_cache()
             return 0
-        freed = self.held_decode_bytes()
+        freed = self.retained_reply_bytes()
+        manager = getattr(self, "apc_manager", None)
+        if manager is not None:
+            manager.__dict__.pop("_standing", None)
         pending = self.__dict__.pop("_decode_pending", None)
         if pending is not None:
             import gc
@@ -2607,6 +2632,16 @@ class BatchRunner(SliceHost):
                 else _standing_plan(caches)
             )
             owned = plan == "copy"
+            if stand and owned:
+                # The owned store allocates no snapshot; its one owed copy will
+                # stand with spare rows. Reserve that growth while other hosts
+                # can still ask the ledger for room during the idle store.
+                self._decode_store_bytes += sum(
+                    int(a.nbytes) * STANDING_ROOM // max(1, a.shape[-2])
+                    for c in caches
+                    for a in (getattr(c, "keys", None), getattr(c, "values", None))
+                    if a is not None
+                )
             with background_row(POLICY.is_background(getattr(job, "priority", 0))):
                 stored = self._store_decode_cache(
                     group,
@@ -2956,9 +2991,9 @@ class BatchRunner(SliceHost):
         skipped store does not make (the adoption is billed on top by ``_bill_adoption``)."""
         need = gate.estimate(len(job.ids), job.max_tokens)
         if getattr(job, "reference_only", False):
-            need += self._reference_pad_bytes(job, gate) - gate.flush_bytes(
-                len(job.ids)
-            )
+            need += self._reference_pad_bytes(job, gate)
+            if not job.__dict__.get("_reference_tip_only"):
+                need -= gate.flush_bytes(len(job.ids))
         elif getattr(job, "flush_off", False):
             need -= gate.flush_bytes(len(job.ids))
         return cast(int, need)
@@ -3017,27 +3052,49 @@ class BatchRunner(SliceHost):
                 own = BatchRunner._ticket_held_bytes(job, gate)
             committed = BatchRunner._promised_bytes(self, running, job)
             busy = BatchRunner._any_active(self, running, job)
-            ref_min = float(settings.get("YUNSHU_APC_REFERENCE_MIN_GB")) * (1 << 30)
+            from .apc_reference import TIP_REFERENCE_MIN_BYTES, wants_reference
+            from .round_driver.driver import REFERENCE_HEADROOM_TOKENS
+
+            driver = getattr(self, "driver", None)
+            reference = wants_reference(
+                len(job.ids) * gate.kv_per_token,
+                (len(job.ids) + REFERENCE_HEADROOM_TOKENS) * gate.kv_per_token,
+                getattr(getattr(self, "apc_manager", None), "memory_max_bytes", None),
+                tip=(
+                    getattr(driver, "reference_tip_supported", lambda: False)()
+                    and len(job.ids) * getattr(gate, "buffer_kv_per_token", 0)
+                    >= TIP_REFERENCE_MIN_BYTES
+                ),
+            )
             if (
-                ref_min > 0
+                reference
                 and getattr(job, "cache_store", False)
                 and not getattr(job, "reference_only", False)
                 and gate.flush_per_token
-                and len(job.ids) * gate.kv_per_token >= ref_min
                 and getattr(
                     getattr(self, "driver", None), "reference_supported", lambda: False
                 )()
             ):
-                # the final checkpoint of a prompt this long is a reference checkpoint (the row's own buffers move into the prefix cache:
-                # nothing is copied), so the flush copy is not part of what this request will need
+                # The automatic smaller tip is only a candidate: measured bytes per
+                # token include the indexer and recurrent state, whereas capture's
+                # cutoff counts K/V alone. Keep its flush reservation if the actual
+                # capture declines it. The large-reference discount is unchanged.
+                job.__dict__["_reference_tip_only"] = len(
+                    job.ids
+                ) * gate.kv_per_token < float(
+                    settings.get("YUNSHU_APC_REFERENCE_MIN_GB")
+                ) * (1 << 30)
                 job.reference_only = True
                 job.mem_est = BatchRunner._estimate_job(self, job, gate) - getattr(
                     job, "adopt_saved", 0
                 )
                 logger.info(
-                    "Memory admission: %d-token prompt admitted at %.2f GiB (its final checkpoint is a reference: no flush copy)",
+                    "Memory admission: %d-token prompt admitted at %.2f GiB (%s)",
                     len(job.ids),
                     job.mem_est / (1 << 30),
+                    "conversation tip candidate: flush copy still reserved"
+                    if job.__dict__["_reference_tip_only"]
+                    else "its final checkpoint is a reference: no flush copy",
                 )
             if (
                 getattr(job, "cache_store", False)
@@ -4636,27 +4693,17 @@ def _stage_standing(group: Any, job: Any, caches: list, *, copy: bool = False) -
     place: no restore copy (40 ms of a 33K follow-up's 51 ms lookup, 2026-11-12), while the stored
     checkpoint still serves a retry or a branch. Memory as before: the reply's buffers held standing
     went to the restore pool; with ``copy`` the store kept them and this copy is the one the store
-    used to make. False (the caller pools uncopied buffers) when the pool would not keep them."""
+    used to make. This is the one reply slot already held by the runner, regardless of the allocator
+    pool's limit. The next reply, memory pressure or idle trim releases it. Once staged its allocated
+    arrays are live memory, with no outstanding handover allocation to bill again."""
     coordinator = getattr(group.gen, "apc", None)
     offer = getattr(coordinator, "offer_standing", None)
     if offer is None:
         return False
-    from .kernels.buffer_cache import pool_accepts
-
     held = {n for n in (_held_rows(c) for c in caches) if n is not None}
     if len(held) != 1:
         return False
     n = next(iter(held))
-    size = sum(
-        int(a.nbytes)
-        for c in caches
-        for a in (getattr(c, "keys", None), getattr(c, "values", None))
-        if a is not None and not isinstance(a, tuple)
-    )
-    if copy:
-        size = size * (n + STANDING_ROOM) // max(1, n)
-    if not pool_accepts(size):
-        return False
     # "own": plain single-row caches the APC copied: they stand as they are (a row snapshot would
     # view them cut to their rows and drop the room)
     rows = _standing_copy(caches, n) if copy else list(caches)

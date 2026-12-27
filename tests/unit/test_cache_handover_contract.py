@@ -409,7 +409,9 @@ def _standing(env, caches, spare):
     env.occupy_writer()
     owned = plan == "copy"
     limit = buffer_cache._STATE["limit"]
-    buffer_cache._STATE["limit"] = 1 << 30
+    buffer_cache._STATE["limit"] = (
+        0  # the one standing reply is independent of the allocator pool
+    )
     try:
         assert br.BatchRunner._store_decode_cache(
             group, job, caches=caches, salt=0, owned=owned

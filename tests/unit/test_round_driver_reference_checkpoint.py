@@ -194,8 +194,8 @@ def test_the_end_mode_publish_pads_to_the_next_turn_headroom(caplog):
     assert f"{REFERENCE_HEADROOM_TOKENS} tokens of next-turn headroom" in caplog.text
 
 
-def test_the_join_mode_publish_keeps_the_shape():
-    """Join mode publishes at the join — the first-token critical path — and is not padded."""
+def test_the_join_mode_publish_carries_next_turn_room():
+    """The deferred join runs after first-token delivery and can pad the freed prefill buffers."""
     from yunshu_engine.round_driver.driver import (
         REFERENCE_HEADROOM_TOKENS,
         RoundDriver,
@@ -206,8 +206,8 @@ def test_the_join_mode_publish_keeps_the_shape():
     caches = [_kv_cell(10)]
     RoundDriver._republish_reference(None, row, caches)
     _ids, cache, _salt = apc.stored
-    assert cache[0].keys.shape[-2] == 10  # no pad
-    assert cache[0].keys.shape[-2] != 10 + REFERENCE_HEADROOM_TOKENS
+    assert cache[0].keys.shape[-2] == 6 + REFERENCE_HEADROOM_TOKENS
+    assert cache[0].values.shape[-2] == cache[0].keys.shape[-2]
 
 
 def test_int8_cells_publish_without_headroom():

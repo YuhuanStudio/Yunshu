@@ -5422,6 +5422,9 @@ class YunshuAPCManager(APCManager):
 
     def close(self) -> None:
         """Write what is still resident so the cache survives a restart."""
+        # The engine calls close on the MLX thread. A rooted manager must not
+        # retain a conversation's standing arrays after its runner unregisters.
+        self.__dict__.pop("_standing", None)
         prefetcher = self.__dict__.get("_prefetcher")
         if prefetcher is not None:
             prefetcher.shutdown()
@@ -6035,6 +6038,10 @@ class YunshuAPCManager(APCManager):
         before. Bounded at a quarter of the machine (``_MAX_SHARE``), like the auto budget.
         Once raised it stays: entries are bounded by LRU and headroom, and a ceiling that
         dropped again would evict the very checkpoints this keeps."""
+        from . import settings
+
+        if settings.get("YUNSHU_APC_MEMORY_GB") is not None:
+            return  # the user's fixed budget also holds when the SSD is unavailable
         need = (
             size
             + self.memory_reserve_bytes
