@@ -641,6 +641,7 @@ class DFlashBatch(DecodeSet):
             keyed=r.keyed,
             committed=r.generated + count_g,
             penalty=r.penalty,
+            uncommitted=(mx.take(w.tokens.reshape(-1), path_g), count_g),
         )
         prepared = tree_verify.prepare_tree_commit(res, path_g, count_g)
         mx.async_eval(

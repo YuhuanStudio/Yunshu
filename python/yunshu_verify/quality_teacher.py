@@ -30,17 +30,17 @@ def shards(suite: str) -> int:
 
 
 def root(ctx: Ctx, suite: str) -> Path:
-    from kldcap import qask, qplan
+    from kldcap import qask, qidentity, qplan
 
     from . import quality
 
     key: list = [ctx.ident, refcache.runtime_id(None)]
     if suite == "short":
-        key += [qask.sha()]
+        key += [qask.sha(teacher=True)]
     elif suite == "texts":
         from kldcap import qlong
 
-        key += [qlong.sha(), shards(suite)]
+        key += [qlong.sha(teacher=True), shards(suite)]
     else:  # what of the plan it reads; the paths of the arms may change without a new teacher
         used = (qplan.canonical, qplan.reference_requests, qplan.shard)
         key += [ctx.corpus_sha, *map(inspect.getsource, used), shards(suite)]
@@ -49,7 +49,12 @@ def root(ctx: Ctx, suite: str) -> Path:
     h = hashlib.sha256(json.dumps(key).encode())
     for f in (source, source.with_name("capture.py"), source.with_name("exactgdn.py")):
         h.update(f.read_bytes())
-    return quality.ROOT / f"teacher-{suite}-{h.hexdigest()[:16]}"
+    suffix = ""
+    if suite == "main":
+        plan = qidentity.sha("main", teacher=True)
+        if plan != qidentity.baseline()["legacy"]["main_change"]:
+            suffix = f".plan-{plan}"
+    return quality.ROOT / f"teacher-{suite}-{h.hexdigest()[:16]}{suffix}"
 
 
 def needs_gb(model: Path, longest: bool = False) -> float:

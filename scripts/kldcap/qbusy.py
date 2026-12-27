@@ -14,7 +14,7 @@ import numpy as np
 
 from . import qask, qplan
 
-HOOKS = 1  # raise it when ``qhooks.py`` or ``qrun.py`` ask or count for this server in another way
+HOOKS = 1  # legacy marker; qidentity now fingerprints the capture dependencies
 SERVER = "I"
 GROUPS = ("shortbusy", "shortafter")
 RECORDED = {"shortbusy": ("short_busy_decode",), "shortafter": ("short_after_decode",)}
@@ -34,10 +34,10 @@ SETTINGS = {
 }
 
 
-def sha() -> str:
-    h = hashlib.sha256(qask.sha().encode())
-    h.update(Path(__file__).read_bytes())
-    return h.hexdigest()[:12]
+def sha(*, teacher: bool = False) -> str:
+    from . import qidentity
+
+    return qidentity.sha("busy", teacher=teacher)
 
 
 def beside(short: Path) -> Path:

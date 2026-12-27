@@ -339,21 +339,17 @@ def test_paths_whose_rows_join_at_random_steps_have_a_wider_error():
 def test_what_changes_a_capture_changes_its_directory(tmp_path, monkeypatch):
     """H75 G4. The settings, the drafts, the clients that leave and the widths lie in the hashed sources; how it is judged does not."""
     before = qask.sha()
-    for module in (qask, qplan):
-        changed = tmp_path / Path(module.__file__).name
-        changed.write_text(Path(module.__file__).read_text() + "\n# another method\n")
-        with monkeypatch.context() as m:
-            m.setattr(module, "__file__", str(changed))
-            assert qask.sha() != before
-    assert qask.sha() == before
+    from tests.support.quality_identity_support import edit, sources
+
+    where = sources(tmp_path, monkeypatch)
+    edit(where, "qask", "build")
+    assert qask.sha() != before
     assert {"H", "G"} <= set(qask.SETTINGS) and qbusy.CUT and qplan.SPEC_WIDTHS
-    # a change of the busy server repeats neither the other servers nor the teacher
-    changed = tmp_path / "qbusy.py"
-    changed.write_text(Path(qbusy.__file__).read_text() + "\n# another method\n")
+    # A change of the busy server repeats neither the short servers nor teacher.
+    before = qask.sha()
     busy = qbusy.sha()
-    with monkeypatch.context() as m:
-        m.setattr(qbusy, "__file__", str(changed))
-        assert qbusy.sha() != busy and qask.sha() == before
+    edit(where, "qbusy", "build")
+    assert qbusy.sha() != busy and qask.sha() == before
     from kldcap import qrun
 
     source = Path(qrun.__file__).read_text()

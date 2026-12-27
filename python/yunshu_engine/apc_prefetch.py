@@ -131,7 +131,13 @@ class ReadProgress:
             self.samples.popleft()
 
     def worth_waiting(
-        self, now: float, compute_s: float, *, requested: float | None = None
+        self,
+        now: float,
+        compute_s: float,
+        *,
+        requested: float | None = None,
+        queued_bytes: int = 0,
+        disk_rate: float | None = None,
     ) -> bool:
         """Bound all waiting, including the queue, by saved prefill plus three seconds.
 
@@ -145,6 +151,13 @@ class ReadProgress:
         asked = self.requested if requested is None else requested
         if asked is not None and now - asked >= max(0.0, compute_s) + 3.0:
             return False
+        if disk_rate is not None and queued_bytes:
+            waited = max(0.0, now - asked) if asked is not None else 0.0
+            if (
+                waited + (queued_bytes + self.total - self.delivered) / disk_rate
+                >= compute_s
+            ):
+                return False
         if self.started is None:
             return True
         gap = now - (self.last_delivery or self.started)
@@ -227,6 +240,7 @@ class DiskPrefetcher:
         self._lock = threading.Lock()
         self._jobs: dict[tuple, tuple[concurrent.futures.Future, float]] = {}
         self._progress: dict[tuple, ReadProgress] = {}
+        self._disk_progress = ReadProgress(0)
         self._ttl = ttl
         self._closed = False
         self.started = 0
@@ -261,8 +275,32 @@ class DiskPrefetcher:
                 if not fut.done() and not state.cancel.is_set():
                     if owner is not None:
                         state.users.add(id(owner))
+                    ahead = 0
+                    for k, prior in self._progress.items():
+                        if k == key:
+                            break
+                        if not prior.cancel.is_set() and not self._jobs[k][0].done():
+                            ahead += max(0, prior.total - prior.delivered)
+                    disk = self._disk_progress
+                    rate = None
+                    if (
+                        compute_s is not None
+                        and disk.started is not None
+                        and disk.samples
+                        and disk.last_delivery
+                        and now - disk.last_delivery <= PROGRESS_GAP_S
+                        and now - disk.started
+                        >= max(PAUSE_MIN_S, PAUSE_GAIN_SHARE * compute_s)
+                    ):
+                        stamp, count = disk.samples[0]
+                        measured = (disk.delivered - count) / max(now - stamp, 1e-6)
+                        rate = measured if measured > 0 else None
                     if compute_s is not None and not state.worth_waiting(
-                        now, compute_s, requested=requested
+                        now,
+                        compute_s,
+                        requested=requested,
+                        queued_bytes=ahead,
+                        disk_rate=rate,
                     ):
                         logger.info(
                             "APC prefetch bypass: %.0f/%.0f MiB delivered in %.1f s; "
@@ -319,7 +357,9 @@ class DiskPrefetcher:
         def delivered(n):
             if state is not None:
                 with self._lock:
-                    state.deliver(n, time.perf_counter())
+                    now = time.perf_counter()
+                    state.deliver(n, now)
+                    self._disk_progress.deliver(n, now)
 
         def read(path):
             if state is not None and state.cancel.is_set():

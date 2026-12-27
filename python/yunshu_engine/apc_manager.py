@@ -4946,16 +4946,12 @@ class YunshuAPCManager(APCManager):
         if n == 0 or key in protected:
             return False
         last, mid = int(ids[n - 1]), int(ids[n // 2])
-        head = _compact(ids)
-        longer: dict = {}
+        candidates: dict = {}
 
         def offer(k, other, extra) -> None:
-            if extra != extra_hash or len(other) <= n:
-                return
-            if int(other[n - 1]) != last or int(other[n // 2]) != mid:
-                return
-            if np.array_equal(_compact(other[:n]), head):
-                longer[k] = other
+            if extra == extra_hash and len(other) > n:
+                if int(other[n - 1]) == last and int(other[n // 2]) == mid:
+                    candidates[k] = other
 
         with self.lock:
             for k, e in self._exact_cache.items():
@@ -4973,22 +4969,37 @@ class YunshuAPCManager(APCManager):
         ):
             if meta is not None and k in stored:
                 offer(k, meta[0], meta[1])
-        if not longer:
+        if not candidates:
             return False
+        head = _compact(ids)
         if _upstream_apc._dense_checkpoint_trimmable(entry.prompt_cache, n):
-            return True
+            return any(
+                np.array_equal(_compact(other[:n]), head)
+                for other in candidates.values()
+            )
 
-        def length(k) -> int:
-            return n if k == key else len(longer[k])
-
-        for cover in longer.values():
-            inside = [
-                k
-                for k, other in longer.items()
-                if len(other) < len(cover)
-                and np.array_equal(_compact(cover[: len(other)]), _compact(other))
+        # A non-cuttable entry is dropped exactly when an UNPROTECTED longer
+        # prefix lies inside a still longer cover. Find that witness first: the
+        # old implementation compared the prompt with every checkpoint, then
+        # compared every pair (even protected ones). Eviction callers already
+        # hold self.lock, so merely moving the scan outside its local with is
+        # not enough. A growing conversation now needs two prefix comparisons,
+        # independent of its checkpoint count; an all-protected set needs none.
+        for k, inside in sorted(candidates.items(), key=lambda item: len(item[1])):
+            if k in protected:
+                continue
+            size = len(inside)
+            covers = [
+                other
+                for other in candidates.values()
+                if len(other) > size
+                and int(other[size - 1]) == int(inside[size - 1])
+                and int(other[size // 2]) == int(inside[size // 2])
             ]
-            if key in superseded_prefixes([key, *inside], length, protected)[0]:
+            if not covers or not np.array_equal(_compact(inside[:n]), head):
+                continue
+            prefix = _compact(inside)
+            if any(np.array_equal(_compact(other[:size]), prefix) for other in covers):
                 return True
         return False
 
