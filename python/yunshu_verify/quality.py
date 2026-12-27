@@ -737,9 +737,9 @@ def refuse_dependency_mismatch(*specs) -> None:
 
 
 def run(a) -> int:
+    qjudge, qplan, qrule = _modules()  # puts scripts/ on the path
     from kldcap import qswitches
 
-    qjudge, qplan, qrule = _modules()
     model = model_dir(a.model)
     why = abkld.applicable(str(model), True)
     if why:

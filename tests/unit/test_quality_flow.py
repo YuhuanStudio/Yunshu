@@ -1142,3 +1142,29 @@ def test_a_declared_secret_is_not_written_to_the_verdict(tmp_path, monkeypatch, 
         qswitches.salt(quality.ROOT),
     )
     assert env["YUNSHU_DEFAULT_MAX_TOKENS"] == "123"
+
+
+def test_the_command_finds_its_capture_modules_from_a_bare_path(tmp_path):
+    """12-27: ``run`` imported kldcap before scripts/ was on the path; only the test session had it there."""
+    import os
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; from types import SimpleNamespace; from yunshu_verify import quality\n"
+        "class Reached(Exception): pass\n"
+        "def stop(name): raise Reached\n"
+        "quality.model_dir = stop\n"
+        "assert not any(p.endswith('scripts') for p in sys.path)\n"
+        "try: quality.run(SimpleNamespace(model='m'))\n"
+        "except Reached: print('reached')\n"
+    )
+    root = Path(__file__).resolve().parents[2]
+    got = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env={**os.environ, "PYTHONPATH": str(root / "python"), "HOME": str(tmp_path)},
+    )
+    assert got.stdout.strip() == "reached", got.stderr[-600:]
