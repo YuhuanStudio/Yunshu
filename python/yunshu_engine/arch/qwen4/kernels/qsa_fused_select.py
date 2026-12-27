@@ -201,7 +201,10 @@ def select_blocks(
     ``[B, heads, T, blocks]``; ``complete`` is the per-row complete-block count ``[B, T]``."""
     batch, heads, rows, blocks = (int(n) for n in raw.shape)
     _C_QSA_SELECT_CALLS[0] += 1
-    engagement.bump(f"qsa.select.heads.{heads}")
+    head_cell = _CELLS.get(heads)
+    if head_cell is None:
+        head_cell = _CELLS[heads] = engagement.cheap(f"qsa.select.heads.{heads}")
+    head_cell[0] += 1
     if _C_QSA_SELECT_CALLS[0] == 1:
         logger.info(
             "QSA indexer block selection runs as one kernel after the score matmul (indexer heads=%d)",
@@ -719,6 +722,7 @@ _C_QSA_PLANNED_DENSE_ROWS = engagement.cheap("qsa.planned.dense_rows")
 _C_QSA_PLANNED_FALLBACK = engagement.cheap("qsa.planned.fallback")
 _C_QSA_PLANNED_ROWS = engagement.cheap("qsa.planned.rows")
 _C_QSA_SELECT_CALLS = engagement.cheap("qsa.select.calls")
+_CELLS: dict[int, list[int]] = {}  # per-head-count cells, created on first use
 
 _PATCHES = PatchSet()
 

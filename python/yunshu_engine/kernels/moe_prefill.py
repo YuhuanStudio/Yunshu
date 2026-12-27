@@ -25,7 +25,7 @@ from typing import Any
 import mlx.core as mx
 from mlx_vlm.models.linear import DECODE_BLOCK_SIZE
 
-from yunshu_engine import engagement, module_cache
+from yunshu_engine import engagement, fallbacks, module_cache
 from yunshu_engine.blocks.owned import base_class
 from yunshu_engine.kernels import moe_grouped_gemm as grouped
 
@@ -132,9 +132,17 @@ def route_floor(num_experts: int) -> int:
     return max(MIN_ROUTES, ROUTES_PER_EXPERT * num_experts)
 
 
+_CELLS: dict[str, list[int]] = {}  # per-reason cells, created on first use
+
+
 def note_decline(reason: str) -> None:
     """Count a declined span (the unlocked counter ``kernels.select`` uses for the same purpose)."""
-    engagement.cheap(f"moe_prefill_grouped.declined.{reason}")[0] += 1
+    cell = _CELLS.get(reason)
+    if cell is None:
+        cell = _CELLS[reason] = engagement.cheap(
+            f"moe_prefill_grouped.declined.{reason}"
+        )
+    cell[0] += 1
 
 
 def layout_reason(mlp: Any) -> str | None:
@@ -355,6 +363,9 @@ def certify_model(language_model: Any) -> dict[str, Any]:
             passed += 1
         else:
             refused[reason] = refused.get(reason, 0) + 1
+            fallbacks.record(
+                "moe_prefill_grouped_refused", f"{type(mlp).__name__}: {reason}"
+            )
             engagement.count(f"moe_prefill_grouped.refused.{reason}")
     seconds = round(time.perf_counter() - t0, 3)
     return {"certified": passed, "refused": refused, "seconds": seconds}

@@ -42,6 +42,7 @@ _SIGNATURES: dict[type, Any] = {}
 _CAP = "_yunshu_row_cap"  # on the layer (``module_cache``)
 STATS = {"calls": 0, "rows": 0, "stock": 0, "declined": 0}
 _cell: Any = None
+_CELLS: dict[str, list[int]] = {}  # per-reason cells, created on first use
 _SUSPENDED = {"depth": 0}
 
 
@@ -166,7 +167,10 @@ def _decline(reason: str) -> str:
     STATS["declined"] += 1
     from .. import engagement, fallbacks
 
-    engagement.cheap(f"layer_rows_declined_{reason}")[0] += 1
+    cell = _CELLS.get(reason)
+    if cell is None:
+        cell = _CELLS[reason] = engagement.cheap(f"layer_rows_declined_{reason}")
+    cell[0] += 1
     fallbacks.record(
         f"layer_rows_{reason}",
         lambda: f"decoder layer not stacked across rows: {reason}",

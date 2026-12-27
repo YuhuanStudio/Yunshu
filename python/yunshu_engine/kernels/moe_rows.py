@@ -48,6 +48,8 @@ STATS = {
     "fallback": 0,
 }
 _cell = None  # engagement cell, created on first use
+_layer_moe_cell = None  # engagement cell for "layer_rows_moe", created on first use
+_CELLS: dict[str, list[int]] = {}  # per-reason cells, created on first use
 
 
 def switch_of(module: Any) -> Any:
@@ -216,7 +218,10 @@ def _count_decline(reason: str) -> None:
     STATS["declined"] += 1
     from .. import engagement, fallbacks
 
-    engagement.cheap(f"moe_rows_declined_{reason}")[0] += 1
+    cell = _CELLS.get(reason)
+    if cell is None:
+        cell = _CELLS[reason] = engagement.cheap(f"moe_rows_declined_{reason}")
+    cell[0] += 1
     fallbacks.record(
         f"moe_rows_{reason}",
         lambda: f"sparse-MoE call not stacked across rows: {reason}",
@@ -302,6 +307,7 @@ class _ParkMixin:
         return super().__call__(module, *args, **kwargs)  # type: ignore[misc]
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        global _layer_moe_cell
         from . import row_lockstep
 
         got = row_lockstep.intercept_module(self, args, kwargs)
@@ -312,9 +318,11 @@ class _ParkMixin:
             _ACTIVE["rows"] = (
                 rows  # inside a stacked decoder-layer call (layer_rows): the rows are already on the batch axis
             )
-            from .. import engagement
+            if _layer_moe_cell is None:
+                from .. import engagement
 
-            engagement.cheap("layer_rows_moe")[0] += (
+                _layer_moe_cell = engagement.cheap("layer_rows_moe")
+            _layer_moe_cell[0] += (
                 1  # one sparse-MoE block run batched inside a stacked layer
             )
             try:

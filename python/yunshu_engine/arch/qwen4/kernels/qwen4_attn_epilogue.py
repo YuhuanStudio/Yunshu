@@ -26,6 +26,7 @@ from yunshu_engine.kernels import gdn_flavor, install_registry
 from yunshu_engine.kernels.patching import PatchSet
 
 _C_ATTN_CHAIN_EPILOGUE = engagement.cheap("attn_chain.epilogue")
+_CELLS: dict[str, list[int]] = {}  # per-branch cells, created on first use
 
 _PATCHES = PatchSet()
 
@@ -117,8 +118,12 @@ def gated(output: mx.array, q_proj: mx.array, attention: Any, branch: str) -> mx
     before = _C_ATTN_CHAIN_EPILOGUE[0]
     result = attn_chain.gated_output(output, ref)
     if _C_ATTN_CHAIN_EPILOGUE[0] > before:
-        engagement.bump(f"qsa.epilogue.{branch}")
-        if engagement.value(f"qsa.epilogue.{branch}") == 1:
+        branch_cell = _CELLS.get(branch)
+        if branch_cell is None:
+            branch_cell = _CELLS[branch] = engagement.cheap(f"qsa.epilogue.{branch}")
+        branch_cell[0] += 1
+        # first fuse for this branch; a reset() in a test does not re-log
+        if branch_cell[0] == 1:
             logger.info(
                 "Qwen4 attention epilogue fused (%s attention: transpose + sigmoid gate, one launch)",
                 branch,

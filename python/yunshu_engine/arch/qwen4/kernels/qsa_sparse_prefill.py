@@ -23,6 +23,7 @@ import mlx.core as mx
 from yunshu_engine import engagement
 from yunshu_engine.kernels import gpu_probe
 
+_CELLS: dict[int, list[int]] = {}  # per-head-count cells, created on first use
 _C_QSA_SPARSE_PREFILL_ENGAGED = engagement.cheap("qsa.sparse_prefill.engaged")
 _C_QSA_SPARSE_PREFILL_FALLBACK = engagement.cheap("qsa.sparse_prefill.fallback")
 _C_QSA_SPARSE_PREFILL_SEGMENTED = engagement.cheap("qsa.sparse_prefill.segmented")
@@ -425,7 +426,13 @@ def install() -> bool:
                     queries.shape[2],
                 )
             _C_QSA_SPARSE_PREFILL_ENGAGED[0] += 1
-            engagement.bump(f"qsa.sparse_prefill.engaged_h{int(queries.shape[1])}")
+            heads = int(queries.shape[1])
+            head_cell = _CELLS.get(heads)
+            if head_cell is None:
+                head_cell = _CELLS[heads] = engagement.cheap(
+                    f"qsa.sparse_prefill.engaged_h{heads}"
+                )
+            head_cell[0] += 1
             return attend(
                 queries, keys, values, block_indices, query_ends, float(kw["scale"])
             )

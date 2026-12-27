@@ -246,6 +246,9 @@ def _models(
                 # drafting mode now, and whether it was measured here (spec_calibrate)
                 state = getattr(e.engine, "spec_state", None)
                 rows[-1]["speculative"] = state() if callable(state) else None
+                # B-362: which fast paths this model carries, in words (the status route)
+                paths = getattr(e.engine, "path_state", None)
+                rows[-1]["paths"] = paths() if callable(paths) else None
                 # why its next first token may be slow: {at, by, bytes_at_most}
                 rows[-1]["memory_taken"] = manager.taken_from(e)
                 # an agent runs its tools: this idle model is unloaded last for so long yet
@@ -287,6 +290,9 @@ def _models(
             rows[-1]["fish_audio_notice"] = fish_audio_notice(path) if path else None
             rows[-1]["memory"] = _model_memory(engine, None)
             rows[-1]["activity"] = _activity_by_model(active, rows[-1]["kind"], mid)
+            # B-362: which fast paths this model carries, in words (the status route)
+            pstate = getattr(engine, "path_state", None)
+            rows[-1]["paths"] = pstate() if callable(pstate) else None
     return rows
 
 

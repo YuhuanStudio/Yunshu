@@ -334,6 +334,8 @@ def build_batch_runner(eng: Any, model_path: str):
     eng._split_prefill = bool(getattr(hooks, "split_label", None))
     hooks.release()
     eng._prefix_invariant_dispatch = bool(kernels and kernels.get("invariant"))
+    # B-362: the status route reads this per loaded model (which fast paths it carries, in words).
+    eng._serving_paths = serving_kernels.describe(kernels, block)
     # After the kernels: the identity names the prefill matmul they installed.
     eng._apc_prefill_stride = apc_prefill_stride(
         spec_family,
