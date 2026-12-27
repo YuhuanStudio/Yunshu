@@ -43,6 +43,7 @@ from yunshu_engine import engagement
 from yunshu_engine.kernels import select
 
 _C_QSA_SCORE_SLOTS_CALLS = engagement.cheap("qsa.score_slots.calls")
+_CELLS: dict[int, list[int]] = {}  # per-slot-count cells, created on first use
 
 logger = logging.getLogger(__name__)
 
@@ -225,7 +226,10 @@ def score_slots(queries: mx.array, banks: list, nbs: list) -> mx.array | None:
         )  # the sheet is as wide as the largest bank; every bank fits
 
     _C_QSA_SCORE_SLOTS_CALLS[0] += 1
-    engagement.bump(f"qsa.score_slots.slots.{c}")
+    slot_cell = _CELLS.get(c)
+    if slot_cell is None:
+        slot_cell = _CELLS[c] = engagement.cheap(f"qsa.score_slots.slots.{c}")
+    slot_cell[0] += 1
     if _C_QSA_SCORE_SLOTS_CALLS[0] == 1:
         logger.info(
             "QSA decode block scoring runs as one per-slot kernel (slots<=%d, bf16 banks in place)",

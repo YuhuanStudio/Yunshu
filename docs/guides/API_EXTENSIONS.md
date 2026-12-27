@@ -213,6 +213,14 @@ that prefilled a few hundred tokens after a restore is excluded, because its pre
 With the admin scope the reply also has `optimizations` (how often each faster path ran) and `fallbacks` (how often
 a step down to a slower one happened, by kind); a key without it sees both empty.
 
+Each loaded model row carries `paths`: the fast paths installed on *that* model, so an operator can read which kernel
+stack a model runs without guessing from its name. `installed` is a list of `{path, what}` — the internal kernel name
+(`nax_prefill`, `split_prefill`, `invariant`, …) beside one line of user words — and `block` is the MTP block size when
+speculative decoding is on. This is the inventory of what the model *can* run, fixed at load; how often each path
+actually ran is the process-wide `optimizations` above, and a step down to a slower one is in `fallbacks` (both admin
+only). The inventory is configuration, not machine state, so a key without the admin scope sees it too: the `models`
+rows are identical for every key. `paths` is null for a model that installed no kernels of its own.
+
 ### Whose request a logged row was
 
 `GET /v1/yunshu/requests/history` (metadata-only pages over the opt-in serve log) gives every row an
