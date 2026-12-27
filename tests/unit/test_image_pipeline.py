@@ -1,6 +1,7 @@
 """Tests for image pipeline registry — multi-model diffusion support."""
 
 import json
+import logging
 import os
 import tempfile
 
@@ -183,6 +184,83 @@ class TestCreatePipeline:
         assert isinstance(pipeline, ImageGenEngine)
 
 
+#: a fake model that reports no bit width at all (an older mflux, or a family that does not store it)
+_NO_BITS = object()
+
+
+def _load_with_fake_mflux(tmp_path, *, engine: str, quantize, bits):
+    """One picture engine's ``_load_sync`` against a fake mflux whose model reports ``bits``; returns its log
+    records. The gates venv has no mflux — the real load is measured through gpuq (``rsi/READY-S145.md``) — so what
+    a CPU test can prove is the wiring and the words: which number the engine says runs."""
+    import sys
+    import types
+
+    class FakeModel:
+        def parameters(self):
+            return []
+
+    if bits is not _NO_BITS:
+        FakeModel.bits = bits
+
+    if engine == "z-image":
+        module = types.ModuleType("mflux.models.z_image.variants.z_image")
+        module.ZImage = lambda **kw: FakeModel()
+        config = types.ModuleType("mflux.models.common.config.model_config")
+        config.ModelConfig = types.SimpleNamespace(
+            z_image_turbo=lambda: None, z_image=lambda: None
+        )
+        from yunshu_engine.image_engine import ImageGenEngine
+
+        engine_obj = ImageGenEngine(str(tmp_path), quantize=quantize)
+    else:
+        index = tmp_path / "model_index.json"
+        index.write_text(json.dumps({"_class_name": "QwenImage21Pipeline"}))
+        module = types.ModuleType(
+            "mflux.models.qwen21.variants.edit.qwen_image_21_edit"
+        )
+        module.QwenImage21Edit = lambda **kw: FakeModel()
+        config = types.ModuleType("mflux.models.common.config")
+        config.ModelConfig = types.SimpleNamespace(
+            qwen_image_21_turbo=lambda: None, qwen_image_21=lambda: None
+        )
+        from yunshu_engine.qwen21_image_engine import Qwen21ImageEngine
+
+        engine_obj = Qwen21ImageEngine(str(tmp_path), quantize=quantize)
+
+    names = (module.__name__, config.__name__)
+    saved = {name: sys.modules.get(name) for name in names}
+    sys.modules[names[0]] = module
+    sys.modules[names[1]] = config
+
+    records = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            records.append(record)
+
+    # the ancestor logger: ``say_bits_what_runs`` lives in image_engine, so on either engine its words come from
+    # that module's logger, and the engine's own load line from its own
+    log = logging.getLogger("yunshu_engine")
+    handler = Collect(level=logging.INFO)
+    log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    try:
+        engine_obj._load_sync()
+    finally:
+        log.removeHandler(handler)
+        log.setLevel(logging.NOTSET)
+        for name, previous in saved.items():
+            if previous is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = previous
+    return records
+
+
+def _said(records) -> str:
+    return "\n".join(record.getMessage() for record in records)
+
+
 class TestQuantizeAtLoad:
     """SPEC-145 item 1: a person can ask for a smaller picture model without making a copy first. Lossy, so it
     is off unless asked, and a checkpoint's own model_settings.json wins over the server-wide setting."""
@@ -267,3 +345,42 @@ class TestQuantizeAtLoad:
             for k, v in saved.items():
                 sys.modules[k] = v
         assert seen.get("quantize") == 8
+
+    def test_a_smaller_checkpoint_keeps_its_own_bits_and_says_so(self, tmp_path):
+        """Asked 8 of a checkpoint made at 4: mflux keeps the stored level and ignores the request
+        (``QuantizationResolution``), so the log must say 4 runs, at warning level, and must not claim 8."""
+        records = _load_with_fake_mflux(tmp_path, engine="z-image", quantize=8, bits=4)
+        assert "runs at 4" in _said(records)
+        assert "loaded at 8 bits as asked" not in _said(records)
+        assert [
+            record.levelno for record in records if "runs at 4" in record.getMessage()
+        ] == [logging.WARNING]
+
+    def test_what_was_asked_is_what_runs_when_the_file_was_full_precision(
+        self, tmp_path
+    ):
+        records = _load_with_fake_mflux(tmp_path, engine="z-image", quantize=8, bits=8)
+        said = _said(records)
+        assert "loaded at 8 bits as asked" in said
+        assert all(record.levelno < logging.WARNING for record in records)
+
+    def test_nothing_asked_names_the_bits_the_checkpoint_has(self, tmp_path):
+        """The default: a checkpoint served as it stands. Its own bits are worth saying, and nothing was asked."""
+        records = _load_with_fake_mflux(
+            tmp_path, engine="z-image", quantize=None, bits=4
+        )
+        assert "runs at 4 bits, the checkpoint's own" in _said(records)
+
+    def test_a_model_that_reports_no_bit_width_claims_none(self, tmp_path):
+        """No ``bits`` on the model: say what was asked and that it is not confirmed, rather than claim a width."""
+        records = _load_with_fake_mflux(
+            tmp_path, engine="z-image", quantize=8, bits=_NO_BITS
+        )
+        said = _said(records)
+        assert "reports no bit width" in said
+        assert "loaded at 8 bits as asked" not in said
+
+    def test_the_qwen_engine_says_what_runs_too(self, tmp_path):
+        """One defect, the whole class: both picture engines went through the same claim."""
+        records = _load_with_fake_mflux(tmp_path, engine="qwen", quantize=8, bits=4)
+        assert "runs at 4" in _said(records)

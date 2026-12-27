@@ -36,7 +36,12 @@ from .diffusion_adapters import (
 )
 from .diffusion_features import parse_lora_tags
 from .exceptions import ModelLoadError
-from .image_engine import ImageGenEngine, _seed_or_random, picture_steps
+from .image_engine import (
+    ImageGenEngine,
+    _seed_or_random,
+    picture_steps,
+    say_bits_what_runs,
+)
 from .image_metadata import recipe_of
 from .types import EngineConfig
 
@@ -269,6 +274,7 @@ class Qwen21ImageEngine(ImageGenEngine):
         # mflux maps the weights lazily: read them now, so the first request is not one 15-20 s engine task that
         # stalls the main LLM's decode rounds while the checkpoint is paged in.
         mx.eval(self._model.parameters())
+        say_bits_what_runs(Path(self._model_path).name, self._quantize, self._model)
 
     def _release(self) -> None:
         self._model = None

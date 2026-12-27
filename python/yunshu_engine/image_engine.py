@@ -127,6 +127,44 @@ def repaint_mask(data: bytes) -> Any:
         return ImageOps.invert(im.convert("RGBA").getchannel("A"))
 
 
+def say_bits_what_runs(name: str, asked: int | None, model: Any) -> None:
+    """What the weights really run at, said out loud. The number asked for is not the number that runs: a
+    checkpoint already made smaller keeps its own bits and mflux ignores the request
+    (``QuantizationResolution``: stored wins, with a warning). ``model.bits`` is what mflux's initializer reports
+    it applied (``z_image_initializer._apply_weights``, ``qwen21_initializer``)."""
+    runs_at = getattr(model, "bits", None)
+    if not asked:
+        if runs_at:
+            logger.info(
+                "%s: runs at %d bits, the checkpoint's own; nothing was asked for smaller",
+                name,
+                runs_at,
+            )
+        return
+    if runs_at is None:
+        logger.info(
+            "%s: asked for %d bits; the model reports no bit width, so this is what was asked, not what runs",
+            name,
+            asked,
+        )
+    elif runs_at != asked:
+        logger.warning(
+            "%s: asked for %d bits but the checkpoint is %d bits already; mflux keeps its own, so it runs at %d",
+            name,
+            asked,
+            runs_at,
+            runs_at,
+        )
+    else:
+        # the file on disk is read at full precision and quantized after, so the peak of a load is the
+        # checkpoint's own size and what stays resident is the smaller one
+        logger.info(
+            "%s: loaded at %d bits as asked; the load peak was the checkpoint's own size",
+            name,
+            asked,
+        )
+
+
 class ImageGenEngine(ModalityEngine):
     """Z-Image on mflux's model code."""
 
@@ -211,15 +249,7 @@ class ImageGenEngine(ModalityEngine):
         # mflux maps the weights lazily: read them now, not in the first request's engine task
         mx.eval(model.parameters())
         self._model = model
-        if self._quantize:
-            # what runs, said out loud: the file on disk is read at full precision and quantized after, so the
-            # peak of a load is the checkpoint's own size and what stays resident is the smaller one
-            logger.info(
-                "%s: loaded at %d bits as asked (%s); the load peak was the checkpoint's own size",
-                name,
-                self._quantize,
-                Path(self._model_path).name,
-            )
+        say_bits_what_runs(name, self._quantize, model)
 
     def _release(self) -> None:
         self._model = self._controlled = None
