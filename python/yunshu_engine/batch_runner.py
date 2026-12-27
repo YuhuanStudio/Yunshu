@@ -4630,12 +4630,14 @@ def _own_row(caches: list) -> list | None:
 
 
 def _refused_for_room(coordinator: Any) -> bool:
-    """Whether the last store said no only for room, by the manager's own word for it."""
+    """A sound unstored reply may stand: RAM pressure or an SSD gain deferral."""
     if not hasattr(coordinator, "offer_standing"):
         return False
     manager = getattr(coordinator, "manager", None)
     word = getattr(manager, "last_store_refusal", None)
-    return word in getattr(manager, "NO_ROOM_REFUSALS", ())
+    return word in getattr(manager, "NO_ROOM_REFUSALS", ()) or (
+        word is not None and bool(getattr(manager, "last_store_deferred", False))
+    )
 
 
 def _standing_plan(caches: list) -> str | None:

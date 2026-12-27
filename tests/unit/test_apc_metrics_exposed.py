@@ -139,3 +139,28 @@ def test_metrics_endpoint_serves_memory_admission(monkeypatch):
     reset_prometheus_metrics()
     assert 'yunshu_memory_admission_holds_total{model_id="default"} 3' in body
     assert 'yunshu_memory_admission_held{model_id="default"} 2' in body
+
+
+def test_metrics_endpoint_reports_ssd_writes_avoided_deferred_and_lost(monkeypatch):
+    monkeypatch.setenv("YUNSHU_AUTH_DISABLED", "1")
+    snap = {
+        "disk_written_bytes": 12345,
+        "disk_write_avoided_estimate_bytes": 6789,
+        "disk_persist_deferred": 7,
+        "dropped_unpersisted_lost": 2,
+    }
+    engine = SimpleNamespace(apc_snapshot=lambda: snap)
+    monkeypatch.setattr(registry(), "engine", engine, raising=False)
+    monkeypatch.setattr(registry(), "model_manager", None, raising=False)
+    reset_prometheus_metrics()
+    app = FastAPI()
+    app.state.registry = registry()
+    app.add_middleware(MetricsMiddleware)
+    try:
+        body = TestClient(app).get("/metrics").text
+        for field, value in snap.items():
+            key = "apc_" + field
+            line = f'yunshu_{key}_total{{model_id="default"}} {value}'
+            assert line in body
+    finally:
+        reset_prometheus_metrics()

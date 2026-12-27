@@ -113,6 +113,24 @@ same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden state
 - A checkpoint larger than the SSD write queue bound (1 GiB default; a 32K Qwen3.8-27B checkpoint is about 1.2 GiB)
   was written only at shutdown, so a SIGKILL or crash left nothing on the SSD. Such a checkpoint now goes alone into an
   empty queue. Qwen3.8-27B, 32K prompt, SIGKILL: after restart `cached_tokens` 32768, TTFT 0.71 s (before: 0 and 35 s).
+- The SSD persistence gain is 8192 tokens. Ordinary eviction also defers a small gain when a matching shorter
+  checkpoint is on disk or in the writer (including the active write after it left the queue). Returning after that
+  eviction or a crash can re-prefill fewer than 8192 tokens past that checkpoint, under the same condition as the
+  store path: the older write must succeed and remain within the disk budget. A shared head, retained prompt end or
+  branch anchor is written as before. With no shorter SSD/queued prefix, eviction writes even a short conversation.
+  A complete `shed_ram` drain bypasses this gain rule; `close()` queues resident checkpoints newest first regardless
+  of the gain. Existing memory reserves, handoff limits, shutdown deadlines and I/O failures still apply and may
+  prevent persistence; gain deferral does not count those as lost checkpoints. The size-only replay is
+  `scripts/research/apc_write_replay.py`; its synthetic arrivals and proportional backlog estimate are not a production
+  trace or a measured SSD endurance claim.
+  Past the ordinary handoff lane, an uncovered checkpoint can wait up to `max(tier / 2, 2 * checkpoint_bytes)` while
+  free memory remains above the reserve. `/metrics` exposes `yunshu_apc_disk_written_bytes_total` (published exact
+  files and chunks since this store opened, including complete pieces from failed writes; excludes torn temporary
+  files), `yunshu_apc_disk_write_avoided_estimate_bytes_total` (payload estimate per gain deferral, excludes headers
+  and assumes the matching prefix chunks are reusable), `yunshu_apc_disk_persist_deferred_total`, and
+  `yunshu_apc_dropped_unpersisted_lost_total` (handoff bound/reserve losses). A store followed by an eviction can
+  defer the same tip twice; the avoided estimate counts decisions, not unique checkpoints. The format and restore
+  path keep their 16K chunks: a 150K checkpoint still reads nine chunks and one exact file, with the same bytes.
 - The checkpoint below a request's final one (the last interval multiple) is kept: it is the restore point of a follow-up
   that keeps the document and asks a new question (that request diverges after it, and the final checkpoint includes the
   old question). A trial that skipped it saved 3.4 GiB of peak at 128K (Qwen3.8-27B) but left such a follow-up with no

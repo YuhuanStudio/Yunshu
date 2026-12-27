@@ -686,6 +686,42 @@ class SpillDiskStore(DiskBlockStore):
     # apc_chunks.ChunkRefs once enable_chunks() ran: checkpoints of at least two chunk ranges keep their full per-token
     # ranges in shared, content-addressed chunk files (None: every checkpoint is one file, as upstream writes it)
     _chunks: Any = None
+    # Published exact-checkpoint/chunk bytes in this store's lifetime. Includes
+    # complete chunks from a write whose later file failed, not torn temp files.
+    written_bytes = 0
+    last_write_deferred_gap: int | None = None
+
+    def _count_written(self, size: int) -> None:
+        lock = self.__dict__.setdefault("_written_bytes_lock", threading.Lock())
+        with lock:
+            self.written_bytes += int(size)
+        if size and self.budget is not None:
+            self.budget.count_written(size)
+
+    def estimate_append_bytes(self, prompt_cache, n: int, previous: int) -> int:
+        """Shape-only estimate for a deferred write; headers and content reuse
+        beyond the matching prefix are unknown. No arrays are evaluated or copied.
+        """
+        arrays: dict[str, Any] = {}
+        metadata: dict[str, str] = {}
+        for i, c in enumerate(prompt_cache):
+            if not self._snapshot_exact_cache_entry(c, f"c{i}", arrays, metadata):
+                return 0
+        if (
+            self._chunks is None
+            or n < 2 * apc_chunks.CHUNK_TOKENS
+            or _upstream_apc._dense_checkpoint_trimmable(prompt_cache, n)
+            or any(apc_chunks.st_dtype(a) is None for a in arrays.values())
+        ):
+            return sum(int(a.nbytes) for a in arrays.values())
+        axes = apc_chunks.seq_axes(arrays, n)
+        shared = min(apc_chunks.full_chunks(previous), apc_chunks.full_chunks(n))
+        return sum(
+            int(a.nbytes) * (n - shared * apc_chunks.CHUNK_TOKENS) // n
+            if name in axes
+            else int(a.nbytes)
+            for name, a in arrays.items()
+        )
 
     @property
     def queue_max_bytes(self) -> int:
@@ -1345,9 +1381,9 @@ class SpillDiskStore(DiskBlockStore):
             if written is not None:
                 return written
         written = super()._write_exact_cache_snapshot(path, snapshot)
-        if written and self.budget is not None:
+        if written:
             with contextlib.suppress(OSError):
-                self.budget.count_written(path.stat().st_size)
+                self._count_written(path.stat().st_size)
         return written
 
     def _write_chunked(self, path, snapshot, refs):
@@ -1546,6 +1582,9 @@ class SpillDiskStore(DiskBlockStore):
         except _ChunkSpaceRefusedError:
             refused = True
         finally:
+            # A later chunk/manifest can fail after earlier pieces reached the
+            # SSD. Those bytes were still written even when no checkpoint lands.
+            self._count_written(new_bytes)
             with refs.lock:
                 refs.writing.discard(path)
                 for cid in ids:
@@ -1557,8 +1596,6 @@ class SpillDiskStore(DiskBlockStore):
             self._delete_chunks(written_new)
             raise _ChunkSpaceRefusedError(str(path))
         self._delete_chunks(freed)
-        if self.budget is not None:
-            self.budget.count_written(new_bytes)
         self._disk_bytes += size
         with self._index_lock:
             self._exact_index[int(snapshot.cache_hash)] = path
@@ -2280,18 +2317,22 @@ class SpillDiskStore(DiskBlockStore):
             logger.warning("APC disk: block restore failed, going cold", exc_info=True)
             return None
 
-    # ``(token_ids, extra_hash) -> bool``: the manager's gain rule for a checkpoint too large for RAM
+    # ``(token_ids, extra_hash, prompt_cache) -> bool``: the manager's gain rule
+    # for a checkpoint too large for RAM; the cache is used only for telemetry.
     write_due: Any = None
 
     def save_exact_cache(
         self, cache_hash, token_ids, extra_hash, prompt_cache, *, synchronous=False
     ) -> bool:
+        self.last_write_deferred_gap = None
         if not synchronous:
             return True  # kept in RAM for now; written on eviction
         # synchronous: too large to retain in RAM. The same gain rule as for RAM entries: an older disk copy that is
         # fewer tokens behind than the threshold serves the next turn and a restart (they prefill the difference)
         # instead of rewriting GiB at every turn end; nothing else holds these arrays, so no later write happens
-        if self.write_due is not None and not self.write_due(token_ids, extra_hash):
+        if self.write_due is not None and not self.write_due(
+            token_ids, extra_hash, prompt_cache
+        ):
             return False
         # Upstream serializes it on the calling (MLX)
         # thread because generation would mutate a live cache after the call. An owned snapshot (a reference checkpoint:
@@ -4658,9 +4699,11 @@ class YunshuAPCManager(APCManager):
         # write-behind: a stored checkpoint is queued to the SSD writer thread right away (see
         # ``_persist_behind``), so a kill or power loss costs at most the requests in flight
         self.persist_on_store = bool(persist_on_store)
-        # a stored checkpoint adding fewer tokens than this to what is on disk waits for eviction or close()
+        # Small gains wait in RAM; ordinary eviction uses the same bound. A full
+        # maintenance drain and close() still write every RAM-only checkpoint.
         self.persist_min_gain = max(0, int(persist_min_gain))
         self.persist_deferred = 0
+        self.persist_avoided_estimate_bytes = 0
         self._unpersisted: dict[int, None] = {}
         self._persist_lock = threading.RLock()
         self._drain_again = False
@@ -4796,6 +4839,11 @@ class YunshuAPCManager(APCManager):
         if not isinstance(disk, SpillDiskStore):
             return
         try:
+            gap = self._eviction_deferred_gap(key, entry)
+            if gap is not None:
+                self._note_persist_deferred(entry.token_ids, gap, entry.prompt_cache)
+                logger.info("APC: eviction deferred, the disk has %d tokens fewer", gap)
+                return
             # Three outcomes for an evicted entry (the queue is the write-behind lane):
             #   1. it FITS the queue -> enqueued for the writer (the normal path);
             #   2. it does NOT fit (the multi-GiB deep-context case: the queue bound is 1 GiB
@@ -4865,6 +4913,20 @@ class YunshuAPCManager(APCManager):
         with self._plock:
             return set(self._head_keys) | set(self._retention) | set(self._anchors)
 
+    def _eviction_deferred_gap(self, key, entry) -> int | None:
+        """Ordinary eviction may keep the same bounded restart gap as a store.
+
+        With no shorter disk/queued prefix it must write, even for a conversation
+        shorter than the threshold. Protected endpoints and a complete RAM drain
+        are durable as before; neither is an ordinary small-gain eviction.
+        """
+        if not self.persist_min_gain or self._exact_cache.draining:
+            return None
+        if key in self._supersede_exempt():
+            return None
+        gap = self._persist_gap(entry.token_ids, entry.extra_hash)
+        return gap if gap is not None and 0 < gap < self.persist_min_gain else None
+
     def _covered_elsewhere(self, disk: SpillDiskStore, key, entry) -> bool:
         """``entry`` may be dropped: a longer checkpoint of its key space (in RAM, being written or stored) starts with
         its tokens and can serve what it serves. A cache that cannot be cut back serves only prompts that contain all of
@@ -4932,7 +4994,7 @@ class YunshuAPCManager(APCManager):
 
     def _spill_past_bound(self, disk: SpillDiskStore, key, entry, size: int) -> None:
         """The writer is behind past the eviction bound. A checkpoint a longer one covers is dropped. Any other goes to
-        the writer up to ``max(tier // 4, 2 * size)`` (no half-tier cap) while free memory stays above the reserve. A
+        the writer up to ``max(tier // 2, 2 * size)`` while free memory stays above the reserve. A
         write already queued is never taken back."""
         ids = entry.token_ids
         if disk._shard_path(disk._exact_id_for(key)).exists():
@@ -4946,7 +5008,7 @@ class YunshuAPCManager(APCManager):
                 len(ids),
             )
             return
-        bound = max(max(0, int(self.memory_max_bytes)) // 4, 2 * size)
+        bound = max(max(0, int(self.memory_max_bytes)) // 2, 2 * size)
         outstanding = disk.handoff_outstanding_bytes()
         # what the writer holds stays in memory: past the tier's bound only while the machine has its reserve
         room = self._memory_headroom() >= self.memory_reserve_bytes
@@ -5030,21 +5092,56 @@ class YunshuAPCManager(APCManager):
             if queued:
                 self.persist_queued += 1
 
-    def _write_due(self, token_ids, extra_hash) -> bool:
-        due = self._persist_due(token_ids, extra_hash)
+    def _note_persist_deferred(self, token_ids, gap: int, prompt_cache) -> None:
+        self.persist_deferred += 1
+        _engagement.count("apc_persist_deferred")
+        disk = self.disk
+        if prompt_cache is not None and isinstance(disk, SpillDiskStore):
+            # Telemetry must not change a persistence decision for a cache whose
+            # serializer cannot describe its footprint.
+            try:
+                self.persist_avoided_estimate_bytes += disk.estimate_append_bytes(
+                    prompt_cache, len(token_ids), len(token_ids) - gap
+                )
+            except Exception:
+                logger.debug(
+                    "APC: deferred-write size estimate unavailable", exc_info=True
+                )
+
+    def _write_due(self, token_ids, extra_hash, prompt_cache=None) -> bool:
+        if not self.persist_min_gain or not isinstance(self.disk, SpillDiskStore):
+            return True
+        gap = self._persist_gap(token_ids, extra_hash)
+        gap = len(token_ids) if gap is None else gap
+        due = gap >= self.persist_min_gain
         if not due:
-            self.persist_deferred += 1
-            _engagement.count("apc_persist_deferred")
+            self._note_persist_deferred(token_ids, gap, prompt_cache)
+            if isinstance(self.disk, SpillDiskStore):
+                self.disk.last_write_deferred_gap = gap
+            logger.info("APC: write deferred, the disk has %d tokens fewer", gap)
         return due
 
     def _persist_due(self, token_ids, extra_hash) -> bool:
         """Is this checkpoint worth an SSD write now? Only when it extends the longest one already on disk (or in
         the writer's queue) by ``persist_min_gain`` tokens: each write rewrites the recurrent state and the tail
         (hundreds of MiB), and a crash that loses the difference re-prefills fewer tokens than that. A deferred
-        RAM entry is written by eviction or close(); one too large for RAM is simply not written."""
+        RAM entry is written by a complete drain or close(); ordinary eviction
+        follows the same gain bound when a shorter durable/queued prefix exists."""
         disk = self.disk
         if not self.persist_min_gain or not isinstance(disk, SpillDiskStore):
             return True
+        gap = self._persist_gap(token_ids, extra_hash)
+        return (len(token_ids) if gap is None else gap) >= self.persist_min_gain
+
+    def _persist_gap(self, token_ids, extra_hash) -> int | None:
+        """Tokens past the longest shorter SSD/queued prefix, or None without one.
+
+        The serving map also holds the writer's active payload after it left the
+        queue. It has the same owned snapshot and lifetime as a queued write.
+        """
+        disk = self.disk
+        if not isinstance(disk, SpillDiskStore):
+            return None
         tokens = tuple(map(int, token_ids))
         n, extra = len(tokens), int(extra_hash)
         found = disk.find_exact_prefix(
@@ -5056,12 +5153,21 @@ class YunshuAPCManager(APCManager):
         have = found[1] if found else 0
         queued = disk.queued_prefix_writes(tokens, extra, 0, n - 1)
         have = max([have, *(q[0] for q in queued)])
-        if n - have >= self.persist_min_gain:
-            return True
-        if found:
+        serve = disk.__dict__.get("_serve")
+        if serve is not None:
+            with serve[0]:
+                flying = list(serve[1].values())
+            for other, _cache, other_extra in flying:
+                if (
+                    int(other_extra) == extra
+                    and have < len(other) < n
+                    and starts_with(tokens, other)
+                ):
+                    have = len(other)
+        if found and 0 < n - have < self.persist_min_gain:
             # it is now this conversation's restart point: the budget must not see it as old
             disk.keep_recent(found[0])
-        return False
+        return n - have if have else None
 
     def _persist_behind(self, key) -> Exception | None:
         """Queue a just-stored checkpoint (and any earlier one the queue had no room for) to the
@@ -5078,7 +5184,9 @@ class YunshuAPCManager(APCManager):
         with self.lock:
             entry = self._exact_cache.get(key)
         try:
-            due = entry is None or self._write_due(entry.token_ids, entry.extra_hash)
+            due = entry is None or self._write_due(
+                entry.token_ids, entry.extra_hash, entry.prompt_cache
+            )
             with self._persist_lock:
                 if due:
                     self._unpersisted[key] = None
@@ -5740,6 +5848,9 @@ class YunshuAPCManager(APCManager):
 
     #: the word of the last store that answered False (``_store_refusal``); None: it took it, or never reached a store
     last_store_refusal: str | None = None
+    # An idle runner may retain the refused reply just as it did when this
+    # condition was misreported as a disk refusal (B-641).
+    last_store_deferred = False
     #: the refusals that only say there was no room: what was offered is sound
     NO_ROOM_REFUSALS = frozenset(
         {"no room in the memory budget", "spilled to the disk, which refused it"}
@@ -5762,6 +5873,10 @@ class YunshuAPCManager(APCManager):
         if skips > before[0]:
             if self.disk is None:
                 return "no room in the memory budget"
+            gap = getattr(self.disk, "last_write_deferred_gap", None)
+            if stores == before[1] and gap is not None:
+                self.last_store_deferred = True
+                return f"deferred, the disk has {gap} tokens fewer"
             return (
                 "spilled to the disk, which refused it"
                 if stores == before[1]
@@ -5820,6 +5935,7 @@ class YunshuAPCManager(APCManager):
         _any_length=False,
     ) -> bool:
         n = len(token_ids)
+        self.last_store_deferred = False
         if (
             self.aligned_points
             and not self.on_alignment(n)
@@ -5931,6 +6047,8 @@ class YunshuAPCManager(APCManager):
                 _sequence_hash(tuple(map(int, token_ids)), extra_hash, self.block_size)
             )
         counters = self._store_counters()
+        if isinstance(self.disk, SpillDiskStore):
+            self.disk.last_write_deferred_gap = None
         try:
             with _phase("upstream_store"):
                 ok = super().store_exact_cache(
@@ -8885,6 +9003,9 @@ class YunshuAPCManager(APCManager):
         snap["tier_hits"] = dict(self.tier_hits)
         snap["disk_superseded"] = self.disk_superseded
         snap["disk_persist_deferred"] = self.persist_deferred
+        snap["disk_write_avoided_estimate_bytes"] = self.persist_avoided_estimate_bytes
+        if isinstance(self.disk, SpillDiskStore):
+            snap["disk_written_bytes"] = self.disk.written_bytes
         budget = getattr(self.disk, "budget", None)
         if budget is not None:
             snap["disk_written_today_bytes"] = budget.written_today()
