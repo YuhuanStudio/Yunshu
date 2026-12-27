@@ -47,6 +47,10 @@ WAYS = {
     "apc_lookup_adopted": "handadopt",
 }  # counter -> the group it must move in
 TOO_SMALL = "quality_adoption_too_small"  # counted by the hooks: the checkpoint was there, its buffers were shorter than the prompt
+NO_ENTRY = "quality_adoption_no_entry"  # the lookup found no checkpoint of that length to take over
+FRESH_TIP = "quality_adoption_fresh_tip"  # the checkpoint is the conversation's own fresh tip, so the row is meant to get a copy
+ATTEMPTED = "quality_adoption_attempted"  # every lookup that asked for a takeover and took nothing, whatever the reason
+REFUSED = (TOO_SMALL, NO_ENTRY, FRESH_TIP)  # the reasons the engine declines with and no trace of its own
 CUTS = (0.55, 0.88)  # where the shared prefixes end, as shares of a window
 REPLY = 4  # forced tokens of a first turn: the next request must come while its checkpoint is being written
 SLOW_WRITE = 2.0  # seconds a disk write waits before it starts, in the hooks: as behind a busy disk. A short prompt is written in 0.15 s
@@ -199,9 +203,17 @@ def adopted(ran: dict) -> int:
     return int(counters.get("apc_lookup_adopted") or 0)
 
 
+def refusals(ran: dict) -> tuple[int, int]:
+    """``(attempts, explained)`` over the handadopt group, both counted by the same hook in the same run: how many lookups asked for a takeover and took nothing, and how many of those
+    the tool can name a reason for. The two are the same unit, which the old comparison was not: it set the number of ``handadopt`` cells of ``_cells.json`` (merged over the phases of a
+    restarted server) against a count of decline events, so 12-27 measured 4 cells and 2 declines and neither could say which request was which."""
+    c = (ran.get("handadopt") or {}).get("counters", {})
+    return int(c.get(ATTEMPTED) or 0), sum(int(c.get(r) or 0) for r in REFUSED)
+
+
 def entered(tree: Path, ran: dict, cells: dict) -> str:
     """Fail closed: every way this tree has was taken by the requests made for it, and the prefixes came from the cache. Returns what to say when no request could
-    take the takeover in place (every one of them found its checkpoint and too little room in it), else nothing."""
+    take the takeover in place and every refusal of it has a reason the tool named, else nothing."""
     source = (Path(tree) / "python" / "yunshu_engine" / "apc_manager.py").read_text()
     missed = [
         f"{counter} in {group}"
@@ -209,12 +221,24 @@ def entered(tree: Path, ran: dict, cells: dict) -> str:
         if f'"{counter}"' in source
         and not (ran.get(group) or {}).get("counters", {}).get(counter)
     ]
-    asked = sum(c.get("kind") == "handadopt" for c in cells.values())
-    small = (ran.get("handadopt") or {}).get("counters", {}).get(TOO_SMALL) or 0
+    c = (ran.get("handadopt") or {}).get("counters", {})
+    attempts, explained = refusals(ran)
+    small, tip = int(c.get(TOO_SMALL) or 0), int(c.get(FRESH_TIP) or 0)
     unreachable = ""
-    if asked and small >= asked and "apc_lookup_adopted in handadopt" in missed:
+    # every refusal named, and at least one of them found its checkpoint: that is what proves the checkpoints exist, so a way that never found
+    # one stays a failure instead of passing as unreachable (a decline with no reason at all -- the engine's own queue, a replaced entry -- is not named either)
+    if (
+        attempts
+        and attempts == explained
+        and small + tip
+        and "apc_lookup_adopted in handadopt" in missed
+    ):
         missed.remove("apc_lookup_adopted in handadopt")
-        unreachable = f"no takeover in place can happen here: the checkpoint of each of the {asked} requests was in memory, with less room than the next prompt needs"
+        unreachable = (
+            f"no takeover in place can happen here: all {attempts} lookups of the cell took nothing, and each has a reason "
+            f"({small} found the checkpoint with less room than the next prompt needs, {tip} was the conversation's fresh "
+            f"tip, {explained - small - tip} found no checkpoint of that length)"
+        )
     if missed:
         raise RuntimeError(
             f"handover: the code has these ways and no request took them: {', '.join(missed)}"

@@ -143,10 +143,13 @@ def lane_projections(lm: Any, *, head: bool, group: bool = True) -> dict:
 def adapt_head(lm: Any) -> bool:
     """Give a quantized LM head the upstream exact kernel cannot read a row-invariant lane matmul.
 
-    mlx-vlm's exact affine head kernel takes 4/5/8-bit heads only. A pack with another head width (the oQ3e
-    Flash-Next pack has a 6-bit one) would make ``_supports_batch_invariant_decode`` false, and the server
-    refuses to start. The lane matmul reads 2..8-bit affine weights and a row's result does not depend on how
-    many rows share the call, so decode, verify and shared-batch rows still agree. True when swapped."""
+    ``supports_optimized_affine_head`` used to hardcode 4, 5 and 8 although the ``AFFINE_BITS`` set next to it
+    already listed 2, 3, 4, 5, 6 and 8, so the 6-bit ``lm_head`` of the official Qwen4-35B-A3B-oQ4e-mtp pack made
+    ``_supports_batch_invariant_decode`` false and the server refused to start. Measured on that pack: K 2048,
+    N 248320, group size 64, affine. mlx-vlm 0.8.6 gates the head on ``AFFINE_BITS`` instead, so there the head
+    is served by the exact kernel and this returns False without swapping; what is left is a pack whose head is
+    1 or 7-bit, or not affine. The lane matmul reads 2..8-bit affine weights and a row's result does not depend
+    on how many rows share the call, so decode, verify and shared-batch rows still agree. True when swapped."""
     import mlx.nn as nn
     from mlx_vlm.models.quantized_verifier import supports_optimized_affine_head
 
@@ -164,9 +167,10 @@ def adapt_head(lm: Any) -> bool:
 def configure_lane(lm: Any, drafter: Any, block: int | None) -> tuple[dict, int | None]:
     """Keep plain decode and verify on one family-specific arithmetic.
 
-    Upstream's singleton qmv arithmetic; a head format upstream's fused head kernel cannot take (the 6-bit head of the oQ3e
-    pack) gets a lane LM head only (adapt_head). Lane dense projections for decode / verify / drafting were measured
-    on Flash-Next (slicek-fn-lane-decode3, 2026-11-19, DFlash-drafted) and lost: decode prose -8.2 %, zh -11.8 %,
+    Upstream's singleton qmv arithmetic; a head format upstream's fused head kernel cannot take (the 6-bit head of
+    the official Qwen4 pack) gets a lane LM head only (adapt_head). Lane dense projections for decode / verify /
+    drafting were measured on Flash-Next (slicek-fn-lane-decode3, 2026-11-19, DFlash-drafted) and lost: decode
+    prose -8.2 %, zh -11.8 %,
     ttft_warm@70 +34.8 %; code +6.0 % did not make up for it, so the flag that selected them was deleted."""
 
     if getattr(getattr(drafter, "config", None), "target_layer_ids", None):

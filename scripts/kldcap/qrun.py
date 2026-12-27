@@ -506,6 +506,8 @@ def main(argv=None) -> int:
         )
         if unreachable:
             print(unreachable, flush=True)
+    else:
+        unreachable = ""
     if a.server == "G":
         qask.reject_check(json.loads((out / "_engage.json").read_text()))
     if a.server == qbusy.SERVER:
@@ -523,6 +525,8 @@ def main(argv=None) -> int:
         load_s=round(loaded, 1),
         wall_s=round(time.perf_counter() - t0, 1),
         requests=log,
+        # the handover cell only: why no request could take a checkpoint over in place, empty when one did
+        handover=unreachable,
     )
     (out / f"_done.{a.server}.{k}of{n}.json").write_text(json.dumps(result))
     if a.summary:
