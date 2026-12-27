@@ -130,3 +130,27 @@ def test_a_reference_job_that_fits_is_untouched():
     assert job.reference_only is True
     assert job.cache_store is True
     assert job.mem_est == POST_REF
+
+
+def test_automatic_tip_keeps_the_flush_reservation_until_its_layout_is_known():
+    """The measured rate includes auxiliary state: capture can find less K/V than the cutoff."""
+    runner, job = _fake_runner(100 * GIB, supported=True)
+    runner.memory_gate.kv_per_token = 2 * GIB // N
+    runner.memory_gate.buffer_kv_per_token = 2 * GIB // N
+    runner.apc_manager = SimpleNamespace(memory_max_bytes=16 * GIB)
+    runner.driver.reference_tip_supported = lambda: True
+    assert BatchRunner._memory_wait(runner, job, []) is False
+    assert job.reference_only and job.cache_store
+    assert job.__dict__["_reference_tip_only"]
+    assert job.mem_est == FULL  # the copy fallback is still covered, not FULL - FLUSH
+
+
+def test_auxiliary_state_does_not_force_the_reference_tail_below_the_kv_cutoff():
+    runner, job = _fake_runner(100 * GIB, supported=True)
+    runner.memory_gate.kv_per_token = 2 * GIB // N  # includes a large auxiliary state
+    runner.memory_gate.buffer_kv_per_token = GIB // N
+    runner.apc_manager = SimpleNamespace(memory_max_bytes=16 * GIB)
+    runner.driver.reference_tip_supported = lambda: True
+    assert BatchRunner._memory_wait(runner, job, []) is False
+    assert not job.reference_only and job.cache_store
+    assert job.mem_est == FULL

@@ -129,6 +129,29 @@ same prompt as 512 / 1024 / 2048 / 4096-token spans gives identical hidden state
 - A request held for memory for 10 s is not overtaken: later arrivals wait behind it (a held title-class request blocks nobody). An interactive request still held after 600 s is refused with `503` `memory_busy` and `Retry-After`.
 - A held reply cache (the previous turn's decode cache kept for an immediate follow-up) is released when a request needs
   the room and releasing it makes the request fit; the idle timer holds a token, not the caches, so the release frees them.
+- The newest planned checkpoint can take the row's own buffers from 1.25 GiB of K/V when its 32,768-token
+  next-turn room fits the RAM tier. Older checkpoints follow the existing capture and anchor rules. The large-prompt
+  `YUNSHU_APC_REFERENCE_MIN_GB` rule still avoids a flush copy even when room cannot fit; zero disables both rules.
+  Admission keeps the copy fallback reserved for a smaller automatic candidate until its actual cache layout is known.
+  The store's total byte budget and host headroom checks still apply. The unhealthy-SSD policy can raise an automatic
+  tier ceiling; an explicit `YUNSHU_APC_MEMORY_GB` budget stays fixed. An adopted tip retires from the tier before the row
+  appends, and an unfinished turn can put that tip back.
+  Packed rows pad the prefill buffers after the slot batch copied them: `_finish_join` runs on the step after
+  first-token delivery. End-mode rows pad at reply release. Both use the same affordability check.
+- After an idle reply store, the one supported reply cache can stand regardless of the restore pool's size limit.
+  A cache with room keeps its own buffers; for an exact packed cut-out, the store takes those buffers and the
+  already-budgeted copy becomes the standing reply. A newer reply, memory pressure or the idle trim can release it.
+  After the store completes, `handover_bytes` and `committed_now` charge no further copy for the allocated standing buffers.
+  The standing slot has no separate size ceiling: there is one per manager, replaced by the next reply, reclaimed by
+  the memory ledger or a prefill that needs its bytes, and released by idle trim or model unload. A new model load
+  reclaims these evictable bytes before loading; actual capacity, including spare rows, is counted in the ledger.
+  An older standing reply can coexist with a newer pending reply until replacement; their distinct allocations are
+  counted together, with shared array handles counted once.
+
+The smaller-tip cutoff does not cure long `_republish_reference` stalls. An 815,760-token Qwen4 checkpoint already
+has about 15.56 GiB of target K/V and passed the existing 4 GiB reference floor. Publication still evaluates moved
+buffers and captured head copies; adding capacity can still copy a whole buffer. The join work runs after the first
+token, but can delay a later token. No bound on those evaluation or padding stalls follows from avoiding a lookup clone.
 - Prefill order: prompts at most `SHORT_FIRST` (512) rows from their end run first, and a prompt up to 3x shorter than the
   longest waiting one (at most 16K rows) jumps it; the jumping step holds only prompts within 3x of its shortest, so a 2K
   prompt does not share a step with an 8K one. Split-invariant prefill keeps every row's bits whatever the order. Qwen3.8-27B

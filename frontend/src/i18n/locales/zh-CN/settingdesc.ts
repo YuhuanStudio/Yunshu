@@ -27,6 +27,8 @@ const settingdesc = {
   YUNSHU_CONFIG: "包含 `YUNSHU_*` 设置的 TOML 配置文件（优先级低于环境变量）。",
   YUNSHU_DECODE_TAIL_SHARE:
     "新请求预填时，每个预填原子之后要还给正在回复的请求多少 GPU 时间（对方已输出超过 48 个 token 后才适用）。调高让正在回复的请求更快，调低让新请求更早拿到第一个 token。27B 实测：0.25 为 5.0 tok/s，0.5（默认）为 7.6 tok/s，4K 新请求的第一个 token 约晚 0.8 秒。",
+  YUNSHU_BACKGROUND_LINGER_S:
+    "最后一次交互请求之后，要等待多少秒才可开始新的后台回合，为代理程序下一次工具调用保留空闲 GPU。已在运行的后台回复会在没有交互请求接受服务时继续。0 表示立即开始。",
   YUNSHU_QUEUE_LIMIT:
     "同时进行的生成请求数（运行中与等待中合计，交互与后台各自计算）；超出时立即以 429 拒绝，并在 `error.x_yunshu` 中附带 `Retry-After` 和队列深度。0 表示不限制。",
   YUNSHU_ORPHAN_GRACE_SECONDS:

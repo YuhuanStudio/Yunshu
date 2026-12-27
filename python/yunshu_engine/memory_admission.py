@@ -884,6 +884,9 @@ class MemoryGate(HostAdmission):
         ttl_s: float = 0.5,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        # Keep the model's K/V geometry when observations later include auxiliary
+        # per-token state. Reference capture's cutoff counts these buffers alone.
+        self.buffer_kv_per_token = kv_per_token
         super().__init__(
             reserve_bytes=reserve_bytes,
             reclaimable=reclaimable,
