@@ -18,14 +18,12 @@ rows are copied into the decode batch (the packed Qwen3.5 layer) stores it with 
 
 from __future__ import annotations
 
-import hashlib
-import inspect
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import qplan
 
-HOOKS = 1  # raise it when ``qhooks.py`` or ``qrun.py`` ask or count for this server in another way
+HOOKS = 1  # legacy marker; qidentity now fingerprints the capture dependencies
 SERVER = "J"
 GROUPS = ("handcold", "handseed", "handserve", "handadopt", "handdisk")
 RECORDED = {  # request group -> the paths of its records
@@ -50,7 +48,11 @@ TOO_SMALL = "quality_adoption_too_small"  # counted by the hooks: the checkpoint
 NO_ENTRY = "quality_adoption_no_entry"  # the lookup found no checkpoint of that length to take over
 FRESH_TIP = "quality_adoption_fresh_tip"  # the checkpoint is the conversation's own fresh tip, so the row is meant to get a copy
 ATTEMPTED = "quality_adoption_attempted"  # every lookup that asked for a takeover and took nothing, whatever the reason
-REFUSED = (TOO_SMALL, NO_ENTRY, FRESH_TIP)  # the reasons the engine declines with and no trace of its own
+REFUSED = (
+    TOO_SMALL,
+    NO_ENTRY,
+    FRESH_TIP,
+)  # the reasons the engine declines with and no trace of its own
 CUTS = (0.55, 0.88)  # where the shared prefixes end, as shares of a window
 REPLY = 4  # forced tokens of a first turn: the next request must come while its checkpoint is being written
 SLOW_WRITE = 2.0  # seconds a disk write waits before it starts, in the hooks: as behind a busy disk. A short prompt is written in 0.15 s
@@ -83,17 +85,18 @@ class Phase:
     name: str = field(default="")
 
 
-def sha() -> str:
-    h = hashlib.sha256(Path(__file__).read_bytes())
-    h.update(qplan.CORPUS_FILE.read_bytes())
-    for f in (qplan.canonical, qplan.stable_cut):
-        h.update(inspect.getsource(f).encode())
-    return h.hexdigest()[:12]
+def sha(*, teacher: bool = False) -> str:
+    from . import qidentity
+
+    return qidentity.sha("hand", teacher=teacher)
 
 
 def beside(arm: Path) -> Path:
     """The directory of this server's captures of an arm."""
-    return arm.with_name(f"{arm.name.removesuffix('.ran')}.hand-{sha()}")
+    from . import qidentity
+
+    arm = qidentity.stem(arm)
+    return arm.with_name(f"{arm.name}.hand-{sha()}")
 
 
 # ---- what is asked -----------------------------------------------------------------------------------------------------------------

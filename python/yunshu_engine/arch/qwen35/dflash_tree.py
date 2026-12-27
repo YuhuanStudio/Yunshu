@@ -138,7 +138,16 @@ def compute_lattice_gpu(
 
 
 def lattice_from_hidden(
-    drafter, dh, anchor, *, prof=False, t0=0.0, keyed=None, committed=0, penalty=None
+    drafter,
+    dh,
+    anchor,
+    *,
+    prof=False,
+    t0=0.0,
+    keyed=None,
+    committed=0,
+    penalty=None,
+    uncommitted=None,
 ) -> GpuLattice:
     """The lattice from the proposal rows' hidden states ``dh`` [1, D, H]; ``anchor`` is the
     round's bonus token as a [1] array (it may still be on the GPU)."""
@@ -149,6 +158,7 @@ def lattice_from_hidden(
     subset = (
         vocab.logits_subset(dh)
         if keyed is None
+        and penalty is None
         and vocab is not None
         and drafter.config.final_logit_softcapping is None
         else None
@@ -162,6 +172,20 @@ def lattice_from_hidden(
         unary = mx.take_along_axis(logits, part, axis=-1).astype(mx.float32)
     else:
         logits = drafter._logits(dh)
+        if penalty is not None:
+            counts = penalty._cnt
+            if counts is None or int(counts.shape[0]) != int(logits.shape[-1]):
+                counts = mx.zeros((logits.shape[-1],), dtype=mx.float32)
+            if uncommitted is not None:
+                fed, kept = uncommitted
+                fed = fed.reshape(-1).astype(mx.int32)
+                valid = (mx.arange(fed.size) < kept).astype(mx.float32)
+                counts = counts.at[fed].add(valid)
+            # The next root (bonus) has not been fed to the target yet. A
+            # pipelined proposal also sees this round's accepted root/path,
+            # without committing it before the host checks cuts and budgets.
+            counts = counts.at[anchor.astype(mx.int32)].add(1.0)
+            logits = penalty._apply(counts, logits)
         coupled = None
         if keyed is not None:
             from yunshu_engine.constrained_spec import normalize_rows
@@ -170,12 +194,6 @@ def lattice_from_hidden(
             # Perturb the complete vocabulary before selecting candidates. A token
             # omitted by a greedy shortlist can be the keyed winner.
             positions = mx.arange(int(dh.shape[1])) + committed
-            counts = None if penalty is None else penalty._cnt
-            if counts is not None and int(counts.shape[0]) == int(logits.shape[-1]):
-                # the target's penalty over the committed tokens and the bonus; the
-                # drafted path is unknown to a parallel drafter (proposal quality only)
-                counts = counts.at[anchor.astype(mx.int32)].add(1.0)
-                logits = penalty._apply(counts, logits)
             norm = normalize_rows(logits)
             coupled = coupled_candidates(norm, keyed, positions)
             if coupled is None:

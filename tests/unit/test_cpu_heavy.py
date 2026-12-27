@@ -445,3 +445,24 @@ def test_a_dead_wrapper_never_leaves_its_command_stopped(gq):
     finally:
         child.kill()
         child.wait()
+
+
+@pytest.mark.parametrize(
+    "filename",
+    ["browser-shards.test.ts", "playwright-config.test.ts", "test:browser.test.ts"],
+)
+def test_serial_frontend_unit_files_are_not_playwright_commands(filename):
+    assert not cpu_heavy.is_playwright(["node", "--test", f"frontend/tests/{filename}"])
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        ["npx", "playwright", "test"],
+        ["pnpm", "run", "test:browser"],
+        ["node", "frontend/scripts/browser-shards.mjs"],
+        ["/tmp/node_modules/.bin/playwright", "test"],
+    ],
+)
+def test_real_browser_launchers_still_split(cmd):
+    assert cpu_heavy.is_playwright(cmd)

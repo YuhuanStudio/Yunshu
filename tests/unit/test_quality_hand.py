@@ -249,9 +249,10 @@ def test_a_change_of_the_cell_takes_new_captures_and_a_plan_of_the_other_paths_d
     assert before.name == f"abc.hand-{qhand.sha()}"
     monkeypatch.setattr(qplan, "SPEC_WIDTHS", (2, 3))
     assert qhand.beside(Path("/q/abc")) == before
-    changed = tmp_path / "qhand.py"
-    changed.write_text(Path(qhand.__file__).read_text() + "\n# another method\n")
-    monkeypatch.setattr(qhand, "__file__", str(changed))
+    from tests.support.quality_identity_support import edit, sources
+
+    where = sources(tmp_path, monkeypatch)
+    edit(where, "qhand", "phases")
     assert qhand.beside(Path("/q/abc")) != before
 
 

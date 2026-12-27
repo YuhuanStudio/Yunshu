@@ -162,7 +162,11 @@ def requested_pass(cmd: list[str]) -> str | None:
 
 
 def is_playwright(cmd: list[str]) -> bool:
-    return any("playwright" in c or "browser-shards" in c or "test:browser" in c for c in cmd)
+    return any(
+        Path(c).name in {"playwright", "playwright.cmd", "browser-shards.mjs"}
+        or c in {"test:browser", "test:browser:shards"}
+        for c in cmd
+    )
 
 
 def run_timing_job(cmd: list[str], *, label: str, priority: int, timeout_min: float, gq=None) -> int:

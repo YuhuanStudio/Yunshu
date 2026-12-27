@@ -6,8 +6,6 @@ fingerprint; adding or changing it touches no other capture."""
 
 from __future__ import annotations
 
-import hashlib
-import inspect
 import json
 from pathlib import Path
 
@@ -45,15 +43,17 @@ def corpus() -> list[dict]:
     return [json.loads(x) for x in CORPUS_FILE.read_text().splitlines() if x.strip()]
 
 
-def sha() -> str:
-    h = hashlib.sha256(CORPUS_FILE.read_bytes())
-    h.update(inspect.getsource(qplan.canonical).encode())
-    h.update(inspect.getsource(build).encode())
-    return h.hexdigest()[:12]
+def sha(*, teacher: bool = False) -> str:
+    from . import qidentity
+
+    return qidentity.sha("texts", teacher=teacher)
 
 
 def beside(arm: Path) -> Path:
-    return arm.with_name(f"{arm.name.removesuffix('.ran')}.texts-{sha()}")
+    from . import qidentity
+
+    arm = qidentity.stem(arm)
+    return arm.with_name(f"{arm.name}.texts-{sha()}")
 
 
 def build(tok) -> list[qplan.Group]:

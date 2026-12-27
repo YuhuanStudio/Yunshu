@@ -1,0 +1,33 @@
+{
+  "legacy": {
+    "short": "8454c05ba626",
+    "busy": "96d7c2e1e4f2",
+    "hand": "d84e5110be05",
+    "texts": "e149408d603c",
+    "main_change": "0bda8016ea614647",
+    "main_release": "a3e46ef31db472da",
+    "corpus": "4c64851190a718e7"
+  },
+  "fingerprints": {
+    "main:arm:change": "3fb7777efa404dbc227da5f576a8f89d8a42d8bc9eff1be43e47e808f515c0d5",
+    "main:arm:release": "3fb7777efa404dbc227da5f576a8f89d8a42d8bc9eff1be43e47e808f515c0d5",
+    "main:teacher:change": "a3ecdabe319bbcb91c48d4d3f89f94cd17f8f2b3b07982f537733fac972a10f7",
+    "main:teacher:release": "a3ecdabe319bbcb91c48d4d3f89f94cd17f8f2b3b07982f537733fac972a10f7",
+    "short:arm:change": "09e44d73172072a3092db3d345293299e60d1f1e955c0b6ad080a9e84bbaa35a",
+    "short:arm:release": "09e44d73172072a3092db3d345293299e60d1f1e955c0b6ad080a9e84bbaa35a",
+    "short:teacher:change": "a448ae3aa9aeb4730118c549cf0ecf8dd1e1b62152227ef187dc612e0debd544",
+    "short:teacher:release": "a448ae3aa9aeb4730118c549cf0ecf8dd1e1b62152227ef187dc612e0debd544",
+    "busy:arm:change": "cc763f4bc6d4a7dc5fb2695a03aafa90250ee61e5a9ad0e53ffb5448dc9e9508",
+    "busy:arm:release": "cc763f4bc6d4a7dc5fb2695a03aafa90250ee61e5a9ad0e53ffb5448dc9e9508",
+    "busy:teacher:change": "7b8893b0915e50c64fea9294ee02e5ec5603f342a6969e0badf0255b15eade56",
+    "busy:teacher:release": "7b8893b0915e50c64fea9294ee02e5ec5603f342a6969e0badf0255b15eade56",
+    "hand:arm:change": "fe4fe0724f2ee4ab4fa2889097b8271e79699a5d9ee55c02252c13290bb2ab31",
+    "hand:arm:release": "fe4fe0724f2ee4ab4fa2889097b8271e79699a5d9ee55c02252c13290bb2ab31",
+    "hand:teacher:change": "10af4ccae8f26b0e86dc7c95daf36bb608753342f0393999c8101259cd4d78cd",
+    "hand:teacher:release": "10af4ccae8f26b0e86dc7c95daf36bb608753342f0393999c8101259cd4d78cd",
+    "texts:arm:change": "237bcaae0b5fcb57af66ed28262c4ef3621ac409a39d8d2f713ca84dac407694",
+    "texts:arm:release": "237bcaae0b5fcb57af66ed28262c4ef3621ac409a39d8d2f713ca84dac407694",
+    "texts:teacher:change": "308f7f8f2d8643f5e00b3374ac71a3edda22956fb14025ee1cc4d9b39baa0ccb",
+    "texts:teacher:release": "308f7f8f2d8643f5e00b3374ac71a3edda22956fb14025ee1cc4d9b39baa0ccb"
+  }
+}

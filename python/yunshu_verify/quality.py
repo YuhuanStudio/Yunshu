@@ -199,6 +199,9 @@ class Ctx:
     mem_fixed: bool = False  # --mem-gb: declared as given, whatever was measured
     jobs: dict = field(default_factory=dict)  # job id -> description
     installation: dict = field(default_factory=dict)
+    suite_identity: bool = (
+        False  # stable legacy stem plus per-suite dependency identities
+    )
 
 
 @dataclass
@@ -212,6 +215,13 @@ class ArmSpec:
     suffix: str = ""  # a directory of its own beside the arm's (``untraced``)
 
     def key(self, ctx: Ctx) -> str:
+        corpus, plan, suffix = ctx.corpus_sha, ctx.plan_sha, ""
+        if ctx.suite_identity:
+            from kldcap import qidentity
+
+            legacy = qidentity.baseline()["legacy"]
+            corpus, plan = legacy["corpus"], legacy[f"main_{ctx.level}"]
+            suffix = qidentity.main_suffix(ctx.level)
         blob = json.dumps(
             [
                 TOOL_VERSION,
@@ -226,11 +236,11 @@ class ArmSpec:
                     for k, v in hermetic.server_env("").items()
                     if k.startswith(hermetic.SWITCH_PREFIXES)
                 ),
-                ctx.corpus_sha,
-                ctx.plan_sha,
+                corpus,
+                plan,
             ]
         )
-        return hashlib.sha256(blob.encode()).hexdigest()[:20]
+        return hashlib.sha256(blob.encode()).hexdigest()[:20] + suffix
 
     def dir(self, ctx: Ctx) -> Path:
         return ROOT / (self.key(ctx) + self.suffix)
@@ -746,15 +756,11 @@ def run(a) -> int:
         print(f"INCONCLUSIVE: no capture hooks for this model: {why}")
         return EXIT["INCONCLUSIVE"]
     rows, corpus_sha = qplan.corpus()
-    # the plan fingerprint goes into every run id: a STEPS/window edit must not reuse captures that
-    # scored a different set of tokens (both arms run this one plan -- the harness comes from the
-    # submitting tree -- so the id changes for ref, base and cand alike)
-    plan = Path(qplan.__file__).read_bytes()
-    ref_plan = plan_sha = hashlib.sha256(plan).hexdigest()[:16]
+    from kldcap import qidentity
+
     level = getattr(a, "level", None) or "change"
-    if level != "change":
-        levels = Path(qplan.__file__).with_name("qlevel.py").read_bytes()
-        plan_sha = hashlib.sha256(plan + levels).hexdigest()[:16]
+    ref_plan = qidentity.sha("main")  # calibration plan, shared across capture levels
+    plan_sha = qidentity.sha("main", level=level)
     ctx = Ctx(
         model,
         abkld.checkpoint_identity(model),
@@ -764,6 +770,7 @@ def run(a) -> int:
         a.priority,
         a.timeout,
         plan_sha=plan_sha,
+        suite_identity=True,
         level=level,
         ref_plan=ref_plan,
         label=getattr(a, "label", None) or "quality",

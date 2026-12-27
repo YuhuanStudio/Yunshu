@@ -979,7 +979,7 @@ def test_the_teacher_does_not_depend_on_the_base_or_on_the_paths_of_the_plan(
     assert qt.root(ctx, "main") == main
     ctx.corpus_sha = "other texts"
     assert qt.root(ctx, "main") != main and qt.root(ctx, "short") == short
-    monkeypatch.setattr(qask, "sha", lambda: "other conversations")
+    monkeypatch.setattr(qask, "sha", lambda **kw: "other conversations")
     assert qt.root(ctx, "short") != short
     ctx.corpus_sha = "corpus"
     monkeypatch.setattr(qplan, "canonical", lambda tok, text: [])
